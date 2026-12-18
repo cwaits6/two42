@@ -37,8 +37,13 @@ function key(org: string, n: number): string {
   return `${org}/messages/c/${String(n).padStart(5, "0")}.jpg`;
 }
 
+function reportKey(org: string, n: number): string {
+  return `${org}/reports/r/${n}.jpg`;
+}
+
 function fake(rows: Row[], files: Set<string>, options: FakeOptions = {}) {
   const removeCalls: string[][] = [];
+  const removeBuckets: string[] = [];
   const filtersSeen: string[][] = [];
 
   function readChain() {
@@ -107,9 +112,10 @@ function fake(rows: Row[], files: Set<string>, options: FakeOptions = {}) {
       return Promise.resolve({ data: gone.length, error: null });
     },
     storage: {
-      from: () => ({
+      from: (bucket) => ({
         remove: (keys: string[]) => {
           removeCalls.push(keys);
+          removeBuckets.push(bucket);
           if (options.failRemove) return Promise.resolve({ data: null, error: { message: "storage down" } });
           const removed = keys.filter((k) => files.has(k) && !options.stuck?.includes(k));
           for (const k of removed) files.delete(k);
@@ -118,7 +124,16 @@ function fake(rows: Row[], files: Set<string>, options: FakeOptions = {}) {
       }),
     },
   };
-  return { client, removeCalls, filtersSeen };
+  return { client, removeCalls, removeBuckets, filtersSeen };
+}
+
+function pendingReports(org: string, count: number): Row[] {
+  return Array.from({ length: count }, (_, i) => ({
+    org_id: org,
+    bucket: "report-photos",
+    object_key: reportKey(org, i),
+    created_at: `2026-12-02T00:00:0${i}.000000Z`,
+  }));
 }
 
 function pending(org: string, count: number, from = 0): Row[] {
@@ -139,7 +154,79 @@ Deno.test("removes a church's pending files and clears their rows, leaving anoth
   assertEquals(removeCalls, [[key(ORG, 0), key(ORG, 1), key(ORG, 2)]]);
   assertEquals(rows.map((row) => row.org_id), [OTHER_ORG, OTHER_ORG]);
   assertEquals([...files].sort(), [key(OTHER_ORG, 0), key(OTHER_ORG, 1)]);
-  for (const filters of filtersSeen) assertEquals(filters.slice(0, 2), [`org_id=${ORG}`, "bucket=message-photos"]);
+  // A read of each bucket, then the delete for the one that had files.
+  assertEquals(filtersSeen, [
+    [`org_id=${ORG}`, "bucket=message-photos"],
+    [`org_id=${ORG}`, "bucket=message-photos"],
+    [`org_id=${ORG}`, "bucket=report-photos"],
+  ]);
+});
+
+Deno.test("removes a church's pending report photos from their own bucket, leaving another church's", async () => {
+  const rows = [...pending(ORG, 1), ...pendingReports(ORG, 2), ...pendingReports(OTHER_ORG, 1)];
+  const files = new Set(rows.map((row) => row.object_key));
+  const { client, removeCalls, removeBuckets, filtersSeen } = fake(rows, files);
+  const result = await sweepOrgStorage(client, ORG);
+  assertEquals(result, { orgId: ORG, removed: 3, settled: 0, failures: [] });
+  assertEquals(removeBuckets, ["message-photos", "report-photos"]);
+  assertEquals(removeCalls, [[key(ORG, 0)], [reportKey(ORG, 0), reportKey(ORG, 1)]]);
+  assertEquals(rows.map((row) => row.object_key), [reportKey(OTHER_ORG, 0)]);
+  assertEquals([...files], [reportKey(OTHER_ORG, 0)]);
+  assertEquals(filtersSeen, [
+    [`org_id=${ORG}`, "bucket=message-photos"],
+    [`org_id=${ORG}`, "bucket=message-photos"],
+    [`org_id=${ORG}`, "bucket=report-photos"],
+    [`org_id=${ORG}`, "bucket=report-photos"],
+  ]);
+});
+
+Deno.test("never sends Storage a report-photos key outside the church's reports prefix", async () => {
+  const [mine, wrongKind, wrongOrg] = pendingReports(ORG, 3);
+  wrongKind.object_key = `${ORG}/messages/c/y.jpg`;
+  wrongOrg.object_key = `${OTHER_ORG}/reports/r/z.jpg`;
+  const rows = [mine, wrongKind, wrongOrg];
+  const files = new Set(rows.map((row) => row.object_key));
+  const { client, removeCalls, removeBuckets } = fake(rows, files);
+  let failures: Array<{ step: string; error: string }> = [];
+  const lines = await logged(async () => {
+    failures = (await sweepOrgStorage(client, ORG)).failures;
+  });
+  assertEquals(failures, [{ step: "report-photos pending read", error: "2 keys outside the church's prefix" }]);
+  assertEquals(removeBuckets, ["report-photos"]);
+  assertEquals(removeCalls, [[reportKey(ORG, 0)]]);
+  assertEquals([...files].sort(), [`${ORG}/messages/c/y.jpg`, `${OTHER_ORG}/reports/r/z.jpg`].sort());
+  assertEquals(rows.length, 2);
+  assertEquals(/y\.jpg|z\.jpg/.test(JSON.stringify(lines)), false);
+});
+
+Deno.test("MAX_BATCHES is per bucket: a message photo backlog doesn't hold back report photos", async () => {
+  const rows = [...pending(ORG, (MAX_BATCHES + 1) * REMOVE_BATCH), ...pendingReports(ORG, 2)];
+  const files = new Set(rows.map((row) => row.object_key));
+  const { client, removeBuckets } = fake(rows, files);
+  const result = await sweepOrgStorage(client, ORG);
+  assertEquals(removeBuckets.filter((bucket) => bucket === "message-photos").length, MAX_BATCHES);
+  assertEquals(removeBuckets.filter((bucket) => bucket === "report-photos").length, 1);
+  assertEquals(result.removed, MAX_BATCHES * REMOVE_BATCH + 2);
+  assertEquals(rows.every((row) => row.bucket === "message-photos"), true);
+});
+
+Deno.test("a failed removal in one bucket is reported by its name, and the other bucket still runs", async () => {
+  const rows = [...pending(ORG, 1), ...pendingReports(ORG, 1)];
+  const files = new Set(rows.map((row) => row.object_key));
+  const { client } = fake(rows, files, { stuck: [] });
+  const failing: StorageCleanupClient = {
+    ...client,
+    storage: {
+      from: (bucket) =>
+        bucket === "message-photos"
+          ? { remove: () => Promise.resolve({ data: null, error: { message: "storage down" } }) }
+          : client.storage.from(bucket),
+    },
+  };
+  const result = await sweepOrgStorage(failing, ORG);
+  assertEquals(result.failures, [{ step: "message-photos remove", error: "storage down" }]);
+  assertEquals(result.removed, 1);
+  assertEquals(rows.map((row) => row.bucket), ["message-photos"]);
 });
 
 Deno.test("settles rows whose file is already gone before removing", async () => {
@@ -224,11 +311,11 @@ Deno.test("a failed settle is reported and nothing of that church is removed, wh
 Deno.test("a failed read or row delete is reported", async () => {
   const readRows = pending(ORG, 1);
   const read = await sweepOrgStorage(fake(readRows, new Set(readRows.map((r) => r.object_key)), { failRead: true }).client, ORG);
-  assertEquals(read.failures.map((failure) => failure.step), ["storage_cleanup_pending read"]);
+  assertEquals(read.failures.map((failure) => failure.step), ["message-photos pending read", "report-photos pending read"]);
   const clearRows = pending(ORG, 1);
   const clear = await sweepOrgStorage(fake(clearRows, new Set(clearRows.map((r) => r.object_key)), { failClear: true }).client, ORG);
   assertEquals(clear.removed, 1);
-  assertEquals(clear.failures.map((failure) => failure.step), ["storage_cleanup_pending delete"]);
+  assertEquals(clear.failures.map((failure) => failure.step), ["message-photos pending delete"]);
   assertEquals(clearRows.length, 1);
 });
 

@@ -70,6 +70,11 @@ export type MessagesServer = {
   pendingChanges(orgId: string, conversationId: string): Promise<PendingChange[] | null>;
   /** Which of the conversations have membership changes waiting for a commit, in one read. */
   pendingIn(orgId: string, conversationIds: string[]): Promise<Set<string> | null>;
+  /**
+   * The messages a church admin removed in each of the conversations, by conversation.
+   * Read from the server's own table, which only its removal function writes; null when it couldn't be read.
+   */
+  removals(orgId: string, conversationIds: string[]): Promise<Map<string, string[]> | null>;
   /** The person each device in the conversation is registered to: its readers' devices, and every device that sent in it. */
   conversationDevices(conversationId: string): Promise<Map<string, string> | null>;
   /** The people with these ids the member may read; someone missing has no account any more. */
@@ -431,6 +436,29 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       // A full page may have been cut short, and then a conversation could be missing from it: say nothing.
       if (rows.length >= PENDING_ROWS) return null;
       for (const row of rows) found.add(row.conversation_id);
+      return found;
+    },
+
+    async removals(orgId, conversationIds) {
+      const found = new Map<string, string[]>();
+      if (conversationIds.length === 0) return found;
+      // A removal left off a cut-short list would stay readable here.
+      const { data, error } = await fetchAll((from, to) =>
+        client
+          .from("message_removals")
+          .select("conversation_id, message_id")
+          .eq("org_id", orgId)
+          .in("conversation_id", conversationIds)
+          .order("message_id")
+          .range(from, to),
+      );
+      if (error) {
+        warn("Removed messages read failed", error, "message_removals");
+        return null;
+      }
+      for (const row of (data ?? []) as { conversation_id: string; message_id: string }[]) {
+        found.set(row.conversation_id, [...(found.get(row.conversation_id) ?? []), row.message_id]);
+      }
       return found;
     },
 

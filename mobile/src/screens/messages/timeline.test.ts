@@ -14,6 +14,7 @@ const message = (id: string, at: string, senderId = "a", replyTo: string | null 
   at,
   edited: false,
   deleted: false,
+  removedByChurch: false,
   status: "sent",
   reactions: [],
   replyTo,
@@ -104,6 +105,11 @@ describe("replies", () => {
   it("counts each replier once, and leaves out deleted replies", () => {
     const deleted = { ...message("r3", at(3), "b", "q"), deleted: true };
     expect(links([message("q", at(0)), message("r1", at(1), "b", "q"), message("r2", at(2), "b", "q"), deleted])[0].replies).toBe("2:b");
+  });
+
+  it("leaves out a reply a church admin removed", () => {
+    const removed = { ...message("r2", at(2), "c", "q"), removedByChurch: true };
+    expect(links([message("q", at(0)), message("r1", at(1), "b", "q"), removed])[0].replies).toBe("1:b");
   });
 
   it("marks a reply to a message this phone hasn't loaded", () => {

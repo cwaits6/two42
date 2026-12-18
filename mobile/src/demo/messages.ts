@@ -1,6 +1,7 @@
 import type { WriteResult } from "@/data/backend";
 import {
   DELETED_MEMBER,
+  REMOVED_BY_CHURCH,
   type ChatMessage,
   type ChatPerson,
   type ChatPhoto,
@@ -89,6 +90,8 @@ type Message = {
   at: string;
   edited: boolean;
   deleted: boolean;
+  /** A church admin removed it, as the server would say. */
+  removedByChurch?: boolean;
   status: MessageStatus;
   /** Who reacted with each emoji, oldest first. */
   reactions: { emoji: string; by: string[] }[];
@@ -224,6 +227,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
           messages: [
             message(chatA, "Who can take Tuesday?", 3 * DAY, { id: DEMO_THREAD.apart }),
             message(DEMO_DELETED_MEMBER, "I had Tuesday, but I can’t now.", 3 * DAY - 20 * MINUTE),
+            message(chatA, "", 3 * DAY - 30 * MINUTE, { removedByChurch: true }),
             message(me, "I’ll take Tuesday.", 3 * DAY - 40 * MINUTE, { replyTo: DEMO_THREAD.apart }),
             message(chatA, "Does anyone have a slow cooker?", 6 * 60 * MINUTE, { id: DEMO_THREAD.joined }),
             message(chatB, "We have two.", 6 * 60 * MINUTE - 5 * MINUTE, { replyTo: DEMO_THREAD.joined }),
@@ -289,10 +293,11 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     at: m.at,
     edited: m.edited,
     deleted: m.deleted,
+    removedByChurch: m.removedByChurch === true,
     status: m.status,
     reactions: reactionsOf(m, me),
     replyTo: m.replyTo ?? null,
-    photos: m.deleted ? [] : (m.photos ?? []).map(({ id, w, h }) => ({ id, w, h })),
+    photos: m.deleted || m.removedByChurch ? [] : (m.photos ?? []).map(({ id, w, h }) => ({ id, w, h })),
   });
 
   function view(c: Conversation, me: string, shown: number): ConversationView {
@@ -329,7 +334,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       kind: c.kind,
       title: titleOf(c),
       people,
-      preview: !last ? null : last.deleted ? "Message deleted" : last.senderId === me ? `You: ${textOf(last)}` : textOf(last),
+      preview: !last ? null : last.removedByChurch ? REMOVED_BY_CHURCH : last.deleted ? "Message deleted" : last.senderId === me ? `You: ${textOf(last)}` : textOf(last),
       at: last?.at ?? c.createdAt,
       unread: c.unread,
       notJoinedFor: c.notJoined ? (people[0]?.firstName ?? null) : null,
@@ -596,7 +601,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
           mentions: m.mentions,
           at: m.at,
           edited: m.edited,
-          deleted: m.deleted,
+          deleted: m.deleted || m.removedByChurch === true,
           sent: m.status === "sent",
           reactions: m.reactions,
         })),

@@ -1421,6 +1421,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"message_removals": {
+                  Row: {
+                    "conversation_id": string,"id": string,"message_id": string,"org_id": string,"removed_at": string,"removed_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"id"?: string,"message_id": string,"org_id"?: string,"removed_at"?: string,"removed_by"?: string | null
+                  }
+                  Update: {
+                    "conversation_id"?: string,"id"?: string,"message_id"?: string,"org_id"?: string,"removed_at"?: string,"removed_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "message_removals_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "mls_messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "message_removals_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "message_removals_removed_by_fkey"
+      columns: ["removed_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "message_removals_removed_by_fkey"
+      columns: ["removed_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"mls_message_senders": {
                   Row: {
                     "conversation_id": string,"message_id": string,"org_id": string,"profile_id": string
@@ -2421,16 +2459,60 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
-                },"reported_messages": {
+                },"reported_message_context": {
                   Row: {
-                    "conversation_id": string,"created_at": string,"id": string,"message_id": string,"note": string | null,"org_id": string,"reported_text": string,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"sender_profile_id": string | null
+                    "body": string | null,"conversation_id": string,"has_photo": boolean,"id": string,"message_id": string,"org_id": string,"position": number,"report_id": string,"sender_profile_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"created_at"?: string,"id"?: string,"message_id": string,"note"?: string | null,"org_id"?: string,"reported_text": string,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null
+                    "body"?: string | null,"conversation_id": string,"has_photo"?: boolean,"id"?: string,"message_id": string,"org_id"?: string,"position": number,"report_id": string,"sender_profile_id"?: string | null
                   }
                   Update: {
-                    "conversation_id"?: string,"created_at"?: string,"id"?: string,"message_id"?: string,"note"?: string | null,"org_id"?: string,"reported_text"?: string,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null
+                    "body"?: string | null,"conversation_id"?: string,"has_photo"?: boolean,"id"?: string,"message_id"?: string,"org_id"?: string,"position"?: number,"report_id"?: string,"sender_profile_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "reported_message_context_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "mls_messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "reported_message_context_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reported_message_context_report_fkey"
+      columns: ["report_id","org_id"]
+isOneToOne: false
+      referencedRelation: "reported_messages"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "reported_message_context_sender_fkey"
+      columns: ["sender_profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "reported_message_context_sender_fkey"
+      columns: ["sender_profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"reported_messages": {
+                  Row: {
+                    "conversation_id": string,"created_at": string,"id": string,"message_id": string,"note": string | null,"org_id": string,"photo_count": number,"reported_text": string | null,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"sender_profile_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"created_at"?: string,"id"?: string,"message_id": string,"note"?: string | null,"org_id"?: string,"photo_count"?: number,"reported_text"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null
+                  }
+                  Update: {
+                    "conversation_id"?: string,"created_at"?: string,"id"?: string,"message_id"?: string,"note"?: string | null,"org_id"?: string,"photo_count"?: number,"reported_text"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -3928,7 +4010,7 @@ isOneToOne: false
             }[]
                            },
 "message_report":
-{ Args: { "_message_id": string,"_note"?: string,"_text": string }; Returns: string
+{ Args: { "_earlier"?: Json,"_message_id": string,"_note"?: string,"_photo_count"?: number,"_text"?: string }; Returns: string
                            },
 "messageable_people":
 { Args: { "_ids": (string)[],"_me": string,"_org": string }; Returns: boolean
@@ -4083,6 +4165,18 @@ isOneToOne: false
 { Args: { "p_platform": string,"p_token": string }; Returns: undefined
                            },
 "report_dismiss":
+{ Args: { "_report_id": string }; Returns: undefined
+                           },
+"report_photo_reviewable":
+{ Args: { "_report_id": string }; Returns: boolean
+                           },
+"report_photo_uploadable":
+{ Args: { "_file": string,"_report_id": string }; Returns: boolean
+                           },
+"report_readable":
+{ Args: { "_report_id": string }; Returns: boolean
+                           },
+"report_remove_message":
 { Args: { "_report_id": string }; Returns: undefined
                            },
 "review_group_join_request":

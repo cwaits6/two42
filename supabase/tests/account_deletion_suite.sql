@@ -587,8 +587,9 @@ select is((select array_agg(k order by k) from result, jsonb_array_elements_text
   ]) k),
   'their photos come back on both key layouts, and nobody else''s');
 select is((select array_agg(k order by k) from result, jsonb_object_keys(body) k where who = 'spouse_a'),
-  array['email', 'first_name', 'last_name', 'message_photo_keys', 'opened_dates', 'photo_keys', 'preferred_name'],
-  'the result carries each key the caller acts on, message_photo_keys among them');
+  array['email', 'first_name', 'last_name', 'message_photo_keys', 'opened_dates', 'photo_keys', 'preferred_name',
+        'report_photo_keys'],
+  'the result carries each key the caller acts on, message_photo_keys and report_photo_keys among them');
 select is((select body->'message_photo_keys' from result where who = 'spouse_a'), '[]'::jsonb,
   'message_photo_keys is an empty list for someone who uploaded no message photos');
 select is((select count(*) from public.storage_cleanup_pending where org_id = pg_temp.fx('org')), 0::bigint,

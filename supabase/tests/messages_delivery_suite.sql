@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(161);
+select plan(163);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -210,15 +210,29 @@ select is(
     where c.table_schema = 'public' and c.table_name = 'removed_device_sends'),
   'id uuid, org_id uuid, profile_id uuid, removed_at timestamp with time zone, sent integer',
   'removed_device_sends holds a person, a count and a time: no device, conversation or message');
--- The one table that holds text a person wrote: the reporter's copy and note.
+select is(
+  (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
+     from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'message_removals'),
+  'conversation_id uuid, id uuid, message_id uuid, org_id uuid, removed_at timestamp with time zone, removed_by uuid',
+  'message_removals holds ids and a time');
+-- The two tables that hold text a person wrote, both a reporter's copies:
+-- the reported message and note, and the earlier messages sent with it.
 select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
      from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'reported_messages'),
   'conversation_id uuid, created_at timestamp with time zone, id uuid, message_id uuid, note text, org_id uuid, '
-  || 'reported_text text, reporter_id uuid, resolution text, resolved_at timestamp with time zone, '
+  || 'photo_count smallint, reported_text text, reporter_id uuid, resolution text, resolved_at timestamp with time zone, '
   || 'resolved_by uuid, sender_profile_id uuid',
-  'reported_messages is the one table with a reporter''s text, and holds nothing else a person wrote');
+  'reported_messages holds a reporter''s copy of the message and their note, and nothing else a person wrote');
+select is(
+  (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
+     from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'reported_message_context'),
+  'body text, conversation_id uuid, has_photo boolean, id uuid, message_id uuid, org_id uuid, position smallint, '
+  || 'report_id uuid, sender_profile_id uuid',
+  'reported_message_context holds a reporter''s copy of an earlier message, and nothing else a person wrote');
 -- Every text column in the other tables is held to a fixed list of values or
 -- built by the server, so none can carry what a person typed.
 select is(
@@ -227,7 +241,7 @@ select is(
     where c.table_schema = 'public'
       and c.table_name in ('conversations', 'conversation_members', 'devices', 'key_packages', 'mls_messages',
                            'mls_message_senders', 'conversation_pending_changes', 'blocked_people',
-                           'removed_device_sends')
+                           'removed_device_sends', 'message_removals')
       and c.data_type not in ('uuid', 'bigint', 'integer', 'boolean', 'timestamp with time zone', 'bytea')),
   'conversation_pending_changes.change, conversations.direct_key, conversations.kind, mls_messages.content_type',
   'the only text columns outside reports are kind, content type, change and the direct message''s pair of ids');

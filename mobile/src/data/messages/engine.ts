@@ -8,6 +8,8 @@ import { MESSAGES_ROUTE, type Claimed, type MessagesServer, type ServerRow, type
 import {
   addOwn,
   applyBody,
+  applyRemovals,
+  knowsRemovals,
   emptyConversation,
   markAllRead,
   markSent,
@@ -522,6 +524,15 @@ export function createEngine(deps: EngineDeps) {
       keep(id, file.group.groupId);
       await forgetKept(id);
     }
+    // After the rows, so a message this catch-up opened is hidden in the same pass.
+    // A failed read changes nothing: the next catch-up asks again.
+    if (reached && !closed) {
+      const removed = (await server.removals(deps.orgId, [id]))?.get(id) ?? [];
+      if (!knowsRemovals(file, removed)) {
+        changed = applyRemovals(file, removed) || changed;
+        await save(id, file);
+      }
+    }
     if (changed) deps.onChange(id);
     return reached;
   }
@@ -932,7 +943,7 @@ export function createEngine(deps: EngineDeps) {
     ) =>
       queued(id, async () => {
         const file = await load(id, kind);
-        const message = file.messages.find((m) => m.id === messageId && m.sender === profileId && !m.deleted);
+        const message = file.messages.find((m) => m.id === messageId && m.sender === profileId && !m.deleted && !m.removedByChurch);
         if (!message) return false;
         // A send whose answer was lost may be stored: the server hands this phone's rows
         // back by id, so a catch-up tells. Changed here only once that is known.
@@ -983,6 +994,18 @@ export function createEngine(deps: EngineDeps) {
         file.name = name;
         file.nameToSend = name;
         await save(id, file);
+      }),
+
+    /** Hides the messages the server lists as removed by a church admin. */
+    removed: (id: string, kind: Kind, messageIds: string[]) =>
+      queued(id, async () => {
+        const file = await load(id, kind);
+        // A removal whose save failed is known in memory only: write it before trusting the list.
+        const pending = unsaved.has(id);
+        if (!pending && knowsRemovals(file, messageIds)) return;
+        const changed = applyRemovals(file, messageIds);
+        await save(id, file);
+        if (changed || pending) deps.onChange(id);
       }),
 
     /** What the server's list says of the conversation's epoch, for a phone that has read none of its rows. */

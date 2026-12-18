@@ -970,7 +970,22 @@ holds at most 100 people.
 
 A church admin has no standing access to a conversation they are not in. They
 see reports (`reported_messages`), each with the readable copy the reporter's
-phone sent. A leader of a group sees reports on that group's chat only.
+phone sent: the reported message, up to five earlier messages of the same
+conversation (`reported_message_context`), and the message's photos. A leader
+of a group sees reports on that group's chat only. Earlier messages are read
+by the report's reporter and its reviewers, through `report_readable()`, and
+written only by `message_report()`.
+
+**Removing a reported message.** A church admin can remove a message that was
+reported. `report_remove_message()` is the only thing that writes
+`message_removals`, and it writes a row only when `is_admin()` is true for the
+caller: a group's leader sees a report on the group's chat but cannot remove.
+The row is the server's word that a church admin made the removal. No client
+role inserts, updates or deletes it, so a phone that hides a message because
+the row exists is never acting on what another phone sent. Whoever can read
+the conversation reads the row, and so does whoever can review its reports.
+The `mls_messages` row stays, so the conversation's order is untouched.
+`supabase/tests/messages_reports_suite.sql` pins each of these.
 
 A person reads only their own `conversation_members` row. Nobody reads another
 person's read point from the server: Seen is an encrypted row like any other.
@@ -1157,6 +1172,12 @@ sequence number just stored, and nothing else (Realtime adds an id of its own
 for the broadcast). The rows are read from the table, where row security
 decides on every read. Never add anything to this payload.
 
+A removal is announced the same way. A statement trigger on `message_removals`
+sends the same `rows` event, with the conversation id and the removed row's
+sequence number, to each current reader's own topic, and a phone that hears it
+reads the conversation again, removals included. There is no new topic and no
+new policy on `realtime.messages`.
+
 ### Photos: storage policies no lint reads
 
 A photo is encrypted on the phone with a key of its own, and the ciphertext is
@@ -1190,6 +1211,33 @@ conversation reads its files. A signed URL minted while a person could read a
 file stays valid until it expires (`SIGNED_URL_TTL_SECONDS`, one hour); what it
 returns is still ciphertext.
 
+### Report photos: storage policies no lint reads
+
+A reported photo is the one message photo the server can open: the reporter's
+phone decrypts it and uploads the copy to a second private bucket,
+`report-photos`, at `<org_id>/reports/<report_id>/<n>.jpg`, `n` counting from 0
+up to the report's `photo_count`. The bucket takes `image/jpeg` only. It
+cannot share `message-photos`, which holds ciphertext only and is read by a
+whole conversation.
+
+Two policies scoped to `bucket_id = 'report-photos'` add to the org isolation
+floor, each requiring the second segment to be `reports` and exactly three
+folder segments:
+
+| Command | Who |
+|---|---|
+| SELECT | whoever can review the report named by the third segment, by `report_photo_reviewable()`: a church admin, or the group's leader for a group chat. Not the reporter, whose phone already holds the photo |
+| INSERT | the report's reporter, while it is open, for a file `<n>.jpg` below its `photo_count`, by `report_photo_uploadable()` |
+
+There is no UPDATE or DELETE policy: a stored copy is never replaced, and no
+client removes one. A file goes through `storage_cleanup_pending`, when its
+report is deleted with the conversation or its reporter's account is deleted.
+**Nothing lints these** either; `supabase/tests/messages_reports_suite.sql`
+proves that no key lands outside `<org_id>/reports/<report_id>/`, that only
+the reporter uploads, and that nobody but a reviewer reads a file. A signed
+URL minted for a reviewer stays valid until it expires
+(`SIGNED_URL_TTL_SECONDS`, one hour).
+
 ### Deleting a person
 
 `delete_person()` deletes the person's devices, and with them their key
@@ -1201,31 +1249,43 @@ they were in. It finds the files they uploaded by Storage's own `owner_id`,
 returns the keys as `message_photo_keys`, which `deletePerson()` removes from
 `message-photos` through `removeMessagePhotoObjects()`, and their conversation
 rows and blocks go. A report they filed stays with no reporter, and a report
-on something they sent stays with no sender.
-`supabase/tests/messages_deletion_suite.sql` pins each of these.
+on something they sent stays with no sender. What they sent with their
+reports goes: the earlier-message copies are deleted, and the report photos
+are returned as `report_photo_keys`, which `deletePerson()` removes from
+`report-photos` through `removeReportPhotoObjects()`.
+`supabase/tests/messages_deletion_suite.sql` and
+`supabase/tests/messages_reports_suite.sql` pin each of these.
 
 ### Pending file removals
 
-Once a person or a conversation is gone, nothing else names their files, so
-the key is kept where a retry can find it. `delete_person()` writes each of
-the person's files to `storage_cleanup_pending` in the same transaction, with
-the org resolved from the target's own profile, and a before-delete trigger on
-`conversations` does the same for every file under a conversation that is
-deleted with its group or team. The table is org-owned with the restrictive
+Once a person, a conversation or a report is gone, nothing else names their
+files, so the key is kept where a retry can find it. `delete_person()` writes
+each of the person's message photos and report photos to
+`storage_cleanup_pending` in the same transaction, with the org resolved from
+the target's own profile, a before-delete trigger on `conversations` does the
+same for every file under a conversation that is deleted with its group or
+team, and one on `reported_messages` for every photo of a report that is
+deleted. The table is org-owned with the restrictive
 isolation policy and no permissive policy: no client role reads or writes it,
 and a check constraint keeps each key under its row's `org_id` prefix.
 
 A row goes only once Storage confirms its file removed:
-`removeMessagePhotoObjects()` deletes the rows of the files it removed, and the
-nightly `clean-up-expired-data` job removes the rest per church, a suspended
-church included, at most 1,000
-keys per call and never a key outside `<org_id>/messages/`, and deletes the
-rows Storage confirmed. Because `remove()` reports only the files it removed,
+`removeMessagePhotoObjects()` and `removeReportPhotoObjects()` delete the rows
+of the files they removed, and the nightly `clean-up-expired-data` job removes
+the rest per church and per bucket, a suspended church included, at most 1,000
+keys per call and never a key outside `<org_id>/messages/` in `message-photos`
+or `<org_id>/reports/` in `report-photos`, and deletes the rows Storage
+confirmed. Because `remove()` reports only the files it removed,
 the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
 the church's rows whose file is already gone, for example one its uploader
 removed. It also deletes a row whose key holds a file stored after the row was
 written: that is someone's new upload under the same key, and the job removes
-by key, so the row must not outlive the file it was for. When that call fails
+by key, so the row must not outlive the file it was for. Before that it
+queues every stored report photo of the church whose report is gone or has no
+reporter: Storage's uploader checks the upload policy in a savepoint it rolls
+back, so the lock `report_photo_uploadable()` takes is released before the
+file's row is written, and a photo can land after the deletion that listed the
+report's files. When that call fails
 the job removes nothing for that church in that run. Every one of those service-role chains filters on `org_id`; see
 [`service-role-inventory.md`](service-role-inventory.md), "Pending file
 removals".
@@ -1243,6 +1303,7 @@ avatars/       <org_id>/profiles/<profile_id>/avatar.jpg
                <org_id>/families/<family_id>/photo.jpg
 event-images/  <org_id>/events/<event_id>/<name>.jpg
 message-photos/ <org_id>/messages/<conversation_id>/<file>
+report-photos/ <org_id>/reports/<report_id>/<n>.jpg
 ```
 
 `storage.foldername(name)` returns the folder segments excluding the
@@ -1534,8 +1595,11 @@ The lint reads the `public` schema only. Policies on `realtime.messages` and
   commit adds or removes are the ones server membership names. A removed
   person's phone keeps the keys of the epoch it was removed in until a member
   device commits the removal; the server gives it no rows from then on.
-- A reported message's text is the reporter's phone's copy. The server cannot
-  check it against the ciphertext.
+- A reported message's text is the reporter's phone's copy, and so are the
+  earlier messages and photos sent with a report. The server cannot check any
+  of them against the ciphertext.
+- A removed message's `mls_messages` row stays as ciphertext, and a phone
+  running an app version from before removals does not hide it.
 - A file in `message-photos` that no message points to any more, such as one
   whose message its sender deleted without the phone removing the file, stays
   stored until its uploader's account or its conversation is deleted. It is

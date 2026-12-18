@@ -27,6 +27,8 @@ export type StoredMessage = {
   unconfirmed?: boolean;
   /** The server's number for the edit whose text this is. */
   editSeq?: number;
+  /** A church admin removed it. Set only from the server's own list of removals. */
+  removedByChurch?: true;
   /** The message this one answers. */
   replyTo?: string;
   photos?: StoredPhoto[];
@@ -91,6 +93,8 @@ export type ConversationFile = {
   devicesStale: boolean;
   /** Edits, deletions and reactions handed to the server whose answer hasn't come, by row id. */
   posted: Record<string, Body>;
+  /** The messages the server lists as removed by a church admin, stored here yet or not. */
+  removed: string[];
   /** Photos of deleted messages whose opened copies are still to be removed from this phone. */
   dropped: string[];
 };
@@ -114,6 +118,7 @@ export function emptyConversation(kind: "direct" | "chat", now: string): Convers
     devices: {},
     devicesStale: false,
     posted: {},
+    removed: [],
     dropped: [],
   };
 }
@@ -254,6 +259,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
     devices: knownDevices(f.devices),
     devicesStale: f.devicesStale === true,
     posted: postedBodies(f.posted),
+    removed: Array.isArray(f.removed) ? f.removed.filter((id): id is string => typeof id === "string") : [],
     dropped: Array.isArray(f.dropped) ? f.dropped.filter(isUuid) : [],
   };
 }
@@ -272,6 +278,37 @@ function place(messages: StoredMessage[], message: StoredMessage): void {
   messages.splice(at, 0, message);
 }
 
+function blank(file: ConversationFile, message: StoredMessage): void {
+  message.text = "";
+  message.mentions = [];
+  message.reactions = {};
+  message.removedByChurch = true;
+  drop(file, message);
+}
+
+/**
+ * Takes the server's list of the conversation's removed messages: each one
+ * stored here loses its text, and the rest are remembered for when they are.
+ * Called with nothing else: no opened message can add to the list, since
+ * anyone in the conversation could send one. Returns whether a screen changed.
+ */
+export function applyRemovals(file: ConversationFile, messageIds: string[]): boolean {
+  let changed = false;
+  for (const id of messageIds) {
+    if (!file.removed.includes(id)) file.removed.push(id);
+    const message = file.messages.find((m) => m.id === id);
+    if (!message || message.removedByChurch) continue;
+    blank(file, message);
+    changed = true;
+  }
+  return changed;
+}
+
+/** Whether every one of the ids is already in the conversation's list. */
+export function knowsRemovals(file: ConversationFile, messageIds: string[]): boolean {
+  return messageIds.every((id) => file.removed.includes(id));
+}
+
 /** Where an opened row came from. `sender` is a person's id. */
 export type Origin = { id: string; sender: string; at: string; seq: number | null };
 
@@ -285,7 +322,7 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
   switch (body.k) {
     case "text": {
       if (file.messages.some((m) => m.id === origin.id)) return false;
-      place(file.messages, {
+      const message: StoredMessage = {
         id: origin.id,
         sender: origin.sender,
         text: body.text,
@@ -298,11 +335,13 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
         reactions: {},
         ...(body.replyTo && { replyTo: body.replyTo }),
         ...(body.photos && { photos: storedPhotos(body.photos, true) }),
-      });
+      };
+      if (file.removed.includes(origin.id)) blank(file, message);
+      place(file.messages, message);
       return true;
     }
     case "edit":
-      if (!target || target.sender !== origin.sender || target.deleted) return false;
+      if (!target || target.sender !== origin.sender || target.deleted || target.removedByChurch) return false;
       // A phone applies its own edit when the server stores it, so an earlier one can be fetched after it.
       if (origin.seq !== null && typeof target.editSeq === "number" && target.editSeq >= origin.seq) return false;
       target.text = body.text;
@@ -311,7 +350,7 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
       if (origin.seq !== null) target.editSeq = origin.seq;
       return true;
     case "delete":
-      if (!target || target.sender !== origin.sender || target.deleted) return false;
+      if (!target || target.sender !== origin.sender || target.deleted || target.removedByChurch) return false;
       target.text = "";
       target.mentions = [];
       target.deleted = true;
@@ -319,7 +358,7 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
       drop(file, target);
       return true;
     case "reaction": {
-      if (!target || target.deleted) return false;
+      if (!target || target.deleted || target.removedByChurch) return false;
       const who = reactorsOf(target, body.emoji);
       const has = who.includes(origin.sender);
       if (has === body.on) return false;
@@ -407,7 +446,7 @@ export function unsent(file: ConversationFile): StoredMessage[] {
 }
 
 function isUnread(file: ConversationFile, message: StoredMessage, selfId: string): boolean {
-  return message.seq !== null && message.seq > file.readSeq && message.sender !== selfId && !message.deleted;
+  return message.seq !== null && message.seq > file.readSeq && message.sender !== selfId && !message.deleted && !message.removedByChurch;
 }
 
 /** Worked out here: the server's newest sequence number also counts reactions, Seen and commits. */
@@ -444,7 +483,7 @@ export function seenId(file: ConversationFile, selfId: string): string | null {
   }
   let found: string | null = null;
   for (const m of file.messages) {
-    if (m.seq !== null && m.seq <= upTo && m.sender === selfId && !m.deleted) found = m.id;
+    if (m.seq !== null && m.seq <= upTo && m.sender === selfId && !m.deleted && !m.removedByChurch) found = m.id;
   }
   return found;
 }
@@ -470,6 +509,7 @@ export function toChatMessage(message: StoredMessage, selfId: string, nameOf: (i
     at: message.at,
     edited: message.edited,
     deleted: message.deleted,
+    removedByChurch: message.removedByChurch === true,
     status: message.status,
     reactions,
     replyTo: message.replyTo ?? null,

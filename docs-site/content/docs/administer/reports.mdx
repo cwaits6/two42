@@ -1,11 +1,12 @@
 ---
 title: Reports
-description: Read the messages members reported, and dismiss a report once it's dealt with.
+description: Read the messages members reported, delete a reported message, and dismiss a report once it's dealt with.
 sources:
   - "app/admin/reports/**"
   - "app/api/admin/reports/**"
   - "app/api/messages/reports/**"
   - "lib/messages/reports.ts"
+  - "lib/messages/reportPhotos.ts"
   - "lib/messages/reportEmail.ts"
   - "lib/email/resend.ts"
 ---
@@ -14,18 +15,30 @@ sources:
 
 ## What a report shows
 
-Messages are end-to-end encrypted, so two42 and church admins can't read them. When a member reports a message, their phone sends a readable copy of that one message with the report. That copy is all a church admin sees: never the rest of the conversation, and never a conversation they aren't in.
+Messages are end-to-end encrypted, so two42 and church admins can't read them. When a member reports a message, their phone sends readable copies with the report: the reported message, its photos, and up to five earlier messages from the same conversation. Those copies are all a church admin sees: never the rest of the conversation, and never a conversation they aren't in.
 
 Each report shows:
 
 - **From**: who sent the message. A sender whose account was deleted shows as "someone no longer in Messages".
 - **Reported by**: who reported it, and when.
-- The reported message, as the reporter's phone showed it.
+- **Earlier messages**: the messages sent with the report, oldest first, each with who sent it. One that had a photo says "Photo, not sent with the report": only the reported message's photos are sent.
+- **Reported message**: the message as the reporter's phone showed it, with its photos. Select a photo to open it full size. A photo that didn't arrive, or that went with the reporter's account, shows as "1 photo isn't available."
 - **Note**: what the reporter added, if anything.
 
-two42 can't check the copy against the encrypted message: it is what the reporter's phone sent.
+two42 can't check the copies against the encrypted messages: they are what the reporter's phone sent.
 
 When there are none, the page says **No open reports.**
+
+## Delete a reported message
+
+**Delete message** removes the message from the conversation for everyone in it. The page asks first: "Delete this message?" Everyone in the conversation then sees "Removed by the church" in its place, and it can't be undone.
+
+- Only a church admin can delete a reported message.
+- Every open report on that message closes. A report dismissed before stays dismissed.
+- The message moves to **Removed**, below the open reports, with who removed it and when. **Removed** lists messages deleted in the last 30 days.
+- The copies sent with the report are kept with it.
+
+Phones hide a message only when the server says a church admin removed it. Nothing another member's phone sends can hide someone's message this way.
 
 ## Dismiss a report
 
@@ -37,9 +50,11 @@ When a member reports a message, every church admin with an email address gets a
 
 A member who reports the same message again doesn't send a second report or a second email.
 
+## When a reporter's account is deleted
+
+The report stays, shown as reported by "a deleted account". The photos and the earlier messages sent with it are deleted.
+
 ## Coming later
 
 - Reporting a message and blocking a person are not in the iPhone app yet. See [Safety in Messages](/docs/use/safety).
-- A report doesn't yet carry photos or the messages before the reported one.
-- A church admin can't yet delete a reported message from the conversation.
-- A group's leaders can see reports on messages in their group's chat, but not on this page.
+- A group's leaders can see reports on messages in their group's chat, but not on this page, and they can't delete a message.

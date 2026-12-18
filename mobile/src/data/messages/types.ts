@@ -15,6 +15,9 @@ export type ChatPerson = {
 };
 
 export const DELETED_MEMBER = "Deleted member";
+
+/** Shown in place of a message a church admin removed. */
+export const REMOVED_BY_CHURCH = "Removed by the church";
 /** Someone whose name couldn't be read just now, which says nothing about whether they are still a member. */
 export const NAME_UNAVAILABLE = "Name unavailable";
 
@@ -60,6 +63,8 @@ export type ChatMessage = {
   at: string;
   edited: boolean;
   deleted: boolean;
+  /** A church admin removed it: the server said so, never another phone. */
+  removedByChurch: boolean;
   status: MessageStatus;
   reactions: ReactionInUse[];
   /** The message this one answers. */

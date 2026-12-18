@@ -146,6 +146,19 @@ describe("exportMessages", () => {
     expect(result.json).not.toContain("Wrong chat");
   });
 
+  it("leaves out a message a church admin removed", async () => {
+    const { c, ben, b, id, annSide } = await chat();
+    c.churchRemoves(id, annSide.get().messages[0].id);
+    await b.openConversation(ben.viewer, id);
+    await settled();
+
+    const result = await b.exportMessages(ben.viewer);
+    if (!result.ok) throw new Error(result.message);
+    const file = JSON.parse(result.json);
+    expect(file.conversations[0].messages.map((m: { text: string }) => m.text)).toEqual(["I had Tuesday."]);
+    expect(result.json).not.toContain("Who has Tuesday?");
+  });
+
   it("writes an account deleted after this phone kept its name as Deleted member", async () => {
     const { c, ben, b, id } = await chat();
     const benSide = await b.openConversation(ben.viewer, id);

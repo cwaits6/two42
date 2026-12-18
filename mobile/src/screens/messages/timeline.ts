@@ -65,7 +65,7 @@ function threads(messages: readonly ChatMessage[]): { rootOf: Map<string, string
       root = up;
     }
     rootOf.set(message.id, root);
-    if (!message.deleted) replies.set(root, [...(replies.get(root) ?? []), message]);
+    if (!message.deleted && !message.removedByChurch) replies.set(root, [...(replies.get(root) ?? []), message]);
   }
   return { rootOf, replies };
 }

@@ -146,6 +146,30 @@ describe("a photo's file", () => {
     }
   });
 
+  it("removes the opened copy when the photo is dropped while it is being written", async () => {
+    const { stored, photos, folder, disk } = setUp();
+    const kept = await photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 });
+    await photos.upload(CONVERSATION, kept);
+    expect(stored.size).toBe(1);
+    folder.files.clear();
+    const write = disk.write;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let started: () => void = () => undefined;
+    const writing = new Promise<void>((resolve) => (started = resolve));
+    disk.write = async (uri, bytes) => {
+      started();
+      await held;
+      return write(uri, bytes);
+    };
+    const opening = photos.open(CONVERSATION, kept);
+    await writing;
+    await photos.drop(CONVERSATION, [kept.id]);
+    release();
+    await expect(opening).resolves.toBeNull();
+    expect(folder.files.size).toBe(0);
+  });
+
   it("counts a file an earlier try already stored as uploaded", async () => {
     const { photos } = setUp({ upload: async () => "exists" });
     const kept = await photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 });
@@ -264,6 +288,25 @@ describe("photos between two phones", () => {
     expect(ann.folder.files.has(`${ANN}/photos/${id}/${sent.photos[0].id}.jpg`)).toBe(false);
     expect(benSide.get().messages.at(-1)).toMatchObject({ deleted: true, photos: [] });
     expect(ben.folder.files.has(copy)).toBe(false);
+  });
+
+  it("removes every opened copy when a church admin removes the message, and shows no photo on either phone", async () => {
+    const { c, ann, ben, id, annSide, benSide } = await talking();
+    annSide.send("Dinner", [], { photos: [{ uri: "file:///picked.jpg", w: 10, h: 10 }] });
+    await settled();
+    const sent = annSide.get().messages.at(-1)!;
+    await benSide.photo(sent.photos[0].id);
+    const copies = [`${ANN}/photos/${id}/${sent.photos[0].id}.jpg`, `${BEN}/photos/${id}/${sent.photos[0].id}.jpg`];
+    expect(ann.folder.files.has(copies[0])).toBe(true);
+    expect(ben.folder.files.has(copies[1])).toBe(true);
+
+    c.churchRemoves(id, sent.id);
+    await settled();
+    for (const side of [annSide, benSide]) {
+      expect(side.get().messages.at(-1)).toMatchObject({ text: "", removedByChurch: true, deleted: false, photos: [] });
+    }
+    expect(ann.folder.files.has(copies[0])).toBe(false);
+    expect(ben.folder.files.has(copies[1])).toBe(false);
   });
 
   it("keeps the order things were sent in when a text follows photos straight away", async () => {

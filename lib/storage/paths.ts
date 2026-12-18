@@ -10,12 +10,13 @@
 
 // A new kind also goes in the keys delete_person() collects, or a deleted
 // person's photo of that kind stays stored. `messages` keys are
-// `<org_id>/messages/<conversation_id>/<file>` in the message-photos bucket.
-export const STORAGE_KINDS = ["profiles", "family-members", "families", "events", "messages"] as const;
+// `<org_id>/messages/<conversation_id>/<file>` in the message-photos bucket;
+// `reports` keys are `<org_id>/reports/<report_id>/<n>.jpg` in report-photos.
+export const STORAGE_KINDS = ["profiles", "family-members", "families", "events", "messages", "reports"] as const;
 
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 
-export type StorageBucket = "avatars" | "event-images" | "message-photos";
+export type StorageBucket = "avatars" | "event-images" | "message-photos" | "report-photos";
 
 /**
  * Signed-URL lifetime. One hour matches the upload path's

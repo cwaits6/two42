@@ -36,7 +36,8 @@ says.
 | Each device's public credential key and public key packages, and who claimed each package for which conversation | Any private key, and any device's saved state |
 | Who blocked whom | |
 | Membership changes waiting for a commit | |
-| **A message someone reported**: the readable copy their phone sent, with their note | |
+| **A message someone reported**: the readable copy their phone sent, with their note, up to five earlier messages of the same conversation and the message's photos | |
+| Which messages a church admin removed, who removed each and when | |
 
 The left column, table by table:
 
@@ -51,16 +52,31 @@ The left column, table by table:
 | `conversation_pending_changes` | conversation, add or remove, the person and device it is about |
 | `removed_device_sends` | for a minute after a device is removed: its owner, how many rows it stored in its last minute, and when it was removed |
 | `blocked_people` | who blocked whom, and when |
-| `reported_messages` | the row reported, who reported it, who sent it, **the reporter's readable copy of the text**, their note, and how the report was closed |
+| `reported_messages` | the row reported, who reported it, who sent it, **the reporter's readable copy of the text**, how many photos the message has, their note, and how the report was closed |
+| `reported_message_context` | for a report, up to five earlier rows of the same conversation: which row, who sent it, **the reporter's readable copy of its text**, and whether it had a photo |
+| `message_removals` | the row a church admin removed, who removed it and when |
 | `storage_cleanup_pending` | the keys of photo files waiting to be removed |
 | Storage, `message-photos` | one encrypted file per photo, at `<org_id>/messages/<conversation_id>/<file>`, with who uploaded it and when |
+| Storage, `report-photos` | **a readable JPEG copy of each photo of a reported message**, at `<org_id>/reports/<report_id>/<n>.jpg`, with who uploaded it and when |
 
-`reported_messages.reported_text` is the one place the server holds what a
-message said. It is there because someone in the conversation chose to send
-it: their phone opens the message and sends the copy with the report, for
-church admins and, in a group chat, that group's leaders. The server cannot
-check the copy against the ciphertext, so a report is one person's account of
-a message, not proof of it.
+A report is the one place the server holds what a message said or showed:
+`reported_messages.reported_text`, `reported_message_context.body` and the
+files in `report-photos`. They are there because someone in the conversation
+chose to send them: their phone opens the reported message, up to five earlier
+ones and the message's photos, and sends the copies with the report, for
+church admins and, in a group chat, that group's leaders. An earlier message's
+photo is not copied, only noted. The server cannot check any copy against the
+ciphertext, so a report is one person's account of a conversation, not proof
+of it. The earlier-message copies and the photos are deleted with the
+reporter's account and with the conversation.
+
+A church admin can remove a reported message. The server cannot change or open
+the row, so a removal is a row in `message_removals`, written only for a
+church admin, that each phone reads when it reads the conversation: the phone
+then hides the message and shows that the church removed it. The ciphertext
+row stays where it is, so the order of the conversation and its epochs are
+untouched. A phone never hides a message because another phone said a church
+admin removed it.
 
 Nothing else on the server holds content: not a log line, not the realtime
 broadcast, which carries a conversation id and a sequence number, and not a

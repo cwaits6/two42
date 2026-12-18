@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-import type { ChatMessage, ChatPerson, ChatPhoto } from "@/data/messages/types";
+import { REMOVED_BY_CHURCH, type ChatMessage, type ChatPerson, type ChatPhoto } from "@/data/messages/types";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
@@ -18,7 +18,8 @@ export type LoadPhoto = (photoId: string) => Promise<string | null>;
 export type ReplyOriginal = { name: string; text: string } | null;
 
 /** The one line a faint copy or a list shows for a message. */
-export function messageLine(message: Pick<ChatMessage, "text" | "deleted" | "photos">): string {
+export function messageLine(message: Pick<ChatMessage, "text" | "deleted" | "removedByChurch" | "photos">): string {
+  if (message.removedByChurch) return REMOVED_BY_CHURCH;
   if (message.deleted) return "Message deleted";
   if (message.text) return message.text;
   return message.photos.length === 1 ? "Photo" : `${message.photos.length} photos`;
@@ -158,10 +159,16 @@ export function statusLine(message: Pick<ChatMessage, "status">, waitingFor: str
   }
 }
 
+/** What stands in for a message whose text is gone; null for one that still has it. */
+export function goneLine(message: Pick<ChatMessage, "deleted" | "removedByChurch">): string | null {
+  if (message.removedByChurch) return REMOVED_BY_CHURCH;
+  return message.deleted ? "Message deleted" : null;
+}
+
 export function bubbleLabel(message: ChatMessage, senderName: string, time: string, replyTo: string | null = null): string {
-  const photos =
-    message.deleted || message.photos.length === 0 ? null : message.photos.length === 1 ? "1 photo" : `${message.photos.length} photos`;
-  const text = message.deleted ? "Message deleted" : message.text || null;
+  const gone = goneLine(message);
+  const photos = gone || message.photos.length === 0 ? null : message.photos.length === 1 ? "1 photo" : `${message.photos.length} photos`;
+  const text = gone ?? (message.text || null);
   const reactions = message.reactions.map((r) => `${r.emoji} ${r.count}`).join(", ");
   return [
     message.mine ? "You" : senderName,
@@ -169,7 +176,7 @@ export function bubbleLabel(message: ChatMessage, senderName: string, time: stri
     photos,
     text,
     time,
-    message.edited && !message.deleted ? "Edited" : null,
+    message.edited && !gone ? "Edited" : null,
     reactions || null,
   ]
     .filter(Boolean)
@@ -217,6 +224,7 @@ export function MessageBubble({
   const status = mine ? statusLine(message, waitingFor) : null;
   const failed = message.status === "failed";
   const textColor = mine ? colors.white : colors.espresso;
+  const gone = goneLine(message);
   return (
     <View style={[styles.wrap, mine ? styles.right : styles.left]} testID={`message-${message.id}`}>
       {showSender && !mine ? (
@@ -224,7 +232,7 @@ export function MessageBubble({
           {senderName}
         </Text>
       ) : null}
-      {!message.deleted && message.photos.length > 0 && loadPhoto && onOpenPhoto ? (
+      {!gone && message.photos.length > 0 && loadPhoto && onOpenPhoto ? (
         <View style={[styles.grid, mine && styles.gridMine]} testID={`message-photos-${message.id}`}>
           {message.photos.map((photo, index) => (
             <PhotoTile
@@ -239,20 +247,20 @@ export function MessageBubble({
           ))}
         </View>
       ) : null}
-      {message.deleted || message.text ? (
+      {gone || message.text ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={bubbleLabel(message, senderName, time, replyToName)}
-          accessibilityHint={message.deleted ? undefined : "Press and hold to react or reply"}
+          accessibilityHint={gone ? undefined : "Press and hold to react or reply"}
           onPress={onPress}
-          onLongPress={message.deleted ? undefined : onLongPress}
+          onLongPress={gone ? undefined : onLongPress}
           delayLongPress={300}
           style={({ pressed }) => [styles.bubble, mine ? styles.mine : styles.theirs, pressed && styles.dim]}
           testID={`message-bubble-${message.id}`}
         >
-          {message.deleted ? (
+          {gone ? (
             <Text variant="body" color={mine ? colors.white : colors.muted} style={styles.deleted}>
-              Message deleted
+              {gone}
             </Text>
           ) : (
             <Text variant="body" color={textColor}>
@@ -281,7 +289,7 @@ export function MessageBubble({
           testID={`message-bubble-${message.id}`}
         />
       )}
-      {message.reactions.length > 0 && !message.deleted ? (
+      {message.reactions.length > 0 && !gone ? (
         <View style={[styles.reactions, mine && styles.reactionsRight]}>
           {message.reactions.map((reaction) => (
             <Pressable
@@ -298,7 +306,7 @@ export function MessageBubble({
           ))}
         </View>
       ) : null}
-      {message.edited && !message.deleted ? (
+      {message.edited && !gone ? (
         <Text variant="caption" color={colors.muted}>
           Edited
         </Text>

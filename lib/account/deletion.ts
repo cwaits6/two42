@@ -10,7 +10,7 @@ import { after } from "next/server";
 import { displayName } from "@/lib/names";
 import { personName, personNameOrEmail } from "@/lib/serving/display";
 import { notifyLeadersOfCancel } from "@/lib/serving/server";
-import { removeAvatarObjects, removeMessagePhotoObjects } from "@/lib/storage/delete";
+import { removeAvatarObjects, removeMessagePhotoObjects, removeReportPhotoObjects } from "@/lib/storage/delete";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { DeletionSummary, DeletionViewer } from "./deletionCopy";
 import { parseDeletionOutcomes } from "./deletionOutcomes";
@@ -149,6 +149,7 @@ interface DeletedPerson {
   preferred_name: string | null;
   photo_keys: string[];
   message_photo_keys?: string[];
+  report_photo_keys?: string[];
   opened_dates: { team_id: string; group_id: string; team_name: string; service_date: string }[];
 }
 
@@ -274,6 +275,7 @@ export async function deletePerson(
   const notRemoved = [
     ...(await removeAvatarObjects(orgId, person.photo_keys)),
     ...(await removeMessagePhotoObjects(orgId, person.message_photo_keys ?? [])),
+    ...(await removeReportPhotoObjects(orgId, person.report_photo_keys ?? [])),
   ];
   // After the response, so a slow or dropped send can't report a committed delete as failed.
   if (person.opened_dates.length > 0) {
