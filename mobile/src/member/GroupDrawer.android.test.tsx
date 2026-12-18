@@ -12,7 +12,6 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ navigate: mockNavigate, push: mockPush }),
   usePathname: () => mockPathname,
 }));
-jest.mock("../../assets/tabs/prayer.png", () => 1, { virtual: true });
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // The drawer's own animation needs native gestures; what matters here is what it holds and when it shows.

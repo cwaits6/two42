@@ -1,10 +1,7 @@
 import type { GroupMembership } from "@/data/types";
 import type { IconName } from "@/ui/Icon";
 
-/** Prayer draws the Group tab's own praying-hands image rather than a symbol. */
-export type GroupPageIcon = IconName | "prayer";
-
-export type GroupPage = { key: string; label: string; icon: GroupPageIcon; href: string };
+export type GroupPage = { key: string; label: string; icon: IconName; href: string };
 
 export type GroupPageSection = { title: string | null; pages: GroupPage[] };
 

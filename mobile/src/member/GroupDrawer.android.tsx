@@ -1,6 +1,6 @@
 import { usePathname, useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BackHandler, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Drawer } from "react-native-drawer-layout";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -108,15 +108,7 @@ function DrawerContent({ close }: { close: () => void }) {
                 style={[styles.item, on && { backgroundColor: roles.secondaryContainer }]}
                 testID={`drawer-${page.key}`}
               >
-                {page.icon === "prayer" ? (
-                  <Image
-                    // Praying hands with the symbol's sparkle layer left out, as on the Group tab.
-                    source={require("../../assets/tabs/prayer.png")}
-                    style={[styles.image, { tintColor: tint }]}
-                  />
-                ) : (
-                  <Icon name={page.icon} size={24} tintColor={tint} />
-                )}
+                <Icon name={page.icon} size={24} tintColor={tint} />
                 <Text variant="label" color={on ? roles.onSecondaryContainer : roles.onSurface} style={styles.itemLabel}>
                   {page.label}
                 </Text>
@@ -201,6 +193,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     overflow: "hidden",
   },
-  image: { width: 24, height: 24 },
   itemLabel: { flex: 1 },
 });

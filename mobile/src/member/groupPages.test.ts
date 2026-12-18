@@ -26,6 +26,7 @@ describe("groupPages", () => {
   it("adds Serving and Supper club where the Group tab shows them", () => {
     const sections = groupPages(group(false), { serving: true, supperClub: true });
     expect(labels(sections)[0][1]).toEqual(["Prayer", "Announcements", "Lessons", "Serving", "Supper club", "Give", "About"]);
+    expect(sections[0].pages.map((page) => page.icon)).toEqual(["prayer", "megaphone", "book", "handRaised", "dining", "gift", "info"]);
     expect(sections[0].pages.find((page) => page.key === "supper-club")?.href).toBe("/g/g1/group/supper-club");
   });
 
