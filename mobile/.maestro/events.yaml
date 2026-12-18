@@ -8,10 +8,7 @@ appId: app.two42.mobile
 ---
 - runFlow:
     file: sign-in.yaml
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 60000
+- runFlow: wait-for-home.yaml
 - runFlow:
     file: open-tab.yaml
     env:
