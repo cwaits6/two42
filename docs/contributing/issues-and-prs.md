@@ -2,6 +2,8 @@
 
 Linear (team **two42**, key `T42`) is the source of truth for planned work; it syncs both ways with GitHub Issues. Everything here applies equally to tickets written by people and by agents.
 
+How a ticket moves from Triage to Todo, and how a release is planned: [`workflow.md`](workflow.md).
+
 Use the words in [`CONTEXT.md`](../../CONTEXT.md) in titles and bodies — the ticket's vocabulary becomes the PR's, and the PR's becomes the product's.
 
 ---
