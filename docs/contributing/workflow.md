@@ -96,3 +96,23 @@ A route for releasing a single fix from a maintenance branch, without the rest o
 **High** is next in line: it goes to the top of Todo, waits for a free run and ships in the normal release.
 
 Anything else follows the normal path.
+
+---
+
+## Contributions from outside
+
+People outside the project work in GitHub. They don't need a Linear account: GitHub issues sync into Linear and arrive in **Triage**.
+
+**Start with an issue.** An issue in Todo is ready for a pull request. Anything else needs agreement on the issue first, so nobody builds something that won't be taken.
+
+**A pull request with no issue** fails the check that every pull request closes its tickets. That is the cue to decide:
+
+- **Wanted:** a ticket is created for it, and the pull request adds the ticket's closing line. The ticket goes to Todo, since the work is the proposal.
+- **Wanted, but not this way:** the idea becomes an issue in Triage, with what would need to change, and goes through the normal path.
+- **Not wanted:** the pull request is closed with a short reason and a link to this page.
+
+A pull request that adds or changes a screen shows screenshots. The maintainer approves them there, as the design, before the code is reviewed.
+
+Outside pull requests are reviewed like any other, and **the maintainer merges them**: the rule that lets a Todo ticket merge without asking doesn't cover work that started outside Todo. Pull requests from forks run CI without the repository's secrets, so the jobs that need them skip.
+
+When it merges, its issue closes, the Linear ticket goes to Done, and the change appears in the next release's changelog under the contributor's commit.
