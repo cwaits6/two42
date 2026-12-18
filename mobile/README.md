@@ -588,6 +588,13 @@ project), links from email opening the app, and **Add to calendar**, which
 answers "Couldn't open your calendar" because the calendar module's form is
 iPhone-only.
 
+Messages works on Android for direct messages: the list, a conversation, the
+composer, reactions, edit, delete and New message with one person. The
+OpenMLS library is the one in `modules/two42-mls` (its Android libraries are
+committed for `arm64-v8a` and `x86_64`), and `modules/two42-files` keeps the
+messages folder under the app's no-backup files. Starting a named chat, Leave
+chat, photos, and report and block are not on Android yet.
+
 ### The Android frame
 
 On Android the app moves around the Material way, while the iPhone keeps its
@@ -609,9 +616,21 @@ reached the app on the emulator and left the app from any screen.
 | Top bar of a tab | `src/screens/TabHeader.android.tsx` |
 | Floating Add button | `src/ui/AddFab.android.tsx`, placed by a `Platform.OS === "android"` branch beside each iPhone Add |
 | Material color roles | `src/ui/material.ts` |
+| Messages | `src/screens/messages/*.android.tsx`, and the conversation's two route files, `index.android.tsx` and `details.android.tsx` under `src/app/(member)/g/[groupId]/messages/[conversationId]/` |
 
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
+
+Android's `colors` hold light values only, so the Messages files take this
+mode's values from `useMaterial()` in `parts.android.tsx` and pass a color to
+every text and icon; that is what makes them follow Light and Dark. A message
+shows its time when tapped, press and hold opens a bottom sheet the system
+Back closes, and the logic (`timeline`, `listRows`, `mentions`, the hooks) is
+the iPhone's own, imported. An Android file cannot import from the iPhone file
+of the same name, because that name resolves to itself on Android, so the few
+helpers the iPhone screens export (`typingLine`, `statusLine`, `bubbleLabel`,
+`MESSAGE_MAX`, `leaveTitle`) are copied, and `screens.android.test.tsx` fails
+when a copy and its owner differ.
 
 Three controls have an Android file beside the iPhone one in `src/ui/`, each
 a plain stand-in until Android gets its own look:

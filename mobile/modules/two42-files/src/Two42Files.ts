@@ -12,9 +12,9 @@ type NativeFiles = {
 };
 
 /**
- * The messages folder: Application Support/messages, left out of iCloud and
- * computer backups, readable after the phone's first unlock. Every path is
- * relative to it. Null where the module isn't built in, which today is
- * anything but an iPhone.
+ * The messages folder: Application Support/messages on an iPhone and
+ * no_backup/messages in the app's files on Android, left out of backups and
+ * readable after the phone's first unlock. Every path is relative to it. Null
+ * where the module isn't built in.
  */
 export const messagesFolder: NativeFiles | null = requireOptionalNativeModule<NativeFiles>("Two42Files");
