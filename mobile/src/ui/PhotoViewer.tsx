@@ -26,6 +26,7 @@ import {
   clampTranslation,
   doubleTapScale,
   dragOpacity,
+  fittedSize,
   shouldDismiss,
   translationAbout,
 } from "./photoZoom";
@@ -47,12 +48,26 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
   const x = useSharedValue(0);
   const y = useSharedValue(0);
   const pinching = useSharedValue(false);
+  // The photo's own size, from its load; 0 until then, when it is taken to fill the frame.
+  const natural = useSharedValue({ width: 0, height: 0 });
+
+  // The limits come from the photo as fitted, since a photo with another shape than the frame leaves bands.
+  const clampX = (translation: number, to: number) => {
+    "worklet";
+    const fitted = fittedSize(natural.get().width, natural.get().height, width, height);
+    return clampTranslation(translation, to, fitted.width, width);
+  };
+  const clampY = (translation: number, to: number) => {
+    "worklet";
+    const fitted = fittedSize(natural.get().width, natural.get().height, width, height);
+    return clampTranslation(translation, to, fitted.height, height);
+  };
 
   // A turned device changes the limits, and a photo placed for the old frame can sit outside the new one.
   useEffect(() => {
-    x.set(clampTranslation(x.get(), scale.get(), width));
-    y.set(clampTranslation(y.get(), scale.get(), height));
-  }, [width, height, x, y, scale]);
+    x.set(clampX(x.get(), scale.get()));
+    y.set(clampY(y.get(), scale.get()));
+  });
 
   const pinch = usePinchGesture({
     onActivate: () => {
@@ -61,8 +76,8 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
     onUpdate: (e) => {
       const from = scale.get();
       const to = clampScale(from * e.scaleChange);
-      x.set(clampTranslation(translationAbout(e.focalX - width / 2, x.get(), from, to), to, width));
-      y.set(clampTranslation(translationAbout(e.focalY - height / 2, y.get(), from, to), to, height));
+      x.set(clampX(translationAbout(e.focalX - width / 2, x.get(), from, to), to));
+      y.set(clampY(translationAbout(e.focalY - height / 2, y.get(), from, to), to));
       scale.set(to);
     },
     onFinalize: () => {
@@ -80,8 +95,8 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
     onUpdate: (e) => {
       if (pinching.get()) return;
       if (scale.get() > MIN_SCALE) {
-        x.set(clampTranslation(x.get() + e.changeX, scale.get(), width));
-        y.set(clampTranslation(y.get() + e.changeY, scale.get(), height));
+        x.set(clampX(x.get() + e.changeX, scale.get()));
+        y.set(clampY(y.get() + e.changeY, scale.get()));
       } else {
         y.set(y.get() + e.changeY);
       }
@@ -101,8 +116,8 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
       const from = scale.get();
       const to = doubleTapScale(from);
       scale.set(withTiming(to));
-      x.set(withTiming(clampTranslation(translationAbout(e.x - width / 2, x.get(), from, to), to, width)));
-      y.set(withTiming(clampTranslation(translationAbout(e.y - height / 2, y.get(), from, to), to, height)));
+      x.set(withTiming(clampX(translationAbout(e.x - width / 2, x.get(), from, to), to)));
+      y.set(withTiming(clampY(translationAbout(e.y - height / 2, y.get(), from, to), to)));
     },
   });
 
@@ -126,6 +141,7 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
                 source={{ uri: link }}
                 recyclingKey={photo.stored}
                 contentFit="contain"
+                onLoad={(e) => natural.set({ width: e.source.width, height: e.source.height })}
                 accessible
                 accessibilityRole="image"
                 accessibilityLabel={photo.label}

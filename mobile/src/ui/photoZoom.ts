@@ -14,10 +14,29 @@ export function clampScale(scale: number): number {
   return Math.min(Math.max(scale, MIN_SCALE), MAX_SCALE);
 }
 
-/** A translation kept within what the zoom pushed past the frame's edge, so the photo never leaves the screen. */
-export function clampTranslation(translation: number, scale: number, frame: number): number {
+/**
+ * The size a photo of `width` by `height` takes when fitted whole inside the frame, as
+ * `contentFit="contain"` places it. Before the photo's own size is known it is taken to fill the frame.
+ */
+export function fittedSize(
+  width: number,
+  height: number,
+  frameWidth: number,
+  frameHeight: number,
+): { width: number; height: number } {
   "worklet";
-  const limit = Math.max(0, (frame * (scale - 1)) / 2);
+  if (width <= 0 || height <= 0) return { width: frameWidth, height: frameHeight };
+  const fit = Math.min(frameWidth / width, frameHeight / height);
+  return { width: width * fit, height: height * fit };
+}
+
+/**
+ * A translation kept within how far the zoomed photo reaches past the frame's edge, so the photo
+ * never leaves the screen. `fitted` is the photo's size along this axis at rest, `frame` the frame's.
+ */
+export function clampTranslation(translation: number, scale: number, fitted: number, frame: number): number {
+  "worklet";
+  const limit = Math.max(0, (fitted * scale - frame) / 2);
   return Math.min(Math.max(translation, -limit), limit);
 }
 
