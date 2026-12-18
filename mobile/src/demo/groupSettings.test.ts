@@ -1,4 +1,7 @@
+import type { Viewer } from "@/data/types";
+
 import { createDemoBackend } from "./backend";
+import { createDemoGroupSettingsStore } from "./groupSettings";
 import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
 
 const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((g) => g.id);
@@ -23,6 +26,40 @@ describe("demo group settings", () => {
       backend.saveGroupDetails(viewer, GROUP_B, { group: { name: "Group B", description: "Tuesdays at 7" }, settings: { supper_club_enabled: true } }),
     ).resolves.toEqual({ ok: true });
     expect(await backend.groupDetails(viewer, GROUP_B)).toMatchObject({ description: "Tuesdays at 7", fields: { supperClub: true } });
+  });
+
+  it("starts every group with its chat on, and saves the switch", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    expect((await backend.groupDetails(viewer, GROUP_B)).chatEnabled).toBe(true);
+    await expect(backend.saveGroupDetails(viewer, GROUP_B, { settings: { chat_enabled: false } })).resolves.toEqual({ ok: true });
+    expect((await backend.groupDetails(viewer, GROUP_B)).chatEnabled).toBe(false);
+  });
+
+  it("titles the group's chat and its teams' chats with the group's saved name", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    await expect(backend.saveGroupDetails(viewer, GROUP_B, { group: { name: "Tuesday Group", description: null } })).resolves.toEqual({ ok: true });
+    const titles = (await backend.conversations(viewer)).filter((r) => r.kind === "group" || r.kind === "team").map((r) => r.title);
+    expect(titles).toContain("Tuesday Group");
+    expect(titles.some((t) => t === "Group B" || t.endsWith(" · Group B"))).toBe(false);
+  });
+
+  it("answers whether a group's chat is on for the demo's Messages", async () => {
+    const store = createDemoGroupSettingsStore({
+      me: () => "p1",
+      group: (groupId) => (groupId === GROUP_B ? { name: "Group B", description: null } : undefined),
+      roster: () => [{ profileId: "p1", leader: true }],
+      named: () => ({ first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null }),
+      hasLogin: () => true,
+      teams: () => [],
+      changed: () => {},
+      granted: () => {},
+      grants: {},
+    });
+    expect(store.groupChatOn(GROUP_B)).toBe(true);
+    await store.backend.saveGroupDetails({} as Viewer, GROUP_B, { settings: { chat_enabled: false } });
+    expect(store.groupChatOn(GROUP_B)).toBe(false);
+    await store.backend.saveGroupDetails({} as Viewer, GROUP_B, { settings: { chat_enabled: true } });
+    expect(store.groupChatOn(GROUP_B)).toBe(true);
   });
 
   it("refuses a member's writes as the policies do", async () => {

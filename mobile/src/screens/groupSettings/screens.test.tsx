@@ -93,6 +93,7 @@ jest.mock("@/services", () => ({
     setJoinPolicy: jest.fn(),
     groupPermissions: jest.fn(),
     savePermissions: jest.fn(),
+    messagesEnabled: jest.fn(),
   },
 }));
 
@@ -385,9 +386,12 @@ describe("Details", () => {
     reminders: { enabled: true, defaultDays: 1 },
     supperClub: false,
   };
-  const details = { name: "Group A", description: "Thursdays", fields };
+  const details = { name: "Group A", description: "Thursdays", fields, chatEnabled: true };
 
-  beforeEach(() => b.prayerTeamSetting.mockResolvedValue({ teams: [], currentId: null }));
+  beforeEach(() => {
+    b.prayerTeamSetting.mockResolvedValue({ teams: [], currentId: null });
+    b.messagesEnabled.mockResolvedValue(false);
+  });
 
   it("saves only what changed and says so", async () => {
     b.groupDetails.mockResolvedValue(details);
@@ -404,6 +408,36 @@ describe("Details", () => {
     });
     expect(await screen.findByText("Group saved.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState.disabled).toBe(true);
+  });
+
+  it.each([
+    ["while the church has Messages off", () => b.messagesEnabled.mockResolvedValue(false)],
+    ["when Messages couldn't be read", () => b.messagesEnabled.mockRejectedValue(new Error("offline"))],
+  ])("shows the rest of Details and no Group chat switch %s", async (_, answer) => {
+    answer();
+    b.groupDetails.mockResolvedValue(details);
+    await withGroup(<Details />);
+    await screen.findByLabelText("Supper club");
+    expect(screen.queryByLabelText("Group chat")).toBeNull();
+  });
+
+  it("saves the Group chat switch with the rest of Details, only when it changed", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.messagesEnabled.mockResolvedValue(true);
+    b.saveGroupDetails.mockResolvedValue({ ok: true });
+    await withGroup(<Details />);
+    const chat = await screen.findByLabelText("Group chat");
+    expect(chat.props.value).toBe(true);
+    expect(screen.getByText(/^Gives everyone in the group one chat in the two42 app\. .* New members see messages from when they joined\.$/)).toBeTruthy();
+    await fireEvent(screen.getByLabelText("Supper club"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(b.saveGroupDetails).toHaveBeenLastCalledWith(viewer, "g1", { settings: { supper_club_enabled: true } });
+    await screen.findByText("Group saved.");
+    await fireEvent(screen.getByLabelText("Group chat"), "valueChange", false);
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(b.saveGroupDetails).toHaveBeenLastCalledWith(viewer, "g1", { settings: { chat_enabled: false } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState.disabled).toBe(true));
+    expect(screen.getByLabelText("Group chat").props.value).toBe(false);
   });
 
   it("asks for a name before saving", async () => {

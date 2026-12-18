@@ -204,7 +204,7 @@ describe("Details' draft", () => {
     reminders: { enabled: true, defaultDays: 1 },
     supperClub: false,
   };
-  const saved: DetailsDraft = { name: "Group A", description: "Thursdays", fields };
+  const saved: DetailsDraft = { name: "Group A", description: "Thursdays", fields, chatEnabled: true };
 
   it("sends nothing when nothing changed, and treats changed space alone as no change", () => {
     expect(detailsSave(saved, saved)).toEqual({});
@@ -231,11 +231,25 @@ describe("Details' draft", () => {
   });
 
   it("moves only the baseline of each part that landed", () => {
-    const sent = detailsSave(saved, { name: "New", description: "", fields: { ...fields, color: "#336699", supperClub: true } });
-    expect(savedAfter(saved, sent, ["group"])).toEqual({ name: "New", description: "", fields });
+    const sent = detailsSave(saved, { ...saved, name: "New", description: "", fields: { ...fields, color: "#336699", supperClub: true } });
+    expect(savedAfter(saved, sent, ["group"])).toEqual({ ...saved, name: "New", description: "" });
     expect(savedAfter(saved, sent, ["group", "color"]).fields.color).toBe("#336699");
     expect(savedAfter(saved, sent, ["group", "color", "settings"]).fields).toEqual({ ...fields, color: "#336699", supperClub: true });
     expect(savedAfter(saved, sent, [])).toEqual(saved);
+  });
+
+  it("sends Group chat with the settings only when the switch changed, and moves its baseline once they land", () => {
+    const off = { ...saved, chatEnabled: false };
+    expect(detailsChanged(detailsSave(saved, saved))).toBe(false);
+    expect(detailsSave(saved, off)).toEqual({ settings: { chat_enabled: false } });
+    expect(detailsSave(off, saved)).toEqual({ settings: { chat_enabled: true } });
+    expect(detailsSave(saved, { ...off, fields: { ...fields, supperClub: true } })).toEqual({
+      settings: { supper_club_enabled: true, chat_enabled: false },
+    });
+    const sent = detailsSave(saved, off);
+    expect(savedAfter(saved, sent, ["settings"]).chatEnabled).toBe(false);
+    expect(savedAfter(saved, sent, []).chatEnabled).toBe(true);
+    expect(savedAfter(off, detailsSave(off, { ...off, fields: { ...fields, supperClub: true } }), ["settings"]).chatEnabled).toBe(false);
   });
 
   it("counts the team members a leader can't see as the web words them", () => {

@@ -23,7 +23,19 @@ import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
-import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay, withSchedule, type SettingsDraft } from "./teamSettingsDraft";
+import {
+  dateKey,
+  keyDate,
+  settingsDraft,
+  settingsErrors,
+  settingsInput,
+  TEAM_CHAT_HELP,
+  TEAM_CHAT_NOT_CHANGED,
+  teamChatChange,
+  toggleDay,
+  withSchedule,
+  type SettingsDraft,
+} from "./teamSettingsDraft";
 import { teamPageNotice, teamsPageNotice } from "./teamNotices";
 
 const ROUTE = "/g/[groupId]/group/serving/team-settings";
@@ -33,8 +45,22 @@ export function TeamSettingsForm() {
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
   const { viewer } = useGroup();
   const router = useRouter();
-  const { state, reload } = useLoad(() => backend.servingTeamSettings(viewer, teamId), [teamId], ROUTE);
-  if (state.status === "ready") return <SettingsFields teamId={teamId} settings={state.data} />;
+  const { state, reload } = useLoad(
+    async () => {
+      const [settings, teamChat] = await Promise.all([
+        backend.servingTeamSettings(viewer, teamId),
+        // Null while the church has Messages off. Only the Team chat switch waits on these, so a failed read hides it and nothing else.
+        backend
+          .messagesEnabled(viewer)
+          .then((on) => (on ? backend.servingTeamChat(viewer, teamId) : null))
+          .catch(() => null),
+      ]);
+      return { settings, teamChat };
+    },
+    [teamId],
+    ROUTE,
+  );
+  if (state.status === "ready") return <SettingsFields teamId={teamId} settings={state.data.settings} teamChat={state.data.teamChat} />;
   return (
     <>
       <Stack.Screen options={{ title: "Team settings" }} />
@@ -49,16 +75,29 @@ export function TeamSettingsForm() {
   );
 }
 
-function SettingsFields({ teamId, settings }: { teamId: string; settings: ServingTeamSettings | null }) {
+function SettingsFields({
+  teamId,
+  settings,
+  teamChat,
+}: {
+  teamId: string;
+  settings: ServingTeamSettings | null;
+  /** Null hides the switch. */
+  teamChat: boolean | null;
+}) {
   const { viewer } = useGroup();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const router = useRouter();
-  const [initial] = useState(() => settingsDraft(settings));
+  const [initial, setInitial] = useState(() => settingsDraft(settings, teamChat ?? undefined));
   const [draft, setDraft] = useState<SettingsDraft>(initial);
   const [errors, setErrors] = useState<{ weeks?: string; dates?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  // Set when a chat change went unanswered and the server couldn't be asked which value it has.
+  const chatUnknown = useRef(false);
+  // What the server last stored, so a later save keeps a value the form no longer shows.
+  const stored = useRef<Pick<ServingTeamSettings, "window_weeks" | "send_hour"> | null>(settings);
   const weeksInput = useRef<TextInputInstance>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const today = keyDate(todayIn(viewer.timeZone), new Date());
@@ -87,17 +126,39 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
     saving.current = true;
     setBusy(true);
     setFailure(null);
+    const input = settingsInput(draft, stored.current);
     const result = await backend
-      .servingSaveSettings(viewer, teamId, settingsInput(draft, settings))
+      .servingSaveSettings(viewer, teamId, input)
       .catch(() => ({ ok: false, message: "Couldn't save the team settings. Try again." }));
+    // With the server's value unknown, the switch is written as it stands even when it matches the baseline.
+    const chat = !result.ok ? null : chatUnknown.current ? draft.teamChat : teamChatChange(initial, draft);
+    let has: boolean | null = null;
+    let chatSaved = chat === null || (await backend.servingSetTeamChat(teamId, chat).catch(() => ({ ok: false }))).ok;
+    if (chat !== null && !chatSaved) {
+      // A failed answer can follow a change the server did make, so the server is asked which it has.
+      has = await backend.servingTeamChat(viewer, teamId).catch(() => null);
+      chatSaved = has === chat;
+      chatUnknown.current = has === null;
+    } else if (chat !== null) {
+      chatUnknown.current = false;
+    }
     saving.current = false;
     setBusy(false);
+    if (result.ok) stored.current = { window_weeks: input.window_weeks, send_hour: input.send_hour };
     if (!result.ok) {
       setFailure(result.message);
       return;
     }
     (from === "teams" ? teamsPageNotice : teamPageNotice).leave(result);
     publishServingChange();
+    if (!chatSaved) {
+      // What did save is the new baseline, with the switch back where the server has it.
+      const landed = { ...draft, teamChat: has ?? initial.teamChat };
+      setInitial(landed);
+      setDraft(landed);
+      setFailure(TEAM_CHAT_NOT_CHANGED);
+      return;
+    }
     router.back();
   }
 
@@ -254,6 +315,18 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
             testID="team-settings-hour"
           />
         </RowGroup>
+        {teamChat !== null ? (
+          <Card>
+            <SwitchRow
+              label="Team chat"
+              detail={TEAM_CHAT_HELP}
+              value={draft.teamChat}
+              onChange={(on) => set("teamChat", on)}
+              disabled={busy}
+              testID="team-settings-chat"
+            />
+          </Card>
+        ) : null}
         <Text variant="caption" color={colors.muted}>
           * Required
         </Text>

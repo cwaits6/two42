@@ -3,7 +3,7 @@ import { pathToFileURL } from "url";
 
 import { ICON_CHOICES, iconChoice } from "./iconChoices";
 import { canDeleteTeam, hiddenLine, matchesQuery, nextTeamOrder, rosterRowActions, teamPageTools, teamsPageAccess } from "./teamManage";
-import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay, withSchedule } from "./teamSettingsDraft";
+import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, teamChatChange, toggleDay, withSchedule } from "./teamSettingsDraft";
 
 const REPO = new URL("../../../../", pathToFileURL(`${__dirname}/`));
 
@@ -166,7 +166,26 @@ describe("Team settings", () => {
       extraWeeks: 0,
       sendHour: 9,
       sendHourChosen: false,
+      teamChat: true,
     });
+  });
+
+  it("starts Team chat where the team has it", () => {
+    expect(settingsDraft(null, false).teamChat).toBe(false);
+    expect(settingsDraft(null, true).teamChat).toBe(true);
+  });
+
+  it("dirties the draft with Team chat and saves it only when the switch changed", () => {
+    const saved = settingsDraft(null, true);
+    expect(teamChatChange(saved, { ...saved, extraWeeks: 2 })).toBeNull();
+    const off = { ...saved, teamChat: false };
+    expect(JSON.stringify(off)).not.toBe(JSON.stringify(saved));
+    expect(teamChatChange(saved, off)).toBe(false);
+    expect(teamChatChange(off, saved)).toBe(true);
+  });
+
+  it("keeps Team chat out of the row the other settings save", () => {
+    expect(settingsInput({ ...settingsDraft(null, true), teamChat: false }, null)).not.toHaveProperty("teamChat");
   });
 
   it("starts Set dates with a week from today, and keeps dates already held", () => {

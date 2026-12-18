@@ -2,9 +2,11 @@ import type { WriteResult } from "@/data/backend";
 import {
   DELETED_MEMBER,
   REMOVED_BY_CHURCH,
+  deletedLine,
   type ChatMessage,
   type ChatPerson,
   type ChatPhoto,
+  type ConversationKind,
   type ConversationRow,
   type ConversationView,
   type MessageStatus,
@@ -67,6 +69,26 @@ const PARTNERS = [
   "a0000000-0000-0000-0000-000000000110",
 ];
 
+/** A group's or a team's chat as the group and team fixtures have it now. */
+export type DemoSharedChat = {
+  kind: "group" | "team";
+  /** The group's id, or the team's. */
+  id: string;
+  /** The group's name, or "<team> · <group>". */
+  title: string;
+  /** The group's or team's chat switch. */
+  on: boolean;
+  members: string[];
+  /** The group's leaders, or the team's leads. */
+  leads: string[];
+};
+
+/** The conversation a demo group's or team's chat is. */
+export function demoSharedChatId(kind: "group" | "team", id: string): string {
+  // The source id's first and last parts both go in: fixture groups differ in either.
+  return `ce${kind === "group" ? "6" : "7"}00000-${id.slice(0, 4)}-${id.slice(4, 8)}-0000-${id.slice(-12)}`;
+}
+
 export type DemoMessagesWorld = {
   name(profileId: string): NameParts;
   /** The stored value of the person's photo. */
@@ -76,6 +98,8 @@ export type DemoMessagesWorld = {
   /** Whether the person's account was deleted. */
   gone(profileId: string): boolean;
   now?: () => number;
+  /** Every group's and team's chat; absent where the fixtures have no groups. */
+  sharedChats?: () => DemoSharedChat[];
   /** A bundled picture the demo chat shows as a sent photo. */
   samplePhoto?: () => { uri: string; w: number; h: number } | null;
   /** Runs something later and returns its cancel; tests pass their own so nothing sleeps. */
@@ -97,14 +121,20 @@ type Message = {
   reactions: { emoji: string; by: string[] }[];
   replyTo?: string;
   photos?: (ChatPhoto & { uri: string })[];
+  removedBy?: "leader" | "teamLead";
 };
 
 type Conversation = {
   id: string;
-  kind: "direct" | "chat";
+  kind: ConversationKind;
   name: string | null;
-  /** Everyone in it but the viewer. */
+  /** Everyone in it but the viewer; for a group's or team's chat, read from the fixtures instead. */
   people: string[];
+  /** The group or team whose chat this is. */
+  of?: string;
+  joinedLate?: boolean;
+  /** Who has seen the message `seenId` names, in a group's or team's chat. */
+  seenBy?: string[];
   messages: Message[];
   createdAt: string;
   unread: number;
@@ -262,14 +292,80 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     };
   }
 
+  const sharedOf = (c: Conversation): DemoSharedChat | null =>
+    c.kind === "group" || c.kind === "team" ? (world.sharedChats?.().find((chat) => chat.kind === c.kind && chat.id === c.of) ?? null) : null;
+
+  /** Everyone in the conversation but the viewer. */
+  const peopleIn = (c: Conversation, me: string): string[] => (c.of ? (sharedOf(c)?.members ?? []).filter((id) => id !== me) : c.people);
+
+  /** Whether the viewer has the conversation now: a group's or team's chat only while it is on and they are in it. */
+  const readable = (c: Conversation, me: string): boolean => {
+    if (!c.of) return true;
+    const chat = sharedOf(c);
+    return demoMessages.on && !!chat && chat.on && chat.members.includes(me);
+  };
+
+  const leads = (c: Conversation, me: string): boolean => sharedOf(c)?.leads.includes(me) ?? false;
+
+  /** A group's or team's chat the viewer has not opened yet gets its fixture messages. */
+  function seedShared(w: World, me: string): void {
+    for (const chat of world.sharedChats?.() ?? []) {
+      const id = demoSharedChatId(chat.kind, chat.id);
+      if (!chat.members.includes(me) || w.conversations.some((c) => c.id === id)) continue;
+      const [a, b] = chat.members.filter((m) => m !== me);
+      const ago = (ms: number) => new Date(now() - ms).toISOString();
+      let n = 0;
+      const message = (senderId: string, text: string, msAgo: number, more: Partial<Message> = {}): Message => ({
+        id: `ce8${chat.kind === "group" ? "0" : "1"}0000-${chat.id.slice(0, 4)}-${chat.id.slice(4, 8)}-${String(++n).padStart(4, "0")}-${chat.id.slice(-12)}`,
+        senderId,
+        text,
+        mentions: [],
+        at: ago(msAgo),
+        edited: false,
+        deleted: false,
+        status: "sent",
+        reactions: [],
+        ...more,
+      });
+      const group = chat.kind === "group";
+      const messages: Message[] = [];
+      if (a) messages.push(message(a, group ? "Who is bringing snacks on Thursday?" : "Thanks for serving this week.", 26 * 60 * MINUTE));
+      if (group && b) messages.push(message(b, "", 25 * 60 * MINUTE, { deleted: true, removedBy: "leader" }));
+      if (group && b) messages.push(message(b, "We can bring drinks.", 24 * 60 * MINUTE));
+      const mine = message(me, group ? "I can bring fruit." : "Glad to help.", 23 * 60 * MINUTE);
+      messages.push(mine);
+      w.conversations.push({
+        id,
+        kind: chat.kind,
+        of: chat.id,
+        name: null,
+        people: [],
+        messages,
+        createdAt: ago(5 * DAY),
+        unread: 0,
+        firstUnreadId: null,
+        seenId: group && a ? mine.id : null,
+        seenBy: group ? [a, b].filter((p): p is string => !!p) : [],
+        joinedLate: group,
+        waiting: false,
+        notJoined: false,
+        replies: false,
+        typing: [],
+        open: new Set(),
+      });
+    }
+  }
+
   function worldOf(me: string): World {
     let found = worlds.get(me);
     if (!found) worlds.set(me, (found = seed(me)));
+    seedShared(found, me);
     return found;
   }
 
-  const titleOf = (c: Conversation) => {
-    const people = c.people.map(person);
+  const titleOf = (c: Conversation, me: string) => {
+    if (c.of) return sharedOf(c)?.title ?? (c.kind === "group" ? "Group chat" : "Team chat");
+    const people = peopleIn(c, me).map(person);
     if (c.kind === "direct") return people[0]?.name ?? DELETED_MEMBER;
     return c.name ?? people.map((p) => p.firstName).join(", ");
   };
@@ -298,23 +394,29 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     reactions: reactionsOf(m, me),
     replyTo: m.replyTo ?? null,
     photos: m.deleted || m.removedByChurch ? [] : (m.photos ?? []).map(({ id, w, h }) => ({ id, w, h })),
+    removedBy: m.deleted ? (m.removedBy ?? null) : null,
   });
 
   function view(c: Conversation, me: string, shown: number): ConversationView {
-    const people = c.people.map(person);
+    const current = peopleIn(c, me);
+    const people = current.map(person);
+    const former = [...new Set(c.messages.map((m) => m.senderId))].filter((id) => id !== me && !current.includes(id)).map(person);
     return {
       id: c.id,
       kind: c.kind,
-      title: titleOf(c),
+      title: titleOf(c, me),
       name: c.name,
       people,
+      former,
       messages: c.messages.slice(-shown).map((m) => shownMessage(m, me)),
       hasOlder: c.messages.length > shown,
       firstUnreadId: c.firstUnreadId,
-      joinedLate: false,
+      joinedLate: c.joinedLate === true,
       waitingFor: c.waiting ? (people[0]?.firstName ?? null) : null,
       notJoinedFor: c.notJoined ? (people[0]?.firstName ?? null) : null,
       seenId: c.seenId,
+      seenBy: c.seenId ? (c.seenBy ?? []).map(person) : [],
+      canRemoveOthers: leads(c, me),
       typing: c.typing,
     };
   }
@@ -327,14 +429,14 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
   const textOf = (m: Message) => m.text || ((m.photos?.length ?? 0) === 1 ? "Photo" : `${m.photos?.length ?? 0} photos`);
 
   function row(c: Conversation, me: string): ConversationRow {
-    const people = c.people.map(person);
+    const people = peopleIn(c, me).map(person);
     const last = c.messages[c.messages.length - 1];
     return {
       id: c.id,
       kind: c.kind,
-      title: titleOf(c),
+      title: titleOf(c, me),
       people,
-      preview: !last ? null : last.removedByChurch ? REMOVED_BY_CHURCH : last.deleted ? "Message deleted" : last.senderId === me ? `You: ${textOf(last)}` : textOf(last),
+      preview: !last ? null : last.removedByChurch ? REMOVED_BY_CHURCH : last.deleted ? deletedLine(last.removedBy) : last.senderId === me ? `You: ${textOf(last)}` : textOf(last),
       at: last?.at ?? c.createdAt,
       unread: c.unread,
       notJoinedFor: c.notJoined ? (people[0]?.firstName ?? null) : null,
@@ -383,7 +485,11 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       handle.timers.add(timer);
     };
     const find = (id: string) => c.messages.find((m) => m.id === id);
+    // A group's or team's chat turned off, or left, takes every change too, as openConversation does.
+    const shut = () => !readable(c, me);
+    const SHUT: WriteResult = { ok: false, message: "You're no longer in this chat." };
     const mine = (id: string): Message | WriteResult => {
+      if (shut()) return SHUT;
       const found = find(id);
       if (!found || found.deleted) return { ok: false, message: "That message is gone." };
       if (found.senderId !== me) return { ok: false, message: "You can only change your own messages." };
@@ -391,7 +497,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     };
 
     function reply() {
-      const other = person(c.people[0]);
+      const other = person(peopleIn(c, me)[0]);
       after(TYPING_MS, false, () => {
         c.typing = [other.firstName];
         changed(w, c, me);
@@ -431,6 +537,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         handle.store.set(view(c, me, handle.shown));
       },
       send(text, mentions, extras = {}) {
+        if (shut()) return;
         const trimmed = text.trim();
         const photos = (extras.photos ?? []).slice(0, 4).map((p) => ({ id: newId(w, "4"), uri: p.uri, w: p.w, h: p.h }));
         if (!trimmed && photos.length === 0) return;
@@ -449,13 +556,20 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
           reactions: [],
         };
         c.messages.push(message);
+        // Seen sits under the latest message, and nobody has read this one yet.
+        if (c.of) {
+          c.seenId = null;
+          c.seenBy = [];
+        }
         if (c.waiting) changed(w, c, me);
         else deliver(message, trimmed === DEMO_FAILING_TEXT);
       },
       async photo(photoId) {
+        if (shut()) return null;
         return c.messages.flatMap((m) => (m.deleted ? [] : (m.photos ?? []))).find((p) => p.id === photoId)?.uri ?? null;
       },
       retry(messageId) {
+        if (shut()) return;
         const found = find(messageId);
         // A message already on its way is left alone, so two taps send it once.
         if (found?.status === "failed") deliver(found, false);
@@ -468,13 +582,23 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         return { ok: true };
       },
       async remove(messageId) {
+        if (shut()) return SHUT;
+        const theirs = find(messageId);
+        if (theirs && !theirs.deleted && theirs.senderId !== me && leads(c, me)) {
+          Object.assign(theirs, { text: "", mentions: [], deleted: true, reactions: [], photos: [] });
+          theirs.removedBy = c.kind === "team" ? "teamLead" : "leader";
+          changed(w, c, me);
+          return { ok: true };
+        }
         const found = mine(messageId);
         if ("ok" in found) return found;
         Object.assign(found, { text: "", mentions: [], deleted: true, reactions: [], photos: [] });
+        if (c.seenId === found.id) c.seenId = null;
         changed(w, c, me);
         return { ok: true };
       },
       async react(messageId, emoji) {
+        if (shut()) return SHUT;
         const found = find(messageId);
         if (!found || found.deleted) return { ok: false, message: "That message is gone." };
         const tally = found.reactions.find((r) => r.emoji === emoji);
@@ -520,7 +644,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     async conversations(viewer: Viewer) {
       const me = viewer.userId;
       return worldOf(me)
-        .conversations.map((c) => row(c, me))
+        .conversations.filter((c) => readable(c, me))
+        .map((c) => row(c, me))
         .sort((a, b) => b.at.localeCompare(a.at));
     },
     async messageablePeople(viewer) {
@@ -548,10 +673,20 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       changed(w, conversation, me);
       return { ok: true, conversationId: conversation.id };
     },
+    async groupChat(viewer, groupId) {
+      const me = viewer.userId;
+      const found = worldOf(me).conversations.find((c) => c.kind === "group" && c.of === groupId);
+      return found && readable(found, me) ? found.id : null;
+    },
+    async teamChat(viewer, teamId) {
+      const me = viewer.userId;
+      const found = worldOf(me).conversations.find((c) => c.kind === "team" && c.of === teamId);
+      return found && readable(found, me) ? found.id : null;
+    },
     async openConversation(viewer, conversationId) {
       const me = viewer.userId;
       const w = worldOf(me);
-      const conversation = w.conversations.find((c) => c.id === conversationId);
+      const conversation = w.conversations.find((c) => c.id === conversationId && readable(c, me));
       if (!conversation) throw new Error("No such conversation");
       return open(w, conversation, me);
     },
@@ -591,10 +726,10 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     },
     async exportMessages(viewer) {
       const me = viewer.userId;
-      const sources = worldOf(me).conversations.map((c) => ({
+      const sources = worldOf(me).conversations.filter((c) => readable(c, me)).map((c) => ({
         kind: c.kind,
         title: row(c, me).title,
-        people: c.people,
+        people: peopleIn(c, me),
         messages: c.messages.map((m) => ({
           sender: m.senderId,
           text: m.text,
@@ -605,7 +740,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
           sent: m.status === "sent",
           reactions: m.reactions,
         })),
-        joinedLate: false,
+        joinedLate: c.joinedLate === true,
         unopened: 0,
       }));
       const nameOf = (id: string) => (id === me ? "You" : person(id).name);

@@ -4,10 +4,11 @@ import { decodeBody, encodeBody, isPhotoPath, notifies, type Body } from "./cont
 import { mlsCode, type Mls, type OpenDevice } from "./device";
 import type { MessageFiles } from "./files";
 import { fromBytea, groupIdOf, identityOf, readIdentity, toBytea } from "./identity";
-import { MESSAGES_ROUTE, type Claimed, type MessagesServer, type ServerRow, type Stored } from "./server";
+import { MESSAGES_ROUTE, type Claimed, type MessagesServer, type Scope, type ServerRow, type Stored } from "./server";
 import {
   addOwn,
   applyBody,
+  applyRemoval,
   applyRemovals,
   knowsRemovals,
   emptyConversation,
@@ -23,8 +24,11 @@ import {
   type StoredMessage,
   type StoredPhoto,
 } from "./store";
+import type { ConversationKind } from "./types";
 
-type Kind = "direct" | "chat";
+type Kind = ConversationKind;
+
+const shared = (kind: Kind) => kind === "group" || kind === "team";
 
 /**
  * A row taken in, whether a screen shows anything new; `retry` when the
@@ -77,6 +81,8 @@ export type EngineDeps = {
     upload(conversationId: string, photo: StoredPhoto): Promise<boolean>;
     drop(conversationId: string, fileIds: string[]): Promise<void>;
     forget(conversationId: string): void;
+    /** Removes the viewer's own uploaded files from storage. */
+    removeStored?(keys: string[]): Promise<unknown>;
   };
   /** A conversation's messages, people typing or state changed. */
   onChange: (conversationId: string) => void;
@@ -147,9 +153,11 @@ export function createEngine(deps: EngineDeps) {
   // Set at sign-out: work still waiting on the network must not write a file back after the wipe.
   let closed = false;
   const writing = new Set<Promise<void>>();
+  // Deleted from this phone: a screen still open on one writes nothing back until the list names it again.
+  const forgotten = new Set<string>();
 
   async function save(id: string, file: ConversationFile): Promise<void> {
-    if (closed) return;
+    if (closed || forgotten.has(id)) return;
     if (file.dropped.length > 0 && deps.photos) {
       // Removed before the file says so: a copy left by a failed removal goes with the conversation.
       const ids = file.dropped;
@@ -596,9 +604,52 @@ export function createEngine(deps: EngineDeps) {
     return stored;
   }
 
+  /** Whose chat a group's or team's is, once the list has said; null for the other kinds and until then. */
+  function scopeOf(id: string, file: ConversationFile): Scope | null {
+    if (!shared(file.kind) || !file.of) return null;
+    return { id, kind: file.kind, groupId: file.kind === "group" ? file.of : null, teamId: file.kind === "team" ? file.of : null };
+  }
+
+  /**
+   * Asks the server, once, whether the people whose removals are waiting lead the group or team,
+   * and applies or drops each. A failed read settles none: they wait for the next catch-up.
+   */
+  async function settleRemovals(id: string, file: ConversationFile): Promise<void> {
+    if (file.removals.length === 0) return;
+    const scope = scopeOf(id, file);
+    if (!scope) return;
+    const waiting = [...file.removals];
+    const leads = await server.removers(deps.orgId, scope, [...new Set(waiting.map((r) => r.by))]);
+    if (!leads) return;
+    let changed = false;
+    const stored: string[] = [];
+    for (const removal of waiting) {
+      const confirmed = leads.has(removal.by);
+      const target = file.messages.find((m) => m.id === removal.target);
+      // Only the uploader can remove a file from storage, so the author's phone does it for a removal too.
+      if (confirmed && target && !target.deleted && target.sender === profileId) {
+        stored.push(...(target.photos ?? []).filter((p) => p.uploaded).map((p) => p.path));
+      }
+      changed = applyRemoval(file, removal, confirmed) || changed;
+    }
+    await save(id, file);
+    if (stored.length > 0) void deps.photos?.removeStored?.(stored).catch(() => undefined);
+    if (changed) deps.onChange(id);
+  }
+
+  /** Everyone a first commit claims key packages for. */
+  async function firstPeople(id: string, file: ConversationFile): Promise<string[] | null> {
+    if (!shared(file.kind)) return server.people(deps.orgId, { id, kind: file.kind, groupId: null, teamId: null });
+    // Not the group's or team's whole list: a claim for someone who can't read the chat, such as a person
+    // still pending, is refused, and one refusal ends the commit. Before the first commit this lists exactly
+    // the readers who have a phone set up.
+    const devices = await server.conversationDevices(id);
+    return devices ? [...new Set(devices.values())] : null;
+  }
+
   /** The conversation's first commit: a group made here, with every phone the others have set up. */
   async function firstCommit(id: string, file: ConversationFile): Promise<void> {
-    const people = await server.people(id);
+    const people = await firstPeople(id, file);
     if (!people) return;
     const claimed: Claimed[] = [];
     for (const person of people) {
@@ -753,6 +804,7 @@ export function createEngine(deps: EngineDeps) {
   /** Catches up and settles. False when the server couldn't be reached, and then nothing was settled. */
   async function ready(id: string, file: ConversationFile, first: boolean): Promise<boolean> {
     if (!(await catchUp(id, file))) return false;
+    await settleRemovals(id, file).catch((error) => warn("Removal not settled", error, "removals", id));
     await settle(id, file, first);
     return true;
   }
@@ -867,6 +919,8 @@ export function createEngine(deps: EngineDeps) {
         delete file.posted[rowId];
         applyBody(file, { id: rowId, sender: profileId, at: deps.now().toISOString(), seq: stored.seq }, body);
         await save(id, file);
+        // The viewer's removal of someone else's message is confirmed like anyone's before it shows here.
+        await settleRemovals(id, file).catch((error) => warn("Removal not settled", error, "removals", id));
         deps.onChange(id);
         return true;
       }
@@ -881,7 +935,15 @@ export function createEngine(deps: EngineDeps) {
 
   return {
     /** The conversation's file, read from the phone the first time. */
-    file: (id: string, kind: Kind) => queued(id, () => load(id, kind)),
+    file: (id: string, kind: Kind) =>
+      queued(id, () => {
+        // Asked for only once the server's list names the conversation, so the person can read it again.
+        forgotten.delete(id);
+        return load(id, kind);
+      }),
+
+    /** Whether the conversation was deleted from this phone and the list hasn't named it since. */
+    gone: (id: string) => forgotten.has(id),
 
     /** Catches up, commits what is waiting, and sends what is waiting. */
     sync: (id: string, kind: Kind) =>
@@ -894,6 +956,7 @@ export function createEngine(deps: EngineDeps) {
 
     /** Shows the viewer's message at once and sends it. */
     send: (id: string, kind: Kind, text: string, mentions: string[], extras: Extras = {}) => {
+      if (forgotten.has(id)) return Promise.resolve();
       const show = (file: ConversationFile) => {
         // Behind a message that didn't send, it waits for the retry, so the two arrive in order.
         const held = file.messages.some((m) => m.seq === null && m.status === "failed");
@@ -955,7 +1018,10 @@ export function createEngine(deps: EngineDeps) {
         return true;
       }),
 
-    /** Marks the conversation read here and, in a direct message, tells the other person once. */
+    /**
+     * Marks the conversation read here and tells the others once, encrypted: the other person in a
+     * direct message, everyone in a group's or team's chat. A chat people made shows no Seen, so sends none.
+     */
     markRead: (id: string, kind: Kind) =>
       queued(id, async () => {
         const file = await load(id, kind);
@@ -964,7 +1030,7 @@ export function createEngine(deps: EngineDeps) {
           await save(id, file);
           deps.onChange(id);
         }
-        if (kind !== "direct" || !newestOther || newestOther === file.seenSent || !canSend(file)) return;
+        if (kind === "chat" || !newestOther || newestOther === file.seenSent || !canSend(file)) return;
         const stored = await encryptAndStore(id, file, { k: "seen", target: newestOther }, null);
         if (stored.ok) {
           file.seenSent = newestOther;
@@ -1008,10 +1074,15 @@ export function createEngine(deps: EngineDeps) {
         if (changed || pending) deps.onChange(id);
       }),
 
-    /** What the server's list says of the conversation's epoch, for a phone that has read none of its rows. */
-    noteEpoch: (id: string, epoch: number) => {
+    /**
+     * What the server's list says of the conversation: its epoch, for a phone that has read none of
+     * its rows, and the group or team whose chat it is.
+     */
+    noteEpoch: (id: string, epoch: number, of: string | null = null) => {
       const file = cache.get(id);
-      if (file && epoch > file.serverEpoch) file.serverEpoch = epoch;
+      if (!file) return;
+      if (epoch > file.serverEpoch) file.serverEpoch = epoch;
+      if (of && shared(file.kind)) file.of = of;
     },
 
     /** Stops every later file write and waits out the ones already started. */
@@ -1023,14 +1094,22 @@ export function createEngine(deps: EngineDeps) {
     /** Deletes the conversation's messages from this phone. */
     forget: (id: string) =>
       queued(id, async () => {
-        const known = cache.get(id) ?? (await files.conversation(id));
-        cache.delete(id);
+        forgotten.add(id);
+        const held = cache.get(id);
+        const groupId = (held ?? (await files.conversation(id)))?.group.groupId ?? null;
         typing.delete(id);
         rechecking.delete(id);
         deps.photos?.forget(id);
-        await files.removeConversation(id);
-        if (known?.group.groupId) keep(id, known.group.groupId);
-        await forgetKept(id);
+        // Emptied in place and kept: a conversation still open on screen holds this same file, shows
+        // nothing of it from here on, and fills again if the list names the conversation again.
+        if (held) Object.assign(held, emptyConversation(held.kind, deps.now().toISOString()));
+        try {
+          await files.removeConversation(id);
+        } finally {
+          // Also after a failed removal, which leaves no file for a later pass to find and try again.
+          if (groupId) keep(id, groupId);
+          await forgetKept(id);
+        }
       }),
   };
 }

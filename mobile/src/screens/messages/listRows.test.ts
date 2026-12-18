@@ -1,4 +1,4 @@
-import type { ConversationRow } from "@/data/messages/types";
+import { SOMEONE, type ConversationRow } from "@/data/messages/types";
 
 import { rowLabel, rowSubtitle, rowTime, unreadBadge, unreadLabel } from "./listRows";
 
@@ -24,6 +24,12 @@ describe("rowSubtitle", () => {
 
   it("says whose phone the conversation waits on while this phone isn't in it", () => {
     expect(rowSubtitle(row({ notJoinedFor: "Ann", preview: null }))).toBe("Messages will appear when Ann is next in the app");
+  });
+
+  it("names nobody for a group's or team's chat, where any member's phone lets this one in", () => {
+    expect(rowSubtitle(row({ kind: "group", notJoinedFor: SOMEONE, preview: null }))).toBe(
+      "Messages will appear when someone in this chat is next in the app",
+    );
   });
 
   it("has nothing to say for a conversation with no messages", () => {

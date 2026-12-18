@@ -2,8 +2,9 @@
 # every conversation, a direct message opened at its first unread message, a
 # message sent, one that fails and is sent again, a reaction from press and
 # hold, a chat with a deleted member, a message a church admin removed, its
-# replies, swipes and a photo sent and opened full size, and its details, New
-# message for a chat,
+# replies, swipes and a photo sent and opened full size, and its details, the
+# group's chat from the Group tab with Seen, who has seen it and a leader's
+# removal, New message for a chat,
 # the same list after a group switch, and Message on a Directory entry.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
@@ -227,6 +228,109 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    timeout: 30000
+# The group's chat, from the Group tab: the one line for someone who joined late, a message a
+# leader removed, and Seen under the viewer's latest message with who has seen it.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-chat"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9a-group-tab
+- tapOn:
+    id: "group-chat"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 30000
+- assertVisible: '.*Removed by a leader.*'
+- assertVisible: "Seen"
+- takeScreenshot: ${SHOT}-9b-group-chat
+- tapOn: "Seen"
+- extendedWaitUntil:
+    visible:
+      id: "seen-by"
+    timeout: 30000
+- assertVisible: "Seen by"
+- takeScreenshot: ${SHOT}-9c-seen-by
+- tapOn:
+    id: "seen-by-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "seen-by"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "conversation-joined-late"
+    direction: UP
+    timeout: 30000
+- assertVisible: 'Messages before you joined aren’t shown\. Chats are end-to-end encrypted\.'
+# Press and hold on someone else's message: a member gets no Remove message, a leader removes it for everyone.
+- longPressOn: '.*Who is bringing snacks on Thursday\?.*'
+- extendedWaitUntil:
+    visible:
+      id: "message-actions"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible:
+          id: "message-remove"
+      - tapOn:
+          id: "message-actions-close"
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - takeScreenshot: ${SHOT}-9d-remove-message
+      - tapOn:
+          id: "message-remove"
+      - tapOn: "Remove"
+      - extendedWaitUntil:
+          notVisible: '.*Who is bringing snacks on Thursday\?.*'
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-9e-removed
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "GROUP MEMBERS"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9f-group-chat-details
+# A whole group's list can push Mute below the screen.
+- scrollUntilVisible:
+    element:
+      id: "details-mute"
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible:
+    id: "details-leave"
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "BackButton"
+# The group's chat is in the Messages list too. A team's chat is checked in tabs.yaml:
+# this leader is on no team.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "messages-row-ce600000-.*"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9g-list-group-chats
+- scrollUntilVisible:
+    element:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    direction: UP
     timeout: 30000
 # New message: several people and a name make a chat.
 - tapOn: "New message"

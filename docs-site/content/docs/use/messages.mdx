@@ -1,12 +1,14 @@
 ---
 title: Messages
-description: Send direct messages and start chats with people in your groups, in the iPhone app. Messages are end-to-end encrypted.
+description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted.
 sources:
   - "mobile/src/app/(member)/g/[groupId]/messages/**"
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
   - "mobile/src/screens/messages/**"
   - "mobile/src/data/messages/**"
   - "mobile/src/app/(member)/profile/export-messages.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
+  - "mobile/src/screens/serving/TeamSchedule.tsx"
   - "mobile/src/screens/PersonDetail.tsx"
   - "mobile/src/ui/PhotoViewer.tsx"
   - "mobile/modules/two42-files/**"
@@ -21,13 +23,13 @@ Only the phones of the people in a conversation can read what is sent in it. You
 
 Some things stay visible to the server, because it has to deliver messages: who is in a conversation, which phone sent something, when it was sent and how large it was. For a photo, the server also holds its encrypted file and that file's size.
 
-The line "Messages are end-to-end encrypted" appears once, at the top of each conversation.
+The line "Messages are end-to-end encrypted" appears once, at the top of each conversation. In a group's or team's chat you joined after it had messages, the line reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted."
 
 ## Open Messages
 
 Tap **Messages** at the bottom. The first time, the app sets this phone up for Messages; it takes a moment and asks you nothing.
 
-The list shows every direct message and chat you are in, from all of your groups, newest first. It stays the same when you switch groups. Each row shows the newest message and how many you haven't read.
+The list shows every direct message and chat you are in, and the chats of your groups and teams, from all of your groups, newest first. It stays the same when you switch groups. Each row shows the newest message and how many you haven't read.
 
 ## Send a direct message
 
@@ -51,6 +53,28 @@ A chat is a conversation between several people, with a name.
 
 A chat can hold up to 100 people.
 
+## Group chats and team chats
+
+Each group has one chat for its members, and each serving team has one for the people on the team. Nobody adds or removes people by hand: joining the group or team puts you in its chat, and leaving takes you out.
+
+- In **Messages**, a group's chat is named for the group, and a team's chat for the team and its group, such as "Hospitality · Thursday Group". Both are listed even before anyone has written.
+- On the **Group** tab, **Group chat** is the first row under the group's name. Tap it to open the chat; going back lands on the **Messages** list.
+- On a team's page under **Serving**, **Team chat** is under the team's name, for the people on the team.
+
+**Group chat** and **Team chat** show only while your church has Messages on and the chat is on. A leader turns a group's chat on or off in [Group settings](/docs/administer/group-settings#in-the-iphone-app), and a team lead a team's chat in [Team settings](/docs/administer/teams#in-the-iphone-app). Turning a chat off hides it and stops new messages. What your phone has already read is kept, and shows again when the chat is turned back on.
+
+Photos, replies, reactions, mentions, editing and deleting your own messages, times and **Mute** work as in any chat. Each run of messages starts with the sender's name, and a message from someone who has since left keeps their name.
+
+### When you join
+
+You see messages from when you joined. Your phone is let in by the phone of whichever member is next in the app. Until then the chat reads "Messages will appear when someone in this chat is next in the app".
+
+If the chat had messages before you joined, the line at its top reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted."
+
+### When you leave
+
+There is no **Leave chat** for a group's or team's chat. When you leave the group or team, or are removed from it, you stop receiving its messages at once. The chat and its messages are deleted from your phone the next time you open the app and it can confirm you are no longer in the group or team.
+
 ## When the other person hasn't opened Messages yet
 
 Someone's phone can only read messages sent after it has opened Messages once. You can still write to them:
@@ -59,7 +83,9 @@ Someone's phone can only read messages sent after it has opened Messages once. Y
 - It is sent the first time your app is open after their phone has opened Messages.
 - Until then they see the conversation in their list with "Messages will appear when" your first name "is next in the app".
 
-Someone added to a chat later, or a second phone you sign in on, shows only what was sent after it joined, under the line "Messages before you joined aren't shown".
+Someone added to a chat later, or a second phone you sign in on, shows only what was sent after it joined, under the line "Messages before you joined aren’t shown".
+
+In a group's or team's chat, a message you send before anyone else there has opened Messages reads **Waiting for someone else to open Messages**.
 
 ## Read and reply
 
@@ -68,6 +94,7 @@ A conversation opens at the first message you haven't read. Scroll up to load ol
 - **Sending…** shows under a message on its way.
 - **Not sent. Tap to try again** shows when a message didn’t reach the server, for example with no connection. Tap it to send the message again. It is sent once. Messages you write after it wait as Not sent too, and go with it, in the order you wrote them.
 - **Seen** shows under your newest message the other person has read, in a direct message.
+- In a group's or team's chat, **Seen** shows under your latest message once someone else has read it. Tap **Seen** to open **Seen by**, which lists who has, and **Close** to go back. Reading a later message counts as seeing yours. When you send another message, **Seen** moves to it once someone has read it. A chat you started shows no **Seen**.
 - **Typing…** shows while someone is writing.
 - New messages arrive while the app is open. When you come back to the app, it catches up.
 
@@ -124,25 +151,37 @@ Press and hold your own message.
 - **Edit** puts the text back in the box. Change it and tap **Send**. The message then reads **Edited**.
 - **Delete**, then **Delete** again to confirm. Everyone in the conversation sees "Message deleted" in its place.
 
-You can't edit or delete someone else's message.
+You can't edit or delete someone else's message, except as a leader or team lead under [Remove someone else's message](#remove-someone-elses-message).
 
 A church admin can delete a message someone reported. Everyone in the conversation then sees "Removed by the church" in its place. See [Safety in Messages](/docs/use/safety#removed-by-the-church).
 
 If a message shows **Not sent** and your phone can't yet tell whether it reached the server, editing or deleting it says "Couldn’t save. Check your connection and try again." Tap the message to send it, then edit or delete it.
 
+## Remove someone else's message
+
+A leader can remove anyone's message in their group's chat, and a team lead in their team's chat. Leading a group doesn't make you a team lead of its teams, and being a church admin alone doesn't let you remove messages.
+
+1. Press and hold the message.
+2. Tap **Remove message**.
+3. Tap **Remove** to confirm, under "Remove this message?" and "It is removed for everyone in the chat."
+
+Everyone in the chat then sees "Removed by a leader" in a group's chat, or "Removed by a team lead" in a team's chat, in its place. Its photos are removed from their phones, and from the server by the phone of the person who sent them.
+
+The removal is sent encrypted, like every message. Each phone checks with two42 that the person who sent it leads the group or team before acting on it, and ignores it otherwise. If a phone can't check, it leaves the message as it is and checks again the next time it catches up.
+
 ## See who is in a chat, mute it, or leave it
 
-Tap the button at the top of a conversation to see its people. Someone whose account has been deleted shows as **Deleted member**; their messages stay.
+Tap the button at the top of a conversation to see its people. A group's chat lists **Group members** and a team's chat **Team members**. Someone whose account has been deleted shows as **Deleted member**; their messages stay.
 
 To stop notifications from one conversation, tap **Mute**. Its messages still arrive; you just get no notification for them. Tap **Unmute** to get them again. To stop notifications for every conversation, turn off **Messages** in **Notifications** (see [Settings](/docs/use/settings#in-the-iphone-app)).
 
-To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The chat's messages are deleted from your phone and you get no more of them. You can't leave a direct message.
+To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The chat's messages are deleted from your phone and you get no more of them. You can't leave a direct message, and a group's or team's chat has no **Leave chat**: you are in it while you are in the group or team.
 
 ## Where your messages are kept
 
 Opened messages and photos are kept on your phone, protected by the phone's own encryption, and left out of iCloud and computer backups. A photo you save to your library is a copy outside two42. The server can't give them back: a message can be opened once, by the phones that were in the conversation when it was sent. A photo's key travels inside its message, so the photo's stored file can't be opened without it.
 
-They are deleted from the phone when you sign out, when you leave a chat and when you delete your account. A photo whose message is deleted is deleted from the phone too. Signing in again, or on a new phone, starts with no earlier messages.
+They are deleted from the phone when you sign out, when you leave a chat, when you leave or are removed from a group or team (for its chat) and when you delete your account. A photo whose message is deleted is deleted from the phone too. Signing in again, or on a new phone, starts with no earlier messages.
 
 On the server, messages stay encrypted, and no nightly job deletes them. Their server copies are deleted only with their chat: a group's chat or a team's chat is deleted with its group or team, and every conversation is deleted with its church. Deleting a message takes it off the phones in the conversation, but its encrypted copy stays on the server.
 
@@ -152,7 +191,7 @@ On the server, messages stay encrypted, and no nightly job deletes them. Their s
 2. Under **Messages**, tap **Export my messages**.
 3. Tap **Export my messages**, then choose where to save or send the file from the share sheet.
 
-Your phone opens your direct messages and chats itself and saves them to `my-two42-messages.json`: who said what and when, edits, mentions and reactions. Someone whose account was deleted shows as **Deleted member**. Deleted messages and photos aren't included, and neither is anything your phone can't open, such as messages sent before it joined a conversation; the file says so for each conversation.
+Your phone opens your direct messages, your chats and your groups' and teams' chats itself and saves them to `my-two42-messages.json`: who said what and when, edits, mentions and reactions. Someone whose account was deleted shows as **Deleted member**. Deleted and removed messages and photos aren't included, and neither is anything your phone can't open, such as messages sent before it joined a conversation; the file says so for each conversation.
 
 The file is never sent to two42. It goes only where you share it. **Messages** shows in **Settings** only while your church has Messages turned on.
 

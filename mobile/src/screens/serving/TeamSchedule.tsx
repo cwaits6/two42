@@ -118,6 +118,9 @@ export function TeamSchedule({
     [group.groupId, teamId, manage],
     ROUTE,
   );
+  // The id of the team's chat; a failed read shows no row, as an answer of none does.
+  const chat = useLoad(() => backend.teamChat(viewer, teamId).catch(() => null), [teamId], ROUTE);
+  const refreshChat = chat.refresh;
   const prayerPulled = useRef(reread);
   const refreshPrayer = prayer.refresh;
   const refreshPermissionTeams = permissionTeams.refresh;
@@ -126,6 +129,7 @@ export function TeamSchedule({
     prayerPulled.current = reread;
     refreshPrayer();
     refreshPermissionTeams();
+    refreshChat();
   });
 
   // Team settings, Email the team and Add person leave their answer here as they close.
@@ -134,8 +138,10 @@ export function TeamSchedule({
       const left = teamPageNotice.take();
       if (!left) return;
       setNotice(left);
-      if (left.ok) refresh();
-    }, [refresh]),
+      if (!left.ok) return;
+      refresh();
+      refreshChat();
+    }, [refresh, refreshChat]),
   );
 
   function landed(result: ServingWriteResult) {
@@ -194,6 +200,7 @@ export function TeamSchedule({
   const teamSettings = () =>
     router.push({ pathname: `/g/${group.groupId}/group/serving/team-settings`, params: { teamId } } as Href);
   const emailTeam = () => router.push({ pathname: `/g/${group.groupId}/group/serving/email`, params: { teamId } } as Href);
+  const chatId = chat.state.status === "ready" ? chat.state.data : null;
   const common = { teamId, today: read.today, userId: viewer.userId };
 
   function signUp(row: ScheduleRow) {
@@ -307,6 +314,17 @@ export function TeamSchedule({
         <Text variant="callout" color={colors.muted}>
           {page.subtitle}
         </Text>
+      ) : null}
+      {chatId ? (
+        <RowGroup>
+          <Row
+            icon="message"
+            label="Team chat"
+            // The Messages list goes beneath the chat, so Back from it lands there.
+            onPress={() => router.push(`/g/${group.groupId}/messages/${chatId}` as Href, { withAnchor: true })}
+            testID="team-chat"
+          />
+        </RowGroup>
       ) : null}
       {page.signUpsOn && page.canManage ? (
         <View style={styles.tools}>

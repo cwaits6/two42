@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-import { REMOVED_BY_CHURCH, type ChatMessage, type ChatPerson, type ChatPhoto } from "@/data/messages/types";
+import { REMOVED_BY_CHURCH, deletedLine, type ChatMessage, type ChatPerson, type ChatPhoto } from "@/data/messages/types";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
@@ -18,9 +18,9 @@ export type LoadPhoto = (photoId: string) => Promise<string | null>;
 export type ReplyOriginal = { name: string; text: string } | null;
 
 /** The one line a faint copy or a list shows for a message. */
-export function messageLine(message: Pick<ChatMessage, "text" | "deleted" | "removedByChurch" | "photos">): string {
-  if (message.removedByChurch) return REMOVED_BY_CHURCH;
-  if (message.deleted) return "Message deleted";
+export function messageLine(message: Pick<ChatMessage, "text" | "deleted" | "removedByChurch" | "photos" | "removedBy">): string {
+  const gone = goneLine(message);
+  if (gone) return gone;
   if (message.text) return message.text;
   return message.photos.length === 1 ? "Photo" : `${message.photos.length} photos`;
 }
@@ -160,9 +160,9 @@ export function statusLine(message: Pick<ChatMessage, "status">, waitingFor: str
 }
 
 /** What stands in for a message whose text is gone; null for one that still has it. */
-export function goneLine(message: Pick<ChatMessage, "deleted" | "removedByChurch">): string | null {
+export function goneLine(message: Pick<ChatMessage, "deleted" | "removedByChurch" | "removedBy">): string | null {
   if (message.removedByChurch) return REMOVED_BY_CHURCH;
-  return message.deleted ? "Message deleted" : null;
+  return message.deleted ? deletedLine(message.removedBy) : null;
 }
 
 export function bubbleLabel(message: ChatMessage, senderName: string, time: string, replyTo: string | null = null): string {
@@ -192,6 +192,7 @@ export function MessageBubble({
   mentionable,
   waitingFor,
   seen,
+  onSeen,
   replyToName = null,
   loadPhoto,
   onOpenPhoto,
@@ -210,6 +211,8 @@ export function MessageBubble({
   mentionable: readonly ChatPerson[];
   waitingFor: string | null;
   seen: boolean;
+  /** In a group's or team's chat: shows who has seen the message. */
+  onSeen?: () => void;
   /** Whose message this one answers, for VoiceOver. */
   replyToName?: string | null;
   loadPhoto?: LoadPhoto;
@@ -328,7 +331,20 @@ export function MessageBubble({
           {status}
         </Text>
       ) : null}
-      {seen ? (
+      {seen && onSeen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Seen"
+          accessibilityHint="Shows who has seen it"
+          onPress={onSeen}
+          style={({ pressed }) => [styles.seen, pressed && styles.dim]}
+          testID={`message-seen-${message.id}`}
+        >
+          <Text variant="caption" color={colors.clayText}>
+            Seen
+          </Text>
+        </Pressable>
+      ) : seen ? (
         <Text variant="caption" color={colors.muted}>
           Seen
         </Text>
@@ -425,4 +441,5 @@ const styles = StyleSheet.create({
   },
   chipMine: { backgroundColor: colors.clayTint },
   retry: { minHeight: MIN_TARGET, justifyContent: "center" },
+  seen: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, justifyContent: "center", alignItems: "flex-end" },
 });

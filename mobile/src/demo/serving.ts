@@ -134,6 +134,25 @@ export function createDemoServing(
   people: DemoServingPeople = SEEDED,
   deletions?: DemoDeletions,
 ): ServingBackend {
+  return createDemoServingStore(me, people, deletions).backend;
+}
+
+/** Serving's backend, and what the demo's Messages asks of the same teams. */
+export type DemoServingStore = {
+  backend: ServingBackend;
+  /** Whether the team's chat is on, as it is until someone turns it off; false for no such team. */
+  teamChatOn: (teamId: string) => boolean;
+  /** Whether the person is on the team now. */
+  onTeam: (teamId: string, profileId: string) => boolean;
+  /** The group's teams as they are now, with who is on each. */
+  teamsIn: (groupId: string) => { id: string; name: string; memberIds: string[]; leadIds: string[] }[];
+};
+
+export function createDemoServingStore(
+  me: () => string,
+  people: DemoServingPeople = SEEDED,
+  deletions?: DemoDeletions,
+): DemoServingStore {
   const named = (profileId: string): ServingPerson => ({ id: profileId, ...people.name(profileId) });
   // Each backend holds its own copy, so a session's changes to teams start from the seed.
   let teamRows = TEAMS.map((t) => ({ ...t }));
@@ -144,6 +163,7 @@ export function createDemoServing(
     Object.entries(SETTINGS).map(([teamId, row]) => [teamId, { ...row, reminder_days: [...row.reminder_days] }]),
   );
   const linkModes: Record<string, ServingLinkMode> = {};
+  const chatOff = new Set<string>();
   let nextTeam = 2;
   const rosterPerson = (profileId: string): TeamRosterPerson => ({
     ...named(profileId),
@@ -218,7 +238,7 @@ export function createDemoServing(
     is_serving_role: team.is_serving_role,
   });
 
-  return {
+  const backend: ServingBackend = {
     async servingOffered(_viewer, group) {
       return managesTeams(group) || inGroup(group.groupId).some((t) => membership(t.id));
     },
@@ -393,6 +413,18 @@ export function createDemoServing(
       return { ok: true, message: "Team settings saved." };
     },
 
+    async servingTeamChat(_viewer, teamId) {
+      if (!teamRows.some((t) => t.id === teamId)) throw new Error("no such team");
+      return !chatOff.has(teamId);
+    },
+
+    async servingSetTeamChat(teamId, on) {
+      if (!teamRows.some((t) => t.id === teamId)) return { ok: false, message: "Couldn’t change Team chat. Try again." };
+      if (on) chatOff.delete(teamId);
+      else chatOff.add(teamId);
+      return { ok: true, message: "" };
+    },
+
     async servingEmailReach(teamId) {
       return (rosters[teamId] ?? []).filter((r) => hasLogin(r.profile_id)).length;
     },
@@ -444,6 +476,7 @@ export function createDemoServing(
       teamRows = teamRows.filter((t) => t.id !== teamId);
       delete rosters[teamId];
       delete settingsOf[teamId];
+      chatOff.delete(teamId);
       signups = signups.filter((s) => s.team_id !== teamId);
       return { ok: true, message: "Team deleted." };
     },
@@ -482,5 +515,19 @@ export function createDemoServing(
         ),
       };
     },
+  };
+
+  const onTeam = (teamId: string, profileId: string) => (rosters[teamId] ?? []).some((r) => r.profile_id === profileId);
+  return {
+    backend,
+    teamChatOn: (teamId) => teamRows.some((t) => t.id === teamId) && !chatOff.has(teamId),
+    onTeam,
+    teamsIn: (groupId) =>
+      inGroup(groupId).map((t) => ({
+        id: t.id,
+        name: t.name,
+        memberIds: (rosters[t.id] ?? []).map((r) => r.profile_id),
+        leadIds: (rosters[t.id] ?? []).filter((r) => r.is_leader).map((r) => r.profile_id),
+      })),
   };
 }

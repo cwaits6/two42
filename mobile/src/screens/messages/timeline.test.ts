@@ -19,6 +19,7 @@ const message = (id: string, at: string, senderId = "a", replyTo: string | null 
   reactions: [],
   replyTo,
   photos: [],
+  removedBy: null,
 });
 
 const shape = (messages: ChatMessage[], firstUnreadId: string | null = null) =>

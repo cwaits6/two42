@@ -1,3 +1,5 @@
+import type { ConversationKind } from "./types";
+
 /** One message as the export reads it, with people still as ids. */
 export type ExportMessage = {
   sender: string;
@@ -13,7 +15,7 @@ export type ExportMessage = {
 
 /** One conversation as this phone holds it. */
 export type ExportSource = {
-  kind: "direct" | "chat";
+  kind: ConversationKind;
   title: string;
   /** Everyone in it but the viewer, as ids. */
   people: string[];

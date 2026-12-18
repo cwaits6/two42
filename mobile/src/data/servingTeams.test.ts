@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
-import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
+import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
+import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import type { GroupMembership, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown; status?: number };
@@ -289,6 +289,30 @@ describe("team settings", () => {
       ok: false,
       message: "Couldn't save the team settings. Try again.",
     });
+  });
+});
+
+describe("Team chat", () => {
+  it("reads the team's switch, scoped to the church", async () => {
+    const { client, calls } = stubClient({ teams: [ok({ chat_enabled: false })] });
+    expect(await readTeamChat(client, viewer, "t1")).toBe(false);
+    expect(calls[0]).toMatchObject({ table: "teams", select: "chat_enabled" });
+    expect(calls[0].filters).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "id", "t1"]]));
+  });
+
+  it.each([["an error", failed], ["no row", ok(null)]])("fails rather than guess on %s", async (_, result) => {
+    await expect(readTeamChat(stubClient({ teams: [result] }).client, viewer, "t1")).rejects.toBeInstanceOf(ReadError);
+  });
+
+  it("changes the switch through the server's function, never the teams table", async () => {
+    const { client, calls } = stubClient({});
+    expect(await setTeamChat(client, "t1", false)).toEqual({ ok: true, message: "" });
+    expect(client.rpc).toHaveBeenCalledWith("team_chat_set", { _team_id: "t1", _on: false });
+    expect(calls).toEqual([]);
+  });
+
+  it("says so when the server refuses the change", async () => {
+    expect(await setTeamChat(stubClient({}, failed).client, "t1", true)).toEqual({ ok: false, message: "Couldn’t change Team chat. Try again." });
   });
 });
 

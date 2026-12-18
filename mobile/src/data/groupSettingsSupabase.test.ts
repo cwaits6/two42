@@ -30,6 +30,7 @@ describe("readGroupDetails", () => {
         event_reminders_enabled: false,
         event_reminder_default_days: 7,
         supper_club_enabled: true,
+        chat_enabled: false,
       });
     });
     await expect(readGroupDetails(client, viewer, "g1")).resolves.toEqual({
@@ -41,8 +42,10 @@ describe("readGroupDetails", () => {
         reminders: { enabled: false, defaultDays: 7 },
         supperClub: true,
       },
+      chatEnabled: false,
     });
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+    expect(statements.find((s) => s.table === "group_settings")?.columns).toContain("chat_enabled");
   });
 
   it("reads a group with no settings row or calendar as the web's defaults", async () => {
@@ -54,6 +57,7 @@ describe("readGroupDetails", () => {
       reminders: { enabled: true, defaultDays: 1 },
       supperClub: false,
     });
+    expect(read.chatEnabled).toBe(true);
   });
 
   it.each(["groups", "event_calendars", "group_settings"])("fails rather than guess when %s can't be read", async (table) => {
@@ -98,6 +102,19 @@ describe("saveGroupDetails", () => {
     await saveGroupDetails(client, viewer, "g1", { settings: { calendar_event_notes: false } });
     expect(statements.map((s) => s.table)).toEqual(["group_settings"]);
     expect(statements[0].values).toEqual({ group_id: "g1", calendar_event_notes: false, updated_by: "u1", updated_at: expect.any(String) });
+  });
+
+  it("writes Group chat in the settings upsert with whatever else changed", async () => {
+    const { client, statements } = recordingClient(landed);
+    await saveGroupDetails(client, viewer, "g1", { settings: { supper_club_enabled: true, chat_enabled: false } });
+    expect(statements.map((s) => [s.table, s.op])).toEqual([["group_settings", "upsert"]]);
+    expect(statements[0].values).toEqual({
+      group_id: "g1",
+      supper_club_enabled: true,
+      chat_enabled: false,
+      updated_by: "u1",
+      updated_at: expect.any(String),
+    });
   });
 
   it("gives a group without a calendar one in its name, as the web does, before coloring it", async () => {

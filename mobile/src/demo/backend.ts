@@ -59,8 +59,8 @@ import { createDemoChurchAdmin } from "./churchAdmin";
 import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
 import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoChurchSettings } from "./churchSettings";
-import { createDemoGroupSettings } from "./groupSettings";
-import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
+import { createDemoGroupSettingsStore } from "./groupSettings";
+import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
@@ -868,14 +868,34 @@ export function createDemoBackend(): Backend {
     ],
   });
 
+  // Held by name so the demo's Messages can ask them whose chats are on and who is on a team.
+  const serving = createDemoServingStore(() => me().id, {
+    name: named,
+    household: (id) => {
+      const { family_id, relationship } = profileOf(id);
+      return { family_id, relationship };
+    },
+  }, deletions);
+  const groupSettings = createDemoGroupSettingsStore({
+    me: () => me().id,
+    group: (groupId) => allGroups().find((g) => g.id === groupId),
+    roster: (groupId) =>
+      inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
+    named,
+    hasLogin: (id) => everyone().some((p) => p.id === id && signsIn(p)),
+    teams: (groupId) =>
+      demoGroupTeams(groupId).map((t) => ({ ...t, memberIds: t.memberIds.filter((id) => !state.deletedAccounts.has(id)) })),
+    changed: (groupId, change) => savedGroups.set(groupId, { ...savedGroups.get(groupId), ...change }),
+    granted: (groupId, profileId, permissions) => savedGrants.set(`${groupId}:${profileId}`, permissions),
+    grants: {
+      [GROUP_B]: [{ profileId: "a0000000-0000-0000-0000-000000000111", permission: "announcements" }],
+      [GROUP_A]: [{ profileId: "a0000000-0000-0000-0000-000000000101", permission: "teams" }],
+    },
+    deletions,
+  });
+
   return {
-    ...createDemoServing(() => me().id, {
-      name: named,
-      household: (id) => {
-        const { family_id, relationship } = profileOf(id);
-        return { family_id, relationship };
-      },
-    }, deletions),
+    ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
     ...createDemoMessages({
@@ -884,6 +904,29 @@ export function createDemoBackend(): Backend {
       accounts: () => everyone().filter(signsIn).map((p) => p.id),
       gone: (id) => state.deletedAccounts.has(id),
       samplePhoto: demoMessagePhoto,
+      sharedChats: () =>
+        allGroups().flatMap((g) => {
+          const members = inGroup(g.id).filter((p) => !state.deletedAccounts.has(p.id));
+          const groupName = savedGroups.get(g.id)?.name ?? g.name;
+          return [
+            {
+              kind: "group" as const,
+              id: g.id,
+              title: groupName,
+              on: groupSettings.groupChatOn(g.id),
+              members: members.map((p) => p.id),
+              leads: members.filter((p) => groupsOf(p).some((own) => own.id === g.id && own.leader)).map((p) => p.id),
+            },
+            ...serving.teamsIn(g.id).map((t) => ({
+              kind: "team" as const,
+              id: t.id,
+              title: `${t.name} · ${groupName}`,
+              on: serving.teamChatOn(t.id),
+              members: t.memberIds.filter((id) => !state.deletedAccounts.has(id)),
+              leads: t.leadIds,
+            })),
+          ];
+        }),
     }),
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({
@@ -960,23 +1003,7 @@ export function createDemoBackend(): Backend {
         profileEdits.set(profileId, { ...profileEdits.get(profileId), phone_mobile: phone });
       },
     })),
-    ...createDemoGroupSettings({
-      me: () => me().id,
-      group: (groupId) => allGroups().find((g) => g.id === groupId),
-      roster: (groupId) =>
-        inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
-      named,
-      hasLogin: (id) => everyone().some((p) => p.id === id && signsIn(p)),
-      teams: (groupId) =>
-        demoGroupTeams(groupId).map((t) => ({ ...t, memberIds: t.memberIds.filter((id) => !state.deletedAccounts.has(id)) })),
-      changed: (groupId, change) => savedGroups.set(groupId, { ...savedGroups.get(groupId), ...change }),
-      granted: (groupId, profileId, permissions) => savedGrants.set(`${groupId}:${profileId}`, permissions),
-      grants: {
-        [GROUP_B]: [{ profileId: "a0000000-0000-0000-0000-000000000111", permission: "announcements" }],
-        [GROUP_A]: [{ profileId: "a0000000-0000-0000-0000-000000000101", permission: "teams" }],
-      },
-      deletions,
-    }),
+    ...groupSettings.backend,
     ...createDemoChurchGroups({
       groups: () =>
         allGroups().map((g) => {
