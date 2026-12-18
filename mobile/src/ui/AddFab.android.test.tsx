@@ -40,7 +40,10 @@ describe("AddFab on Android", () => {
       />,
     );
     await fireEvent.press(screen.getByRole("button", { name: "Add" }));
-    expect(sheet).toHaveBeenCalledWith({ options: ["Add lesson", "Add series", "Cancel"], cancelButtonIndex: 2 }, expect.any(Function));
+    expect(sheet).toHaveBeenCalledWith(
+      { title: "Add", options: ["Add lesson", "Add series", "Cancel"], cancelButtonIndex: 2 },
+      expect.any(Function),
+    );
     const choose = sheet.mock.calls[0][1];
     choose(1);
     expect(series).toHaveBeenCalledTimes(1);

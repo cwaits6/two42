@@ -23,8 +23,9 @@ export function AddFab({ label, onPress, choices }: AddFabProps) {
   const roles = materialRoles(useScheme().values);
   const press = () => {
     if (!choices) return onPress();
-    showActionSheet({ options: [...choices.map((choice) => choice.label), "Cancel"], cancelButtonIndex: choices.length }, (index) =>
-      choices[index]?.onPress(),
+    showActionSheet(
+      { title: label, options: [...choices.map((choice) => choice.label), "Cancel"], cancelButtonIndex: choices.length },
+      (index) => choices[index]?.onPress(),
     );
   };
   return (
