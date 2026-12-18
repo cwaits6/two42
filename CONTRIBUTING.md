@@ -4,7 +4,10 @@ Thanks for your interest — contributions are welcome. two42 is open source und
 
 ## Before you start
 
-- For anything non-trivial, **open an issue first** to discuss the approach.
+- **Start with an issue.** Issues the maintainer has marked ready (Todo) are open for a pull request. For anything else, agree on the approach in the issue first, so your work isn't wasted.
+- A pull request with no issue is still read, but it may be turned into an issue to discuss first, or closed with a reason.
+- If your change adds or changes a screen, include screenshots. They are reviewed as the design before the code.
+- How work moves from idea to release: [`docs/contributing/workflow.md`](./docs/contributing/workflow.md).
 - Contributions are accepted under the repository's AGPL-3.0 license (inbound = outbound). There is no CLA to sign.
 
 ## Workflow
