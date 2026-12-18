@@ -291,8 +291,9 @@ committed libraries were built on one Mac, where two builds a day apart came
 out identical; no runner has built them yet.
 
 Android: the crate cross-compiles for `arm64-v8a` and `x86_64`, and the
-Kotlin module compiles in a generated Android project. Running the scenarios
-on an emulator waits for the Android build.
+Kotlin module compiles in a generated Android project. Two emulators have
+set up, exchanged a direct message both ways, reacted, edited and deleted
+through the app; the module's scenario screen has not run on one.
 
 ## Measurements
 
@@ -449,8 +450,10 @@ change, single-digit milliseconds for a 50-member group). The alternative,
 mls-rs, is not recommended: nothing found here calls for it, and it has no
 independent audit. Two things are not proven and are carried forward: the
 crypto and storage providers were outside the audit, the SQLite provider the
-module now uses included, and the scenarios have not run on an Android
-emulator or on a phone.
+module now uses included, and the scenarios have not run on a phone. On
+Android the app's direct messages have run between two emulators; the
+scenario screen has not, and no iPhone has exchanged a message with an
+Android phone.
 
 ## What the foundation decided
 
@@ -675,8 +678,11 @@ by iOS Data Protection until the first unlock after a restart; the app adds
 no encryption of its own to these files. They are never in AsyncStorage or
 the cache. Signing out, leaving a chat and deleting the account delete
 them, and signing out also deletes the store and its key. The native code
-for the folder is `mobile/modules/two42-files`, iOS only; Android has no
-such folder yet, so Messages does not open there.
+for the folder is `mobile/modules/two42-files`. On Android the folder is
+`messages/<profile id>/` under the app's no-backup files directory, which
+Google backup and device-to-device transfer leave out and file-based
+encryption protects with the credential-encrypted key, so it is unreadable
+until the first unlock after a restart.
 
 **Known limits of the first version.**
 

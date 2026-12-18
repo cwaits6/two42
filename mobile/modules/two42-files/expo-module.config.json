@@ -1,6 +1,9 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["Two42FilesModule"]
+  },
+  "android": {
+    "modules": ["app.two42.files.Two42FilesModule"]
   }
 }

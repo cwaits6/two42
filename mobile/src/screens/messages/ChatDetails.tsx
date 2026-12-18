@@ -86,7 +86,7 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
       <View style={styles.encrypted} testID="details-encrypted">
         <Icon name="lock" size={16} tintColor={colors.subtle} />
         <Text variant="callout" color={colors.subtle} style={styles.grow}>
-          End-to-end encrypted. Only the people here can read these messages.
+          End-to-end encrypted. Only the people here can read these messages. two42 sees who is here and when each message was sent, never what it says.
         </Text>
       </View>
       <RowGroup title={view.kind === "chat" ? "Chat members" : "People"}>
