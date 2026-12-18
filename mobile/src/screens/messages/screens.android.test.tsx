@@ -43,7 +43,7 @@ jest.mock("@/ui/reactions/reactionUsage", () => ({
   reactionUsage: {
     held: () => null,
     heldSkinTone: () => null,
-    load: async () => ["❤️", "👍", "😂", "🙏", "😮", "😢"],
+    load: jest.fn(async () => ["❤️", "👍", "😂", "🙏", "😮", "😢"]),
     skinTone: async () => 0,
     setSkinTone: jest.fn(async () => {}),
     record: jest.fn(async () => {}),
@@ -353,6 +353,17 @@ describe("the message actions sheet on Android", () => {
     expect(screen.getByTestId("reaction-👍").props.accessibilityState).toMatchObject({ selected: true });
     await rerender(<MessageActions {...props} message={null} onClose={jest.fn()} />);
     expect(screen.queryByTestId("message-actions")).toBeNull();
+  });
+
+  it("reads the quick reactions again each time it opens", async () => {
+    const { reactionUsage } = jest.requireMock<{ reactionUsage: { load: jest.Mock } }>("@/ui/reactions/reactionUsage");
+    const { rerender } = await render(<MessageActions {...props} message={message("m1")} onClose={jest.fn()} />);
+    expect(await screen.findByTestId("reaction-😢")).toBeTruthy();
+    await rerender(<MessageActions {...props} message={null} onClose={jest.fn()} />);
+    reactionUsage.load.mockResolvedValueOnce(["🎉", "❤️", "👍", "😂", "🙏", "😮"]);
+    await rerender(<MessageActions {...props} message={message("m2")} onClose={jest.fn()} />);
+    expect(await screen.findByTestId("reaction-🎉")).toBeTruthy();
+    expect(screen.queryByTestId("reaction-😢")).toBeNull();
   });
 });
 

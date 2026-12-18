@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   clip: { overflow: "hidden" },
   mineShape: { borderRadius: radius.md, borderBottomRightRadius: space.xs },
   theirsShape: { borderRadius: radius.md, borderBottomLeftRadius: space.xs },
-  bubble: { minHeight: ANDROID_TARGET, justifyContent: "center", paddingHorizontal: space.lg, paddingVertical: space.sm },
+  bubble: { minHeight: ANDROID_TARGET, minWidth: ANDROID_TARGET, justifyContent: "center", paddingHorizontal: space.lg, paddingVertical: space.sm },
   deleted: { fontStyle: "italic" },
   reactions: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
   reactionsRight: { justifyContent: "flex-end" },

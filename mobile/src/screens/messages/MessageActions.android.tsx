@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Modal, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { WriteResult } from "@/data/backend";
@@ -80,7 +80,10 @@ export function MessageActions({
   const [picking, setPicking] = useState(false);
   const [row, setRow] = useState(() => reactionUsage.held(viewerId) ?? reactionRow([]));
   const [tone, setTone] = useState<SkinTone>(() => reactionUsage.heldSkinTone(viewerId) ?? 0);
+  const open = !!message;
+  // Read again each time the sheet opens: a reaction added from it changes the row.
   useEffect(() => {
+    if (!open) return;
     let live = true;
     void reactionUsage.load(viewerId).then((saved) => {
       if (live) setRow(saved);
@@ -91,7 +94,7 @@ export function MessageActions({
     return () => {
       live = false;
     };
-  }, [viewerId]);
+  }, [viewerId, open]);
 
   const own = !!message && message.mine && !message.deleted;
   // An edit or a delete names a row the server has; one still on its way has none yet.
@@ -107,7 +110,7 @@ export function MessageActions({
   }
 
   return (
-    <Modal visible={!!message} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose} accessibilityViewIsModal testID="message-actions-modal">
+    <Modal visible={open} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose} accessibilityViewIsModal testID="message-actions-modal">
       {message ? (
         <View style={styles.fill}>
           <Pressable
@@ -118,81 +121,86 @@ export function MessageActions({
             testID="message-actions-close"
           />
           <View
-            style={[styles.sheet, { backgroundColor: roles.surfaceContainer, paddingBottom: Math.max(insets.bottom, space.lg) }]}
+            style={[styles.sheet, { backgroundColor: roles.surfaceContainer, marginTop: insets.top + ANDROID_TARGET }]}
             testID="message-actions"
           >
             <View style={[styles.handle, { backgroundColor: roles.onSurfaceVariant }]} />
-            <Text variant="callout" color={roles.onSurfaceVariant} numberOfLines={2} style={styles.quote}>
-              {messageLine(message)}
-            </Text>
-            <View style={styles.chips}>
-              {rowChoices(row, tallies).map(({ emoji, tally }) => (
-                <View key={emoji} style={styles.chipClip}>
+            <ScrollView
+              contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text variant="callout" color={roles.onSurfaceVariant} numberOfLines={2} style={styles.quote}>
+                {messageLine(message)}
+              </Text>
+              <View style={styles.chips}>
+                {rowChoices(row, tallies).map(({ emoji, tally }) => (
+                  <View key={emoji} style={styles.chipClip}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        tally ? `${emoji} ${tally.count}, ${tally.mine ? "remove your reaction" : "add your reaction"}` : `React with ${emoji}`
+                      }
+                      accessibilityState={{ selected: tally?.mine ?? false, disabled: busy }}
+                      disabled={busy}
+                      onPress={() => void toggle(emoji)}
+                      android_ripple={{ color: roles.scrim }}
+                      style={[styles.chip, { backgroundColor: tally?.mine ? roles.secondaryContainer : values.panel }, busy && styles.off]}
+                      testID={`reaction-${emoji}`}
+                    >
+                      <Text variant="body" color={roles.onSurface}>
+                        {emoji}
+                      </Text>
+                      {tally ? (
+                        <Text variant="bodyStrong" color={tally.mine ? roles.onSecondaryContainer : roles.onSurface}>
+                          {String(tally.count)}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  </View>
+                ))}
+                <View style={styles.chipClip}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={
-                      tally ? `${emoji} ${tally.count}, ${tally.mine ? "remove your reaction" : "add your reaction"}` : `React with ${emoji}`
-                    }
-                    accessibilityState={{ selected: tally?.mine ?? false, disabled: busy }}
+                    accessibilityLabel="React with another emoji"
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
-                    onPress={() => void toggle(emoji)}
+                    onPress={() => setPicking(true)}
                     android_ripple={{ color: roles.scrim }}
-                    style={[styles.chip, { backgroundColor: tally?.mine ? roles.secondaryContainer : values.panel }, busy && styles.off]}
-                    testID={`reaction-${emoji}`}
+                    style={[styles.chip, { backgroundColor: values.panel }, busy && styles.off]}
+                    testID="reaction-other"
                   >
-                    <Text variant="body" color={roles.onSurface}>
-                      {emoji}
-                    </Text>
-                    {tally ? (
-                      <Text variant="bodyStrong" color={tally.mine ? roles.onSecondaryContainer : roles.onSurface}>
-                        {String(tally.count)}
-                      </Text>
-                    ) : null}
+                    <Icon name="add" size={24} tintColor={roles.onSurface} />
                   </Pressable>
                 </View>
-              ))}
-              <View style={styles.chipClip}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="React with another emoji"
-                  accessibilityState={{ disabled: busy }}
-                  disabled={busy}
-                  onPress={() => setPicking(true)}
-                  android_ripple={{ color: roles.scrim }}
-                  style={[styles.chip, { backgroundColor: values.panel }, busy && styles.off]}
-                  testID="reaction-other"
-                >
-                  <Icon name="add" size={24} tintColor={roles.onSurface} />
-                </Pressable>
               </View>
-            </View>
-            {total ? (
-              <View style={styles.names} testID="reaction-names">
-                {tallies.map((tally) => (
-                  <Text key={tally.emoji} variant="callout" color={roles.onSurfaceVariant}>
-                    {`${tally.emoji}  ${tally.names.join(", ")}`}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-            {own ? (
-              <View>
-                <SheetRow icon="edit" label="Edit" disabled={!settled} onPress={onEdit} testID="message-edit" />
-                <SheetRow
-                  icon="delete"
-                  label="Delete"
-                  danger
-                  disabled={!settled}
-                  onPress={() =>
-                    Alert.alert("Delete this message?", "It is deleted for everyone in the conversation.", [
-                      { text: "Cancel", style: "cancel" },
-                      { text: "Delete", style: "destructive", onPress: onDelete },
-                    ])
-                  }
-                  testID="message-delete"
-                />
-              </View>
-            ) : null}
+              {total ? (
+                <View style={styles.names} testID="reaction-names">
+                  {tallies.map((tally) => (
+                    <Text key={tally.emoji} variant="callout" color={roles.onSurfaceVariant}>
+                      {`${tally.emoji}  ${tally.names.join(", ")}`}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+              {own ? (
+                <View>
+                  <SheetRow icon="edit" label="Edit" disabled={!settled} onPress={onEdit} testID="message-edit" />
+                  <SheetRow
+                    icon="delete"
+                    label="Delete"
+                    danger
+                    disabled={!settled}
+                    onPress={() =>
+                      Alert.alert("Delete this message?", "It is deleted for everyone in the conversation.", [
+                        { text: "Cancel", style: "cancel" },
+                        { text: "Delete", style: "destructive", onPress: onDelete },
+                      ])
+                    }
+                    testID="message-delete"
+                  />
+                </View>
+              ) : null}
+            </ScrollView>
           </View>
           <EmojiPicker
             open={picking}
@@ -217,8 +225,10 @@ export function MessageActions({
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: "flex-end" },
   backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: { gap: space.md, paddingTop: space.md, borderTopLeftRadius: radius.lg + space.xs, borderTopRightRadius: radius.lg + space.xs },
+  // Shrinks to what is left under the status bar, with room above it to tap out.
+  sheet: { flexShrink: 1, gap: space.md, paddingTop: space.md, borderTopLeftRadius: radius.lg + space.xs, borderTopRightRadius: radius.lg + space.xs },
   handle: { alignSelf: "center", width: 32, height: 4, borderRadius: 2, opacity: 0.4 },
+  content: { gap: space.md },
   quote: { paddingHorizontal: space.xl },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, paddingHorizontal: space.lg },
   chipClip: { borderRadius: radius.pill, overflow: "hidden" },

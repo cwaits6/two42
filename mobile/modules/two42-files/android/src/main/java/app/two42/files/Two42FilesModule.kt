@@ -50,6 +50,8 @@ class Two42FilesModule : Module() {
 
     AsyncFunction("write") { file: String, text: String ->
       val target = inside(file)
+      // An empty path is the folder itself, and its parent is outside it.
+      if (target == root) throw OutsideFolderException()
       val folder = target.parentFile ?: throw OutsideFolderException()
       prepare(folder)
       // Atomic: the old file stays whole until the new one, written and
