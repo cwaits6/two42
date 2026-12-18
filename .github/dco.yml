@@ -1,0 +1,13 @@
+# Settings for the DCO2 GitHub App (https://github.com/cncf/dco2), which checks that every
+# commit in a pull request is signed off.
+
+# A contributor who forgot to sign off can add one commit that signs off the earlier ones,
+# instead of rewriting the branch.
+allowRemediationCommits:
+  individual: true
+  thirdParty: false
+
+# On a repository owned by a user, this exempts only the owner, and only for commits GitHub
+# shows as Verified.
+require:
+  members: false
