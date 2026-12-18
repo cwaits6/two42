@@ -66,6 +66,11 @@ conversation and no other's.
   throws `store_in_use`, under another spelling of its path or a hard link to
   it too. A file with a second hard link does not open (`invalid_state`): a
   journal left by a crash is found only under the name it was opened by.
+  A code reload in the development build starts the JavaScript again while
+  the last run's device still holds its store. There, Messages wraps the
+  module in `reopenAfterReload` (`src/devReload.ts`), which closes the handle
+  the last run left and opens the store once more. The release build never
+  reloads code in place and calls the module directly.
 - A path whose last part is a symbolic link does not open or create
   (`invalid_state`), dangling or not. The link is never followed: SQLite
   would keep the journal beside the file the link names, in a folder other
