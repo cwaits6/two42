@@ -32,3 +32,11 @@ export function demoPhotoLinks(stored: string[]): Map<string, string> {
   }
   return links;
 }
+
+const MESSAGE_PHOTO = require("../../assets/demo/photo-1.jpg");
+
+/** The bundled picture the demo build sends and shows as a message photo: 1200 by 900. */
+export function demoMessagePhoto(): { uri: string; w: number; h: number } | null {
+  const uri = Image.resolveAssetSource(MESSAGE_PHOTO)?.uri;
+  return uri ? { uri, w: 1200, h: 900 } : null;
+}

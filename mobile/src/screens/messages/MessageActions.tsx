@@ -7,41 +7,50 @@ import { Button } from "@/ui/Button";
 import { ReactionRow } from "@/ui/reactions/ReactionRow";
 import { Text } from "@/ui/Text";
 
+import { messageLine } from "./MessageBubble";
+
 /**
  * What press and hold on a message opens: the quick reactions with + for any
- * emoji and, on the viewer's own message, Edit and Delete.
+ * emoji, Reply and, on the viewer's own message, Edit and Delete.
  */
 export function MessageActions({
   message,
   viewerId,
   busy,
   onReact,
+  onReply,
   onEdit,
   onDelete,
   onClose,
+  onDismissed,
 }: {
   /** The message held; null keeps the sheet closed. */
   message: ChatMessage | null;
   viewerId: string;
   busy: boolean;
   onReact: (emoji: string) => Promise<WriteResult>;
+  /** Opens the message's conversation over the chat, to answer it. */
+  onReply: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
+  /** iOS: the sheet has finished closing, so another modal can open from the screen. */
+  onDismissed?: () => void;
 }) {
   const own = !!message && message.mine && !message.deleted;
   // An edit or a delete names a row the server has; one still on its way has none yet.
   const settled = message?.status === "sent";
   return (
-    <Modal visible={!!message} transparent animationType="fade" onRequestClose={onClose} accessibilityViewIsModal>
+    <Modal visible={!!message} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismissed} accessibilityViewIsModal>
       {message ? (
         <View style={styles.fill}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.backdrop} testID="message-actions-close" />
           <View style={styles.sheet} testID="message-actions">
             <Text variant="callout" color={colors.subtle} numberOfLines={2}>
-              {message.text}
+              {messageLine(message)}
             </Text>
             <ReactionRow tallies={message.reactions} personId={viewerId} busy={busy} onToggle={onReact} />
+            <Button kind="secondary" label="Reply" disabled={!settled} onPress={onReply} testID="message-reply" />
             {own ? (
               <View style={styles.buttons}>
                 <Button kind="secondary" label="Edit" disabled={!settled} onPress={onEdit} style={styles.button} testID="message-edit" />

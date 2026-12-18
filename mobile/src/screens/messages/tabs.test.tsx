@@ -1,4 +1,5 @@
-import { render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { AppState, type AppStateStatus } from "react-native";
 
 import GroupTabs from "@/app/(member)/g/[groupId]/_layout";
 import type { ChatPerson } from "@/data/messages/types";
@@ -58,6 +59,12 @@ const watch = jest.mocked(backend.watchMessages);
 const messageable = jest.mocked(backend.messageablePeople);
 const startDirect = jest.mocked(backend.startDirect);
 
+let changes: ((state: AppStateStatus) => void)[] = [];
+jest.spyOn(AppState, "addEventListener").mockImplementation((_, run) => {
+  changes.push(run as (state: AppStateStatus) => void);
+  return { remove: () => (changes = changes.filter((c) => c !== run)) } as unknown as ReturnType<typeof AppState.addEventListener>;
+});
+
 const tabs = () => screen.getAllByTestId(/^tab-(?!bar)/).map((tab) => tab.props.testID as string);
 
 beforeEach(() => {
@@ -91,6 +98,29 @@ describe("the tab bar", () => {
     await waitFor(() => expect(watch).toHaveBeenCalled());
     await rendered.unmount();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Messages when the church turns it on and the app comes back to the front, without a restart", async () => {
+    enabled.mockResolvedValue(false);
+    await render(<GroupTabs />);
+    await waitFor(() => expect(enabled).toHaveBeenCalledTimes(1));
+    expect(tabs()).not.toContain("tab-messages");
+    enabled.mockResolvedValue(true);
+    await act(async () => changes.forEach((run) => run("background")));
+    expect(enabled).toHaveBeenCalledTimes(1);
+    await act(async () => changes.forEach((run) => run("active")));
+    await waitFor(() => expect(tabs()).toContain("tab-messages"));
+    expect(enabled).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the newest read's answer when an older read answers after it", async () => {
+    let answerFirst: (on: boolean) => void = () => {};
+    enabled.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve))).mockResolvedValueOnce(true);
+    await render(<GroupTabs />);
+    await act(async () => changes.forEach((run) => run("active")));
+    await waitFor(() => expect(tabs()).toContain("tab-messages"));
+    await act(async () => answerFirst(false));
+    expect(tabs()).toContain("tab-messages");
   });
 
   it("is hidden while a conversation is open", async () => {

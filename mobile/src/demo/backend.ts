@@ -47,7 +47,7 @@ import {
   DEMO_UNAVAILABLE_GRADE,
   demoGender,
 } from "./directoryExtras";
-import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
+import { DEMO_ADMIN_ID, DEMO_ORG, demoMessagePhoto, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { createDemoGiving } from "./seedGiving";
 import { createDemoLessons } from "./seedLessons";
@@ -883,6 +883,7 @@ export function createDemoBackend(): Backend {
       photo: (id) => photoOf(id),
       accounts: () => everyone().filter(signsIn).map((p) => p.id),
       gone: (id) => state.deletedAccounts.has(id),
+      samplePhoto: demoMessagePhoto,
     }),
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({

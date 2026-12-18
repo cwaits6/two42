@@ -9,6 +9,7 @@ import {
   DEMO_FAILING_TEXT,
   DEMO_PAGE,
   DEMO_REPLY_TEXT,
+  DEMO_THREAD,
   demoMessages,
 } from "./messages";
 import { DEMO_PEOPLE } from "./seedPeople";
@@ -32,6 +33,7 @@ function setup() {
     photo: (id) => (id === AVA ? "stored-ava" : null),
     accounts: () => [ME, ...DEMO_PEOPLE.filter((p) => p.email).map((p) => p.id)],
     gone: () => false,
+    samplePhoto: () => ({ uri: "asset:///photo-1.jpg", w: 1200, h: 900 }),
     now: () => clock,
     later: (run, ms) => {
       const entry = { at: clock + ms, run };
@@ -243,6 +245,31 @@ describe("the demo Messages backend", () => {
     expect(view).toMatchObject({ kind: "chat", name: DEMO_CHAT_NAME, title: DEMO_CHAT_NAME });
     expect(view.people.find((p) => p.id === DEMO_DELETED_MEMBER)).toMatchObject({ name: DELETED_MEMBER, deleted: true, photo: null });
     expect(view.messages.some((m) => m.senderId === DEMO_DELETED_MEMBER)).toBe(true);
+    open.close();
+  });
+
+  it("has a question answered right after it, one answered after other messages, and a photo, in the chat", async () => {
+    const open = await setup().backend.openConversation(viewer, DEMO_CONVERSATIONS.chat);
+    const messages = open.get().messages;
+    const joined = messages.findIndex((m) => m.id === DEMO_THREAD.joined);
+    expect(messages[joined + 1].replyTo).toBe(DEMO_THREAD.joined);
+    const apart = messages.findIndex((m) => m.id === DEMO_THREAD.apart);
+    const answer = messages.findIndex((m) => m.replyTo === DEMO_THREAD.apart);
+    expect(answer - apart).toBeGreaterThan(1);
+    const withPhoto = messages.find((m) => m.photos.length > 0)!;
+    await expect(open.photo(withPhoto.photos[0].id)).resolves.toBe("asset:///photo-1.jpg");
+    open.close();
+  });
+
+  it("sends photos and a reply, and lists a message of photos alone as Photo", async () => {
+    const { backend, advance } = setup();
+    const open = await backend.openConversation(viewer, DEMO_CONVERSATIONS.chat);
+    open.send("", [], { replyTo: DEMO_THREAD.joined, photos: [{ uri: "file:///picked.jpg", w: 10, h: 10 }] });
+    advance(300);
+    const sent = open.get().messages.at(-1)!;
+    expect(sent).toMatchObject({ mine: true, status: "sent", replyTo: DEMO_THREAD.joined, photos: [{ w: 10, h: 10 }] });
+    await expect(open.photo(sent.photos[0].id)).resolves.toBe("file:///picked.jpg");
+    expect((await backend.conversations(viewer)).find((r) => r.id === DEMO_CONVERSATIONS.chat)?.preview).toBe("You: Photo");
     open.close();
   });
 

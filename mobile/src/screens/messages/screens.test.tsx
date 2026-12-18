@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import * as MediaLibrary from "expo-media-library";
+import { Alert, Share, type AlertButton } from "react-native";
 
 import type { ChatMessage, ChatPerson, ConversationRow, ConversationView, OpenConversation } from "@/data/messages/types";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -13,6 +14,7 @@ import { Conversation, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
 import { NewMessage } from "./NewMessage";
+import { choosePhotos, discardPicked } from "./pickPhotos";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -39,6 +41,9 @@ jest.mock("expo-router", () => {
     },
   };
 });
+jest.mock("./pickPhotos", () => ({ choosePhotos: jest.fn(), takePhoto: jest.fn(), discardPicked: jest.fn() }));
+jest.mock("expo-blur", () => ({ BlurView: () => null }));
+jest.mock("expo-media-library", () => ({ requestPermissionsAsync: jest.fn(), Asset: { create: jest.fn() } }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("@/ui/Avatar", () => ({ Avatar: () => null }));
 jest.mock("@/ui/Icon", () => ({ Icon: () => null }));
@@ -112,6 +117,8 @@ const message = (id: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   deleted: false,
   status: "sent",
   reactions: [],
+  replyTo: null,
+  photos: [],
   ...more,
 });
 
@@ -145,6 +152,7 @@ function open(initial: ConversationView) {
     react: jest.fn(async () => ({ ok: true as const })),
     markRead: jest.fn(),
     typing: jest.fn(),
+    photo: jest.fn(async (id: string) => `file:///photos/${id}.jpg`),
     close: jest.fn(),
   } satisfies OpenConversation;
   return { conversation, set: store.set };
@@ -286,7 +294,7 @@ describe("a conversation", () => {
     await fireEvent.changeText(screen.getByTestId("composer-input"), "Thanks @Ann Lee ");
     expect(conversation.typing).toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId("composer-send"));
-    expect(conversation.send).toHaveBeenCalledWith("Thanks @Ann Lee", ["ann"]);
+    expect(conversation.send).toHaveBeenCalledWith("Thanks @Ann Lee", ["ann"], { photos: [] });
   });
 
   it("offers the conversation's people for an open @ and puts the chosen name in the text", async () => {
@@ -327,6 +335,228 @@ describe("a conversation", () => {
   });
 });
 
+/** Presses the alert button with this text, from the newest alert shown. */
+function pressAlert(alert: jest.SpyInstance, text: string) {
+  const buttons = alert.mock.calls[alert.mock.calls.length - 1][2] as AlertButton[];
+  buttons.find((button) => button.text === text)!.onPress!();
+}
+
+describe("photos in a conversation", () => {
+  const photo = { id: "p1", w: 2048, h: 1536 };
+
+  it("adds up to 4 chosen photos to the composer, removes one, and sends the rest with the text", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const picked = (n: number) => Array.from({ length: n }, (_, i) => ({ uri: `file:///picked-${i}.jpg`, w: 2048, h: 1536 }));
+    jest.mocked(choosePhotos).mockResolvedValueOnce({ photos: picked(3), tooLarge: 0 }).mockResolvedValueOnce({ photos: picked(2), tooLarge: 0 });
+    const { conversation } = open(view({ messages: [message("m1")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByTestId("composer-photo"));
+    await act(async () => pressAlert(alert, "Choose photos"));
+    expect(choosePhotos).toHaveBeenLastCalledWith(4);
+    expect(screen.getAllByLabelText(/^Remove photo/)).toHaveLength(3);
+    await fireEvent.press(screen.getByTestId("composer-photo"));
+    await act(async () => pressAlert(alert, "Choose photos"));
+    expect(choosePhotos).toHaveBeenLastCalledWith(1);
+    // Never more than 4, and the button is off once there are 4.
+    expect(screen.getAllByLabelText(/^Remove photo/)).toHaveLength(4);
+    expect(screen.getByTestId("composer-photo").props.accessibilityState).toMatchObject({ disabled: true });
+    // A prepared copy that doesn't fit, or is removed, is deleted; the ones sent are not.
+    expect(discardPicked).toHaveBeenCalledWith([picked(2)[1]]);
+    await fireEvent.press(screen.getByLabelText("Remove photo 1"));
+    expect(discardPicked).toHaveBeenLastCalledWith([picked(3)[0]]);
+    await fireEvent.press(screen.getByTestId("composer-send"));
+    expect(conversation.send).toHaveBeenCalledWith("", [], { photos: [picked(3)[1], picked(3)[2], picked(2)[0]] });
+    alert.mockRestore();
+  });
+
+  it("says when a photo is too large to send", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.mocked(choosePhotos).mockResolvedValueOnce({ photos: [], tooLarge: 1 });
+    const { conversation } = open(view());
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByTestId("composer-photo"));
+    await act(async () => pressAlert(alert, "Choose photos"));
+    expect(alert).toHaveBeenLastCalledWith("A photo is too large to send", "Choose a different photo.");
+    alert.mockRestore();
+  });
+
+  it("keeps the photos that could be added and says when one couldn't", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.mocked(choosePhotos).mockResolvedValueOnce({ photos: [{ uri: "file:///picked-0.jpg", w: 2048, h: 1536 }], tooLarge: 0, failed: 1 });
+    const { conversation } = open(view());
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByTestId("composer-photo"));
+    await act(async () => pressAlert(alert, "Choose photos"));
+    expect(screen.getAllByLabelText(/^Remove photo/)).toHaveLength(1);
+    expect(alert).toHaveBeenLastCalledWith("A photo couldn’t be added", "Try again, or choose a different photo.");
+    alert.mockRestore();
+  });
+
+  it("shows a message's photo, opens it full size, and saves it with add-only access or shares it", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    jest.mocked(MediaLibrary.requestPermissionsAsync).mockResolvedValue({ granted: true } as never);
+    const { conversation } = open(view({ messages: [message("m1", { text: "", photos: [photo] })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    const tile = await screen.findByTestId("message-photo-p1");
+    expect(conversation.photo).toHaveBeenCalledWith("p1");
+    await fireEvent.press(tile);
+    expect(screen.getByTestId("photo-viewer")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("photo-save"));
+    expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledWith(true);
+    expect(MediaLibrary.Asset.create).toHaveBeenCalledWith("file:///photos/p1.jpg");
+    expect(alert).toHaveBeenCalledWith("Saved", "The photo is in your library.");
+    await fireEvent.press(screen.getByTestId("photo-share"));
+    expect(share).toHaveBeenCalledWith({ url: "file:///photos/p1.jpg" });
+    alert.mockRestore();
+    share.mockRestore();
+  });
+
+  it("explains how to allow saving when Photos access is refused", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.mocked(MediaLibrary.requestPermissionsAsync).mockResolvedValue({ granted: false } as never);
+    const { conversation } = open(view({ messages: [message("m1", { photos: [photo] })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(await screen.findByTestId("message-photo-p1"));
+    await fireEvent.press(screen.getByTestId("photo-save"));
+    expect(MediaLibrary.Asset.create).not.toHaveBeenCalled();
+    expect(alert.mock.calls[0][0]).toBe("Allow two42 to add photos");
+    alert.mockRestore();
+  });
+
+  it("names the photos and the time for VoiceOver", async () => {
+    const { conversation } = open(view({ messages: [message("m1", { text: "Dinner", photos: [photo, { ...photo, id: "p2" }] })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByLabelText("Ann Lee, 2 photos, Dinner, 9:00 AM")).toBeTruthy();
+  });
+});
+
+describe("replies in a conversation", () => {
+  const original = message("q", { text: "Who can take Tuesday?" });
+
+  it("joins a reply that follows its original with the line, and shows N replies on the original", async () => {
+    const { conversation } = open(view({ messages: [original, message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.queryByTestId("message-reply-copy")).toBeNull();
+    expect(screen.getByText("1 reply")).toBeTruthy();
+    expect(screen.getByLabelText("You, replying to Ann Lee, I can, 9:00 AM")).toBeTruthy();
+  });
+
+  it("puts a faint copy of the original above a reply when other messages came between, and opens that conversation from it", async () => {
+    const { conversation } = open(
+      view({ messages: [original, message("x", { text: "Anyone?" }), message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q" })] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByLabelText("Reply to Ann Lee: Who can take Tuesday?")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("message-reply-copy"));
+    const focused = within(screen.getByTestId("reply-thread"));
+    expect(focused.getByText("Who can take Tuesday?")).toBeTruthy();
+    expect(focused.getByText("I can")).toBeTruthy();
+    expect(focused.queryByText("Anyone?")).toBeNull();
+    await fireEvent.press(screen.getByTestId("reply-thread-close"));
+    expect(screen.queryByTestId("reply-thread")).toBeNull();
+  });
+
+  it("replies from press and hold, in the conversation shown over the chat", async () => {
+    const { conversation } = open(view({ messages: [original] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-q"), "longPress");
+    let menu = screen.getByTestId("message-actions").parent;
+    while (menu && !menu.props.onDismiss) menu = menu.parent;
+    const dismissed: () => void = menu?.props.onDismiss;
+    await fireEvent.press(screen.getByTestId("message-reply"));
+    // On iOS the thread waits until the menu has finished closing.
+    expect(screen.queryByTestId("reply-thread")).toBeNull();
+    await act(async () => dismissed());
+    expect(screen.getByText("Replying to Ann Lee")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("reply-composer-input"), "I can");
+    await fireEvent.press(screen.getByTestId("reply-composer-send"));
+    expect(conversation.send).toHaveBeenCalledWith("I can", [], { replyTo: "q", photos: [] });
+  });
+
+  it("opens press and hold and full-size photos from inside the conversation shown over the chat", async () => {
+    const { conversation } = open(
+      view({
+        messages: [original, message("x", { text: "Anyone?" }), message("r1", { text: "I can", replyTo: "q", photos: [{ id: "p1", w: 2048, h: 1536 }] })],
+      }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByTestId("message-reply-copy"));
+    // iOS presents one modal from a screen at a time: a sheet opened over the thread must sit inside its modal.
+    let threadModal = screen.getByTestId("reply-thread").parent;
+    while (threadModal && threadModal.type !== "Modal") threadModal = threadModal.parent;
+    expect(threadModal).toBeTruthy();
+    const inThread = within(threadModal!);
+    await fireEvent(inThread.getByTestId("message-bubble-r1"), "longPress");
+    expect(inThread.getByTestId("message-actions")).toBeTruthy();
+    await fireEvent.press(inThread.getByTestId("message-actions-close"));
+    await fireEvent.press(await inThread.findByTestId("message-photo-p1"));
+    expect(inThread.getByTestId("photo-viewer")).toBeTruthy();
+  });
+
+  it("keeps the newest reply in view above the composer, and lets a drag close the keyboard", async () => {
+    const { conversation } = open(view({ messages: [original, message("r1", { text: "I can", replyTo: "q" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByText("1 reply"));
+    const scroll = screen.getByTestId("reply-thread");
+    expect(scroll.props.keyboardDismissMode).toBe("interactive");
+    expect(typeof scroll.props.onContentSizeChange).toBe("function");
+    await fireEvent(scroll, "contentSizeChange", 390, 2000);
+    expect(screen.getByTestId("reply-thread")).toBeTruthy();
+  });
+
+  it("sends a failed reply again from the conversation shown over the chat", async () => {
+    const { conversation } = open(
+      view({ messages: [original, message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q", status: "failed" })] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByText("1 reply"));
+    await fireEvent.press(within(screen.getByTestId("reply-thread")).getByTestId("message-retry-r1"));
+    expect(conversation.retry).toHaveBeenCalledWith("r1");
+  });
+
+  it("opens the conversation when a message is swiped right past the reply point", async () => {
+    const { conversation } = open(view({ messages: [original] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    const pan = screen.getAllByTestId("gesture-detector")[0].props.gesture;
+    await act(async () => {
+      pan.onUpdate({ translationX: 30 });
+      pan.onFinalize({});
+    });
+    expect(screen.queryByTestId("reply-thread")).toBeNull();
+    await act(async () => {
+      pan.onUpdate({ translationX: 90 });
+      pan.onFinalize({});
+    });
+    expect(screen.getByTestId("reply-thread")).toBeTruthy();
+  });
+});
+
+describe("times in a conversation", () => {
+  afterEach(() => {
+    (globalThis as { __reduceMotion?: boolean }).__reduceMotion = false;
+  });
+
+  it("has every message's time ready down the right edge for a swipe left", async () => {
+    const { conversation } = open(view({ messages: [message("m1"), message("m2", { at: "2026-03-05T15:05:00Z" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getAllByTestId("gesture-detector")[0].props.gesture.enabled).toBe(true);
+    expect(screen.getByText("9:05 AM", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByTestId("message-time")).toBeNull();
+  });
+
+  it("shows a message's time on a tap instead, with Reduce Motion on", async () => {
+    (globalThis as { __reduceMotion?: boolean }).__reduceMotion = true;
+    const { conversation } = open(view({ messages: [message("m1"), message("m2", { at: "2026-03-05T15:05:00Z" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getAllByTestId("gesture-detector")[0].props.gesture.enabled).toBe(false);
+    await fireEvent.press(screen.getByTestId("message-bubble-m2"));
+    expect(screen.getByTestId("message-time").props.children).toBe("9:05 AM");
+    await fireEvent.press(screen.getByTestId("message-bubble-m2"));
+    expect(screen.queryByTestId("message-time")).toBeNull();
+  });
+});
+
 describe("press and hold on a message", () => {
   const actions = (held: ChatMessage, handlers: Partial<Parameters<typeof MessageActions>[0]> = {}) => (
     <MessageActions
@@ -334,6 +564,7 @@ describe("press and hold on a message", () => {
       viewerId="me"
       busy={false}
       onReact={jest.fn(async () => ({ ok: true as const }))}
+      onReply={jest.fn()}
       onEdit={jest.fn()}
       onDelete={jest.fn()}
       onClose={jest.fn()}

@@ -43,6 +43,7 @@ export type MessageFiles = {
   saveDevice(record: DeviceRecord): Promise<void>;
   conversation(id: string): Promise<ConversationFile | null>;
   saveConversation(id: string, file: ConversationFile): Promise<void>;
+  /** Its file and its opened photos. */
   removeConversation(id: string): Promise<void>;
   /** Everything of this person's: on sign-out and with the account. */
   wipe(): Promise<void>;
@@ -94,7 +95,12 @@ export function createMessageFiles(folder: Folder, profileId: string): MessageFi
       return parseConversation(await folder.read(conversationFile(id)));
     },
     saveConversation: (id, file) => folder.write(conversationFile(id), JSON.stringify(file)),
-    removeConversation: (id) => folder.remove(conversationFile(id)),
+    async removeConversation(id) {
+      // Each runs even if the other fails, so opened photos don't outlive their conversation.
+      const results = await Promise.allSettled([folder.remove(conversationFile(id)), folder.remove(at(`photos/${id}`))]);
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failed) throw failed.reason;
+    },
     async wipe() {
       await folder.remove(profileId);
       if (sharedRoot()) await folder.sharedRemove?.(profileId);
