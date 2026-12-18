@@ -8,6 +8,11 @@ const ORG = "0f000000-0000-4000-8000-000000000001";
 const ME = "a0000000-0000-4000-8000-000000000001";
 const DEVICE = "d0000000-0000-4000-8000-000000000001";
 const CONVERSATION = "c0000000-0000-4000-8000-000000000001";
+const GROUP_CHAT = "c0000000-0000-4000-8000-000000000002";
+const TEAM_CHAT = "c0000000-0000-4000-8000-000000000003";
+const GROUP = "90000000-0000-4000-8000-000000000001";
+const TEAM = "70000000-0000-4000-8000-000000000001";
+const OTHER = "b0000000-0000-4000-8000-000000000002";
 
 function server(answer: (statement: Statement) => Result) {
   const { client, statements } = recordingClient(answer);
@@ -27,16 +32,23 @@ describe("the Messages server calls", () => {
     await expect(server(() => failed()).server.enabled(ORG)).resolves.toBe(false);
   });
 
-  it("lists direct messages and chats, with who started each, and leaves group and team chats out", async () => {
+  it("lists direct messages and chats with who started each, and each group's and team's chat with whose it is", async () => {
     const { server: s, statements } = server((statement) =>
       statement.table === "conversation_list"
         ? ok([
-            { conversation_id: CONVERSATION, kind: "direct", epoch: 2, last_seq: 9 },
-            { conversation_id: "c0000000-0000-4000-8000-000000000002", kind: "group", epoch: 0, last_seq: 0 },
+            { conversation_id: CONVERSATION, kind: "direct", group_id: null, team_id: null, epoch: 2, last_seq: 9 },
+            { conversation_id: GROUP_CHAT, kind: "group", group_id: GROUP, team_id: null, epoch: 0, last_seq: 0 },
+            { conversation_id: TEAM_CHAT, kind: "team", group_id: null, team_id: TEAM, epoch: 1, last_seq: 4 },
+            { conversation_id: "c0000000-0000-4000-8000-000000000009", kind: "group", group_id: null, team_id: null, epoch: 0, last_seq: 0 },
+            { conversation_id: "c0000000-0000-4000-8000-000000000008", kind: "broadcast", group_id: null, team_id: null, epoch: 0, last_seq: 0 },
           ])
         : ok([{ id: CONVERSATION, created_by: ME }]),
     );
-    await expect(s.list(ORG)).resolves.toEqual([{ id: CONVERSATION, kind: "direct", epoch: 2, lastSeq: 9, createdBy: ME }]);
+    await expect(s.list(ORG)).resolves.toEqual([
+      { id: CONVERSATION, kind: "direct", epoch: 2, lastSeq: 9, createdBy: ME, groupId: null, teamId: null },
+      { id: GROUP_CHAT, kind: "group", epoch: 0, lastSeq: 0, createdBy: null, groupId: GROUP, teamId: null },
+      { id: TEAM_CHAT, kind: "team", epoch: 1, lastSeq: 4, createdBy: null, groupId: null, teamId: TEAM },
+    ]);
     const made = statements.find((x) => x.table === "conversations")!;
     expect(has(made, "eq", "org_id", ORG)).toBe(true);
   });
@@ -274,5 +286,89 @@ describe("the Messages server calls", () => {
     expect(context).toEqual({ route: "/g/[groupId]/messages", step: "mls_message_send" });
     expect(JSON.stringify([what, context])).not.toContain("secret");
     expect(error).toMatchObject({ code: "MS003" });
+  });
+});
+
+describe("a group's chat and a team's chat on the server", () => {
+  const groupChat = { id: GROUP_CHAT, kind: "group" as const, groupId: GROUP, teamId: null };
+  const teamChat = { id: TEAM_CHAT, kind: "team" as const, groupId: null, teamId: TEAM };
+
+  it("reads a group chat's people from the group's members and a team chat's from the team's, in the viewer's org", async () => {
+    const group = pagingClient(() => ok([{ profile_id: ME }, { profile_id: OTHER }]));
+    await expect(createMessagesServer(group.client).people(ORG, groupChat)).resolves.toEqual([ME, OTHER]);
+    expect(group.statements[0]).toMatchObject({ table: "group_members", columns: "profile_id" });
+    expect(has(group.statements[0], "eq", "org_id", ORG)).toBe(true);
+    expect(has(group.statements[0], "eq", "group_id", GROUP)).toBe(true);
+
+    const team = pagingClient(() => ok([{ profile_id: OTHER }]));
+    await expect(createMessagesServer(team.client).people(ORG, teamChat)).resolves.toEqual([OTHER]);
+    expect(team.statements[0]).toMatchObject({ table: "team_members" });
+    expect(has(team.statements[0], "eq", "org_id", ORG)).toBe(true);
+    expect(has(team.statements[0], "eq", "team_id", TEAM)).toBe(true);
+
+    await expect(server(() => failed()).server.people(ORG, groupChat)).resolves.toBeNull();
+  });
+
+  it("still asks conversation_people() for a direct message or a chat", async () => {
+    const { server: s, statements } = server(() => ok([ME, OTHER]));
+    await expect(s.people(ORG, { id: CONVERSATION, kind: "chat", groupId: null, teamId: null })).resolves.toEqual([ME, OTHER]);
+    expect(statements[0]).toMatchObject({ table: "conversation_people", op: "rpc", values: { _conversation_id: CONVERSATION } });
+  });
+
+  it("reads the names a group's chat and a team's chat are titled with", async () => {
+    const { server: s, statements } = server((statement) =>
+      statement.table === "teams" ? ok([{ id: TEAM, name: "Hospitality", group_id: GROUP }]) : ok([{ id: GROUP, name: "Thursday Group" }]),
+    );
+    const found = await s.titles(ORG, [], [TEAM]);
+    expect(found?.teams.get(TEAM)).toEqual({ name: "Hospitality", groupId: GROUP });
+    expect(found?.groups.get(GROUP)).toBe("Thursday Group");
+    for (const statement of statements) expect(has(statement, "eq", "org_id", ORG)).toBe(true);
+    await expect(server(() => failed()).server.titles(ORG, [GROUP], [])).resolves.toBeNull();
+  });
+
+  it("confirms who leads a group by role and who leads a team by is_leader, and says nothing when the read fails", async () => {
+    const group = server(() => ok([{ profile_id: ME }]));
+    await expect(group.server.removers(ORG, groupChat, [ME, OTHER])).resolves.toEqual(new Set([ME]));
+    expect(group.statements[0]).toMatchObject({ table: "group_members" });
+    expect(has(group.statements[0], "eq", "org_id", ORG)).toBe(true);
+    expect(has(group.statements[0], "eq", "group_id", GROUP)).toBe(true);
+    expect(has(group.statements[0], "eq", "role", "leader")).toBe(true);
+    expect(has(group.statements[0], "in", "profile_id", [ME, OTHER])).toBe(true);
+
+    const team = server(() => ok([]));
+    await expect(team.server.removers(ORG, teamChat, [OTHER])).resolves.toEqual(new Set());
+    expect(team.statements[0]).toMatchObject({ table: "team_members" });
+    expect(has(team.statements[0], "eq", "team_id", TEAM)).toBe(true);
+    expect(has(team.statements[0], "eq", "is_leader", true)).toBe(true);
+
+    await expect(server(() => failed()).server.removers(ORG, groupChat, [ME])).resolves.toBeNull();
+    // Nobody removes another person's message in a direct message or a chat, so nothing is read.
+    const chat = server(() => ok([{ profile_id: ME }]));
+    await expect(chat.server.removers(ORG, { id: CONVERSATION, kind: "chat", groupId: null, teamId: null }, [ME])).resolves.toEqual(new Set());
+    expect(chat.statements).toHaveLength(0);
+  });
+
+  it("reads whether the person is still in the group or team, and neither yes nor no when it can't", async () => {
+    await expect(server(() => ok([{ profile_id: ME }])).server.member(ORG, groupChat, ME)).resolves.toBe(true);
+    await expect(server(() => ok([])).server.member(ORG, teamChat, ME)).resolves.toBe(false);
+    await expect(server(() => failed()).server.member(ORG, groupChat, ME)).resolves.toBeNull();
+  });
+
+  it("makes the person's own row to mute a group's or team's chat they have none in yet", async () => {
+    const { server: s, statements } = server((statement) => (statement.op === "update" ? ok([]) : ok(null)));
+    await expect(s.setMuted(GROUP_CHAT, ME, true, true)).resolves.toBe(true);
+    expect(statements[1]).toMatchObject({
+      table: "conversation_members",
+      op: "insert",
+      values: { conversation_id: GROUP_CHAT, profile_id: ME, muted: true },
+    });
+
+    // Another phone made the row meanwhile: it is updated instead.
+    let updates = 0;
+    const raced = server((statement) =>
+      statement.op === "insert" ? failed("23505") : (updates += 1) === 1 ? ok([]) : ok([{ conversation_id: GROUP_CHAT }]),
+    );
+    await expect(raced.server.setMuted(GROUP_CHAT, ME, true, true)).resolves.toBe(true);
+    await expect(server((statement) => (statement.op === "insert" ? failed("42501") : ok([]))).server.setMuted(GROUP_CHAT, ME, true, true)).resolves.toBe(false);
   });
 });

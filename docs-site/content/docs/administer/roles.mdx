@@ -210,6 +210,8 @@ A pending person sees only their own profile and their own requests, and gets no
 | **People can sign up** | Team settings | Leader, member with **Manage teams**, or team lead | Whether members of a team can take dates |
 | **Prayer team** | Group settings, Details | Leader | Whether members can share a request with only the prayer team, and which team that is |
 | **Supper club** | Group settings, Details | Leader | Whether the group has a Supper club page and sends Supper club email |
+| **Group chat** | Group settings, Details, in the iPhone app | Leader | Whether the group's members have the group's chat in Messages |
+| **Team chat** | Team settings, in the iPhone app | Leader, member with **Manage teams**, team lead, or church admin | Whether the people on a team have the team's chat in Messages |
 
 The database enforces each of these, not only the screens. The full inventory, with the policies behind it, is in [`docs/security/roles-and-permissions.md`](https://github.com/cwaits6/two42/blob/main/docs/security/roles-and-permissions.md).
 
@@ -218,3 +220,5 @@ The database enforces each of these, not only the screens. The full inventory, w
 The two42 iPhone app is in testing with a closed group through TestFlight. A church admin changes a person's role in the app from **Church admin** › **Members**: open the person and tap **Role**, then choose **Member** or **Church admin**. The app asks first, in the same words as the web. **Move to pending** is on the same page, and so is **Delete account**, or **Delete member** for someone without an account. You can't change your own role or delete yourself, and a church always keeps at least one church admin. See [iPhone app](/docs/run/iphone-app#church-admin).
 
 **Group settings** › **Permissions** in the app shows where each permission comes from, in the same words as the web. Giving a team permissions is on the web only.
+
+In Messages, a leader can remove anyone's message in their group's chat, and a team lead in their team's chat. A leader isn't a team lead of the group's teams for this, and a church admin has no removal from that role alone. See [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).

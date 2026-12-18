@@ -2,7 +2,7 @@ import type { GroupMembership, Viewer } from "@/data/types";
 import { upcomingServiceDates } from "@/shared/servingDates";
 
 import { DEMO_GROUPS, DEMO_PEOPLE } from "./seedPeople";
-import { createDemoServing, DEMO_SERVING_TEAM } from "./serving";
+import { createDemoServing, createDemoServingStore, DEMO_SERVING_TEAM } from "./serving";
 
 const id = (first: string, last: string) => DEMO_PEOPLE.find((p) => p.first_name === first && p.last_name === last)!.id;
 const HENRY = id("Henry", "Mockingham");
@@ -158,6 +158,25 @@ describe("running the demo church's teams", () => {
     await serving.servingSetLead(DEMO_SERVING_TEAM, CHLOE, true);
     const led = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
     expect(led.members.filter((m) => m.is_leader).map((m) => m.id)).toContain(CHLOE);
+  });
+
+  it("starts every team with its chat on, saves the switch, and answers the demo's Messages about the team", async () => {
+    const store = createDemoServingStore(() => HENRY);
+    expect(await store.backend.servingTeamChat(viewer(HENRY), DEMO_SERVING_TEAM)).toBe(true);
+    expect(store.teamChatOn(DEMO_SERVING_TEAM)).toBe(true);
+    await expect(store.backend.servingSetTeamChat(DEMO_SERVING_TEAM, false)).resolves.toMatchObject({ ok: true });
+    expect(await store.backend.servingTeamChat(viewer(HENRY), DEMO_SERVING_TEAM)).toBe(false);
+    expect(store.teamChatOn(DEMO_SERVING_TEAM)).toBe(false);
+    expect(await createDemoServing(() => HENRY).servingTeamChat(viewer(HENRY), DEMO_SERVING_TEAM)).toBe(true);
+
+    expect(store.onTeam(DEMO_SERVING_TEAM, HENRY)).toBe(true);
+    expect(store.onTeam(DEMO_SERVING_TEAM, GRACE)).toBe(false);
+    await store.backend.servingSetMember({ id: GRACE, name: "Grace Testwell" }, { id: DEMO_SERVING_TEAM, name: "Serving Team" }, true);
+    expect(store.onTeam(DEMO_SERVING_TEAM, GRACE)).toBe(true);
+    expect(store.teamsIn(DEMO_GROUPS[0].id).find((t) => t.id === DEMO_SERVING_TEAM)).toMatchObject({ name: "Serving Team", memberIds: expect.arrayContaining([GRACE]) });
+
+    expect(store.teamChatOn("no-such-team")).toBe(false);
+    expect((await store.backend.servingSetTeamChat("no-such-team", true)).ok).toBe(false);
   });
 
   it("saves Team settings, emails the team without sending, and keeps each backend's changes its own", async () => {

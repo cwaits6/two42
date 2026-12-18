@@ -14,10 +14,16 @@ export type SettingsDraft = {
   sendHour: number;
   /** The hour is stored only once someone picks one, so an untouched team stays "not chosen". */
   sendHourChosen: boolean;
+  /** The Team chat switch, which is saved apart from the row the rest make. */
+  teamChat: boolean;
 };
 
-/** The form's starting values, the web dialog's defaults for a team never saved. */
-export function settingsDraft(settings: ServingTeamSettings | null): SettingsDraft {
+export const TEAM_CHAT_HELP =
+  "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined.";
+export const TEAM_CHAT_NOT_CHANGED = "The other settings were saved. Couldn’t change Team chat. Try again.";
+
+/** The form's starting values, the web dialog's defaults for a team never saved. `teamChat`: whether the team's chat is on. */
+export function settingsDraft(settings: ServingTeamSettings | null, teamChat = true): SettingsDraft {
   return {
     enabled: settings?.enabled ?? false,
     reminderDays: settings?.reminder_days ?? [4, 5],
@@ -28,7 +34,13 @@ export function settingsDraft(settings: ServingTeamSettings | null): SettingsDra
     extraWeeks: settings?.extra_weeks ?? 0,
     sendHour: settings?.send_hour ?? DEFAULT_SEND_HOUR,
     sendHourChosen: false,
+    teamChat,
   };
+}
+
+/** What Team chat is to be set to, or null when the switch is where it was. */
+export function teamChatChange(saved: SettingsDraft, draft: SettingsDraft): boolean | null {
+  return draft.teamChat === saved.teamChat ? null : draft.teamChat;
 }
 
 /** The date pickers can't be empty, so Set dates starts with the dates they show: From today, To a week later. */

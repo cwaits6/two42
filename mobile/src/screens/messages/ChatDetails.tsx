@@ -23,7 +23,17 @@ export function leaveTitle(view: Pick<ConversationView, "name">): string {
   return view.name ? `Leave ${view.name}?` : "Leave this chat?";
 }
 
-/** Who is in the conversation, that it is encrypted, Mute or Unmute, and Leave chat for a chat. */
+/** The title over a conversation's people. */
+export function peopleTitle(kind: ConversationView["kind"]): string {
+  if (kind === "group") return "Group members";
+  if (kind === "team") return "Team members";
+  return kind === "chat" ? "Chat members" : "People";
+}
+
+/**
+ * Who is in the conversation, that it is encrypted, Mute or Unmute, and Leave chat for a chat.
+ * A group's or team's chat has no Leave: its people are the group's or the team's.
+ */
 export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; conversation: OpenConversation; onLeft: () => void }) {
   const view = useStore(conversation);
   const [leaving, setLeaving] = useState(false);
@@ -89,7 +99,7 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
           End-to-end encrypted. Only the people here can read these messages.
         </Text>
       </View>
-      <RowGroup title={view.kind === "chat" ? "Chat members" : "People"}>
+      <RowGroup title={peopleTitle(view.kind)}>
         <Row label={`${displayName(own)} (you)`} leading={<Avatar initials={initials(own)} size={40} photo={viewer.avatarUrl} />} />
         {view.people.map((person) => (
           <Row

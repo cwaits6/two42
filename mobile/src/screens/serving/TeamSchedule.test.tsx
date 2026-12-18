@@ -29,6 +29,7 @@ jest.mock("@/services", () => ({
     servingPermissionTeams: jest.fn(),
     servingTeamRoster: jest.fn(),
     servingSetMember: jest.fn(),
+    teamChat: jest.fn(),
   },
 }));
 
@@ -40,6 +41,7 @@ const prayerTeam = jest.mocked(backend.servingPrayerTeam);
 const permissionTeams = jest.mocked(backend.servingPermissionTeams);
 const roster = jest.mocked(backend.servingTeamRoster);
 const setMember = jest.mocked(backend.servingSetMember);
+const teamChat = jest.mocked(backend.teamChat);
 
 const TODAY = "2026-11-04";
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -119,6 +121,7 @@ beforeEach(() => {
     hiddenCount: 0,
   });
   setMember.mockResolvedValue({ ok: true, message: "Removed Noah Sampleton from Serving Team." });
+  teamChat.mockResolvedValue(null);
 });
 
 describe("a team's schedule", () => {
@@ -258,6 +261,27 @@ describe("a team's schedule", () => {
     await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
     expect(onRefreshing).toHaveBeenCalledWith(true);
     await waitFor(() => expect(onRefreshing).toHaveBeenLastCalledWith(false));
+  });
+});
+
+describe("a team's chat", () => {
+  it("shows Team chat once the team's chat answers, and opens it over the Messages list", async () => {
+    teamChat.mockResolvedValue("c7");
+    await renderTeam();
+    await fireEvent.press(await screen.findByTestId("team-chat"));
+    expect(teamChat).toHaveBeenCalledWith(viewer, "t1");
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c7", { withAnchor: true });
+  });
+
+  it.each([
+    ["has none for the viewer", () => teamChat.mockResolvedValue(null)],
+    ["couldn't be read", () => teamChat.mockRejectedValue(new Error("offline"))],
+  ])("shows no Team chat when the team's chat %s, and keeps the schedule", async (_, answer) => {
+    answer();
+    await renderTeam();
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    await waitFor(() => expect(teamChat).toHaveBeenCalled());
+    expect(screen.queryByTestId("team-chat")).toBeNull();
   });
 });
 

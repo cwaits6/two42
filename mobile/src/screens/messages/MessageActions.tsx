@@ -11,7 +11,8 @@ import { messageLine } from "./MessageBubble";
 
 /**
  * What press and hold on a message opens: the quick reactions with + for any
- * emoji, Reply and, on the viewer's own message, Edit and Delete.
+ * emoji, Reply and, on the viewer's own message, Edit and Delete. A leader in
+ * their group's chat, or a team lead in their team's, gets Remove message on anyone else's.
  */
 export function MessageActions({
   message,
@@ -21,6 +22,7 @@ export function MessageActions({
   onReply,
   onEdit,
   onDelete,
+  onRemove,
   onClose,
   onDismissed,
 }: {
@@ -33,6 +35,8 @@ export function MessageActions({
   onReply: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** Removes someone else's message for everyone; absent when the viewer may not. */
+  onRemove?: () => void;
   onClose: () => void;
   /** iOS: the sheet has finished closing, so another modal can open from the screen. */
   onDismissed?: () => void;
@@ -74,6 +78,20 @@ export function MessageActions({
                   testID="message-delete"
                 />
               </View>
+            ) : null}
+            {!own && !message.deleted && onRemove ? (
+              <Button
+                kind="danger"
+                label="Remove message"
+                disabled={!settled}
+                onPress={() =>
+                  Alert.alert("Remove this message?", "It is removed for everyone in the chat.", [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Remove", style: "destructive", onPress: onRemove },
+                  ])
+                }
+                testID="message-remove"
+              />
             ) : null}
             <Button kind="plain" label="Close" onPress={onClose} />
           </View>

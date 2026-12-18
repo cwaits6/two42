@@ -1,5 +1,5 @@
 # Signs in to the demo build as EMAIL and walks a leader's own Group settings pages: Details
-# with a changed description saved, Privacy and joining with how people join changed, and
+# with a changed description saved and its Group chat switch shown, Privacy and joining with how people join changed, and
 # Permissions with a member given a role's permissions. ROLE is "member", "leader" or "admin";
 # the demo's church admin leads the group the app opens on, as the leader does. A member gets
 # no Group settings, which the flow checks. SHOT names the screenshots.
@@ -55,6 +55,15 @@ appId: app.two42.mobile
           visible: "Group saved."
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-details-saved
+      # The demo's church has Messages on, so Details offers the group's chat.
+      - scrollUntilVisible:
+          element:
+            id: "details-group-chat"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - assertVisible: "Gives everyone in the group one chat in the two42 app.*"
+      - takeScreenshot: ${SHOT}-3a-group-chat
       - scrollUntilVisible:
           element:
             text: "Prayer team"

@@ -91,6 +91,16 @@ export async function saveTeamSettings(
   return done("Team settings saved.");
 }
 
+/** Through the server's function, which admits a team lead; the policy on the table's own updates admits none. */
+export async function setTeamChat(client: SupabaseClient, teamId: string, on: boolean): Promise<ServingWriteResult> {
+  const { error } = await client.rpc("team_chat_set", { _team_id: teamId, _on: on });
+  if (error) {
+    logError("Team chat save failed", error, { route: TEAM_ROUTE, step: "team_chat_set" });
+    return refused("Couldn’t change Team chat. Try again.");
+  }
+  return done("");
+}
+
 /**
  * Emails the team through the web app's route, which lists the open dates with
  * a sign-up button each and sends it. The app never sends the email itself.

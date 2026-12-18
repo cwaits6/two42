@@ -120,6 +120,7 @@ const message = (id: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   reactions: [],
   replyTo: null,
   photos: [],
+  removedBy: null,
   ...more,
 });
 
@@ -129,6 +130,9 @@ const view = (more: Partial<ConversationView> = {}): ConversationView => ({
   title: "Ann Lee",
   name: null,
   people: [ann],
+  former: [],
+  seenBy: [],
+  canRemoveOthers: false,
   messages: [],
   hasOlder: false,
   firstUnreadId: null,
@@ -353,6 +357,113 @@ function pressAlert(alert: jest.SpyInstance, text: string) {
   const buttons = alert.mock.calls[alert.mock.calls.length - 1][2] as AlertButton[];
   buttons.find((button) => button.text === text)!.onPress!();
 }
+
+describe("a group's chat and a team's chat", () => {
+  const cat = person("cat", "Cat Moss");
+  const mine = message("m2", { mine: true, senderId: "me", text: "I can bring fruit." });
+
+  it("lists it under its own title with the chat picture", async () => {
+    conversations.mockResolvedValue([
+      row({ id: "g1", kind: "group", title: "Thursday Group", people: [ann, bo] }),
+      row({ id: "t1", kind: "team", title: "Hospitality · Thursday Group", people: [ann] }),
+    ]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Thursday Group")).toBeTruthy();
+    expect(screen.getByText("Hospitality · Thursday Group")).toBeTruthy();
+  });
+
+  it("says in one line, to someone who joined late, that earlier messages aren't shown and chats are encrypted", async () => {
+    const { conversation } = open(view({ kind: "group", title: "Thursday Group", people: [ann, bo], joinedLate: true, messages: [message("m1")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted.")).toBeTruthy();
+    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
+  });
+
+  it("names each sender, a former member included", async () => {
+    const { conversation } = open(
+      view({ kind: "team", people: [ann], former: [cat], messages: [message("m1"), message("m2", { senderId: "cat" })] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Ann Lee")).toBeTruthy();
+    expect(screen.getByText("Cat Moss")).toBeTruthy();
+  });
+
+  it("shows no Seen until someone has read the viewer's latest message", async () => {
+    const { conversation } = open(view({ kind: "group", people: [ann, bo], messages: [message("m1"), mine] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.queryByText("Seen")).toBeNull();
+  });
+
+  it("shows Seen under the viewer's latest message, and who has seen it on a tap", async () => {
+    const { conversation } = open(
+      view({ kind: "group", people: [ann, bo], seenId: "m2", seenBy: [ann, bo], messages: [message("m1"), mine] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.queryByTestId("seen-by")).toBeNull();
+    await fireEvent.press(screen.getByTestId("message-seen-m2"));
+    const sheet = within(screen.getByTestId("seen-by"));
+    expect(sheet.getByText("Seen by")).toBeTruthy();
+    expect(sheet.getByText("Ann Lee")).toBeTruthy();
+    expect(sheet.getByText("Bo Reyes")).toBeTruthy();
+  });
+
+  it("says who removed a message a leader or a team lead removed", async () => {
+    const { conversation } = open(
+      view({
+        kind: "group",
+        people: [ann, bo],
+        messages: [
+          message("m1", { deleted: true, text: "", removedBy: "leader" }),
+          message("m2", { deleted: true, text: "", removedBy: "teamLead" }),
+          message("m3", { deleted: true, text: "" }),
+        ],
+      }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Removed by a leader")).toBeTruthy();
+    expect(screen.getByText("Removed by a team lead")).toBeTruthy();
+    expect(screen.getByText("Message deleted")).toBeTruthy();
+  });
+
+  it("lets a leader remove someone else's message, only after the alert is confirmed", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const { conversation } = open(view({ kind: "group", people: [ann, bo], canRemoveOthers: true, messages: [message("m1")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-m1"), "longPress");
+    await fireEvent.press(screen.getByTestId("message-remove"));
+    expect(conversation.remove).not.toHaveBeenCalled();
+    const [title, , buttons] = alert.mock.calls[0];
+    expect(title).toBe("Remove this message?");
+    await act(async () => buttons!.find((button) => button.text === "Remove")!.onPress!());
+    expect(conversation.remove).toHaveBeenCalledWith("m1");
+  });
+
+  it("offers no Remove message to a member, nor to a leader on their own message", async () => {
+    const member = open(view({ kind: "group", people: [ann, bo], messages: [message("m1")] }));
+    const shown = await render(<Conversation viewer={viewer} conversation={member.conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-m1"), "longPress");
+    expect(screen.queryByTestId("message-remove")).toBeNull();
+    await act(async () => shown.unmount());
+
+    const leader = open(view({ kind: "group", people: [ann, bo], canRemoveOthers: true, messages: [mine] }));
+    await render(<Conversation viewer={viewer} conversation={leader.conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-m2"), "longPress");
+    expect(screen.getByTestId("message-delete")).toBeTruthy();
+    expect(screen.queryByTestId("message-remove")).toBeNull();
+  });
+
+  it("titles its people Group members or Team members, and has no Leave chat", async () => {
+    const group = open(view({ kind: "group", title: "Thursday Group", people: [ann, bo] }));
+    const shown = await render(<ChatDetails viewer={viewer} conversation={group.conversation} onLeft={jest.fn()} />);
+    expect(screen.getByText("GROUP MEMBERS")).toBeTruthy();
+    expect(screen.queryByTestId("details-leave")).toBeNull();
+    await act(async () => shown.unmount());
+    const team = open(view({ kind: "team", title: "Hospitality · Thursday Group", people: [ann] }));
+    await render(<ChatDetails viewer={viewer} conversation={team.conversation} onLeft={jest.fn()} />);
+    expect(screen.getByText("TEAM MEMBERS")).toBeTruthy();
+    expect(screen.queryByTestId("details-leave")).toBeNull();
+  });
+});
 
 describe("photos in a conversation", () => {
   const photo = { id: "p1", w: 2048, h: 1536 };

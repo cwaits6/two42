@@ -52,6 +52,15 @@ export default function Group() {
         refreshing={refreshing}
       >
         <RowGroup title={group.name}>
+          {areas.groupChat ? (
+            <Row
+              icon="message"
+              label="Group chat"
+              // The Messages list goes beneath the chat, so Back from it lands there.
+              onPress={() => router.push(`${base}/messages/${areas.groupChat}` as Href, { withAnchor: true })}
+              testID="group-chat"
+            />
+          ) : null}
           <Row
             icon="prayer"
             label="Prayer"

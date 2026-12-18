@@ -601,12 +601,33 @@ conversation's first commit, or before the other person has opened Messages.
 Its list shows the conversation with "Messages will appear when <first name>
 is next in the app". Nothing is broadcast until a welcome for the phone is
 stored; its person's own topic carries that broadcast, and the phone joins
-then.
+then. In a group's or team's chat no one person lets the phone in, so once
+the chat has had its first commit the line reads "Messages will appear when
+someone in this chat is next in the app"; before that commit any phone can
+make it, and nothing is said.
+
+**Group and team chats.** The phone opens a group's chat and a team's chat
+like any other conversation. The server lists one to whoever can read it,
+before anyone has written, and its people are the group's or the team's
+members, read from `group_members` or `team_members`; nobody is added or
+removed by hand, and there is no leaving. Its title is the group's name, or
+"<team> · <group>". Muting one makes the person's own `conversation_members`
+row on first use, since for these kinds that row holds only their read point
+and mute. A message from someone who has since left keeps their name.
+
+**When Messages opens.** A phone that has set Messages up before opens its
+session when the app starts and each time it returns to the front, without
+the Messages tab being shown, so the membership changes the server queued
+are committed by whichever member's phone is next in front. A phone that
+never has makes no keys there: the first open of Messages, or of a chat,
+does that.
 
 **History.** A device opens what was sent after it joined; MLS gives it keys
 from the epoch it joins and none before. A person added to a chat later, or a
 second phone, sees one line at the top of the conversation, "Messages before
-you joined aren't shown", and nothing earlier.
+you joined aren't shown", and nothing earlier. In a group's or team's chat
+that line and the encryption line are one: "Messages before you joined aren’t
+shown. Chats are end-to-end encrypted."
 
 **Reinstall.** A reinstalled app on iOS finds the store's key in the keychain
 and no file for it to open. The first time Messages opens, it deletes the key
@@ -663,7 +684,44 @@ then the sender's phone holds the message, shown as "Waiting for <first
 name> to open Messages", and sends it the first time the app is in front
 after the other phone has registered. When two phones commit first at once,
 the server keeps one; the other clears its staged commit, joins from the
-welcome the winner sent it and sends what it was holding.
+welcome the winner sent it and sends what it was holding. In a group's or
+team's chat the first commit claims key packages only for the people
+`conversation_devices()` lists, the current readers who have a device, not
+for the group's or team's whole list: a claim for someone who can't read the
+chat is refused, and one refusal ends the commit. Everyone else is added
+from the pending changes once their phone registers.
+
+**Removing someone else's message.** A leader can remove anyone's message in
+their group's chat, and a team lead in their team's. A group's leader is not
+thereby a team's lead, and a church admin gets nothing by that role. The
+removal travels as a delete, encrypted like any other. A phone that opens a
+delete from someone other than the message's sender, in a group's or team's
+chat, keeps it in the conversation's file and asks the server whether that
+person leads the group (`group_members.role = 'leader'`) or the team
+(`team_members.is_leader`). A yes applies it: the message reads "Removed by a
+leader" or "Removed by a team lead", its photos go from the phone, and the
+author's phone removes the stored files, which only their uploader can. A no
+drops it and changes nothing. A failed read keeps it waiting for the next
+catch-up. The leader's own phone confirms the same way before it shows the
+removal. In a direct message or a chat people made, a delete from anyone but
+the sender is ignored with no read at all.
+
+**Seen in a group's or team's chat.** A phone that has read to the newest
+message sends its read point inside the chat, as one more application row,
+never marked for a notification, once per newest message. The sender's
+latest message shows Seen once anyone else's read point is at or after it,
+with who they are; the sender's own other phone does not count. Direct
+messages keep the Seen they had. A chat people made shows no Seen, and its
+phones send none.
+
+**Someone removed from a group or team.** The server stops delivering to
+them in the step that removes them, and the next member's phone commits
+their devices out of the chat. Their own phone deletes the chat and its
+messages the next time the app is in front, once it holds a file the
+server's list no longer names and has read that the person's own
+`group_members` or `team_members` row is gone. With the row still there the
+chat is only switched off, and what was read stays for when it is back on.
+A failed read deletes nothing.
 
 **A commit whose answer is lost.** The phone saves a commit's request before
 it sends it. With no answer, the commit stays staged; a catch-up merges it
@@ -689,8 +747,9 @@ saved): one JSON file per conversation under
 store. The folder is left out of iCloud and computer backups and protected
 by iOS Data Protection until the first unlock after a restart; the app adds
 no encryption of its own to these files. They are never in AsyncStorage or
-the cache. Signing out, leaving a chat and deleting the account delete
-them, and signing out also deletes the store and its key. The native code
+the cache. Signing out, leaving a chat, being removed from a group or team
+(for its chat) and deleting the account delete them, and signing out also
+deletes the store and its key. The native code
 for the folder is `mobile/modules/two42-files`, iOS only; Android has no
 such folder yet, so Messages does not open there.
 
@@ -706,6 +765,11 @@ such folder yet, so Messages does not open there.
   what a phone could check without it.
 - A chat's name reaches a person added later only with the next commit that
   adds someone. Nothing in the app adds a person to a chat yet.
+- The server keeps no history of roles, so a phone checks a leader's or team
+  lead's role when it processes their removal of a message, not as of when it
+  was sent. A phone that catches up after the leader stepped down ignores a
+  removal the other phones applied. Closing that needs a server record of
+  removals.
 
 ## Pushes
 

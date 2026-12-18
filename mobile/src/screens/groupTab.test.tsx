@@ -21,7 +21,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/services", () => ({
-  backend: { waitingJoinRequests: jest.fn(), newPrayerCount: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), churchRequestsWaiting: jest.fn() },
+  backend: { waitingJoinRequests: jest.fn(), newPrayerCount: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), groupChat: jest.fn(), churchRequestsWaiting: jest.fn() },
 }));
 jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
@@ -31,6 +31,7 @@ const waiting = jest.mocked(backend.waitingJoinRequests);
 const newPrayers = jest.mocked(backend.newPrayerCount);
 const servingOffered = jest.mocked(backend.servingOffered);
 const supperClubEnabled = jest.mocked(backend.supperClubEnabled);
+const groupChat = jest.mocked(backend.groupChat);
 
 const viewer = (role: Viewer["role"]): Viewer => ({
   userId: "u1",
@@ -69,6 +70,7 @@ beforeEach(() => {
   newPrayers.mockResolvedValue(0);
   servingOffered.mockResolvedValue(false);
   supperClubEnabled.mockResolvedValue(false);
+  groupChat.mockResolvedValue(null);
 });
 
 describe("the Group tab", () => {
@@ -116,10 +118,45 @@ describe("the Group tab", () => {
     expect(rows()).not.toContain("Serving");
   });
 
+  it("puts Group chat first once the group's chat answers, and opens it over the Messages list", async () => {
+    groupChat.mockResolvedValue("c1");
+    await renderGroup("member", false);
+    await screen.findByLabelText("Group chat");
+    expect(rows()).toEqual(["Group chat", "Prayer", "Announcements", "Lessons", "Give", "About"]);
+    expect(groupChat).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
+    await fireEvent.press(screen.getByTestId("group-chat"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c1", { withAnchor: true });
+  });
+
+  it("shows no Group chat when the group has none for the member", async () => {
+    await renderGroup("member", false);
+    await waitFor(() => expect(groupChat).toHaveBeenCalled());
+    expect(screen.queryByTestId("group-chat")).toBeNull();
+  });
+
+  it("keeps Serving and Supper club when the group's chat couldn't be read", async () => {
+    servingOffered.mockResolvedValue(true);
+    supperClubEnabled.mockResolvedValue(true);
+    groupChat.mockRejectedValue(new Error("offline"));
+    await renderGroup("member", false);
+    await screen.findByLabelText("Serving");
+    expect(rows()).toEqual(["Prayer", "Announcements", "Lessons", "Serving", "Supper club", "Give", "About"]);
+  });
+
+  it("keeps Group chat and Supper club when Serving couldn't be read, and doesn't wait on a slow read", async () => {
+    servingOffered.mockRejectedValue(new Error("offline"));
+    supperClubEnabled.mockReturnValue(new Promise(() => undefined));
+    groupChat.mockResolvedValue("c1");
+    await renderGroup("member", false);
+    await screen.findByLabelText("Group chat");
+    expect(rows()).toEqual(["Group chat", "Prayer", "Announcements", "Lessons", "Give", "About"]);
+  });
+
   it("opens Prayer from its first row, with the number of new requests", async () => {
     newPrayers.mockResolvedValue(2);
     await renderGroup("member", false);
     expect(await screen.findByLabelText("Prayer, 2 new")).toBeTruthy();
+    expect(rows()[0]).toBe("Prayer, 2 new");
     expect(screen.getByTestId("group-prayer-count")).toHaveTextContent("2 new");
     expect(newPrayers).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
     await fireEvent.press(screen.getByTestId("group-prayer"));

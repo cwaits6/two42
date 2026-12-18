@@ -1,7 +1,7 @@
 # Signs in to the demo build as EMAIL and runs a serving team from the app. A leader
 # and the church admin open Group settings › Teams, add a team that lets people sign
 # up, put someone on it and make them its team lead, turn on signing up in Team
-# settings, then open the team's page from Serving and email the team; the demo
+# settings, where the Team chat switch shows, then open the team's page from Serving and email the team; the demo
 # answers for the web app and sends nothing. Each ends on Who has served. A member
 # gets no Group settings and no team tools on the Serving Team's page, which the flow
 # checks. ROLE is "member", "leader" or "admin"; SHOT names the screenshots.
@@ -155,6 +155,15 @@ appId: app.two42.mobile
       - tapOn:
           id: "team-settings-enabled"
       - takeScreenshot: ${SHOT}-6-team-settings
+      # The demo's church has Messages on, so Team settings offers the team's chat.
+      - scrollUntilVisible:
+          element:
+            id: "team-settings-chat"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - assertVisible: "Gives everyone on the team one chat in the two42 app.*"
+      - takeScreenshot: ${SHOT}-6a-team-chat
       - tapOn: "Save"
       - extendedWaitUntil:
           visible: "Team settings saved."

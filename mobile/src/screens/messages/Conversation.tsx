@@ -20,6 +20,7 @@ import { messageLine, MessageBubble, RepliesLink, ReplyCopy } from "./MessageBub
 import { personById } from "./people";
 import { PhotoViewer } from "./PhotoViewer";
 import { ReplyThread } from "./ReplyThread";
+import { SeenBy } from "./SeenBy";
 import { SwipeRow } from "./SwipeRow";
 import { buildTimeline, rootOf, threadOf, timeLabel } from "./timeline";
 
@@ -33,13 +34,30 @@ export function typingLine(view: Pick<ConversationView, "kind" | "typing">): str
   return `${view.typing.slice(0, -1).join(", ")} and ${view.typing[view.typing.length - 1]} are typing…`;
 }
 
-function senderName(people: readonly ChatPerson[], message: ChatMessage): string {
+const shared = (view: Pick<ConversationView, "kind">) => view.kind === "group" || view.kind === "team";
+
+function senderName(view: Pick<ConversationView, "people" | "former">, message: ChatMessage): string {
   if (message.mine) return "You";
-  return personById(people, message.senderId)?.name ?? DELETED_MEMBER;
+  return (personById(view.people, message.senderId) ?? personById(view.former, message.senderId))?.name ?? DELETED_MEMBER;
 }
+
+/** What a group's or team's chat says at its top to someone who joined after it had messages. */
+export const JOINED_LATE_LINE = "Messages before you joined aren’t shown. Chats are end-to-end encrypted.";
 
 /** The lines at the very top of a conversation, shown once everything older is on screen. */
 function TopLines({ view }: { view: ConversationView }) {
+  if (shared(view) && view.joinedLate) {
+    return (
+      <View style={styles.topLines}>
+        <View style={styles.system} testID="conversation-joined-late">
+          <Icon name="lock" size={12} tintColor={colors.muted} />
+          <Text variant="caption" color={colors.muted} style={styles.joined}>
+            {JOINED_LATE_LINE}
+          </Text>
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={styles.topLines}>
       <View style={styles.system} testID="conversation-encrypted">
@@ -80,6 +98,7 @@ export function Conversation({
   // since loading older messages can show that the original answers an earlier one.
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [seenOpen, setSeenOpen] = useState(false);
   // With Reduce Motion on, the message whose time a tap showed.
   const [timeShownId, setTimeShownId] = useState<string | null>(null);
   const still = useReducedMotion();
@@ -103,16 +122,18 @@ export function Conversation({
   const held = heldId ? (view.messages.find((m) => m.id === heldId) ?? null) : null;
   const threadId = useMemo(() => (openedId ? rootOf(view.messages, openedId) : null), [view.messages, openedId]);
   const thread = useMemo(() => (threadId ? threadOf(view.messages, threadId) : []), [view.messages, threadId]);
-  const nameOf = (message: ChatMessage) => senderName(view.people, message);
+  const nameOf = (message: ChatMessage) => senderName(view, message);
   const personOf = (id: string): Pick<ChatPerson, "id" | "name" | "photo"> =>
-    id === viewer.userId ? { id, name: "You", photo: null } : (personById(view.people, id) ?? { id, name: DELETED_MEMBER, photo: null });
+    id === viewer.userId
+      ? { id, name: "You", photo: null }
+      : (personById(view.people, id) ?? personById(view.former, id) ?? { id, name: DELETED_MEMBER, photo: null });
   const openThread = (messageId: string) => setOpenedId(messageId);
   const replyAfterMenu = useRef<string | null>(null);
   const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
 
   // A reply's conversation or a photo over the chat hides its end: nothing new is read under them, and
   // closing them changes this callback, so the effects below read what arrived meanwhile.
-  const covered = !!openedId || !!photoUri;
+  const covered = !!openedId || !!photoUri || seenOpen;
   const readIfAtEnd = useCallback(() => {
     if (atEnd.current && focused.current && !covered) conversation.markRead();
   }, [conversation, covered]);
@@ -184,6 +205,12 @@ export function Conversation({
     if (!result.ok) Alert.alert("Message not deleted", result.message);
   }
 
+  async function removeTheirs(id: string) {
+    setHeldId(null);
+    const result = await conversation.remove(id).catch(() => ({ ok: false as const, message: "Couldn’t remove the message. Try again." }));
+    if (!result.ok) Alert.alert("Message not removed", result.message);
+  }
+
   const typing = typingLine(view);
 
   function replyInThread(text: string, mentions: string[], photos: PickedPhoto[]) {
@@ -225,8 +252,10 @@ export function Conversation({
           setHeldId(null);
         }}
         onDelete={() => (heldId ? void remove(heldId) : undefined)}
+        onRemove={view.canRemoveOthers && heldId ? () => void removeTheirs(heldId) : undefined}
         onClose={() => setHeldId(null)}
       />
+      <SeenBy people={seenOpen ? view.seenBy : null} onClose={() => setSeenOpen(false)} />
       <PhotoViewer uri={photoUri} onClose={() => setPhotoUri(null)} />
     </>
   );
@@ -326,11 +355,12 @@ export function Conversation({
                   <MessageBubble
                     message={message}
                     senderName={nameOf(message)}
-                    showSender={view.kind === "chat" && item.startsRun}
+                    showSender={view.kind !== "direct" && item.startsRun}
                     time={timeLabel(message.at, zone)}
                     mentionable={view.people}
                     waitingFor={view.waitingFor}
-                    seen={view.kind === "direct" && view.seenId === message.id}
+                    seen={view.kind !== "chat" && view.seenId === message.id}
+                    onSeen={shared(view) && view.seenBy.length > 0 ? () => setSeenOpen(true) : undefined}
                     replyToName={original ? nameOf(original) : null}
                     loadPhoto={loadPhoto}
                     onOpenPhoto={setPhotoUri}
@@ -401,6 +431,7 @@ const styles = StyleSheet.create({
   topLines: { alignItems: "center", gap: space.xs, paddingVertical: space.lg },
   system: { flexDirection: "row", alignItems: "center", gap: space.xs },
   center: { textAlign: "center" },
+  joined: { flexShrink: 1, textAlign: "center" },
   divider: { textAlign: "center", paddingVertical: space.md },
   time: { textAlign: "center", paddingTop: space.sm, paddingBottom: space.xs },
   typing: { paddingHorizontal: space.xl, paddingTop: space.xs },

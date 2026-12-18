@@ -30,18 +30,29 @@ import { opensSection } from "./sections";
 
 const ROUTE = "/g/[groupId]/settings/details";
 
-/** Details: the group's name, color, calendar subscriptions, reminders and Supper club under one Save, and the prayer team. */
+const GROUP_CHAT_HELP =
+  "Gives everyone in the group one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined.";
+
+/** Details: the group's name, color, calendar subscriptions, reminders, Supper club and Group chat under one Save, and the prayer team. */
 export function Details() {
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");
   const { state, reload } = useLoad(
-    () => (allowed ? backend.groupDetails(viewer, group.groupId) : Promise.resolve(null)),
+    async () => {
+      if (!allowed) return null;
+      // Only the Group chat switch waits on this, so a failed read hides the switch and nothing else.
+      const [details, messagesOn] = await Promise.all([
+        backend.groupDetails(viewer, group.groupId),
+        backend.messagesEnabled(viewer).catch(() => false),
+      ]);
+      return { details, messagesOn };
+    },
     [group.groupId, allowed],
     ROUTE,
   );
 
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
-  if (state.status === "ready" && state.data) return <DetailsForm details={state.data} />;
+  if (state.status === "ready" && state.data) return <DetailsForm details={state.data.details} messagesOn={state.data.messagesOn} />;
   return (
     <>
       <Stack.Screen options={{ title: "Details" }} />
@@ -54,7 +65,7 @@ export function Details() {
   );
 }
 
-function DetailsForm({ details }: { details: GroupDetails }) {
+function DetailsForm({ details, messagesOn }: { details: GroupDetails; messagesOn: boolean }) {
   const { viewer, group } = useGroup();
   const [saved, setSaved] = useState<DetailsDraft>(() => draftOf(details));
   const [draft, setDraft] = useState<DetailsDraft>(saved);
@@ -104,7 +115,7 @@ function DetailsForm({ details }: { details: GroupDetails }) {
     setSaved((held) => savedAfter(held, sent, landed));
     // The group's name and color are on the switcher and the tabs, which read the groups again.
     if ((sent.group && landed.includes("group")) || (sent.color && landed.includes("color"))) markGroupsChanged();
-    if (result.ok && sent.settings?.supper_club_enabled !== undefined) groupAreasChanged();
+    if (result.ok && (sent.settings?.supper_club_enabled !== undefined || sent.settings?.chat_enabled !== undefined)) groupAreasChanged();
     setNotice(result.ok ? { ok: true, message: "Group saved." } : { ok: false, message: result.message });
   }
 
@@ -217,6 +228,20 @@ function DetailsForm({ details }: { details: GroupDetails }) {
             />
           </Card>
         </Section>
+
+        {messagesOn ? (
+          <Section title="Group chat">
+            <Card style={styles.card}>
+              <SwitchRow
+                label="Group chat"
+                detail={GROUP_CHAT_HELP}
+                value={draft.chatEnabled}
+                onChange={(chatEnabled) => setDraft((held) => ({ ...held, chatEnabled }))}
+                testID="details-group-chat"
+              />
+            </Card>
+          </Section>
+        ) : null}
 
         <PrayerTeamSection />
       </Screen>

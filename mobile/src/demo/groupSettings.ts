@@ -30,7 +30,15 @@ export type DemoGroupSettingsHooks = {
   deletions?: DemoDeletions;
 };
 
-type Held = { name: string; description: string | null; fields: DetailsFields; isPrivate: boolean; policy: JoinPolicy; prayerTeamId: string | null };
+type Held = {
+  name: string;
+  description: string | null;
+  fields: DetailsFields;
+  chatEnabled: boolean;
+  isPrivate: boolean;
+  policy: JoinPolicy;
+  prayerTeamId: string | null;
+};
 
 const DEFAULT_FIELDS: DetailsFields = {
   color: GROUP_DEFAULT_COLOR,
@@ -42,6 +50,17 @@ const DEFAULT_FIELDS: DetailsFields = {
 const copyFields = (f: DetailsFields): DetailsFields => ({ ...f, calendar: { ...f.calendar }, reminders: { ...f.reminders } });
 
 export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSettingsBackend {
+  return createDemoGroupSettingsStore(hooks).backend;
+}
+
+/** The pages' backend, and what the demo's Messages asks of the same settings. */
+export type DemoGroupSettingsStore = {
+  backend: GroupSettingsBackend;
+  /** Whether the group's chat is on, as it is until a leader turns it off. */
+  groupChatOn: (groupId: string) => boolean;
+};
+
+export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): DemoGroupSettingsStore {
   const held = new Map<string, Held>();
   const grants = new Map<string, Set<GroupPermission>>();
   for (const [groupId, list] of Object.entries(hooks.grants)) {
@@ -59,7 +78,7 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
     if (!seeded) throw new Error("no such group");
     let found = held.get(groupId);
     if (!found) {
-      found = { ...seeded, fields: copyFields(DEFAULT_FIELDS), isPrivate: false, policy: "approval", prayerTeamId: null };
+      found = { ...seeded, fields: copyFields(DEFAULT_FIELDS), chatEnabled: true, isPrivate: false, policy: "approval", prayerTeamId: null };
       held.set(groupId, found);
     }
     return found;
@@ -68,10 +87,10 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
   const leads = (groupId: string) => hooks.roster(groupId).some((m) => m.profileId === hooks.me() && m.leader);
   const refused = (message: string): WriteResult => ({ ok: false, message });
 
-  return {
+  const backend: GroupSettingsBackend = {
     async groupDetails(_viewer, groupId) {
-      const { name, description, fields } = state(groupId);
-      return { name, description, fields: copyFields(fields) };
+      const { name, description, fields, chatEnabled } = state(groupId);
+      return { name, description, fields: copyFields(fields), chatEnabled };
     },
     async saveGroupDetails(_viewer, groupId, save) {
       if (!leads(groupId)) return { ok: false, message: "Couldn't save the group. Try again.", landed: [] };
@@ -87,6 +106,7 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
       if (s.event_reminders_enabled !== undefined) reminders.enabled = s.event_reminders_enabled;
       if (s.event_reminder_default_days !== undefined) reminders.defaultDays = s.event_reminder_default_days;
       if (s.supper_club_enabled !== undefined) group.fields.supperClub = s.supper_club_enabled;
+      if (s.chat_enabled !== undefined) group.chatEnabled = s.chat_enabled;
       return { ok: true };
     },
     async prayerTeamSetting(_viewer, groupId) {
@@ -144,4 +164,5 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
       return { ok: true };
     },
   };
+  return { backend, groupChatOn: (groupId) => held.get(groupId)?.chatEnabled ?? true };
 }

@@ -5,7 +5,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { displayName } from "@/shared/names";
 
 import { fromBytea, toBytea } from "./identity";
-import type { ChatPerson } from "./types";
+import type { ChatPerson, ConversationKind } from "./types";
 
 /** The route every Messages log line carries. Nothing of a message is ever logged: an error gives up its code only. */
 export const MESSAGES_ROUTE = "/g/[groupId]/messages";
@@ -21,7 +21,23 @@ export type ServerRow = {
   at: string;
 };
 
-export type Listed = { id: string; kind: "direct" | "chat"; epoch: number; lastSeq: number; createdBy: string | null };
+export type Listed = {
+  id: string;
+  kind: ConversationKind;
+  epoch: number;
+  lastSeq: number;
+  createdBy: string | null;
+  /** The group whose chat this is; null for every other kind. */
+  groupId: string | null;
+  /** The team whose chat this is; null for every other kind. */
+  teamId: string | null;
+};
+
+/** What says whose a conversation's people are. */
+export type Scope = Pick<Listed, "id" | "kind" | "groupId" | "teamId">;
+
+/** The names a group's chat and a team's chat are titled with. */
+export type ChatTitles = { groups: Map<string, string>; teams: Map<string, { name: string; groupId: string }> };
 
 export type PendingChange = { id: string; change: "add" | "remove"; profileId: string; deviceId: string | null };
 
@@ -39,13 +55,23 @@ export type Claimed = { deviceId: string; keyPackage: Uint8Array };
 export type MessagesServer = {
   enabled(orgId: string): Promise<boolean>;
   list(orgId: string): Promise<Listed[] | null>;
-  people(conversationId: string): Promise<string[] | null>;
+  /** Everyone in the conversation: the group's members, the team's, or a direct message's or chat's people. */
+  people(orgId: string, conversation: Scope): Promise<string[] | null>;
+  titles(orgId: string, groupIds: string[], teamIds: string[]): Promise<ChatTitles | null>;
+  /**
+   * Which of these people may remove anyone's message in the conversation now: the group's
+   * leaders, the team's leads. Null when it couldn't be read, which is never a no.
+   */
+  removers(orgId: string, conversation: Scope, profileIds: string[]): Promise<Set<string> | null>;
+  /** Whether the person is still in the group or team whose chat this is; null when it couldn't be read. */
+  member(orgId: string, conversation: Scope, profileId: string): Promise<boolean | null>;
   startDirect(otherId: string): Promise<string | null>;
   startChat(memberIds: string[]): Promise<string | null>;
   leave(conversationId: string): Promise<boolean>;
   /** The person's own mute of the conversation; null when it couldn't be read. */
   muted(conversationId: string, profileId: string): Promise<boolean | null>;
-  setMuted(conversationId: string, profileId: string, muted: boolean): Promise<boolean>;
+  /** `own`: a group's or team's chat, where the person's row may not exist yet and is theirs to make. */
+  setMuted(conversationId: string, profileId: string, muted: boolean, own?: boolean): Promise<boolean>;
   registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
   /** False only when the server may still hold the device; one it has no record of is removed. */
   removeDevice(deviceId: string): Promise<boolean>;
@@ -131,6 +157,7 @@ function person(row: NameRow): ChatPerson {
 }
 
 const ROW_TYPES = new Set(["application", "commit", "welcome", "proposal"]);
+const KINDS = new Set(["direct", "chat", "group", "team"]);
 
 export function createMessagesServer(client: SupabaseClient): MessagesServer {
   return {
@@ -150,30 +177,129 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         return null;
       }
       const makers = new Map(((made.data ?? []) as { id: string; created_by: string | null }[]).map((c) => [c.id, c.created_by]));
-      const rows = (listed.data ?? []) as { conversation_id: string; kind: string; epoch: number; last_seq: number }[];
-      // A group's or a team's chat is listed too; this phone opens direct messages and chats.
-      return rows.flatMap((r) =>
-        r.kind === "direct" || r.kind === "chat"
-          ? [
-              {
-                id: r.conversation_id,
-                kind: r.kind,
-                epoch: Number(r.epoch),
-                lastSeq: Number(r.last_seq),
-                createdBy: makers.get(r.conversation_id) ?? null,
-              },
-            ]
-          : [],
-      );
+      type Raw = { conversation_id: string; kind: string; group_id: string | null; team_id: string | null; epoch: number; last_seq: number };
+      return ((listed.data ?? []) as Raw[]).flatMap((r) => {
+        if (!KINDS.has(r.kind)) return [];
+        const kind = r.kind as ConversationKind;
+        const groupId = kind === "group" ? r.group_id : null;
+        const teamId = kind === "team" ? r.team_id : null;
+        // A group's or team's chat with nothing to say whose it is has no people to read.
+        if ((kind === "group" && !groupId) || (kind === "team" && !teamId)) return [];
+        return [
+          {
+            id: r.conversation_id,
+            kind,
+            epoch: Number(r.epoch),
+            lastSeq: Number(r.last_seq),
+            createdBy: makers.get(r.conversation_id) ?? null,
+            groupId,
+            teamId,
+          },
+        ];
+      });
     },
 
-    async people(conversationId) {
-      const { data, error } = await client.rpc("conversation_people", { _conversation_id: conversationId });
+    async people(orgId, conversation) {
+      if (conversation.kind === "group" || conversation.kind === "team") {
+        // conversation_people() answers nothing for these: their people are the group's or the team's.
+        const { data, error } = await fetchAll((from, to) =>
+          (conversation.kind === "group"
+            ? client.from("group_members").select("profile_id").eq("org_id", orgId).eq("group_id", conversation.groupId ?? "")
+            : client.from("team_members").select("profile_id").eq("org_id", orgId).eq("team_id", conversation.teamId ?? "")
+          )
+            .order("profile_id")
+            .range(from, to),
+        );
+        if (error) {
+          warn("Conversation people read failed", error, conversation.kind === "group" ? "group_members" : "team_members");
+          return null;
+        }
+        return [...new Set(((data ?? []) as { profile_id: string }[]).map((m) => m.profile_id))];
+      }
+      const { data, error } = await client.rpc("conversation_people", { _conversation_id: conversation.id });
       if (error) {
         warn("Conversation people read failed", error, "conversation_people");
         return null;
       }
       return ((data ?? []) as unknown[]).filter((id): id is string => typeof id === "string");
+    },
+
+    async titles(orgId, groupIds, teamIds) {
+      const found: ChatTitles = { groups: new Map(), teams: new Map() };
+      let wanted = [...new Set(groupIds)];
+      if (teamIds.length > 0) {
+        const { data, error } = await client.from("teams").select("id, name, group_id").eq("org_id", orgId).in("id", teamIds);
+        if (error) {
+          warn("Team names read failed", error, "teams");
+          return null;
+        }
+        for (const t of (data ?? []) as { id: string; name: string; group_id: string }[]) {
+          found.teams.set(t.id, { name: t.name, groupId: t.group_id });
+        }
+        wanted = [...new Set([...wanted, ...[...found.teams.values()].map((t) => t.groupId)])];
+      }
+      if (wanted.length > 0) {
+        const { data, error } = await client.from("groups").select("id, name").eq("org_id", orgId).in("id", wanted);
+        if (error) {
+          warn("Group names read failed", error, "groups");
+          return null;
+        }
+        for (const g of (data ?? []) as { id: string; name: string }[]) found.groups.set(g.id, g.name);
+      }
+      return found;
+    },
+
+    async removers(orgId, conversation, profileIds) {
+      const found = new Set<string>();
+      if (profileIds.length === 0) return found;
+      if (conversation.kind !== "group" && conversation.kind !== "team") return found;
+      const { data, error } =
+        conversation.kind === "group"
+          ? await client
+              .from("group_members")
+              .select("profile_id")
+              .eq("org_id", orgId)
+              .eq("group_id", conversation.groupId ?? "")
+              .eq("role", "leader")
+              .in("profile_id", profileIds)
+          : await client
+              .from("team_members")
+              .select("profile_id")
+              .eq("org_id", orgId)
+              .eq("team_id", conversation.teamId ?? "")
+              .eq("is_leader", true)
+              .in("profile_id", profileIds);
+      if (error) {
+        warn("Chat roles read failed", error, conversation.kind === "group" ? "group_members" : "team_members");
+        return null;
+      }
+      for (const row of (data ?? []) as { profile_id: string }[]) found.add(row.profile_id);
+      return found;
+    },
+
+    async member(orgId, conversation, profileId) {
+      if (conversation.kind !== "group" && conversation.kind !== "team") return null;
+      const { data, error } =
+        conversation.kind === "group"
+          ? await client
+              .from("group_members")
+              .select("profile_id")
+              .eq("org_id", orgId)
+              .eq("group_id", conversation.groupId ?? "")
+              .eq("profile_id", profileId)
+              .limit(1)
+          : await client
+              .from("team_members")
+              .select("profile_id")
+              .eq("org_id", orgId)
+              .eq("team_id", conversation.teamId ?? "")
+              .eq("profile_id", profileId)
+              .limit(1);
+      if (error) {
+        warn("Own membership read failed", error, conversation.kind === "group" ? "group_members" : "team_members");
+        return null;
+      }
+      return (data ?? []).length > 0;
     },
 
     async startDirect(otherId) {
@@ -212,19 +338,34 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return (data as { muted?: boolean } | null)?.muted === true;
     },
 
-    async setMuted(conversationId, profileId, muted) {
+    async setMuted(conversationId, profileId, muted, own = false) {
       const { data, error } = await client
         .from("conversation_members")
         .update({ muted })
         .eq("conversation_id", conversationId)
         .eq("profile_id", profileId)
         .select("conversation_id");
-      // No row changed is no mute saved: the person isn't in the conversation any more.
-      if (error || !data || data.length === 0) {
-        warn("Mute not saved", error ?? { code: "no_rows" }, "conversation_members");
+      if (!error && data && data.length > 0) return true;
+      if (!error && own) {
+        // In a group's or team's chat the row holds only the person's read point and mute, and is made on first use.
+        // The server refuses it for anyone who can't read the chat. One made meanwhile, by another phone, is updated.
+        const made = await client.from("conversation_members").insert({ conversation_id: conversationId, profile_id: profileId, muted });
+        if (!made.error) return true;
+        if (made.error.code === "23505") {
+          const again = await client
+            .from("conversation_members")
+            .update({ muted })
+            .eq("conversation_id", conversationId)
+            .eq("profile_id", profileId)
+            .select("conversation_id");
+          if (!again.error && again.data && again.data.length > 0) return true;
+        }
+        warn("Mute not saved", made.error, "conversation_members");
         return false;
       }
-      return true;
+      // No row changed is no mute saved: the person isn't in the conversation any more.
+      warn("Mute not saved", error ?? { code: "no_rows" }, "conversation_members");
+      return false;
     },
 
     async registerDevice(deviceId, credentialKey) {

@@ -11,6 +11,7 @@ import {
   DEMO_REPLY_TEXT,
   DEMO_THREAD,
   demoMessages,
+  demoSharedChatId,
 } from "./messages";
 import { DEMO_PEOPLE } from "./seedPeople";
 
@@ -378,5 +379,107 @@ describe("the demo Messages backend", () => {
     await backend.startDirect(viewer, ZOE);
     await backend.forgetMessages(ME);
     expect((await backend.conversations(viewer)).map((r) => r.id)).toEqual(Object.values(DEMO_CONVERSATIONS));
+  });
+});
+
+describe("the demo's group chat and team chat", () => {
+  const GROUP = "b0000000-0000-0000-0000-0000000000a1";
+  const TEAM = "b0000000-0000-0000-0000-0000000000c1";
+  const NOAH = "a0000000-0000-0000-0000-000000000102";
+
+  function shared(more: { groupOn?: boolean; leads?: string[]; members?: string[] } = {}) {
+    const state = { groupOn: more.groupOn ?? true, teamOn: true };
+    const members = more.members ?? [ME, AVA, NOAH];
+    const backend = createDemoMessages({
+      name: (id) => (id === ME ? { first_name: "Local", last_name: "Admin" } : (DEMO_PEOPLE.find((p) => p.id === id) ?? { first_name: null, last_name: null })),
+      photo: () => null,
+      accounts: () => [ME, AVA, NOAH],
+      gone: () => false,
+      now: () => NOW,
+      later: () => () => undefined,
+      sharedChats: () => [
+        { kind: "group", id: GROUP, title: "Thursday Group", on: state.groupOn, members, leads: more.leads ?? [] },
+        { kind: "team", id: TEAM, title: "Hospitality · Thursday Group", on: state.teamOn, members: [ME, AVA], leads: [AVA] },
+      ],
+    });
+    return { backend, state };
+  }
+
+  it("lists each under its title, and answers the Group tab and the team page with its conversation", async () => {
+    const { backend } = shared();
+    const rows = await backend.conversations(viewer);
+    expect(rows.find((r) => r.kind === "group")).toMatchObject({ id: demoSharedChatId("group", GROUP), title: "Thursday Group" });
+    expect(rows.find((r) => r.kind === "team")).toMatchObject({ title: "Hospitality · Thursday Group" });
+    await expect(backend.groupChat(viewer, GROUP)).resolves.toBe(demoSharedChatId("group", GROUP));
+    await expect(backend.teamChat(viewer, TEAM)).resolves.toBe(demoSharedChatId("team", TEAM));
+  });
+
+  it("offers neither while its switch is off, the church has Messages off, or the viewer isn't in it", async () => {
+    const off = shared();
+    off.state.groupOn = false;
+    off.state.teamOn = false;
+    await expect(off.backend.groupChat(viewer, GROUP)).resolves.toBeNull();
+    await expect(off.backend.teamChat(viewer, TEAM)).resolves.toBeNull();
+    expect((await off.backend.conversations(viewer)).some((r) => r.kind === "group" || r.kind === "team")).toBe(false);
+    // Back on, with what was in it.
+    off.state.groupOn = true;
+    await expect(off.backend.groupChat(viewer, GROUP)).resolves.not.toBeNull();
+
+    demoMessages.on = false;
+    await expect(shared().backend.groupChat(viewer, GROUP)).resolves.toBeNull();
+    demoMessages.on = true;
+    await expect(shared({ members: [AVA, NOAH] }).backend.groupChat(viewer, GROUP)).resolves.toBeNull();
+  });
+
+  it("opens the group chat joined late, with a message a leader removed and Seen by two people under the viewer's latest", async () => {
+    const { backend } = shared();
+    const open = await backend.openConversation(viewer, demoSharedChatId("group", GROUP));
+    const view = open.get();
+    expect(view).toMatchObject({ kind: "group", joinedLate: true, canRemoveOthers: false });
+    expect(view.messages.some((m) => m.deleted && m.removedBy === "leader")).toBe(true);
+    const latest = view.messages.filter((m) => m.mine).at(-1)!;
+    expect(view.seenId).toBe(latest.id);
+    expect(view.seenBy).toHaveLength(2);
+    // A new message is the latest, and nobody has read it yet.
+    open.send("See you then", []);
+    expect(open.get()).toMatchObject({ seenId: null, seenBy: [] });
+  });
+
+  it("lets a leader remove someone else's message, and refuses a member", async () => {
+    const leader = shared({ leads: [ME] });
+    const led = await leader.backend.openConversation(viewer, demoSharedChatId("group", GROUP));
+    expect(led.get().canRemoveOthers).toBe(true);
+    const theirs = led.get().messages.find((m) => !m.mine && !m.deleted)!;
+    await expect(led.remove(theirs.id)).resolves.toEqual({ ok: true });
+    expect(led.get().messages.find((m) => m.id === theirs.id)).toMatchObject({ deleted: true, removedBy: "leader" });
+
+    const member = await shared().backend.openConversation(viewer, demoSharedChatId("group", GROUP));
+    const other = member.get().messages.find((m) => !m.mine && !m.deleted)!;
+    await expect(member.remove(other.id)).resolves.toMatchObject({ ok: false });
+  });
+
+  it("still names someone who wrote in the group chat and has since left the group", async () => {
+    const members = [ME, AVA, NOAH];
+    const { backend } = shared({ members });
+    const open = await backend.openConversation(viewer, demoSharedChatId("group", GROUP));
+    expect(open.get().former).toEqual([]);
+    members.splice(members.indexOf(AVA), 1);
+    const view = (await backend.openConversation(viewer, demoSharedChatId("group", GROUP))).get();
+    expect(view.people.map((p) => p.id)).toEqual([NOAH]);
+    expect(view.former.map((p) => p.id)).toEqual([AVA]);
+    expect(view.messages.some((m) => m.senderId === AVA)).toBe(true);
+  });
+
+  it("gives groups whose ids end alike a chat each", () => {
+    const added = "c1000000-0000-0000-0000-000000000001";
+    const approved = "c3000000-0000-0000-0000-000000000001";
+    expect(demoSharedChatId("group", added)).not.toBe(demoSharedChatId("group", approved));
+    expect(demoSharedChatId("group", added)).not.toBe(demoSharedChatId("team", added));
+    expect(demoSharedChatId("group", added)).toBe(demoSharedChatId("group", added));
+  });
+
+  it("can't be left", async () => {
+    const { backend } = shared();
+    await expect(backend.leaveChat(viewer, demoSharedChatId("group", GROUP))).resolves.toEqual({ ok: false, message: "Only a chat can be left." });
   });
 });

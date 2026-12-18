@@ -147,6 +147,12 @@ export async function readTeamSettings(client: SupabaseClient, viewer: Viewer, t
   return data ? settingsOf(data as unknown as ServingTeamSettings) : null;
 }
 
+export async function readTeamChat(client: SupabaseClient, viewer: Viewer, teamId: string): Promise<boolean> {
+  const { data, error } = await client.from("teams").select("chat_enabled").eq("org_id", viewer.orgId).eq("id", teamId).maybeSingle();
+  if (error || !data) fail("Team chat read failed", error ?? { code: "no_rows" }, TEAM_ROUTE, "teams");
+  return (data as { chat_enabled: boolean }).chat_enabled;
+}
+
 function settingsOf(row: ServingTeamSettings): ServingTeamSettings {
   return {
     enabled: row.enabled ?? false,

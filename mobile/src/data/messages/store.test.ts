@@ -3,12 +3,14 @@ import { createMessageFiles, memoryFolder } from "./files";
 import {
   addOwn,
   applyBody,
+  applyRemoval,
   applyRemovals,
   emptyConversation,
   firstUnreadId,
   markAllRead,
   markSent,
   parseConversation,
+  seenBy,
   seenId,
   setStatus,
   toChatMessage,
@@ -266,5 +268,98 @@ describe("the files", () => {
     expect(unstaged.group.unanswered).toBeNull();
     const broken = parseConversation(JSON.stringify({ ...file, group: { ...file.group, unanswered: { epoch: "2" } } }))!;
     expect(broken.group.unanswered).toBeNull();
+  });
+});
+
+describe("a group's or team's chat on the phone", () => {
+  const CAT = "c0000000-0000-4000-8000-000000000009";
+
+  function chat(kind: "group" | "team" = "group") {
+    const file = emptyConversation(kind, at(0));
+    applyBody(file, { id: id(1), sender: BEN, at: at(1), seq: 3 }, { k: "text", text: "One", mentions: [] });
+    applyBody(file, { id: id(2), sender: ME, at: at(2), seq: 4 }, { k: "text", text: "Two", mentions: [] });
+    return file;
+  }
+
+  it("changes nothing for a delete from someone who didn't write the message, and keeps it to be confirmed", () => {
+    const file = chat();
+    expect(applyBody(file, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) })).toBe(false);
+    expect(file.messages[0]).toMatchObject({ text: "One", deleted: false });
+    expect(file.removals).toEqual([{ target: id(1), by: CAT }]);
+    // The same person's second try is the same removal.
+    applyBody(file, { id: id(6), sender: CAT, at: at(6), seq: 6 }, { k: "delete", target: id(1) });
+    expect(file.removals).toHaveLength(1);
+  });
+
+  it("keeps no removal in a direct message or a chat", () => {
+    for (const kind of ["direct", "chat"] as const) {
+      const file = emptyConversation(kind, at(0));
+      applyBody(file, { id: id(1), sender: BEN, at: at(1), seq: 3 }, { k: "text", text: "One", mentions: [] });
+      expect(applyBody(file, { id: id(5), sender: ME, at: at(5), seq: 5 }, { k: "delete", target: id(1) })).toBe(false);
+      expect(file.removals).toEqual([]);
+      expect(file.messages[0].deleted).toBe(false);
+    }
+  });
+
+  it("applies a confirmed removal as the leader's or the team lead's, and drops a refused one untouched", () => {
+    const group = chat();
+    applyBody(group, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    expect(applyRemoval(group, group.removals[0], true)).toBe(true);
+    expect(group.messages[0]).toMatchObject({ deleted: true, text: "", removedBy: "leader" });
+    expect(group.removals).toEqual([]);
+    expect(toChatMessage(group.messages[0], ME, () => "x").removedBy).toBe("leader");
+
+    const team = chat("team");
+    applyBody(team, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    applyRemoval(team, team.removals[0], true);
+    expect(team.messages[0].removedBy).toBe("teamLead");
+
+    const refused = chat();
+    applyBody(refused, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    expect(applyRemoval(refused, refused.removals[0], false)).toBe(false);
+    expect(refused.messages[0]).toMatchObject({ deleted: false, text: "One" });
+    expect(refused.removals).toEqual([]);
+  });
+
+  it("marks the photos of a removed message for removal from the phone", () => {
+    const file = chat();
+    const path = `0f000000-0000-4000-8000-000000000001/messages/${CONVERSATION}/${id(70)}`;
+    applyBody(file, { id: id(7), sender: BEN, at: at(7), seq: 7 }, { k: "text", text: "", mentions: [], photos: [{ path, key: "k", w: 1, h: 1 }] });
+    applyRemoval(file, { target: id(7), by: CAT }, true);
+    expect(file.dropped).toEqual([id(70)]);
+  });
+
+  it("shows Seen on the viewer's latest message once anyone else has read up to it, and says who", () => {
+    const file = chat();
+    expect(seenId(file, ME)).toBeNull();
+    // The viewer's own other phone is not someone else.
+    applyBody(file, { id: id(5), sender: ME, at: at(5), seq: 5 }, { k: "seen", target: id(2) });
+    expect(seenBy(file, ME)).toEqual([]);
+    // Read only as far as the message before it.
+    applyBody(file, { id: id(6), sender: CAT, at: at(6), seq: 6 }, { k: "seen", target: id(1) });
+    expect(seenId(file, ME)).toBeNull();
+    applyBody(file, { id: id(7), sender: BEN, at: at(7), seq: 7 }, { k: "seen", target: id(2) });
+    expect(seenId(file, ME)).toBe(id(2));
+    expect(seenBy(file, ME)).toEqual([BEN]);
+  });
+
+  it("says nobody has seen anything in a direct message or a chat through the group's list", () => {
+    const file = withMessages();
+    applyBody(file, { id: id(7), sender: BEN, at: at(7), seq: 7 }, { k: "seen", target: id(2) });
+    expect(seenBy(file, ME)).toEqual([]);
+    expect(seenId(file, ME)).toBe(id(2));
+  });
+
+  it("reads back its kind, whose chat it is, waiting removals and who removed a message", () => {
+    const file = chat("team");
+    file.of = id(40);
+    applyBody(file, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(2) });
+    applyRemoval(file, { target: id(1), by: CAT }, true);
+    const read = parseConversation(JSON.stringify(file))!;
+    expect(read).toMatchObject({ kind: "team", of: id(40), removals: [{ target: id(2), by: CAT }] });
+    expect(read.messages[0].removedBy).toBe("teamLead");
+    // A removal or an owner that isn't an id is dropped, never trusted.
+    const bad = parseConversation(JSON.stringify({ ...file, of: "x", removals: [{ target: "x", by: CAT }, null] }))!;
+    expect(bad).toMatchObject({ of: null, removals: [] });
   });
 });

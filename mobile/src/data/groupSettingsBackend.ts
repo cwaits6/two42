@@ -17,14 +17,17 @@ export type GroupSettings = {
   supper_club_enabled: boolean;
 };
 
-/** What Details shows: the group's name and description, and the fields its one Save writes. */
-export type GroupDetails = { name: string; description: string | null; fields: DetailsFields };
+/**
+ * What Details shows: the group's name and description, and the fields its one Save writes.
+ * `chatEnabled`: the group's chat is on, as it is for a group with no settings row.
+ */
+export type GroupDetails = { name: string; description: string | null; fields: DetailsFields; chatEnabled: boolean };
 
 /** What one Details Save writes; each part is present only when it changed. */
 export type DetailsSave = {
   group?: { name: string; description: string | null };
   color?: string;
-  settings?: SettingsChanges;
+  settings?: SettingsChanges & { chat_enabled?: boolean };
 };
 
 /**

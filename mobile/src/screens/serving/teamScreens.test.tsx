@@ -62,6 +62,9 @@ jest.mock("@/services", () => ({
     servingSaveLinkMode: jest.fn(),
     servingTeamSettings: jest.fn(),
     servingSaveSettings: jest.fn(),
+    servingTeamChat: jest.fn(),
+    servingSetTeamChat: jest.fn(),
+    messagesEnabled: jest.fn(),
     servingTeam: jest.fn(),
     servingEmailReach: jest.fn(),
     servingEmailTeam: jest.fn(),
@@ -113,6 +116,7 @@ beforeEach(() => {
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   teamPageNotice.take();
   teamsPageNotice.take();
+  b.messagesEnabled.mockResolvedValue(false);
 });
 
 describe("Teams", () => {
@@ -281,6 +285,109 @@ describe("Team settings", () => {
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(await screen.findByText("Enter a whole number from 1 to 26.")).toBeTruthy();
     expect(b.servingSaveSettings).not.toHaveBeenCalled();
+  });
+
+  it("shows no Team chat switch while the church has Messages off, and never reads or changes the team's chat", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+    await withGroup(<TeamSettingsForm />);
+    await screen.findByLabelText("People can sign up");
+    expect(screen.queryByLabelText("Team chat")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.servingTeamChat).not.toHaveBeenCalled();
+    expect(b.servingSetTeamChat).not.toHaveBeenCalled();
+  });
+
+  it("keeps the rest of Team settings when the team's chat couldn't be read", async () => {
+    mockParams = { teamId: "t1" };
+    b.messagesEnabled.mockResolvedValue(true);
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingTeamChat.mockRejectedValue(new Error("offline"));
+    await withGroup(<TeamSettingsForm />);
+    await screen.findByLabelText("People can sign up");
+    expect(screen.queryByLabelText("Team chat")).toBeNull();
+  });
+
+  describe("with Messages on", () => {
+    beforeEach(() => {
+      mockParams = { teamId: "t1" };
+      b.messagesEnabled.mockResolvedValue(true);
+      b.servingTeamSettings.mockResolvedValue(null);
+      b.servingTeamChat.mockResolvedValue(true);
+      b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+      b.servingSetTeamChat.mockResolvedValue({ ok: true, message: "" });
+    });
+
+    it("shows the Team chat switch as the team has it and leaves it alone when it wasn't changed", async () => {
+      await withGroup(<TeamSettingsForm />);
+      expect((await screen.findByLabelText("Team chat")).props.value).toBe(true);
+      expect(screen.getByText(/^Gives everyone on the team one chat in the two42 app\. .* New members see messages from when they joined\.$/)).toBeTruthy();
+      await fireEvent(screen.getByLabelText("People can sign up"), "valueChange", true);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(b.servingSaveSettings).toHaveBeenCalled();
+      expect(b.servingSetTeamChat).not.toHaveBeenCalled();
+    });
+
+    it("changes Team chat after the other settings save", async () => {
+      await withGroup(<TeamSettingsForm />);
+      await fireEvent(await screen.findByLabelText("Team chat"), "valueChange", false);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(b.servingSetTeamChat).toHaveBeenCalledWith("t1", false);
+      expect(b.servingSaveSettings.mock.invocationCallOrder[0]).toBeLessThan(b.servingSetTeamChat.mock.invocationCallOrder[0]);
+      expect(teamPageNotice.take()).toEqual({ ok: true, message: "Team settings saved." });
+    });
+
+    it("leaves Team chat alone when the other settings didn't save", async () => {
+      b.servingSaveSettings.mockResolvedValue({ ok: false, message: "Couldn't save the team settings. Try again." });
+      await withGroup(<TeamSettingsForm />);
+      await fireEvent(await screen.findByLabelText("Team chat"), "valueChange", false);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(await screen.findByText("Couldn't save the team settings. Try again.")).toBeTruthy();
+      expect(b.servingSetTeamChat).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Team chat").props.value).toBe(false);
+    });
+
+    it.each([
+      ["refused", () => b.servingSetTeamChat.mockResolvedValue({ ok: false, message: "Couldn’t change Team chat. Try again." })],
+      ["unanswered", () => b.servingSetTeamChat.mockRejectedValue(new Error("offline"))],
+    ])("says the other settings were saved and puts the switch back when the chat change is %s", async (_, fail) => {
+      fail();
+      await withGroup(<TeamSettingsForm />);
+      await fireEvent(await screen.findByLabelText("Team chat"), "valueChange", false);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(await screen.findByText("The other settings were saved. Couldn’t change Team chat. Try again.")).toBeTruthy();
+      expect(screen.getByLabelText("Team chat").props.value).toBe(true);
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(teamPageNotice.take()).toEqual({ ok: true, message: "Team settings saved." });
+    });
+
+    it("closes as saved when the chat change went unanswered and the server has it", async () => {
+      b.servingSetTeamChat.mockRejectedValue(new Error("offline"));
+      b.servingTeamChat.mockResolvedValueOnce(true).mockResolvedValue(false);
+      await withGroup(<TeamSettingsForm />);
+      await fireEvent(await screen.findByLabelText("Team chat"), "valueChange", false);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(screen.queryByText("The other settings were saved. Couldn’t change Team chat. Try again.")).toBeNull();
+    });
+
+    it("writes the switch as it stands at the next save when the server couldn't be asked which value it has", async () => {
+      b.servingSetTeamChat.mockRejectedValueOnce(new Error("offline"));
+      b.servingTeamChat.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("offline"));
+      await withGroup(<TeamSettingsForm />);
+      await fireEvent(await screen.findByLabelText("Team chat"), "valueChange", false);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(await screen.findByText("The other settings were saved. Couldn’t change Team chat. Try again.")).toBeTruthy();
+      expect(screen.getByLabelText("Team chat").props.value).toBe(true);
+
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(b.servingSetTeamChat).toHaveBeenLastCalledWith("t1", true);
+    });
   });
 });
 

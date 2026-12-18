@@ -165,6 +165,10 @@ export type ServingBackend = {
   /** Null for a team whose settings were never saved. */
   servingTeamSettings(viewer: Viewer, teamId: string): Promise<ServingTeamSettings | null>;
   servingSaveSettings(viewer: Viewer, teamId: string, input: ServingSettingsInput): Promise<ServingWriteResult>;
+  /** Whether the team's chat is on; throws when it can't be read. */
+  servingTeamChat(viewer: Viewer, teamId: string): Promise<boolean>;
+  /** Turns the team's chat on or off: for its team lead, anyone who manages the group's teams, or a church admin. */
+  servingSetTeamChat(teamId: string, on: boolean): Promise<ServingWriteResult>;
   /** How many people an email to the team reaches; null when that couldn't be read. */
   servingEmailReach(teamId: string): Promise<number | null>;
   /** Emails the team its open dates through the web app, which sends it. */

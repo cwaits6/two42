@@ -69,8 +69,8 @@ import {
 } from "./profileRecords";
 import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
 import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
-import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
-import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
+import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
+import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
 import { createSupabaseEventWrites } from "./eventWrites";
@@ -796,6 +796,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingSetLead: (teamId, profileId, lead) => setTeamLead(client, teamId, profileId, lead),
     servingTeamSettings: (viewer, teamId) => readTeamSettings(client, viewer, teamId),
     servingSaveSettings: (viewer, teamId, input) => saveTeamSettings(client, viewer, teamId, input),
+    servingTeamChat: (viewer, teamId) => readTeamChat(client, viewer, teamId),
+    servingSetTeamChat: (teamId, on) => setTeamChat(client, teamId, on),
     servingEmailReach: (teamId) => readEmailReach(client, teamId),
     servingEmailTeam: (teamId, message) => emailTeam(client, teamId, message),
     servingTeamsAdmin: (viewer, group) => readTeamsAdmin(client, viewer, group),
