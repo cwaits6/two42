@@ -107,6 +107,7 @@ export function Conversation({
   const personOf = (id: string): Pick<ChatPerson, "id" | "name" | "photo"> =>
     id === viewer.userId ? { id, name: "You", photo: null } : (personById(view.people, id) ?? { id, name: DELETED_MEMBER, photo: null });
   const openThread = (messageId: string) => setOpenedId(messageId);
+  const replyAfterMenu = useRef<string | null>(null);
   const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
 
   // A reply's conversation or a photo over the chat hides its end: nothing new is read under them, and
@@ -199,14 +200,23 @@ export function Conversation({
         viewerId={viewer.userId}
         busy={reacting}
         onReact={async (emoji) => {
-          if (!heldId) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
-          const result = await react(heldId, emoji);
-          if (result.ok) setHeldId(null);
+          const target = heldId;
+          if (!target) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
+          const result = await react(target, emoji);
+          // Another message's menu may have opened while this one saved.
+          if (result.ok) setHeldId((open) => (open === target ? null : open));
           return result;
         }}
         onReply={() => {
-          if (heldId) openThread(heldId);
+          // iOS drops a modal presented while another is still closing, so the thread waits for the menu to go.
+          if (heldId && Platform.OS === "ios") replyAfterMenu.current = heldId;
+          else if (heldId) openThread(heldId);
           setHeldId(null);
+        }}
+        onDismissed={() => {
+          const id = replyAfterMenu.current;
+          replyAfterMenu.current = null;
+          if (id) openThread(id);
         }}
         onEdit={() => {
           setOpenedId(null);

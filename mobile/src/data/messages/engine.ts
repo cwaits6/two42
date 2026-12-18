@@ -799,7 +799,13 @@ export function createEngine(deps: EngineDeps) {
           }
         };
         // A photo that didn't upload holds the message, and those after it, as Not sent.
-        if (!(await uploadPhotos(id, file, m))) {
+        let uploaded = false;
+        try {
+          uploaded = await uploadPhotos(id, file, m);
+        } catch (error) {
+          warn("Photo not saved", error, "send", id);
+        }
+        if (!uploaded) {
           fail();
           break;
         }

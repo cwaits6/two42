@@ -22,6 +22,7 @@ export function MessageActions({
   onEdit,
   onDelete,
   onClose,
+  onDismissed,
 }: {
   /** The message held; null keeps the sheet closed. */
   message: ChatMessage | null;
@@ -33,12 +34,14 @@ export function MessageActions({
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
+  /** iOS: the sheet has finished closing, so another modal can open from the screen. */
+  onDismissed?: () => void;
 }) {
   const own = !!message && message.mine && !message.deleted;
   // An edit or a delete names a row the server has; one still on its way has none yet.
   const settled = message?.status === "sent";
   return (
-    <Modal visible={!!message} transparent animationType="fade" onRequestClose={onClose} accessibilityViewIsModal>
+    <Modal visible={!!message} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismissed} accessibilityViewIsModal>
       {message ? (
         <View style={styles.fill}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.backdrop} testID="message-actions-close" />

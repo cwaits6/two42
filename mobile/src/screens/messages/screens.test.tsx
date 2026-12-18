@@ -14,7 +14,7 @@ import { Conversation, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
 import { NewMessage } from "./NewMessage";
-import { choosePhotos } from "./pickPhotos";
+import { choosePhotos, discardPicked } from "./pickPhotos";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -41,7 +41,7 @@ jest.mock("expo-router", () => {
     },
   };
 });
-jest.mock("./pickPhotos", () => ({ choosePhotos: jest.fn(), takePhoto: jest.fn() }));
+jest.mock("./pickPhotos", () => ({ choosePhotos: jest.fn(), takePhoto: jest.fn(), discardPicked: jest.fn() }));
 jest.mock("expo-blur", () => ({ BlurView: () => null }));
 jest.mock("expo-media-library", () => ({ requestPermissionsAsync: jest.fn(), Asset: { create: jest.fn() } }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -360,7 +360,10 @@ describe("photos in a conversation", () => {
     // Never more than 4, and the button is off once there are 4.
     expect(screen.getAllByLabelText(/^Remove photo/)).toHaveLength(4);
     expect(screen.getByTestId("composer-photo").props.accessibilityState).toMatchObject({ disabled: true });
+    // A prepared copy that doesn't fit, or is removed, is deleted; the ones sent are not.
+    expect(discardPicked).toHaveBeenCalledWith([picked(2)[1]]);
     await fireEvent.press(screen.getByLabelText("Remove photo 1"));
+    expect(discardPicked).toHaveBeenLastCalledWith([picked(3)[0]]);
     await fireEvent.press(screen.getByTestId("composer-send"));
     expect(conversation.send).toHaveBeenCalledWith("", [], { photos: [picked(3)[1], picked(3)[2], picked(2)[0]] });
     alert.mockRestore();
@@ -458,7 +461,13 @@ describe("replies in a conversation", () => {
     const { conversation } = open(view({ messages: [original] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
     await fireEvent(screen.getByTestId("message-bubble-q"), "longPress");
+    let menu = screen.getByTestId("message-actions").parent;
+    while (menu && !menu.props.onDismiss) menu = menu.parent;
+    const dismissed: () => void = menu?.props.onDismiss;
     await fireEvent.press(screen.getByTestId("message-reply"));
+    // On iOS the thread waits until the menu has finished closing.
+    expect(screen.queryByTestId("reply-thread")).toBeNull();
+    await act(async () => dismissed());
     expect(screen.getByText("Replying to Ann Lee")).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId("reply-composer-input"), "I can");
     await fireEvent.press(screen.getByTestId("reply-composer-send"));

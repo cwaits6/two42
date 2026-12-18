@@ -31,6 +31,12 @@ function demoPick(): Picked {
   return { photos: photo ? [photo] : [], tooLarge: 0 };
 }
 
+/** Deletes prepared photos that won't be sent; the demo build's bundled photo stays. */
+export function discardPicked(photos: readonly PickedPhoto[]): void {
+  if (DEMO_MODE) return;
+  for (const photo of photos) void discardPhoto(photo.uri).catch(() => undefined);
+}
+
 /** Up to `limit` photos from the library, each resized and re-encoded to send. */
 export async function choosePhotos(limit: number): Promise<Picked> {
   if (DEMO_MODE) return demoPick();

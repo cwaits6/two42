@@ -142,11 +142,11 @@ appId: app.two42.mobile
       text: ".*Count me in.*"
     direction: DOWN
     timeout: 30000
-# Swipe right on a message to reply: it springs back and its conversation opens.
+# Swipe right on a message to reply: it springs back and its conversation opens. It is above the new reply.
 - scrollUntilVisible:
     element:
       id: "message-bubble-ce100000-0000-0000-0000-0000000000a1"
-    direction: DOWN
+    direction: UP
     timeout: 30000
     visibilityPercentage: 100
     centerElement: true

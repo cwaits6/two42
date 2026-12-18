@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { PHOTOS_MAX } from "@/data/messages/content";
@@ -12,7 +12,7 @@ import { Text } from "@/ui/Text";
 
 import { insertMention, mentionedIds, mentionQuery, mentionSuggestions } from "./mentions";
 import { nameInitials } from "./people";
-import { choosePhotos, takePhoto, type Picked } from "./pickPhotos";
+import { choosePhotos, discardPicked, takePhoto, type Picked } from "./pickPhotos";
 
 export const MESSAGE_MAX = 4000;
 
@@ -92,12 +92,33 @@ export function Composer({
   const blank = text.trim().length === 0 && tray.length === 0;
   const room = PHOTOS_MAX - tray.length;
   const canAddPhotos = photosAllowed && !editing;
+  // The prepared copies are this composer's until Send hands them on; whatever it drops is deleted.
+  const trayRef = useRef(tray);
+  useEffect(() => {
+    trayRef.current = tray;
+  }, [tray]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      discardPicked(trayRef.current);
+    };
+  }, []);
 
   async function add(pick: () => Promise<Picked>) {
     setPicking(true);
     const picked = await pick().catch((): Picked => ({ photos: [], tooLarge: 0, failed: 1 }));
+    if (!mounted.current) {
+      if ("photos" in picked) discardPicked(picked.photos);
+      return;
+    }
     setPicking(false);
-    if ("photos" in picked) setTray((held) => [...held, ...picked.photos].slice(0, PHOTOS_MAX));
+    if ("photos" in picked) {
+      const kept = [...trayRef.current, ...picked.photos].slice(0, PHOTOS_MAX);
+      discardPicked(picked.photos.filter((photo) => !kept.includes(photo)));
+      setTray(kept);
+    }
     const notice = pickedNotice(picked);
     if (!notice) return;
     if ("denied" in picked) {
@@ -170,7 +191,10 @@ export function Composer({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Remove photo ${index + 1}`}
-                onPress={() => setTray((held) => held.filter((_, i) => i !== index))}
+                onPress={() => {
+                  discardPicked([photo]);
+                  setTray((held) => held.filter((_, i) => i !== index));
+                }}
                 style={({ pressed }) => [styles.removePhoto, pressed && styles.dim]}
                 testID={`${idPrefix}-remove-photo-${index}`}
               >

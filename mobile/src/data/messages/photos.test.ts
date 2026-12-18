@@ -95,6 +95,14 @@ describe("a photo's file", () => {
     expect(folder.files.has(`${ANN}/photos/${CONVERSATION}/${kept.id}.jpg`)).toBe(true);
   });
 
+  it("removes the resized photo it was picked as when the copy can't be written", async () => {
+    const { photos, disk } = setUp();
+    const write = disk.write;
+    disk.write = async (uri, bytes) => (uri === "file:///picked.jpg" ? write(uri, bytes) : Promise.reject(new Error("disk full")));
+    await expect(photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 })).rejects.toThrow("disk full");
+    expect(disk.outside.has("file:///picked.jpg")).toBe(false);
+  });
+
   it("keeps the copy when the picked photo can't be removed", async () => {
     const { photos, disk } = setUp();
     disk.remove = async () => {
@@ -222,6 +230,23 @@ describe("photos between two phones", () => {
     const opened = await b.openConversation(ben.viewer, id);
     await settled();
     expect(opened.get().messages.filter((m) => m.text === "Two photos")).toHaveLength(1);
+  });
+
+  it("shows Not sent when the photo is stored but the phone can't save that it was", async () => {
+    const { c, ann, annSide } = await talking();
+    const write = ann.folder.write;
+    let failOnce = true;
+    ann.folder.write = async (path, text) => {
+      if (failOnce && c.bucket.size > 0) {
+        failOnce = false;
+        throw new Error("disk full");
+      }
+      return write(path, text);
+    };
+    annSide.send("Dinner", [], { photos: [{ uri: "file:///picked.jpg", w: 10, h: 10 }] });
+    await settled();
+    expect(c.bucket.size).toBe(1);
+    expect(annSide.get().messages.at(-1)).toMatchObject({ text: "Dinner", status: "failed" });
   });
 
   it("removes the stored files and every opened copy when the sender deletes the message", async () => {

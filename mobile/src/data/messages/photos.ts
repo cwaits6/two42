@@ -109,20 +109,18 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
       const id = newId();
       const key = await crypto.newKey();
       await folder.prepare(dir(conversationId));
-      const bytes = await disk.read(picked.uri);
       // The resized JPEG the picker left is plain; only the copy in the protected folder stays.
-      if (closed) {
-        await disk.remove(picked.uri).catch(() => undefined);
-        throw new Error("Messages closed");
-      }
       const uri = uriOf(conversationId, id);
       try {
+        const bytes = await disk.read(picked.uri);
+        if (closed) throw new Error("Messages closed");
         await disk.write(uri, bytes);
       } catch (error) {
         await disk.remove(uri).catch(() => undefined);
         throw error;
+      } finally {
+        await disk.remove(picked.uri).catch(() => undefined);
       }
-      await disk.remove(picked.uri).catch(() => undefined);
       return { id, path: photoKey(who.orgId, conversationId, id), key, w: picked.w, h: picked.h, uploaded: false };
     },
 

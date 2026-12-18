@@ -96,8 +96,10 @@ export function createMessageFiles(folder: Folder, profileId: string): MessageFi
     },
     saveConversation: (id, file) => folder.write(conversationFile(id), JSON.stringify(file)),
     async removeConversation(id) {
-      await folder.remove(conversationFile(id));
-      await folder.remove(at(`photos/${id}`));
+      // Each runs even if the other fails, so opened photos don't outlive their conversation.
+      const results = await Promise.allSettled([folder.remove(conversationFile(id)), folder.remove(at(`photos/${id}`))]);
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (failed) throw failed.reason;
     },
     async wipe() {
       await folder.remove(profileId);
