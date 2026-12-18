@@ -501,11 +501,16 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-13-from-directory
 # Settings › Messages backup turns backup on after Not now. The demo build has
-# no password app entry to save to, so the key is written down instead.
-- runFlow:
-    file: open-tab.yaml
-    env:
-      TAB: tab-messages
+# no password app entry to save to, so the key is written down instead. The
+# conversation hides the tab bar, so the flow goes back to the Directory first.
+- repeat:
+    times: 4
+    while:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
 - tapOn:
     id: "profile-button"
 - extendedWaitUntil:
