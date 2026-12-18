@@ -161,6 +161,8 @@ export function Composer({
           people={suggestions}
           onChoose={(person) => {
             const next = insertMention(text, Math.min(caret, text.length), open, person);
+            // The box's length limit doesn't cover text set here, and a longer message can't be sent.
+            if (next.text.length > MESSAGE_MAX) return;
             setText(next.text);
             setCaret(next.caret);
           }}
