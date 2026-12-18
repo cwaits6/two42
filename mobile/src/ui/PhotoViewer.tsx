@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   GestureDetector,
@@ -47,6 +47,12 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
   const x = useSharedValue(0);
   const y = useSharedValue(0);
   const pinching = useSharedValue(false);
+
+  // A turned device changes the limits, and a photo placed for the old frame can sit outside the new one.
+  useEffect(() => {
+    x.set(clampTranslation(x.get(), scale.get(), width));
+    y.set(clampTranslation(y.get(), scale.get(), height));
+  }, [width, height, x, y, scale]);
 
   const pinch = usePinchGesture({
     onActivate: () => {
@@ -169,7 +175,9 @@ function Viewer({ photos, startIndex, onClose }: { photos: ViewerPhoto[]; startI
   // Read without the hook, which throws where no provider is above; the buttons then sit at the edge.
   const insets = useContext(SafeAreaInsetsContext) ?? NO_INSETS;
   const last = photos.length - 1;
-  const [index, setIndex] = useState(Math.min(Math.max(startIndex, 0), last));
+  const [at, setIndex] = useState(Math.max(startIndex, 0));
+  // Bounded on every render, since the list can get shorter while the viewer is open.
+  const index = Math.min(at, last);
   return (
     <GestureHandlerRootView style={styles.fill}>
       <View style={styles.fill} accessibilityViewIsModal onAccessibilityEscape={onClose} testID="photo-viewer">

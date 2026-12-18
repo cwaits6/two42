@@ -27,10 +27,12 @@ const control =
 
 function PhotoViewerFrame({ images, startIndex }: { images: PhotoViewerImage[]; startIndex: number }) {
   const last = images.length - 1
-  const [index, setIndex] = React.useState(Math.min(Math.max(startIndex, 0), last))
+  const [at, setIndex] = React.useState(Math.max(startIndex, 0))
+  // Bounded on every render, since the list can get shorter while the viewer is open.
+  const index = Math.min(at, last)
   const image = images[index]
   const many = images.length > 1
-  const step = (by: number) => setIndex((i) => Math.min(Math.max(i + by, 0), last))
+  const step = (by: number) => setIndex(Math.min(Math.max(index + by, 0), last))
 
   return (
     <div

@@ -127,6 +127,17 @@ describe("PhotoViewer", () => {
     expect(shown()).toBe("https://signed/one.jpg");
   });
 
+  it("shows the last photo left when the list gets shorter under it", async () => {
+    await act(async () => {
+      root.render(createElement(PhotoViewer, { images, startIndex: 1, open: true, onOpenChange: () => {} }));
+    });
+    expect(shown()).toBe("https://signed/two.jpg");
+    await act(async () => {
+      root.render(createElement(PhotoViewer, { images: images.slice(0, 1), open: true, onOpenChange: () => {} }));
+    });
+    expect(shown()).toBe("https://signed/one.jpg");
+  });
+
   it("shows no Previous or Next for a single photo, and nothing for an empty list", async () => {
     await act(async () => {
       root.render(createElement(PhotoViewer, { images: images.slice(1), open: true, onOpenChange: () => {} }));

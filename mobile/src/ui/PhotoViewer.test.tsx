@@ -58,4 +58,10 @@ describe("PhotoViewer", () => {
     await rerender(<PhotoViewer photos={[ONE]} visible onClose={jest.fn()} />);
     expect(screen.queryByRole("button", { name: "Next photo" })).toBeNull();
   });
+
+  it("shows the last photo left when the list gets shorter under it", async () => {
+    const { rerender } = await render(<PhotoViewer photos={[ONE, TWO]} startIndex={1} visible onClose={jest.fn()} />);
+    await rerender(<PhotoViewer photos={[ONE]} visible onClose={jest.fn()} />);
+    expect(screen.getByLabelText("Photo of Henry Mockingham")).toBeTruthy();
+  });
 });
