@@ -1,0 +1,53 @@
+# What cargo deny checks in this crate's dependencies, in the "MLS crate
+# tests" job: only what the phone library is built from, on the five phone
+# targets. The "Dependency advisories" step's cargo audit reads the whole
+# lockfile besides.
+
+[graph]
+targets = [
+  "aarch64-apple-ios",
+  "aarch64-apple-ios-sim",
+  "x86_64-apple-ios",
+  "aarch64-linux-android",
+  "x86_64-linux-android",
+]
+# Test-only crates (OpenMLS's test helpers, the interop vectors' runner) are
+# never in the app, so their licenses are not the app's to carry.
+exclude-dev = true
+
+[advisories]
+# Three of the five the "Dependency advisories" step ignores, each explained
+# in docs/design/MESSAGES-ENCRYPTION.md ("Dependency advisories"); the other
+# two are in a crate no phone target compiles, so they never reach this
+# graph. Change both lists together.
+ignore = [
+  { id = "RUSTSEC-2026-0387", reason = "P-256/P-384 arithmetic; ciphersuite 1 does not use it" },
+  { id = "RUSTSEC-2026-0459", reason = "SQLite -wal read; the store refuses a -wal file" },
+  { id = "RUSTSEC-2026-0620", reason = "x86-64 nightly AVX-512 backend; not built for phones" },
+]
+
+[licenses]
+# Licenses two42 can ship under AGPL-3.0 with its app store permission
+# (LICENSE-EXCEPTION.md). Any other license fails the job. GPL and LGPL code
+# stays out even where AGPL-3.0 could take it: the permission covers only
+# code two42's contributors gave it for, and a GPL crate's authors did not.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -34,6 +34,8 @@ The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tre
 
 Every workflow with a required check starts on every pull request, whatever it changes. A required check that never starts reports nothing, and the pull request would wait on it forever, so none of them has a path filter on pull requests. A job that is skipped counts as passing.
 
+"MLS crate tests" runs the encryption crate's format, lint and tests (its scenarios, the RFC 9420 interop vectors and a replay of the fuzz corpus), `cargo audit` and `cargo deny` (advisories and licenses), a minute of fuzzing on each boundary target, and a check that `rust/licenses.json`, the app's notices for the crate's dependencies, is current.
+
 "PR closes its tickets" is skipped for pull requests opened by bots (Renovate and the release PR), and "Docs freshness" for the release PR. "MLS crate tests" and "MLS library for Android" are skipped unless the encryption library's files change.
 
 The macOS jobs are not required. GitHub's macOS runners are often short, so the nightly full simulator run on `main` is what catches a simulator failure. Fix one that ran and failed before merging.

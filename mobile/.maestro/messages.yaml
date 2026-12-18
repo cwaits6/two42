@@ -89,7 +89,7 @@ appId: app.two42.mobile
     timeout: 30000
 - scrollUntilVisible:
     element:
-      text: "Messages are end-to-end encrypted"
+      text: "Messages are end-to-end encrypted with OpenMLS"
     direction: UP
     timeout: 30000
 - assertVisible: ".*Deleted member.*"
@@ -354,7 +354,7 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-10-new-chat
 - tapOn: "Start"
 - extendedWaitUntil:
-    visible: "Messages are end-to-end encrypted"
+    visible: "Messages are end-to-end encrypted with OpenMLS"
     timeout: 30000
 - tapOn:
     id: "BackButton"

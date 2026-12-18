@@ -1,0 +1,5 @@
+# cargo-fuzz needs a nightly compiler for its sanitizer flags. Pinned so a
+# fuzz run is the same from one day to the next; move it with the stable pin.
+[toolchain]
+channel = "nightly-2026-12-01"
+profile = "minimal"

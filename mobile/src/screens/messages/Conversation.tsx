@@ -63,7 +63,7 @@ function TopLines({ view }: { view: ConversationView }) {
       <View style={styles.system} testID="conversation-encrypted">
         <Icon name="lock" size={12} tintColor={colors.muted} />
         <Text variant="caption" color={colors.muted}>
-          Messages are end-to-end encrypted
+          Messages are end-to-end encrypted with OpenMLS
         </Text>
       </View>
       {view.joinedLate ? (
