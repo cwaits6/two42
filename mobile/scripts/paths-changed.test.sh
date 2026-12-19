@@ -76,6 +76,12 @@ expect true mobile-mls-binaries.yml ANDROID "$MLS/rust/src/lib.rs"
 expect true mobile-mls-binaries.yml ANDROID "$MLS/checksums.txt"
 expect true mobile-mls-binaries.yml ANDROID .github/workflows/mobile-mls-binaries.yml
 
+expect false mobile-mls-binaries.yml IOS mobile/scripts/licenses/rust.js
+expect false mobile-mls-binaries.yml ANDROID mobile/scripts/licenses/rust.js
+expect true mobile-mls-binaries.yml NOTICES mobile/scripts/licenses/rust.js
+expect true mobile-mls-binaries.yml NOTICES mobile/scripts/licenses/notices.js
+expect false mobile-mls-binaries.yml NOTICES mobile/scripts/licenses/generate.js
+
 # A change that could not be listed runs the job.
 got=$("$HERE/paths-changed.sh" "$tmp/no-such-list" "mobile/*")
 if [ "$got" = true ]; then

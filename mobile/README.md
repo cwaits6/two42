@@ -684,8 +684,10 @@ simulator checks show both in the header and in lists.
 
 ## Open source licenses
 
-Profile › Open source licenses shows two42's license and every open source
-package the app includes, with its full notice. The page reads
+Profile › Open source licenses shows two42's license and the open source
+packages the generator below reads, each with its full notice. Android Gradle
+dependencies are not read yet, so their notices are not on the page. The page
+reads
 `src/licenses/notices.generated.json`, which is not committed:
 `scripts/licenses/generate.js` writes it after every `npm ci` or
 `npm install` (`postinstall`), and again on EAS after `pod install`

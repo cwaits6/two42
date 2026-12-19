@@ -132,7 +132,8 @@ The app build never compiles Rust. After a change under `rust/`:
    flags the `Mobile MLS binaries` workflow passes. Each of those advisories
    is in the lockfile but not in what the phone runs;
    `docs/design/MESSAGES-ENCRYPTION.md` says why. A change to the crate's
-   dependencies also needs `node mobile/scripts/licenses/rust.js`, which
+   dependencies also needs `node mobile/scripts/licenses/rust.js`, run from
+   the repository root, which
    rewrites `rust/licenses.json`, the app's notices for the crates; CI fails
    while it is stale.
 2. Push. The `Mobile MLS binaries` workflow builds all five targets and

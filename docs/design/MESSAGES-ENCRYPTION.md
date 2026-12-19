@@ -149,9 +149,11 @@ who also changes what the server sends can do).
   new messages. What it already held stays readable on it.
 - **After a compromise.** If someone copied a device's keys, the next commit
   that replaces that device's own leaf key moves the group to new keys they
-  cannot derive (MLS's post-compromise security), as long as the copy is not
-  also receiving and applying that commit. A commit that leaves that leaf as
-  it was does not.
+  cannot derive (MLS's post-compromise security), as long as they cannot also
+  read the device's new private keys, for example because the device itself is
+  still compromised. Receiving that commit does not give them those keys: the
+  new path secrets are encrypted to the rest of the tree, not to the old leaf.
+  A commit that leaves that leaf as it was gives no recovery.
 
 ### A break-in at the server
 
@@ -789,7 +791,7 @@ from the epoch it joins and none before. A person added to a chat later, or a
 second phone, sees one line at the top of the conversation, "Messages before
 you joined aren't shown", and nothing earlier. In a group's or team's chat
 that line and the encryption line are one: "Messages before you joined aren’t
-shown. Chats are end-to-end encrypted."
+shown. Chats are end-to-end encrypted with OpenMLS."
 
 **Reinstall.** A reinstalled app on iOS finds the store's key in the keychain
 and no file for it to open. The first time Messages opens, it deletes the key

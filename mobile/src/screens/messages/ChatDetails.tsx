@@ -96,7 +96,7 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
       <View style={styles.encrypted} testID="details-encrypted">
         <Icon name="lock" size={16} tintColor={colors.subtle} />
         <Text variant="callout" color={colors.subtle} style={styles.grow}>
-          End-to-end encrypted with OpenMLS. Only the people here can read these messages.
+          End-to-end encrypted with OpenMLS. Only the people here can read these messages. two42 can see who is here and when messages are sent.
         </Text>
       </View>
       <RowGroup title={peopleTitle(view.kind)}>

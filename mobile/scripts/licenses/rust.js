@@ -91,6 +91,36 @@ function bundled(name, dir) {
   return [];
 }
 
+/**
+ * The Rust standard library, which the compiler links into the library for
+ * every target. cargo tree does not list it, so its notices come from the
+ * pinned toolchain's own COPYRIGHT-library.html, which also covers the crates
+ * the standard library is built from.
+ */
+function standardLibrary() {
+  const rustc = (args) => execFileSync("rustc", args, { cwd: CRATE, encoding: "utf8" }).trim();
+  const version = rustc(["--version"]).split(" ")[1];
+  const file = path.join(rustc(["--print", "sysroot"]), "share", "doc", "rust", "COPYRIGHT-library.html");
+  const text = fs
+    .readFileSync(file, "utf8")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&(lt|gt|quot|apos|amp);/g, (_, name) => ({ lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" })[name])
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return {
+    kind: "rust",
+    name: "Rust standard library",
+    version,
+    license: "Apache-2.0 OR MIT",
+    copyright: "The Rust Project Developers",
+    text,
+  };
+}
+
 function pick({ copyright, text }) {
   return { copyright, text };
 }
@@ -127,6 +157,7 @@ function generate() {
       packages.push({ kind: "c", ...c, ...(platform ? { platform } : {}) });
     }
   }
+  packages.push(standardLibrary());
   packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
   const shared = shareTexts(packages);
   return `${JSON.stringify({ packages: shared.packages, texts: shared.texts }, null, 2)}\n`;
