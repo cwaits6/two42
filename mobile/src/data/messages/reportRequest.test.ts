@@ -11,6 +11,7 @@ const message = (id: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   edited: false,
   deleted: false,
   removedByChurch: false,
+  removedBy: null,
   status: "sent",
   reactions: [],
   replyTo: null,
