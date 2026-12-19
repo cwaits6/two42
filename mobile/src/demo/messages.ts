@@ -738,6 +738,9 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       };
     },
     async forgetMessages(profileId) {
+      // Signing out deletes the phone's backup record and keeps the stored backup, as on a real phone.
+      const b = backups.get(profileId);
+      if (b) b.record = { ...NO_BACKUP_RECORD };
       const w = worlds.get(profileId);
       if (!w) return;
       for (const c of w.conversations) for (const handle of c.open) for (const timer of handle.timers) timer.cancel();

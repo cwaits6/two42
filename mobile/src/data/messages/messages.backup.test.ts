@@ -156,6 +156,28 @@ describe("backing up", () => {
     await expect(l.restoreBackup(later.viewer, first.key)).resolves.toEqual({ ok: true });
   });
 
+  it("keeps a new key whose backup record couldn't be written, and writes the record before the next upload", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    const write = ann.folder.write;
+    ann.folder.write = async (file, body) => {
+      if (file.endsWith(BACKUP_RECORD_FILE)) throw new Error("disk full");
+      return write(file, body);
+    };
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("no new key");
+    ann.folder.write = write;
+    const sealedWithNew = c.backups.get(ANN);
+    benSide.send("After the new key", []);
+    await settled();
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(sealedWithNew);
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(made.key);
+  });
+
   it("keeps the stored backup at sign-out, and the key leaves the phone", async () => {
     const { c, ann, a } = await talking();
     await a.turnOnBackup(ann.viewer);
@@ -255,6 +277,20 @@ describe("restoring on a new phone", () => {
     await t.setUpMessages(third.viewer);
     await expect(t.restoreBackup(third.viewer, key)).resolves.toEqual({ ok: false, why: "wrong_key" });
     await expect(t.restoreBackup(third.viewer, made.key)).resolves.toEqual({ ok: true });
+  });
+
+  it("a restore waits for a new key being made, then keeps the key that opens what it fetched", async () => {
+    const { c, next, n, key } = await newPhone();
+    await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
+    next.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    const making = n.turnOnBackup(next.viewer);
+    const restoring = n.restoreBackup(next.viewer, key);
+    const made = await making;
+    if (!made.ok) throw new Error("no new key");
+    // Fetched after the new key replaced the backup, so the old key no longer opens it.
+    await expect(restoring).resolves.toEqual({ ok: false, why: "wrong_key" });
+    expect(new TextDecoder().decode(next.keychain.get(backupKeyName(ANN)))).toBe(made.key);
+    expect(c.backups.has(ANN)).toBe(true);
   });
 
   it("starts fresh: no restore again, and the offer comes next", async () => {

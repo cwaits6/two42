@@ -389,6 +389,14 @@ describe("the demo Messages backend", () => {
     await backend.forgetMessages(ME);
     expect((await backend.conversations(viewer)).map((r) => r.id)).toEqual(Object.values(DEMO_CONVERSATIONS));
   });
+
+  it("offers to restore the stored backup after signing out and back in", async () => {
+    const { backend } = setup();
+    await backend.turnOnBackup(viewer);
+    await backend.forgetMessages(ME);
+    await expect(backend.backupOn(viewer)).resolves.toBe(false);
+    await expect(backend.backupPrompt(viewer)).resolves.toBe("restore");
+  });
 });
 
 describe("the demo's group chat and team chat", () => {
