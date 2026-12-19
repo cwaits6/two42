@@ -2103,6 +2103,40 @@ authenticated` and granted to `service_role` only. Pinned by
 `messages_storage_suite.sql`, `messages_deletion_suite.sql` and
 `messages_reports_suite.sql`.
 
+### Messages backup
+
+`supabase/migrations/20261231040000_messages_backups.sql` adds
+`messages_backups`, one row per person holding their opened messages sealed on
+their phone under a key derived from their Messages key, and
+`messages_backup_tries`. Both carry `org_id` with the fail-closed default, the
+restrictive isolation policy, and a composite foreign key to `profiles` with
+`on delete cascade`, so `delete_person()` and account deletion take them.
+
+`messages_backups` is owner-only: a person selects, inserts, updates and
+deletes the row whose `profile_id` is `auth.uid()`. `authenticated` may select
+`profile_id`, `org_id`, `key_id` and `updated_at` but not `ciphertext`, may insert
+`profile_id`, `key_id` and `ciphertext` and update `key_id` and `ciphertext` only
+(`key_id` is a random id the phone makes with each key, never derived from it); `updated_at` is set
+by a trigger. `messages_backup_tries` has no permissive policy and no grant to
+`anon` or `authenticated`.
+
+| Function | Who | Checks before writing |
+|---|---|---|
+| `messages_backup_fetch()` | an approved member, for their own backup | the org comes from `messages_caller_org(false)`, the caller's own profile (`MS003` when missing or pending), never a parameter; under an advisory lock per person, drops the caller's tries older than an hour; with no backup row returns nothing and counts nothing; with five tries left in the hour returns only `wait_until`, the oldest try plus an hour, and counts nothing; otherwise records a try for the caller in that org and returns the caller's ciphertext and `key_id` |
+
+`SECURITY DEFINER`, `search_path = ''`, EXECUTE revoked from `public, anon`
+and granted to `authenticated`. It writes only the caller's own row in
+`messages_backup_tries` and reads only the caller's own backup.
+
+The limit counts reads, not wrong keys: the server holds nothing that could
+check a key, so it can't tell a right one from a wrong one. A phone reads the
+ciphertext once per try. A changed app could read it once and guess on its
+own; the key's 120 random bits are what stop that.
+
+Proof: `supabase/tests/messages_backup_suite.sql` (owner-only rows, no
+ciphertext from the table, another person and another church, anon, five
+tries an hour, the wait, the cascade with the profile).
+
 ## App routes and pages (36 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |

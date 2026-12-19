@@ -3,6 +3,8 @@
 // whole group; the texts are fixed strings, never anything a person typed.
 import {
   addMembers,
+  backupOpen,
+  backupSeal,
   clearPendingCommit,
   closeDevice,
   createDevice,
@@ -51,6 +53,10 @@ export type Measurements = {
   secureStorage: number;
   saveKeyMs: number;
   loadKeyMs: number;
+  /** Sealing and opening a backup, Argon2id included, of `backupBytes` of history. */
+  backupBytes: number;
+  backupSealMs: number;
+  backupOpenMs: number;
 };
 
 /**
@@ -468,6 +474,20 @@ async function separateConversations(folder: string): Promise<void> {
   });
 }
 
+async function backup(measurements: Partial<Measurements>): Promise<void> {
+  const key = new TextEncoder().encode("ABCDEFGHJKMNPQRSTVWXYZ23");
+  const history = new TextEncoder().encode(JSON.stringify({ v: 1, conversations: Array.from({ length: 2000 }, (_, n) => ({ n, text: "A message of ordinary length." })) }));
+  const [sealed, sealMs] = await timed(() => backupSeal(key, history));
+  const [opened, openMs] = await timed(() => backupOpen(key, sealed));
+  if (!same(opened, history)) throw new Error("the backup opened to something else");
+  if (!(await failsWith("wrong_key", () => backupOpen(new TextEncoder().encode("ABCDEFGHJKMNPQRSTVWXYZ24"), sealed)))) {
+    throw new Error("another key opened the backup");
+  }
+  measurements.backupBytes = history.length;
+  measurements.backupSealMs = sealMs;
+  measurements.backupOpenMs = openMs;
+}
+
 /**
  * Runs every scenario. A failure is reported by its fixed description, never
  * with message bytes.
@@ -489,5 +509,6 @@ export async function runScenarios(options: Options): Promise<Report> {
   await run("A second device of one person joins as a member", () => secondDevice(measurements));
   await run("A change the server refuses is taken back", () => refusedChange(options.folder));
   await run("Each conversation's state is saved on its own", () => separateConversations(options.folder));
+  await run("A backup opens with its key and with no other", () => backup(measurements));
   return { passed: scenarios.every((scenario) => scenario.passed), scenarios, measurements };
 }

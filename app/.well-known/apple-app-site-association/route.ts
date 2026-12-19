@@ -28,7 +28,8 @@ const APP_LINK_COMPONENTS = [
 
 /**
  * GET /.well-known/apple-app-site-association — tells iOS which of this
- * host's links open the phone app. Served on the canonical host only: the
+ * host's links open the phone app, and that the app may save and fill a
+ * password for this host: the person's Messages key. Served on the canonical host only: the
  * public host redirects every other path to it, and iOS refuses an
  * association behind a redirect. Without APPLE_TEAM_ID it is a 404, so an
  * install with no phone app of its own associates nothing.
@@ -36,11 +37,13 @@ const APP_LINK_COMPONENTS = [
 export function GET() {
   const team = process.env.APPLE_TEAM_ID?.trim() ?? "";
   if (!TEAM_ID.test(team)) return new NextResponse("Not Found", { status: 404 });
+  const appIDs = BUNDLE_IDS.map((id) => `${team}.${id}`);
   return NextResponse.json(
     {
       applinks: {
-        details: [{ appIDs: BUNDLE_IDS.map((id) => `${team}.${id}`), components: APP_LINK_COMPONENTS }],
+        details: [{ appIDs, components: APP_LINK_COMPONENTS }],
       },
+      webcredentials: { apps: appIDs },
     },
     { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" } },
   );

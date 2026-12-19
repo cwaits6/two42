@@ -13,6 +13,7 @@ import {
   type MessagesBackend,
   type OpenConversation,
 } from "@/data/messages/types";
+import { backupPrompt, readKey, type BackupRecord, NO_BACKUP_RECORD } from "@/data/messages/backup";
 import { messagesExport } from "@/data/messages/export";
 import type { Viewer } from "@/data/types";
 import { displayName, type NameParts } from "@/shared/names";
@@ -158,6 +159,12 @@ type World = { conversations: Conversation[]; watchers: Set<() => void>; serial:
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
+
+/** The key the demo makes every time, so a simulator flow can type it back. */
+export const DEMO_MESSAGES_KEY = "7Q2M9KXD4HTW3BNR6CVJ8PZF";
+
+/** Set before Messages opens, the demo offers to restore a backup, as a new phone would. */
+export const demoBackup = { stored: false };
 
 /** Messages for the demo build: fixtures held in memory, with no keys, files or server. */
 export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
@@ -356,6 +363,13 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         open: new Set(),
       });
     }
+  }
+
+  const backups = new Map<string, { record: BackupRecord; tries: number[]; stored: boolean }>();
+  function backupOf(me: string) {
+    let found = backups.get(me);
+    if (!found) backups.set(me, (found = { record: { ...NO_BACKUP_RECORD }, tries: [], stored: demoBackup.stored }));
+    return found;
   }
 
   function worldOf(me: string): World {
@@ -724,10 +738,55 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       };
     },
     async forgetMessages(profileId) {
+      // Signing out deletes the phone's backup record and keeps the stored backup, as on a real phone.
+      const b = backups.get(profileId);
+      if (b) b.record = { ...NO_BACKUP_RECORD };
       const w = worlds.get(profileId);
       if (!w) return;
       for (const c of w.conversations) for (const handle of c.open) for (const timer of handle.timers) timer.cancel();
       worlds.delete(profileId);
+    },
+    async backupPrompt(viewer) {
+      const b = backupOf(viewer.userId);
+      return backupPrompt(b.record, b.stored, new Date(now()));
+    },
+    async backupOn(viewer) {
+      return backupOf(viewer.userId).record.on;
+    },
+    async turnOnBackup(viewer) {
+      const b = backupOf(viewer.userId);
+      b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(now()).toISOString() };
+      b.stored = true;
+      return { ok: true, key: DEMO_MESSAGES_KEY };
+    },
+    async turnOffBackup(viewer) {
+      const b = backupOf(viewer.userId);
+      b.record = { ...b.record, on: false };
+      b.stored = false;
+      return { ok: true };
+    },
+    async dismissBackupOffer(viewer) {
+      const b = backupOf(viewer.userId);
+      const at = new Date(now()).toISOString();
+      if (!b.record.offeredAt) b.record = { ...b.record, offeredAt: at };
+      else if (!b.record.remindedAt) b.record = { ...b.record, remindedAt: at };
+    },
+    async startFresh(viewer) {
+      const b = backupOf(viewer.userId);
+      b.record = { ...b.record, decided: true };
+    },
+    async restoreBackup(viewer, typed) {
+      const b = backupOf(viewer.userId);
+      const key = readKey(typed);
+      if (!key) return { ok: false, why: "wrong_key" };
+      if (!b.stored) return { ok: false, why: "failed", message: "There’s no backup of your messages to restore." };
+      const at = now();
+      b.tries = b.tries.filter((t) => t > at - 60 * MINUTE);
+      if (b.tries.length >= 5) return { ok: false, why: "wait", until: new Date(b.tries[0] + 60 * MINUTE).toISOString() };
+      b.tries.push(at);
+      if (key !== DEMO_MESSAGES_KEY) return { ok: false, why: "wrong_key" };
+      b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(at).toISOString() };
+      return { ok: true };
     },
     async exportMessages(viewer) {
       const me = viewer.userId;

@@ -372,3 +372,72 @@ describe("a group's chat and a team's chat on the server", () => {
     await expect(server((statement) => (statement.op === "insert" ? failed("42501") : ok([]))).server.setMuted(GROUP_CHAT, ME, true, true)).resolves.toBe(false);
   });
 });
+
+describe("the backup server calls", () => {
+  const KEY_ID = "d0000000-0000-4000-8000-000000000001";
+
+  it("tells whether a backup is stored without reading its ciphertext", async () => {
+    const { server: s, statements } = server(() => ok({ updated_at: "2026-12-18T00:00:00Z" }));
+    await expect(s.backupStored(ORG, ME)).resolves.toBe(true);
+    expect(statements[0]).toMatchObject({ table: "messages_backups", columns: "updated_at" });
+    expect(has(statements[0], "eq", "org_id", ORG)).toBe(true);
+    expect(has(statements[0], "eq", "profile_id", ME)).toBe(true);
+    await expect(server(() => ok(null)).server.backupStored(ORG, ME)).resolves.toBe(false);
+    await expect(server(() => failed()).server.backupStored(ORG, ME)).resolves.toBeNull();
+  });
+
+  it("keeps the backup current only while it is sealed with this phone's key", async () => {
+    const saved = server(() => ok([{ updated_at: "now" }]));
+    await expect(saved.server.saveBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]))).resolves.toBe("saved");
+    expect(saved.statements).toHaveLength(1);
+    expect(saved.statements[0]).toMatchObject({ table: "messages_backups", op: "update", values: { ciphertext: "\\x01ff" } });
+    expect(has(saved.statements[0], "eq", "org_id", ORG)).toBe(true);
+    expect(has(saved.statements[0], "eq", "profile_id", ME)).toBe(true);
+    expect(has(saved.statements[0], "eq", "key_id", KEY_ID)).toBe(true);
+
+    // Another phone made a new key, or turned backup off: nothing is added in its place.
+    const replaced = server(() => ok([]));
+    await expect(replaced.server.saveBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("replaced");
+    expect(replaced.statements).toHaveLength(1);
+    await expect(server(() => failed()).server.saveBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("failed");
+  });
+
+  it("stores a backup with a new key in place of any other, and adds one only when there is none", async () => {
+    const updated = server(() => ok([{ updated_at: "now" }]));
+    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]))).resolves.toBe("saved");
+    expect(updated.statements).toHaveLength(1);
+    expect(updated.statements[0]).toMatchObject({ table: "messages_backups", op: "update", values: { key_id: KEY_ID, ciphertext: "\\x01ff" } });
+    expect(has(updated.statements[0], "eq", "org_id", ORG)).toBe(true);
+    expect(has(updated.statements[0], "eq", "key_id", KEY_ID)).toBe(false);
+
+    const added = server((st) => (st.op === "update" ? ok([]) : ok([{ updated_at: "now" }])));
+    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("saved");
+    expect(added.statements[1]).toMatchObject({ op: "insert", values: { profile_id: ME, key_id: KEY_ID, ciphertext: "\\x01" } });
+
+    const refused = server((st) => (st.op === "update" ? ok([]) : ok([])));
+    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("refused");
+    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("refused");
+    // No answer: the write may have been stored.
+    await expect(server(() => failed("")).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("unknown");
+    for (const statement of updated.statements) expect(statement.filters.some(([method]) => method === "abortSignal")).toBe(true);
+  });
+
+  it("fetches through the counted function, and reads a wait and an empty answer", async () => {
+    const { server: s, statements } = server(() => ok([{ ciphertext: "\\x0a0b", key_id: KEY_ID, wait_until: null }]));
+    await expect(s.fetchBackup()).resolves.toEqual({ sealed: new Uint8Array([10, 11]), keyId: KEY_ID });
+    expect(statements[0]).toMatchObject({ table: "messages_backup_fetch", op: "rpc" });
+    await expect(server(() => ok([{ ciphertext: null, wait_until: "2026-12-18T13:00:00Z" }])).server.fetchBackup()).resolves.toEqual({
+      waitUntil: "2026-12-18T13:00:00Z",
+    });
+    await expect(server(() => ok([])).server.fetchBackup()).resolves.toBe("none");
+    await expect(server(() => failed()).server.fetchBackup()).resolves.toBeNull();
+  });
+
+  it("deletes only the person's own row in their org", async () => {
+    const { server: s, statements } = server(() => ok(null));
+    await expect(s.deleteBackup(ORG, ME)).resolves.toBe(true);
+    expect(statements[0]).toMatchObject({ table: "messages_backups", op: "delete" });
+    expect(has(statements[0], "eq", "profile_id", ME)).toBe(true);
+    expect(has(statements[0], "eq", "org_id", ORG)).toBe(true);
+  });
+});

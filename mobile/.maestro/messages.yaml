@@ -5,7 +5,9 @@
 # member, a message a church admin removed, its replies, swipes and a photo
 # sent and opened full size, and its details, the group's chat from the Group
 # tab with Seen, who has seen it and a leader's removal, New message for a chat,
-# the same list after a group switch, and Message on a Directory entry.
+# the same list after a group switch, and Message on a Directory entry. The
+# first open offers the backup, and Not now skips it with no warning; Settings ›
+# Messages backup then turns it on with the key written down.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -17,6 +19,16 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 60000
+- assertVisible: "Keep your messages if you get a new phone"
+- assertVisible: "Save to password app"
+- assertVisible: "Anyone who has this key and can sign in to your account can read your messages\\..*"
+- takeScreenshot: ${SHOT}-0-backup-offer
+- tapOn:
+    id: "backup-not-now"
 - extendedWaitUntil:
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
@@ -488,3 +500,61 @@ appId: app.two42.mobile
       id: "composer-input"
     timeout: 30000
 - takeScreenshot: ${SHOT}-13-from-directory
+# Settings › Messages backup turns backup on after Not now. The demo build has
+# no password app entry to save to, so the key is written down instead. The
+# conversation hides the tab bar, so the flow goes back to the Directory first.
+- repeat:
+    times: 4
+    while:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      id: "open-messages-backup"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Saved on two42, encrypted\\. Only your Messages key can open it\\."
+- tapOn:
+    id: "open-messages-backup"
+- extendedWaitUntil:
+    visible: "Backup is off\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-14-backup-settings-off
+- tapOn:
+    id: "messages-backup-on"
+- extendedWaitUntil:
+    visible:
+      id: "backup-write-it-down"
+    timeout: 30000
+- tapOn:
+    id: "backup-write-it-down"
+- extendedWaitUntil:
+    visible:
+      id: "messages-key"
+    timeout: 30000
+- assertNotVisible: "Save somewhere else"
+- takeScreenshot: ${SHOT}-15-backup-key
+- tapOn:
+    id: "backup-done"
+- extendedWaitUntil:
+    visible: "Backup is on\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-16-backup-settings-on

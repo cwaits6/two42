@@ -2,6 +2,8 @@ import { requireNativeModule } from "expo";
 
 import {
   addMembers,
+  backupOpen,
+  backupSeal,
   clearPendingCommit,
   createDevice,
   createStoreKey,
@@ -129,5 +131,22 @@ describe("a failed call", () => {
     const failure = await addMembers(device, group, [bytes("key package")]).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(MlsError);
     expect((failure as MlsError).code).toBe(code);
+  });
+});
+
+describe("a backup", () => {
+  it("is sealed and opened by the library, with the key as given", async () => {
+    const key = bytes("ABCDEFGHJKMNPQRSTVWXYZ23");
+    replyWith(bytes("sealed"));
+    expect(await backupSeal(key, bytes("plain"))).toEqual(bytes("sealed"));
+    expect(sent()).toEqual({ op: 19, fields: [key, bytes("plain")] });
+    replyWith(bytes("plain"));
+    expect(await backupOpen(key, bytes("sealed"))).toEqual(bytes("plain"));
+    expect(sent()).toEqual({ op: 20, fields: [key, bytes("sealed")] });
+  });
+
+  it("names a wrong key", async () => {
+    native.call.mockResolvedValueOnce(new Uint8Array([16]));
+    await expect(backupOpen(bytes("key"), bytes("sealed"))).rejects.toMatchObject({ code: "wrong_key" });
   });
 });

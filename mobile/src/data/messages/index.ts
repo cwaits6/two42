@@ -1,11 +1,25 @@
 import { ReadError, type WriteResult } from "@/data/backend";
 import type { Viewer } from "@/data/types";
-import { logError } from "@/log";
+import { logError, logWarn } from "@/log";
 import type { MessageShare, SharedConversation } from "@/push/messageShare";
 import { createStore } from "@/shared/store";
 
+import {
+  backupKeyIdName,
+  backupKeyName,
+  backupPlaintext,
+  backupPrompt,
+  heldKeyIdBytes,
+  parseHeldKeyId,
+  keyBytes,
+  mergeConversation,
+  newMessagesKey,
+  readKey,
+  restoredConversations,
+  type BackupRecord,
+} from "./backup";
 import { NAME_MAX, PHOTOS_MAX, TEXT_MAX, type Body } from "./content";
-import { openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./device";
+import { mlsCode, openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./device";
 import { createEngine, type Engine } from "./engine";
 import { messagesExport } from "./export";
 import { createMessageFiles, type Folder, type MessageFiles } from "./files";
@@ -34,8 +48,10 @@ import {
   type ConversationKind,
   type ConversationRow,
   type ConversationView,
+  type KeyMade,
   type MessagesBackend,
   type OpenConversation,
+  type Restored,
 } from "./types";
 
 /** Messages shown when a conversation opens, and added by each page of older ones. */
@@ -52,6 +68,13 @@ const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
 const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
 const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
 const NOT_EXPORTED = "Couldn’t export your messages. Check your connection and try again.";
+const NOT_BACKED_UP = "Couldn’t back up your messages. Check your connection and try again.";
+const NOT_TURNED_OFF = "Couldn’t turn off backup. Check your connection and try again.";
+const NOT_RESTORED = "Couldn’t restore your messages. Check your connection and try again.";
+const NOTHING_TO_RESTORE = "There’s no backup of your messages to restore.";
+
+/** A backup is sealed and stored this long after the last change, so a burst of messages makes one upload. */
+export const BACKUP_AFTER_MS = 30_000;
 const no = (message: string) => ({ ok: false as const, message });
 
 /** Whether the app is in front, and a word when that changes. */
@@ -75,6 +98,12 @@ export type MessagesDeps = {
 type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine; photos: Photos | null;
   /** Each conversation's sends in order, kept across reopening it. */
   sending: Map<string, Promise<void>>;
+  /**
+   * The backup upload waiting to run, and the one running, so two never overlap. `failed` until one is stored again.
+   * `unsaved` is the record of a key the server already holds that the phone couldn't write yet: an upload under
+   * the old record's `keyId` would read as replaced and delete the new key.
+   */
+  backup: { cancel: (() => void) | null; running: Promise<unknown>; stop: () => void; failed: boolean; unsaved: BackupRecord | null };
 };
 
 /** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
@@ -154,6 +183,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   let opening: { profileId: string; promise: Promise<Session | null> } | null = null;
   // A sign-out's cleanup still running; the same person setting up again waits for it.
   const forgetting = new Map<string, Promise<void>>();
+  // A restore writing a person's files while no session is open for them.
+  const restoring = new Map<string, Promise<void>>();
   const watchers = new Set<() => void>();
   const open = new Map<string, Set<() => void>>();
   const names = new Map<string, ChatPerson>();
@@ -180,6 +211,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     listed.clear();
     titles.clear();
     s.photos?.close();
+    s.backup.cancel?.();
+    s.backup.stop();
     await s.engine.close();
     await mls?.closeDevice(s.device.handle).catch(() => undefined);
   }
@@ -210,9 +243,24 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   async function openSession(viewer: Viewer): Promise<Session | null> {
     if (!mls || !folder) return null;
     await forgetting.get(viewer.userId);
+    // An engine opened mid-restore could save its copy of a conversation over the restored one.
+    await restoring.get(viewer.userId);
     // Another person's session ends here; signing them out deletes what it kept.
     if (session && session.profileId !== viewer.userId) await closeSession();
-    const files = createMessageFiles(folder, viewer.userId);
+    const saved = createMessageFiles(folder, viewer.userId);
+    // Every saved change of a conversation keeps the backup current.
+    let saveDone = () => {};
+    const files: MessageFiles = {
+      ...saved,
+      async saveConversation(id, file) {
+        await saved.saveConversation(id, file);
+        saveDone();
+      },
+      async removeConversation(id) {
+        await saved.removeConversation(id);
+        saveDone();
+      },
+    };
     const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
     if (!device) return null;
     if (deps.share) {
@@ -233,9 +281,173 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       later,
       onChange: changed,
     });
-    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine, photos, sending: new Map() };
+    const s: Session = {
+      profileId: viewer.userId,
+      orgId: viewer.orgId,
+      device,
+      files,
+      engine,
+      photos,
+      sending: new Map(),
+      backup: { cancel: null, running: Promise.resolve(), stop: () => {}, failed: false, unsaved: null },
+    };
+    saveDone = () => scheduleBackup(s);
+    // Leaving the app stores a backup that was waiting, since the phone may not run it later;
+    // one that failed is tried again on the way out and on the way back in.
+    s.backup.stop = deps.foreground.listen((active) => {
+      if (active) {
+        if (s.backup.failed) scheduleBackup(s);
+        return;
+      }
+      if (!s.backup.cancel && !s.backup.failed) return;
+      s.backup.cancel?.();
+      s.backup.cancel = null;
+      void storeBackup(s);
+    });
+    session = s;
     live();
     return session;
+  }
+
+  function scheduleBackup(s: Session): void {
+    if (session !== s) return;
+    s.backup.cancel?.();
+    s.backup.cancel = later(() => {
+      s.backup.cancel = null;
+      void storeBackup(s);
+    }, BACKUP_AFTER_MS);
+  }
+
+  /** The backup record, after writing one that a new key left unsaved. */
+  async function backupRecordOf(s: Session): Promise<BackupRecord> {
+    const unsaved = s.backup.unsaved;
+    if (unsaved) {
+      await s.files.saveBackupRecord(unsaved);
+      if (s.backup.unsaved === unsaved) s.backup.unsaved = null;
+    }
+    return s.files.backupRecord();
+  }
+
+  /** Fetches the backup, opens it with `key` and writes what it holds over this phone's copy, closing the session. */
+  async function restoreFrom(
+    s: Session,
+    m: Mls,
+    viewer: Viewer,
+    key: string,
+    failed: (message: string) => Restored,
+  ): Promise<Restored> {
+    if (session !== s) return failed(NOT_RESTORED);
+    const fetched = await server.fetchBackup();
+    if (fetched === null) return failed(NOT_RESTORED);
+    if (fetched === "none") return failed(NOTHING_TO_RESTORE);
+    if ("waitUntil" in fetched) return { ok: false, why: "wait", until: fetched.waitUntil };
+    let plaintext: Uint8Array;
+    try {
+      plaintext = await m.backupOpen(keyBytes(key), fetched.sealed);
+    } catch (error) {
+      if (mlsCode(error) === "wrong_key") return { ok: false, why: "wrong_key" };
+      logWarn("Backup would not open", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "restore" });
+      return failed(NOT_RESTORED);
+    }
+    const conversations = restoredConversations(plaintext, now().toISOString());
+    if (!conversations) return failed(NOT_RESTORED);
+    // Signed out, or another person's Messages opened, while the backup was fetched and opened.
+    if (session !== s || forgetting.has(viewer.userId)) return failed(NOT_RESTORED);
+    const files = s.files;
+    const writing = (async () => {
+      // Closed first, so no engine holds a copy of a file while it is written.
+      await closeSession();
+      for (const { id, file } of conversations) {
+        const local = await files.conversation(id);
+        await files.saveConversation(id, local ? mergeConversation(local, file) : file);
+      }
+      await m.saveState(backupKeyName(viewer.userId), keyBytes(key));
+      await m.saveState(backupKeyIdName(viewer.userId), heldKeyIdBytes({ keyId: fetched.keyId, confirmed: true }));
+      const record = await files.backupRecord();
+      await files.saveBackupRecord({
+        on: true,
+        offeredAt: record.offeredAt ?? now().toISOString(),
+        remindedAt: record.remindedAt,
+        decided: true,
+        keyId: fetched.keyId,
+      });
+    })();
+    const tracked = writing.catch(() => undefined);
+    restoring.set(viewer.userId, tracked);
+    try {
+      await writing;
+    } catch (error) {
+      logWarn("Backup not restored", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "restore" });
+      return failed(NOT_RESTORED);
+    } finally {
+      if (restoring.get(viewer.userId) === tracked) restoring.delete(viewer.userId);
+    }
+    return { ok: true };
+  }
+
+  /** Runs `step` after any backup work already waiting, so two never overlap. */
+  function queued<T>(s: Session, failed: T, step: () => Promise<T>): Promise<T> {
+    const run = s.backup.running.then(step);
+    s.backup.running = run.catch(() => failed);
+    return run;
+  }
+
+  /** Every conversation this phone holds, sealed with `key`. */
+  async function sealAll(s: Session, m: Mls, key: Uint8Array): Promise<Uint8Array> {
+    const conversations = [];
+    for (const id of await s.files.conversationIds()) {
+      const file = await s.files.conversation(id);
+      if (file) conversations.push({ id, file });
+    }
+    return m.backupSeal(key, backupPlaintext(conversations));
+  }
+
+  /**
+   * Seals every conversation this phone holds with the key it keeps, and
+   * stores it in place of the last backup while that one is sealed with the
+   * same key. Nothing happens while backup is off or the key isn't here: a
+   * phone that hasn't restored never writes over the backup it could restore.
+   */
+  function storeBackup(s: Session): Promise<boolean> {
+    return queued(s, false, async () => {
+      if (!mls || session !== s) return false;
+      try {
+        const record = await backupRecordOf(s);
+        s.backup.failed = false;
+        // The id kept beside the key outlives a record write that failed or a restart before it.
+        const held = parseHeldKeyId(await mls.loadState(backupKeyIdName(s.profileId)));
+        const keyId = held?.keyId ?? record.keyId;
+        if (!(record.on || held) || !keyId) return false;
+        const key = await mls.loadState(backupKeyName(s.profileId));
+        if (!key) return false;
+        const sealed = await sealAll(s, mls, key);
+        if (session !== s) return false;
+        if (held && !held.confirmed) {
+          // The answer to this key's first backup never came. The person was given this key, so it is stored again in place of any other.
+          const replaced = await server.replaceBackup(s.orgId, s.profileId, keyId, sealed);
+          s.backup.failed = replaced !== "saved";
+          if (replaced !== "saved") return false;
+          await mls.saveState(backupKeyIdName(s.profileId), heldKeyIdBytes({ keyId, confirmed: true }));
+        } else {
+          const stored = await server.saveBackup(s.orgId, s.profileId, keyId, sealed);
+          s.backup.failed = stored === "failed";
+          if (stored === "replaced") {
+            // Another phone made a new key or turned backup off. This one stops rather than bring the old key back.
+            await s.files.saveBackupRecord({ ...(await backupRecordOf(s)), on: false, keyId: null });
+            await mls.deleteState(backupKeyName(s.profileId));
+            await mls.deleteState(backupKeyIdName(s.profileId));
+          }
+          if (stored !== "saved") return false;
+        }
+        if (!record.on || record.keyId !== keyId) await s.files.saveBackupRecord({ ...record, on: true, decided: true, keyId });
+        return true;
+      } catch (error) {
+        // The module's code only: nothing of the key or a message.
+        s.backup.failed = true;
+        logWarn("Backup not stored", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "backup" });
+        return false;
+      }
+    });
   }
 
   async function need(viewer: Viewer, step: string): Promise<Session> {
@@ -468,10 +680,22 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (!mls || !folder) return;
     // This person's setup still running finishes first, so what it opens is closed here.
     if (opening?.profileId === profileId) await opening.promise.catch(() => null);
+    const restore = restoring.get(profileId);
+    if (restore) await restore;
     let files: MessageFiles;
     if (session?.profileId === profileId) {
-      files = session.files;
+      const s = session;
+      files = s.files;
+      // A change still waiting for its upload is stored first: the stored backup is what a new phone restores.
+      const waiting = s.backup.cancel !== null || s.backup.failed;
+      s.backup.cancel?.();
+      s.backup.cancel = null;
+      if (waiting && !(await storeBackup(s)) && s.backup.failed) {
+        logWarn("Backup not stored before sign-out", undefined, { route: MESSAGES_ROUTE, step: "forget" });
+      }
       await closeSession();
+      // Backup work already begun ends first, so no key or record it writes outlives the sign-out.
+      await s.backup.running;
     } else {
       files = createMessageFiles(folder, profileId);
     }
@@ -480,9 +704,12 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     // An unregistered record is removed too: its registration may have reached the server unanswered.
     if (record) await server.removeDevice(record.deviceId).catch(() => undefined);
     // Each step runs even if the other fails, so as little as possible stays behind.
+    // The stored backup stays: it is what a sign-in on a new phone restores.
     const results = await Promise.allSettled([
       files.wipe(),
       mls.deleteState(storeKeyName(profileId)),
+      mls.deleteState(backupKeyName(profileId)),
+      mls.deleteState(backupKeyIdName(profileId)),
       deps.share?.forget(profileId) ?? Promise.resolve(),
     ]);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -817,6 +1044,149 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       });
       forgetting.set(profileId, tracked);
       return run;
+    },
+
+    async backupPrompt(viewer) {
+      const s = await setUp(viewer);
+      if (!s) return "none";
+      try {
+        const record = await backupRecordOf(s);
+        const stored = record.on || record.decided ? false : await server.backupStored(s.orgId, s.profileId);
+        return backupPrompt(record, stored, now());
+      } catch {
+        return "none";
+      }
+    },
+
+    async backupOn(viewer) {
+      if (!mls || !folder) return null;
+      const s = await setUp(viewer);
+      if (!s) return null;
+      return (await backupRecordOf(s).catch(() => null))?.on ?? null;
+    },
+
+    async turnOnBackup(viewer): Promise<KeyMade> {
+      const s = await setUp(viewer);
+      if (!s || !mls) return no(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
+      const m = mls;
+      const waiting = s.backup.cancel !== null;
+      s.backup.cancel?.();
+      s.backup.cancel = null;
+      const made = await queued(s, no(NOT_BACKED_UP), async (): Promise<KeyMade> => {
+        if (session !== s) return no(NOT_BACKED_UP);
+        const name = backupKeyName(s.profileId);
+        const idName = backupKeyIdName(s.profileId);
+        let kept: Uint8Array | null = null;
+        let keptId: Uint8Array | null = null;
+        let swapped = false;
+        let stored: KeyMade | null = null;
+        // Until the new backup is stored, the phone keeps what it had: its old key, and backup as it was.
+        const restore = (state: string, bytes: Uint8Array | null) => (bytes ? m.saveState(state, bytes) : m.deleteState(state)).catch(() => undefined);
+        const putBack = async () => {
+          if (swapped) await Promise.all([restore(name, kept), restore(idName, keptId)]);
+        };
+        try {
+          const key = newMessagesKey(await m.createStoreKey());
+          const keyId = deps.newId();
+          const before = await backupRecordOf(s);
+          kept = await m.loadState(name);
+          keptId = await m.loadState(idName);
+          const sealed = await sealAll(s, m, keyBytes(key));
+          // Kept with its id before the server has the backup it opens, so a stored backup always has its key here.
+          swapped = true;
+          await m.saveState(name, keyBytes(key));
+          await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: false }));
+          const replaced = await server.replaceBackup(s.orgId, s.profileId, keyId, sealed);
+          if (replaced === "refused") {
+            await putBack();
+            return no(NOT_BACKED_UP);
+          }
+          // An answer that never came may still have stored it, so the person keeps this key and the next upload stores it again.
+          stored = { ok: true, key };
+          if (replaced === "saved") await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: true }));
+          else s.backup.failed = true;
+          s.backup.unsaved = {
+            on: true,
+            offeredAt: before.offeredAt ?? now().toISOString(),
+            remindedAt: before.remindedAt,
+            decided: true,
+            keyId,
+          };
+          await backupRecordOf(s);
+          return { ok: true, key };
+        } catch (error) {
+          logWarn("Backup not turned on", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "backup_on" });
+          // The server already holds the backup only this key opens: the person gets it, and the phone keeps it.
+          if (stored) return stored;
+          await putBack();
+          return no(NOT_BACKED_UP);
+        }
+      });
+      // Changes that were waiting for an upload still go into the backup that stays.
+      if ((!made.ok && waiting) || (made.ok && s.backup.failed)) scheduleBackup(s);
+      return made;
+    },
+
+    async turnOffBackup(viewer) {
+      const s = await setUp(viewer);
+      if (!s || !mls) return refused(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
+      const m = mls;
+      const waiting = s.backup.cancel !== null;
+      s.backup.cancel?.();
+      s.backup.cancel = null;
+      // In turn with uploads and new keys, so neither can store the backup again or be undone by this.
+      const done = await queued(s, refused(NOT_TURNED_OFF), async (): Promise<WriteResult> => {
+        try {
+          const record = await backupRecordOf(s);
+          await s.files.saveBackupRecord({ ...record, on: false });
+          if (!(await server.deleteBackup(s.orgId, s.profileId))) {
+            await s.files.saveBackupRecord(record);
+            return refused(NOT_TURNED_OFF);
+          }
+          await m.deleteState(backupKeyName(s.profileId));
+          await m.deleteState(backupKeyIdName(s.profileId));
+          await s.files.saveBackupRecord({ ...record, on: false, keyId: null });
+          return { ok: true };
+        } catch {
+          return refused(NOT_TURNED_OFF);
+        }
+      });
+      if (!done.ok && waiting) scheduleBackup(s);
+      return done;
+    },
+
+    async dismissBackupOffer(viewer) {
+      const s = await setUp(viewer);
+      if (!s) return;
+      const record = await backupRecordOf(s).catch(() => null);
+      if (!record) return;
+      const at = now().toISOString();
+      if (!record.offeredAt) await s.files.saveBackupRecord({ ...record, offeredAt: at });
+      else if (!record.remindedAt) await s.files.saveBackupRecord({ ...record, remindedAt: at });
+    },
+
+    async startFresh(viewer) {
+      const s = await setUp(viewer);
+      if (!s) return;
+      const record = await backupRecordOf(s).catch(() => null);
+      if (record) await s.files.saveBackupRecord({ ...record, decided: true });
+    },
+
+    async restoreBackup(viewer, typed): Promise<Restored> {
+      const failed = (message: string): Restored => ({ ok: false, why: "failed", message });
+      // Not a key at all: no try is spent on it.
+      const key = readKey(typed);
+      if (!key) return { ok: false, why: "wrong_key" };
+      const s = await setUp(viewer);
+      if (!s || !mls) return failed(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
+      const m = mls;
+      // In turn with uploads and new keys, so none can replace the backup between its fetch and the key kept here.
+      const restored = await queued(s, failed(NOT_RESTORED), () => restoreFrom(s, m, viewer, key, failed));
+      if (!restored.ok) return restored;
+      // Another person's Messages that opened meanwhile stays open; this person's opens when next used.
+      if (!session && !forgetting.has(viewer.userId)) await setUp(viewer);
+      for (const watcher of watchers) watcher();
+      return { ok: true };
     },
 
     async exportMessages(viewer) {

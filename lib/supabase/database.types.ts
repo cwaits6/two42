@@ -1459,6 +1459,70 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"messages_backup_tries": {
+                  Row: {
+                    "id": string,"org_id": string,"profile_id": string,"tried_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"org_id"?: string,"profile_id": string,"tried_at"?: string
+                  }
+                  Update: {
+                    "id"?: string,"org_id"?: string,"profile_id"?: string,"tried_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "messages_backup_tries_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "messages_backup_tries_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_backup_tries_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"messages_backups": {
+                  Row: {
+                    "ciphertext": string,"key_id": string,"org_id": string,"profile_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ciphertext": string,"key_id": string,"org_id"?: string,"profile_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "ciphertext"?: string,"key_id"?: string,"org_id"?: string,"profile_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "messages_backups_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "messages_backups_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_backups_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: true
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"mls_message_senders": {
                   Row: {
                     "conversation_id": string,"message_id": string,"org_id": string,"profile_id": string
@@ -4014,6 +4078,11 @@ isOneToOne: false
                            },
 "messageable_people":
 { Args: { "_ids": (string)[],"_me": string,"_org": string }; Returns: boolean
+                           },
+"messages_backup_fetch":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "ciphertext": string,"key_id": string,"wait_until": string
+            }[]
                            },
 "messages_caller_org":
 { Args: { "_require_on"?: boolean }; Returns: string

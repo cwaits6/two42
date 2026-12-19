@@ -39,7 +39,8 @@ export function associatedDomains(env: Record<string, string | undefined>): stri
   if (env[DEMO_MODE_VAR]) return undefined;
   try {
     const url = new URL(env.EXPO_PUBLIC_API_URL ?? "");
-    return url.protocol === "https:" && url.hostname ? [`applinks:${url.hostname}`] : undefined;
+    // webcredentials: lets the app save the Messages key to the password app, and AutoFill fill it back, for this host.
+    return url.protocol === "https:" && url.hostname ? [`applinks:${url.hostname}`, `webcredentials:${url.hostname}`] : undefined;
   } catch {
     return undefined;
   }

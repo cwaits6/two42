@@ -1016,6 +1016,65 @@ asks for an app group Apple hasn't registered fails to sign. Until then every
 message push reads "New message" and the store stays where it was. Android
 has no extension yet: an FCM data message would let the app do the same.
 
+## Backup
+
+A person can keep a backup of their opened messages, so a new phone can show
+them. It is not a copy of the MLS store: a restored store would be a second
+phone running the same state. A phone that restores is a new device, added to
+each conversation as any new phone is, and the backup gives it the history
+it could never open itself.
+
+**What is in it.** For each conversation the phone keeps a file for: its kind
+and name, the messages the server stored (text, mentions, reactions, edits,
+replies, removals by a church admin, and each photo's storage key with the
+per-photo key that opens it), the read point, the cursor and the server epoch.
+No group id or epoch of the phone's own, no staged commit, no device list and
+nothing waiting to send. Photos are not uploaded again: the restored phone
+fetches and opens each one from storage with its key, as the phone that
+received it did.
+
+**The key.** The Messages key is 24 characters of Crockford's base32, 120
+random bits from the module's random number generator. It is shown to the
+person once, to save in their password app through the shared web credentials
+API under the web app's host and the account name "Messages key", to send
+where they choose through the share sheet, or to write down. The phone keeps a
+copy in the keychain (`msg-backup-<profile id>`,
+`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), so it can keep the backup current; it
+is deleted at sign-out. The key is never sent to the server and never logged.
+
+**Sealing.** In the Rust library (`backupSeal`, `backupOpen`): Argon2id over
+the key's characters with a new random 16-byte salt, 19 MiB, two passes, one
+lane, makes a 256-bit key that never leaves the library; AES-256-GCM from the
+OpenMLS provider seals the JSON with a new 12-byte nonce. The sealed bytes
+start with a version, the Argon2id costs, the salt and the nonce, and all of
+that is bound in as associated data, so a changed cost fails like a wrong key.
+Opening refuses costs above 256 MiB, ten passes or four lanes.
+
+**What the server sees.** `messages_backups` holds one sealed blob per person,
+when it was written, and a `key_id`: how large a person's history is, roughly,
+and when their phone last stored it. Nothing in it checks a key. The `key_id` is
+a random UUID the phone makes with each key, not derived from it; it only tells
+which key the blob is sealed with. The phone stores a new
+blob 30 seconds after its conversations change, and when the app leaves the
+front with one waiting. A phone stores nothing until it has made a key or
+restored, so a new phone never writes over the backup it could restore.
+
+**The try limit.** The server cannot tell a right key from a wrong one, so it
+counts reads of the ciphertext instead: `messages_backup_fetch()` hands it out
+five times an hour and then answers only with when the next try can be made.
+The phone reads it once per try. A changed app could read it once and guess
+offline; the key's 120 bits are what stop that, and Argon2id makes each guess
+cost 19 MiB and two passes.
+
+**Making a new key** seals a new backup with it in place of the last one, with a
+new `key_id`, so the old key opens nothing. A phone keeps the backup current
+only with an update that matches its own `key_id`; when that update finds no
+row, another phone has made a new key or turned backup off, and this phone turns
+its own backup off and deletes its copy of the key rather than store the old
+key's backup again. Until the new backup is stored, the phone that makes the key
+keeps its old key and its backup as they were. **Turning backup off** deletes the row and the
+keychain copy. Deleting the person deletes the row with the profile.
+
 ## What is still open
 
 1. **Checking a commit.** The server cannot read a commit, so it cannot check

@@ -7,6 +7,7 @@
 //! Nothing here logs, and an error leaves as a code alone, never as bytes of
 //! a key, a message or a state.
 
+mod backup;
 mod device;
 mod ffi;
 #[cfg(test)]
@@ -47,6 +48,8 @@ pub enum Failure {
     StoreExists = 14,
     /// The file is the store of a device this process already has open.
     StoreInUse = 15,
+    /// The backup did not open with that key, or was changed.
+    WrongKey = 16,
     Internal = 255,
 }
 
@@ -71,6 +74,8 @@ pub mod op {
     pub const DEVICE_PUBLIC_KEY: u32 = 16;
     pub const FORGET_OPENED: u32 = 17;
     pub const KEY_PACKAGE_IDENTITY: u32 = 18;
+    pub const BACKUP_SEAL: u32 = 19;
+    pub const BACKUP_OPEN: u32 = 20;
 }
 
 /// What `PROCESS_MESSAGE` opened.
@@ -146,6 +151,8 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
 
     match (op, fields.as_slice()) {
         (op::CREATE_STORE_KEY, []) => Ok(vec![device::create_store_key()?]),
+        (op::BACKUP_SEAL, [key, plaintext]) => Ok(vec![backup::seal(key, plaintext)?]),
+        (op::BACKUP_OPEN, [key, sealed]) => Ok(vec![backup::open(key, sealed)?]),
         (op::KEY_PACKAGE_IDENTITY, [key_package]) => {
             Ok(vec![device::key_package_identity(key_package)?])
         }

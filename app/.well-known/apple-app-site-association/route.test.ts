@@ -22,6 +22,12 @@ describe("GET /.well-known/apple-app-site-association", () => {
     expect(body.applinks.details[0].appIDs).toEqual(["AB12CD34EF.app.two42.mobile", "AB12CD34EF.app.two42.mobile.dev"]);
   });
 
+  it("lets both builds save and fill the Messages key as a password for this host", async () => {
+    vi.stubEnv("APPLE_TEAM_ID", "AB12CD34EF");
+    const body = await GET().json();
+    expect(body.webcredentials).toEqual({ apps: ["AB12CD34EF.app.two42.mobile", "AB12CD34EF.app.two42.mobile.dev"] });
+  });
+
   it("lists only the paths the phone app opens, each exclusion before what it narrows", async () => {
     vi.stubEnv("APPLE_TEAM_ID", "AB12CD34EF");
     const body = await GET().json();

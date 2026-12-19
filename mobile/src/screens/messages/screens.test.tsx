@@ -66,6 +66,8 @@ jest.mock("@/services", () => ({
     leaveChat: jest.fn(),
     conversationMuted: jest.fn(async () => false),
     muteConversation: jest.fn(),
+    backupPrompt: jest.fn(async () => "none"),
+    dismissBackupOffer: jest.fn(async () => {}),
   },
 }));
 
@@ -181,6 +183,18 @@ describe("the Messages list", () => {
     expect(screen.getByText("Meal train")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("messages-row-c2"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c2");
+  });
+
+  it("offers the backup before the list the first time, and Not now shows the list with no warning", async () => {
+    jest.mocked(backend.backupPrompt).mockResolvedValueOnce("offer");
+    conversations.mockResolvedValue([row({})]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
+    expect(conversations).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Not now"));
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+    expect(backend.dismissBackupOffer).toHaveBeenCalledWith(viewer);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("doesn't set this phone up while the tab is mounted but not yet shown", async () => {

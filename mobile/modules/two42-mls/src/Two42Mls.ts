@@ -30,6 +30,8 @@ const OP = {
   devicePublicKey: 16,
   forgetOpened: 17,
   keyPackageIdentity: 18,
+  backupSeal: 19,
+  backupOpen: 20,
 } as const;
 
 /** Why a call failed, named after the Rust library's `Failure` numbers. */
@@ -49,6 +51,7 @@ const FAILURES = {
   13: "storage",
   14: "store_exists",
   15: "store_in_use",
+  16: "wrong_key",
   255: "internal",
 } as const;
 
@@ -302,4 +305,25 @@ export async function keyPackageIdentity(keyPackage: Uint8Array): Promise<Uint8A
 /** The identity of every device in the group, for choosing whom to remove. */
 export async function groupMembers(device: DeviceHandle, groupId: Uint8Array): Promise<Uint8Array[]> {
   return call(OP.groupMembers, [uint32(device), groupId]);
+}
+
+/**
+ * Seals a backup under the person's Messages key: Argon2id stretches the key
+ * with a new random salt, and AES-256-GCM seals `plaintext` with what it
+ * makes, which never leaves the library. What it returns holds everything
+ * opening it needs but the key.
+ */
+export async function backupSeal(key: Uint8Array, plaintext: Uint8Array): Promise<Uint8Array> {
+  const [sealed] = await call(OP.backupSeal, [key, plaintext]);
+  return sealed;
+}
+
+/**
+ * Opens what `backupSeal` made. Throws `wrong_key` for a wrong key or a
+ * changed backup, with nothing to tell them apart, and `bad_request` for
+ * bytes that are not a backup.
+ */
+export async function backupOpen(key: Uint8Array, sealed: Uint8Array): Promise<Uint8Array> {
+  const [plaintext] = await call(OP.backupOpen, [key, sealed]);
+  return plaintext;
 }

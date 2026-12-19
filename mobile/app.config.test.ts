@@ -30,9 +30,13 @@ describe("associatedDomains", () => {
   const { associatedDomains } = jest.requireActual("./app.config") as typeof import("./app.config");
 
   it("names the host of the web app the build talks to", () => {
-    expect(associatedDomains({ EXPO_PUBLIC_API_URL: "https://app.two42.io" })).toEqual(["applinks:app.two42.io"]);
+    expect(associatedDomains({ EXPO_PUBLIC_API_URL: "https://app.two42.io" })).toEqual([
+      "applinks:app.two42.io",
+      "webcredentials:app.two42.io",
+    ]);
     expect(associatedDomains({ EXPO_PUBLIC_API_URL: "https://app.two42.io:443/some/path/" })).toEqual([
       "applinks:app.two42.io",
+      "webcredentials:app.two42.io",
     ]);
   });
 

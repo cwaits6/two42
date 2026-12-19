@@ -492,6 +492,8 @@ For links to open the app, the operator sets two values. Until both are set, eve
 
 The next build turns on **Associated Domains** for the app on Apple's side by itself. A phone reads Apple's copy of the file when the app is installed or updated, then checks it for changes about once a week, so links start opening the app after the next update. There is no way to make Apple or a phone fetch the file sooner, and reinstalling the app doesn't guarantee it; until a phone has the new file, links can keep opening on the web.
 
+The same file and the same **Associated Domains** entitlement let the app save a person's Messages key to their password app, under the web app's address, and let AutoFill fill it back on a new phone (see [Back up your messages](/docs/use/messages-backup)). Until a phone has read the file, **Save to password app** shows "Your key wasn't saved" and the person keeps the key another way.
+
 ## What a test build connects to
 
 Test builds use production. Replies, prayer requests and profile changes made while testing are real and visible to the tester's group. To test without touching a real group, sign in with an account in a separate test church.

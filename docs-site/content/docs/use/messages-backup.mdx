@@ -1,0 +1,70 @@
+---
+title: Back up your messages
+description: Keep your messages when you get a new phone, with a Messages key saved in your password app, and bring them back on the new phone.
+sources:
+  - "mobile/src/screens/messages/backup/**"
+  - "mobile/src/app/(member)/profile/messages-backup.tsx"
+  - "mobile/src/data/messages/backup.ts"
+  - "mobile/src/data/messages/index.ts"
+  - "mobile/modules/two42-credentials/**"
+---
+
+Your messages are end-to-end encrypted, so they live only on your phone (see [Messages](/docs/use/messages#what-end-to-end-encrypted-means)). If you get a new phone, or your phone is lost or reset, they are gone, unless you have a backup.
+
+A backup is a copy of your messages that two42 keeps for you, locked with a **Messages key**. Your phone makes the key and locks the copy with it before anything is sent. two42 keeps only the locked copy and never sees the key, so nobody but you can open it, not two42 and not your church.
+
+Backups are in the two42 iPhone app.
+
+## Your Messages key
+
+Your Messages key is 24 letters and numbers, shown as six groups of four, like `7Q2M 9KXD 4HTW 3BNR 6CVJ 8PZF`. It is the only way to open your backup.
+
+**Nobody can recover a lost key.** Not your church, and not two42. If you lose it, your backup can't be opened. You can always make a new key in Settings while you still have your phone.
+
+## What a password app is
+
+A password app keeps your passwords for you and fills them in when you need them, after checking it's you with Face ID, Touch ID or your passcode. Your iPhone has one built in, called **Passwords**. If you have turned on iCloud Keychain, your other Apple devices and your next iPhone have it too.
+
+**Save to password app** saves your key in **Passwords**, under two42's web address and the name **Messages key** with your name after it, so each person who saves a key on the same password app keeps their own. It never replaces the password you sign in with.
+
+If you keep your passwords in a different password app, choose **Write it down instead**, tap **Copy**, and add the key to that app yourself as a new password for two42's web address. On a new phone, that app can then fill it in.
+
+## Turn on backup
+
+The first time you open **Messages**, it shows **Keep your messages if you get a new phone**. Choose how to keep your key:
+
+- **Save to password app** is the easiest. Your iPhone asks you to confirm, then saves the key in your password app. On a new phone, the password app fills it in for you.
+- **Save somewhere else** opens the iPhone's share sheet, so you can save the key to Files, a cloud drive such as Dropbox, Google Drive or Proton Drive, or another app. Under the button it says: "Anyone who has this key and can sign in to your account can read your messages. Keep it only where you alone can open it." Don't send it in a message or an email to anyone.
+- **Write it down instead** shows the key in six groups of four. Write it on paper and keep it somewhere safe. **Copy** copies it so you can paste it into a note of your own. There is no share button on this screen, so the key can't be sent to someone by mistake. Tap **Done** when you have it.
+- **Not now** skips it. Nothing else is asked.
+
+If the key couldn't be saved to your password app, for example because you tapped **Not Now** when your iPhone asked, the app shows **Your key wasn't saved** with your key. Tap **Save to password app** to try again, **Save somewhere else**, or **Copy**, then **Done**.
+
+If you choose **Not now**, Messages asks once more a week later. After that, turn backup on in Settings.
+
+Once backup is on, your phone keeps the backup up to date as messages arrive. Photos are included: the backup keeps what opens each photo, and the photos themselves stay where they already are.
+
+## Restore your messages on a new phone
+
+1. Install two42 on the new phone and sign in.
+2. Tap **Messages**. It shows **Restore your messages**.
+3. Tap the **Messages key** box. If your key is in your password app, the key shows above the keyboard. Tap it, and confirm with Face ID, Touch ID or your passcode. If you wrote the key down, type it. Spaces, dashes and capital letters don't matter.
+4. Tap **Restore messages**.
+
+Your conversations come back with their replies, reactions and photos. Messages sent to you from now on arrive as usual. The new phone keeps the backup up to date from then on, with the same key.
+
+If the key is wrong, the app says "That key doesn't match." After five tries in an hour, restoring pauses for an hour, and the app shows the time you can try again.
+
+### Start fresh
+
+If you don't have your key, tap **Start fresh**. The app says: "You'll get new messages from now on. Older messages can't be shown here because only your old phone could read them." Tap **Start fresh** to go on. Nobody else is told. Messages then offers to back up again, with a new key.
+
+## Settings
+
+Open the profile menu, tap **Settings**, and under **Messages** tap **Messages backup**. The **Messages** section says: "Saved on two42, encrypted. Only your Messages key can open it."
+
+- **Turn on backup** gives the same choices as when you first opened Messages.
+- **Make a new key** makes a new key and a new backup locked with it. Your old key stops working, so save the new one where you keep your keys.
+- **Turn off backup** deletes your backup from two42. A new phone can't restore your messages until you turn backup on again.
+
+Signing out deletes your messages and the key from this phone, but keeps your backup on two42, so you can restore it when you sign in again.

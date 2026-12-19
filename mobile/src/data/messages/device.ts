@@ -36,6 +36,8 @@ export type Mls = {
   saveState(name: string, bytes: Uint8Array): Promise<void>;
   loadState(name: string): Promise<Uint8Array | null>;
   deleteState(name: string): Promise<void>;
+  backupSeal(key: Uint8Array, plaintext: Uint8Array): Promise<Uint8Array>;
+  backupOpen(key: Uint8Array, sealed: Uint8Array): Promise<Uint8Array>;
 };
 
 /** The module's failure code, and nothing else of the error. */

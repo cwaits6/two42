@@ -90,7 +90,7 @@ Keep two copies of each prayer key outside the host. Text sealed with a lost bod
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `APPLE_TEAM_ID` | server | no | The ten-character Apple Developer team id that signs the iPhone app. With it, the canonical host serves `/.well-known/apple-app-site-association`, so invite, account setup, event, announcement and serving links open the iPhone app when it is installed. Unset, that file is a 404 and every link opens the web. Set it on production only; it is not a secret. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app). |
+| `APPLE_TEAM_ID` | server | no | The ten-character Apple Developer team id that signs the iPhone app. With it, the canonical host serves `/.well-known/apple-app-site-association`, so invite, account setup, event, announcement and serving links open the iPhone app when it is installed, and the app can save a person's Messages key to their password app and fill it back. Unset, that file is a 404, every link opens the web, and **Save to password app** shows "Your key wasn't saved". Set it on production only; it is not a secret. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app). |
 
 ### Website release
 
