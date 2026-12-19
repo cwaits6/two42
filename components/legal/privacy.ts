@@ -30,6 +30,10 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
     does: "Receives traces of the app's server work to find problems. They never hold what you entered or your IP address.",
   },
   { name: "Resend", does: "Sends two42's email, so it receives each recipient's address and the email's content." },
+  {
+    name: "Expo",
+    does: "Delivers the phone app's notifications to Apple or Google, which pass them to your phone, so it receives each notification and the phone's notification address.",
+  },
   { name: "Google Maps", does: "Shows event maps and suggests addresses. The map loads in your browser." },
   { name: "YouTube", does: "Shows the thumbnail for a lesson's video. It loads in your browser." },
 ];
@@ -37,7 +41,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-18",
+  lastUpdated: "2026-12-19",
   sections: [
     {
       heading: "What this policy covers",
@@ -68,6 +72,8 @@ export const PRIVACY: LegalDocument = {
           "Prayer requests you post, by name or anonymous, the requests you say you are praying for, and comments you add to a request. The text of a request or a comment is stored encrypted. An anonymous request, or a comment with your name hidden, stores no author, only a code the app uses to recognize it as yours.",
           "Comments you add to an announcement and the emoji you react to it with. These are stored as written, not encrypted.",
           "If your church turns on Messages, which is in the phone app: which conversations you are in, where you have read up to and whether you muted each, the people you blocked, and each phone you use Messages on with its public encryption keys. Everything sent in a conversation is stored end-to-end encrypted with OpenMLS: text, photos, reactions, edits, who was mentioned, and a chat's name are scrambled on the sender's phone and only the phones of the people in the conversation can open them. Alongside each one two42 stores which phone sent it, when, and its size. If you report a message, your phone sends a readable copy of it with your report, along with its photos, up to five earlier messages from the same conversation and any note you add, and those are stored as written.",
+          "If you turn on Messages backup in the iPhone app: one backup of the messages your phone can open, locked on your phone with your Messages key before it is sent. The key stays on your phone and wherever you choose to save it, such as your password app; it is never sent to two42. two42 keeps the locked backup, when it was last updated, and, for one hour, the time of each try at restoring it, so it can allow only five tries an hour.",
+          "If you use the phone app with notifications allowed: each phone's notification address, whether it is an iPhone or an Android phone, its switches for event reminder, announcement and message notifications, and when the phone last used the app.",
           "What leaders add for a group: events, announcements, lessons, the group's about page, and funds with their payment handles, such as a Venmo or PayPal name. two42 does not process payments; a gift happens in the payment app.",
           "Requests to join the church or a group, invitations, and feedback you send.",
           "If your church connects the software it keeps its records in, such as Rock RMS: which person in your church's records is you, once a church admin confirms it, and the key the church uses to reach its records, stored encrypted. To suggest a match, two42 reads names, email addresses and birthdays from your church's records and keeps none of them. two42 writes to your church's records only as described next.",
@@ -109,6 +115,7 @@ export const PRIVACY: LegalDocument = {
       blocks: [
         "two42 has administrator access to the database. Prayer request and comment text is encrypted, and the keys are kept in the hosting settings, apart from the database, so a copy of the database alone shows no request or comment text and no anonymous author. two42 holds those keys, so it can still open a request or comment and work out who wrote an anonymous one. That access is used only to keep the service running, fix a problem, answer a request you make, or comply with the law.",
         "Messages are different: two42 holds no key that opens them, and neither does your church. two42 can see who is in each conversation, which phone sent something and when, how big it is, where each person has read up to, which messages a church admin removed, and the readable copies sent with a report: the reported message, its photos and up to five earlier messages. Apart from those copies, it cannot see what a message says, a photo, a reaction, who was mentioned or what a chat is called.",
+        "The same goes for a Messages backup: two42 holds no key that opens it, cannot open it, and cannot recover a lost Messages key. Without the key, the backup can't be opened by anyone.",
         "two42 discloses data to authorities only when the law requires it.",
       ],
     },
@@ -116,6 +123,7 @@ export const PRIVACY: LegalDocument = {
       heading: "Services that handle your data",
       blocks: [
         PROCESSORS.map((p) => `${p.name}: ${p.does}`),
+        "A notification for a message carries only its locked copy and which conversation it is in; your phone opens it and shows the text, or \"New message\" when it can't. Other notifications carry what they are about: an event reminder's title, time and place, or an announcement's title, with its group's name or that someone commented on it. You can turn notifications off in the app or in your phone's settings.",
         "The services your browser connects to see your IP address and browser details with each request, and keep their own logs for periods they set.",
         "Some links take you to other services by your choice: adding an event to your own calendar, opening a map or a meeting link, or giving through a payment app. What happens there is covered by that service's policy.",
       ],
@@ -133,6 +141,7 @@ export const PRIVACY: LegalDocument = {
           `Usage counts older than ${USAGE_RETENTION_MONTHS} months.`,
         ],
         "Messages are kept on two42's servers, still encrypted, and no nightly job deletes them. Their server copies are deleted only with the chat they belong to: a group's chat or a team's chat is deleted with its group or team, and every conversation is deleted with its church. Deleting a message in the app takes it off the phones in the conversation, but its scrambled copy stays on the servers. On your phone, messages stay until you sign out, leave the chat or delete your account.",
+        "A Messages backup is kept until you turn backup off, which deletes it, or make a new Messages key, which replaces it, or until your account is deleted.",
         "Backups kept by the database host may hold deleted data until they expire.",
       ],
     },
@@ -147,7 +156,8 @@ export const PRIVACY: LegalDocument = {
           "Removes the profile, photo, sign-in, group and team memberships, RSVPs, serving turns, calendar links, Supper club replies, prayer requests and comments, including anonymous ones, and comments on and reactions to announcements.",
           "Removes the person from their Supper club sign-ups. A sign-up with no one else in it goes, with its address and food notes.",
           "Removes the household and the people listed in it, when no one else is left in it.",
-          "Removes, in Messages, the photos the person sent, the photos and earlier messages sent with reports they made, their phones' encryption keys, their place in each direct message and chat, and their list of people they blocked.",
+          "Removes, in Messages, the photos the person sent, the photos and earlier messages sent with reports they made, their phones' encryption keys, their Messages backup, their place in each direct message and chat, and their list of people they blocked.",
+          "Removes the notification address of each phone the person used the app on.",
           "Keeps announcements, events and lessons the person added, without their name, and feedback without a name.",
           "Keeps the messages the person sent, still encrypted and with no sender, for the people in those conversations, and the copy of any of their messages someone reported or sent with a report.",
           "Keeps serving dates shared with someone else, with that person.",
