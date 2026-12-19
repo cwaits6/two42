@@ -164,18 +164,18 @@ function podPackages(mobileDir) {
     const plist = path.join(support, target, `${target}-acknowledgements.plist`);
     if (!fs.existsSync(plist)) continue;
     for (const dict of fs.readFileSync(plist, "utf8").split("<dict>").slice(2)) {
-      const value = (key) => {
-        const match = dict.match(new RegExp(`<key>${key}</key>\\s*<string>([\\s\\S]*?)</string>`));
+      const value = (pattern) => {
+        const match = dict.match(pattern);
         return match ? unescapeXml(match[1]).trim() : null;
       };
-      const name = value("Title");
-      const text = value("FooterText");
+      const name = value(/<key>Title<\/key>\s*<string>([\s\S]*?)<\/string>/);
+      const text = value(/<key>FooterText<\/key>\s*<string>([\s\S]*?)<\/string>/);
       if (!name || !text) continue;
       entries.push({
         kind: "ios",
         name,
         version: "",
-        license: value("License") ?? "See notice",
+        license: value(/<key>License<\/key>\s*<string>([\s\S]*?)<\/string>/) ?? "See notice",
         copyright: copyrightLine(text) ?? `Copyright (c) the ${name} authors`,
         text,
       });

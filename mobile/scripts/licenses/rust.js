@@ -76,11 +76,11 @@ function bundled(name, dir) {
   }
   if (name === "openssl-src") {
     const version = fs.readFileSync(path.join(dir, "openssl", "VERSION.dat"), "utf8");
-    const part = (key) => version.match(new RegExp(`^${key}=(\\d+)`, "m"))[1];
+    const part = (pattern) => version.match(pattern)[1];
     return [
       {
         name: "OpenSSL",
-        version: `${part("MAJOR")}.${part("MINOR")}.${part("PATCH")}`,
+        version: `${part(/^MAJOR=(\d+)/m)}.${part(/^MINOR=(\d+)/m)}.${part(/^PATCH=(\d+)/m)}`,
         license: "Apache-2.0",
         ...pick(notice({ label: "OpenSSL", files: [path.join(dir, "openssl", "LICENSE.txt")] })),
         // The license file has no copyright line; the project's own is atop every source file.
