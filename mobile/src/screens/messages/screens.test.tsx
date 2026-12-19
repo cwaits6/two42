@@ -375,8 +375,8 @@ describe("a group's chat and a team's chat", () => {
   it("says in one line, to someone who joined late, that earlier messages aren't shown and chats are encrypted", async () => {
     const { conversation } = open(view({ kind: "group", title: "Thursday Group", people: [ann, bo], joinedLate: true, messages: [message("m1")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted.")).toBeTruthy();
-    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
+    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS.")).toBeTruthy();
+    expect(screen.queryByText("Messages are end-to-end encrypted with OpenMLS")).toBeNull();
   });
 
   it("names each sender, a former member included", async () => {
