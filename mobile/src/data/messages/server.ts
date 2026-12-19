@@ -113,13 +113,20 @@ export type MessagesServer = {
   subscribe(profileId: string, onRows: (conversationId: string) => void, onJoined?: () => void): () => void;
   /** Whether the person has a backup stored; null when it couldn't be read. */
   backupStored(orgId: string, profileId: string): Promise<boolean | null>;
-  /** Stores the sealed backup in place of the last one. */
-  saveBackup(orgId: string, profileId: string, sealed: Uint8Array): Promise<boolean>;
   /**
-   * The sealed backup, counted by the server as a try; `waitUntil` after five
-   * tries in an hour; `none` when nothing is stored; null when it couldn't be read.
+   * Stores the sealed backup in place of the last one, only while that one is
+   * sealed with the same key: `replaced` when another phone made a new key or
+   * turned backup off since.
    */
-  fetchBackup(): Promise<{ sealed: Uint8Array } | { waitUntil: string } | "none" | null>;
+  saveBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<"saved" | "replaced" | "failed">;
+  /** Stores a backup sealed with a new key in place of any other. */
+  replaceBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<boolean>;
+  /**
+   * The sealed backup and its key's id, counted by the server as a try;
+   * `waitUntil` after five tries in an hour; `none` when nothing is stored;
+   * null when it couldn't be read.
+   */
+  fetchBackup(): Promise<{ sealed: Uint8Array; keyId: string } | { waitUntil: string } | "none" | null>;
   deleteBackup(orgId: string, profileId: string): Promise<boolean>;
 };
 
@@ -180,16 +187,36 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return data !== null;
     },
 
-    async saveBackup(orgId, profileId, sealed) {
+    async saveBackup(orgId, profileId, keyId, sealed) {
+      const updated = await client
+        .from("messages_backups")
+        .update({ ciphertext: toBytea(sealed) })
+        .eq("org_id", orgId)
+        .eq("profile_id", profileId)
+        .eq("key_id", keyId)
+        .select("updated_at");
+      if (updated.error) {
+        warn("Backup not saved", updated.error, "messages_backups");
+        return "failed";
+      }
+      return (updated.data ?? []).length > 0 ? "saved" : "replaced";
+    },
+
+    async replaceBackup(orgId, profileId, keyId, sealed) {
       // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
       const bytes = toBytea(sealed);
-      const updated = await client.from("messages_backups").update({ ciphertext: bytes }).eq("org_id", orgId).eq("profile_id", profileId).select("updated_at");
+      const updated = await client
+        .from("messages_backups")
+        .update({ key_id: keyId, ciphertext: bytes })
+        .eq("org_id", orgId)
+        .eq("profile_id", profileId)
+        .select("updated_at");
       if (updated.error) {
         warn("Backup not saved", updated.error, "messages_backups");
         return false;
       }
       if ((updated.data ?? []).length > 0) return true;
-      const added = await client.from("messages_backups").insert({ profile_id: profileId, ciphertext: bytes }).select("updated_at");
+      const added = await client.from("messages_backups").insert({ profile_id: profileId, key_id: keyId, ciphertext: bytes }).select("updated_at");
       if (added.error || (added.data ?? []).length === 0) {
         warn("Backup not saved", added.error ?? { code: "no_rows" }, "messages_backups");
         return false;
@@ -203,11 +230,11 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         warn("Backup fetch failed", error, "messages_backup_fetch");
         return null;
       }
-      const row = (Array.isArray(data) ? data[0] : data) as { ciphertext?: unknown; wait_until?: unknown } | undefined | null;
+      const row = (Array.isArray(data) ? data[0] : data) as { ciphertext?: unknown; key_id?: unknown; wait_until?: unknown } | undefined | null;
       if (!row) return "none";
       if (typeof row.wait_until === "string") return { waitUntil: row.wait_until };
       const sealed = fromBytea(row.ciphertext);
-      return sealed ? { sealed } : null;
+      return sealed && typeof row.key_id === "string" ? { sealed, keyId: row.key_id } : null;
     },
 
     async deleteBackup(orgId, profileId) {

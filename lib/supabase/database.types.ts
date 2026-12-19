@@ -1493,14 +1493,14 @@ isOneToOne: false
                   ]
                 },"messages_backups": {
                   Row: {
-                    "ciphertext": string,"org_id": string,"profile_id": string,"updated_at": string
+                    "ciphertext": string,"key_id": string,"org_id": string,"profile_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "ciphertext": string,"org_id"?: string,"profile_id": string,"updated_at"?: string
+                    "ciphertext": string,"key_id": string,"org_id"?: string,"profile_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "ciphertext"?: string,"org_id"?: string,"profile_id"?: string,"updated_at"?: string
+                    "ciphertext"?: string,"key_id"?: string,"org_id"?: string,"profile_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -4081,7 +4081,7 @@ isOneToOne: false
                            },
 "messages_backup_fetch":
 { Args: Record<PropertyKey, never>; Returns: {
-              "ciphertext": string,"wait_until": string
+              "ciphertext": string,"key_id": string,"wait_until": string
             }[]
                            },
 "messages_caller_org":

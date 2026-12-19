@@ -1050,9 +1050,11 @@ start with a version, the Argon2id costs, the salt and the nonce, and all of
 that is bound in as associated data, so a changed cost fails like a wrong key.
 Opening refuses costs above 256 MiB, ten passes or four lanes.
 
-**What the server sees.** `messages_backups` holds one sealed blob per person
-and when it was written: how large a person's history is, roughly, and when
-their phone last stored it. Nothing in it checks a key. The phone stores a new
+**What the server sees.** `messages_backups` holds one sealed blob per person,
+when it was written, and a `key_id`: how large a person's history is, roughly,
+and when their phone last stored it. Nothing in it checks a key. The `key_id` is
+a random UUID the phone makes with each key, not derived from it; it only tells
+which key the blob is sealed with. The phone stores a new
 blob 30 seconds after its conversations change, and when the app leaves the
 front with one waiting. A phone stores nothing until it has made a key or
 restored, so a new phone never writes over the backup it could restore.
@@ -1064,8 +1066,13 @@ The phone reads it once per try. A changed app could read it once and guess
 offline; the key's 120 bits are what stop that, and Argon2id makes each guess
 cost 19 MiB and two passes.
 
-**Making a new key** seals a new backup with it in place of the last one, so
-the old key opens nothing. **Turning backup off** deletes the row and the
+**Making a new key** seals a new backup with it in place of the last one, with a
+new `key_id`, so the old key opens nothing. A phone keeps the backup current
+only with an update that matches its own `key_id`; when that update finds no
+row, another phone has made a new key or turned backup off, and this phone turns
+its own backup off and deletes its copy of the key rather than store the old
+key's backup again. Until the new backup is stored, the phone that makes the key
+keeps its old key and its backup as they were. **Turning backup off** deletes the row and the
 keychain copy. Deleting the person deletes the row with the profile.
 
 ## What is still open

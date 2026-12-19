@@ -315,6 +315,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   const mutedBy = new Set<string>();
   /** Each person's stored backup, as the server holds it: sealed bytes only. */
   const backups = new Map<string, Uint8Array>();
+  /** The id of the key each stored backup is sealed with. */
+  const backupKeys = new Map<string, string>();
   /** When each person's phone fetched their backup, for the five-an-hour limit. */
   const backupTries = new Map<string, number[]>();
   /** The server's clock, for that limit. */
@@ -336,9 +338,16 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         if (!online.value || owner !== profileId) return null;
         return backups.has(owner);
       },
-      async saveBackup(_orgId, owner, sealed) {
+      async saveBackup(_orgId, owner, keyId, sealed) {
+        if (!online.value || owner !== profileId) return "failed";
+        if (backupKeys.get(owner) !== keyId) return "replaced";
+        backups.set(owner, sealed.slice());
+        return "saved";
+      },
+      async replaceBackup(_orgId, owner, keyId, sealed) {
         if (!online.value || owner !== profileId) return false;
         backups.set(owner, sealed.slice());
+        backupKeys.set(owner, keyId);
         return true;
       },
       async fetchBackup() {
@@ -350,11 +359,12 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         backupTries.set(profileId, tries);
         if (tries.length >= 5) return { waitUntil: new Date(tries[0] + 3_600_000).toISOString() };
         tries.push(now);
-        return { sealed: sealed.slice() };
+        return { sealed: sealed.slice(), keyId: backupKeys.get(profileId)! };
       },
       async deleteBackup(_orgId, owner) {
         if (!online.value || owner !== profileId) return false;
         backups.delete(owner);
+        backupKeys.delete(owner);
         return true;
       },
       enabled: async () => online.value,

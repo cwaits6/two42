@@ -66,11 +66,12 @@ export function keyBytes(key: string): Uint8Array {
 /**
  * What the phone remembers about backing up, beside its conversations.
  * `decided`: this phone made the backup, restored it, or started fresh, so it
- * never offers to restore.
+ * never offers to restore. `keyId`: the random id stored with the backup for
+ * the key this phone keeps, never derived from the key.
  */
-export type BackupRecord = { on: boolean; offeredAt: string | null; remindedAt: string | null; decided: boolean };
+export type BackupRecord = { on: boolean; offeredAt: string | null; remindedAt: string | null; decided: boolean; keyId: string | null };
 
-export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false };
+export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false, keyId: null };
 
 export function parseBackupRecord(raw: string | null): BackupRecord {
   if (!raw) return { ...NO_BACKUP_RECORD };
@@ -81,6 +82,7 @@ export function parseBackupRecord(raw: string | null): BackupRecord {
       offeredAt: typeof r.offeredAt === "string" ? r.offeredAt : null,
       remindedAt: typeof r.remindedAt === "string" ? r.remindedAt : null,
       decided: r.decided === true,
+      keyId: typeof r.keyId === "string" ? r.keyId : null,
     };
   } catch {
     return { ...NO_BACKUP_RECORD };

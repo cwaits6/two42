@@ -105,30 +105,40 @@ from (values
 
 -- ── Owner-only writes ───────────────────────────────────────────────────────
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(
-  'insert into public.messages_backups (profile_id, ciphertext) values (%L, %L)', pg_temp.fx('ann'), '\xaa01')),
+  'insert into public.messages_backups (profile_id, key_id, ciphertext) values (%L, %L, %L)', pg_temp.fx('ann'), '11111111-1111-4111-8111-111111111111', '\xaa01')),
   'rows:1', 'ann adds her own backup');
 
 select is((select org_id from public.messages_backups where profile_id = pg_temp.fx('ann')), pg_temp.fx('org'),
   'the backup is in ann''s church without naming it');
 
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(
-  'insert into public.messages_backups (profile_id, ciphertext) values (%L, %L)', pg_temp.fx('ann'), '\xaa02')),
+  'insert into public.messages_backups (profile_id, key_id, ciphertext) values (%L, %L, %L)', pg_temp.fx('ann'), '11111111-1111-4111-8111-111111111111', '\xaa02')),
   '23505', 'a person has one backup row');
 
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(
-  'update public.messages_backups set ciphertext = %L where profile_id = %L', '\xaa02', pg_temp.fx('ann'))),
+  'update public.messages_backups set key_id = %L, ciphertext = %L where profile_id = %L',
+  '11111111-1111-4111-8111-111111111111', '\xaa02', pg_temp.fx('ann'))),
   'rows:1', 'ann replaces her backup');
 
 select is(encode((select ciphertext from public.messages_backups where profile_id = pg_temp.fx('ann')), 'hex'), 'aa02',
   'the update replaced the ciphertext');
 
+-- A phone keeps the backup current only while the row is sealed with its key.
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set ciphertext = %L where profile_id = %L and key_id = %L',
+  '\xee', pg_temp.fx('ann'), '22222222-2222-4222-8222-222222222222')),
+  'rows:0', 'a phone holding another key writes nothing');
+
+select is(pg_temp.ask(pg_temp.fx('ann'), 'select key_id::text from public.messages_backups'),
+  '11111111-1111-4111-8111-111111111111', 'ann reads which key her backup is sealed with');
+
 select is(pg_temp.attempt(pg_temp.fx('ben'), format(
-  'insert into public.messages_backups (profile_id, ciphertext) values (%L, %L)', pg_temp.fx('ann'), '\xbb')),
+  'insert into public.messages_backups (profile_id, key_id, ciphertext) values (%L, %L, %L)', pg_temp.fx('ann'), '11111111-1111-4111-8111-111111111111', '\xbb')),
   '42501', 'ben can''t add a backup for ann');
 
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(
-  'insert into public.messages_backups (profile_id, org_id, ciphertext) values (%L, %L, %L)',
-  pg_temp.fx('ann'), pg_temp.fx('other_org'), '\xbb')),
+  'insert into public.messages_backups (profile_id, org_id, key_id, ciphertext) values (%L, %L, %L, %L)',
+  pg_temp.fx('ann'), pg_temp.fx('other_org'), '11111111-1111-4111-8111-111111111111', '\xbb')),
   '42501', 'nobody names the church of their backup');
 
 select is(pg_temp.attempt(pg_temp.fx('ben'), format(
@@ -210,13 +220,15 @@ select is(pg_temp.ask(null, 'select count(*)::text from public.messages_backup_f
 
 -- ── Other church ────────────────────────────────────────────────────────────
 select is(pg_temp.attempt(pg_temp.fx('bob'), format(
-  'insert into public.messages_backups (profile_id, ciphertext) values (%L, %L)', pg_temp.fx('bob'), '\xcc')),
+  'insert into public.messages_backups (profile_id, key_id, ciphertext) values (%L, %L, %L)', pg_temp.fx('bob'), '11111111-1111-4111-8111-111111111111', '\xcc')),
   'rows:1', 'bob adds his own backup in his church');
 
 select is(pg_temp.ask(pg_temp.fx('ann'), 'select count(*)::text from public.messages_backups'),
   '1', 'ann still sees only her own row');
 
 select is(pg_temp.fetch('bob'), 'data:cc', 'bob fetches his own backup');
+select is(pg_temp.ask(pg_temp.fx('bob'), 'select key_id::text from public.messages_backup_fetch()'),
+  '11111111-1111-4111-8111-111111111111', 'a fetch names the key the backup is sealed with');
 
 -- ── Deleting ────────────────────────────────────────────────────────────────
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(
@@ -226,7 +238,7 @@ select is(pg_temp.attempt(pg_temp.fx('ann'), format(
 select is(pg_temp.fetch('ann'), 'none', 'with no backup, a fetch returns nothing');
 
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(
-  'insert into public.messages_backups (profile_id, ciphertext) values (%L, %L)', pg_temp.fx('ann'), '\xdd')),
+  'insert into public.messages_backups (profile_id, key_id, ciphertext) values (%L, %L, %L)', pg_temp.fx('ann'), '11111111-1111-4111-8111-111111111111', '\xdd')),
   'rows:1', 'ann adds a backup again');
 
 delete from public.profiles where id = pg_temp.fx('ann');

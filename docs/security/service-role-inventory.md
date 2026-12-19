@@ -2114,14 +2114,15 @@ restrictive isolation policy, and a composite foreign key to `profiles` with
 
 `messages_backups` is owner-only: a person selects, inserts, updates and
 deletes the row whose `profile_id` is `auth.uid()`. `authenticated` may select
-`profile_id`, `org_id` and `updated_at` but not `ciphertext`, may insert
-`profile_id` and `ciphertext` and update `ciphertext` only; `updated_at` is set
+`profile_id`, `org_id`, `key_id` and `updated_at` but not `ciphertext`, may insert
+`profile_id`, `key_id` and `ciphertext` and update `key_id` and `ciphertext` only
+(`key_id` is a random id the phone makes with each key, never derived from it); `updated_at` is set
 by a trigger. `messages_backup_tries` has no permissive policy and no grant to
 `anon` or `authenticated`.
 
 | Function | Who | Checks before writing |
 |---|---|---|
-| `messages_backup_fetch()` | an approved member, for their own backup | the org comes from `messages_caller_org(false)`, the caller's own profile (`MS003` when missing or pending), never a parameter; under an advisory lock per person, drops the caller's tries older than an hour; with no backup row returns nothing and counts nothing; with five tries left in the hour returns only `wait_until`, the oldest try plus an hour, and counts nothing; otherwise records a try for the caller in that org and returns the caller's ciphertext |
+| `messages_backup_fetch()` | an approved member, for their own backup | the org comes from `messages_caller_org(false)`, the caller's own profile (`MS003` when missing or pending), never a parameter; under an advisory lock per person, drops the caller's tries older than an hour; with no backup row returns nothing and counts nothing; with five tries left in the hour returns only `wait_until`, the oldest try plus an hour, and counts nothing; otherwise records a try for the caller in that org and returns the caller's ciphertext and `key_id` |
 
 `SECURITY DEFINER`, `search_path = ''`, EXECUTE revoked from `public, anon`
 and granted to `authenticated`. It writes only the caller's own row in

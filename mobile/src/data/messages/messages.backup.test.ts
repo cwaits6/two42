@@ -118,6 +118,28 @@ describe("backing up", () => {
     expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
   });
 
+  it("keeps the old key and backup on when a new key can't be stored", async () => {
+    const { c, ann, a, benSide } = await talking();
+    const first = await a.turnOnBackup(ann.viewer);
+    if (!first.ok) throw new Error("not on");
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    ann.online.value = false;
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
+    ann.online.value = true;
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(first.key);
+    const stored = c.backups.get(ANN);
+    benSide.send("One more", []);
+    await settled();
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(stored);
+    const later = phone(c, ANN, 4);
+    const l = later.start();
+    await l.setUpMessages(later.viewer);
+    await expect(l.restoreBackup(later.viewer, first.key)).resolves.toEqual({ ok: true });
+  });
+
   it("keeps the stored backup at sign-out, and the key leaves the phone", async () => {
     const { c, ann, a } = await talking();
     await a.turnOnBackup(ann.viewer);
@@ -191,6 +213,32 @@ describe("restoring on a new phone", () => {
     expect(made.key).not.toBe(key);
     await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: false, why: "wrong_key" });
     await expect(n.restoreBackup(next.viewer, made.key)).resolves.toEqual({ ok: true });
+  });
+
+  it("a phone holding the old key stops backing up once another phone makes a new one", async () => {
+    const { c, ann, a, next, n, key, benSide } = await newPhone();
+    await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
+    await expect(n.backupOn(next.viewer)).resolves.toBe(true);
+    n.watchMessages(next.viewer, () => undefined);
+    await settled();
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("no new key");
+    const sealedWithNew = c.backups.get(ANN);
+    // The phone with the old key has something new to store.
+    benSide.send("After the new key", []);
+    await settled();
+    next.advance(BACKUP_AFTER_MS);
+    next.setActive(false);
+    await settled();
+    expect(c.backups.get(ANN)).toBe(sealedWithNew);
+    await expect(n.backupOn(next.viewer)).resolves.toBe(false);
+    expect(next.keychain.has(backupKeyName(ANN))).toBe(false);
+    const third = phone(c, ANN, 4);
+    const t = third.start();
+    await t.setUpMessages(third.viewer);
+    await expect(t.restoreBackup(third.viewer, key)).resolves.toEqual({ ok: false, why: "wrong_key" });
+    await expect(t.restoreBackup(third.viewer, made.key)).resolves.toEqual({ ok: true });
   });
 
   it("starts fresh: no restore again, and the offer comes next", async () => {
