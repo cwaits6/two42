@@ -4518,6 +4518,72 @@ COMMENT ON FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "
 
 
 
+CREATE OR REPLACE FUNCTION "public"."messages_backup_fetch"() RETURNS TABLE("ciphertext" "bytea", "key_id" "uuid", "wait_until" timestamp with time zone)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org(false);
+  _tries integer;
+  _oldest timestamptz;
+begin
+  -- One read at a time per person, so two at once can't both take the fifth try.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.messages_backup_tries:' || _me::text, 0));
+
+  delete from public.messages_backup_tries t
+  where t.org_id = _org and t.profile_id = _me and t.tried_at <= now() - interval '1 hour';
+
+  if not exists (
+       select 1 from public.messages_backups b where b.profile_id = _me and b.org_id = _org) then
+    return;
+  end if;
+
+  select count(*), min(t.tried_at) into _tries, _oldest
+  from public.messages_backup_tries t
+  where t.org_id = _org and t.profile_id = _me;
+
+  if _tries >= 5 then
+    return query select null::bytea, null::uuid, _oldest + interval '1 hour';
+    return;
+  end if;
+
+  insert into public.messages_backup_tries (org_id, profile_id) values (_org, _me);
+
+  return query
+    select b.ciphertext, b.key_id, null::timestamptz
+    from public.messages_backups b
+    where b.profile_id = _me and b.org_id = _org;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."messages_backup_fetch"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."messages_backup_fetch"() IS 'The caller''s own Messages backup, for their phone to try a key on: one row with ciphertext and its key_id, counted as a try. After five tries in the last hour, one row with no ciphertext and wait_until, when the oldest of them is an hour old, and nothing is counted. No row when the caller has no backup. Tenant anchor: auth.uid()''s own profile (messages_caller_org(false)); the backup and the tries must be in that org. MS003 for a caller with no profile or still pending. Works with Messages off.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."messages_backups_touch"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."messages_backups_touch"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."messages_backups_touch"() IS 'Trigger on messages_backups: stamps updated_at on every write, so a phone''s clock never sets it.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."messages_caller_org"("_require_on" boolean DEFAULT true) RETURNS "uuid"
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -11459,6 +11525,46 @@ COMMENT ON TABLE "public"."message_removals" IS 'A message a church admin remove
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."messages_backup_tries" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "tried_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."messages_backup_tries" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."messages_backup_tries" IS 'Each time a person''s phone read their backup''s ciphertext to try a key, kept for an hour. Holds a person and a time: nothing of the key or whether it was right. Written and read only by messages_backup_fetch(); no client role reads or writes it.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."messages_backups" (
+    "profile_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "key_id" "uuid" NOT NULL,
+    "ciphertext" "bytea" NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "messages_backups_ciphertext_check" CHECK ((("octet_length"("ciphertext") >= 1) AND ("octet_length"("ciphertext") <= 10485760)))
+);
+
+
+ALTER TABLE "public"."messages_backups" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."messages_backups" IS 'One person''s Messages backup: their opened messages, sealed on their phone with AES-256-GCM under a key derived (Argon2id) from their Messages key, which never leaves the phone except where they save it. One row per person; the server cannot open it and holds nothing that checks a key. The owner writes and deletes their own row; the ciphertext is read only through messages_backup_fetch(), which limits how often. Goes with the profile.';
+
+
+
+COMMENT ON COLUMN "public"."messages_backups"."key_id" IS 'A random id the phone makes with each Messages key, not derived from it. A phone keeps the backup current only while this is its own key''s id, so once another phone makes a new key, no phone holding the old one writes over it.';
+
+
+
+COMMENT ON COLUMN "public"."messages_backups"."ciphertext" IS 'The sealed backup, opaque to the server. Not granted to any client role for select: read it with messages_backup_fetch().';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."mls_message_senders" (
     "message_id" "uuid" NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -13258,6 +13364,21 @@ ALTER TABLE ONLY "public"."message_removals"
 
 
 
+ALTER TABLE ONLY "public"."messages_backup_tries"
+    ADD CONSTRAINT "messages_backup_tries_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."messages_backups"
+    ADD CONSTRAINT "messages_backups_pkey" PRIMARY KEY ("profile_id");
+
+
+
+ALTER TABLE ONLY "public"."messages_backups"
+    ADD CONSTRAINT "messages_backups_profile_org_unique" UNIQUE ("profile_id", "org_id");
+
+
+
 ALTER TABLE ONLY "public"."mls_message_senders"
     ADD CONSTRAINT "mls_message_senders_pkey" PRIMARY KEY ("message_id");
 
@@ -14131,6 +14252,18 @@ CREATE INDEX "message_removals_removed_by_idx" ON "public"."message_removals" US
 
 
 
+CREATE INDEX "messages_backup_tries_org_id_idx" ON "public"."messages_backup_tries" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "messages_backup_tries_profile_idx" ON "public"."messages_backup_tries" USING "btree" ("profile_id", "org_id", "tried_at");
+
+
+
+CREATE INDEX "messages_backups_org_id_idx" ON "public"."messages_backups" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "mls_message_senders_org_id_idx" ON "public"."mls_message_senders" USING "btree" ("org_id");
 
 
@@ -14771,6 +14904,10 @@ CREATE OR REPLACE TRIGGER "groups_touch_updated_at" BEFORE UPDATE ON "public"."g
 
 
 CREATE OR REPLACE TRIGGER "message_removals_broadcast" AFTER INSERT ON "public"."message_removals" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."message_removals_broadcast"();
+
+
+
+CREATE OR REPLACE TRIGGER "messages_backups_touch" BEFORE INSERT OR UPDATE ON "public"."messages_backups" FOR EACH ROW EXECUTE FUNCTION "public"."messages_backups_touch"();
 
 
 
@@ -15654,6 +15791,26 @@ ALTER TABLE ONLY "public"."message_removals"
 
 ALTER TABLE ONLY "public"."message_removals"
     ADD CONSTRAINT "message_removals_removed_by_fkey" FOREIGN KEY ("removed_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("removed_by");
+
+
+
+ALTER TABLE ONLY "public"."messages_backup_tries"
+    ADD CONSTRAINT "messages_backup_tries_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."messages_backup_tries"
+    ADD CONSTRAINT "messages_backup_tries_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."messages_backups"
+    ADD CONSTRAINT "messages_backups_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."messages_backups"
+    ADD CONSTRAINT "messages_backups_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -17123,6 +17280,10 @@ CREATE POLICY "Party or managers write unavailable dates" ON "public"."supper_pa
 
 
 
+CREATE POLICY "People can add their own backup" ON "public"."messages_backups" FOR INSERT TO "authenticated" WITH CHECK (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
 CREATE POLICY "People can add their own row to a conversation they can read" ON "public"."conversation_members" FOR INSERT TO "authenticated" WITH CHECK ((("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND ( SELECT "public"."can_read_conversation"("conversation_members"."conversation_id") AS "can_read_conversation")));
 
 
@@ -17131,11 +17292,23 @@ CREATE POLICY "People can block someone" ON "public"."blocked_people" FOR INSERT
 
 
 
+CREATE POLICY "People can change their own backup" ON "public"."messages_backups" FOR UPDATE TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid"))) WITH CHECK (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
 CREATE POLICY "People can change their own read point and mute" ON "public"."conversation_members" FOR UPDATE TO "authenticated" USING ((("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND ( SELECT "public"."can_read_conversation"("conversation_members"."conversation_id") AS "can_read_conversation"))) WITH CHECK ((("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND ( SELECT "public"."can_read_conversation"("conversation_members"."conversation_id") AS "can_read_conversation")));
 
 
 
+CREATE POLICY "People can delete their own backup" ON "public"."messages_backups" FOR DELETE TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
 CREATE POLICY "People can unblock someone" ON "public"."blocked_people" FOR DELETE TO "authenticated" USING (("blocker_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "People can view their own backup" ON "public"."messages_backups" FOR SELECT TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
 
 
 
@@ -17449,6 +17622,12 @@ ALTER TABLE "public"."member_without_account_adds" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."message_removals" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."messages_backup_tries" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."messages_backups" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."mls_message_senders" ENABLE ROW LEVEL SECURITY;
 
 
@@ -17612,6 +17791,14 @@ CREATE POLICY "org isolation" ON "public"."member_without_account_adds" AS RESTR
 
 
 CREATE POLICY "org isolation" ON "public"."message_removals" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."messages_backup_tries" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."messages_backups" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -18617,6 +18804,17 @@ GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "t
 
 REVOKE ALL ON FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."messages_backup_fetch"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."messages_backup_fetch"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."messages_backup_fetch"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."messages_backups_touch"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."messages_backups_touch"() TO "service_role";
 
 
 
@@ -19849,6 +20047,35 @@ GRANT SELECT,INSERT,DELETE ON TABLE "public"."member_without_account_adds" TO "a
 
 GRANT ALL ON TABLE "public"."message_removals" TO "service_role";
 GRANT SELECT ON TABLE "public"."message_removals" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."messages_backup_tries" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."messages_backups" TO "service_role";
+GRANT DELETE ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT SELECT("profile_id"),INSERT("profile_id") ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT SELECT("org_id") ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT SELECT("key_id"),INSERT("key_id"),UPDATE("key_id") ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT INSERT("ciphertext"),UPDATE("ciphertext") ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT SELECT("updated_at") ON TABLE "public"."messages_backups" TO "authenticated";
 
 
 
