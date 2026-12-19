@@ -30,7 +30,10 @@ appId: app.two42.mobile
     element:
       text: "Open source software in this app"
     direction: DOWN
-    timeout: 60000
+    # Below two42's own license, the whole AGPL text.
+    speed: 100
+    waitToSettleTimeoutMs: 500
+    timeout: 300000
 - takeScreenshot: ${SHOT}-3-list
 - tapOn:
     id: "BackButton"

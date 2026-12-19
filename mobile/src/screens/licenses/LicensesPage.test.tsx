@@ -4,7 +4,7 @@ import OpenSourceLicenses from "@/app/(member)/profile/licenses";
 import type { Notices } from "@/licenses/notices";
 import { openWeb } from "@/shared/openWeb";
 
-import { LicensesPage } from "./LicensesPage";
+import { LicensesPage, paragraphs } from "./LicensesPage";
 
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("expo-router", () => {
@@ -111,6 +111,14 @@ describe("the open source licenses page", () => {
     await render(<LicensesPage notices={FIXTURE} />);
     expect(screen.getByText("MIT License for OpenMLS")).toHaveProp("selectable", true);
   });
+});
+
+it("joins a notice's wrapped lines and keeps its paragraphs", () => {
+  expect(paragraphs("MIT License\n\nCopyright (c) 2024 Ada\n\nPermission is hereby granted,\n  free of charge.\n")).toEqual([
+    "MIT License",
+    "Copyright (c) 2024 Ada",
+    "Permission is hereby granted, free of charge.",
+  ]);
 });
 
 it("titles the page Open source licenses and reads the generated notices", async () => {
