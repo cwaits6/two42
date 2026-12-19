@@ -40,7 +40,7 @@ function tree({ packages, pods = false }) {
     write(
       path.join(mobile, "ios/Pods/Target Support Files/Pods-two42/Pods-two42-acknowledgements.plist"),
       `<plist><dict><key>PreferenceSpecifiers</key><array>
-<dict><key>FooterText</key><string>This is the header.</string><key>Title</key><string></string></dict>
+<dict><key>FooterText</key><string>This is the header.</string><key>Title</key><string>Acknowledgements</string></dict>
 <dict><key>FooterText</key><string>Copyright (c) Meta Platforms &amp; affiliates.
 
 Permission is hereby granted.</string><key>License</key><string>MIT</string><key>Title</key><string>fmt</string></dict>
@@ -124,7 +124,8 @@ describe("the open source notices", () => {
   it("adds the pods CocoaPods acknowledges, once pod install has run", () => {
     expect(byName(build(tree({ packages })), "fmt")).toBeUndefined();
     const notices = build(tree({ packages, pods: true }));
-    expect(byName(notices, "fmt")).toMatchObject({ kind: "ios", license: "MIT", copyright: "Copyright (c) Meta Platforms & affiliates." });
+    expect(byName(notices, "Acknowledgements")).toBeUndefined();
+    expect(byName(notices, "fmt")).toMatchObject({ kind: "ios", platform: "ios", license: "MIT", copyright: "Copyright (c) Meta Platforms & affiliates." });
   });
 
   it("fails on a package with no license and no license file", () => {

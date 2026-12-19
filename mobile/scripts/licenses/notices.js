@@ -163,7 +163,8 @@ function podPackages(mobileDir) {
   for (const target of fs.readdirSync(support)) {
     const plist = path.join(support, target, `${target}-acknowledgements.plist`);
     if (!fs.existsSync(plist)) continue;
-    for (const dict of fs.readFileSync(plist, "utf8").split("<dict>").slice(2)) {
+    // Index 1 is the root dictionary and index 2 the header CocoaPods writes first.
+    for (const dict of fs.readFileSync(plist, "utf8").split("<dict>").slice(3)) {
       const value = (pattern) => {
         const match = dict.match(pattern);
         return match ? unescapeXml(match[1]).trim() : null;
@@ -173,6 +174,7 @@ function podPackages(mobileDir) {
       if (!name || !text) continue;
       entries.push({
         kind: "ios",
+        platform: "ios",
         name,
         version: "",
         license: value(/<key>License<\/key>\s*<string>([\s\S]*?)<\/string>/) ?? "See notice",
