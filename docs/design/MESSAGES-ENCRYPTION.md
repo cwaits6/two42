@@ -122,8 +122,10 @@ The tables above. Besides what they hold, the server sees the shape of the
 traffic: when each phone sends and fetches, how large each row and photo file
 is (nothing is padded yet, "What is still open"), who is in each conversation
 and on which devices, each device's public credential key and key packages,
-and each phone's push token. Someone who reads the server's database or its
-traffic learns who talks to whom, when and how much, never what was said.
+and each phone's push token. Someone who only reads the server's database or
+its traffic learns who talks to whom, when and how much, but not what was said,
+except in a stored report ("A break-in at the server" covers what an attacker
+who also changes what the server sends can do).
 
 ### A lost or stolen phone
 
@@ -154,8 +156,10 @@ traffic learns who talks to whom, when and how much, never what was said.
 ### A break-in at the server
 
 Someone with full control of the database, the API or the edge functions
-gets the left-hand column above and no message, photo, name or reaction. They
-can:
+gets the left-hand column above. Reading it gives them no message, photo, name
+or reaction beyond what stored reports hold; what they can do by changing what
+the server sends is below, and adding a device or swapping a key package lets
+them read the messages sent after it. They can:
 
 - **Withhold, delay, drop or reorder rows.** Each phone rejects a row it
   cannot authenticate or that is out of its epoch, so a tampered row fails to
