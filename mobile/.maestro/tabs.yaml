@@ -316,6 +316,13 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-messages
+# The first open of Messages offers the backup; Not now shows the list.
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 30000
+- tapOn:
+    id: "backup-not-now"
 - scrollUntilVisible:
     element:
       id: "messages-row-ce700000-b000-0000-0000-000000000001"
