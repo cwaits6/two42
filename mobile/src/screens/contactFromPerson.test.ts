@@ -133,14 +133,11 @@ const full: DirectoryPerson = {
 };
 
 describe("contactFromPerson", () => {
-  it("on iPhone, puts where the contact came from in the department and never sets a note", () => {
+  it("on iPhone, sets no note and puts where the contact came from in no other field", () => {
     const contact = contactFromPerson(blank, on("ios"));
-    expect(contact).toEqual({
-      givenName: "Henry",
-      familyName: "Mockingham",
-      department: "two42 · Young Couples at Grace Fellowship · Dec 2026",
-    });
+    expect(contact).toEqual({ givenName: "Henry", familyName: "Mockingham" });
     expect("note" in contact).toBe(false);
+    expect("department" in contact).toBe(false);
   });
 
   it("on Android, puts the two lines in the note", () => {
@@ -160,7 +157,6 @@ describe("contactFromPerson", () => {
       image: "file:///cache/small.jpg",
       company: "Springfield Library",
       jobTitle: "Librarian",
-      department: "two42 · Young Couples at Grace Fellowship · Dec 2026",
       phones: [
         { label: "mobile", number: "+12175550142" },
         { label: "work", number: "+12175550199" },
@@ -207,8 +203,8 @@ describe("contactFromPerson", () => {
   });
 
   it("names the church alone when saved outside a group", () => {
-    expect(contactFromPerson(blank, on("ios", { source: { ...source, groupName: null } })).department).toBe(
-      "two42 · Grace Fellowship · Dec 2026",
+    expect(contactFromPerson(blank, on("android", { source: { ...source, groupName: null } })).note).toBe(
+      "Added from two42 on Dec 17, 2026\nGrace Fellowship",
     );
   });
 });
@@ -225,7 +221,7 @@ describe("saveContact", () => {
   it("opens the phone's new-contact form with the person filled in", async () => {
     await saveContact(blank, context);
     expect(Contact.presentCreateForm).toHaveBeenCalledWith(
-      expect.objectContaining({ givenName: "Henry", familyName: "Mockingham", department: expect.stringMatching(/^two42 · Young Couples at Grace Fellowship · /) }),
+      expect.objectContaining({ givenName: "Henry", familyName: "Mockingham" }),
     );
     expect(photoLinks.request).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();

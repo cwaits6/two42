@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildVCard, contactsReader, escapeText, foldLine, type VCardInput } from "@/lib/directory/vcard";
-import { churchDay, contactAnniversary, contactNote, contactNoteLine } from "@/lib/directory/contactDetails";
+import { churchDay, contactAnniversary, contactNote } from "@/lib/directory/contactDetails";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 const person: DirectoryProfile = {
@@ -218,13 +218,11 @@ describe("contactsReader", () => {
 describe("contact notes", () => {
   it("say when and where the contact came from", () => {
     expect(contactNote(source)).toBe("Added from two42 on Dec 17, 2026\nYoung Couples at Grace Fellowship");
-    expect(contactNoteLine(source)).toBe("two42 · Young Couples at Grace Fellowship · Dec 2026");
   });
 
   it("name the church alone when the contact is saved outside a group", () => {
     const churchWide = { ...source, groupName: null };
     expect(contactNote(churchWide)).toBe("Added from two42 on Dec 17, 2026\nGrace Fellowship");
-    expect(contactNoteLine(churchWide)).toBe("two42 · Grace Fellowship · Dec 2026");
   });
 
   it("date the save on the church's calendar", () => {
@@ -249,6 +247,5 @@ describe("contact notes without a church name", () => {
   it("keep the saved date alone rather than an empty line", () => {
     const none = { ...source, groupName: null, churchName: "" };
     expect(contactNote(none)).toBe("Added from two42 on Dec 17, 2026");
-    expect(contactNoteLine(none)).toBe("two42 · Dec 2026");
   });
 });

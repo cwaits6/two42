@@ -1,7 +1,7 @@
 import type { CreateContactRecord, NewDate } from "expo-contacts";
 
 import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
-import { contactAnniversary, contactNote, contactNoteLine, type ContactSource } from "@/shared/contactDetails";
+import { contactAnniversary, contactNote, type ContactSource } from "@/shared/contactDetails";
 import { householdPhoneLabel, resolveAddress, showsHouseholdPhone } from "@/shared/directoryDates";
 
 export interface ContactExtras {
@@ -28,8 +28,8 @@ const contactDate = (date: { year: number | null; month: number; day: number }) 
  * same rows and rules the entry renders with.
  *
  * iPhone: the form's create record drops `birthday` unpatched (see patches/), and a contact's note
- * needs Apple's contacts-notes entitlement, which the app does not have; the line saying where the
- * contact came from goes in the department instead, which the form shows under the job title.
+ * needs Apple's contacts-notes entitlement, which the app does not have, so the note is left off. Where
+ * the contact came from never goes in another field: department and company are the person's own work.
  * Android: the form takes a birthday only as a dated event and a nickname only as an extra name.
  */
 export function contactFromPerson(person: DirectoryPerson, extras: ContactExtras): CreateContactRecord {
@@ -54,7 +54,6 @@ export function contactFromPerson(person: DirectoryPerson, extras: ContactExtras
     image: image ?? undefined,
     company: person.employer ?? undefined,
     jobTitle: person.occupation ?? undefined,
-    department: ios ? contactNoteLine(source) : undefined,
     note: ios ? undefined : contactNote(source),
     phones: some([
       phone("mobile", person.phone_mobile),

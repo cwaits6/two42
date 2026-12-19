@@ -38,12 +38,6 @@ export function contactNote(source: ContactSource): string {
   return [`Added from two42 on ${MONTHS[month - 1]} ${day}, ${year}`, whereFrom(source)].filter(Boolean).join("\n");
 }
 
-/** The one-line form, for a field that holds a single line. */
-export function contactNoteLine(source: ContactSource): string {
-  const { year, month } = source.savedOn;
-  return ["two42", whereFrom(source), `${MONTHS[month - 1]} ${year}`].filter(Boolean).join(" · ");
-}
-
 interface AnniversaryHousehold {
   anniversary_month: number | null;
   anniversary_day: number | null;
