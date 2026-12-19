@@ -12,6 +12,7 @@ export type GroupSettingsValues = Pick<
   | "event_reminders_enabled"
   | "event_reminder_default_days"
   | "supper_club_enabled"
+  | "chat_enabled"
 >;
 
 // The group color is a chip background and a date tile, so it must carry

@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { TeamChatHelp } from "@/components/messages/TeamChatHelp";
 import { Settings } from "lucide-react";
 import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
@@ -62,9 +63,11 @@ interface ServingSettingsDialogProps {
     extra_weeks: number;
     send_hour: number | null;
   } | null;
+  /** The team's chat switch as saved; null when the church has Messages off, and no switch is shown. */
+  chatEnabled: boolean | null;
 }
 
-export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialogProps) {
+export function ServingSettingsDialog({ teamId, settings, chatEnabled }: ServingSettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [enabled, setEnabled] = useState(settings?.enabled ?? false);
   const [reminderDays, setReminderDays] = useState<number[]>(settings?.reminder_days ?? [4, 5]);
@@ -77,6 +80,18 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
   // so an untouched team stays "not chosen".
   const [sendHour, setSendHour] = useState(String(settings?.send_hour ?? DEFAULT_SEND_HOUR));
   const [sendHourChosen, setSendHourChosen] = useState(false);
+  // The page that passes chatEnabled may not re-read it after a save, so the saved value is kept here.
+  const [savedChat, setSavedChat] = useState(chatEnabled ?? true);
+  const [chat, setChat] = useState(savedChat);
+  // A refresh can bring a value changed elsewhere; take it unless the switch has an unsaved edit.
+  const [chatProp, setChatProp] = useState(chatEnabled);
+  if (chatEnabled !== chatProp) {
+    setChatProp(chatEnabled);
+    if (chatEnabled !== null && chatEnabled !== undefined) {
+      if (chat === savedChat) setChat(chatEnabled);
+      setSavedChat(chatEnabled);
+    }
+  }
   const [weeksError, setWeeksError] = useState<string | undefined>();
   const [datesError, setDatesError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -90,6 +105,7 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
   const fromId = `${id}-from`;
   const toId = `${id}-to`;
   const hourId = `${id}-hour`;
+  const chatId = `${id}-chat`;
 
   const blockCount = schedule === "set" && !blockError(dateFrom, dateTo) ? sundaysLabel(dateFrom, dateTo) : null;
 
@@ -127,12 +143,28 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
         updated_by: user?.id,
       })
       .select("team_id");
-    setSaving(false);
 
     if (saveError || !data?.length) {
+      setSaving(false);
       toast.error(failureMessage("save the team settings"));
       return;
     }
+
+    // After the settings, so a failure here leaves only the chat switch unsaved
+    // and a retry repeats nothing that took. team_chat_set() decides who may
+    // set it: the team's lead, someone who manages teams or a church admin.
+    if (chatEnabled !== null && chat !== savedChat) {
+      const { error: chatError } = await supabase.rpc("team_chat_set", { _team_id: teamId, _on: chat });
+      if (chatError) {
+        setSaving(false);
+        setChat(savedChat);
+        toast.error(`The other settings were saved. ${failureMessage("change Team chat")}`);
+        router.refresh();
+        return;
+      }
+      setSavedChat(chat);
+    }
+    setSaving(false);
     toast.success("Team settings saved.");
     setOpen(false);
     router.refresh();
@@ -144,7 +176,7 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
         <Settings aria-hidden="true" />
         Team settings
       </Button>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Team settings</DialogTitle>
         </DialogHeader>
@@ -276,6 +308,24 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
               </SelectContent>
             </Select>
           </div>
+
+          {chatEnabled !== null && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor={chatId} className="text-base">
+                  Team chat
+                </Label>
+                <Switch
+                  id={chatId}
+                  checked={chat}
+                  disabled={saving}
+                  aria-describedby={`${chatId}-help`}
+                  onCheckedChange={setChat}
+                />
+              </div>
+              <TeamChatHelp id={`${chatId}-help`} />
+            </div>
+          )}
 
           <Button onClick={save} disabled={saving} className="w-full">
             {saving ? "Saving…" : "Save settings"}

@@ -34,7 +34,6 @@ type Held = {
   name: string;
   description: string | null;
   fields: DetailsFields;
-  chatEnabled: boolean;
   isPrivate: boolean;
   policy: JoinPolicy;
   prayerTeamId: string | null;
@@ -45,6 +44,7 @@ const DEFAULT_FIELDS: DetailsFields = {
   calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
   reminders: { enabled: true, defaultDays: 1 },
   supperClub: false,
+  chat: true,
 };
 
 const copyFields = (f: DetailsFields): DetailsFields => ({ ...f, calendar: { ...f.calendar }, reminders: { ...f.reminders } });
@@ -78,7 +78,7 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
     if (!seeded) throw new Error("no such group");
     let found = held.get(groupId);
     if (!found) {
-      found = { ...seeded, fields: copyFields(DEFAULT_FIELDS), chatEnabled: true, isPrivate: false, policy: "approval", prayerTeamId: null };
+      found = { ...seeded, fields: copyFields(DEFAULT_FIELDS), isPrivate: false, policy: "approval", prayerTeamId: null };
       held.set(groupId, found);
     }
     return found;
@@ -89,8 +89,8 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
 
   const backend: GroupSettingsBackend = {
     async groupDetails(_viewer, groupId) {
-      const { name, description, fields, chatEnabled } = state(groupId);
-      return { name, description, fields: copyFields(fields), chatEnabled };
+      const { name, description, fields } = state(groupId);
+      return { name, description, fields: copyFields(fields) };
     },
     async saveGroupDetails(_viewer, groupId, save) {
       if (!leads(groupId)) return { ok: false, message: "Couldn't save the group. Try again.", landed: [] };
@@ -106,7 +106,7 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
       if (s.event_reminders_enabled !== undefined) reminders.enabled = s.event_reminders_enabled;
       if (s.event_reminder_default_days !== undefined) reminders.defaultDays = s.event_reminder_default_days;
       if (s.supper_club_enabled !== undefined) group.fields.supperClub = s.supper_club_enabled;
-      if (s.chat_enabled !== undefined) group.chatEnabled = s.chat_enabled;
+      if (s.chat_enabled !== undefined) group.fields.chat = s.chat_enabled;
       return { ok: true };
     },
     async prayerTeamSetting(_viewer, groupId) {
@@ -164,5 +164,5 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
       return { ok: true };
     },
   };
-  return { backend, groupChatOn: (groupId) => held.get(groupId)?.chatEnabled ?? true };
+  return { backend, groupChatOn: (groupId) => held.get(groupId)?.fields.chat ?? true };
 }

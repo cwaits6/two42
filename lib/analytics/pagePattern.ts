@@ -92,6 +92,13 @@ export const PAGE_PATTERNS: readonly string[] = [
 
 const isDynamic = (segment: string) => segment.startsWith("[");
 
+/**
+ * Pages under app/ that are not measured. usage_page_patterns() in the
+ * database has to accept a pattern before it can be counted, so a page waits
+ * here until a migration adds it there; move it to PAGE_PATTERNS in that change.
+ */
+export const UNMEASURED_PAGES: readonly string[] = ["/messages"];
+
 const segmentsOf = (path: string) => (path === "/" ? [] : path.slice(1).split("/"));
 
 const COMPILED = PAGE_PATTERNS.map((pattern) => ({ pattern, segments: segmentsOf(pattern) }));

@@ -6,6 +6,7 @@ const saved: DetailsFields = {
   calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: false },
   reminders: { enabled: true, defaultDays: 1 },
   supperClub: false,
+  chat: true,
 };
 
 describe("detailsChanges", () => {
@@ -45,5 +46,9 @@ describe("field errors", () => {
     expect(colorError("#B85C38")).toBeUndefined();
     expect(colorError("#7d7d7d")).toBeDefined();
     expect(colorError("red")).toBeDefined();
+  });
+
+  it("writes the group chat switch when it changed", () => {
+    expect(detailsChanges(saved, { ...saved, chat: false })).toEqual({ settings: { chat_enabled: false } });
   });
 });

@@ -37,6 +37,9 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { ChatEntry } from "@/components/messages/ChatEntry";
+import { can } from "@/lib/groups/permissions";
+import { getGroupChatOn, getMessagesOn, getTeamChatsWithoutPage, type TeamChat } from "@/lib/messages/web";
 import { HomeGreeting } from "@/components/groups/HomeGreeting";
 import { HomePrayerCard } from "@/components/groups/home/HomePrayerCard";
 import { NextSupperCard } from "@/components/groups/home/NextSupperCard";
@@ -88,9 +91,16 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const now = new Date();
   const isLeader = group.role === "leader";
   const context = { groupId: group.id, isLeader, userId: user.id, timeZone, now };
-  const [reads, nextSupper] = await Promise.all([
+  const messagesOn = getMessagesOn();
+  const [reads, nextSupper, chatOn, teamChats] = await Promise.all([
     loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id }),
     loadNextSupper(supabase, { orgId: viewer.org_id, groupId: group.id, userId: user.id, now }),
+    // The church's switch first: with Messages off the group's own switch is never read.
+    messagesOn.then((on) => on && getGroupChatOn(supabase, viewer.org_id, group.id)),
+    // Someone who manages teams opens every team page, and finds the chat there.
+    messagesOn.then((on): Promise<TeamChat[]> | TeamChat[] =>
+      on && !can(group, "teams") ? getTeamChatsWithoutPage(supabase, viewer.org_id, group.id, user.id) : [],
+    ),
   ]);
   const home = buildGroupHome(reads, context);
   const href = (path: string) => groupPath(group.id, path);
@@ -105,12 +115,23 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
       )
     );
 
+  // Home renders only for the group's own members, who are the chat's people.
+  const chatEntry = (chatOn || teamChats.length > 0) && (
+    <div className="space-y-3">
+      {chatOn && <ChatEntry kind="group" id={group.id} />}
+      {teamChats.map((team) => (
+        <ChatEntry key={team.id} kind="team" id={team.id} teamName={team.name} />
+      ))}
+    </div>
+  );
+
   if (home.nothingAtAll) {
     return (
       <PageContainer size="wide">
         {greeting}
         <div className="space-y-12">
           {supperCard}
+          {chatEntry}
           <NothingYet isLeader={isLeader} href={href} />
         </div>
       </PageContainer>
@@ -151,6 +172,8 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
         )}
 
         {supperCard}
+
+        {chatEntry}
 
         {home.servingCards === null ? (
           <section>

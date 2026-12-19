@@ -385,8 +385,9 @@ describe("Details", () => {
     calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
     reminders: { enabled: true, defaultDays: 1 },
     supperClub: false,
+    chat: true,
   };
-  const details = { name: "Group A", description: "Thursdays", fields, chatEnabled: true };
+  const details = { name: "Group A", description: "Thursdays", fields };
 
   beforeEach(() => {
     b.prayerTeamSetting.mockResolvedValue({ teams: [], currentId: null });

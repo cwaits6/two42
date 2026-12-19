@@ -77,8 +77,8 @@ export async function readGroupDetails(client: SupabaseClient, viewer: Viewer, g
         defaultDays: (row.event_reminder_default_days as number | null | undefined) ?? 1,
       },
       supperClub: (row.supper_club_enabled as boolean | null | undefined) ?? false,
+      chat: (row.chat_enabled as boolean | null | undefined) ?? true,
     },
-    chatEnabled: (row.chat_enabled as boolean | null | undefined) ?? true,
   };
 }
 

@@ -6,6 +6,7 @@ import { groupPath } from "@/lib/groups/active";
 import { getGroupCalendar, GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { requireGroupSettingsAccess } from "@/lib/groups/server";
 import { getGroupSettings } from "@/lib/groups/settings";
+import { getMessagesOn } from "@/lib/messages/web";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { displayName } from "@/lib/names";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -43,7 +44,7 @@ export default async function GroupDetailsSettingsPage({
     .single();
   if (!profile) redirect("/dashboard");
 
-  const [{ data: details, error }, calendar, settings, prayerTeam, teamsRead] = await Promise.all([
+  const [{ data: details, error }, calendar, settings, prayerTeam, teamsRead, messagesOn] = await Promise.all([
     supabase.from("groups").select("name, description").eq("id", group.id).maybeSingle(),
     getGroupCalendar(supabase, profile.org_id, group.id),
     getGroupSettings(supabase, profile.org_id, group.id),
@@ -54,6 +55,7 @@ export default async function GroupDetailsSettingsPage({
       .eq("org_id", profile.org_id)
       .eq("group_id", group.id)
       .order("display_order"),
+    getMessagesOn(),
   ]);
   if (error) logError("Failed to load the group's details", error, { route: "/g/[groupId]/settings/details" });
   if (teamsRead.error) logError("Failed to load the group's teams", teamsRead.error, { route: "/g/[groupId]/settings/details" });
@@ -83,7 +85,9 @@ export default async function GroupDetailsSettingsPage({
             },
             reminders: groupReminders(settings),
             supperClub: settings.supper_club_enabled,
+            chat: settings.chat_enabled,
           }}
+          messagesOn={messagesOn}
         />
       ) : (
         <ErrorState thing="this group's details" />

@@ -43,6 +43,8 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
 let settings: Promise<unknown>;
 vi.mock("@/lib/groups/settings", () => ({ getGroupSettings: () => settings }));
+let messagesOn = false;
+vi.mock("@/lib/messages/web", () => ({ getMessagesOn: async () => messagesOn }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 let prayerTeam: { id: string; name: string } | null | Error;
 vi.mock("@/lib/groups/prayerTeam", () => ({
@@ -111,6 +113,13 @@ describe("GroupTeamsSettingsPage", () => {
     expect(nodes.some((e) => e.type === ServingLinkModeForm)).toBe(false);
     expect(nodes.find((e) => e.type === ErrorState)?.props.thing).toBe("the serving email setting");
     expect(nodes.some((e) => e.type === ServingStats)).toBe(true);
+  });
+
+  it("tells the teams whether the church has Messages on", async () => {
+    expect((await render()).props).toMatchObject({ messagesOn: false });
+    messagesOn = true;
+    expect((await render()).props).toMatchObject({ messagesOn: true });
+    messagesOn = false;
   });
 
   it("tells the teams which one is the prayer team", async () => {

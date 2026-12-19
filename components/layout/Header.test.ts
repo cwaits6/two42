@@ -11,7 +11,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: {} }) }));
 
 let account: Account | null = null;
-vi.mock("./SidebarContext", () => ({ useSidebar: () => ({ account }) }));
+let messages: { messagesOn: boolean; unreadMessages: number | null } = { messagesOn: false, unreadMessages: null };
+vi.mock("./SidebarContext", () => ({ useSidebar: () => ({ account, ...messages }) }));
 
 const { Header } = await import("./Header");
 
@@ -31,6 +32,7 @@ const menuButton = /<button[^>]*>.*?Menu<\/button>/;
 
 beforeEach(() => {
   pathname = "/";
+  messages = { messagesOn: false, unreadMessages: null };
 });
 
 describe("Header signed out", () => {
@@ -85,5 +87,33 @@ describe("Header signed in", () => {
       expect(render(who)).toMatch(/<a[^>]*href="\/dashboard"[^>]*><img[^>]*two42-wordmark/);
     }
     expect(render(null)).toMatch(/<a[^>]*href="\/"[^>]*><img[^>]*two42-wordmark/);
+  });
+});
+
+describe("Header Messages button", () => {
+  const messagesLink = /<a[^>]*href="\/messages"[^>]*>.*?<\/a>/;
+
+  it("is absent while the church has Messages off", () => {
+    expect(render(member)).not.toContain('href="/messages"');
+  });
+
+  it("sits beside Menu when Messages is on, with no count at zero", () => {
+    messages = { messagesOn: true, unreadMessages: 0 };
+    const html = render(member);
+    expect(html).toMatch(messagesLink);
+    expect(html).toMatch(menuButton);
+    expect(html.match(messagesLink)?.[0]).not.toContain("unread");
+  });
+
+  it("shows the count and reads it as unread", () => {
+    messages = { messagesOn: true, unreadMessages: 4 };
+    const link = render(member).match(messagesLink)?.[0] ?? "";
+    expect(link).toContain(">4</span>");
+    expect(link).toContain(", 4 unread");
+  });
+
+  it("is never offered signed out", () => {
+    messages = { messagesOn: true, unreadMessages: 4 };
+    expect(render(null)).not.toContain('href="/messages"');
   });
 });

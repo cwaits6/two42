@@ -23,6 +23,7 @@ import { HEX, accentOnDark } from "@/lib/contrast";
 import { getDiscoveryOn } from "@/lib/groups/discovery";
 import { getGroupCreationPolicy } from "@/lib/groups/creationPolicy";
 import { getGroupMemberships } from "@/lib/groups/server";
+import { getMessagesOn, getUnreadConversations } from "@/lib/messages/web";
 import { getWaitingRequestCount } from "@/lib/admin/requestCounts";
 import { getGroupWaitingRequestCounts } from "@/lib/groups/joinRequestCounts";
 import { GROUP_REQUESTS_SECTION, opensGroupSettingsSection } from "@/lib/groups/settingsNav";
@@ -93,6 +94,8 @@ export default async function RootLayout({
   let waitingRequests: number | null = null;
   let groupWaitingRequests: Record<string, number> = {};
   let supperClubGroupIds: string[] = [];
+  let messagesOn = false;
+  let unreadMessages: number | null = null;
   if (user) {
     const supabase = await createClient();
     const [{ data, error }, { data: groupData, error: groupError }, { data: platformAdmin }] = await Promise.all([
@@ -152,6 +155,13 @@ export default async function RootLayout({
         if (onError) logError("Layout: failed to load Supper club groups", onError);
         return (on ?? []).map((row) => row.group_id);
       });
+    // Nothing of Messages is offered to a pending person, and the count is
+    // asked for only when the church has Messages on.
+    const loadMessages = async () => {
+      if (!data || data.role === "pending" || !(await getMessagesOn())) return { on: false, unread: null };
+      return { on: true, unread: await getUnreadConversations() };
+    };
+    let messages: { on: boolean; unread: number | null };
     [
       hasServingAccess,
       memberships,
@@ -161,6 +171,7 @@ export default async function RootLayout({
       waitingRequests,
       groupWaitingRequests,
       supperClubGroupIds,
+      messages,
     ] = await Promise.all([
       loadServingAccess(),
       membershipsLoad,
@@ -171,7 +182,10 @@ export default async function RootLayout({
       loadWaitingRequests(),
       loadGroupWaitingRequests(),
       loadSupperClubGroupIds(),
+      loadMessages(),
     ]);
+    messagesOn = messages.on;
+    unreadMessages = messages.unread;
   }
 
   // Free on every path: generateMetadata() above already awaited this, and
@@ -242,6 +256,8 @@ export default async function RootLayout({
             waitingRequests={waitingRequests}
             groupWaitingRequests={groupWaitingRequests}
             supperClubGroupIds={supperClubGroupIds}
+            messagesOn={messagesOn}
+            unreadMessages={unreadMessages}
           >
             <Header />
             <AppShell>{children}</AppShell>

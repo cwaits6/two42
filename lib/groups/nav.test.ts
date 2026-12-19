@@ -254,3 +254,70 @@ describe("buildSidebar: the Supper club", () => {
     );
   });
 });
+
+describe("buildSidebar: Messages", () => {
+  const MESSAGES = "Messages /messages";
+  const on = { messagesOn: true };
+  const messagesRow = (items: SidebarItem[]) =>
+    items.find((i) => i.kind === "link" && i.label === "Messages") as Extract<SidebarItem, { kind: "link" }> | undefined;
+
+  it.each([
+    ["no group", {}],
+    ["one group", { memberships: [A], activeGroup: A }],
+    ["two groups, inside one", { memberships: [A, B], activeGroup: B }],
+    ["two groups, at the church level", { memberships: [A, B], activeGroup: null }],
+  ])("has no Messages row with the church's switch off: %s", (_shape, shape) => {
+    expect(messagesRow(buildSidebar(input(shape)))).toBeUndefined();
+    expect(messagesRow(buildSidebar(input({ ...shape, unreadMessages: 3 })))).toBeUndefined();
+  });
+
+  it("follows Announcements inside a group, with one address in every group", () => {
+    for (const shape of [
+      { memberships: [A], activeGroup: A },
+      { memberships: [A, B], activeGroup: A },
+      { memberships: [A, B], activeGroup: B },
+    ]) {
+      const lines = outline(buildSidebar(input({ ...shape, ...on })));
+      const announcements = lines.findIndex((line) => line.startsWith("Announcements "));
+      expect(lines[announcements + 1]).toBe(MESSAGES);
+      expect(lines[announcements + 2]).toBe("[gap]");
+    }
+  });
+
+  it("follows Calendar at the church level, where there are no Announcements", () => {
+    expect(outline(buildSidebar(input({ memberships: [A, B], activeGroup: null, ...on })))).toEqual([
+      "[groupBlock:switcher]",
+      "Home /dashboard",
+      "Calendar /calendar",
+      MESSAGES,
+      "[gap]",
+      "Directory /directory",
+    ]);
+  });
+
+  it("follows Home for a person in no group", () => {
+    expect(outline(buildSidebar(input({ ...on })))).toEqual(["Home /dashboard", MESSAGES]);
+    expect(outline(buildSidebar(input({ ...on, discoveryOn: true })))).toEqual(["Home /dashboard", MESSAGES, "[gap]", FIND]);
+  });
+
+  it("carries the unread count, read as unread", () => {
+    const row = messagesRow(buildSidebar(input({ memberships: [A], activeGroup: A, ...on, unreadMessages: 3 })));
+    expect(row?.count).toBe(3);
+    expect(row?.countNoun).toBe("unread");
+  });
+
+  it.each([0, null, undefined])("carries no count at %s", (unreadMessages) => {
+    const row = messagesRow(buildSidebar(input({ memberships: [A], activeGroup: A, ...on, unreadMessages })));
+    expect(row).toBeDefined();
+    expect(row?.count).toBeUndefined();
+  });
+
+  it("leaves a waiting count read as waiting", () => {
+    const items = buildSidebar(
+      input({ memberships: [A], activeGroup: A, opensSettings: true, waitingRequests: 2, ...on, unreadMessages: 3 }),
+    );
+    const settings = items.find((i) => i.kind === "link" && i.label === "Group settings");
+    expect(settings).toMatchObject({ count: 2 });
+    expect(settings).not.toHaveProperty("countNoun");
+  });
+});

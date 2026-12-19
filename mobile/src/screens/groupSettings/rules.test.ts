@@ -203,8 +203,9 @@ describe("Details' draft", () => {
     calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
     reminders: { enabled: true, defaultDays: 1 },
     supperClub: false,
+    chat: true,
   };
-  const saved: DetailsDraft = { name: "Group A", description: "Thursdays", fields, chatEnabled: true };
+  const saved: DetailsDraft = { name: "Group A", description: "Thursdays", fields };
 
   it("sends nothing when nothing changed, and treats changed space alone as no change", () => {
     expect(detailsSave(saved, saved)).toEqual({});
@@ -239,17 +240,17 @@ describe("Details' draft", () => {
   });
 
   it("sends Group chat with the settings only when the switch changed, and moves its baseline once they land", () => {
-    const off = { ...saved, chatEnabled: false };
+    const off = { ...saved, fields: { ...fields, chat: false } };
     expect(detailsChanged(detailsSave(saved, saved))).toBe(false);
     expect(detailsSave(saved, off)).toEqual({ settings: { chat_enabled: false } });
     expect(detailsSave(off, saved)).toEqual({ settings: { chat_enabled: true } });
-    expect(detailsSave(saved, { ...off, fields: { ...fields, supperClub: true } })).toEqual({
+    expect(detailsSave(saved, { ...off, fields: { ...off.fields, supperClub: true } })).toEqual({
       settings: { supper_club_enabled: true, chat_enabled: false },
     });
     const sent = detailsSave(saved, off);
-    expect(savedAfter(saved, sent, ["settings"]).chatEnabled).toBe(false);
-    expect(savedAfter(saved, sent, []).chatEnabled).toBe(true);
-    expect(savedAfter(off, detailsSave(off, { ...off, fields: { ...fields, supperClub: true } }), ["settings"]).chatEnabled).toBe(false);
+    expect(savedAfter(saved, sent, ["settings"]).fields.chat).toBe(false);
+    expect(savedAfter(saved, sent, []).fields.chat).toBe(true);
+    expect(savedAfter(off, detailsSave(off, { ...off, fields: { ...off.fields, supperClub: true } }), ["settings"]).fields.chat).toBe(false);
   });
 
   it("counts the team members a leader can't see as the web words them", () => {

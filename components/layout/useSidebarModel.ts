@@ -15,7 +15,7 @@ import { useGroupWaitingRequests, useSidebar } from "./SidebarContext";
 
 /** The page list for the current viewer and path. */
 export function useSidebarModel(): SidebarItem[] {
-  const { hasServingAccess, supperClubGroupIds, orgName } = useSidebar();
+  const { hasServingAccess, supperClubGroupIds, orgName, messagesOn, unreadMessages } = useSidebar();
   const memberships = useGroupMemberships();
   const activeGroup = useActiveGroup();
   const discoveryOn = useDiscoveryOn();
@@ -31,5 +31,7 @@ export function useSidebarModel(): SidebarItem[] {
     hasServingAccess,
     supperClubGroupIds,
     orgName,
+    messagesOn,
+    unreadMessages,
   });
 }

@@ -169,6 +169,7 @@ export async function updateSession(request: NextRequest) {
     "/dashboard",
     "/calendar",
     "/find-a-group",
+    "/messages",
     "/update-password",
     ...LEGACY_GROUP_PREFIXES,
   ];

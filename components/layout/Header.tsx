@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { Menu, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { siteConfig } from "@/lib/config";
+import { MESSAGES_PATH } from "@/lib/messages/links";
 import { appHref } from "@/lib/publicHost";
+import { cn } from "@/lib/utils";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { Account } from "./account";
 import { AccountBlock } from "./AccountBlock";
@@ -16,11 +19,12 @@ import { Wordmark } from "./Wordmark";
 
 /**
  * The top bar. Signed out it offers Sign in at every width, except on the
- * sign-in page itself. Signed in it is the phone frame only: the wordmark and
- * one Menu button, with the sidebar taking over from md up.
+ * sign-in page itself. Signed in it is the phone frame only: the wordmark,
+ * Messages when the church has it on, and Menu, with the sidebar taking over
+ * from md up.
  */
 export function Header() {
-  const { account } = useSidebar();
+  const { account, messagesOn, unreadMessages } = useSidebar();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const pathname = usePathname();
@@ -46,7 +50,30 @@ export function Header() {
         <Wordmark href={account ? "/dashboard" : "/"} />
 
         {account ? (
-          <MenuDrawer account={account} open={drawerOpen} onOpenChange={setDrawerOpen} />
+          <div className="flex items-center">
+            {messagesOn && (
+              <Link
+                href={MESSAGES_PATH}
+                aria-current={pathname === MESSAGES_PATH ? "page" : undefined}
+                className={cn(buttonVariants({ variant: "ghost", size: "lg" }), "px-2 text-foreground")}
+              >
+                <MessageCircle className="h-6 w-6" aria-hidden="true" />
+                Messages
+                {unreadMessages ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="min-w-7 rounded-full bg-primary px-2 text-center text-sm font-semibold text-primary-foreground"
+                    >
+                      {unreadMessages}
+                    </span>
+                    <span className="sr-only">, {unreadMessages} unread</span>
+                  </>
+                ) : null}
+              </Link>
+            )}
+            <MenuDrawer account={account} open={drawerOpen} onOpenChange={setDrawerOpen} />
+          </div>
         ) : (
           pathname !== "/login" && (
             <Button

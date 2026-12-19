@@ -1,6 +1,6 @@
 ---
 title: Messages
-description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted.
+description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted. What the web shows.
 sources:
   - "mobile/src/app/(member)/g/[groupId]/messages/**"
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
@@ -13,9 +13,21 @@ sources:
   - "mobile/src/ui/PhotoViewer.tsx"
   - "mobile/modules/two42-files/**"
   - "mobile/src/push/**"
+  - "app/messages/**"
+  - "components/messages/**"
+  - "lib/messages/**"
+  - "components/layout/Header.tsx"
+  - "lib/groups/nav.ts"
+  - "components/directory/PersonCard.tsx"
+  - "components/groups/GroupDashboard.tsx"
+  - "app/g/[groupId]/settings/details/GroupChatCard.tsx"
+  - "components/serving/ServingSettingsDialog.tsx"
+  - "app/g/[groupId]/settings/teams/TeamsManager.tsx"
 ---
 
-Messages is in the two42 iPhone app, which is in testing with a closed group through TestFlight. A church admin turns **Messages** on in **Church settings** on the web; until then the app has no **Messages** tab and no **Message** button. Once it is on, the tab appears the next time you come back to the app. See [Church admin pages](/docs/administer/church-admin).
+Messages is in the two42 iPhone app, which is in testing with a closed group through TestFlight. A church admin turns **Messages** on in **Church settings** on the web; until then the app has no **Messages** tab and no **Message** button. Once it is on, the tab appears the next time you come back to the app. See [Church admin pages](/docs/administer/church-admin). The Android app is coming soon.
+
+You read and send messages in the app, never on the web. The web shows that you have something new; see [Messages on the web](#messages-on-the-web).
 
 ## What end-to-end encrypted means
 
@@ -61,7 +73,7 @@ Each group has one chat for its members, and each serving team has one for the p
 - On the **Group** tab, **Group chat** is the first row under the group's name. Tap it to open the chat; going back lands on the **Messages** list.
 - On a team's page under **Serving**, **Team chat** is under the team's name, for the people on the team.
 
-**Group chat** and **Team chat** show only while your church has Messages on and the chat is on. A leader turns a group's chat on or off in [Group settings](/docs/administer/group-settings#in-the-iphone-app), and a team lead a team's chat in [Team settings](/docs/administer/teams#in-the-iphone-app). Turning a chat off hides it and stops new messages. What your phone has already read is kept, and shows again when the chat is turned back on.
+**Group chat** and **Team chat** show only while your church has Messages on and the chat is on. A leader turns a group's chat on or off in [Group settings](/docs/administer/group-settings#in-the-iphone-app), and a team lead a team's chat in [Team settings](/docs/administer/teams#in-the-iphone-app). Both switches are on the web too: see [Group settings](/docs/administer/group-settings#edit-the-groups-details) and [Teams](/docs/administer/teams#turn-a-teams-chat-on-or-off). Turning a chat off hides it and stops new messages. What your phone has already read is kept, and shows again when the chat is turned back on.
 
 Photos, replies, reactions, mentions, editing and deleting your own messages, times and **Mute** work as in any chat. Each run of messages starts with the sender's name, and a message from someone who has since left keeps their name.
 
@@ -198,3 +210,33 @@ The file is never sent to two42. It goes only where you share it. **Messages** s
 The website's [Download my data](/docs/use/settings#download-your-data) lists the conversations you're in, but not what was said: two42 can't read your messages.
 
 See [iPhone app](/docs/run/iphone-app).
+
+## Messages on the web
+
+A web page can't keep messages private in this way, so Messages has no web version. While your church has Messages on, the web points you to the app.
+
+### Messages in the menu
+
+**Messages** is in the menu after **Announcements**. Where the menu has no Announcements, it follows **Calendar**, or **Home** if you aren't in a group yet. On a phone, a **Messages** button also sits beside **Menu** at the top.
+
+A number beside it is how many of your conversations have something new. It counts conversations, not messages: three new messages in one chat show as 1. A conversation you muted in the app isn't counted. The number is worked out when you open two42 or reload the page. It doesn't change as you move between pages or while you wait.
+
+### The Messages page
+
+Select **Messages** to open the page. It shows:
+
+- That Messages is in the two42 iPhone app, and what end-to-end encrypted means.
+- How many conversations have new messages: for example "2 conversations have new messages.", or "No new messages."
+- **Get the app**, with a link to the app in the App Store. Until the app is in the App Store, the page says "The two42 iPhone app is coming soon." instead.
+- That the Android app is coming soon.
+- On a computer, when there's an App Store link, a QR code. Scan it with your iPhone's camera to open the same page on your iPhone and get the app from there.
+
+The page never shows a message, who wrote to you, or the name of a chat.
+
+### Message, Group chat and Team chat on the web
+
+- In the [Directory](/docs/use/directory), a person's entry has **Message**. It shows for people who have an account, and not on your own entry or on someone marked **No account**.
+- A group's [Home](/docs/use/group-home#group-chat) shows **Group chat** with **Open in the app**.
+- A team's page under [Serving](/docs/use/serving#team-chat) shows **Team chat** with **Open in the app** to the people on the team. When signing up is off for a team you're on, you can't open its page, so the group's Home shows its **Team chat** instead, named with the team.
+
+Each of these opens the Messages page, on a phone and on a computer. It doesn't open the conversation in the app.
