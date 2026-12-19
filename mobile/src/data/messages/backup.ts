@@ -125,6 +125,8 @@ export function backupPlaintext(conversations: Backed[]): Uint8Array {
     file: {
       v: 1,
       kind: file.kind,
+      // The group or team, so a restored chat is still deleted once its person has left it.
+      of: file.of,
       messages: file.messages.filter((m) => m.seq !== null && !m.unconfirmed).map((m) => ({ ...m, status: "sent" })),
       cursor: file.cursor,
       serverEpoch: file.serverEpoch,
@@ -148,8 +150,9 @@ export function restoredConversations(plaintext: Uint8Array, now: string): Backe
   } catch {
     return null;
   }
-  const list = (parsed as { v?: unknown; conversations?: unknown } | null)?.conversations;
-  if ((parsed as { v?: unknown }).v !== 1 || !Array.isArray(list)) return null;
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { v, conversations: list } = parsed as { v?: unknown; conversations?: unknown };
+  if (v !== 1 || !Array.isArray(list)) return null;
   const out: Backed[] = [];
   for (const entry of list as { id?: unknown; file?: unknown }[]) {
     if (!isUuid(entry?.id) || typeof entry.file !== "object" || entry.file === null) continue;

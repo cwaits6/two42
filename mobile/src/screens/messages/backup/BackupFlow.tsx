@@ -289,7 +289,7 @@ function Restore({ viewer, onRestored, onStartFresh }: { viewer: Viewer; onResto
       ) : null}
       <View style={styles.actions}>
         <Button label={COPY.restore} busy={busy} disabled={typed.trim() === ""} onPress={restore} testID="backup-restore-button" />
-        <Button kind="plain" label={COPY.startFresh} onPress={onStartFresh} testID="backup-start-fresh-open" />
+        <Button kind="plain" label={COPY.startFresh} disabled={busy} onPress={onStartFresh} testID="backup-start-fresh-open" />
       </View>
     </Screen>
   );

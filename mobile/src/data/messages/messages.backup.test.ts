@@ -100,6 +100,22 @@ describe("backing up", () => {
     expect(c.backups.get(ANN)).not.toBe(first);
   });
 
+  it("tries a backup that failed again when the app leaves the front", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    const first = c.backups.get(ANN);
+    benSide.send("One more", []);
+    await settled();
+    ann.online.value = false;
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).toBe(first);
+    ann.online.value = true;
+    ann.setActive(false);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
   it("turns off: the stored backup and the kept key go", async () => {
     const { c, ann, a } = await talking();
     await a.turnOnBackup(ann.viewer);

@@ -103,9 +103,16 @@ describe("what a backup holds", () => {
     expect(restored.file.group).toEqual({ groupId: null, epoch: 0, staged: false, unanswered: null });
   });
 
+  it("keeps the group a group's chat belongs to", () => {
+    const file = { ...emptyConversation("group", NOW.toISOString()), of: "22222222-2222-4222-8222-222222222222" };
+    const [restored] = restoredConversations(backupPlaintext([{ id: ID, file }]), NOW.toISOString())!;
+    expect(restored.file.of).toBe(file.of);
+  });
+
   it("is refused when it isn't a backup", () => {
     expect(restoredConversations(new TextEncoder().encode("nope"), NOW.toISOString())).toBeNull();
     expect(restoredConversations(new TextEncoder().encode('{"v":2,"conversations":[]}'), NOW.toISOString())).toBeNull();
+    expect(restoredConversations(new TextEncoder().encode("null"), NOW.toISOString())).toBeNull();
   });
 
   it("is laid into a conversation this phone already holds, in the server's order", () => {

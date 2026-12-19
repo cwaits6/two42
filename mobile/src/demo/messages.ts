@@ -365,10 +365,10 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     }
   }
 
-  const backups = new Map<string, { record: BackupRecord; tries: number[] }>();
+  const backups = new Map<string, { record: BackupRecord; tries: number[]; stored: boolean }>();
   function backupOf(me: string) {
     let found = backups.get(me);
-    if (!found) backups.set(me, (found = { record: { ...NO_BACKUP_RECORD }, tries: [] }));
+    if (!found) backups.set(me, (found = { record: { ...NO_BACKUP_RECORD }, tries: [], stored: demoBackup.stored }));
     return found;
   }
 
@@ -744,7 +744,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       worlds.delete(profileId);
     },
     async backupPrompt(viewer) {
-      return backupPrompt(backupOf(viewer.userId).record, demoBackup.stored, new Date(now()));
+      const b = backupOf(viewer.userId);
+      return backupPrompt(b.record, b.stored, new Date(now()));
     },
     async backupOn(viewer) {
       return backupOf(viewer.userId).record.on;
@@ -752,13 +753,13 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     async turnOnBackup(viewer) {
       const b = backupOf(viewer.userId);
       b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(now()).toISOString() };
-      demoBackup.stored = true;
+      b.stored = true;
       return { ok: true, key: DEMO_MESSAGES_KEY };
     },
     async turnOffBackup(viewer) {
       const b = backupOf(viewer.userId);
       b.record = { ...b.record, on: false };
-      demoBackup.stored = false;
+      b.stored = false;
       return { ok: true };
     },
     async dismissBackupOffer(viewer) {
