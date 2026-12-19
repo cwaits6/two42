@@ -1,6 +1,6 @@
 import { Redirect, Stack } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { BackupFlow } from "@/screens/messages/backup/BackupFlow";
@@ -8,7 +8,6 @@ import { BACKUP_COPY as COPY } from "@/screens/messages/backup/copy";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
-import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -93,7 +92,7 @@ export default function MessagesBackup() {
                 {failure}
               </Text>
             ) : null}
-            <AdaptiveRow style={styles.actions}>
+            <View style={styles.actions}>
               {on ? (
                 <>
                   <Button kind="secondary" label={COPY.newKey} testID="messages-backup-new-key" onPress={() => setChoosing(true)} />
@@ -102,7 +101,7 @@ export default function MessagesBackup() {
               ) : (
                 <Button label={COPY.turnOn} testID="messages-backup-on" onPress={() => setChoosing(true)} />
               )}
-            </AdaptiveRow>
+            </View>
           </Card>
         ) : null}
       </Screen>
@@ -112,5 +111,6 @@ export default function MessagesBackup() {
 
 const styles = StyleSheet.create({
   card: { gap: space.md },
-  actions: { marginTop: space.sm },
+  // Stacked: the two labels don't fit side by side inside the card.
+  actions: { marginTop: space.sm, gap: space.sm },
 });
