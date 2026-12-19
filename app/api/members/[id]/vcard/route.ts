@@ -34,6 +34,38 @@ async function photoJpeg(
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The name of the group the contact is saved from, when the person is in it and the viewer can read
+ * both; otherwise null, and the notes name the church alone.
+ */
+async function memberGroupName(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  groupId: string | null,
+  personId: string,
+): Promise<string | null> {
+  if (!groupId || !UUID.test(groupId)) return null;
+  const [group, membership] = await Promise.all([
+    supabase.from("groups").select("name").eq("id", groupId).maybeSingle(),
+    supabase
+      .from("group_members")
+      .select("profile_id")
+      .eq("group_id", groupId)
+      .eq("profile_id", personId)
+      .maybeSingle(),
+  ]);
+  if (group.error || membership.error) {
+    logWarn("Contact card group read failed", group.error ?? membership.error, {
+      route: "/api/members/[id]/vcard",
+      step: group.error ? "groups" : "group_members",
+    });
+    return null;
+  }
+  const name = (group.data as { name?: string } | null)?.name;
+  return membership.data && name ? name : null;
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
@@ -50,7 +82,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { data: profile, error } = await supabase
     .from("profiles_directory")
     .select(
-      "id, first_name, last_name, preferred_name, suffix, avatar_url, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, groups",
+      "id, first_name, last_name, preferred_name, suffix, avatar_url, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer",
     )
     .eq("id", id)
     .single();
@@ -72,15 +104,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     household = (data as unknown as FamilyDirectoryFull | null) ?? null;
   }
 
-  // Only a group the person is shown in names where they are from; an id the viewer can't
-  // see in their groups gives the church line alone.
   const groupId = new URL(request.url).searchParams.get("group");
-  const groupName = (groupId && (p.groups ?? []).find((g) => g.id === groupId)?.name) || null;
-
-  const [branding, timeZone, photo] = await Promise.all([
+  const [branding, timeZone, photo, groupName] = await Promise.all([
     getRequestBranding(),
     getOrgTimeZone(),
     photoJpeg(supabase, p.avatar_url),
+    memberGroupName(supabase, groupId, p.id),
   ]);
 
   const card = buildVCard({

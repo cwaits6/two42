@@ -62,7 +62,6 @@ const person = {
   birth_year: null,
   occupation: null,
   employer: null,
-  groups: [{ id: GROUP, name: "Young Couples", color: null, icon: null }],
 };
 
 const get = (query = "", userAgent = "Mozilla/5.0 (Linux; Android 15)") =>
@@ -77,6 +76,8 @@ beforeEach(() => {
   reads.length = 0;
   rows.profiles_directory = person;
   rows.families_directory_full = null;
+  rows.groups = { name: "Young Couples" };
+  rows.group_members = { profile_id: "p1" };
   photo.bytes = null;
   vi.useFakeTimers({ now: new Date("2026-12-18T03:30:00Z"), toFake: ["Date"] });
 });
@@ -106,10 +107,17 @@ describe("GET /api/members/[id]/vcard", () => {
     expect(body).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nYoung Couples at Grace Fellowship");
   });
 
-  it("names only a group the person is shown in", async () => {
+  it("names the group only when the person is in it", async () => {
+    rows.group_members = null;
     const body = await text(await get(`?group=${OTHER_GROUP}`));
     expect(body).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nGrace Fellowship");
     expect(body).not.toContain(OTHER_GROUP);
+  });
+
+  it("ignores a group value that isn't an id", async () => {
+    const body = await text(await get("?group=not-a-group"));
+    expect(body).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nGrace Fellowship");
+    expect(reads.map((r) => r.table)).not.toContain("groups");
   });
 
   it("embeds a JPEG photo and drops anything else", async () => {

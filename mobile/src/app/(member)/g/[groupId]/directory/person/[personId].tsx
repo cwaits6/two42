@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
+import { useMember } from "@/member/MemberContext";
 import { PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useBlockPerson } from "@/screens/messages/useBlockPerson";
@@ -15,6 +16,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 export default function PersonScreen() {
   const { personId, group: groupId } = useLocalSearchParams<{ personId: string; group?: string }>();
   const { viewer, group } = useGroup();
+  const { groups } = useMember();
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const blockPerson = useBlockPerson();
@@ -53,7 +55,10 @@ export default function PersonScreen() {
             viewerId={viewer.userId}
             controls={controls}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
-            onSaveContact={saveFromDirectory(directory, { groupId: groupId ?? group.groupId, timeZone: viewer.timeZone })}
+            onSaveContact={saveFromDirectory(directory, {
+              group: groups.find((g) => g.groupId === (groupId ?? group.groupId)) ?? null,
+              timeZone: viewer.timeZone,
+            })}
             onMessage={messagePerson(person.id)}
           />
         ) : null}

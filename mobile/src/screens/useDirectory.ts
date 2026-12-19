@@ -106,19 +106,20 @@ export function householdOf(directory: Pick<Directory, "households">, person: Di
 }
 
 /**
- * Saves a person from the directory to the phone's contacts, from `groupId`'s directory. Live details show in the directory only,
- * so the contact carries the person and household as two42 holds them.
+ * Saves a person from the directory to the phone's contacts, from `group`'s directory. Live details show
+ * in the directory only, so the contact carries the person and household as two42 holds them.
  */
 export function saveFromDirectory(
-  directory: Pick<Directory, "held" | "orgName">,
-  where: { groupId: string | null; timeZone: string },
+  directory: Pick<Directory, "held" | "orgName" | "rosters">,
+  where: { group: { groupId: string; name: string } | null; timeZone: string },
 ) {
   return (shown: DirectoryPerson) => {
     const person = directory.held.people.find((p) => p.id === shown.id) ?? shown;
+    const { group } = where;
     void saveContact(person, {
       household: householdOf(directory.held, person),
-      // Only a group the person is shown in names where they are from.
-      groupName: person.groups.find((g) => g.id === where.groupId)?.name ?? null,
+      // Only a group the person is in names where they are from.
+      groupName: group && directory.rosters[group.groupId]?.has(person.id) ? group.name : null,
       churchName: directory.orgName,
       timeZone: where.timeZone,
     });

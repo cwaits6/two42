@@ -44,22 +44,6 @@ appId: app.two42.mobile
 - assertVisible:
     id: "edit-my-details"
 - takeScreenshot: ${SHOT}-5-person
-# Save to my phone contacts opens the system's new-contact form, which asks for no Contacts access,
-# filled in down to the line saying where the contact came from.
-- tapOn:
-    id: "save-contact"
-- extendedWaitUntil:
-    visible: "two42 · .*"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-5c-new-contact
-- tapOn: "Cancel"
-- tapOn:
-    text: "Discard Changes"
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: "save-contact"
-    timeout: 30000
 # A photo opens full screen; initials alone are no button, so this also proves the photo loaded.
 - scrollUntilVisible:
     element: "View photo of Henry Mockingham"
@@ -176,3 +160,19 @@ appId: app.two42.mobile
     visible: "Henry Mockingham"
     timeout: 30000
 - takeScreenshot: ${SHOT}-10-preview
+# Save to my phone contacts opens the system's new-contact form, which asks for no Contacts access.
+# Its fields are drawn outside the app, where Maestro can't read or close them, so this comes last
+# and the screenshot shows what it was filled in with.
+- scrollUntilVisible:
+    element:
+      id: "save-contact"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "save-contact"
+- extendedWaitUntil:
+    visible: "New Contact"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-11-new-contact

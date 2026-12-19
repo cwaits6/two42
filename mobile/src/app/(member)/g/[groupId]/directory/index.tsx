@@ -357,7 +357,7 @@ export default function Directory() {
                     controls={controls}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
-                      groupId: scopedGroupId ?? group.groupId,
+                      group: groups.find((g) => g.groupId === (scopedGroupId ?? group.groupId)) ?? null,
                       timeZone: viewer.timeZone,
                     })}
                     onMessage={messagePerson(openPerson.id)}
