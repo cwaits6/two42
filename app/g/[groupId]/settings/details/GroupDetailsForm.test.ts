@@ -96,7 +96,9 @@ beforeEach(async () => {
           calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
           reminders: { enabled: true, defaultDays: 1 },
           supperClub: false,
+          chat: true,
         },
+        messagesOn: true,
       }),
     ),
   );

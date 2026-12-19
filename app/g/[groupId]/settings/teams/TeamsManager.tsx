@@ -32,6 +32,7 @@ import {
 import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
+import { TeamChatHelp } from "@/components/messages/TeamChatHelp";
 import { TeamRosterDialog } from "./TeamRosterDialog";
 import { DeleteTeamDialog } from "./DeleteTeamDialog";
 import { PERMISSION_COPY, teamRosterAccess, type GroupPermission } from "@/lib/groups/permissions";
@@ -47,6 +48,7 @@ interface TeamFormState {
   color: string;
   icon: string;
   is_serving_role: boolean;
+  chat_enabled: boolean;
 }
 
 const EMPTY_FORM: TeamFormState = {
@@ -55,6 +57,7 @@ const EMPTY_FORM: TeamFormState = {
   color: siteConfig.colors.primary,
   icon: "users",
   is_serving_role: false,
+  chat_enabled: true,
 };
 
 function fromTeam(t: MemberGroup): TeamFormState {
@@ -64,6 +67,7 @@ function fromTeam(t: MemberGroup): TeamFormState {
     color: t.color || siteConfig.colors.primary,
     icon: t.icon || "users",
     is_serving_role: t.is_serving_role ?? false,
+    chat_enabled: t.chat_enabled ?? true,
   };
 }
 
@@ -87,6 +91,8 @@ interface TeamsManagerProps {
   isLeader: boolean;
   /** Teams the viewer leads. */
   ledTeamIds: string[];
+  /** The church's Messages switch; off, no team chat switch is shown. */
+  messagesOn: boolean;
   /** The group's serving settings, shown under its teams. */
   children?: ReactNode;
 }
@@ -97,6 +103,7 @@ export function TeamsManager({
   prayerTeamId,
   isLeader,
   ledTeamIds,
+  messagesOn,
   children,
 }: TeamsManagerProps) {
   const [teams, setTeams] = useState<MemberGroup[]>([]);
@@ -259,11 +266,25 @@ export function TeamsManager({
         .eq("id", editing.id)
         .eq("group_id", groupId)
         .select("id");
-      setSaving(false);
       if (error || !data?.length) {
+        setSaving(false);
         toast.error(failureMessage("save the team"));
         return;
       }
+      // The chat switch is written only by team_chat_set(), which decides who may set it.
+      if (messagesOn && form.chat_enabled !== (editing.chat_enabled ?? true)) {
+        const { error: chatError } = await supabase.rpc("team_chat_set", {
+          _team_id: editing.id,
+          _on: form.chat_enabled,
+        });
+        if (chatError) {
+          setSaving(false);
+          toast.error(failureMessage("save the team chat setting"));
+          loadTeams();
+          return;
+        }
+      }
+      setSaving(false);
       toast.success("Team updated.");
     } else {
       const nextOrder =
@@ -455,6 +476,8 @@ export function TeamsManager({
                     <ServingSettingsDialog
                       teamId={team.id}
                       settings={settingsByTeam[team.id] ?? null}
+                      // The team's chat switch is in Edit team here, for every team.
+                      chatEnabled={null}
                     />
                   )}
                   <Button
@@ -525,7 +548,7 @@ export function TeamsManager({
       />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {editing ? "Edit team" : "Add team"}
@@ -605,6 +628,21 @@ export function TeamsManager({
                 }
               />
             </div>
+
+            {messagesOn && editing && (
+              <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                <div className="space-y-0.5">
+                  <Label htmlFor="t_chat">Team chat</Label>
+                  <TeamChatHelp id="t_chat_help" />
+                </div>
+                <Switch
+                  id="t_chat"
+                  checked={form.chat_enabled}
+                  aria-describedby="t_chat_help"
+                  onCheckedChange={(v) => setForm({ ...form, chat_enabled: v })}
+                />
+              </div>
+            )}
           </div>
 
           <DialogFooter className="flex sm:justify-between">

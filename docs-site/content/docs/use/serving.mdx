@@ -14,6 +14,8 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
   - "mobile/src/screens/serving/**"
   - "mobile/src/app/serving-link.tsx"
+  - "components/messages/**"
+  - "lib/messages/web.ts"
 ---
 
 ## How serving works
@@ -32,6 +34,10 @@ Select **Serving** in the menu. The page has two lists:
 Each team shows who is on it in one short line: up to 5 photos, then the count, such as **12 people**, and under it the team lead by name, such as **Team lead: Ana Ruiz**. A team with more than one lead names the first and counts the rest, such as **Team leads: Ana Ruiz and 1 more**. A team with nobody on it says **No one is on this team yet.**
 
 Select a team to open its dates. Under the dates, **Team members** lists everyone on the team, one person per row, with **Team lead** beside a lead. A team under **Teams** that you can't open has **Show all** on its card instead, which lists everyone the same way, and **Show less** to close the list.
+
+## Team chat
+
+When your church has Messages on and the team's chat is on, a team's page shows **Team chat** with **Open in the app** to the people on the team. You read and send its messages in the phone app. For now **Open in the app** opens the Messages page, which links to the iPhone app in the App Store. When signing up is off for a team you're on, its page doesn't open for you, so its **Team chat** shows on the group's [Home](/docs/use/group-home#group-chat). See [Messages](/docs/use/messages#group-chats-and-team-chats).
 
 ## Take a date
 
@@ -110,7 +116,7 @@ Supper club emails are separate from serving emails. See [Supper club](/docs/use
 
 Team leads, leaders and members with **Manage teams** see more on a team's page:
 
-- **Team settings**: turn **People can sign up** on or off, choose the **Serving dates** (**Rolling**, the next number of weeks, required in **Next**, or **Set dates**, required in **From** and **To**), choose **Ask for more weeks?**, and choose the **Reminder email days** and **Reminder email time**. The time is in the church's time zone.
+- **Team settings**: turn **People can sign up** on or off, choose the **Serving dates** (**Rolling**, the next number of weeks, required in **Next**, or **Set dates**, required in **From** and **To**), choose **Ask for more weeks?**, and choose the **Reminder email days** and **Reminder email time**. The time is in the church's time zone. When the church has Messages on, **Team chat** turns the team's chat on or off.
 - **Email the team**: send the team the dates that are still open. **Add a personal note** can be left empty.
 - **Add someone** on an open date, and **Change** on a date a leader filled: put a person on the team on a date, or a couple who are both on the team. Someone in the group who isn't on the team can be chosen there too, which adds them to the team. Leaders, members with **Manage members** and church admins also see **Add someone new** there, to add someone who isn't in the group yet and put them on the date in one step. See [Put someone on a date](/docs/administer/teams#put-someone-on-a-date) and [Add someone new](/docs/administer/teams#add-someone-new).
 - The team roster, under **Team members**: add and remove members. On the prayer team, only a leader or the team's lead changes it. Everyone else sees **Team members** as a list to read.
@@ -133,7 +139,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Ser
 - Coming back to **Serving** or a team's page shows dates taken or freed since you left it.
 - Team leads, leaders and members with **Manage teams** can remove anyone from a date, and run the team from its page as under [Run a team](#run-a-team):
   - **Email the team** opens the open dates the email lists, with **Add a personal note**, and a send button that names how many members it reaches. The email goes out from two42 the same as on the web. When every date is covered, the page says **Every date is covered.**
-  - **Team settings** opens the same settings as on the web, with **Cancel** and **Save**. While the church has Messages on it also has a **Team chat** switch, in the app only, saved with **Save**: "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined." If only the chat change fails, the app says "The other settings were saved. Couldn’t change Team chat. Try again." and the switch shows as it was. A team lead can remove anyone's message in the team's chat; see [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).
+  - **Team settings** opens the same settings as on the web, with **Cancel** and **Save**. While the church has Messages on it also has a **Team chat** switch, as on the web, saved with **Save**: "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined." If only the chat change fails, the app says "The other settings were saved. Couldn’t change Team chat. Try again." and the switch shows as it was. A team lead can remove anyone's message in the team's chat; see [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).
   - **Team members** lists who is on the team. **Add person** opens the rest of the group with a search bar and **Add** on each person; when someone's spouse is in the group too, the app asks **Also add** them. **…** beside someone who isn't a team lead has **Remove from team**, which asks first.
   - **Put someone on a date** opens the team on the web, where **Add someone** and **Add someone new** are.
   - On a team that gives permissions, only a leader changes **Team members** and has **Put someone on a date**. A team lead or a member with **Manage teams** sees "Only a leader changes who is on a team that gives permissions." there and **Team members** as a list to read, and a leader's **Team members** carries the same line. Giving a team permissions is on the web only.

@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PAGE_PATTERNS, pagePattern, patternOnly, patternUrl } from "./pagePattern";
+import { PAGE_PATTERNS, UNMEASURED_PAGES, pagePattern, patternOnly, patternUrl } from "./pagePattern";
 
 const ORIGIN = "https://two42.io";
 const TAIL = "?next=/x&email=a@b.co#frag";
@@ -29,8 +29,12 @@ function sampleOf(pattern: string) {
 }
 
 describe("PAGE_PATTERNS", () => {
-  it("lists exactly the pages under app/", () => {
-    expect([...PAGE_PATTERNS].sort()).toEqual(derived);
+  it("lists exactly the pages under app/, with the unmeasured ones named apart", () => {
+    expect([...PAGE_PATTERNS, ...UNMEASURED_PAGES].sort()).toEqual(derived);
+  });
+
+  it.each(UNMEASURED_PAGES)("sends nothing for the unmeasured page %s", (path) => {
+    expect(pagePattern(path)).toBeNull();
   });
 
   it("holds no catch-all segment, which the matcher cannot place", () => {
@@ -39,7 +43,7 @@ describe("PAGE_PATTERNS", () => {
 });
 
 describe("pagePattern", () => {
-  it.each(derived)("reduces an address under %s to the pattern", (pattern) => {
+  it.each([...PAGE_PATTERNS])("reduces an address under %s to the pattern", (pattern) => {
     const { path, ids } = sampleOf(pattern);
     expect(pagePattern(path)).toBe(pattern);
 

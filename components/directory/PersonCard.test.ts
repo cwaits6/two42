@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PersonCard } from "./PersonCard";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+let messagesOn = false;
+vi.mock("@/components/layout/SidebarContext", () => ({ useMessagesOn: () => messagesOn }));
+
+const { PersonCard } = await import("./PersonCard");
 import type { DirectoryProfile } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,11 +36,13 @@ const profile = {
   groups: [],
 } as unknown as DirectoryProfile;
 
-async function render(viewerId?: string, shown: DirectoryProfile = profile) {
+async function render(viewerId?: string, overrides: Partial<DirectoryProfile> = {}) {
   await act(async () => {
-    root.render(createElement(PersonCard, { profile: shown, family: null, viewerId }));
+    root.render(createElement(PersonCard, { profile: { ...profile, ...overrides }, family: null, viewerId }));
   });
 }
+
+const messageLink = () => [...host.querySelectorAll("a")].find((a) => a.textContent === "Message");
 
 const editLink = () =>
   [...host.querySelectorAll("a")].find((a) => a.textContent === "Edit my details");
@@ -58,7 +64,7 @@ describe("PersonCard", () => {
   });
 
   it("opens the person's photo from a button named for them", async () => {
-    await render(undefined, { ...profile, avatar_url: "https://signed/avatar.jpg?token=t" });
+    await render(undefined, { avatar_url: "https://signed/avatar.jpg?token=t" });
     const button = host.querySelector<HTMLButtonElement>('button[aria-label="View photo of Sam Mockingham"]');
     expect(button).not.toBeNull();
     await act(async () => button!.click());
@@ -69,5 +75,36 @@ describe("PersonCard", () => {
     await render();
     expect(host.querySelector('button[aria-label^="View photo"]')).toBeNull();
     expect(host.textContent).toContain("SM");
+  });
+});
+
+describe("PersonCard Message", () => {
+  beforeEach(() => {
+    messagesOn = true;
+  });
+
+  it("links to the person's conversation, by id only", async () => {
+    await render("someone-else");
+    expect(messageLink()?.getAttribute("href")).toBe("/messages?with=me");
+  });
+
+  it("is absent while the church has Messages off", async () => {
+    messagesOn = false;
+    await render("someone-else");
+    expect(messageLink()).toBeUndefined();
+  });
+
+  it("is absent on the viewer's own entry and in the profile preview", async () => {
+    await render("me");
+    expect(messageLink()).toBeUndefined();
+    await render();
+    expect(messageLink()).toBeUndefined();
+  });
+
+  it("is absent for a person without an account, and for a pending person", async () => {
+    await render("someone-else", { has_login: false });
+    expect(messageLink()).toBeUndefined();
+    await render("someone-else", { role: "pending" });
+    expect(messageLink()).toBeUndefined();
   });
 });

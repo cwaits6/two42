@@ -57,6 +57,12 @@ function query(table: string) {
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query }) }));
+// The church's switch is read from the caller's own organizations row, which has no org_id to filter on.
+let messagesOn: boolean;
+vi.mock("@/lib/messages/web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/messages/web")>()),
+  getMessagesOn: async () => messagesOn,
+}));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "user-1" }) }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => zone }));
 vi.mock("@/lib/prayer/keys", () => ({ loadPrayerKeys: () => prayerKeys }));
@@ -184,6 +190,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   zone = "America/New_York";
   prayerKeys = KEYS;
+  messagesOn = true;
   filtersByTable = {};
   reads = {
     profiles: { data: { org_id: ORG, preferred_name: null, first_name: "Ann" }, error: null },
@@ -258,11 +265,55 @@ describe("GroupDashboard", () => {
         "announcements",
         "prayer_wall",
         "group_join_requests",
+        "group_settings",
       ],
       "eq:group_id",
     );
     expectOnGroup(["serving_signups", "serving_team_settings"], "eq:teams.group_id");
     expect(filtersByTable.prayer_wall).toHaveLength(3);
+  });
+
+  it("offers the group chat, by the group's id, while both switches are on", async () => {
+    const hrefs = async () => elementsOf<{ href: string }>(await render(), Link).map((link) => link.props.href);
+    expect(await hrefs()).toContain("/messages?group=b");
+
+    reads.group_settings = { data: { chat_enabled: false }, error: null };
+    expect(await hrefs()).not.toContain("/messages?group=b");
+
+    reads.group_settings = { data: null, error: { code: "57014", message: "timeout" } };
+    expect(await hrefs()).not.toContain("/messages?group=b");
+  });
+
+  it("offers the person's own team chats whose team page they can't open, and no roster", async () => {
+    let signupsOn = false;
+    reads.team_members = (filters) =>
+      filters["eq:profile_id"] === "user-1" && filters["eq:is_leader"] === false
+        ? { data: [{ teams: { id: "t1", name: "Welcome team", group_id: "b", chat_enabled: true } }], error: null }
+        : { data: [], error: null };
+    reads.serving_team_settings = (filters) =>
+      filters["eq:teams.group_id"] === undefined && signupsOn
+        ? { data: [{ team_id: "t1" }], error: null }
+        : { data: [], error: null };
+
+    const tree = await render();
+    expect(linkHrefs(tree)).toContain("/messages?team=t1");
+    expect(texts(tree).join("")).toContain("For everyone on Welcome team.");
+    expect(filtersByTable.team_members.some((f) => f["eq:org_id"] === ORG && f["eq:teams.group_id"] === "b")).toBe(true);
+
+    signupsOn = true;
+    expect(linkHrefs(await render())).not.toContain("/messages?team=t1");
+
+    signupsOn = false;
+    expect(linkHrefs(await render(LEADER))).not.toContain("/messages?team=t1");
+
+    messagesOn = false;
+    expect(linkHrefs(await render())).not.toContain("/messages?team=t1");
+  });
+
+  it("offers no group chat while the church has Messages off", async () => {
+    messagesOn = false;
+    const tree = await render();
+    expect(elementsOf<{ href: string }>(tree, Link).map((link) => link.props.href)).not.toContain("/messages?group=b");
   });
 
   it("keeps the empty states for a group with nothing at all, with the add actions for a leader only", async () => {

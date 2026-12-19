@@ -13,6 +13,7 @@ import {
   Home,
   Mail,
   MapPin,
+  MessageCircle,
   MessageSquare,
   Pencil,
   Phone,
@@ -31,6 +32,8 @@ import {
   showsHouseholdPhone,
 } from "@/components/directory/utils";
 import { LiveHideButton, LiveUnavailableNote, NOT_AVAILABLE, useLiveControls } from "@/components/directory/LiveDetailsContext";
+import { useMessagesOn } from "@/components/layout/SidebarContext";
+import { messagesHref } from "@/lib/messages/links";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import type { ComponentType, ReactNode } from "react";
 
@@ -78,6 +81,13 @@ export function PersonCard({ profile, family, viewerId }: PersonCardProps) {
   const live = useLiveControls()?.live;
   const birthdaySlot = live?.people[profile.id]?.birthday;
   const ownBirthday = live?.canHide.person === profile.id;
+  // Only someone who can sign in has the app to be messaged in, and nobody messages themselves.
+  const canMessage =
+    useMessagesOn() &&
+    viewerId !== undefined &&
+    profile.id !== viewerId &&
+    profile.has_login !== false &&
+    profile.role !== "pending";
   const addressUnavailable = !address && !!family && live?.households[family.id]?.address?.state === "unavailable";
 
   const avatar = (
@@ -240,6 +250,12 @@ export function PersonCard({ profile, family, viewerId }: PersonCardProps) {
           <Link href={EDIT_MY_DETAILS_HREF} className={buttonVariants()}>
             <Pencil aria-hidden="true" />
             Edit my details
+          </Link>
+        )}
+        {canMessage && (
+          <Link href={messagesHref({ with: profile.id })} className={buttonVariants({ variant: "outline" })}>
+            <MessageCircle aria-hidden="true" />
+            Message
           </Link>
         )}
         <Button

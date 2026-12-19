@@ -248,6 +248,8 @@ export interface MemberGroup {
   display_order: number;
   /** Listed on the Serve page as a standing role/team */
   is_serving_role: boolean;
+  /** The team's chat in the phone app; set only through team_chat_set(). */
+  chat_enabled: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -479,6 +481,8 @@ export interface GroupSettings {
   event_reminder_default_days: number;
   /** Shows the Supper club page in the group; off hides it and keeps every rotation. */
   supper_club_enabled: boolean;
+  /** The group's chat in the phone app; off hides it and stops delivery, and keeps its history. */
+  chat_enabled: boolean;
   updated_by: string | null;
   updated_at: string;
 }

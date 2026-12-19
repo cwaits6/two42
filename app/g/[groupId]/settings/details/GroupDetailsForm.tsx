@@ -19,6 +19,7 @@ import { CalendarSubscriptionCard } from "./CalendarSubscriptionCard";
 import { colorError, detailsChanges, type DetailsFields } from "./detailsChanges";
 import { SupperClubCard } from "./SupperClubCard";
 import { EventRemindersCard } from "./EventRemindersCard";
+import { GroupChatCard } from "./GroupChatCard";
 
 type FieldErrors = { name?: string; color?: string };
 
@@ -29,12 +30,15 @@ export function GroupDetailsForm({
   initialName,
   initialDescription,
   initialFields,
+  messagesOn,
 }: {
   groupId: string;
   cancelHref: string;
   initialName: string;
   initialDescription: string | null;
   initialFields: DetailsFields;
+  /** The church's Messages switch; off, the group's chat switch has nothing to control and is not shown. */
+  messagesOn: boolean;
 }) {
   const router = useRouter();
   const [savedGroup, setSavedGroup] = useState({
@@ -135,6 +139,7 @@ export function GroupDetailsForm({
         calendar: sent.calendar,
         reminders: sent.reminders,
         supperClub: sent.supperClub,
+        chat: sent.chat,
       }));
     }
 
@@ -221,6 +226,8 @@ export function GroupDetailsForm({
       <EventRemindersCard values={draft.reminders} onChange={(next) => setField("reminders", next)} />
 
       <SupperClubCard enabled={draft.supperClub} onChange={(next) => setField("supperClub", next)} />
+
+      {messagesOn && <GroupChatCard enabled={draft.chat} onChange={(next) => setField("chat", next)} />}
 
       <div className="space-y-3">
         <p aria-live="polite" className="min-h-6 text-base text-muted-foreground">

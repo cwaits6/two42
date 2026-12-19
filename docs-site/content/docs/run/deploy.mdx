@@ -147,6 +147,10 @@ Optional. Without a key, people type a location as plain text, and the calendar'
 
 A person can always keep what they typed instead of picking a suggestion.
 
+## Link the phone app from Messages
+
+Optional. When a church admin turns **Messages** on, members get a **Messages** page that explains Messages and links to the iPhone app in the App Store, and says the Android app is coming soon. It doesn't open the phone app. Signed out, `/messages` goes to sign-in like the app's other pages. To put the App Store link under **Get the app** there, set `NEXT_PUBLIC_APP_STORE_URL` to the app's listing and build again. Unset, the page has no store link and says so. See [Environment variables](/docs/run/environment#site).
+
 ## Deploy from GitHub Actions
 
 This repository deploys only from GitHub Actions. Pull requests get no deployment: CI builds the app and the docs site, and the ZAP baseline scan runs against a local build. A push to `main` deploys staging, and only a release deploys production. Production's website can wait for the iPhone app of the same release to be live on the App Store ([Hold the website for the App Store](#hold-the-website-for-the-app-store)). A fork can use the same workflows with its own projects and secrets.

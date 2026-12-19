@@ -76,6 +76,10 @@ If the key is set and Resend still refuses the send, check `NEXT_PUBLIC_EMAIL_FR
 
 `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` holds a placeholder, such as the one in `.env.example`. Any non-empty value loads Google Maps with it. Clear it to leave maps out, or set a real key as in [Set up event locations](/docs/run/deploy#set-up-event-locations).
 
+## The Messages page has no store link
+
+**Get the app** links the App Store only when `NEXT_PUBLIC_APP_STORE_URL` is set to an `https://apps.apple.com/` address. Any other value is ignored, and the page says there's no App Store link yet. It is built into the app, so a change takes a new build. There is no Google Play link: the page says the Android app is coming soon. If the page itself can't be opened, **Messages** is off in the church's settings.
+
 ## Creating the first user fails with "signup rejected"
 
 Adding a user under Authentication → Users fails with `signup rejected: no approved access request or invite` when there is no approved access request for that email. A trigger on new Auth users refuses any email without one. Insert the approved request first, as in [Add the first church admin](/docs/run/deploy#add-the-first-church-admin).

@@ -26,6 +26,8 @@ import {
 } from "@/components/serving/ServingSchedule";
 import { ServingHistory, type HistoryEntry } from "@/components/serving/ServingHistory";
 import { EmailTeamButton } from "@/components/serving/EmailTeamButton";
+import { ChatEntry } from "@/components/messages/ChatEntry";
+import { getMessagesOn } from "@/lib/messages/web";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamDot } from "@/components/serving/TeamDot";
 import type { RosterMember } from "@/components/serving/RoleRoster";
@@ -78,7 +80,7 @@ export default async function ServingSchedulePage({
 
   if (!user) redirect("/login");
 
-  const [{ data: profile }, { data: team }, { data: settings }] =
+  const [{ data: profile }, { data: team }, { data: settings }, messagesOn] =
     await Promise.all([
       supabase
         .from("profiles")
@@ -87,7 +89,7 @@ export default async function ServingSchedulePage({
         .single(),
       supabase
         .from("teams")
-        .select("id, name, description, color")
+        .select("id, name, description, color, chat_enabled")
         .eq("id", teamId)
         .eq("group_id", group.id)
         .maybeSingle(),
@@ -96,6 +98,7 @@ export default async function ServingSchedulePage({
         .select("*")
         .eq("team_id", teamId)
         .maybeSingle(),
+      getMessagesOn(),
     ]);
 
   if (!profile || profile.role === "pending") redirect("/dashboard");
@@ -356,6 +359,8 @@ export default async function ServingSchedulePage({
             }
           : null
       }
+      // With Messages off for the church the team's switch has nothing to control.
+      chatEnabled={messagesOn ? team.chat_enabled : null}
     />
   );
 
@@ -391,6 +396,9 @@ export default async function ServingSchedulePage({
           Only people on this team can sign up. Ask a leader or the team lead to add you.
         </p>
       )}
+
+      {/* The team's chat is its members' only, the same people the server delivers it to. */}
+      {messagesOn && team.chat_enabled && isMember && <ChatEntry kind="team" id={teamId} className="mb-6" />}
 
       {scheduleUnavailable ? (
         <ErrorState thing="the schedule" />

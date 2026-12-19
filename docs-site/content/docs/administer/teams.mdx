@@ -22,6 +22,8 @@ sources:
   - "lib/groups/permissions.ts"
   - "lib/groups/permissionSources.ts"
   - "mobile/src/shared/teamPermissions.ts"
+  - "components/messages/**"
+  - "lib/messages/**"
 ---
 
 ## What a team is
@@ -38,6 +40,17 @@ A team that is a **Serving role** is listed on the group's **Serving** page with
 4. Choose **Add team**.
 
 Use **Move up** and **Move down** to set the order teams are listed in. Choose **Edit** to change a team.
+
+## Turn a team's chat on or off
+
+When a church admin has turned **Messages** on, every team has one team chat in the two42 phone app, for everyone on the team. It starts on.
+
+- In **Group settings**, open **Teams**, choose **Edit** on the team, set **Team chat** and choose **Save changes**. This is for leaders and members with **Manage teams**, and works for every team.
+- On a team's page under **Serving**, open **Team settings**, set **Team chat** and choose **Save settings**. This is for the team's leads too.
+
+Turning it off hides the chat in the app and stops new messages. The messages already sent are kept, on members' phones and on the server, and show again when you turn it back on.
+
+Adding someone to the team adds them to its chat, and removing them takes them out. New members see messages from when they joined: earlier messages were never encrypted for their phone. See [Messages](/docs/use/messages#group-chats-and-team-chats).
 
 ## Delete a team
 
@@ -87,8 +100,9 @@ The team's card, and its page under **Serving**, then list what its members get,
 - **Ask for more weeks?**: how many following weeks a sign-up offers in one go: **No**, or **1 more** to **3 more**.
 - **Reminder email days**: the days of the week the team's reminder emails go out.
 - **Reminder email time**: the hour they go out, from **6:00 AM** to **9:00 PM** in the church's time zone. It starts at **9:00 AM**.
+- **Team chat**: on the team's page under **Serving**, when the church has Messages on. See [Turn a team's chat on or off](#turn-a-teams-chat-on-or-off).
 
-Choose **Save settings**.
+Choose **Save settings**. If the **Team chat** change can't be saved, the other settings still are: the message says so, and **Team chat** shows as it was.
 
 Reminder emails go to the people on the next serving date. Sending them is the job of the scheduled edge functions; see [Edge functions](/docs/run/edge-functions).
 
@@ -178,7 +192,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Every
 - Tap a team to open its members. **…** on a team has **Members**, **Team settings** for a serving role, **Edit**, **Move up** and **Move down**. **Delete team** is at the end of **Edit team**, and asks first with the same words as on the web.
 - On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included: on a team that gives permissions, only a leader sees **Add person** and **…** beside a name. Giving a team permissions is on the web only. Coming back to a team or to **Teams** shows any change made since you left it.
 - **Serving emails** and **Who has served** are under the teams. **Who has served** lists each member with their total and their turns on each team.
-- **Team settings** has a **Team chat** switch, in the app only, while the church has Messages on. It gives everyone on the team one chat in the app; turning it off hides the chat and stops new messages, and keeps the messages already sent for when it is back on. A team lead, a leader, a member with **Manage teams** or a church admin can change it. See [Group chats and team chats](/docs/use/messages#group-chats-and-team-chats).
+- **Team settings** has a **Team chat** switch, as on the web, while the church has Messages on. It gives everyone on the team one chat in the app; turning it off hides the chat and stops new messages, and keeps the messages already sent for when it is back on. A team lead, a leader, a member with **Manage teams** or a church admin can change it. See [Group chats and team chats](/docs/use/messages#group-chats-and-team-chats).
 - On a team's page under **Serving**, team leads, leaders and members with **Manage teams** have **Email the team**, **Team settings** and **Team members**, and can remove anyone from a date. A member who cancels on a date that someone who isn't their spouse is on too comes off it alone, as on the web.
 
 See [iPhone app](/docs/run/iphone-app#serving).

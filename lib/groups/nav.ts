@@ -8,12 +8,14 @@ import {
   swapGroupInPath,
   type ActiveGroup,
 } from "@/lib/groups/active";
+import { MESSAGES_PATH } from "@/lib/messages/links";
 
 export type IconName =
   | "home"
   | "calendar"
   | "directory"
   | "announcements"
+  | "messages"
   | "lectures"
   | "about"
   | "serving"
@@ -33,6 +35,8 @@ export type SidebarLink = {
   quiet?: true;
   /** Waiting on the viewer; never zero. */
   count?: number;
+  /** What the count is of, for a screen reader; "waiting" when absent. */
+  countNoun?: "unread";
 };
 
 export type SwitcherRow = {
@@ -74,6 +78,10 @@ export type SidebarInput = {
   /** The viewer's groups whose leader turned the Supper club on. */
   supperClubGroupIds?: readonly string[];
   orgName: string;
+  /** The church's Messages switch, for a person who is not pending. */
+  messagesOn?: boolean;
+  /** The viewer's conversations with something new; null at zero or when not counted. */
+  unreadMessages?: number | null;
 };
 
 const GAP: SidebarItem = { kind: "gap" };
@@ -86,6 +94,17 @@ const FIND_A_GROUP: SidebarLink = {
   icon: "find-a-group",
   quiet: true,
 };
+
+/** Messages is the church's, not a group's, so its address carries no group. */
+function messagesLinks(input: SidebarInput): SidebarLink[] {
+  if (!input.messagesOn) return [];
+  const messages: SidebarLink = { kind: "link", href: MESSAGES_PATH, label: "Messages", icon: "messages" };
+  if (input.unreadMessages) {
+    messages.count = input.unreadMessages;
+    messages.countNoun = "unread";
+  }
+  return [messages];
+}
 
 /**
  * A group's pages in their three clusters. `churchBase` is where Home,
@@ -105,6 +124,7 @@ function groupPages(group: ActiveGroup, churchBase: string, input: SidebarInput)
     home,
     link(churchBase, "/calendar", "Calendar", "calendar"),
     link(groupBase, "/announcements", "Announcements", "announcements"),
+    ...messagesLinks(input),
     GAP,
     link(groupBase, "/prayer", "Prayer", "prayer"),
     link(groupBase, "/lectures", "Lessons", "lectures"),
@@ -162,7 +182,8 @@ export function buildSidebar(input: SidebarInput): SidebarItem[] {
   const { memberships, activeGroup, discoveryOn } = input;
 
   if (memberships.length === 0) {
-    return discoveryOn ? [HOME, GAP, FIND_A_GROUP] : [HOME];
+    const pages = [HOME, ...messagesLinks(input)];
+    return discoveryOn ? [...pages, GAP, FIND_A_GROUP] : pages;
   }
 
   if (memberships.length === 1) {
@@ -178,6 +199,7 @@ export function buildSidebar(input: SidebarInput): SidebarItem[] {
       switcherBlock(null, input),
       HOME,
       { kind: "link", href: "/calendar", label: "Calendar", icon: "calendar" },
+      ...messagesLinks(input),
       GAP,
       { kind: "link", href: "/directory", label: "Directory", icon: "directory" },
     ];

@@ -1,5 +1,13 @@
-/** A row's waiting number: shown beside the label, and read with it by a screen reader. */
-export function WaitingCount({ count, collapsed }: { count: number; collapsed: boolean }) {
+/** A row's number: shown beside the label, and read with it by a screen reader. */
+export function WaitingCount({
+  count,
+  collapsed,
+  noun = "waiting",
+}: {
+  count: number;
+  collapsed: boolean;
+  noun?: "waiting" | "unread";
+}) {
   return (
     <>
       {!collapsed && (
@@ -10,7 +18,7 @@ export function WaitingCount({ count, collapsed }: { count: number; collapsed: b
           {count}
         </span>
       )}
-      <span className="sr-only">, {count} waiting</span>
+      <span className="sr-only">, {count} {noun}</span>
     </>
   );
 }

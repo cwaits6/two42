@@ -14,6 +14,10 @@ interface SidebarContextValue {
   waitingRequests: number | null;
   /** Requests to join waiting on each group the viewer leads; a group is absent when it could not be counted. */
   groupWaitingRequests: Record<string, number>;
+  /** The church's Messages switch, for a signed-in person who is not pending. */
+  messagesOn: boolean;
+  /** The viewer's conversations with something new; null when Messages is off or they could not be counted. */
+  unreadMessages: number | null;
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
 }
@@ -30,9 +34,11 @@ export function SidebarProvider({
   waitingRequests = null,
   groupWaitingRequests = NO_GROUP_COUNTS,
   supperClubGroupIds = NO_GROUPS,
+  messagesOn = false,
+  unreadMessages = null,
   children,
 }: Pick<SidebarContextValue, "account" | "hasServingAccess" | "orgName"> &
-  Partial<Pick<SidebarContextValue, "waitingRequests" | "groupWaitingRequests" | "supperClubGroupIds">> & {
+  Partial<Pick<SidebarContextValue, "waitingRequests" | "groupWaitingRequests" | "supperClubGroupIds" | "messagesOn" | "unreadMessages">> & {
     children: React.ReactNode;
   }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -45,6 +51,8 @@ export function SidebarProvider({
         orgName,
         waitingRequests,
         groupWaitingRequests,
+        messagesOn,
+        unreadMessages,
         collapsed,
         setCollapsed,
       }}
@@ -64,6 +72,11 @@ export function useGroupWaitingRequests(groupId: string | null | undefined): num
   const counts = useContext(SidebarContext)?.groupWaitingRequests;
   const count = groupId ? counts?.[groupId] : undefined;
   return count ? count : null;
+}
+
+/** Whether to offer Messages; false outside the frame. */
+export function useMessagesOn(): boolean {
+  return useContext(SidebarContext)?.messagesOn ?? false;
 }
 
 export function useSidebar() {

@@ -88,6 +88,7 @@ describe("getGroupSettings", () => {
         event_reminders_enabled: false,
         event_reminder_default_days: 7,
         supper_club_enabled: true,
+        chat_enabled: false,
       },
       error: null,
     });
@@ -100,6 +101,7 @@ describe("getGroupSettings", () => {
       event_reminders_enabled: false,
       event_reminder_default_days: 7,
       supper_club_enabled: true,
+      chat_enabled: false,
     });
   });
 

@@ -129,6 +129,14 @@ with the earlier message and a photo.
 message and the removal with it, removes the report's photo through the stack's
 Storage container (`E2E_STORAGE_CONTAINER`, beside `E2E_DB_CONTAINER`), and puts the
 Messages switch back as it was, even when the photo's removal fails.
+`messages-web.spec.ts` turns the church's Messages switch on (the seed default
+is off), sets Group B's chat to one unread sequence number and builds a Group B
+team (Leo as its lead, Henry as a member) through the same container in
+`beforeAll`; Zoe and Leo turn the group's and the team's chat off and on
+through the pages. `afterAll` turns Messages back off, puts the sequence
+number back to 0, turns Group B's, Group C's and the team's chat on and deletes
+the team. It writes no message, device or key. Set `E2E_DB_CONTAINER` to run it
+against another stack's container.
 The four `church-records-*.spec.ts` specs write no connection, link, setting or
 copied value themselves. Each builds a church of its own through the same
 container in `beforeAll` (`fixtures/recordsChurch.ts`: Fixture Records Church,
@@ -264,6 +272,7 @@ not covered here.
 | `church-records-households.spec.ts` | At 390 and 1280 wide the church admin sees the household suggestions under Ready to confirm and Check first, named from two42 only; they confirm the ready ones and turn on suggested children, which the next refresh reads from Rock. A household's primary and spouse each see the children the church's records suggest for their household, with the birthday and no year, while someone in another household sees none; with the children switch off, a suggestion still stored shows to nobody; the primary's Add to household puts the child among the household's people with no birth year stored, they aren't suggested again after a reload, and the refresh function then fetches the child's photo from Rock; the spouse's Dismiss leaves the child dismissed and gone after a reload |
 | `church-records-live.spec.ts`       | A church admin choosing Live is told how many details copied from the church's records it removes, and after confirming they are gone and the one a member changed stays. In a church that shows details live, a member's card shows their birthday from the church's records with Don't show, and Birthdays lists them under that month, read from the fake Rock at that moment; with the records unreachable the directory still loads, their card shows "Birthday — Not available right now" and Birthdays says so too; when the live request itself fails, the card says "Details from your church's records: Not available right now" rather than showing no details |
 | `church-records-intake.spec.ts`     | While the church sends nobody, profile setup's Contact step has no consent box; the church admin turns on sending new people with a write key and a workflow type the fake Rock lists; a person joining then sees Share my details with the church's office unticked, under the church's name, ticks it and finishes setup, and the fake Rock receives one workflow entry; the church admin sees one person sent |
+| `messages-web.spec.ts`              | At 390 and 1280, with the church's Messages switch on, a Group B member has Messages in the menu with "1 unread", opens the Messages page with the count, is offered Message on a person and Group chat on the group's Home; the group's leader and the team's lead turn their chat off and on and its members lose and get back the entry; a team member who isn't its lead and a group member who isn't a leader get no switch; a member of another group gets a 404 on Group B's Home, Details, Teams and team page, sees no chat entry for it and counts nothing from it; with the switch off there is no menu item, Message button, chat entry or switch, and `/messages` is a 404 |
 
 ## Adding a spec
 

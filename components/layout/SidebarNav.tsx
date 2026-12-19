@@ -12,6 +12,7 @@ import {
   Home,
   Info,
   Megaphone,
+  MessageCircle,
   SlidersHorizontal,
   Users,
   UtensilsCrossed,
@@ -32,6 +33,7 @@ const ICONS: Record<IconName, ComponentType<{ className?: string }>> = {
   calendar: Calendar,
   directory: Users,
   announcements: Megaphone,
+  messages: MessageCircle,
   lectures: BookOpen,
   about: Info,
   serving: HandHelping,
@@ -63,7 +65,8 @@ export function SidebarNav({ items, collapsed, onNavigate }: SidebarNavProps) {
   const renderLink = (item: SidebarLink) => {
     const active = isActive(item.href, item.exact);
     const Icon = ICONS[item.icon];
-    const named = item.count ? `${item.label}, ${item.count} waiting` : item.label;
+    const noun = item.countNoun ?? "waiting";
+    const named = item.count ? `${item.label}, ${item.count} ${noun}` : item.label;
     return (
       <Link
         href={item.href}
@@ -74,7 +77,7 @@ export function SidebarNav({ items, collapsed, onNavigate }: SidebarNavProps) {
       >
         <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
         <span className={collapsed ? "sr-only" : undefined}>{item.label}</span>
-        {item.count ? <WaitingCount count={item.count} collapsed={collapsed} /> : null}
+        {item.count ? <WaitingCount count={item.count} collapsed={collapsed} noun={noun} /> : null}
       </Link>
     );
   };
