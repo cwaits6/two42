@@ -146,9 +146,10 @@ traffic learns who talks to whom, when and how much, never what was said.
   remaining members commit its removal: from the next epoch it cannot open
   new messages. What it already held stays readable on it.
 - **After a compromise.** If someone copied a device's keys, the next commit
-  that device makes or receives moves the group to new keys they cannot
-  derive (MLS's post-compromise security), as long as the copy is not also
-  receiving and applying that commit.
+  that replaces that device's own leaf key moves the group to new keys they
+  cannot derive (MLS's post-compromise security), as long as the copy is not
+  also receiving and applying that commit. A commit that leaves that leaf as
+  it was does not.
 
 ### A break-in at the server
 

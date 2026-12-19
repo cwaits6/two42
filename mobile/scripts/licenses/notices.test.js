@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { build, copyrightLine, fontName, licenseIds } = require("./notices");
+const { build, copyrightLine, fontName, licenseIds, standardText } = require("./notices");
 
 const MIT_NOTICE = "MIT License\n\nCopyright (c) 2024 Ada Lovelace\n\nPermission is hereby granted, free of charge.";
 
@@ -91,6 +91,12 @@ describe("the open source notices", () => {
     const notices = build(tree({ packages }));
     expect(byName(notices, "no-file")).toMatchObject({ license: "ISC", copyright: "Copyright (c) Grace Hopper" });
     expect(textOf(notices, "no-file")).toMatch(/^ISC License\n\nCopyright \(c\) Grace Hopper\n\nPermission to use, copy, modify/);
+  });
+
+  it.each(["0BSD", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT"])("puts the copyright line in the %s standard text", (id) => {
+    const text = standardText(id, "Copyright (c) Grace Hopper", "no-file");
+    expect(text).toContain("Copyright (c) Grace Hopper\n");
+    expect(text).not.toMatch(/<[^>]+>/);
   });
 
   it("stores a text shared by two packages once", () => {

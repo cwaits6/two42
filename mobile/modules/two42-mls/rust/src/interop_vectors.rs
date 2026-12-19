@@ -288,7 +288,6 @@ fn messages() {
     let Some(vectors) = read::<Vec<Messages>>("messages.json") else {
         return;
     };
-    let mut identities = 0;
     for (i, v) in vectors.iter().enumerate() {
         round_trip_message(&format!("{i} mls_welcome"), &v.mls_welcome);
         round_trip_message(&format!("{i} mls_group_info"), &v.mls_group_info);
@@ -318,16 +317,12 @@ fn messages() {
             op::KEY_PACKAGE_IDENTITY,
             &crate::encode_fields(&[&v.mls_key_package]),
         );
-        match reply.first() {
-            Some(0) => identities += 1,
-            Some(&code) => assert_eq!(code, Failure::InvalidKeyPackage as u8, "{i}"),
-            None => panic!("{i}: an empty reply"),
-        }
+        assert_eq!(
+            reply.first(),
+            Some(&(Failure::InvalidKeyPackage as u8)),
+            "{i}"
+        );
     }
-    println!(
-        "messages.json: {} vectors round-tripped, {identities} key packages accepted",
-        vectors.len()
-    );
 }
 
 #[derive(Deserialize)]
