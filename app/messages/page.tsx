@@ -67,9 +67,7 @@ export default async function MessagesPage() {
               </a>
             </div>
           ) : (
-            <p className="text-base text-muted-foreground">
-              There&apos;s no App Store link here yet. Ask a church admin how to get the app.
-            </p>
+            <p className="text-base text-muted-foreground">The two42 iPhone app is coming soon.</p>
           )}
           <p className="text-base text-muted-foreground">The Android app is coming soon.</p>
 

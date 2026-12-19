@@ -120,6 +120,7 @@ for (const [device, viewport] of WIDTHS) {
         "1 conversation has new messages.",
       );
       await expect(page.getByRole("heading", { name: "Get the app" })).toBeVisible();
+      await expect(page.getByText("The two42 iPhone app is coming soon.")).toBeVisible();
       await expect(page.getByText("The Android app is coming soon.")).toBeVisible();
       await expect(page.getByRole("link", { name: "Google Play" })).toHaveCount(0);
     });

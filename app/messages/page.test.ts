@@ -106,7 +106,7 @@ describe("MessagesPage", () => {
     appStore = null;
     const page = await html();
     expect(page).not.toContain("apps.apple.com");
-    expect(page).toContain("There&#x27;s no App Store link here yet. Ask a church admin how to get the app.");
+    expect(page).toContain("The two42 iPhone app is coming soon.");
     expect(page).toContain("The Android app is coming soon.");
     expect(page).not.toContain("QR code");
   });
