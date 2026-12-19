@@ -33,7 +33,7 @@ export interface DirectoryContextValue {
   groupsByProfile: Record<string, string[]>;
   memberships: ActiveGroup[];
   activeGroupId: string | null;
-  /** The group a person is seen in here, named in a saved contact's notes: the scope's group, else the page's. */
+  /** The group named in a saved contact's notes: the scope's group, none church-wide, else the page's. */
   contactGroupId: string | null;
   orgName: string;
   basePath: string;
@@ -134,7 +134,7 @@ export function DirectoryProvider({
     groupsByProfile: data.groupsByProfile,
     memberships,
     activeGroupId,
-    contactGroupId: scope.kind === "group" ? scope.groupId : activeGroupId,
+    contactGroupId: scope.kind === "group" ? scope.groupId : scope.kind === "org" ? null : activeGroupId,
     orgName,
     basePath,
     currentUserId,

@@ -98,11 +98,16 @@ export default function Directory() {
 
   // Teams and labels belong to one group, so they filter only a scope that shows one.
   const scopedGroupId = choice.scope.kind === "group" ? choice.scope.groupId : null;
+  const churchWide = choice.scope.kind === "org";
+  // A contact saved church-wide names only the church.
+  const contactGroupId = scopedGroupId ?? (churchWide ? null : group.groupId);
   // A person opened from Members carries the group shown, for the member actions that group allows.
   const selection = useSelection<Open>((key) => {
     const [kind, id] = key.split(":");
     const path = `/g/${group.groupId}/directory/${kind}/${id}`;
-    return (kind === "person" && view === "members" && scopedGroupId ? `${path}?group=${scopedGroupId}` : path) as Href;
+    if (kind !== "person") return path as Href;
+    if (view === "members" && scopedGroupId) return `${path}?group=${scopedGroupId}` as Href;
+    return (churchWide ? `${path}?churchWide=1` : path) as Href;
   });
   const addsMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
   const roster = useGroupRoster(view === "members" ? scopedGroupId : null);
@@ -357,7 +362,7 @@ export default function Directory() {
                     controls={controls}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
-                      group: groups.find((g) => g.groupId === (scopedGroupId ?? group.groupId)) ?? null,
+                      group: groups.find((g) => g.groupId === contactGroupId) ?? null,
                       timeZone: viewer.timeZone,
                     })}
                     onMessage={messagePerson(openPerson.id)}

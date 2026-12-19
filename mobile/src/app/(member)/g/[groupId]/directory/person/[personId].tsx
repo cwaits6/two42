@@ -14,7 +14,11 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function PersonScreen() {
-  const { personId, group: groupId } = useLocalSearchParams<{ personId: string; group?: string }>();
+  const {
+    personId,
+    group: groupId,
+    churchWide,
+  } = useLocalSearchParams<{ personId: string; group?: string; churchWide?: string }>();
   const { viewer, group } = useGroup();
   const { groups } = useMember();
   const router = useRouter();
@@ -56,7 +60,7 @@ export default function PersonScreen() {
             controls={controls}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
             onSaveContact={saveFromDirectory(directory, {
-              group: groups.find((g) => g.groupId === (groupId ?? group.groupId)) ?? null,
+              group: groups.find((g) => g.groupId === (groupId ?? (churchWide ? null : group.groupId))) ?? null,
               timeZone: viewer.timeZone,
             })}
             onMessage={messagePerson(person.id)}
