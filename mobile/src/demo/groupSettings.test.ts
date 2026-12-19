@@ -30,9 +30,9 @@ describe("demo group settings", () => {
 
   it("starts every group with its chat on, and saves the switch", async () => {
     const { backend, viewer } = await signIn(LEADER);
-    expect((await backend.groupDetails(viewer, GROUP_B)).chatEnabled).toBe(true);
+    expect((await backend.groupDetails(viewer, GROUP_B)).fields.chat).toBe(true);
     await expect(backend.saveGroupDetails(viewer, GROUP_B, { settings: { chat_enabled: false } })).resolves.toEqual({ ok: true });
-    expect((await backend.groupDetails(viewer, GROUP_B)).chatEnabled).toBe(false);
+    expect((await backend.groupDetails(viewer, GROUP_B)).fields.chat).toBe(false);
   });
 
   it("titles the group's chat and its teams' chats with the group's saved name", async () => {

@@ -1,14 +1,13 @@
 import type { DetailsSave, GroupDetails } from "@/data/groupSettingsBackend";
 import { colorError, detailsChanges, type DetailsFields } from "@/shared/detailsChanges";
 
-/** What Details holds: the typed name and description, the fields its one Save writes, and the Group chat switch. */
-export type DetailsDraft = { name: string; description: string; fields: DetailsFields; chatEnabled: boolean };
+/** What Details holds: the typed name and description, and the fields its one Save writes. */
+export type DetailsDraft = { name: string; description: string; fields: DetailsFields };
 
 export const draftOf = (details: GroupDetails): DetailsDraft => ({
   name: details.name,
   description: details.description ?? "",
   fields: details.fields,
-  chatEnabled: details.chatEnabled,
 });
 
 /** What a Save sends: each part only when it differs from what is saved, the text trimmed as the web sends it. */
@@ -17,7 +16,6 @@ export function detailsSave(saved: DetailsDraft, draft: DetailsDraft): DetailsSa
   const description = draft.description.trim();
   const save: DetailsSave = { ...detailsChanges(saved.fields, draft.fields) };
   if (name !== saved.name || description !== saved.description) save.group = { name, description: description || null };
-  if (draft.chatEnabled !== saved.chatEnabled) save.settings = { ...save.settings, chat_enabled: draft.chatEnabled };
   return save;
 }
 
@@ -52,7 +50,7 @@ export function savedAfter(saved: DetailsDraft, sent: DetailsSave, landed: reado
       defaultDays: s.event_reminder_default_days ?? saved.fields.reminders.defaultDays,
     };
     next.fields.supperClub = s.supper_club_enabled ?? saved.fields.supperClub;
-    next.chatEnabled = s.chat_enabled ?? saved.chatEnabled;
+    next.fields.chat = s.chat_enabled ?? saved.fields.chat;
   }
   return next;
 }

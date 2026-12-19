@@ -41,8 +41,8 @@ describe("readGroupDetails", () => {
         calendar: { calendar_meeting_details: false, calendar_event_notes: true, calendar_event_location: true },
         reminders: { enabled: false, defaultDays: 7 },
         supperClub: true,
+        chat: false,
       },
-      chatEnabled: false,
     });
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
     expect(statements.find((s) => s.table === "group_settings")?.columns).toContain("chat_enabled");
@@ -56,8 +56,8 @@ describe("readGroupDetails", () => {
       calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
       reminders: { enabled: true, defaultDays: 1 },
       supperClub: false,
+      chat: true,
     });
-    expect(read.chatEnabled).toBe(true);
   });
 
   it.each(["groups", "event_calendars", "group_settings"])("fails rather than guess when %s can't be read", async (table) => {

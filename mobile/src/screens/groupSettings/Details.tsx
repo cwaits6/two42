@@ -235,8 +235,8 @@ function DetailsForm({ details, messagesOn }: { details: GroupDetails; messagesO
               <SwitchRow
                 label="Group chat"
                 detail={GROUP_CHAT_HELP}
-                value={draft.chatEnabled}
-                onChange={(chatEnabled) => setDraft((held) => ({ ...held, chatEnabled }))}
+                value={draft.fields.chat}
+                onChange={(chat) => setDraft((held) => ({ ...held, fields: { ...held.fields, chat } }))}
                 testID="details-group-chat"
               />
             </Card>
