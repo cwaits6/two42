@@ -32,6 +32,8 @@ export function ReplyThread({
   onLongPress,
   onReact,
   onClose,
+  onDismissed,
+  blockedNotice = null,
   children,
 }: {
   /** The original first, then its replies; empty keeps the view closed. */
@@ -48,6 +50,10 @@ export function ReplyThread({
   onLongPress: (message: ChatMessage) => void;
   onReact: (messageId: string, emoji: string) => void;
   onClose: () => void;
+  /** iOS: the view has finished closing, so a screen can open over the chat. */
+  onDismissed?: () => void;
+  /** Shown in place of the composer while the viewer has blocked the other person. */
+  blockedNotice?: string | null;
   /** Sheets opened from the thread: iOS presents them only from inside its modal. */
   children?: ReactNode;
 }) {
@@ -67,7 +73,7 @@ export function ReplyThread({
   }, [shown, still, drawn]);
   const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: drawn.get() }] }));
   return (
-    <Modal visible={!!original} transparent animationType="fade" onRequestClose={onClose} accessibilityViewIsModal>
+    <Modal visible={!!original} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismissed} accessibilityViewIsModal>
       <BlurView intensity={80} tint={dark ? "dark" : "light"} style={StyleSheet.absoluteFill} />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.page, { paddingTop: insets.top }]}>
         <View style={styles.top}>
@@ -132,6 +138,10 @@ export function ReplyThread({
           {original?.removedByChurch || original?.deleted ? (
             <Text variant="callout" color={colors.subtle} style={styles.closed} testID="reply-closed">
               {original.removedByChurch ? "Removed by the church. It can't be replied to." : "Deleted. It can't be replied to."}
+            </Text>
+          ) : original && blockedNotice ? (
+            <Text variant="callout" color={colors.subtle} style={styles.closed} testID="reply-blocked">
+              {blockedNotice}
             </Text>
           ) : original ? (
             <Composer

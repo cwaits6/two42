@@ -2,7 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
-import type { ConversationView, OpenConversation } from "@/data/messages/types";
+import type { ChatPerson, ConversationView, OpenConversation } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { displayName, initials } from "@/shared/names";
@@ -12,6 +12,7 @@ import { Avatar } from "@/ui/Avatar";
 import { Icon } from "@/ui/Icon";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
+import { showActionSheet } from "@/ui/actionSheet";
 
 import { markMessagesChanged } from "./messagesState";
 import { nameInitials } from "./people";
@@ -30,11 +31,29 @@ export function peopleTitle(kind: ConversationView["kind"]): string {
   return kind === "chat" ? "Chat members" : "People";
 }
 
+/** Block and Unblock, and a way to reach the church admins. */
+export type DetailsSafety = {
+  /** Null until the viewer's blocks are read. */
+  blocked: ReadonlySet<string> | null;
+  onToggleBlock: (person: ChatPerson, blocked: boolean) => void;
+  onContactChurch: () => void;
+};
+
 /**
- * Who is in the conversation, that it is encrypted, Mute or Unmute, and Leave chat for a chat.
+ * Who is in the conversation, that it is encrypted, Mute or Unmute, Safety, and Leave chat for a chat.
  * A group's or team's chat has no Leave: its people are the group's or the team's.
  */
-export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; conversation: OpenConversation; onLeft: () => void }) {
+export function ChatDetails({
+  viewer,
+  conversation,
+  onLeft,
+  safety,
+}: {
+  viewer: Viewer;
+  conversation: OpenConversation;
+  onLeft: () => void;
+  safety?: DetailsSafety;
+}) {
   const view = useStore(conversation);
   const [leaving, setLeaving] = useState(false);
   // A reply that lands after the person left this screen moves nobody; the leave itself still counts.
@@ -90,6 +109,24 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
     if (focused.current) onLeft();
   }
 
+  const direct = view.kind === "direct" ? (view.people[0] ?? null) : null;
+  const blockable = (person: ChatPerson) => !!safety?.blocked && !person.deleted;
+  function personActions(person: ChatPerson) {
+    if (!safety?.blocked || !blockable(person)) return;
+    const blocked = safety.blocked.has(person.id);
+    showActionSheet(
+      {
+        title: person.name,
+        options: [`${blocked ? "Unblock" : "Block"} ${person.firstName}`, "Cancel"],
+        cancelButtonIndex: 1,
+        destructiveButtonIndex: blocked ? undefined : 0,
+      },
+      (index) => {
+        if (index === 0) safety.onToggleBlock(person, blocked);
+      },
+    );
+  }
+
   return (
     <View style={styles.stack}>
       {view.name ? <Text variant="title">{view.name}</Text> : null}
@@ -106,6 +143,8 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
             key={person.id}
             label={person.name}
             leading={<Avatar initials={person.deleted ? "" : nameInitials(person.name)} size={40} photo={person.photo} />}
+            detail={safety?.blocked?.has(person.id) ? "Blocked" : null}
+            onPress={view.kind === "chat" && blockable(person) ? () => personActions(person) : undefined}
             testID={`details-person-${person.id}`}
           />
         ))}
@@ -120,6 +159,28 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
           testID="details-mute"
         />
       </RowGroup>
+      {safety ? (
+        <RowGroup title="Safety">
+          {direct && !direct.deleted ? (
+            <Row
+              label={`${safety.blocked?.has(direct.id) ? "Unblock" : "Block"} ${direct.firstName}`}
+              detail={safety.blocked?.has(direct.id) ? null : "Neither of you can send messages here. They aren’t told."}
+              icon="handRaised"
+              disabled={!safety.blocked}
+              destructive={!safety.blocked?.has(direct.id)}
+              onPress={() => safety.onToggleBlock(direct, !!safety.blocked?.has(direct.id))}
+              testID="details-block"
+            />
+          ) : null}
+          <Row
+            label="Contact church admins"
+            detail="Report a message by pressing and holding it."
+            icon="email"
+            onPress={safety.onContactChurch}
+            testID="details-contact"
+          />
+        </RowGroup>
+      ) : null}
       {view.kind === "chat" ? (
         <RowGroup>
           <Row

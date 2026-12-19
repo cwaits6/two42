@@ -1,10 +1,10 @@
 # Signs in to the demo build as EMAIL and works through Messages: the list of
 # every conversation, a direct message opened at its first unread message, a
 # message sent, one that fails and is sent again, a reaction from press and
-# hold, a chat with a deleted member, a message a church admin removed, its
-# replies, swipes and a photo sent and opened full size, and its details, the
-# group's chat from the Group tab with Seen, who has seen it and a leader's
-# removal, New message for a chat,
+# hold, Report message and Block from a direct message, a chat with a deleted
+# member, a message a church admin removed, its replies, swipes and a photo
+# sent and opened full size, and its details, the group's chat from the Group
+# tab with Seen, who has seen it and a leader's removal, New message for a chat,
 # the same list after a group switch, and Message on a Directory entry.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
@@ -74,6 +74,73 @@ appId: app.two42.mobile
     visible: "👍 1.*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-6-reaction
+# Report someone else's message from press and hold, with an earlier message and a note.
+- longPressOn: ".*See you Thursday\\..*"
+- extendedWaitUntil:
+    visible:
+      id: "message-report"
+    timeout: 30000
+- assertVisible:
+    id: "message-block"
+- takeScreenshot: ${SHOT}-6a-report-menu
+- tapOn:
+    id: "message-report"
+- extendedWaitUntil:
+    visible:
+      id: "report-message"
+    timeout: 30000
+- tapOn:
+    id: "report-earlier-.*"
+- scrollUntilVisible:
+    element:
+      id: "report-note"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "report-note"
+- inputText: "Please read this"
+- takeScreenshot: ${SHOT}-6b-report
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Report sent"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6c-report-sent
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 30000
+# Block from Details: it asks first, the composer gives way to the blocked line, and Unblock brings it back.
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible:
+      id: "details-block"
+    timeout: 30000
+- assertVisible: "Contact church admins.*"
+- takeScreenshot: ${SHOT}-6d-details-safety
+- tapOn:
+    id: "details-block"
+- extendedWaitUntil:
+    visible: "Block .*\\?"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6e-block-confirm
+- tapOn: "Block"
+- extendedWaitUntil:
+    visible: "Unblock .*"
+    timeout: 30000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "conversation-blocked"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6f-blocked
+- tapOn:
+    id: "conversation-unblock"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 30000
 - tapOn:
     id: "BackButton"
 - extendedWaitUntil:

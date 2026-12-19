@@ -10,6 +10,7 @@ import type { Viewer } from "@/data/types";
 import { useStore } from "@/shared/store";
 import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
 import { Icon } from "@/ui/Icon";
+import { Button } from "@/ui/Button";
 import { pageStyles } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
@@ -75,15 +76,28 @@ function TopLines({ view }: { view: ConversationView }) {
   );
 }
 
+/** Report and block, from the route that has the viewer's blocks and can open the report. */
+export type ConversationSafety = {
+  /** Null until read. */
+  blocked: ReadonlySet<string> | null;
+  onReport: (messageId: string) => void;
+  onToggleBlock: (person: ChatPerson, blocked: boolean) => void;
+};
+
+/** What a direct message shows in place of the composer once the viewer blocked the other person. */
+export const blockedLine = (firstName: string) => `You blocked ${firstName}. Unblock them to send messages here.`;
+
 export function Conversation({
   viewer,
   conversation,
   headerHeight = 0,
+  safety,
 }: {
   viewer: Viewer;
   conversation: OpenConversation;
   /** The page starts under a solid header, and the keyboard is avoided from the window's top. */
   headerHeight?: number;
+  safety?: ConversationSafety;
 }) {
   const view = useStore(conversation);
   const insets = useSafeAreaInsets();
@@ -129,6 +143,12 @@ export function Conversation({
       : (personById(view.people, id) ?? personById(view.former, id) ?? { id, name: DELETED_MEMBER, photo: null });
   const openThread = (messageId: string) => setOpenedId(messageId);
   const replyAfterMenu = useRef<string | null>(null);
+  // iOS drops a modal or alert presented while the menu, or the thread under it, is still closing.
+  const afterMenu = useRef<(() => void) | null>(null);
+  const afterThread = useRef<(() => void) | null>(null);
+  const heldSender = held && !held.mine ? (personById(view.people, held.senderId) ?? null) : null;
+  const other = view.kind === "direct" ? (view.people[0] ?? null) : null;
+  const blockedOther = !!other && !other.deleted && !!safety?.blocked?.has(other.id);
   const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
 
   // A reply's conversation or a photo over the chat hides its end: nothing new is read under them, and
@@ -217,7 +237,7 @@ export function Conversation({
     // The original may be older than the loaded page; then the reply answers the first one shown.
     const target = thread[0];
     // Removed or deleted while the thread was open: the composer is gone, and nothing answers it.
-    if (target && !target.removedByChurch && !target.deleted) conversation.send(text, mentions, { replyTo: target.id, photos });
+    if (target && !target.removedByChurch && !target.deleted && !blockedOther) conversation.send(text, mentions, { replyTo: target.id, photos });
   }
 
   // iOS shows one modal from a screen at a time, so over the thread these open from inside its modal.
@@ -245,7 +265,44 @@ export function Conversation({
           const id = replyAfterMenu.current;
           replyAfterMenu.current = null;
           if (id) openThread(id);
+          const next = afterMenu.current;
+          afterMenu.current = null;
+          next?.();
         }}
+        safety={
+          safety
+            ? {
+                sender: heldSender,
+                blocked: heldSender && safety.blocked ? safety.blocked.has(heldSender.id) : null,
+                onReport: () => {
+                  const id = heldId;
+                  if (!id) return;
+                  setHeldId(null);
+                  // The report opens as its own screen, under any modal still up, so the thread closes first.
+                  const report = () => safety.onReport(id);
+                  const closeThread = () => {
+                    if (openedId) {
+                      afterThread.current = report;
+                      setOpenedId(null);
+                    } else report();
+                  };
+                  if (Platform.OS === "ios") afterMenu.current = closeThread;
+                  else {
+                    setOpenedId(null);
+                    report();
+                  }
+                },
+                onToggleBlock: () => {
+                  const person = heldSender;
+                  if (!person || !safety.blocked) return;
+                  const blocked = safety.blocked.has(person.id);
+                  setHeldId(null);
+                  if (Platform.OS === "ios") afterMenu.current = () => safety.onToggleBlock(person, blocked);
+                  else safety.onToggleBlock(person, blocked);
+                },
+              }
+            : undefined
+        }
         onEdit={() => {
           setOpenedId(null);
           setEditingId(heldId);
@@ -392,14 +449,23 @@ export function Conversation({
       ) : null}
       <View style={{ paddingBottom: Math.max(insets.bottom, space.sm) }}>
         <View style={styles.readable}>
-          <Composer
-            key={editing?.id ?? "new"}
-            people={view.people}
-            editing={editing ? { text: editing.text } : null}
-            onSend={(text, mentions, photos) => void send(text, mentions, photos)}
-            onCancelEdit={() => setEditingId(null)}
-            onTyping={() => conversation.typing()}
-          />
+          {blockedOther && other ? (
+            <View style={styles.blocked} testID="conversation-blocked">
+              <Text variant="callout" color={colors.muted} style={styles.center}>
+                {blockedLine(other.firstName)}
+              </Text>
+              <Button kind="secondary" label="Unblock" onPress={() => safety?.onToggleBlock(other, true)} testID="conversation-unblock" />
+            </View>
+          ) : (
+            <Composer
+              key={editing?.id ?? "new"}
+              people={view.people}
+              editing={editing ? { text: editing.text } : null}
+              onSend={(text, mentions, photos) => void send(text, mentions, photos)}
+              onCancelEdit={() => setEditingId(null)}
+              onTyping={() => conversation.typing()}
+            />
+          )}
         </View>
       </View>
       <ReplyThread
@@ -411,11 +477,17 @@ export function Conversation({
         loadPhoto={loadPhoto}
         onOpenPhoto={setPhotoUri}
         onSend={replyInThread}
+        blockedNotice={blockedOther && other ? blockedLine(other.firstName) : null}
         onTyping={() => conversation.typing()}
         onRetry={retry}
         onLongPress={(message) => setHeldId(message.id)}
         onReact={(messageId, emoji) => void react(messageId, emoji)}
         onClose={() => setOpenedId(null)}
+        onDismissed={() => {
+          const next = afterThread.current;
+          afterThread.current = null;
+          next?.();
+        }}
       >
         {thread.length > 0 ? overlays : null}
       </ReplyThread>
@@ -435,6 +507,7 @@ const styles = StyleSheet.create({
   divider: { textAlign: "center", paddingVertical: space.md },
   time: { textAlign: "center", paddingTop: space.sm, paddingBottom: space.xs },
   typing: { paddingHorizontal: space.xl, paddingTop: space.xs },
+  blocked: { gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.sm },
   empty: { paddingVertical: space.xxl, paddingHorizontal: space.lg },
   left: { alignSelf: "flex-start" },
   right: { alignSelf: "flex-end" },

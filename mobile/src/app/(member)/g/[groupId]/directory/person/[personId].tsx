@@ -4,10 +4,12 @@ import { useEffect, useRef } from "react";
 import { useGroup } from "@/member/GroupContext";
 import { PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
+import { useBlockPerson } from "@/screens/messages/useBlockPerson";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { PersonDetail } from "@/screens/PersonDetail";
 import { saveContact } from "@/screens/saveContact";
 import { householdOf, useDirectory } from "@/screens/useDirectory";
+import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
@@ -16,6 +18,8 @@ export default function PersonScreen() {
   const { viewer } = useGroup();
   const router = useRouter();
   const messagePerson = useMessagePerson();
+  const blockPerson = useBlockPerson();
+  const toolbarIcon = useToolbarIcon();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
@@ -25,9 +29,19 @@ export default function PersonScreen() {
     latestRefresh.current = refresh;
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
+  const block = person ? blockPerson(person) : undefined;
   return (
     <>
       <Stack.Screen options={{ title: "" }} />
+      {block ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="More">
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("handRaised")} destructive={!block.blocked} onPress={block.run}>
+              {block.label}
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      ) : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading their details" /> : null}
         {state.status === "failed" ? <Failed what="their details" reference={state.reference} onRetry={reload} /> : null}

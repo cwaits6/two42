@@ -23,7 +23,7 @@ const viewer = { userId: ME } as Viewer;
 
 const NOW = Date.parse("2026-12-16T18:00:00Z");
 
-function setup() {
+function setup(blocked: [string, string][] = []) {
   let clock = NOW;
   const pending: { at: number; run: () => void }[] = [];
   const backend = createDemoMessages({
@@ -35,6 +35,7 @@ function setup() {
     accounts: () => [ME, ...DEMO_PEOPLE.filter((p) => p.email).map((p) => p.id)],
     gone: () => false,
     samplePhoto: () => ({ uri: "asset:///photo-1.jpg", w: 1200, h: 900 }),
+    blockedBetween: (a, b) => blocked.some(([x, y]) => (x === a && y === b) || (x === b && y === a)),
     now: () => clock,
     later: (run, ms) => {
       const entry = { at: clock + ms, run };
@@ -63,6 +64,14 @@ afterEach(() => {
 });
 
 describe("the demo Messages backend", () => {
+  it("keeps people who blocked each other out of new messages and chats", async () => {
+    const { backend } = setup([[AVA, ME]]);
+    const people = await backend.messageablePeople(viewer);
+    expect(people.map((p) => p.id)).not.toContain(AVA);
+    expect(await backend.startDirect(viewer, AVA)).toEqual({ ok: false, message: "That person can’t be messaged." });
+    expect(await backend.startChat(viewer, [AVA, ETHAN], "")).toEqual({ ok: false, message: "One of those people can’t be added." });
+  });
+
   it("exports every demo conversation, with the deleted member named as one", async () => {
     const { backend } = setup();
     const result = await backend.exportMessages(viewer);

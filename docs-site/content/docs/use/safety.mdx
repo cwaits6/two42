@@ -6,9 +6,17 @@ sources:
   - "app/api/messages/blocks/**"
   - "lib/messages/reports.ts"
   - "app/api/admin/reports/**"
+  - "mobile/src/screens/messages/ReportMessage.tsx"
+  - "mobile/src/screens/messages/MessageActions.tsx"
+  - "mobile/src/screens/messages/ChatDetails.tsx"
+  - "mobile/src/screens/messages/blocks.ts"
+  - "mobile/src/screens/messages/useBlockPerson.ts"
+  - "mobile/src/data/messages/safety.ts"
+  - "mobile/src/data/messages/reportRequest.ts"
+  - "mobile/src/app/(member)/g/[groupId]/directory/person/[personId].tsx"
 ---
 
-Reporting a message and blocking a person are coming to [Messages](/docs/use/messages) in the iPhone app. This page says what each will do.
+You can report a message and block a person in [Messages](/docs/use/messages) in the iPhone app. A conversation's details also have **Contact church admins**.
 
 ## Report a message
 
@@ -16,8 +24,15 @@ Reporting a message tells your church admins about it.
 
 Messages are end-to-end encrypted with OpenMLS, so your church admins can't read them. The server still sees who is in a conversation and when each message was sent, never what it says. When you report a message, your phone sends readable copies with your report: that message, its photos, and up to five earlier messages from the same conversation. You can add a note. Church admins see only those copies, who sent each message and that you reported it. They never see the rest of the conversation. In a group's chat, that group's leaders can see the report too.
 
+To report a message:
+
+1. Press and hold the message, then tap **Report message**.
+2. The page shows what will be sent: the message and how many photos it has. Under **Earlier messages**, tap up to 5 to send with it. None are chosen until you choose them.
+3. Add a **Note (optional)** if your church admins should know something more.
+4. Tap **Send**. "Report sent" says your church admins can read it now. If a photo couldn't be sent with it, it says so; the report still went.
+
 - You can report a message someone else sent, not your own.
-- Reporting the same message again doesn't send a second report.
+- Reporting the same message again doesn't send a second report, and a new note or new earlier messages don't reach your church admins. To tell them more, use **Contact church admins** in the conversation's details.
 - The person who sent it isn't told.
 
 Church admins get an email that a message was reported, and read it in **Reports** on the web. See [Reports](/docs/administer/reports).
@@ -38,4 +53,16 @@ Blocking someone stops the two of you messaging each other:
 - Neither of you can add the other to a chat.
 - Neither of you can send in the direct message you already have. What was sent before stays.
 
+To block someone:
+
+- Press and hold a message they sent, then tap **Block (their first name)**.
+- Or tap the button at the top of your direct message with them, then **Block (their first name)** under **Safety**. In a chat, tap their name in the list of people, then **Block (their first name)**.
+- Or open their page in the Directory, tap **…** at the top, then **Block (their first name)**.
+
+The app asks first. Once you've blocked someone, your direct message with them shows "You blocked (first name). Unblock them to send messages here." in place of the box you type in, with **Unblock**. **Unblock** is also in each place you could block them, and unblocking doesn't ask first. Their name shows **Blocked** in a chat's list of people.
+
 Blocking doesn't remove you from chats you share, or from a group's or team's chat: someone else can still have you both in one chat. The person you block isn't told. Only you see who you've blocked, and you can unblock them at any time.
+
+## Contact your church admins
+
+Tap the button at the top of a conversation, then **Contact church admins**. It opens **Send feedback**, which goes to your church's church admins with your name on it. See [Send feedback](/docs/use/settings#send-feedback). To tell them about a message, report it instead, so they can read it.

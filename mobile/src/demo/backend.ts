@@ -67,6 +67,7 @@ import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
 import { createDemoMessages } from "./messages";
+import { createDemoSafety } from "./messagesSafety";
 import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
@@ -894,11 +895,13 @@ export function createDemoBackend(): Backend {
     deletions,
   });
 
+  const safety = createDemoSafety();
   return {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
     ...createDemoMessages({
+      blockedBetween: safety.blockedBetween,
       name: (id) => named(id),
       photo: (id) => photoOf(id),
       accounts: () => everyone().filter(signsIn).map((p) => p.id),
@@ -928,6 +931,7 @@ export function createDemoBackend(): Backend {
           ];
         }),
     }),
+    ...safety,
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({
       me: () => me().id,
