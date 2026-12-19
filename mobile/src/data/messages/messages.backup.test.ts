@@ -89,6 +89,38 @@ describe("backing up", () => {
     expect(c.backups.get(ANN)).not.toBe(first);
   });
 
+  it("waits for a pause after the last change, not the first", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    const first = c.backups.get(ANN);
+    benSide.send("One more", []);
+    await settled();
+    ann.advance(BACKUP_AFTER_MS - 1_000);
+    await settled();
+    benSide.send("And another", []);
+    await settled();
+    ann.advance(2_000);
+    await settled();
+    expect(c.backups.get(ANN)).toBe(first);
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
+  it("still stores waiting changes after a new key couldn't be made", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    const first = c.backups.get(ANN);
+    benSide.send("One more", []);
+    await settled();
+    ann.online.value = false;
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
+    ann.online.value = true;
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
   it("stores a waiting backup when the app leaves the front", async () => {
     const { c, ann, a, benSide } = await talking();
     await a.turnOnBackup(ann.viewer);

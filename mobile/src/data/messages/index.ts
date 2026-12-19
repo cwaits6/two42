@@ -240,6 +240,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   async function openSession(viewer: Viewer): Promise<Session | null> {
     if (!mls || !folder) return null;
     await forgetting.get(viewer.userId);
+    // An engine opened mid-restore could save its copy of a conversation over the restored one.
+    await restoring.get(viewer.userId);
     // Another person's session ends here; signing them out deletes what it kept.
     if (session && session.profileId !== viewer.userId) await closeSession();
     const saved = createMessageFiles(folder, viewer.userId);
@@ -305,7 +307,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   }
 
   function scheduleBackup(s: Session): void {
-    if (s.backup.cancel || session !== s) return;
+    if (session !== s) return;
+    s.backup.cancel?.();
     s.backup.cancel = later(() => {
       s.backup.cancel = null;
       void storeBackup(s);
@@ -1040,9 +1043,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const s = await setUp(viewer);
       if (!s || !mls) return no(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
       const m = mls;
+      const waiting = s.backup.cancel !== null;
       s.backup.cancel?.();
       s.backup.cancel = null;
-      return queued(s, no(NOT_BACKED_UP), async (): Promise<KeyMade> => {
+      const made = await queued(s, no(NOT_BACKED_UP), async (): Promise<KeyMade> => {
         if (session !== s) return no(NOT_BACKED_UP);
         const name = backupKeyName(s.profileId);
         let kept: Uint8Array | null = null;
@@ -1083,16 +1087,20 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           return no(NOT_BACKED_UP);
         }
       });
+      // Changes that were waiting for an upload still go into the backup that stays.
+      if (!made.ok && waiting) scheduleBackup(s);
+      return made;
     },
 
     async turnOffBackup(viewer) {
       const s = await setUp(viewer);
       if (!s || !mls) return refused(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
       const m = mls;
+      const waiting = s.backup.cancel !== null;
       s.backup.cancel?.();
       s.backup.cancel = null;
       // In turn with uploads and new keys, so neither can store the backup again or be undone by this.
-      return queued(s, refused(NOT_TURNED_OFF), async (): Promise<WriteResult> => {
+      const done = await queued(s, refused(NOT_TURNED_OFF), async (): Promise<WriteResult> => {
         try {
           const record = await backupRecordOf(s);
           await s.files.saveBackupRecord({ ...record, on: false });
@@ -1107,6 +1115,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           return refused(NOT_TURNED_OFF);
         }
       });
+      if (!done.ok && waiting) scheduleBackup(s);
+      return done;
     },
 
     async dismissBackupOffer(viewer) {
