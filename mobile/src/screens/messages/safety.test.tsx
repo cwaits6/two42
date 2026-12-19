@@ -385,6 +385,19 @@ describe("blocking", () => {
     expect(alert.mock.calls.at(-1)?.[0]).toBe("Not blocked");
     expect(result.current).toEqual(new Set());
   });
+
+  it("keeps the newest read when the viewer changes and comes back before an older read answers", async () => {
+    const other = { ...viewer, userId: "someone" } as Viewer;
+    const answers: ((ids: string[]) => void)[] = [];
+    jest.mocked(backend.blockedPeople).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const { result, rerender } = await renderHook(({ who }: { who: Viewer }) => useBlockedIds(who), { initialProps: { who: viewer } });
+    await rerender({ who: other });
+    await rerender({ who: viewer });
+    expect(answers).toHaveLength(3);
+    await act(async () => answers[2](["ann"]));
+    await act(async () => answers[0]([]));
+    expect(result.current).toEqual(new Set(["ann"]));
+  });
 });
 
 describe("a person's Directory page", () => {

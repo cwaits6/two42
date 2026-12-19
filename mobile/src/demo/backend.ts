@@ -895,11 +895,13 @@ export function createDemoBackend(): Backend {
     deletions,
   });
 
+  const safety = createDemoSafety();
   return {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
     ...createDemoMessages({
+      blockedBetween: safety.blockedBetween,
       name: (id) => named(id),
       photo: (id) => photoOf(id),
       accounts: () => everyone().filter(signsIn).map((p) => p.id),
@@ -929,7 +931,7 @@ export function createDemoBackend(): Backend {
           ];
         }),
     }),
-    ...createDemoSafety(),
+    ...safety,
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({
       me: () => me().id,

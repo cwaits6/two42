@@ -104,6 +104,8 @@ export type DemoMessagesWorld = {
   samplePhoto?: () => { uri: string; w: number; h: number } | null;
   /** Runs something later and returns its cancel; tests pass their own so nothing sleeps. */
   later?: (run: () => void, ms: number) => () => void;
+  /** Either person has blocked the other, as the safety backend keeps it; absent means nobody is blocked. */
+  blockedBetween?: (a: string, b: string) => boolean;
 };
 
 type Message = {
@@ -466,7 +468,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     return conversation;
   }
 
-  const messageable = (me: string) => world.accounts().filter((id) => id !== me && !world.gone(id));
+  const blockedBetween = (a: string, b: string) => world.blockedBetween?.(a, b) ?? false;
+  const messageable = (me: string) => world.accounts().filter((id) => id !== me && !world.gone(id) && !blockedBetween(me, id));
 
   function open(w: World, c: Conversation, me: string): OpenConversation {
     const handle: Handle = { store: createStore(view(c, me, DEMO_PAGE)), shown: DEMO_PAGE, timers: new Set() };
@@ -538,6 +541,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       },
       send(text, mentions, extras = {}) {
         if (shut()) return;
+        // The server refuses a direct message between two people when either has blocked the other.
+        if (c.kind === "direct" && c.people[0] && blockedBetween(me, c.people[0])) return;
         const trimmed = text.trim();
         const photos = (extras.photos ?? []).slice(0, 4).map((p) => ({ id: newId(w, "4"), uri: p.uri, w: p.w, h: p.h }));
         if (!trimmed && photos.length === 0) return;

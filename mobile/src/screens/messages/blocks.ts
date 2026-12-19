@@ -14,19 +14,23 @@ const blockedFor = createStore<{ viewerId: string; ids: ReadonlySet<string> } | 
 let asked: string | null = null;
 // Each write counts one up, so a read that started before it can't put back what it changed.
 let writes = 0;
+// Each read takes the next number, so only the latest read's answer is kept.
+let reads = 0;
 const busy = new Set<string>();
 
 function ask(viewer: Viewer): void {
   if (asked === viewer.userId) return;
   asked = viewer.userId;
   const startedAt = writes;
+  reads += 1;
+  const read = reads;
   void backend.blockedPeople(viewer).then(
     (ids) => {
-      if (asked === viewer.userId && startedAt === writes) blockedFor.set({ viewerId: viewer.userId, ids: new Set(ids) });
+      if (read === reads && asked === viewer.userId && startedAt === writes) blockedFor.set({ viewerId: viewer.userId, ids: new Set(ids) });
     },
     () => {
       // Asked again the next time a screen mounts.
-      if (asked === viewer.userId) asked = null;
+      if (read === reads && asked === viewer.userId) asked = null;
     },
   );
 }
@@ -86,6 +90,7 @@ export function toggleBlock(viewer: Viewer, person: BlockTarget, blocked: boolea
 export function resetBlocks(): void {
   asked = null;
   writes = 0;
+  reads = 0;
   busy.clear();
   blockedFor.set(null);
 }
