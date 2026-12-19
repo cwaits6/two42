@@ -72,13 +72,21 @@ export async function saveContact(person: DirectoryPerson, context: ContactConte
     logWarn("Save to contacts failed", error, { route: ROUTE });
     Alert.alert("Couldn’t open your contacts", "Try again.");
   } finally {
-    try {
+    removeQuietly(() => {
       if (folder.exists) folder.delete();
-      // The manipulator writes its JPEG to a cache folder of its own.
+    });
+    // The manipulator writes its JPEG to a cache folder of its own.
+    removeQuietly(() => {
       const photo = image ? new File(image) : null;
       if (photo?.exists) photo.delete();
-    } catch (error) {
-      logWarn("Contact photo could not be removed", error, { route: ROUTE, step: "photo" });
-    }
+    });
+  }
+}
+
+function removeQuietly(remove: () => void) {
+  try {
+    remove();
+  } catch (error) {
+    logWarn("Contact photo could not be removed", error, { route: ROUTE, step: "photo" });
   }
 }

@@ -102,11 +102,14 @@ export default function Directory() {
   // A contact saved church-wide names only the church.
   const contactGroupId = scopedGroupId ?? (churchWide ? null : group.groupId);
   // A person opened from Members carries the group shown, for the member actions that group allows.
+  // A person opened from a group's roster carries that group as a third key part, to name it in a saved contact.
   const selection = useSelection<Open>((key) => {
-    const [kind, id] = key.split(":");
+    const [kind, id, rosterGroupId] = key.split(":");
     const path = `/g/${group.groupId}/directory/${kind}/${id}`;
     if (kind !== "person") return path as Href;
+    if (rosterGroupId) return `${path}?from=${rosterGroupId}` as Href;
     if (view === "members" && scopedGroupId) return `${path}?group=${scopedGroupId}` as Href;
+    if (scopedGroupId) return `${path}?from=${scopedGroupId}` as Href;
     return (churchWide ? `${path}?churchWide=1` : path) as Href;
   });
   const addsMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
@@ -155,7 +158,7 @@ export default function Directory() {
     selection.clear();
   };
 
-  const [openKind, openId] = selection.selected?.split(":") ?? [];
+  const [openKind, openId, openFrom] = selection.selected?.split(":") ?? [];
   // On Members the open entry closes when a search or filter leaves that person out of the list.
   const openable = view === "members" ? members.list : (directory?.people ?? []);
   const openPerson = openKind === "person" ? openable.find((p) => p.id === openId) : undefined;
@@ -168,6 +171,8 @@ export default function Directory() {
     if (leftOut) clearSelection();
   }, [leftOut, clearSelection]);
   const openPersonRow = (person: DirectoryPerson) => selection.open(`person:${person.id}`);
+  const openRosterPerson = (rosterGroupId: string) => (person: DirectoryPerson) =>
+    selection.open(`person:${person.id}:${rosterGroupId}`);
 
   function list() {
     if (!directory || !scoped) return null;
@@ -362,7 +367,7 @@ export default function Directory() {
                     controls={controls}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
-                      group: groups.find((g) => g.groupId === contactGroupId) ?? null,
+                      group: groups.find((g) => g.groupId === (openFrom ?? contactGroupId)) ?? null,
                       timeZone: viewer.timeZone,
                     })}
                     onMessage={messagePerson(openPerson.id)}
@@ -385,7 +390,7 @@ export default function Directory() {
                   <GroupRoster
                     name={openRoster.name}
                     people={rosterPeople(directory, openRoster.groupId)}
-                    onOpenPerson={openPersonRow}
+                    onOpenPerson={openRosterPerson(openRoster.groupId)}
                   />
                 </DetailPane>
               ) : null

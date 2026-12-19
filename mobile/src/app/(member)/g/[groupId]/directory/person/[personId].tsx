@@ -17,10 +17,13 @@ export default function PersonScreen() {
   const {
     personId,
     group: groupId,
+    from,
     churchWide,
-  } = useLocalSearchParams<{ personId: string; group?: string; churchWide?: string }>();
+  } = useLocalSearchParams<{ personId: string; group?: string; from?: string; churchWide?: string }>();
   const { viewer, group } = useGroup();
   const { groups } = useMember();
+  // `group` also turns on member actions; `from` only names the group in a saved contact.
+  const contactGroupId = from ?? groupId ?? (churchWide ? null : group.groupId);
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const blockPerson = useBlockPerson();
@@ -60,7 +63,7 @@ export default function PersonScreen() {
             controls={controls}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
             onSaveContact={saveFromDirectory(directory, {
-              group: groups.find((g) => g.groupId === (groupId ?? (churchWide ? null : group.groupId))) ?? null,
+              group: groups.find((g) => g.groupId === contactGroupId) ?? null,
               timeZone: viewer.timeZone,
             })}
             onMessage={messagePerson(person.id)}
