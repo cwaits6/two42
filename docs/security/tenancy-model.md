@@ -1002,9 +1002,14 @@ team's `chat_enabled`, and from `conversation_list()` only `last_seq`,
 `last_read_seq` and `muted`, to count the conversations with something new.
 All of it goes through the cookie-bound request client, so row security
 decides what each person's count includes; no service-role client is
-involved. It never reads `mls_messages`, `devices`, `key_packages` or
-`reported_messages`, and `lib/messages/noContentOnWeb.test.ts` fails if a
-page, component or helper starts to. A link to a conversation
+involved. The Messages entry points and the count never read `mls_messages`,
+`devices`, `key_packages` or `reported_messages`. The one web reader of
+`reported_messages` is report review (`lib/messages/reports.ts` and
+`app/api/messages/reports/route.ts`), which shows church admins and leaders
+the readable copy a reporter sent, under the rules in "Who can read a
+conversation" above. `lib/messages/noContentOnWeb.test.ts` fails if any other
+page, component or helper reads one of those tables, and allows only those two
+files to read `reported_messages`. A link to a conversation
 (`/messages?with=`, `?group=`, `?team=`) carries an id for the phone app to
 open; the page it lands on reads none of it. The group switch is written
 through `group_settings` under its leader-only policies, the team switch only
