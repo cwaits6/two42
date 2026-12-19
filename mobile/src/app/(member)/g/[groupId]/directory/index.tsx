@@ -106,7 +106,12 @@ export default function Directory() {
   const selection = useSelection<Open>((key) => {
     const [kind, id, rosterGroupId] = key.split(":");
     const path = `/g/${group.groupId}/directory/${kind}/${id}`;
-    if (kind !== "person") return path as Href;
+    if (kind === "roster") return path as Href;
+    // A household screen passes the scope on to the people it opens, for a saved contact.
+    if (kind === "household") {
+      if (scopedGroupId) return `${path}?from=${scopedGroupId}` as Href;
+      return (churchWide ? `${path}?churchWide=1` : path) as Href;
+    }
     if (rosterGroupId) return `${path}?from=${rosterGroupId}` as Href;
     if (view === "members" && scopedGroupId) return `${path}?group=${scopedGroupId}` as Href;
     if (scopedGroupId) return `${path}?from=${scopedGroupId}` as Href;
