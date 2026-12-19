@@ -89,7 +89,7 @@ appId: app.two42.mobile
     timeout: 30000
 - scrollUntilVisible:
     element:
-      text: "Messages are end-to-end encrypted"
+      text: "Messages are end-to-end encrypted with OpenMLS"
     direction: UP
     timeout: 30000
 - assertVisible: ".*Deleted member.*"
@@ -267,7 +267,7 @@ appId: app.two42.mobile
       id: "conversation-joined-late"
     direction: UP
     timeout: 30000
-- assertVisible: 'Messages before you joined aren’t shown\. Chats are end-to-end encrypted\.'
+- assertVisible: 'Messages before you joined aren’t shown\. Chats are end-to-end encrypted with OpenMLS\.'
 # Press and hold on someone else's message: a member gets no Remove message, a leader removes it for everyone.
 - longPressOn: '.*Who is bringing snacks on Thursday\?.*'
 - extendedWaitUntil:
@@ -354,7 +354,7 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-10-new-chat
 - tapOn: "Start"
 - extendedWaitUntil:
-    visible: "Messages are end-to-end encrypted"
+    visible: "Messages are end-to-end encrypted with OpenMLS"
     timeout: 30000
 - tapOn:
     id: "BackButton"

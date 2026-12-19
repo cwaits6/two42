@@ -60,6 +60,7 @@ export default function ProfileMenu() {
           <Row icon="help" label="Help" onPress={() => openWeb(HELP_URL)} />
           <Row icon="handRaised" label="Privacy" onPress={() => openWeb("/privacy")} />
           <Row icon="document" label="Terms" onPress={() => openWeb("/terms")} />
+          <Row icon="info" label="Open source licenses" onPress={here("licenses")} testID="profile-licenses" />
         </RowGroup>
         <RowGroup>
           <Row icon="signOut" label="Sign out" destructive onPress={signOut} />

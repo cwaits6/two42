@@ -78,7 +78,7 @@ describe("MessagesPage", () => {
   it("says where Messages is and what end-to-end encrypted means", async () => {
     const page = await html();
     expect(page).toContain(
-      "Messages is in the two42 iPhone app. Your messages are end-to-end encrypted: only the people in each chat can read them, not your church and not two42.",
+      "Messages is in the two42 iPhone app. Your messages are end-to-end encrypted with OpenMLS: only the people in each chat can read them, not your church and not two42.",
     );
     expect(page).toContain("who is in each conversation and when each message was sent");
     expect(profileColumns).toEqual(["role"]);

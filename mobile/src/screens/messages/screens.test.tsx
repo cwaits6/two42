@@ -224,14 +224,14 @@ describe("a conversation", () => {
   it("says once, at the top, that messages are end-to-end encrypted", async () => {
     const { conversation } = open(view({ messages: [message("m1"), message("m2")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getAllByText("Messages are end-to-end encrypted")).toHaveLength(1);
+    expect(screen.getAllByText("Messages are end-to-end encrypted with OpenMLS")).toHaveLength(1);
     expect(screen.queryByText("Messages before you joined aren’t shown")).toBeNull();
   });
 
   it("keeps the encrypted line back until the oldest messages are on screen", async () => {
     const { conversation } = open(view({ messages: [message("m1")], hasOlder: true }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
+    expect(screen.queryByText("Messages are end-to-end encrypted with OpenMLS")).toBeNull();
   });
 
   it("says earlier messages aren't shown on a phone that joined late", async () => {
@@ -375,8 +375,8 @@ describe("a group's chat and a team's chat", () => {
   it("says in one line, to someone who joined late, that earlier messages aren't shown and chats are encrypted", async () => {
     const { conversation } = open(view({ kind: "group", title: "Thursday Group", people: [ann, bo], joinedLate: true, messages: [message("m1")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted.")).toBeTruthy();
-    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
+    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS.")).toBeTruthy();
+    expect(screen.queryByText("Messages are end-to-end encrypted with OpenMLS")).toBeNull();
   });
 
   it("names each sender, a former member included", async () => {
@@ -811,7 +811,7 @@ describe("a conversation's details", () => {
     expect(screen.getByText("Henry Mockingham (you)")).toBeTruthy();
     expect(screen.getByText("Ann Lee")).toBeTruthy();
     expect(screen.getByText("Deleted member")).toBeTruthy();
-    expect(screen.getByText(/^End-to-end encrypted/)).toBeTruthy();
+    expect(screen.getByText(/^End-to-end encrypted with OpenMLS\. /)).toBeTruthy();
   });
 
   it("has no Leave chat in a direct message", async () => {

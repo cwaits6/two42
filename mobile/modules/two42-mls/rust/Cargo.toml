@@ -32,6 +32,10 @@ rusqlite = { version = "0.37", features = ["bundled-sqlcipher-vendored-openssl"]
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.21", default-features = false }
 
+# Only the tests build these features; the library itself is unchanged.
+[dev-dependencies]
+openmls = { version = "=0.9.2", features = ["test-utils"] }
+
 [profile.release]
 lto = true
 codegen-units = 1

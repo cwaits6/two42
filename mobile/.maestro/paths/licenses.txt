@@ -1,0 +1,5 @@
+licenses|mobile/src/screens/licenses/*
+licenses|mobile/src/licenses/*
+licenses|mobile/scripts/licenses/*
+licenses|mobile/src/app/(member)/profile/licenses*
+licenses|mobile/src/app/(member)/profile/index*

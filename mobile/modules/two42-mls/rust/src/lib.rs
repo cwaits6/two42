@@ -9,6 +9,8 @@
 
 mod device;
 mod ffi;
+#[cfg(test)]
+mod interop_vectors;
 #[cfg(target_os = "android")]
 mod jni;
 mod store;

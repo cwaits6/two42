@@ -1,0 +1,3 @@
+# Profile's Open source licenses row and the page it opens.
+pr|licenses-member|licenses.yaml|member
+dark

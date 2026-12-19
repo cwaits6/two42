@@ -1,0 +1,40 @@
+# Signs in to the demo build as EMAIL, opens Open source licenses from the bottom of the
+# profile menu, and takes screenshots of the top of the page (two42's license and See the
+# source code) and of the license text below it. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "profile-licenses"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-1-profile
+- tapOn:
+    id: "profile-licenses"
+- extendedWaitUntil:
+    visible: "See the source code"
+    timeout: 30000
+- assertVisible: "two42"
+- assertVisible: "GNU Affero General Public License v3.0, with the app store permission"
+- takeScreenshot: ${SHOT}-2-top
+# Scrolling past the whole AGPL takes most of the flow's time limit at large text; the
+# notices below it are covered by the screen's unit tests.
+- swipe:
+    direction: UP
+- assertVisible:
+    id: "licenses-list"
+- takeScreenshot: ${SHOT}-3-license
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000

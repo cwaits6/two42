@@ -127,10 +127,15 @@ Putting it back would encrypt two different commits with one key.
 The app build never compiles Rust. After a change under `rust/`:
 
 1. Run the crate's checks in `rust/`: `cargo fmt --check`,
-   `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `cargo audit`
-   with the `--ignore` flags the `Mobile MLS binaries` workflow passes. Each
-   of those advisories is in the lockfile but not in what the phone runs;
-   `docs/design/MESSAGES-ENCRYPTION.md` says why.
+   `cargo clippy --all-targets -- -D warnings`, `cargo test` (with the interop
+   vectors, below), `cargo deny check`, and `cargo audit` with the `--ignore`
+   flags the `Mobile MLS binaries` workflow passes. Each of those advisories
+   is in the lockfile but not in what the phone runs;
+   `docs/design/MESSAGES-ENCRYPTION.md` says why. A change to the crate's
+   dependencies also needs `node mobile/scripts/licenses/rust.js`, run from
+   the repository root, which
+   rewrites `rust/licenses.json`, the app's notices for the crates; CI fails
+   while it is stale.
 2. Push. The `Mobile MLS binaries` workflow builds all five targets and
    uploads them as the `two42-mls-ios` and `two42-mls-android` artifacts.
 3. Download each artifact into an empty folder of its own, since both carry
@@ -139,6 +144,29 @@ The app build never compiles Rust. After a change under `rust/`:
    `gh run download <run> -n two42-mls-android --dir <android folder>`.
    Replace `ios/Frameworks/` and `android/src/main/jniLibs/` with the copies
    in those folders, run `./write-checksums.sh` and commit the result.
+
+### Interop vectors, fuzzing and dependency checks
+
+The "MLS crate tests" job runs these besides the scenarios; each fails the job.
+
+- **RFC 9420 interop vectors** (`rust/src/interop_vectors.rs`). The files are
+  downloaded, not committed: `./fetch-test-vectors.sh <folder>` fetches them
+  from the pinned commit and checks their hashes, then
+  `MLS_TEST_VECTORS=<folder> cargo test` runs them. Without the variable the
+  tests print that they were skipped, except under `CI`, where they fail.
+- **Fuzzing** (`rust/fuzz/`), at the C function Swift calls and Kotlin's JNI
+  entry point hands its bytes to. It needs `cargo install cargo-fuzz` and the
+  nightly compiler `rust/fuzz/rust-toolchain.toml` names (rustup installs it):
+  `cd rust/fuzz && cargo fuzz run process_message -- -max_total_time=60`.
+  Give `cargo fuzz run` a scratch folder before `corpus/<target>` to keep new
+  inputs out of the committed corpus; a crash is saved under
+  `rust/fuzz/artifacts/`. `rust/tests/boundary.rs` replays the corpus and a
+  fixed sweep through the same targets in every `cargo test`, on the stable
+  compiler.
+- **`cargo deny check`** (`rust/deny.toml`): advisories, licenses, banned
+  versions and sources, for what the library is built from on the five phone
+  targets. A license outside its list fails; add one only once it is known to
+  fit two42's AGPL-3.0 and its app store permission.
 
 `./build-ios.sh` (needs Xcode) and `./build-android.sh` (needs the Android NDK)
 do the same build on a Mac, for trying a change before pushing. `rustup` is

@@ -1,6 +1,6 @@
 # Messages encryption
 
-Messages are end-to-end encrypted from the first release, in the phone apps
+Messages are end-to-end encrypted with OpenMLS from the first release, in the phone apps
 only. A message is encrypted on the sender's phone and opened on each
 recipient's phone; the server stores and delivers ciphertext and never holds
 a key that opens it. The web app has no Messages.
@@ -108,6 +108,165 @@ Three consequences for the design of the tables and routes:
 The module is not a tenant boundary. Which org a conversation belongs to, and
 who may join it, stay with `org_id`, RLS and the rules in
 [`docs/security/tenancy-model.md`](../security/tenancy-model.md).
+
+## Threat model
+
+What two42 claims is that Messages are end-to-end encrypted with OpenMLS. This
+section says what that protects against and what it does not. Neither two42
+nor this module has had a paid or independent security review; "How this is
+checked" lists what is checked instead.
+
+### What the server sees
+
+The tables above. Besides what they hold, the server sees the shape of the
+traffic: when each phone sends and fetches, how large each row and photo file
+is (nothing is padded yet, "What is still open"), who is in each conversation
+and on which devices, each device's public credential key and key packages,
+and each phone's push token. Someone who only reads the server's database or
+its traffic learns who talks to whom, when and how much, but not what was said,
+except in a stored report ("A break-in at the server" covers what an attacker
+who also changes what the server sends can do).
+
+### A lost or stolen phone
+
+- **Locked, not yet unlocked since it started.** The store's key is a
+  keychain item (Android: Keystore-encrypted storage) readable only after
+  the phone's first unlock, so the store file is ciphertext to anyone who
+  copies it. The messages the app saved are in its own files, under the
+  phone's own file protection.
+- **Unlocked, or locked after its first unlock.** Whoever holds the phone
+  and can get past its lock can open the app and read what it shows, like
+  any other app on the phone. Messages adds no lock of its own. After the
+  first unlock the store's key is readable by the app even while the phone is
+  locked, so a push can be opened; an attacker who can run code on the phone
+  can read it too.
+- **What the person does.** Signing out on the phone deletes the store, its
+  key and the saved messages, and removes the device from the server.
+  Deleting the account removes every one of its devices. No screen yet
+  removes a lost phone from another phone; until one does, a lost phone that
+  is still signed in keeps receiving. Once the server drops a device, the
+  remaining members commit its removal: from the next epoch it cannot open
+  new messages. What it already held stays readable on it.
+- **After a compromise.** If someone copied a device's keys, the next commit
+  that replaces that device's own leaf key moves the group to new keys they
+  cannot derive (MLS's post-compromise security), as long as they cannot also
+  read the device's new private keys, for example because the device itself is
+  still compromised. Receiving that commit does not give them those keys: the
+  new path secrets are encrypted to the rest of the tree, not to the old leaf.
+  A commit that leaves that leaf as it was gives no recovery.
+
+### A break-in at the server
+
+Someone with full control of the database, the API or the edge functions
+gets the left-hand column above. Reading it gives them no message, photo, name
+or reaction beyond what stored reports hold; what they can do by changing what
+the server sends is below, and adding a device or swapping a key package lets
+them read the messages sent after it. They can:
+
+- **Withhold, delay, drop or reorder rows.** Each phone rejects a row it
+  cannot authenticate or that is out of its epoch, so a tampered row fails to
+  open; a dropped one is simply missing. MLS does not detect a message that
+  was never delivered.
+- **Add a device of their own to a conversation.** The server writes
+  membership, and the server is who tells a phone to commit an add, so this
+  is the known gap: a phone does not yet check a commit against who should
+  be in the conversation ("Checking a commit" in "What is still open"). Every
+  member's phone would show the added person in the conversation's details,
+  under the identity in that device's credential.
+- **Swap a key package.** A key package is signed by the device that made it,
+  and `KEY_PACKAGE_IDENTITY` checks that signature and returns the identity
+  in it; the app drops a package whose identity names any person or device
+  but the one it was claimed for. What binds that identity to a person is
+  the server's `devices` row: a credential is a bare public key with an
+  identity string, with no certificate a phone can check on its own. A
+  server that lies about both the row and the package is not caught: there is
+  no way yet for two people to compare their keys (safety codes are designed,
+  not built).
+- **Read reports.** A report is a readable copy the reporter chose to send;
+  a break-in reads every stored report.
+- **Take the backups** (below), and try keys against them offline.
+
+### A malicious member
+
+A member reads everything sent to the conversations they are in, while they
+are in them, and can copy or photograph it; encryption does not change
+that. They can report a message, which sends a readable copy of it and of up
+to five earlier messages to church admins (and, in a group chat, its
+leaders). They cannot read anything sent before their device joined, since
+a joining device gets only the current epoch's secrets. A bad or malformed
+commit, proposal or message from them fails OpenMLS's validation on every
+other phone and changes nothing. Once removed, they cannot open anything
+sent after the removal's commit. A member who sends a great many rows is
+held back by the server's send rate limit, not by the encryption.
+
+### The Messages backup
+
+Approved design, being built in T42-486; the pull request that builds it
+updates this section if the build differs.
+
+- **What is stored.** One ciphertext blob per person, encrypted on the phone
+  with a key derived by Argon2id from the person's Messages key, and updated
+  as messages arrive. Photos are in it only as their encrypted keys. The
+  server cannot open it.
+- **Where the Messages key lives.** Only where the person puts it: their
+  password app, a place they pick in the share sheet, or on paper. It is never
+  sent to two42 and never logged. Anyone who has the key and can sign in to
+  the account can read the person's history, which is the warning the
+  backup offer shows.
+- **Guessing.** The key is 24 characters. Its strength comes from being
+  random: drawn uniformly from a 32-character alphabet, 24 characters are 120
+  bits, beyond any offline search, so the Argon2id cost matters only as a
+  margin. The build must make it that random. Online, five wrong tries in an
+  hour pauses restoring for an hour; that pause only counts if the server
+  enforces it, since a phone could skip its own count. Someone who took the
+  blob in a server break-in faces the offline search alone.
+- **A lost key.** Nobody, including the church and two42, can recover it. A
+  new key in Settings replaces the backup and the old key stops opening it.
+- **The phone itself** keeps the backup's key only as long as it needs it to
+  write the backup; a stolen unlocked phone is the same case as above.
+
+### Pushes and logs
+
+A push carries the conversation id, the sequence number and the ciphertext,
+and reads "New message" until the phone opens it ("Pushes"). Nothing in the
+module, the Swift and Kotlin modules or the notification extension logs; the
+app's log lines (`mobile/src/log.ts`) and the edge function's carry ids,
+counts and short codes only ([`docs/security/logging.md`](../security/logging.md)).
+
+### How this is checked
+
+There is no paid audit. These run instead, all in the **MLS crate tests**
+job, which fails on any of them:
+
+- **RFC 9420 interop vectors** from
+  [mlswg/mls-implementations](https://github.com/mlswg/mls-implementations),
+  pinned to one commit and checked by SHA-256 (`rust/fetch-test-vectors.sh`;
+  the files are not committed, since that repository has no license). They
+  run on the module's own store, OpenMLS's SQLite provider over SQLCipher:
+  every passive-client vector in ciphersuite 1 (8 welcome, 13 commit-handling
+  and 1 random) joins from its welcome, applies every proposal and commit and
+  matches each epoch authenticator; every one of the 300 `messages.json`
+  vectors decodes and encodes back to the same bytes, and its key package goes
+  through `KEY_PACKAGE_IDENTITY` and is refused as invalid, never with a
+  panic; and the `welcome.json` key package opens its welcome's group secrets.
+  The vectors' trees hold leaves whose lifetimes have run out since they were
+  made, so the test joins with OpenMLS's `skip_lifetime_validation()`, which
+  RFC 9420 allows for a tree; a device does not skip it. The protocol's other
+  vectors (key schedule, tree math, secret tree and so on) test OpenMLS's
+  internals, which this crate cannot reach; OpenMLS runs them itself.
+- **Fuzzing** at the boundary Swift and Kotlin call, `two42_mls_call`
+  (`rust/fuzz/`): the request framing, every operation on any bytes, and
+  changed copies of a real message, commit, welcome and key package opened by
+  a real device, a minute each on every run. `rust/tests/boundary.rs` replays
+  the corpus and a fixed sweep of the same inputs in every `cargo test`, and
+  checks that every reply is framed, every failure is a known code, and
+  nothing panics.
+- **cargo audit** on the whole lockfile and **cargo deny** on what the phone
+  library is built from: a new advisory, a license outside
+  `rust/deny.toml`'s list, or a crate from anywhere but crates.io fails the
+  job.
+- **A review pass** of the module, key storage, the backup design, pushes and
+  logs, recorded in the pull request that added this section.
 
 ## Ciphersuite
 
@@ -430,7 +589,9 @@ external commit; re-read the issue before any feature does.
 
 **Dependency advisories.** `cargo audit` on the committed lockfile reports
 five, none of which the module can be made to reach. The workflow ignores
-exactly these five and fails on any other:
+exactly these five and fails on any other. `cargo deny` reads only what the
+phone library is built from, which leaves out `libcrux-kem`, so
+`rust/deny.toml` ignores the other three:
 
 | Advisory | Crate | Why it does not apply |
 | --- | --- | --- |
@@ -452,10 +613,13 @@ re-read it at each OpenMLS move.
 **Licences.** OpenMLS is MIT. The crates compiled into the library are MIT or
 Apache-2.0, except the dalek crates and `subtle` (BSD-3-Clause) and `hpke-rs`
 with its two companion crates (MPL-2.0). MPL-2.0 allows linking into the app
-unchanged; the app's licence notices need to list these when Messages ships.
-The encrypted store adds SQLCipher (a BSD-style licence that asks for its
-notice in the app), SQLite (public domain), `rusqlite` and `refinery` (MIT),
-and, in the Android libraries only, OpenSSL (Apache-2.0).
+unchanged. The encrypted store adds SQLCipher (a BSD-style licence that asks
+for its notice in the app), SQLite (public domain), `rusqlite` and `refinery`
+(MIT), and, in the Android libraries only, OpenSSL (Apache-2.0). The app shows
+every one of these notices under Profile › Open source licenses, from
+`rust/licenses.json`, which `mobile/scripts/licenses/rust.js` writes from the
+crate's dependencies and CI checks is current; `cargo deny` fails the job on a
+licence outside `rust/deny.toml`'s list.
 
 **Verdict.** OpenMLS meets every bar set for this trial: it builds for all
 five targets, the four scenarios pass on the simulator, no published advisory
@@ -627,7 +791,7 @@ from the epoch it joins and none before. A person added to a chat later, or a
 second phone, sees one line at the top of the conversation, "Messages before
 you joined aren't shown", and nothing earlier. In a group's or team's chat
 that line and the encryption line are one: "Messages before you joined aren’t
-shown. Chats are end-to-end encrypted."
+shown. Chats are end-to-end encrypted with OpenMLS."
 
 **Reinstall.** A reinstalled app on iOS finds the store's key in the keychain
 and no file for it to open. The first time Messages opens, it deletes the key
@@ -874,3 +1038,6 @@ has no extension yet: an FCM data message would let the app do the same.
    entitlement, and pushes on Android.
 7. **Moving to OpenMLS 0.10** when it is released, before Messages ships
    rather than after. It brings a newer storage provider and SQLite.
+8. **Removing a lost phone from another phone.** Only signing out on the
+   phone itself, or deleting the account, removes a device today ("Threat
+   model").
