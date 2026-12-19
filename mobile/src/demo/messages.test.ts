@@ -7,6 +7,7 @@ import {
   DEMO_CONVERSATIONS,
   DEMO_DELETED_MEMBER,
   DEMO_FAILING_TEXT,
+  DEMO_MESSAGES_KEY,
   DEMO_PAGE,
   DEMO_REPLY_TEXT,
   DEMO_THREAD,
@@ -514,5 +515,16 @@ describe("the demo's group chat and team chat", () => {
   it("can't be left", async () => {
     const { backend } = shared();
     await expect(backend.leaveChat(viewer, demoSharedChatId("group", GROUP))).resolves.toEqual({ ok: false, message: "Only a chat can be left." });
+  });
+});
+
+describe("the demo backup", () => {
+  it("restores only while a backup is stored", async () => {
+    const { backend } = setup();
+    await backend.turnOnBackup(viewer);
+    await expect(backend.restoreBackup(viewer, DEMO_MESSAGES_KEY)).resolves.toEqual({ ok: true });
+    await backend.turnOffBackup(viewer);
+    await expect(backend.restoreBackup(viewer, DEMO_MESSAGES_KEY)).resolves.toMatchObject({ ok: false, why: "failed" });
+    await expect(backend.backupOn(viewer)).resolves.toBe(false);
   });
 });

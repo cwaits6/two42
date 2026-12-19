@@ -345,10 +345,14 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return "saved";
       },
       async replaceBackup(_orgId, owner, keyId, sealed) {
-        if (!online.value || owner !== profileId) return false;
+        if (!online.value || owner !== profileId) return "refused";
         backups.set(owner, sealed.slice());
         backupKeys.set(owner, keyId);
-        return true;
+        if (loseNextAnswer.value) {
+          loseNextAnswer.value = false;
+          return "unknown";
+        }
+        return "saved";
       },
       async fetchBackup() {
         if (!online.value) return null;

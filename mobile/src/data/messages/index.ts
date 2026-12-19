@@ -5,9 +5,12 @@ import type { MessageShare, SharedConversation } from "@/push/messageShare";
 import { createStore } from "@/shared/store";
 
 import {
+  backupKeyIdName,
   backupKeyName,
   backupPlaintext,
   backupPrompt,
+  heldKeyIdBytes,
+  parseHeldKeyId,
   keyBytes,
   mergeConversation,
   newMessagesKey,
@@ -359,6 +362,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         await files.saveConversation(id, local ? mergeConversation(local, file) : file);
       }
       await m.saveState(backupKeyName(viewer.userId), keyBytes(key));
+      await m.saveState(backupKeyIdName(viewer.userId), heldKeyIdBytes({ keyId: fetched.keyId, confirmed: true }));
       const record = await files.backupRecord();
       await files.saveBackupRecord({
         on: true,
@@ -410,19 +414,33 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       try {
         const record = await backupRecordOf(s);
         s.backup.failed = false;
-        if (!record.on || !record.keyId) return false;
+        // The id kept beside the key outlives a record write that failed or a restart before it.
+        const held = parseHeldKeyId(await mls.loadState(backupKeyIdName(s.profileId)));
+        const keyId = held?.keyId ?? record.keyId;
+        if (!(record.on || held) || !keyId) return false;
         const key = await mls.loadState(backupKeyName(s.profileId));
         if (!key) return false;
         const sealed = await sealAll(s, mls, key);
         if (session !== s) return false;
-        const stored = await server.saveBackup(s.orgId, s.profileId, record.keyId, sealed);
-        s.backup.failed = stored === "failed";
-        if (stored === "replaced") {
-          // Another phone made a new key or turned backup off. This one stops rather than bring the old key back.
-          await s.files.saveBackupRecord({ ...(await backupRecordOf(s)), on: false, keyId: null });
-          await mls.deleteState(backupKeyName(s.profileId));
+        if (held && !held.confirmed) {
+          // The answer to this key's first backup never came. The person was given this key, so it is stored again in place of any other.
+          const replaced = await server.replaceBackup(s.orgId, s.profileId, keyId, sealed);
+          s.backup.failed = replaced !== "saved";
+          if (replaced !== "saved") return false;
+          await mls.saveState(backupKeyIdName(s.profileId), heldKeyIdBytes({ keyId, confirmed: true }));
+        } else {
+          const stored = await server.saveBackup(s.orgId, s.profileId, keyId, sealed);
+          s.backup.failed = stored === "failed";
+          if (stored === "replaced") {
+            // Another phone made a new key or turned backup off. This one stops rather than bring the old key back.
+            await s.files.saveBackupRecord({ ...(await backupRecordOf(s)), on: false, keyId: null });
+            await mls.deleteState(backupKeyName(s.profileId));
+            await mls.deleteState(backupKeyIdName(s.profileId));
+          }
+          if (stored !== "saved") return false;
         }
-        return stored === "saved";
+        if (!record.on || record.keyId !== keyId) await s.files.saveBackupRecord({ ...record, on: true, decided: true, keyId });
+        return true;
       } catch (error) {
         // The module's code only: nothing of the key or a message.
         s.backup.failed = true;
@@ -668,6 +686,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (session?.profileId === profileId) {
       const s = session;
       files = s.files;
+      // A change still waiting for its upload is stored first: the stored backup is what a new phone restores.
+      const waiting = s.backup.cancel !== null || s.backup.failed;
+      s.backup.cancel?.();
+      s.backup.cancel = null;
+      if (waiting && !(await storeBackup(s)) && s.backup.failed) {
+        logWarn("Backup not stored before sign-out", undefined, { route: MESSAGES_ROUTE, step: "forget" });
+      }
       await closeSession();
       // Backup work already begun ends first, so no key or record it writes outlives the sign-out.
       await s.backup.running;
@@ -684,6 +709,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       files.wipe(),
       mls.deleteState(storeKeyName(profileId)),
       mls.deleteState(backupKeyName(profileId)),
+      mls.deleteState(backupKeyIdName(profileId)),
       deps.share?.forget(profileId) ?? Promise.resolve(),
     ]);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -1049,27 +1075,36 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const made = await queued(s, no(NOT_BACKED_UP), async (): Promise<KeyMade> => {
         if (session !== s) return no(NOT_BACKED_UP);
         const name = backupKeyName(s.profileId);
+        const idName = backupKeyIdName(s.profileId);
         let kept: Uint8Array | null = null;
+        let keptId: Uint8Array | null = null;
         let swapped = false;
         let stored: KeyMade | null = null;
         // Until the new backup is stored, the phone keeps what it had: its old key, and backup as it was.
+        const restore = (state: string, bytes: Uint8Array | null) => (bytes ? m.saveState(state, bytes) : m.deleteState(state)).catch(() => undefined);
         const putBack = async () => {
-          if (swapped) await (kept ? m.saveState(name, kept) : m.deleteState(name)).catch(() => undefined);
+          if (swapped) await Promise.all([restore(name, kept), restore(idName, keptId)]);
         };
         try {
           const key = newMessagesKey(await m.createStoreKey());
           const keyId = deps.newId();
           const before = await backupRecordOf(s);
           kept = await m.loadState(name);
+          keptId = await m.loadState(idName);
           const sealed = await sealAll(s, m, keyBytes(key));
-          // Kept before the server has the backup it opens, so a stored backup always has its key here.
-          await m.saveState(name, keyBytes(key));
+          // Kept with its id before the server has the backup it opens, so a stored backup always has its key here.
           swapped = true;
-          if (!(await server.replaceBackup(s.orgId, s.profileId, keyId, sealed))) {
+          await m.saveState(name, keyBytes(key));
+          await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: false }));
+          const replaced = await server.replaceBackup(s.orgId, s.profileId, keyId, sealed);
+          if (replaced === "refused") {
             await putBack();
             return no(NOT_BACKED_UP);
           }
+          // An answer that never came may still have stored it, so the person keeps this key and the next upload stores it again.
           stored = { ok: true, key };
+          if (replaced === "saved") await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: true }));
+          else s.backup.failed = true;
           s.backup.unsaved = {
             on: true,
             offeredAt: before.offeredAt ?? now().toISOString(),
@@ -1088,7 +1123,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         }
       });
       // Changes that were waiting for an upload still go into the backup that stays.
-      if (!made.ok && waiting) scheduleBackup(s);
+      if ((!made.ok && waiting) || (made.ok && s.backup.failed)) scheduleBackup(s);
       return made;
     },
 
@@ -1109,6 +1144,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
             return refused(NOT_TURNED_OFF);
           }
           await m.deleteState(backupKeyName(s.profileId));
+          await m.deleteState(backupKeyIdName(s.profileId));
           await s.files.saveBackupRecord({ ...record, on: false, keyId: null });
           return { ok: true };
         } catch {

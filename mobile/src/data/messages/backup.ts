@@ -1,5 +1,5 @@
 import { isUuid } from "./content";
-import { emptyConversation, NO_GROUP, parseConversation, type ConversationFile } from "./store";
+import { applyRemovals, emptyConversation, NO_GROUP, parseConversation, type ConversationFile } from "./store";
 
 /**
  * The person's Messages key: 24 characters from Crockford's base32, 120 random
@@ -16,6 +16,30 @@ export const BACKUP_RECORD_FILE = "backup.json";
 /** Where this phone keeps the person's Messages key, so it can keep the backup current. */
 export function backupKeyName(profileId: string): string {
   return `msg-backup-${profileId}`;
+}
+
+/**
+ * Where this phone keeps the id of the key it holds, beside the key, so the two survive a restart
+ * together. `confirmed` once the server is known to hold a backup sealed with it.
+ */
+export function backupKeyIdName(profileId: string): string {
+  return `msg-backup-id-${profileId}`;
+}
+
+export type HeldKeyId = { keyId: string; confirmed: boolean };
+
+export function heldKeyIdBytes(held: HeldKeyId): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(held));
+}
+
+export function parseHeldKeyId(bytes: Uint8Array | null): HeldKeyId | null {
+  if (!bytes) return null;
+  try {
+    const held = JSON.parse(new TextDecoder().decode(bytes)) as Partial<HeldKeyId>;
+    return typeof held.keyId === "string" && isUuid(held.keyId) ? { keyId: held.keyId, confirmed: held.confirmed === true } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A new key from `random`, which must hold at least 15 random bytes. */
@@ -177,11 +201,16 @@ export function mergeConversation(local: ConversationFile, backed: ConversationF
   const missing = backed.messages.filter((m) => !have.has(m.id));
   if (missing.length === 0) return local;
   const stored = [...missing, ...local.messages.filter((m) => m.seq !== null)].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-  return {
+  const merged: ConversationFile = {
     ...local,
     messages: [...stored, ...local.messages.filter((m) => m.seq === null)],
     name: local.name ?? backed.name,
     readSeq: Math.max(local.readSeq, backed.readSeq),
     firstSeenAt: backed.firstSeenAt < local.firstSeenAt ? backed.firstSeenAt : local.firstSeenAt,
+    removed: [...local.removed],
+    dropped: [...local.dropped],
   };
+  // A removal can reach this phone before its message, so a restored copy loses its text here too.
+  applyRemovals(merged, [...new Set([...local.removed, ...backed.removed])]);
+  return merged;
 }

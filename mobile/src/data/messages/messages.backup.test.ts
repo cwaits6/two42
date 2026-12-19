@@ -210,6 +210,61 @@ describe("backing up", () => {
     expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(made.key);
   });
 
+  it("keeps a new key whose answer never came, and the next upload stores it again", async () => {
+    const { c, ann, a } = await talking();
+    const first = await a.turnOnBackup(ann.viewer);
+    if (!first.ok) throw new Error("not on");
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    ann.loseNextAnswer.value = true;
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("no new key");
+    expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(made.key);
+    const stored = c.backups.get(ANN);
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(stored);
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    const later = phone(c, ANN, 4);
+    const l = later.start();
+    await l.setUpMessages(later.viewer);
+    await expect(l.restoreBackup(later.viewer, made.key)).resolves.toEqual({ ok: true });
+  });
+
+  it("keeps backing up with a new key after a restart before its record was written", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    const write = ann.folder.write;
+    ann.folder.write = async (file, body) => {
+      if (file.endsWith(BACKUP_RECORD_FILE)) throw new Error("disk full");
+      return write(file, body);
+    };
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("no new key");
+    ann.folder.write = write;
+    const restarted = ann.restart();
+    await restarted.setUpMessages(ann.viewer);
+    const sealedWithNew = c.backups.get(ANN);
+    restarted.watchMessages(ann.viewer, () => undefined);
+    benSide.send("After the restart", []);
+    await settled();
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(sealedWithNew);
+    await expect(restarted.backupOn(ann.viewer)).resolves.toBe(true);
+    expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(made.key);
+  });
+
+  it("stores a change still waiting for its upload before signing out", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    const first = c.backups.get(ANN);
+    benSide.send("Just before sign-out", []);
+    await settled();
+    await a.forgetMessages(ANN);
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
   it("keeps the stored backup at sign-out, and the key leaves the phone", async () => {
     const { c, ann, a } = await talking();
     await a.turnOnBackup(ann.viewer);

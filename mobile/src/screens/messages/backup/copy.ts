@@ -28,6 +28,7 @@ export const BACKUP_COPY = {
   wrongKey: "That key doesn't match.",
   startFresh: "Start fresh",
   startFreshTitle: "Start fresh",
+  notStartedFresh: "Couldn’t save that on this phone. Try again.",
   startFreshBody: "You'll get new messages from now on. Older messages can't be shown here because only your old phone could read them.",
   back: "Back",
   settingsHelp: "Saved on two42, encrypted. Only your Messages key can open it.",

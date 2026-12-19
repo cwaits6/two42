@@ -3,6 +3,8 @@ import { Share } from "react-native";
 
 import { API_URL } from "@/config";
 import { savedKey } from "@/data/messages/backup";
+import type { Viewer } from "@/data/types";
+import { formalName, hasName } from "@/shared/names";
 
 import { credentials } from "../../../../modules/two42-credentials";
 
@@ -18,12 +20,22 @@ export function keyHost(url: string = API_URL): string | null {
   }
 }
 
+/**
+ * The name the key is saved under: each person's own, so two people saving on one password app
+ * keep two entries, and a new key replaces only its person's. The first name, not a preferred
+ * one, which changes less often; the account id when there is no name.
+ */
+export function keyAccount(viewer: Viewer): string {
+  const name = { first_name: viewer.firstName, last_name: viewer.lastName, suffix: viewer.suffix };
+  return `${KEY_ACCOUNT} (${hasName(name) ? formalName(name) : viewer.userId})`;
+}
+
 /** True only when the phone's password app says it saved the key. */
-export async function saveToPasswordApp(key: string): Promise<boolean> {
+export async function saveToPasswordApp(viewer: Viewer, key: string): Promise<boolean> {
   const host = keyHost();
   if (!credentials || !host) return false;
   try {
-    return (await credentials.savePassword(host, KEY_ACCOUNT, savedKey(key))) === "saved";
+    return (await credentials.savePassword(host, keyAccount(viewer), savedKey(key))) === "saved";
   } catch {
     return false;
   }

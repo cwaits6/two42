@@ -128,4 +128,15 @@ describe("what a backup holds", () => {
     expect(merged.readSeq).toBe(3);
     expect(merged.firstSeenAt).toBe("2026-01-01T00:00:00Z");
   });
+
+  it("keeps a message a church admin removed blank when the backup brings it back", () => {
+    const local = emptyConversation("group", NOW.toISOString());
+    local.removed = ["m1"];
+    const backed = emptyConversation("group", NOW.toISOString());
+    backed.messages = [message("m1", 1)];
+    const merged = mergeConversation(local, backed);
+    expect(merged.messages[0]).toMatchObject({ id: "m1", removedByChurch: true });
+    expect(merged.messages[0].text).toBe("");
+    expect(local.removed).toEqual(["m1"]);
+  });
 });

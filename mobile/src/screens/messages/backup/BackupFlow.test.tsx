@@ -75,7 +75,7 @@ describe("the offer", () => {
     savePassword.mockResolvedValue("saved");
     await render(<BackupFlow viewer={viewer} prompt="offer" onDone={jest.fn()} />);
     await fireEvent.press(screen.getByText("Save to password app"));
-    expect(savePassword).toHaveBeenCalledWith("app.two42.io", "Messages key", "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23");
+    expect(savePassword).toHaveBeenCalledWith("app.two42.io", "Messages key (Henry Mockingham)", "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23");
     expect(await screen.findByText("Your key is saved")).toBeTruthy();
   });
 
@@ -174,6 +174,42 @@ describe("restoring", () => {
     await fireEvent.press(screen.getByTestId("backup-start-fresh-confirm"));
     expect(backend.startFresh).toHaveBeenCalledWith(viewer);
     expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
+  });
+
+  it("says so when Start fresh couldn't be saved, and lets the person try again", async () => {
+    jest.mocked(backend.startFresh).mockRejectedValueOnce(new Error("disk full"));
+    await render(<BackupFlow viewer={viewer} prompt="restore" onDone={jest.fn()} />);
+    await fireEvent.press(screen.getByText("Start fresh"));
+    await fireEvent.press(screen.getByTestId("backup-start-fresh-confirm"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save that on this phone. Try again.");
+    await fireEvent.press(screen.getByTestId("backup-start-fresh-confirm"));
+    expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
+  });
+});
+
+describe("one choice at a time", () => {
+  it("ignores a key choice while Not now is still being saved", async () => {
+    let finish = () => {};
+    jest.mocked(backend.dismissBackupOffer).mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    const onDone = jest.fn();
+    await render(<BackupFlow viewer={viewer} prompt="offer" onDone={onDone} />);
+    const notNow = screen.getByText("Not now");
+    const writeDown = screen.getByText("Write it down instead");
+    const dismissing = fireEvent.press(notNow);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finish();
+    fireEvent.press(writeDown);
+    await dismissing;
+    expect(turnOn).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it("opens Messages when Not now couldn't be saved", async () => {
+    jest.mocked(backend.dismissBackupOffer).mockRejectedValueOnce(new Error("disk full"));
+    const onDone = jest.fn();
+    await render(<BackupFlow viewer={viewer} prompt="offer" onDone={onDone} />);
+    await fireEvent.press(screen.getByText("Not now"));
+    expect(onDone).toHaveBeenCalled();
   });
 });
 

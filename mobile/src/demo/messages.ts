@@ -779,6 +779,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       const b = backupOf(viewer.userId);
       const key = readKey(typed);
       if (!key) return { ok: false, why: "wrong_key" };
+      if (!b.stored) return { ok: false, why: "failed", message: "There’s no backup of your messages to restore." };
       const at = now();
       b.tries = b.tries.filter((t) => t > at - 60 * MINUTE);
       if (b.tries.length >= 5) return { ok: false, why: "wait", until: new Date(b.tries[0] + 60 * MINUTE).toISOString() };

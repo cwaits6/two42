@@ -404,19 +404,22 @@ describe("the backup server calls", () => {
 
   it("stores a backup with a new key in place of any other, and adds one only when there is none", async () => {
     const updated = server(() => ok([{ updated_at: "now" }]));
-    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]))).resolves.toBe(true);
+    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]))).resolves.toBe("saved");
     expect(updated.statements).toHaveLength(1);
     expect(updated.statements[0]).toMatchObject({ table: "messages_backups", op: "update", values: { key_id: KEY_ID, ciphertext: "\\x01ff" } });
     expect(has(updated.statements[0], "eq", "org_id", ORG)).toBe(true);
     expect(has(updated.statements[0], "eq", "key_id", KEY_ID)).toBe(false);
 
     const added = server((st) => (st.op === "update" ? ok([]) : ok([{ updated_at: "now" }])));
-    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe(true);
+    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("saved");
     expect(added.statements[1]).toMatchObject({ op: "insert", values: { profile_id: ME, key_id: KEY_ID, ciphertext: "\\x01" } });
 
     const refused = server((st) => (st.op === "update" ? ok([]) : ok([])));
-    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe(false);
-    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe(false);
+    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("refused");
+    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("refused");
+    // No answer: the write may have been stored.
+    await expect(server(() => failed("")).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("unknown");
+    for (const statement of updated.statements) expect(statement.filters.some(([method]) => method === "abortSignal")).toBe(true);
   });
 
   it("fetches through the counted function, and reads a wait and an empty answer", async () => {

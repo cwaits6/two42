@@ -38,13 +38,26 @@ export function BackupFlow({
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Set before the first await, so a second tap can't start while the first is still running.
+  const running = useRef(false);
 
-  /** The key is made and the first backup stored on the first choice; every later choice keeps the same key. */
-  async function withKey(what: string, then: (made: string) => Promise<void>) {
-    if (busy) return;
+  /** Runs one choice at a time: Not now, Start fresh, or a way to keep the key. */
+  async function once(what: string, step: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
     setBusy(what);
     setFailure(null);
     try {
+      await step();
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
+  }
+
+  /** The key is made and the first backup stored on the first choice; every later choice keeps the same key. */
+  function withKey(what: string, then: (made: string) => Promise<void>) {
+    return once(what, async () => {
       let made = key;
       if (!made) {
         const result = await backend.turnOnBackup(viewer);
@@ -56,12 +69,10 @@ export function BackupFlow({
         setKey(made);
       }
       await then(made);
-    } finally {
-      setBusy(null);
-    }
+    });
   }
 
-  const toPasswordApp = () => withKey("password", async (made) => setStep((await saveToPasswordApp(made)) ? "saved" : "notSaved"));
+  const toPasswordApp = () => withKey("password", async (made) => setStep((await saveToPasswordApp(viewer, made)) ? "saved" : "notSaved"));
   const somewhereElse = () =>
     withKey("share", async (made) => {
       if (await shareKey(made)) onDone();
@@ -83,14 +94,26 @@ export function BackupFlow({
             {COPY.startFreshBody}
           </Text>
         </View>
+        {failure ? (
+          <Text variant="callout" color={colors.danger} accessibilityRole="alert">
+            {failure}
+          </Text>
+        ) : null}
         <View style={styles.actions}>
           <Button
             label={COPY.startFresh}
             testID="backup-start-fresh-confirm"
-            onPress={async () => {
-              await backend.startFresh(viewer);
-              setStep("offer");
-            }}
+            busy={busy === "fresh"}
+            onPress={() =>
+              once("fresh", async () => {
+                try {
+                  await backend.startFresh(viewer);
+                  setStep("offer");
+                } catch {
+                  setFailure(COPY.notStartedFresh);
+                }
+              })
+            }
           />
           <Button kind="plain" label={COPY.back} onPress={() => setStep("restore")} />
         </View>
@@ -178,17 +201,19 @@ export function BackupFlow({
           onPress={() => withKey("write", async () => setStep("writeDown"))}
         />
         {onCancel ? (
-          <Button kind="plain" label={COPY.cancel} testID="backup-cancel" onPress={() => !busy && onCancel()} />
+          <Button kind="plain" label={COPY.cancel} testID="backup-cancel" onPress={() => !running.current && onCancel()} />
         ) : (
           <Button
             kind="plain"
             label={COPY.notNow}
             testID="backup-not-now"
-            onPress={async () => {
-              if (busy) return;
-              await backend.dismissBackupOffer(viewer);
-              onDone();
-            }}
+            onPress={() =>
+              once("dismiss", async () => {
+                // Messages opens even when the choice couldn't be kept: the offer only comes again.
+                await backend.dismissBackupOffer(viewer).catch(() => undefined);
+                onDone();
+              })
+            }
           />
         )}
       </View>

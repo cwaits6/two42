@@ -119,8 +119,11 @@ export type MessagesServer = {
    * turned backup off since.
    */
   saveBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<"saved" | "replaced" | "failed">;
-  /** Stores a backup sealed with a new key in place of any other. */
-  replaceBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<boolean>;
+  /**
+   * Stores a backup sealed with a new key in place of any other: `refused` when the server said no,
+   * `unknown` when no answer came, so the write may have been stored.
+   */
+  replaceBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<"saved" | "refused" | "unknown">;
   /**
    * The sealed backup and its key's id, counted by the server as a try;
    * `waitUntil` after five tries in an hour; `none` when nothing is stored;
@@ -133,6 +136,20 @@ export type MessagesServer = {
 type Failure = { code?: string } | null;
 
 const SEND_TIMEOUT_MS = 15_000;
+
+/** Runs a request that gives up after `SEND_TIMEOUT_MS`, so sign-out and the backup queue behind it never wait forever. */
+async function bounded<T>(request: (signal: AbortSignal) => PromiseLike<T>): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A Postgres or PostgREST code: the server answered and refused. Anything else may have been stored. */
+const ANSWERED = /^([0-9A-Z]{5}|PGRST\d+)$/;
 
 /** Below the API's row cap, so a page that comes back full is known to be one. */
 const PENDING_ROWS = 500;
@@ -179,7 +196,9 @@ const KINDS = new Set(["direct", "chat", "group", "team"]);
 export function createMessagesServer(client: SupabaseClient): MessagesServer {
   return {
     async backupStored(orgId, profileId) {
-      const { data, error } = await client.from("messages_backups").select("updated_at").eq("org_id", orgId).eq("profile_id", profileId).maybeSingle();
+      const { data, error } = await bounded((signal) =>
+        client.from("messages_backups").select("updated_at").eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal).maybeSingle(),
+      );
       if (error) {
         warn("Backup read failed", error, "messages_backups");
         return null;
@@ -188,13 +207,16 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async saveBackup(orgId, profileId, keyId, sealed) {
-      const updated = await client
-        .from("messages_backups")
-        .update({ ciphertext: toBytea(sealed) })
-        .eq("org_id", orgId)
-        .eq("profile_id", profileId)
-        .eq("key_id", keyId)
-        .select("updated_at");
+      const updated = await bounded((signal) =>
+        client
+          .from("messages_backups")
+          .update({ ciphertext: toBytea(sealed) })
+          .eq("org_id", orgId)
+          .eq("profile_id", profileId)
+          .eq("key_id", keyId)
+          .select("updated_at")
+          .abortSignal(signal),
+      );
       if (updated.error) {
         warn("Backup not saved", updated.error, "messages_backups");
         return "failed";
@@ -205,27 +227,37 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     async replaceBackup(orgId, profileId, keyId, sealed) {
       // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
       const bytes = toBytea(sealed);
-      const updated = await client
-        .from("messages_backups")
-        .update({ key_id: keyId, ciphertext: bytes })
-        .eq("org_id", orgId)
-        .eq("profile_id", profileId)
-        .select("updated_at");
+      const outcome = (error: { code?: string }) => (ANSWERED.test(error.code ?? "") ? "refused" : "unknown");
+      const updated = await bounded((signal) =>
+        client
+          .from("messages_backups")
+          .update({ key_id: keyId, ciphertext: bytes })
+          .eq("org_id", orgId)
+          .eq("profile_id", profileId)
+          .select("updated_at")
+          .abortSignal(signal),
+      );
       if (updated.error) {
         warn("Backup not saved", updated.error, "messages_backups");
-        return false;
+        return outcome(updated.error);
       }
-      if ((updated.data ?? []).length > 0) return true;
-      const added = await client.from("messages_backups").insert({ profile_id: profileId, key_id: keyId, ciphertext: bytes }).select("updated_at");
-      if (added.error || (added.data ?? []).length === 0) {
-        warn("Backup not saved", added.error ?? { code: "no_rows" }, "messages_backups");
-        return false;
+      if ((updated.data ?? []).length > 0) return "saved";
+      const added = await bounded((signal) =>
+        client.from("messages_backups").insert({ profile_id: profileId, key_id: keyId, ciphertext: bytes }).select("updated_at").abortSignal(signal),
+      );
+      if (added.error) {
+        warn("Backup not saved", added.error, "messages_backups");
+        return outcome(added.error);
       }
-      return true;
+      if ((added.data ?? []).length === 0) {
+        warn("Backup not saved", { code: "no_rows" }, "messages_backups");
+        return "refused";
+      }
+      return "saved";
     },
 
     async fetchBackup() {
-      const { data, error } = await client.rpc("messages_backup_fetch");
+      const { data, error } = await bounded((signal) => client.rpc("messages_backup_fetch").abortSignal(signal));
       if (error) {
         warn("Backup fetch failed", error, "messages_backup_fetch");
         return null;
@@ -238,7 +270,7 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async deleteBackup(orgId, profileId) {
-      const { error } = await client.from("messages_backups").delete().eq("org_id", orgId).eq("profile_id", profileId);
+      const { error } = await bounded((signal) => client.from("messages_backups").delete().eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal));
       if (error) warn("Backup not deleted", error, "messages_backups");
       return !error;
     },
