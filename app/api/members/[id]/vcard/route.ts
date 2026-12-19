@@ -1,119 +1,107 @@
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrl } from "@/lib/storage/read";
-import { displayName } from "@/lib/names";
-import type { DirectoryProfile } from "@/lib/types";
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const vCard = require("vcf");
+import { getRequestBranding } from "@/lib/branding";
+import { getOrgTimeZone } from "@/lib/time/orgZone";
+import { parseStoragePublicUrl } from "@/lib/storage/paths";
+import { churchDay } from "@/lib/directory/contactDetails";
+import { buildVCard, contactsReader } from "@/lib/directory/vcard";
+import { logWarn } from "@/lib/log";
+import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+// Avatars are stored as JPEGs of at most 400px, well under this; anything larger is left out
+// rather than making the card slow to open.
+const MAX_PHOTO_BYTES = 200 * 1024;
+
+/** The photo as base64 JPEG, read under the viewer's own storage access; none on any failure. */
+async function photoJpeg(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  avatarUrl: string | null,
+): Promise<string | null> {
+  const parsed = avatarUrl ? parseStoragePublicUrl(avatarUrl) : null;
+  if (!parsed) return null;
+  try {
+    const { data, error } = await supabase.storage.from(parsed.bucket).download(parsed.path);
+    if (error || !data) {
+      logWarn("Contact card photo read failed", error ?? undefined, { route: "/api/members/[id]/vcard", step: "storage" });
+      return null;
+    }
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (!isJpeg || bytes.length > MAX_PHOTO_BYTES) return null;
+    return Buffer.from(bytes).toString("base64");
+  } catch (err) {
+    logWarn("Contact card photo read failed", err, { route: "/api/members/[id]/vcard", step: "storage" });
+    return null;
+  }
+}
+
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
 
-  // Require authenticated session
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
   if (!user) {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  // Query through the privacy-aware directory view (RLS applied)
+  // The directory views apply each person's and household's hide settings under RLS, so the
+  // card carries exactly what the viewer's directory entry shows.
   const { data: profile, error } = await supabase
     .from("profiles_directory")
-    .select("*")
+    .select(
+      "id, first_name, last_name, preferred_name, suffix, avatar_url, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, groups",
+    )
     .eq("id", id)
     .single();
-
   if (error || !profile) {
     return new Response("Not found", { status: 404 });
   }
+  const p = profile as unknown as DirectoryProfile;
 
-  const p = profile as DirectoryProfile;
-  const card = new vCard();
-
-  // FN — formatted display name
-  card.set("fn", displayName(p));
-
-  // N — structured name: last;first;middle;prefix;suffix
-  card.set(
-    "n",
-    `${p.last_name ?? ""};${p.first_name ?? ""};;;${p.suffix?.trim() ?? ""}`,
-  );
-
-  // PHOTO — embed as URI if avatar_url is set. Private buckets:
-  // the stored URL no longer serves, so embed a signed URL at the default
-  // 1h TTL. A contacts app that fetches the photo promptly on import
-  // succeeds; a vCard file saved and re-imported later silently loses the
-  // photo — an accepted trade-off over a bespoke longer TTL for this one
-  // low-severity path.
-  if (p.avatar_url) {
-    const signedPhoto = await mintSignedUrl(p.avatar_url);
-    if (signedPhoto) {
-      card.add("photo", signedPhoto, { value: "uri" });
-    }
+  let household: FamilyDirectoryFull | null = null;
+  if (p.family_id) {
+    const { data, error: householdError } = await supabase
+      .from("families_directory_full")
+      .select(
+        "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code, anniversary_month, anniversary_day, anniversary_year, members, family_members_list",
+      )
+      .eq("id", p.family_id)
+      .maybeSingle();
+    if (householdError) logWarn("Contact card household read failed", householdError, { route: "/api/members/[id]/vcard", step: "families_directory_full" });
+    household = (data as unknown as FamilyDirectoryFull | null) ?? null;
   }
 
-  // TEL — phones with type hints
-  if (p.phone_mobile) {
-    card.add("tel", p.phone_mobile, { type: "CELL" });
-  }
-  if (p.phone_home) {
-    card.add("tel", p.phone_home, { type: "HOME" });
-  }
-  if (p.phone_work) {
-    card.add("tel", p.phone_work, { type: "WORK" });
-  }
+  // Only a group the person is shown in names where they are from; an id the viewer can't
+  // see in their groups gives the church line alone.
+  const groupId = new URL(request.url).searchParams.get("group");
+  const groupName = (groupId && (p.groups ?? []).find((g) => g.id === groupId)?.name) || null;
 
-  // EMAIL
-  if (p.email) {
-    card.add("email", p.email);
-  }
+  const [branding, timeZone, photo] = await Promise.all([
+    getRequestBranding(),
+    getOrgTimeZone(),
+    photoJpeg(supabase, p.avatar_url),
+  ]);
 
-  // ADR — address (privacy flags already applied by the view)
-  if (p.address_line1 || p.city) {
-    const street = [p.address_line1, p.address_line2]
-      .filter(Boolean)
-      .join(" ");
-    // vCard 3.0 ADR: PO Box;Extended;Street;City;State;Postal;Country
-    const adr = `;; ${street};${p.city ?? ""};${p.state ?? ""};${p.postal_code ?? ""};`;
-    card.add("adr", adr, { type: "HOME" });
-  }
+  const card = buildVCard({
+    profile: p,
+    household,
+    photoJpeg: photo,
+    source: { savedOn: churchDay(new Date(), timeZone), groupName, churchName: branding.display_name },
+    reader: contactsReader(request.headers.get("user-agent")),
+  });
 
-  // BDAY — YYYYMMDD format (year optional)
-  if (p.birth_month && p.birth_day) {
-    const year = p.birth_year
-      ? String(p.birth_year).padStart(4, "0")
-      : "----";
-    const month = String(p.birth_month).padStart(2, "0");
-    const day = String(p.birth_day).padStart(2, "0");
-    card.add("bday", `${year}${month}${day}`);
-  }
-
-  // NOTE — bio
-  if (p.bio) {
-    card.set("note", p.bio);
-  }
-
-  // ORG — employer or occupation
-  if (p.employer || p.occupation) {
-    card.set("org", p.employer ?? p.occupation ?? "");
-  }
-
-  // Build filename from actual name
   const firstName = (p.first_name ?? "").replace(/[^a-zA-Z0-9]/g, "");
   const lastName = (p.last_name ?? "").replace(/[^a-zA-Z0-9]/g, "");
   const filename = [firstName, lastName].filter(Boolean).join("-") || "contact";
 
-  return new Response(card.toString("3.0"), {
+  return new Response(card, {
     status: 200,
     headers: {
       "Content-Type": "text/vcard; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}.vcf"`,
       "Cache-Control": "private, no-store",
+      Vary: "User-Agent",
     },
   });
 }

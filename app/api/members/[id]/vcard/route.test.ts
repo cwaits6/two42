@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Row = Record<string, unknown> | null;
+
+const user = { value: { id: "viewer" } as { id: string } | null };
+const rows: Record<string, Row> = {};
+const reads: { table: string; columns: string }[] = [];
+const photo = { bytes: null as Uint8Array | null };
+
+const requestClient = {
+  auth: { getUser: () => Promise.resolve({ data: { user: user.value } }) },
+  from(table: string) {
+    const query = {
+      select(columns: string) {
+        reads.push({ table, columns });
+        return query;
+      },
+      eq: () => query,
+      single: () => Promise.resolve(rows[table] ? { data: rows[table], error: null } : { data: null, error: { code: "PGRST116" } }),
+      maybeSingle: () => Promise.resolve({ data: rows[table] ?? null, error: null }),
+    };
+    return query;
+  },
+  storage: {
+    from: () => ({
+      download: () =>
+        Promise.resolve(photo.bytes ? { data: new Blob([photo.bytes as BlobPart]), error: null } : { data: null, error: { message: "no" } }),
+    }),
+  },
+};
+vi.mock("@/lib/supabase/server", () => ({ createClient: () => Promise.resolve(requestClient) }));
+vi.mock("@/lib/branding", () => ({ getRequestBranding: () => Promise.resolve({ display_name: "Grace Fellowship" }) }));
+vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: () => Promise.resolve("America/Chicago") }));
+vi.mock("@/lib/log", () => ({ logWarn: vi.fn() }));
+
+const { GET } = await import("@/app/api/members/[id]/vcard/route");
+
+const GROUP = "11111111-1111-4111-8111-111111111111";
+const OTHER_GROUP = "22222222-2222-4222-8222-222222222222";
+
+const person = {
+  id: "p1",
+  first_name: "Henry",
+  last_name: "Mockingham",
+  preferred_name: null,
+  suffix: null,
+  avatar_url: "http://127.0.0.1:54321/storage/v1/object/public/avatars/org/avatars/p1/a.jpg",
+  relationship: "primary",
+  family_id: "f1",
+  // The view returns a hidden detail as null.
+  email: null,
+  phone_mobile: "+12175550142",
+  phone_home: null,
+  phone_work: null,
+  address_line1: null,
+  address_line2: null,
+  city: null,
+  state: null,
+  postal_code: null,
+  birth_month: null,
+  birth_day: null,
+  birth_year: null,
+  occupation: null,
+  employer: null,
+  groups: [{ id: GROUP, name: "Young Couples", color: null, icon: null }],
+};
+
+const get = (query = "", userAgent = "Mozilla/5.0 (Linux; Android 15)") =>
+  GET(new Request(`https://two42.example/api/members/p1/vcard${query}`, { headers: { "user-agent": userAgent } }), {
+    params: Promise.resolve({ id: "p1" }),
+  });
+
+const text = async (response: Response) => (await response.text()).replace(/\r\n /g, "");
+
+beforeEach(() => {
+  user.value = { id: "viewer" };
+  reads.length = 0;
+  rows.profiles_directory = person;
+  rows.families_directory_full = null;
+  photo.bytes = null;
+  vi.useFakeTimers({ now: new Date("2026-12-18T03:30:00Z"), toFake: ["Date"] });
+});
+
+describe("GET /api/members/[id]/vcard", () => {
+  it("refuses a signed-out request", async () => {
+    user.value = null;
+    expect((await get()).status).toBe(401);
+  });
+
+  it("answers not found for a person the viewer can't see", async () => {
+    rows.profiles_directory = null;
+    expect((await get()).status).toBe(404);
+  });
+
+  it("reads the person through the directory views only, never profiles", async () => {
+    rows.families_directory_full = null;
+    await get();
+    expect(reads.map((r) => r.table)).toEqual(["profiles_directory", "families_directory_full"]);
+    expect(reads[0].columns).not.toContain("*");
+  });
+
+  it("leaves out what the view hides, and dates the notes on the church's calendar", async () => {
+    const body = await text(await get(`?group=${GROUP}`));
+    expect(body).not.toContain("EMAIL");
+    expect(body).toContain("TEL;TYPE=CELL:+12175550142");
+    expect(body).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nYoung Couples at Grace Fellowship");
+  });
+
+  it("names only a group the person is shown in", async () => {
+    const body = await text(await get(`?group=${OTHER_GROUP}`));
+    expect(body).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nGrace Fellowship");
+    expect(body).not.toContain(OTHER_GROUP);
+  });
+
+  it("embeds a JPEG photo and drops anything else", async () => {
+    photo.bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+    expect(await text(await get())).toContain("PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AEC");
+    photo.bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    expect(await text(await get())).not.toContain("PHOTO");
+  });
+
+  it("writes a birthday without a year for the device that asked", async () => {
+    rows.profiles_directory = { ...person, birth_month: 3, birth_day: 9 };
+    expect(await text(await get())).toContain("BDAY:--03-09");
+    const iphone = await text(await get("", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"));
+    expect(iphone).toContain("BDAY;X-APPLE-OMIT-YEAR=1604:1604-03-09");
+  });
+
+  it("sends the card as a download", async () => {
+    const response = await get();
+    expect(response.headers.get("content-type")).toBe("text/vcard; charset=utf-8");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="Henry-Mockingham.vcf"');
+  });
+});

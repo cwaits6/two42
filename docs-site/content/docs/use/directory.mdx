@@ -14,6 +14,7 @@ sources:
   - "mobile/src/screens/PersonDetail.tsx"
   - "mobile/src/screens/CelebrationList.tsx"
   - "mobile/src/screens/saveContact.ts"
+  - "mobile/src/screens/contactFromPerson.ts"
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
   - "mobile/src/screens/groupSettings/memberActions.ts"
   - "lib/messages/links.ts"
@@ -62,6 +63,25 @@ Select a person's photo to see it full size. **Close**, the Esc key or a click o
 When your church has Messages on, **Message** opens the [Messages](/docs/use/messages#message-group-chat-and-team-chat-on-the-web) page, which explains Messages and links to the iPhone app in the App Store. For now it opens that page on every device, not your conversation with them in the app. It shows for people who have an account, and not on your own entry.
 
 Select **Save to my phone contacts** to download them as a contact card. On your own entry, **Edit my details** opens your [profile](/docs/use/profile).
+
+### What a saved contact holds
+
+A saved contact holds what their entry shows you, and nothing they've hidden:
+
+- Their photo, name and nickname.
+- Their phones, including the household's home phone when their entry shows it.
+- Email.
+- Address: their own, or their household's.
+- Birthday, with the year when they've added one.
+- Occupation as the job title, and employer as the company.
+- For the two partners in a household, the household's anniversary.
+
+It also says where you know them from: the day you saved it, and the group and church they're from. Saved from the web or the Android app, the contact's notes read:
+
+> Added from two42 on Dec 17, 2026
+> Young Couples at Grace Fellowship
+
+The iPhone app can't write a contact's notes, so it puts the same on one line in the department, under the job title: "two42 · Young Couples at Grace Fellowship · Dec 2026". A contact saved from the whole church's directory, or from your own entry, names the church alone.
 
 People only show what they choose to add, apart from details your church shows from its records: see [Details from your church's records](#details-from-your-churchs-records). There's no switch to hide a phone number or an address they've entered; they leave it out of their profile instead. An address shown live from your church's records can be hidden with **Don't show**, below. A person with no address of their own shows their household's, so to keep an address out of the directory, leave it off the household too. Hiding yourself from the directory removes the household's address only when no one else in the household with an account is still listed.
 
@@ -121,7 +141,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Dir
 - **Filter** opens the **Teams** and **Labels** choices, and **Clear filters** removes them along with **Male** or **Female**.
 - A person's entry has **Call**, **Text** and **Email** buttons. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Block (their first name)**, or **Unblock** for someone you blocked. See [Safety in Messages](/docs/use/safety).
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
-- **Save to my phone contacts** opens the iPhone's new-contact form filled in with them; it doesn't need access to your contacts.
+- **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts.
 - **Don't show** and **Show again** work the same as on the web.
 - On **Groups**, selecting a group marked **Join** or **Request to join** does the same as that button.
 

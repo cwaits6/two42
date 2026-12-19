@@ -1,0 +1,21 @@
+diff --git a/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift b/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
+index a9b5678..46e286a 100644
+--- a/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
++++ b/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
+@@ -24,7 +24,15 @@ class CreateContactMapper {
+     contact.jobTitle = record.jobTitle ?? ""
+     contact.departmentName = record.department ?? ""
+     contact.phoneticOrganizationName = record.phoneticCompanyName ?? ""
+-    contact.note = record.note ?? ""
++    // Patched by two42 (mobile/patches): remove this patch once expo-contacts' create mapper sets the
++    // birthday and leaves the note unset when none is given. A note needs Apple's contacts-notes entitlement.
++    if let note = record.note {
++      contact.note = note
++    }
++
++    if let birthday = record.birthday {
++      contact.birthday = try birthday.toDateComponent()
++    }
+ 
+     if let imageUri = record.image {
+       contact.imageData = try imageService.imageData(from: imageUri)

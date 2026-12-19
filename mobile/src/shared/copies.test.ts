@@ -14,6 +14,7 @@ const COPIES: Record<string, string> = {
   "shared/reactionUsage.ts": "lib/reactions/mostUsed.ts",
   "shared/directoryScope.ts": "components/directory/scope.ts",
   "shared/birthday.ts": "components/profile/birthday.ts",
+  "shared/contactDetails.ts": "lib/directory/contactDetails.ts",
   "shared/grade.ts": "lib/grade.ts",
   "shared/householdForm.ts": "app/admin/families/householdForm.ts",
   "shared/householdUpdates.ts": "app/api/household/householdUpdates.ts",

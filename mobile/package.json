@@ -56,6 +56,7 @@
     "eslint-config-expo": "^58.0.4",
     "jest": "^30.5.2",
     "jest-expo": "^58.0.16",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -68,7 +69,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "licenses": "node scripts/licenses/generate.js",
-    "postinstall": "npm run licenses",
+    "postinstall": "patch-package && npm run licenses",
     "eas-build-post-install": "npm run licenses"
   },
   "private": true,

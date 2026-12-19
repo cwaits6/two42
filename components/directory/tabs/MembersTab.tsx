@@ -68,7 +68,7 @@ type Mode = "list" | "add" | "select" | "edit";
 const NO_LABELS: ReadonlySet<string> = new Set();
 
 function MembersTabInner() {
-  const { members, memberships, profileMap, familyMap, scope, currentUserId, orgName, reload } =
+  const { members, memberships, profileMap, familyMap, scope, currentUserId, orgName, reload, contactGroupId } =
     useDirectory();
   const [query, setQuery] = useState("");
   const [gender, setGender] = useState<GenderFilter>("all");
@@ -532,6 +532,7 @@ function MembersTabInner() {
                 profile={selected}
                 viewerId={currentUserId}
                 family={selected.family_id ? (familyMap[selected.family_id] ?? null) : null}
+                groupId={contactGroupId}
               />
             </>
           ) : null

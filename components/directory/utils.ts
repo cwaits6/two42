@@ -60,12 +60,14 @@ export function resolveAddress(
   return { line1, line2, city, state, postal };
 }
 
-export function downloadVCard(profileId: string) {
+/** `groupId` names the group whose directory the contact is saved from, for the contact's notes. */
+export function downloadVCard(profileId: string, groupId?: string | null) {
+  const query = groupId ? `?group=${encodeURIComponent(groupId)}` : "";
   // Not a page navigation: the route replies `Content-Disposition: attachment`,
   // so the browser downloads the .vcf and stays put. Router navigation cannot
   // trigger a download, so the rule's suggested fix does not apply here.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.href = `/api/members/${profileId}/vcard`;
+  window.location.href = `/api/members/${profileId}/vcard${query}`;
 }
 
 /** Local midnight of a "YYYY-MM-DD" date, so the helpers below count whole calendar days in any runtime zone */

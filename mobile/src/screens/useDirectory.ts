@@ -11,9 +11,16 @@ import { createStore, useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 
 import { withHidden } from "./liveHidden";
+import { saveContact } from "./saveContact";
 
-/** The directory with the details the church shows live from its records filled in; `live` is null for a church that shows none. */
-export type Directory = DirectoryRead & { live: LiveDirectoryOn | null };
+/**
+ * The directory with the details the church shows live from its records filled in; `live` is null for a
+ * church that shows none. `held` is the people and households as two42 holds them, without those details.
+ */
+export type Directory = DirectoryRead & {
+  live: LiveDirectoryOn | null;
+  held: Pick<DirectoryRead, "people" | "households">;
+};
 
 /** The live details around an entry, and the member's own switch to hide one or show it again. */
 export interface LiveControls {
@@ -47,7 +54,7 @@ export function useDirectory(route: string) {
   const data = useMemo<Directory | null>(() => {
     if (!read) return null;
     const { members, families } = applyLiveDetails(read.people, read.households, live);
-    return { ...read, people: members, households: families, live };
+    return { ...read, people: members, households: families, live, held: { people: read.people, households: read.households } };
   }, [read, live]);
 
   const change = useStore(liveChanges);
@@ -96,4 +103,24 @@ export function useDirectory(route: string) {
 
 export function householdOf(directory: Pick<Directory, "households">, person: DirectoryPerson): DirectoryHouseholdFull | null {
   return directory.households.find((h) => h.id === person.family_id) ?? null;
+}
+
+/**
+ * Saves a person from the directory to the phone's contacts, from `groupId`'s directory. Live details show in the directory only,
+ * so the contact carries the person and household as two42 holds them.
+ */
+export function saveFromDirectory(
+  directory: Pick<Directory, "held" | "orgName">,
+  where: { groupId: string | null; timeZone: string },
+) {
+  return (shown: DirectoryPerson) => {
+    const person = directory.held.people.find((p) => p.id === shown.id) ?? shown;
+    void saveContact(person, {
+      household: householdOf(directory.held, person),
+      // Only a group the person is shown in names where they are from.
+      groupName: person.groups.find((g) => g.id === where.groupId)?.name ?? null,
+      churchName: directory.orgName,
+      timeZone: where.timeZone,
+    });
+  };
 }

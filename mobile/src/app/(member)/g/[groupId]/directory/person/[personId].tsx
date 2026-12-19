@@ -7,15 +7,14 @@ import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useBlockPerson } from "@/screens/messages/useBlockPerson";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { PersonDetail } from "@/screens/PersonDetail";
-import { saveContact } from "@/screens/saveContact";
-import { householdOf, useDirectory } from "@/screens/useDirectory";
+import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function PersonScreen() {
   const { personId, group: groupId } = useLocalSearchParams<{ personId: string; group?: string }>();
-  const { viewer } = useGroup();
+  const { viewer, group } = useGroup();
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const blockPerson = useBlockPerson();
@@ -54,7 +53,7 @@ export default function PersonScreen() {
             viewerId={viewer.userId}
             controls={controls}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
-            onSaveContact={saveContact}
+            onSaveContact={saveFromDirectory(directory, { groupId: groupId ?? group.groupId, timeZone: viewer.timeZone })}
             onMessage={messagePerson(person.id)}
           />
         ) : null}

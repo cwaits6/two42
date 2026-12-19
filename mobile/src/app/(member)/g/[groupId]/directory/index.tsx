@@ -24,8 +24,7 @@ import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
-import { saveContact } from "@/screens/saveContact";
-import { householdOf, useDirectory } from "@/screens/useDirectory";
+import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useGroupRoster } from "@/screens/useGroupRoster";
 import type { CelebrationWhen } from "@/shared/celebrations";
 import { daysUntilNextOccurrence, formatDaysUntil, formatOccurrence } from "@/shared/directoryDates";
@@ -357,7 +356,10 @@ export default function Directory() {
                     viewerId={viewer.userId}
                     controls={controls}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
-                    onSaveContact={saveContact}
+                    onSaveContact={saveFromDirectory(directory, {
+                      groupId: scopedGroupId ?? group.groupId,
+                      timeZone: viewer.timeZone,
+                    })}
                     onMessage={messagePerson(openPerson.id)}
                   />
                 </DetailPane>

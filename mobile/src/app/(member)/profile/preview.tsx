@@ -35,7 +35,19 @@ export default function PreviewEntry() {
           </Card>
         ) : null}
         {entry && !entry.unlisted ? (
-          <PersonDetail person={entry.person} household={entry.household} controls={null} onSaveContact={saveContact} />
+          <PersonDetail
+            person={entry.person}
+            household={entry.household}
+            controls={null}
+            onSaveContact={(person) =>
+              void saveContact(person, {
+                household: entry.household,
+                groupName: null,
+                churchName: viewer.churchName ?? "",
+                timeZone: viewer.timeZone,
+              })
+            }
+          />
         ) : null}
       </Screen>
     </>

@@ -69,13 +69,15 @@ interface PersonCardProps {
   family: FamilyDirectoryFull | null;
   /** The signed-in person; omitted where the card previews the viewer's own entry. */
   viewerId?: string;
+  /** The group whose directory shows the card, named in a saved contact's notes. */
+  groupId?: string | null;
 }
 
 /**
  * Person detail: contact info plus a save-to-contacts action. Rendered in
  * the directory detail panels and the profile page's directory preview.
  */
-export function PersonCard({ profile, family, viewerId }: PersonCardProps) {
+export function PersonCard({ profile, family, viewerId, groupId }: PersonCardProps) {
   const address = resolveAddress(profile, family);
   const hasBirthday = profile.birth_month && profile.birth_day;
   const live = useLiveControls()?.live;
@@ -260,7 +262,7 @@ export function PersonCard({ profile, family, viewerId }: PersonCardProps) {
         )}
         <Button
           variant="outline"
-          onClick={() => downloadVCard(profile.id)}
+          onClick={() => downloadVCard(profile.id, groupId)}
           className="gap-2 text-brand-primary-text"
         >
           <Download className="h-4 w-4" />
