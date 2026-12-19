@@ -308,6 +308,10 @@ begin
     values (_org, 'message-photos', _org || '/messages/' || _conversation || '/gone.bin');
   insert into public.removed_device_sends (org_id, profile_id, sent)
     values (_org, _owner, 1);
+  insert into public.messages_backups (org_id, profile_id, key_id, ciphertext)
+    values (_org, _owner, gen_random_uuid(), convert_to(_tag || ' backup', 'utf8'));
+  insert into public.messages_backup_tries (org_id, profile_id)
+    values (_org, _owner);
 end;
 $$;
 
@@ -508,7 +512,7 @@ begin
                          'announcement_push_sends', 'announcement_comment_push_sends',
                          'member_account_requests', 'queued_emails',
                          'key_packages', 'storage_cleanup_pending', 'removed_device_sends',
-                         'mls_message_senders') then
+                         'mls_message_senders', 'messages_backup_tries') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -521,7 +525,8 @@ begin
       -- supper_reminder_sends / announcement_push_sends /
       -- announcement_comment_push_sends / member_account_requests /
       -- queued_emails / key_packages / storage_cleanup_pending /
-      -- removed_device_sends / mls_message_senders): a privilege
+      -- removed_device_sends / mls_message_senders /
+      -- messages_backup_tries): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
