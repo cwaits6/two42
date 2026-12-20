@@ -6,10 +6,12 @@ import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
 import {
+  ASK_TO_JOIN_BUTTON,
   INVITE_INVALID_TEXT,
   JOIN_PENDING_TITLE,
   JOIN_TRIES_TEXT,
   joinPendingText,
+  leaderPendingText,
   type JoinReply,
 } from "@/lib/groups/invites";
 import { AccountAgeNotice } from "@/app/(auth)/_components/AccountAgeNotice";
@@ -18,6 +20,8 @@ import { useFieldFocus } from "@/app/(auth)/_components/useFieldFocus";
 interface InviteSignupFormProps {
   token: string;
   groupName: string;
+  /** The link asks before letting people in: the form sends a request. */
+  asksFirst?: boolean;
 }
 
 const LABEL = "font-sans text-lg font-semibold text-foreground";
@@ -30,13 +34,14 @@ const MESSAGES: Record<number, string> = {
 };
 const SEND_FAILED = "Couldn't send the email. Try again in a few minutes.";
 
-export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
+export function InviteSignupForm({ token, groupName, asksFirst = false }: InviteSignupFormProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [waitingForLeader, setWaitingForLeader] = useState(false);
   const [joining, setJoining] = useState<string | null>(groupName);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | undefined>();
@@ -55,7 +60,10 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
       });
       if (res.ok) {
         const data: JoinReply | null = await res.json().catch(() => null);
-        if (data && "pending" in data && data.pending) return "waiting";
+        if (data && "pending" in data && data.pending) {
+          setWaitingForLeader(data.awaiting === "leader");
+          return "waiting";
+        }
         if (data && "groupName" in data && data.groupName !== undefined) setJoining(data.groupName);
         return data && "emailSent" in data && !data.emailSent ? "held" : "sent";
       }
@@ -95,7 +103,9 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
     return (
       <div className="space-y-3" role="status">
         <p className="text-xl font-semibold text-foreground">{JOIN_PENDING_TITLE}</p>
-        <p className="text-lg text-muted-foreground">{joinPendingText(groupName, sentTo)}</p>
+        <p className="text-lg text-muted-foreground">
+          {waitingForLeader ? leaderPendingText(groupName, sentTo) : joinPendingText(groupName, sentTo)}
+        </p>
       </div>
     );
   }
@@ -196,7 +206,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
       ) : null}
       <AccountAgeNotice />
       <Button type="submit" size="lg" className="w-full font-semibold" disabled={sending}>
-        {sending ? "Sending…" : "Continue"}
+        {sending ? "Sending…" : asksFirst ? ASK_TO_JOIN_BUTTON : "Continue"}
       </Button>
     </form>
   );

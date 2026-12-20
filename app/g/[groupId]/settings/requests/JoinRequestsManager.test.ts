@@ -83,3 +83,57 @@ describe("JoinRequestsManager", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 });
+
+describe("JoinRequestsManager — invite links that ask first", () => {
+  const newcomer = {
+    id: "a1",
+    created_at: "2026-11-02T15:00:00.000Z",
+    name: "Ana Ruiz",
+    email: "ana@example.test",
+  };
+
+  beforeEach(async () => {
+    rpc.mockImplementation(async (fn: string) =>
+      fn === "pending_group_join_requests"
+        ? { data: [{ ...request, from_invite: true }], error: null }
+        : fn === "pending_group_access_requests"
+          ? { data: [newcomer], error: null }
+          : { data: null, error: null },
+    );
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () =>
+      root.render(
+        createElement(JoinRequestsManager, {
+          groupId: GROUP,
+          groupName: "Grace",
+          emptyText: "No pending requests.",
+          timeZone: "America/New_York",
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lists someone new to two42 with the tag, the note and where both requests came from", () => {
+    expect(container.textContent).toContain("Ana Ruiz");
+    expect(container.textContent).toContain("New to two42");
+    expect(container.textContent).toContain("Approving someone new to two42 emails them a link to set up their account.");
+    expect(container.textContent).toContain("Requested Nov 1, 2026 · from an invite link");
+    expect(container.textContent).toContain("Requested Nov 2, 2026 · from an invite link");
+  });
+
+  it("approves someone new to two42 through the route, which mails the setup link", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ outcome: "signup_sent" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const approve = [...container.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve"))[1];
+    await act(async () => approve.click());
+    expect(fetchMock).toHaveBeenCalledWith(`/api/groups/${GROUP}/requests/a1`, expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ approve: true }),
+    }));
+    expect(container.textContent).not.toContain("Ana Ruiz");
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});

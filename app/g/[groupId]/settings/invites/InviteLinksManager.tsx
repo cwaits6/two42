@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Link2, Plus, QrCode } from "lucide-react";
+import { Copy, Link2, Plus, QrCode, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import type { RevokeInviteResponse } from "@/app/api/group-invites/[inviteId]/revoke/response";
@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { LoadingState } from "@/components/states/LoadingState";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -30,8 +31,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { siteConfig } from "@/lib/config";
 import {
+  ASK_FIRST_HELP,
+  ASK_FIRST_LABEL,
+  ASK_FIRST_TAG,
   DEFAULT_EXPIRY_PRESET,
   DEFAULT_USE_PRESET,
   EXPIRY_PRESETS,
@@ -43,6 +48,8 @@ import {
   maxUsesFromPreset,
   parseExpiryPreset,
   parseUsePreset,
+  QR_ASK_FIRST_TEXT,
+  QR_OPEN_TEXT,
   USE_PRESETS,
   usesLabel,
   type ExpiryPreset,
@@ -75,6 +82,15 @@ function linkFor(invite: GroupInvite): string {
   return inviteUrl(siteConfig.url, invite.token);
 }
 
+function AskFirstTag() {
+  return (
+    <Badge variant="secondary">
+      <ShieldCheck aria-hidden="true" />
+      {ASK_FIRST_TAG}
+    </Badge>
+  );
+}
+
 type Creator = { id: string; first_name: string | null; last_name: string | null; preferred_name: string | null };
 
 export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinksManagerProps) {
@@ -87,6 +103,8 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   const [createOpen, setCreateOpen] = useState(false);
   const [expiry, setExpiry] = useState<ExpiryPreset>(DEFAULT_EXPIRY_PRESET);
   const [uses, setUses] = useState<UsePreset>(DEFAULT_USE_PRESET);
+  const [askFirst, setAskFirst] = useState(false);
+  const [savingAskFirst, setSavingAskFirst] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<GroupInvite | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -183,6 +201,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
         created_by: user.id,
         expires_at: expiresAtFromPreset(expiry, now),
         max_uses: maxUsesFromPreset(uses),
+        requires_approval: askFirst,
       })
       .select("*")
       .single();
@@ -196,9 +215,32 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
     setCreateOpen(false);
     setExpiry(DEFAULT_EXPIRY_PRESET);
     setUses(DEFAULT_USE_PRESET);
+    setAskFirst(false);
     toast.success("Link added.");
     setFocusId(created.id);
     load();
+  }
+
+  async function changeAskFirst(invite: GroupInvite, next: boolean) {
+    setSavingAskFirst(invite.id);
+    // A link revoked meanwhile, or a caller without the permission, updates no
+    // row and reports no error, so only a returned row means it was saved.
+    const { data, error } = await supabase
+      .from("group_invites")
+      .update({ requires_approval: next })
+      .eq("id", invite.id)
+      .eq("group_id", groupId)
+      .is("revoked_at", null)
+      .select("id");
+    setSavingAskFirst(null);
+    if (error || !data || data.length === 0) {
+      if (error) logError("Failed to change invite approval", error, { route: "/g/[groupId]/settings/invites", ids: { invite: invite.id } });
+      toast.error("Couldn't change the link. Try again.");
+      load();
+      return;
+    }
+    setInvites((prev) => prev.map((i) => (i.id === invite.id ? { ...i, requires_approval: next } : i)));
+    toast.success("Link updated.");
   }
 
   async function revokeLink() {
@@ -285,10 +327,26 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                   <li key={invite.id}>
                     <Card>
                       <CardContent className="space-y-4">
+                        {invite.requires_approval ? <AskFirstTag /> : null}
                         <p className="break-all font-mono text-base text-foreground">
                           {linkFor(invite)}
                         </p>
                         <p className="text-base text-muted-foreground">{meta(invite)}</p>
+                        <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
+                          <div className="min-w-0">
+                            <Label htmlFor={`ask-first-${invite.id}`} className="text-base font-semibold text-foreground">
+                              {ASK_FIRST_LABEL}
+                            </Label>
+                            <p className="mt-1 text-base text-muted-foreground">{ASK_FIRST_HELP}</p>
+                          </div>
+                          <Switch
+                            id={`ask-first-${invite.id}`}
+                            className="shrink-0"
+                            checked={invite.requires_approval}
+                            disabled={savingAskFirst === invite.id}
+                            onCheckedChange={(next) => changeAskFirst(invite, next)}
+                          />
+                        </div>
                         <div className="flex flex-wrap gap-3">
                           <Button
                             size="lg"
@@ -332,6 +390,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                         <p className="text-base font-semibold text-foreground">
                           {INVITE_STATUS_LABELS[status]}
                         </p>
+                        {invite.requires_approval ? <AskFirstTag /> : null}
                         <p className="break-all font-mono text-base text-muted-foreground">
                           {linkFor(invite)}
                         </p>
@@ -398,6 +457,20 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                 </SelectContent>
               </Select>
             </div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <Label htmlFor="invite-ask-first" className="text-base">
+                  {ASK_FIRST_LABEL}
+                </Label>
+                <p className="mt-1 text-base text-muted-foreground">{ASK_FIRST_HELP}</p>
+              </div>
+              <Switch
+                id="invite-ask-first"
+                className="shrink-0"
+                checked={askFirst}
+                onCheckedChange={setAskFirst}
+              />
+            </div>
           </div>
 
           <DialogFooter>
@@ -419,7 +492,10 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl lg:max-w-3xl">
           <DialogHeader>
             <DialogTitle className="text-2xl font-bold">{groupName}</DialogTitle>
-            <DialogDescription className="text-base">Scan with a phone camera to join.</DialogDescription>
+            <DialogDescription className="text-base">
+              {qrInvite?.requires_approval ? QR_ASK_FIRST_TEXT : QR_OPEN_TEXT}
+            </DialogDescription>
+            {qrInvite?.requires_approval ? <AskFirstTag /> : null}
           </DialogHeader>
           {qrInvite ? (
             <>

@@ -4,7 +4,9 @@ import { loggedLines } from "@/lib/log/testing";
 const reads = vi.hoisted(() => ({
   clients: 0,
   counts: {} as Record<string, number>,
+  newPeople: {} as Record<string, number>,
   failing: null as string | null,
+  failingNewPeople: null as string | null,
   queries: [] as { table: string; filters: [string, unknown][] }[],
 }));
 
@@ -12,6 +14,11 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     reads.clients += 1;
     return {
+      rpc: async (fn: string, args: { _group_id: string }) => {
+        reads.queries.push({ table: fn, filters: [["_group_id", args._group_id]] });
+        if (args._group_id === reads.failingNewPeople) return { data: null, error: { message: "refused" } };
+        return { data: Array.from({ length: reads.newPeople[args._group_id] ?? 0 }, (_, i) => ({ id: `n${i}` })), error: null };
+      },
       from: (table: string) => ({
         select: () => {
           const query = { table, filters: [] as [string, unknown][] };
@@ -45,7 +52,9 @@ const B = "22222222-2222-4222-8222-222222222222";
 afterEach(() => {
   reads.clients = 0;
   reads.counts = {};
+  reads.newPeople = {};
   reads.failing = null;
+  reads.failingNewPeople = null;
   reads.queries = [];
   vi.restoreAllMocks();
 });
@@ -61,8 +70,24 @@ describe("getGroupWaitingRequestCounts", () => {
     expect(await getGroupWaitingRequestCounts([A, B])).toEqual({ [A]: 2, [B]: 0 });
     expect(reads.queries).toEqual([
       { table: "group_join_requests", filters: [["group_id", A], ["status", "pending"]] },
+      { table: "pending_group_access_requests", filters: [["_group_id", A]] },
       { table: "group_join_requests", filters: [["group_id", B], ["status", "pending"]] },
+      { table: "pending_group_access_requests", filters: [["_group_id", B]] },
     ]);
+  });
+
+  it("adds the people new to two42 waiting on an invite link", async () => {
+    reads.counts = { [A]: 1 };
+    reads.newPeople = { [A]: 2, [B]: 1 };
+    expect(await getGroupWaitingRequestCounts([A, B])).toEqual({ [A]: 3, [B]: 1 });
+  });
+
+  it("leaves out a group whose new-people read failed", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    reads.counts = { [A]: 1, [B]: 1 };
+    reads.failingNewPeople = B;
+    expect(await getGroupWaitingRequestCounts([A, B])).toEqual({ [A]: 1 });
+    expect(loggedLines(log).map((line) => line.ids?.group)).toEqual([B]);
   });
 
   it("leaves out a group whose count failed and keeps the others", async () => {

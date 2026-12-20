@@ -164,6 +164,9 @@ Deno.test("access_requests: only declined and unused expired rows past 90 days g
       { ...base, id: "denied-past", status: "denied", reviewed_at: JUST_PAST_EXPIRED },
       { ...base, id: "denied-on-cutoff", status: "denied", reviewed_at: EXPIRED_CUTOFF },
       { ...base, id: "denied-unreviewed", status: "denied" },
+      { ...base, id: "leader-declined-past", status: "leader_declined", reviewed_at: JUST_PAST_EXPIRED },
+      { ...base, id: "leader-declined-on-cutoff", status: "leader_declined", reviewed_at: EXPIRED_CUTOFF },
+      { ...base, id: "awaiting-leader-ancient", status: "awaiting_leader" },
       { ...base, id: "pending-ancient", status: "pending", reviewed_at: "2020-01-01T00:00:00.000Z" },
       { ...base, id: "expired-past", signup_token: "t1", token_expires_at: JUST_PAST_EXPIRED },
       { ...base, id: "expired-on-cutoff", signup_token: "t2", token_expires_at: EXPIRED_CUTOFF },
@@ -182,13 +185,15 @@ Deno.test("access_requests: only declined and unused expired rows past 90 days g
   const { removed, failures } = await cleanUpOrg(client, ORG, NOW);
 
   assertEquals(failures, []);
-  assertEquals(removed.accessRequests, 2);
+  assertEquals(removed.accessRequests, 3);
   assertEquals(ids(tables.access_requests), [
+    "awaiting-leader-ancient",
     "consumed",
     "denied-on-cutoff",
     "denied-unreviewed",
     "expired-on-cutoff",
     "founding-admin",
+    "leader-declined-on-cutoff",
     "no-expiry",
     "pending-ancient",
   ]);

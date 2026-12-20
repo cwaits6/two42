@@ -16,6 +16,7 @@ const INVITE = {
   expires_at: null,
   max_uses: null,
   revoked_at: null as string | null,
+  requires_approval: false,
 };
 type StoredInvite = Omit<typeof INVITE, "expires_at" | "max_uses"> & {
   expires_at: string | null;
@@ -23,9 +24,21 @@ type StoredInvite = Omit<typeof INVITE, "expires_at" | "max_uses"> & {
 };
 
 const stored: { invite: StoredInvite; uses: { invite_id: string }[] } = { invite: { ...INVITE }, uses: [] };
+const updates: { payload: unknown; filters: unknown[][] }[] = [];
+let updateRows: unknown[] = [{ id: INVITE.id }];
 function chain(result: () => unknown) {
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "order", "in"]) builder[method] = () => builder;
+  for (const method of ["select", "order", "in"]) builder[method] = () => builder;
+  let update: { payload: unknown; filters: unknown[][] } | null = null;
+  builder.update = (payload: unknown) => {
+    update = { payload, filters: [] };
+    updates.push(update);
+    return builder;
+  };
+  builder.eq = (...args: unknown[]) => (update?.filters.push(["eq", ...args]), builder);
+  builder.is = (...args: unknown[]) => (update?.filters.push(["is", ...args]), builder);
+  const plain = result;
+  result = () => (update ? { data: updateRows, error: null } : plain());
   builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result()).then(resolve);
   return builder;
 }
@@ -73,6 +86,8 @@ beforeEach(() => {
   stored.invite = { ...INVITE };
   stored.uses = [];
   qrProps.length = 0;
+  updates.length = 0;
+  updateRows = [{ id: INVITE.id }];
   toast.error.mockReset();
 });
 
@@ -187,5 +202,50 @@ describe("InviteLinksManager — QR code", () => {
     expect(document.body.textContent).toContain(LINK);
     expect(buttons("Copy link")).toHaveLength(0);
     expect(buttons("Show QR code")).toHaveLength(0);
+  });
+});
+
+describe("InviteLinksManager — asking before letting people in", () => {
+  const askSwitch = () => document.querySelector<HTMLElement>(`#ask-first-${INVITE.id}`)!;
+
+  it("shows no tag on an open link and the plain QR line", async () => {
+    await mount();
+    expect(document.body.textContent).not.toContain("Asks before letting people in");
+    expect(document.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => buttons("Show QR code")[0].click());
+    await flush();
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Scan with a phone camera to join.");
+  });
+
+  it("tags a gated link in the list and in the QR dialog", async () => {
+    stored.invite = { ...INVITE, requires_approval: true };
+    await mount();
+    expect(document.body.textContent).toContain("Asks before letting people in");
+    await act(async () => buttons("Show QR code")[0].click());
+    await flush();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Scan with a phone camera to ask to join. A leader approves each request.");
+    expect(dialog.textContent).toContain("Asks before letting people in");
+  });
+
+  it("turns it on for an existing live link only", async () => {
+    await mount();
+    await act(async () => askSwitch().click());
+    await flush();
+    expect(updates).toEqual([
+      {
+        payload: { requires_approval: true },
+        filters: [["eq", "id", INVITE.id], ["eq", "group_id", "group-1"], ["is", "revoked_at", null]],
+      },
+    ]);
+    expect(document.body.textContent).toContain("Asks before letting people in");
+  });
+
+  it("says so when no row changed", async () => {
+    updateRows = [];
+    await mount();
+    await act(async () => askSwitch().click());
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't change the link. Try again.");
   });
 });

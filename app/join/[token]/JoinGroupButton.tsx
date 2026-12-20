@@ -6,16 +6,23 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { groupPath } from "@/lib/groups/active";
-import { inviteJoinErrorMessage } from "@/lib/groups/invites";
+import {
+  ASK_TO_JOIN_BUTTON,
+  inviteJoinErrorMessage,
+  JOIN_PENDING_TITLE,
+  memberLeaderPendingText,
+} from "@/lib/groups/invites";
 import { createClient } from "@/lib/supabase/client";
 
 interface JoinGroupButtonProps {
   token: string;
   groupId: string;
   groupName: string;
+  /** The link asks before letting people in: the button sends a request. */
+  asksFirst?: boolean;
 }
 
-export function JoinGroupButton({ token, groupId, groupName }: JoinGroupButtonProps) {
+export function JoinGroupButton({ token, groupId, groupName, asksFirst = false }: JoinGroupButtonProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [busy, setBusy] = useState(false);
@@ -43,9 +50,16 @@ export function JoinGroupButton({ token, groupId, groupName }: JoinGroupButtonPr
   if (requested) {
     return (
       <div className="space-y-4" role="status">
-        <p className="text-lg text-foreground">
-          Request sent. A leader of {groupName} will review it.
-        </p>
+        {asksFirst ? (
+          <>
+            <p className="text-xl font-semibold text-foreground">{JOIN_PENDING_TITLE}</p>
+            <p className="text-lg text-muted-foreground">{memberLeaderPendingText(groupName)}</p>
+          </>
+        ) : (
+          <p className="text-lg text-foreground">
+            Request sent. A leader of {groupName} will review it.
+          </p>
+        )}
         <Button
           size="lg"
           variant="outline"
@@ -72,7 +86,7 @@ export function JoinGroupButton({ token, groupId, groupName }: JoinGroupButtonPr
         onClick={join}
         disabled={busy}
       >
-        {busy ? "Joining…" : "Join group"}
+        {busy ? (asksFirst ? "Sending…" : "Joining…") : asksFirst ? ASK_TO_JOIN_BUTTON : "Join group"}
       </Button>
     </div>
   );

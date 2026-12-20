@@ -168,6 +168,38 @@ ${primaryAction(safeSetupLink, "Set up account", b.accent)}`,
 }
 
 /**
+ * Tells someone new to two42 that a leader approved their request to join a
+ * group, and that a church admin confirms them next. No link: the setup link
+ * comes once the church admin approves.
+ */
+export async function sendGroupRequestApprovedEmail(
+  email: string,
+  name: string,
+  groupName: string,
+  branding: EmailBranding
+) {
+  const b = branding;
+
+  const { error } = await sendEmail({
+    from: formatFromHeader(b.orgName, b.fromAddress),
+    to: email,
+    ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+    subject: `A leader of ${headerText(groupName)} approved your request`,
+    html: emailLayout(
+      b.orgName,
+      `${heading(`Hello, ${name}`)}
+${paragraph(`A leader of ${strong(groupName)} approved your request to join.`)}
+${paragraph(`${strong(b.orgName)} will confirm it next. Then we&#39;ll email you a link to set up your account.`)}`,
+    ),
+  }, queueUnder(b));
+
+  if (error) {
+    logError("Failed to send group request approved email", error);
+    throw error;
+  }
+}
+
+/**
  * Asks an account holder to confirm that a member without an account is them.
  * Nothing has moved when this is sent; the link is where they answer.
  */
