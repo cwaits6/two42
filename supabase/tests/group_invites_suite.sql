@@ -1381,6 +1381,76 @@ select is(split_part(current_setting('gi.s8_rv_counts'), ':', 3), '1',
   'following a live gated link again puts the same request back in Requests');
 select is(current_setting('gi.s8_rv_review'), 'approved', 'and then it can be approved');
 
+-- Asking again through Find a group drops a revoked link from a hidden
+-- request, so it is listed and decided; a live link's request keeps its link.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  hidden_m uuid := gen_random_uuid();
+  live_m uuid := gen_random_uuid();
+  gone_link uuid; gone_tok uuid; live_link uuid; live_tok uuid;
+  req uuid; live_req uuid;
+  hidden_n int; again_result text; listed_n int; review text; live_after uuid;
+begin
+  insert into public.access_requests (org_id, name, email, status) values
+    (org_a, 'Hidden M', 'hidden-m@group-invites.example.test', 'approved'),
+    (org_a, 'Live M', 'live-m@group-invites.example.test', 'approved');
+  insert into auth.users (id, email) values
+    (hidden_m, 'hidden-m@group-invites.example.test'),
+    (live_m, 'live-m@group-invites.example.test');
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a1, leader_a1, true) returning id, token into gone_link, gone_tok;
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a1, leader_a1, true) returning id, token into live_link, live_tok;
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', hidden_m)::text, true);
+  perform public.group_invite_join(gone_tok);
+  perform set_config('request.jwt.claims', json_build_object('sub', live_m)::text, true);
+  perform public.group_invite_join(live_tok);
+  reset role;
+  select id into req from public.group_join_requests
+    where group_id = grp_a1 and profile_id = hidden_m and status = 'pending';
+  select id into live_req from public.group_join_requests
+    where group_id = grp_a1 and profile_id = live_m and status = 'pending';
+  update public.group_invites set revoked_at = now() where id = gone_link;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  select count(*) into hidden_n from public.pending_group_join_requests(grp_a1) where id = req;
+  perform set_config('request.jwt.claims', json_build_object('sub', hidden_m)::text, true);
+  again_result := public.join_group(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', live_m)::text, true);
+  perform public.join_group(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  select count(*) into listed_n from public.pending_group_join_requests(grp_a1) where id = req;
+  review := public.review_group_join_request(req, true);
+  reset role;
+  select group_invite_id into live_after from public.group_join_requests where id = live_req;
+
+  perform set_config('gi.s8_fg_hidden_m', hidden_m::text, true);
+  perform set_config('gi.s8_fg_hidden_n', hidden_n::text, true);
+  perform set_config('gi.s8_fg_again', coalesce(again_result, 'none'), true);
+  perform set_config('gi.s8_fg_req_link', coalesce((select group_invite_id::text from public.group_join_requests where id = req), 'none'), true);
+  perform set_config('gi.s8_fg_listed_n', listed_n::text, true);
+  perform set_config('gi.s8_fg_review', review, true);
+  perform set_config('gi.s8_fg_live_kept', (live_after = live_link)::text, true);
+end $$;
+select is(current_setting('gi.s8_fg_hidden_n')::int, 0, 'a member''s request on a revoked link is hidden from Requests');
+select is(current_setting('gi.s8_fg_again'), 'requested', 'asking again through Find a group answers requested');
+select is(current_setting('gi.s8_fg_req_link'), 'none', 'and the request no longer names the revoked link');
+select is(current_setting('gi.s8_fg_listed_n')::int, 1, 'so it is listed in Requests again');
+select is(current_setting('gi.s8_fg_review'), 'approved', 'and can be approved');
+select is(
+  (select count(*)::int from public.group_members
+     where profile_id = current_setting('gi.s8_fg_hidden_m')::uuid and group_id = current_setting('gi.grp_a1')::uuid),
+  1, 'and the member is in the group');
+select is(current_setting('gi.s8_fg_live_kept'), 'true',
+  'a request on a live link keeps its link when the member asks through Find a group');
+
 -- Under ask_admin: the leader first, then a church admin, then the setup link.
 do $$
 declare

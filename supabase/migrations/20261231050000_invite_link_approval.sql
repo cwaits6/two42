@@ -7,7 +7,8 @@
 --   * group_invite_join(): through a gated link a signed-in member files a
 --     pending group_join_requests row naming the link, private group or not.
 --     review_group_join_request() decides it, and refuses one whose link has
---     since been revoked; the Requests list leaves such a request out.
+--     since been revoked; the Requests list leaves such a request out, and
+--     join_group_apply() drops the revoked link when the member asks again.
 --   * group_invite_redeem(): through a gated link someone new to two42 gets an
 --     access_requests row in the new status awaiting_leader, holding no signup
 --     token. Installed phone apps read and decline the church admin queue as
@@ -573,6 +574,69 @@ grant execute on function public.review_group_join_request(uuid, boolean) to aut
 
 comment on function public.review_group_join_request(uuid, boolean) is
   'Approves (writes the group_members row) or declines a pending join request in one transaction. Tenant anchor: the caller''s own profiles row; the request is selected by id AND that org with for update, and the caller must hold the members permission in its group or be an org admin (GJ004 for missing, foreign, decided or not permitted, and for a request that came through an invite link since revoked). GJ002 when the requester is no longer an approved member. 22004 when _approve is NULL, so a missing flag never reads as a decline.';
+
+-- ── 7a. Asking again from Find a group ────────────────────────────────────
+-- As defined in 20261026000000_group_discovery.sql, except that a pending
+-- request naming a revoked link drops the link, so it is listed and decided.
+create or replace function public.join_group_apply(_group_id uuid, _actor_id uuid) returns text
+  language plpgsql set search_path = ''
+as $$
+declare
+  _org uuid;
+  _policy text;
+begin
+  select g.org_id, g.join_policy into _org, _policy
+  from public.groups g where g.id = _group_id;
+  if _org is null then
+    raise exception 'join rejected: group % is not open to join', _group_id using errcode = 'GJ001';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = _actor_id and p.org_id = _org and p.role <> 'pending'
+  ) then
+    raise exception 'join rejected: actor % is not an approved member of org %', _actor_id, _org
+      using errcode = 'GJ002';
+  end if;
+
+  if exists (
+    select 1 from public.group_members m
+    where m.group_id = _group_id and m.profile_id = _actor_id and m.org_id = _org
+  ) then
+    raise exception 'join rejected: actor % is already a member of group %', _actor_id, _group_id
+      using errcode = 'GJ003';
+  end if;
+
+  if _policy = 'open' then
+    insert into public.group_members (org_id, group_id, profile_id, role, added_by)
+    values (_org, _group_id, _actor_id, 'member', _actor_id)
+    on conflict (group_id, profile_id) do nothing;
+    -- A request filed under an earlier approval policy is moot once its
+    -- author has joined; reviewed_by stays null to say nobody reviewed it.
+    update public.group_join_requests
+      set status = 'approved', reviewed_at = now()
+      where group_id = _group_id and profile_id = _actor_id
+        and org_id = _org and status = 'pending';
+    return 'joined';
+  end if;
+
+  insert into public.group_join_requests (org_id, group_id, profile_id)
+  values (_org, _group_id, _actor_id)
+  on conflict (group_id, profile_id) where status = 'pending'
+  -- A request naming a link since revoked is hidden from Requests and cannot
+  -- be decided; asking again here makes it a plain request once more.
+  do update set group_invite_id = null
+    where public.group_join_requests.group_invite_id is not null
+      and not exists (
+        select 1 from public.group_invites gi
+        where gi.id = public.group_join_requests.group_invite_id
+          and gi.org_id = public.group_join_requests.org_id
+          and gi.revoked_at is null);
+  return 'requested';
+end;
+$$;
+revoke execute on function public.join_group_apply(uuid, uuid)
+  from public, anon, authenticated, service_role;
 
 -- ── 8. A leader decides a new person's request ────────────────────────────
 create function public.review_group_access_request(
