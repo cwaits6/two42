@@ -9,7 +9,7 @@ import { showActionSheet } from "@/ui/actionSheet";
 
 import { GroupContext } from "@/member/GroupContext";
 
-import { resetBlocks, toggleBlock, useBlockedIds } from "./blocks";
+import { resetBlocks, setBlocked, toggleBlock, useBlockChanges, useBlockedIds } from "./blocks";
 import { resetMessagesState } from "./messagesState";
 import { useBlockPerson } from "./useBlockPerson";
 import { ChatDetails } from "./ChatDetails";
@@ -366,6 +366,7 @@ describe("blocking", () => {
     await waitFor(() => expect(result.current).toEqual(new Set()));
     toggleBlock(viewer, { id: "ann", firstName: "Ann" }, false);
     expect(alert.mock.calls[0][0]).toBe("Block Ann?");
+    expect(alert.mock.calls[0][1]).toMatch(/^Their prayer requests and comments are hidden from you.* Neither of you can start a direct message.* They aren’t told\.$/);
     expect(backend.blockPerson).not.toHaveBeenCalled();
     await pressAlertButton(alert, "Block");
     expect(backend.blockPerson).toHaveBeenCalledWith(viewer, "ann");
@@ -373,6 +374,17 @@ describe("blocking", () => {
     await act(async () => toggleBlock(viewer, { id: "ann", firstName: "Ann" }, true));
     await waitFor(() => expect(result.current).toEqual(new Set()));
     expect(backend.unblockPerson).toHaveBeenCalledWith(viewer, "ann");
+  });
+
+  it("tells the prayer and announcement screens to read again after a block lands, and not after one that fails", async () => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const changed = jest.fn();
+    await renderHook(() => useBlockChanges(changed));
+    await act(async () => void (await setBlocked(viewer, { id: "ann", firstName: "Ann" }, true)));
+    expect(changed).toHaveBeenCalledTimes(1);
+    jest.mocked(backend.unblockPerson).mockResolvedValueOnce({ ok: false, message: "Couldn't unblock that person. Try again." });
+    await act(async () => void (await setBlocked(viewer, { id: "ann", firstName: "Ann" }, false)));
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("says so when a block isn't saved, and changes nothing", async () => {
@@ -407,21 +419,40 @@ describe("a person's Directory page", () => {
   );
   const named = (id: string, first: string) => ({ id, first_name: first, last_name: "Lee", preferred_name: null });
 
-  it("offers Block for someone who can be messaged, Unblock for someone blocked, and nothing for anyone else", async () => {
+  it("offers Block for anyone else with an account, says who is blocked, and nothing on the viewer's own page", async () => {
     jest.mocked(backend.messageablePeople).mockResolvedValue([ann]);
     jest.mocked(backend.blockedPeople).mockResolvedValue(["bo"]);
     const { result } = await renderHook(() => useBlockPerson(), { wrapper });
-    await waitFor(() => expect(result.current(named("ann", "Ann"))?.label).toBe("Block Ann"));
-    expect(result.current(named("bo", "Bo"))).toMatchObject({ label: "Unblock Bo", blocked: true });
-    expect(result.current(named("cy", "Cy"))).toBeUndefined();
+    await waitFor(() => expect(result.current(named("ann", "Ann"))).toMatchObject({ firstName: "Ann", blocked: false }));
+    expect(result.current(named("bo", "Bo"))).toMatchObject({ firstName: "Bo", blocked: true });
+    // Not someone the viewer could message, and still offered.
+    expect(result.current(named("cy", "Cy"))).toMatchObject({ firstName: "Cy", blocked: false });
+    expect(result.current({ ...named("dee", "Dee"), has_login: false })).toBeUndefined();
     expect(result.current(named("me", "Henry"))).toBeUndefined();
   });
 
-  it("offers nothing while Messages is off", async () => {
+  it("offers Block while Messages is off, and its confirm leaves out what Messages does", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     jest.mocked(backend.messagesEnabled).mockResolvedValueOnce(false);
-    jest.mocked(backend.messageablePeople).mockResolvedValue([ann]);
     const { result } = await renderHook(() => useBlockPerson(), { wrapper });
-    await act(async () => {});
-    expect(result.current(named("ann", "Ann"))).toBeUndefined();
+    await waitFor(() => expect(result.current(named("ann", "Ann"))).toBeDefined());
+    result.current(named("ann", "Ann"))!.block();
+    expect(alert.mock.calls[0][0]).toBe("Block Ann?");
+    expect(alert.mock.calls[0][1]).toBe(
+      "Their prayer requests and comments are hidden from you on the web and in the iPhone app. Anonymous requests, comments with the name hidden, and posts in groups where you lead or moderate still show. They aren’t told.",
+    );
+    expect((alert.mock.calls[0][2] as AlertButton[]).map((b) => [b.text, b.style])).toEqual([
+      ["Cancel", "cancel"],
+      ["Block", "destructive"],
+    ]);
+  });
+
+  it("unblocks from the page straight away", async () => {
+    jest.mocked(backend.blockedPeople).mockResolvedValue(["bo"]);
+    const { result } = await renderHook(() => useBlockPerson(), { wrapper });
+    await waitFor(() => expect(result.current(named("bo", "Bo"))?.blocked).toBe(true));
+    await act(async () => result.current(named("bo", "Bo"))!.unblock());
+    expect(backend.unblockPerson).toHaveBeenCalledWith(viewer, "bo");
+    await waitFor(() => expect(result.current(named("bo", "Bo"))?.blocked).toBe(false));
   });
 });

@@ -1,30 +1,29 @@
 import { useGroup } from "@/member/GroupContext";
 import { displayName, type NameParts } from "@/shared/names";
 
-import { toggleBlock, useBlockedIds } from "./blocks";
-import { useMessageableIds, useMessagesEnabled } from "./messagesState";
+import { setBlocked, toggleBlock, useBlockedIds } from "./blocks";
+import { useMessagesEnabled } from "./messagesState";
 
-export type BlockAction = { label: string; blocked: boolean; run: () => void };
+export type BlockAction = { firstName: string; blocked: boolean; block: () => void; unblock: () => void };
 
 /**
- * Block or Unblock for a Directory entry, or undefined where there is none:
- * Messages is off, the entry is the viewer's own, or the person can't be
- * messaged. Someone blocked is no longer messageable, so they keep Unblock.
+ * Block and Unblock for a Directory entry, or undefined where there is none:
+ * the entry is the viewer's own, or the person can't sign in. Offered whether
+ * or not the church has Messages on, since a block also hides their posts.
  */
-export function useBlockPerson(): (person: NameParts & { id: string }) => BlockAction | undefined {
+export function useBlockPerson(): (person: NameParts & { id: string; has_login?: boolean }) => BlockAction | undefined {
   const { viewer } = useGroup();
-  const enabled = useMessagesEnabled(viewer);
-  const messageable = useMessageableIds(viewer, enabled);
+  const messagesOn = useMessagesEnabled(viewer);
   const blockedIds = useBlockedIds(viewer);
   return (person) => {
-    if (!enabled || !blockedIds || person.id === viewer.userId) return undefined;
-    const blocked = blockedIds.has(person.id);
-    if (!blocked && !messageable.has(person.id)) return undefined;
+    if (!blockedIds || person.id === viewer.userId || person.has_login === false) return undefined;
     const firstName = person.preferred_name?.trim() || person.first_name?.trim() || displayName(person);
+    const target = { id: person.id, firstName };
     return {
-      label: `${blocked ? "Unblock" : "Block"} ${firstName}`,
-      blocked,
-      run: () => toggleBlock(viewer, { id: person.id, firstName }, blocked),
+      firstName,
+      blocked: blockedIds.has(person.id),
+      block: () => toggleBlock(viewer, target, false, messagesOn),
+      unblock: () => void setBlocked(viewer, target, false),
     };
   };
 }

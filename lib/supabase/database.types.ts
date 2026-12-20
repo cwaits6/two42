@@ -349,6 +349,104 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"content_reports": {
+                  Row: {
+                    "announcement_comment_id": string | null,"author_profile_id": string | null,"copy_avatar_url": string | null,"copy_avatar_version": string | null,"copy_body": string | null,"copy_ciphertext": string | null,"copy_is_anonymous": boolean,"created_at": string,"group_id": string | null,"id": string,"kind": string,"note": string | null,"org_id": string,"parent_id": string | null,"parent_title": string | null,"prayer_comment_id": string | null,"prayer_request_id": string | null,"reported_profile_id": string | null,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"target_id": string,"has_reported_photo": boolean | null
+                  }
+                  ComputedFields: "has_reported_photo"
+                  Insert: {
+                    "announcement_comment_id"?: string | null,"author_profile_id"?: string | null,"copy_avatar_url"?: string | null,"copy_avatar_version"?: string | null,"copy_body"?: string | null,"copy_ciphertext"?: string | null,"copy_is_anonymous"?: boolean,"created_at"?: string,"group_id"?: string | null,"id"?: string,"kind": string,"note"?: string | null,"org_id"?: string,"parent_id"?: string | null,"parent_title"?: string | null,"prayer_comment_id"?: string | null,"prayer_request_id"?: string | null,"reported_profile_id"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"target_id": string
+                  }
+                  Update: {
+                    "announcement_comment_id"?: string | null,"author_profile_id"?: string | null,"copy_avatar_url"?: string | null,"copy_avatar_version"?: string | null,"copy_body"?: string | null,"copy_ciphertext"?: string | null,"copy_is_anonymous"?: boolean,"created_at"?: string,"group_id"?: string | null,"id"?: string,"kind"?: string,"note"?: string | null,"org_id"?: string,"parent_id"?: string | null,"parent_title"?: string | null,"prayer_comment_id"?: string | null,"prayer_request_id"?: string | null,"reported_profile_id"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"target_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "content_reports_announcement_comment_fkey"
+      columns: ["announcement_comment_id","org_id"]
+isOneToOne: false
+      referencedRelation: "announcement_comments"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_author_fkey"
+      columns: ["author_profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_author_fkey"
+      columns: ["author_profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_group_fkey"
+      columns: ["group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "groups"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "content_reports_prayer_comment_fkey"
+      columns: ["prayer_comment_id","org_id"]
+isOneToOne: false
+      referencedRelation: "prayer_comments"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_prayer_request_fkey"
+      columns: ["prayer_request_id","org_id"]
+isOneToOne: false
+      referencedRelation: "prayer_requests"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_prayer_request_fkey"
+      columns: ["prayer_request_id","org_id"]
+isOneToOne: false
+      referencedRelation: "prayer_wall"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_reported_profile_fkey"
+      columns: ["reported_profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_reported_profile_fkey"
+      columns: ["reported_profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_reporter_fkey"
+      columns: ["reporter_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_reporter_fkey"
+      columns: ["reporter_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_resolved_by_fkey"
+      columns: ["resolved_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "content_reports_resolved_by_fkey"
+      columns: ["resolved_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"conversation_members": {
                   Row: {
                     "added_by": string | null,"conversation_id": string,"joined_at": string,"last_read_seq": number,"left_at": string | null,"muted": boolean,"org_id": string,"profile_id": string
@@ -3827,6 +3925,18 @@ isOneToOne: false
 "can_review_reports":
 { Args: { "_conversation_id": string }; Returns: boolean
                            },
+"content_report":
+{ Args: { "_kind": string,"_note"?: string,"_target_id": string }; Returns: string
+                           },
+"content_report_delete":
+{ Args: { "_report_id": string }; Returns: Json
+                           },
+"content_report_dismiss":
+{ Args: { "_report_id": string }; Returns: undefined
+                           },
+"content_report_file":
+{ Args: { "_kind": string,"_note": string,"_reporter": string,"_target_id": string }; Returns: string
+                           },
 "conversation_add_members":
 { Args: { "_conversation_id": string,"_member_ids": (string)[] }; Returns: undefined
                            },
@@ -3944,6 +4054,9 @@ isOneToOne: false
                            },
 "has_group_permission":
 { Args: { "_group_id": string,"_permission": Database["public"]['Enums']["group_permission"] }; Returns: boolean
+                           },
+"has_reported_photo":
+{ Args: { "_r": Omit<Database["public"]['Tables']["content_reports"]['Row'], Database["public"]['Tables']["content_reports"]['ComputedFields']> }; Returns: boolean
                            },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
@@ -4152,6 +4265,9 @@ isOneToOne: false
 "person_deletion_outcomes":
 { Args: { "_org_id": string,"_person_id": string }; Returns: Json
                            },
+"prayer_content_report":
+{ Args: { "_kind": string,"_note"?: string,"_reporter": string,"_target_id": string }; Returns: string
+                           },
 "prayer_request_admits_reader":
 { Args: { "_audience": Database["public"]['Enums']["prayer_audience"],"_author_id": string,"_group_id": string,"_prayer_team_id": string,"_viewer": string }; Returns: boolean
                            },
@@ -4160,6 +4276,12 @@ isOneToOne: false
                            },
 "profile_directory_email":
 { Args: { "_profile_id": string }; Returns: string
+                           },
+"profile_photo_key":
+{ Args: { "_org": string,"_profile": string,"_url": string }; Returns: string
+                           },
+"profile_photo_version":
+{ Args: { "_key": string }; Returns: string
                            },
 "provision_organization":
 { Args: { "_name": string,"_owner_email": string }; Returns: string
@@ -4392,6 +4514,9 @@ isOneToOne: false
                            },
 "usage_page_patterns":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
+"viewer_blocked":
+{ Args: { "_author": string,"_viewer": string }; Returns: boolean
                            }
           }
           Enums: {

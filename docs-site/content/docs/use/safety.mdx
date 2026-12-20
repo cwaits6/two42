@@ -1,6 +1,6 @@
 ---
-title: Safety in Messages
-description: Report a message to your church admins, and block someone so they can't message you.
+title: Safety
+description: Report a message, post or profile to your church admins, and block someone so they can't message you and their posts are hidden from you.
 sources:
   - "app/api/messages/reports/**"
   - "app/api/messages/blocks/**"
@@ -14,9 +14,15 @@ sources:
   - "mobile/src/data/messages/safety.ts"
   - "mobile/src/data/messages/reportRequest.ts"
   - "mobile/src/app/(member)/g/[groupId]/directory/person/[personId].tsx"
+  - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/screens/ReportContent.tsx"
+  - "components/moderation/**"
+  - "app/api/reports/**"
 ---
 
 You can report a message and block a person in [Messages](/docs/use/messages) in the iPhone app. A conversation's details also have **Contact church admins**.
+
+Outside Messages, you can report a [prayer request or prayer comment](/docs/use/prayer#report-a-request-or-comment), a [comment on an announcement](/docs/use/announcements#report-a-comment) or a [person's profile](/docs/use/directory#report-or-block-someone), on the web and in the iPhone app. Reports go to your church admins; the person reported isn't told.
 
 ## Report a message
 
@@ -47,7 +53,9 @@ Only a church admin can do this, and only for a reported message. Your phone hid
 
 ## Block someone
 
-Blocking someone stops the two of you messaging each other:
+Blocking someone hides their prayer requests, their prayer comments and their comments on announcements from you, on the web and in the iPhone app. Anonymous requests and comments posted with the name hidden still show. Leaders and members with **Moderate prayer** still see every prayer request and comment in their group, and leaders and members with **Manage announcements** every comment on its announcements, even from someone they blocked. Being a church admin doesn't keep a blocked person's posts showing. Blocking doesn't hide them from the directory.
+
+When your church has Messages on, blocking also stops the two of you messaging each other:
 
 - Neither of you can start a direct message with the other.
 - Neither of you can add the other to a chat.
@@ -57,9 +65,9 @@ To block someone:
 
 - Press and hold a message they sent, then tap **Block (their first name)**.
 - Or tap the button at the top of your direct message with them, then **Block (their first name)** under **Safety**. In a chat, tap their name in the list of people, then **Block (their first name)**.
-- Or open their page in the Directory, tap **…** at the top, then **Block (their first name)**.
+- Or open their page in the directory, on the web or in the iPhone app, select **…** at the top, then **Block (their first name)**. This works whether or not your church has Messages on.
 
-The app asks first. Once you've blocked someone, your direct message with them shows "You blocked (first name). Unblock them to send messages here." in place of the box you type in, with **Unblock**. **Unblock** is also in each place you could block them, and unblocking doesn't ask first. Their name shows **Blocked** in a chat's list of people. Blocking doesn't remove a contact you saved to your phone from their entry; delete it in your phone's Contacts.
+Blocking asks first: "Block (first name)?", with **Cancel** and **Block**. Once you've blocked someone, their page in the directory says you blocked them, with **Unblock**, and your direct message with them shows "You blocked (first name). Unblock them to send messages here." in place of the box you type in, with **Unblock**. **Unblock** is also under **Blocked people** in [Settings](/docs/use/settings#blocked-people), and in a conversation's details and a message's actions. It isn't in the **…** menu on their page. Unblocking doesn't ask first. Their name shows **Blocked** in a chat's list of people. Blocking doesn't remove a contact you saved to your phone from their entry; delete it in your phone's Contacts.
 
 Blocking doesn't remove you from chats you share, or from a group's or team's chat: someone else can still have you both in one chat. The person you block isn't told. Only you see who you've blocked, and you can unblock them at any time.
 

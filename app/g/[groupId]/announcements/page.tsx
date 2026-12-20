@@ -134,6 +134,7 @@ export default async function AnnouncementsPage({
                     <AnnouncementResponses
                       announcementId={announcement.id}
                       announcementTitle={announcement.title}
+                      groupName={group.name}
                       viewerId={responses.viewerId}
                       viewerName={responses.viewerName}
                       canDeleteAny={canManage}

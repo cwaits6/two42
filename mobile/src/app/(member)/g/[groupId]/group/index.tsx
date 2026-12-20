@@ -3,6 +3,7 @@ import { useRouter, type Href } from "expo-router";
 import type { GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useGroupAreas } from "@/screens/groupAreas";
+import { useBlockChanges } from "@/screens/messages/blocks";
 import { TabHeader } from "@/screens/TabHeader";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -39,6 +40,8 @@ export default function Group() {
   // A hint too: the row is there before the count, and without it when the count fails.
   const prayer = useLoad(() => backend.newPrayerCount(viewer, group.groupId), [group.groupId], "/g/[groupId]/group");
   const newPrayers = prayer.state.status === "ready" ? prayer.state.data : null;
+  // Read afresh, so a failed read shows no count rather than one that still counts a blocked person's requests.
+  useBlockChanges(prayer.reload);
   const areas = useGroupAreas(refreshing);
 
   return (

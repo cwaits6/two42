@@ -605,7 +605,10 @@ select is(
      -- conversations.group_id names the group whose chat a row is, and is
      -- set only on that kind: a direct message, a chat and a team chat have
      -- no group, and every kind is scoped by conversation_reader().
-     and c.table_name not in ('group_requests', 'access_requests', 'conversations')),
+     -- content_reports.group_id is where a reported post was made; a report
+     -- on a profile has none, and its policies gate on org_id and the reporter.
+     and c.table_name not in ('group_requests', 'access_requests', 'conversations',
+       'content_reports')),
   0, 'no public base table allows a NULL group_id');
 
 select is(

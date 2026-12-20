@@ -11,25 +11,28 @@ import { canDeleteRequest, canMarkAnswered } from "./prayerRules";
 const answeredLabel = (request: PrayerWallRow) => (request.is_answered ? "Answered" : "Mark answered");
 
 /**
- * Mark answered for the request's author and Delete request for whoever may
- * delete it: a `…` menu in the header on the request's own page, or a `…`
- * button on the request shown beside the list. Nothing for anyone else.
+ * Mark answered for the request's author, Report request for anyone else,
+ * and Delete request for whoever may delete it: a `…` menu in the header on
+ * the request's own page, or a `…` button on the request shown beside the list.
  */
 export function PrayerActions({
   request,
   placement,
   onToggleAnswered,
   onDelete,
+  onReport,
 }: {
   request: PrayerWallRow;
   placement: "header" | "inline";
   onToggleAnswered: () => void;
   onDelete: () => void;
+  onReport: () => void;
 }) {
   const toolbarIcon = useToolbarIcon();
   const answers = canMarkAnswered(request);
   const deletes = canDeleteRequest(request);
-  if (!answers && !deletes) return null;
+  const reports = !request.mine;
+  if (!answers && !deletes && !reports) return null;
 
   if (placement === "header") {
     return (
@@ -38,6 +41,11 @@ export function PrayerActions({
           {answers ? (
             <Stack.Toolbar.MenuAction icon={toolbarIcon("checkCircle")} isOn={request.is_answered} onPress={onToggleAnswered}>
               {answeredLabel(request)}
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+          {reports ? (
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("flag")} onPress={onReport}>
+              Report request
             </Stack.Toolbar.MenuAction>
           ) : null}
           {deletes ? (
@@ -50,7 +58,12 @@ export function PrayerActions({
     );
   }
 
-  const options = [...(answers ? [answeredLabel(request)] : []), ...(deletes ? ["Delete request"] : []), "Cancel"];
+  const options = [
+    ...(answers ? [answeredLabel(request)] : []),
+    ...(reports ? ["Report request"] : []),
+    ...(deletes ? ["Delete request"] : []),
+    "Cancel",
+  ];
   return (
     <Pressable
       accessibilityRole="button"
@@ -60,6 +73,7 @@ export function PrayerActions({
           { options, destructiveButtonIndex: deletes ? options.length - 2 : undefined, cancelButtonIndex: options.length - 1 },
           (index) => {
             if (options[index] === "Delete request") onDelete();
+            else if (options[index] === "Report request") onReport();
             else if (answers && index === 0) onToggleAnswered();
           },
         )

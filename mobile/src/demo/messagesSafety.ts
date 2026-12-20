@@ -10,6 +10,8 @@ export function createDemoSafety(): MessagesSafetyBackend & {
   reports(): DemoReport[];
   /** Either person has blocked the other, for the demo's messages to refuse what the server would. */
   blockedBetween(a: string, b: string): boolean;
+  /** Whether `blockerId` blocked `personId`, for the demo's prayer and announcement reads to hide what the database would. */
+  blocks(blockerId: string, personId: string): boolean;
 } {
   const reports: DemoReport[] = [];
   const sentSlots = new WeakMap<DemoReport, Set<number>>();
@@ -51,6 +53,7 @@ export function createDemoSafety(): MessagesSafetyBackend & {
       return { ok: true as const };
     },
     reports: () => [...reports],
+    blocks: (blockerId, personId) => blocks.get(blockerId)?.has(personId) ?? false,
     blockedBetween: (a, b) => (blocks.get(a)?.has(b) ?? false) || (blocks.get(b)?.has(a) ?? false),
   };
 }

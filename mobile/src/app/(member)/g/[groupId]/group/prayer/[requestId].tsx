@@ -4,7 +4,9 @@ import { useGroup } from "@/member/GroupContext";
 import { PrayerActions } from "@/screens/PrayerActions";
 import { PrayerDetail } from "@/screens/PrayerDetail";
 import { commentPoster } from "@/screens/commentPoster";
+import { useBlockChanges } from "@/screens/messages/blocks";
 import { usePrayerActions } from "@/screens/usePrayerActions";
+import { usePrayerReports } from "@/screens/usePrayerReports";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -16,7 +18,7 @@ export default function PrayerRequest() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const navigation = useNavigation();
-  const { state, reload, updateData } = useLoad(
+  const { state, reload, refresh, updateData } = useLoad(
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/group/prayer/[id]",
@@ -26,6 +28,8 @@ export default function PrayerRequest() {
   const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
   const addComment = commentPoster(viewer, group.groupId, updateData);
   const actions = usePrayerActions(group.groupId, updateData);
+  const reports = usePrayerReports(group.name);
+  useBlockChanges(refresh);
   const request = rows.find((row) => row.id === requestId);
 
   return (
@@ -36,6 +40,7 @@ export default function PrayerRequest() {
           request={request}
           placement="header"
           onToggleAnswered={() => void actions.toggleAnswered(request)}
+          onReport={() => reports.reportRequest(request)}
           onDelete={() =>
             actions.deleteRequest(request, () => {
               // The member may have left the page while the delete was in flight; back would close the next one.
@@ -57,6 +62,7 @@ export default function PrayerRequest() {
             comments={comments && (comments[request.id] ?? [])}
             onComment={(comment) => addComment(request.id, comment)}
             onDeleteComment={actions.deleteComment}
+            onReportComment={reports.reportComment}
           />
         ) : null}
       </Screen>
