@@ -570,3 +570,18 @@ describe("demo announcements", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
+
+describe("demo group contact file", () => {
+  it("holds one card for each person in the group, named for the group", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = DEMO_GROUPS[0];
+    const people = await backend.people(viewer, group.id);
+    const file = await backend.groupContactsFile(group.id);
+    if (!file.ok) throw new Error(file.message);
+    expect(file.fileName.endsWith("-contacts.vcf")).toBe(true);
+    expect(file.contents.match(/BEGIN:VCARD/g)).toHaveLength(people.length);
+    expect((await backend.groupContactsFile("no-such-group")).ok).toBe(false);
+  });
+});

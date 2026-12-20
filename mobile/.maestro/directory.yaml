@@ -17,6 +17,15 @@ appId: app.two42.mobile
       id: "directory-filter"
     timeout: 60000
 - takeScreenshot: ${SHOT}-1-members
+# Save everyone: the More menu, then the duplicate notice; Cancel makes no file.
+- tapOn: "More"
+- tapOn: "Save everyone to my contacts"
+- extendedWaitUntil:
+    visible: "People already in your contacts will be added again.*"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-1a-save-everyone
+- tapOn: "Cancel"
+- assertNotVisible: "People already in your contacts will be added again.*"
 - tapOn: "Female \\([0-9]+\\)"
 - takeScreenshot: ${SHOT}-2-gender
 - tapOn: "All \\([0-9]+\\)"
