@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(50);
+select plan(54);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -276,6 +276,19 @@ select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::
   '{"deleted": false, "photo_url": null}', 'deleting again on a closed report changes nothing');
 select is((select avatar_url from public.profiles where id = pg_temp.fx('ben')),
   'http://127.0.0.1:54321/storage/v1/object/public/avatars/new.jpg', 'a photo uploaded since stays');
+insert into fx select 'rep_profile3', public.content_report_file(pg_temp.fx('cal'), 'profile', pg_temp.fx('ben'), null);
+select isnt(pg_temp.fx('rep_profile3'), pg_temp.fx('rep_profile2'), 'once a report is closed, reporting the row again opens a new one');
+update public.profiles set avatar_url = 'http://127.0.0.1:54321/storage/v1/object/public/avatars/newer.jpg'
+  where id = pg_temp.fx('ben');
+insert into fx select 'rep_profile4', public.content_report_file(pg_temp.fx('ann'), 'profile', pg_temp.fx('ben'), null);
+select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::text', pg_temp.fx('rep_profile3'))),
+  '{"deleted": false, "photo_url": null}', 'a photo changed since the report isn''t the one deleted');
+select is((select avatar_url from public.profiles where id = pg_temp.fx('ben')),
+  'http://127.0.0.1:54321/storage/v1/object/public/avatars/newer.jpg', 'the newer photo stays');
+select is(
+  (select string_agg(coalesce(resolution, 'open'), ',' order by reporter_id = pg_temp.fx('cal') desc)
+     from public.content_reports where id in (pg_temp.fx('rep_profile3'), pg_temp.fx('rep_profile4'))),
+  'deleted,open', 'the report of the old photo closes; the report of the photo the profile has stays open');
 
 -- A request: its comments go with it; every report on it closes and keeps its copy.
 insert into fx select 'rep_request', id from public.content_reports

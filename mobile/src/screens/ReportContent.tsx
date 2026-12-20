@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { Stack, usePreventRemove } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet } from "react-native";
 
@@ -23,8 +23,11 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const sending = useRef(false);
   const canSend = !!target && !busy;
+  // Android's Back would leave mid-send; released once sent so the acknowledgement can close the screen.
+  usePreventRemove(busy && !sent, () => {});
 
   async function send() {
     // The header button stays live for a tap that lands before it shows as disabled.
@@ -41,6 +44,7 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
       setFailure(result.message);
       return;
     }
+    setSent(true);
     // Shown before the screen closes: iOS drops an alert presented while its screen is going.
     Alert.alert(REPORT_THANKS, undefined, [{ text: "OK", onPress: onClose }], { cancelable: false });
   }
@@ -48,7 +52,7 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
   return (
     <>
       {/* Closed mid-send, the report would still go, with nothing to say it did. */}
-      <Stack.Screen options={{ title: target ? REPORT_TITLES[target.kind] : "Report", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title: target ? REPORT_TITLES[target.kind] : "Report", gestureEnabled: !busy, headerBackVisible: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={onClose}>
           Cancel

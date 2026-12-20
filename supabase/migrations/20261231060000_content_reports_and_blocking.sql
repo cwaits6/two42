@@ -52,7 +52,6 @@ create table public.content_reports (
   resolution text constraint content_reports_resolution_check check (resolution in ('dismissed', 'deleted')),
   constraint content_reports_resolved_shape check ((resolved_at is null) = (resolution is null)),
   constraint content_reports_id_org_unique unique (id, org_id),
-  constraint content_reports_one_per_reporter unique (kind, target_id, reporter_id),
   constraint content_reports_prayer_request_fkey
     foreign key (prayer_request_id, org_id) references public.prayer_requests (id, org_id)
     on delete set null (prayer_request_id),
@@ -80,8 +79,12 @@ create table public.content_reports (
 );
 
 comment on table public.content_reports is
-  'A report on a prayer request, a prayer comment, an announcement comment or a profile. The copy columns hold what was reported when the report was made, read from the row by the database, so they outlive an edit or a delete; for prayer kinds the copy is the sealed text, opened by server code. Written only by content_report(), prayer_content_report(), content_report_dismiss() and content_report_delete(). Read by the reporter and by church admins; never by the person reported.';
+  'A report on a prayer request, a prayer comment, an announcement comment or a profile. The copy columns hold what was reported when the report was made, read from the row by the database, so they outlive an edit or a delete; for prayer kinds the copy is the sealed text, opened by server code. Written only by content_report(), prayer_content_report(), content_report_dismiss() and content_report_delete(). Read by the reporter and by every church admin, including one who is the person reported; never by a reported member who is not a church admin.';
 
+-- Open reports only: a profile gets a new photo and a comment can be edited
+-- under the same id, so a closed report must not swallow the next one.
+create unique index content_reports_one_open_per_reporter
+  on public.content_reports (kind, target_id, reporter_id) where resolved_at is null;
 create index content_reports_open_idx on public.content_reports (org_id, created_at desc) where resolved_at is null;
 create index content_reports_org_id_idx on public.content_reports (org_id);
 create index content_reports_target_idx on public.content_reports (org_id, kind, target_id);
@@ -190,19 +193,20 @@ begin
     _reporter,
     case when _anonymous then null else _author end,
     _group, _parent, _parent_title, _body, _ciphertext, _avatar, _anonymous, _clean_note)
-  on conflict (kind, target_id, reporter_id) do nothing
+  on conflict (kind, target_id, reporter_id) where resolved_at is null do nothing
   returning id into _id;
 
   if _id is null then
     select r.id into _id from public.content_reports r
-    where r.org_id = _org and r.kind = _kind and r.target_id = _target_id and r.reporter_id = _reporter;
+    where r.org_id = _org and r.kind = _kind and r.target_id = _target_id and r.reporter_id = _reporter
+      and r.resolved_at is null;
   end if;
   return _id;
 end;
 $$;
 
 comment on function public.content_report_file(uuid, text, uuid, text) is
-  'Stores a report by _reporter on one row, with a copy of it read from the row itself; a second report of the same row by the same person returns the first. Called only by content_report() and prayer_content_report(). Tenant anchor: the reported row''s own org_id; _reporter must be a member or church admin of that org (CR006). CR004 when _reporter is the row''s named writer or the profile itself; CR005 for an unknown kind or a note over 1000 characters.';
+  'Stores a report by _reporter on one row, with a copy of it read from the row itself; a second report of the same row by the same person, while their first is open, returns the first. Called only by content_report() and prayer_content_report(). Tenant anchor: the reported row''s own org_id; _reporter must be a member or church admin of that org (CR006). CR004 when _reporter is the row''s named writer or the profile itself; CR005 for an unknown kind or a note over 1000 characters.';
 
 revoke execute on function public.content_report_file(uuid, text, uuid, text) from public, anon, authenticated;
 
@@ -315,13 +319,15 @@ declare
   _target uuid;
   _resolution text;
   _photo text;
+  _copy_photo text;
+  _current_photo text;
   _count integer;
 begin
   if not public.is_admin() then
     raise exception 'only a church admin can delete what was reported' using errcode = 'CR003';
   end if;
 
-  select r.org_id, r.kind, r.target_id into _org, _kind, _target
+  select r.org_id, r.kind, r.target_id, r.copy_avatar_url into _org, _kind, _target, _copy_photo
   from public.content_reports r
   where r.id = _report_id and r.org_id = public.app_current_org_id();
   if not found then
@@ -350,17 +356,24 @@ begin
   elsif _kind = 'announcement_comment' then
     delete from public.announcement_comments x where x.id = _target and x.org_id = _org;
   else
-    select p.avatar_url into _photo from public.profiles p
+    select p.avatar_url into _current_photo from public.profiles p
     where p.id = _target and p.org_id = _org
     for no key update;
+    -- Only the photo the admin saw goes; a newer one wasn't reported.
+    if _current_photo = _copy_photo then
+      _photo := _current_photo;
+      _current_photo := null;
+    end if;
     update public.profiles p set avatar_url = null
-    where p.id = _target and p.org_id = _org and p.avatar_url is not null;
+    where p.id = _target and p.org_id = _org and _photo is not null and p.avatar_url = _photo;
   end if;
   get diagnostics _count = row_count;
 
+  -- A report of the photo the profile still has stays open.
   update public.content_reports r
      set resolved_at = pg_catalog.now(), resolved_by = _me, resolution = 'deleted'
-   where r.org_id = _org and r.kind = _kind and r.target_id = _target and r.resolved_at is null;
+   where r.org_id = _org and r.kind = _kind and r.target_id = _target and r.resolved_at is null
+     and (_kind <> 'profile' or _current_photo is null or r.copy_avatar_url is distinct from _current_photo);
 
   -- deleted is false when the row was already gone: the reports still close.
   return pg_catalog.jsonb_build_object('deleted', _count = 1, 'photo_url', _photo);
@@ -368,7 +381,7 @@ end;
 $$;
 
 comment on function public.content_report_delete(uuid) is
-  'For a church admin only (CR003): deletes the prayer request, prayer comment or announcement comment a report is about, or for a profile clears its photo (the name stays), and closes every open report on that row as deleted. Returns {deleted, photo_url}: deleted is false when the row or photo was already gone, which changes nothing but closing the reports; photo_url is the cleared photo''s stored URL, for the caller to remove the file. A dismissed report raises CR006; a report already closed as deleted changes nothing and returns deleted false. Tenant anchor: the report row''s org_id, which must be the caller''s own (CR006 otherwise).';
+  'For a church admin only (CR003): deletes the prayer request, prayer comment or announcement comment a report is about, or for a profile clears its photo when it is still the reported one (the name stays), and closes every open report on that row as deleted except one of the photo the profile still has. Returns {deleted, photo_url}: deleted is false when the row or the reported photo was already gone, which changes nothing but closing the reports; photo_url is the cleared photo''s stored URL, for the caller to remove the file. A dismissed report raises CR006; a report already closed as deleted changes nothing and returns deleted false. Tenant anchor: the report row''s org_id, which must be the caller''s own (CR006 otherwise).';
 
 revoke execute on function public.content_report_delete(uuid) from public, anon;
 grant execute on function public.content_report_delete(uuid) to authenticated;

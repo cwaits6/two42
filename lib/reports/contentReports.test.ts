@@ -96,15 +96,17 @@ describe("listOpenContentReports", () => {
     expect(report.author).toBeNull();
   });
 
-  it("says whether a reported profile still has a photo to delete", async () => {
+  it("says whether a reported profile still has the reported photo to delete", async () => {
     rows = [
       row("r1", { kind: "profile", copy_avatar_url: "https://x/a.jpg", reported: { avatar_url: "https://x/a.jpg" } }),
       row("r2", { kind: "profile", copy_avatar_url: "https://x/b.jpg", reported: { avatar_url: null } }),
+      row("r3", { kind: "profile", copy_avatar_url: "https://x/c.jpg", reported: { avatar_url: "https://x/new.jpg" } }),
     ];
     const reports = (await listOpenContentReports(client(), ORG, keys))!;
     expect(reports.map((r) => [r.photo_url, r.has_photo])).toEqual([
       ["https://x/a.jpg", true],
       ["https://x/b.jpg", false],
+      ["https://x/c.jpg", false],
     ]);
   });
 

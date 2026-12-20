@@ -22,7 +22,7 @@ jest.mock("expo-router", () => {
     const { Text } = jest.requireActual("react-native");
     return <Text testID="title">{options?.title}</Text>;
   };
-  return { Stack: { Screen, Toolbar } };
+  return { Stack: { Screen, Toolbar }, usePreventRemove: jest.fn() };
 });
 jest.mock("@/services", () => ({ backend: { reportContent: jest.fn() } }));
 

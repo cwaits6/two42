@@ -63,7 +63,7 @@ export interface OpenContentReport extends ReportedCopy {
   reporter: NameParts | null;
   /** The profile's photo when it was reported, as stored. */
   photo_url: string | null;
-  /** The profile has a photo now, so there is one to delete. */
+  /** The profile still has the reported photo, so there is one to delete; a newer photo wasn't reported. */
   has_photo: boolean;
 }
 
@@ -120,7 +120,7 @@ export async function listOpenContentReports(
       created_at: row.created_at,
       reporter: row.reporter,
       photo_url: row.kind === "profile" ? row.copy_avatar_url : null,
-      has_photo: row.kind === "profile" && !!row.reported?.avatar_url,
+      has_photo: row.kind === "profile" && !!row.reported?.avatar_url && row.reported.avatar_url === row.copy_avatar_url,
     })) ?? null
   );
 }
