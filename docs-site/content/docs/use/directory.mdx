@@ -18,6 +18,7 @@ sources:
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
   - "mobile/src/screens/groupSettings/memberActions.ts"
   - "lib/messages/links.ts"
+  - "components/moderation/**"
 ---
 
 ## Open the directory
@@ -132,6 +133,15 @@ When everyone in a household who has an account and isn't pending is hidden, the
 
 Hiding yourself doesn't take you out of your groups. You still see the directory and everything else in your groups.
 
+## Report or block someone
+
+A person's page has a **⋯** button with **Report profile** and **Block (their first name)**, on the web and in the iPhone app, whether or not your church has Messages on. It isn't on your own page, or for someone without a two42 account.
+
+- **Report profile** tells your church admins about their name or photo. Add a note if you like, and select **Send report**; "Thanks. A church admin will look at this." says it's sent. A church admin can delete the photo; the name stays. They aren't told, and never see who reported them.
+- **Block (their first name)** asks first: "Block (their first name)?" Their prayer requests and comments are then hidden from you, on the web and in the iPhone app. They aren't told. Select **Block** to confirm.
+
+Once you've blocked someone, their page says you blocked them, with **Unblock**. Unblock is also under **Blocked people** in [Settings](/docs/use/settings#blocked-people). Blocking doesn't hide them from the directory. See [Safety](/docs/use/safety#block-someone).
+
 ## Who isn't in the directory
 
 - People hidden from the directory, as above.
@@ -142,7 +152,7 @@ Hiding yourself doesn't take you out of your groups. You still see the directory
 The two42 iPhone app is in testing with a closed group through TestFlight. **Directory** is a tab there, with the same **Members**, **Households**, **Birthdays**, **Anniversaries** and **Groups**, **Show people from** and **Search by name**.
 
 - **Filter** opens the **Teams** and **Labels** choices, and **Clear filters** removes them along with **Male** or **Female**.
-- A person's entry has **Call**, **Text** and **Email** buttons. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Block (their first name)**, or **Unblock** for someone you blocked. See [Safety in Messages](/docs/use/safety).
+- A person's entry has **Call**, **Text** and **Email** buttons. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Report profile** and **Block (their first name)**; see [Report or block someone](#report-or-block-someone).
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
 - **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts.
 - **Don't show** and **Show again** work the same as on the web.

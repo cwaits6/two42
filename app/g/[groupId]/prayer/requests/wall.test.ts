@@ -98,6 +98,7 @@ function fakeRequestClient() {
             });
         return query(rows);
       }
+      if (table === "blocked_people") return query(() => []);
       expect(table).toBe("prayer_comments");
       const rows = () =>
         comments

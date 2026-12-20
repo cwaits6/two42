@@ -3,6 +3,7 @@ import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenReport, RemovedReport } from "@/lib/messages/reports";
+import type { DeletedContentReport, OpenContentReport } from "@/lib/reports/contentReports";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,12 +51,17 @@ const REMOVED: RemovedReport[] = [
 let root: Root;
 let host: HTMLDivElement;
 
-async function mount(reports: OpenReport[], removed: RemovedReport[] = [], photos: Record<string, string[]> = {}) {
+async function mount(
+  reports: OpenReport[],
+  removed: RemovedReport[] = [],
+  photos: Record<string, string[]> = {},
+  extra: { content?: OpenContentReport[]; deletedContent?: DeletedContentReport[]; contentPhotos?: Record<string, string> } = {},
+) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root.render(h(ReportList, { reports, removed, photos, timeZone: "America/New_York" }));
+    root.render(h(ReportList, { reports, removed, photos, timeZone: "America/New_York", ...extra }));
   });
 }
 
@@ -204,5 +210,114 @@ describe("ReportList", () => {
   it("shows no Removed list when nothing was removed", async () => {
     await mount(REPORTS);
     expect(host.textContent).not.toContain("Removed");
+  });
+});
+
+const content = (id: string, overrides: Partial<OpenContentReport> = {}): OpenContentReport => ({
+  id,
+  kind: "announcement_comment",
+  author: ben,
+  anonymous: false,
+  group_name: "Tuesday Group",
+  parent_title: "Picnic",
+  text: "Rude words",
+  note: null,
+  created_at: "2026-12-17T15:30:00Z",
+  reporter: ana,
+  photo_url: null,
+  has_photo: false,
+  ...overrides,
+});
+
+describe("ReportList content reports", () => {
+  const where = () => [...host.querySelectorAll("[data-testid=where-posted]")].map((el) => el.textContent);
+  const copies = () => [...host.querySelectorAll("[data-testid=content-copy]")].map((el) => el.textContent);
+
+  it("lists content and message reports together, newest first, each with its kind", async () => {
+    await mount(REPORTS, [], {}, {
+      content: [
+        content("c1"),
+        content("c2", { kind: "prayer_request", created_at: "2026-12-16T20:00:00Z", text: "Sealed words", anonymous: true, author: null }),
+      ],
+    });
+    const items = [...host.querySelectorAll('[aria-label="Open reports"] > li')].map(
+      (li) => li.querySelector("[data-slot=badge]")?.textContent,
+    );
+    expect(items).toEqual(["Announcement comment", "Message", "Prayer request", "Message"]);
+    expect(where()).toEqual(["Comment on “Picnic” in Tuesday Group", "Prayer request in Tuesday Group"]);
+    expect(host.textContent).toContain("Reported by Ana Okafor · Dec 17, 2026, 10:30 AM");
+    expect(copies()).toEqual(["Ben HaleRude words", "AnonymousSealed words"]);
+  });
+
+  it("says when a prayer copy can't be opened", async () => {
+    await mount([], [], {}, { content: [content("c1", { kind: "prayer_comment", text: null })] });
+    expect(host.textContent).toContain("The text isn’t available.");
+  });
+
+  it("offers Delete photo only for a profile that still has one", async () => {
+    await mount([], [], {}, {
+      content: [
+        content("p1", { kind: "profile", text: "Ben Hale", has_photo: true, photo_url: "https://x/a.jpg" }),
+        content("p2", { kind: "profile", text: "Ana Okafor", has_photo: false }),
+      ],
+      contentPhotos: { p1: "https://storage.test/signed-a" },
+    });
+    expect(where()).toEqual(["Directory", "Directory"]);
+    expect(buttons("Delete photo")).toHaveLength(1);
+    expect(dismissButtons()).toHaveLength(2);
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("https://storage.test/signed-a");
+  });
+
+  it("dismisses a content report through its own route", async () => {
+    await mount([], [], {}, { content: [content("c1")] });
+    await act(async () => dismissButtons()[0].click());
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/reports/content/c1/dismiss", { method: "POST" });
+    expect(copies()).toEqual([]);
+  });
+
+  it("asks before deleting a comment, then deletes it", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, deleted: true }) });
+    await mount([], [], {}, { content: [content("c1")] });
+    await act(async () => buttons("Delete comment")[0].click());
+    expect(document.body.textContent).toContain("Delete this comment?");
+    await act(async () => buttons("Delete comment").at(-1)!.click());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/reports/content/c1/delete", { method: "POST" });
+    expect(toast.success).toHaveBeenCalledWith("Comment deleted.");
+    expect(copies()).toEqual([]);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("says so when the request was already deleted, and closes the report", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, deleted: false }) });
+    await mount([], [], {}, { content: [content("c1", { kind: "prayer_request" })] });
+    await act(async () => buttons("Delete request")[0].click());
+    expect(document.body.textContent).toContain("Delete this prayer request?");
+    await act(async () => buttons("Delete request").at(-1)!.click());
+    await flush();
+    expect(toast.info).toHaveBeenCalledWith("It was already deleted. The report is closed.");
+    expect(copies()).toEqual([]);
+  });
+
+  it("lists deleted posts with removed messages, newest first", async () => {
+    await mount([], REMOVED, {}, {
+      deletedContent: [
+        {
+          id: "d1",
+          kind: "prayer_comment",
+          author: ben,
+          anonymous: false,
+          group_name: "Grace",
+          parent_title: null,
+          text: "Gone words",
+          resolved_at: "2026-12-19T15:00:00Z",
+          resolver: ana,
+        },
+      ],
+    });
+    const removedBy = [...host.querySelectorAll("[data-testid=removed-by]")].map((el) => el.textContent);
+    expect(removedBy[0]).toBe("Deleted by Ana Okafor on Dec 19, 2026, 10:00 AM");
+    expect(removedBy).toHaveLength(3);
+    expect(host.textContent).toContain("Gone words");
   });
 });

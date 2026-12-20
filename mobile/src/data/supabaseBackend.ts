@@ -79,6 +79,7 @@ import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
 import { createSupabaseMessages } from "./messages/supabase";
 import { createNativeSafety } from "./messages/safetyNative";
+import { createSupabaseContentReports } from "./contentReports";
 import { createSupabaseWebSignIn } from "@/auth/webSignIn";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
@@ -107,7 +108,7 @@ const EVENT_COLUMNS =
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
 const DIRECTORY_COLUMNS =
-  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, avatar_url, bio, gender, groups";
+  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, avatar_url, bio, gender, groups, has_login";
 
 const HOUSEHOLD_COLUMNS =
   "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code, photo_url";
@@ -821,5 +822,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseChurchSettings(client),
     ...createSupabaseMessages(client),
     ...createNativeSafety(client),
+    ...createSupabaseContentReports(client),
   };
 }

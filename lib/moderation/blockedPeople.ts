@@ -1,0 +1,48 @@
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { logError } from "@/lib/log";
+import type { NameParts } from "@/lib/names";
+import type { Database } from "@/lib/supabase/database.types";
+
+/**
+ * The ids of the people the viewer blocked. Pass the request client: row
+ * security shows a person only the blocks they made. `orgId` must come from
+ * an anchor the caller already validated.
+ */
+export async function readBlockedIds(
+  client: SupabaseClient<Database>,
+  orgId: string,
+  viewerId: string,
+): Promise<{ data: Set<string> | null; error: PostgrestError | null }> {
+  const { data, error } = await client
+    .from("blocked_people")
+    .select("blocked_id")
+    .eq("org_id", orgId)
+    .eq("blocker_id", viewerId);
+  return error ? { data: null, error } : { data: new Set((data ?? []).map((row) => row.blocked_id)), error: null };
+}
+
+export interface BlockedPerson {
+  id: string;
+  /** Null when the viewer can no longer see their profile. */
+  person: NameParts | null;
+}
+
+/** The people the viewer blocked, newest first, for Settings; null when they couldn't be read. */
+export async function listBlockedPeople(
+  client: SupabaseClient<Database>,
+  orgId: string,
+  viewerId: string,
+): Promise<BlockedPerson[] | null> {
+  const { data, error } = await client
+    .from("blocked_people")
+    .select("blocked_id, person:profiles!blocked_people_blocked_fkey(first_name, last_name, preferred_name, suffix)")
+    .eq("org_id", orgId)
+    .eq("blocker_id", viewerId)
+    .order("created_at", { ascending: false })
+    .returns<{ blocked_id: string; person: NameParts | null }[]>();
+  if (error) {
+    logError("Reading blocked people failed", error);
+    return null;
+  }
+  return (data ?? []).map((row) => ({ id: row.blocked_id, person: row.person }));
+}

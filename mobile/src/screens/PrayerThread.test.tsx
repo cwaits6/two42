@@ -1,9 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
+import { showActionSheet } from "@/ui/actionSheet";
+
 import type { WriteResult } from "@/data/backend";
 import type { PrayerComment, PrayerWallRow } from "@/data/types";
 
 import { PrayerThread } from "./PrayerThread";
+
+jest.mock("@/ui/actionSheet", () => ({ showActionSheet: jest.fn() }));
 
 const request = (over: Partial<PrayerWallRow> = {}) =>
   ({ id: "r1", is_anonymous: false, mine: false, first_name: "Ada", last_name: "Author", ...over }) as PrayerWallRow;
@@ -29,6 +33,7 @@ const show = (
   comments: PrayerComment[] | null = [],
   onComment: () => Promise<WriteResult> = async () => ({ ok: true }),
   onDeleteComment: (comment: PrayerComment) => void = () => {},
+  onReportComment?: (comment: PrayerComment) => void,
 ) =>
   render(
     <PrayerThread
@@ -37,6 +42,7 @@ const show = (
       zone="America/New_York"
       onComment={onComment}
       onDeleteComment={onDeleteComment}
+      onReportComment={onReportComment}
     />,
   );
 
@@ -89,5 +95,21 @@ describe("PrayerThread", () => {
     expect(buttons).toHaveLength(1);
     await fireEvent.press(buttons[0]);
     expect(onDelete).toHaveBeenCalledWith(deletable);
+  });
+
+  it("offers Report comment in a menu on others' comments only, beside Delete", async () => {
+    const onReport = jest.fn();
+    const theirs = comment({ can_delete: true });
+    await show(request({ mine: true }), [theirs, comment({ id: "c2", mine: true, can_delete: true })], undefined, undefined, onReport);
+    const menus = screen.getAllByLabelText("More actions");
+    expect(menus).toHaveLength(1);
+    expect(screen.getAllByLabelText("Delete comment")).toHaveLength(2);
+    await fireEvent.press(menus[0]);
+    const [options, choose] = jest.mocked(showActionSheet).mock.calls[0];
+    expect(options.options).toEqual(["Report comment", "Cancel"]);
+    choose(1);
+    expect(onReport).not.toHaveBeenCalled();
+    choose(0);
+    expect(onReport).toHaveBeenCalledWith(theirs);
   });
 });

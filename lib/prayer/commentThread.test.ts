@@ -3,6 +3,7 @@ import { authorHash, encryptBody, isAuthor, parsePrayerKeys } from "./crypto";
 import { PAGE_SIZE } from "@/lib/supabase/fetchAll";
 import {
   authorHashes,
+  dropBlockedWriters,
   hashedCommentsOf,
   mergeCommentRows,
   openComments,
@@ -225,5 +226,33 @@ describe("hashedCommentsOf", () => {
     };
     const { data } = await hashedCommentsOf(chain as never, ORG, WRITER, keys);
     expect(data?.map((c) => c.id)).toEqual([ids[PAGE_SIZE]]);
+  });
+});
+
+describe("dropBlockedWriters", () => {
+  const OTHER = comment("c0000000-0000-4000-8000-000000000004", { privately: true, writer: MEMBER });
+  const read = [PRIVATE, HIDDEN_PRIVATE, OTHER];
+  const shown = (opts: { blocked?: string[]; moderates?: boolean; churchAdmin?: boolean }) =>
+    dropBlockedWriters(read, {
+      blocked: new Set(opts.blocked ?? []),
+      requests: new Map([[REQUEST, { can_moderate: opts.moderates ?? false }]]),
+      churchAdmin: opts.churchAdmin ?? false,
+    }).map((c) => c.id);
+
+  it("leaves out a named writer the viewer blocked", () => {
+    expect(shown({ blocked: [WRITER] })).toEqual([HIDDEN_PRIVATE.id, OTHER.id]);
+  });
+
+  it("never leaves out a hidden-name comment, whose writer only the hash knows", () => {
+    expect(shown({ blocked: [WRITER, MEMBER] })).toEqual([HIDDEN_PRIVATE.id]);
+  });
+
+  it("leaves everything in for someone who looks after the request, and for a church admin", () => {
+    expect(shown({ blocked: [WRITER], moderates: true })).toEqual(read.map((c) => c.id));
+    expect(shown({ blocked: [WRITER], churchAdmin: true })).toEqual(read.map((c) => c.id));
+  });
+
+  it("leaves everything in when the viewer blocked nobody", () => {
+    expect(shown({})).toEqual(read.map((c) => c.id));
   });
 });

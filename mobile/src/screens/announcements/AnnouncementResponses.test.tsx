@@ -3,6 +3,8 @@ import { Alert } from "react-native";
 
 import { ReadError } from "@/data/backend";
 import { backend } from "@/services";
+import { reportTargets } from "@/screens/reportTarget";
+import { showActionSheet } from "@/ui/actionSheet";
 import { reactionUsage } from "@/ui/reactions/reactionUsage";
 import type { AnnouncementResponsesView } from "@/shared/announcementResponses";
 
@@ -19,6 +21,9 @@ jest.mock("@/services", () => ({
     deleteAnnouncementComment: jest.fn(),
   },
 }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("@/ui/actionSheet", () => ({ showActionSheet: jest.fn() }));
 jest.mock("@/ui/reactions/reactionUsage", () => ({
   reactionUsage: {
     held: jest.fn(() => null),
@@ -47,9 +52,9 @@ const responses = (over: Partial<AnnouncementResponsesView> = {}): AnnouncementR
   ...over,
 });
 
-async function show(data = responses()) {
+async function show(data = responses(), title?: string) {
   api.announcementResponses.mockResolvedValue(data);
-  await render(<AnnouncementResponses announcementId="a1" />);
+  await render(<AnnouncementResponses announcementId="a1" title={title} />);
   await screen.findByText("Comments");
 }
 
@@ -67,6 +72,30 @@ beforeEach(() => {
 });
 
 describe("AnnouncementResponses", () => {
+  it("opens Report comment from the menu on someone else's comment, and offers no menu on the viewer's own", async () => {
+    await show(responses(), "Potluck Sunday");
+    const menus = screen.getAllByLabelText("More actions");
+    expect(menus).toHaveLength(1);
+    await fireEvent.press(menus[0]);
+    const [options, choose] = jest.mocked(showActionSheet).mock.calls[0];
+    expect(options.options).toEqual(["Report comment", "Cancel"]);
+    choose(0);
+    expect(reportTargets.get()).toEqual({
+      kind: "announcement_comment",
+      id: "c1",
+      writer: "Ava Sampleton",
+      text: "We’ll bring a salad.",
+      where: "Comment on the announcement “Potluck Sunday” in Group A",
+    });
+    expect(mockPush).toHaveBeenCalledWith("/report?kind=announcement_comment&id=c1");
+  });
+
+  it("keeps Edit and Delete where they were on the viewer's own comment", async () => {
+    await show();
+    expect(screen.getByLabelText("Edit comment")).toBeTruthy();
+    expect(screen.getByLabelText("Delete comment")).toBeTruthy();
+  });
+
   it("shows the reaction row, the other emojis in use, their counts and which are the viewer's", async () => {
     await show();
     expect(screen.getByLabelText("👍 2, add your reaction").props.accessibilityState).toMatchObject({ selected: false });

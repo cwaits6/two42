@@ -244,7 +244,7 @@ select is(
      from pg_policies where schemaname = 'public' and tablename = 'prayer_comments'),
   array['Readers of a request read its comments/PERMISSIVE/((org_id = ( SELECT app_request_org_id() AS app_request_org_id)) AND (EXISTS ( SELECT 1
    FROM prayer_requests r
-  WHERE ((r.id = prayer_comments.request_id) AND (r.org_id = prayer_comments.org_id)))) AND ((NOT only_asker) OR (writer_id = ( SELECT auth.uid() AS uid)) OR (prayer_request_visible_author(request_id) = ( SELECT auth.uid() AS uid))))',
+  WHERE ((r.id = prayer_comments.request_id) AND (r.org_id = prayer_comments.org_id)))) AND ((NOT only_asker) OR (writer_id = ( SELECT auth.uid() AS uid)) OR (prayer_request_visible_author(request_id) = ( SELECT auth.uid() AS uid))) AND (hide_name OR (NOT viewer_blocked(writer_id, ( SELECT auth.uid() AS uid))) OR can_moderate_prayer_request(request_id) OR ( SELECT is_admin() AS is_admin)))',
         'org isolation/RESTRICTIVE/(org_id = ( SELECT app_request_org_id() AS app_request_org_id))'],
   'prayer_comments carries the restrictive org isolation policy and the one read policy');
 select is(pg_temp.visible('outsider@comments.test'), '',

@@ -5,6 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let messagesOn = false;
 vi.mock("@/components/layout/SidebarContext", () => ({ useMessagesOn: () => messagesOn }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+let blockedIds: string[] = [];
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+  if (url === "/api/messages/blocks" && !init) {
+    return { ok: true, status: 200, json: async () => ({ blocked: blockedIds.map((profileId) => ({ profileId })) }) };
+  }
+  return { ok: true, status: 200, json: async () => ({ ok: true }) };
+});
 
 const { PersonCard } = await import("./PersonCard");
 import type { DirectoryProfile } from "@/lib/types";
@@ -15,12 +25,17 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  blockedIds = [];
+  fetchMock.mockClear();
+  refresh.mockClear();
+  vi.stubGlobal("fetch", fetchMock);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await act(async () => root.unmount());
   document.body.innerHTML = "";
 });
@@ -106,5 +121,62 @@ describe("PersonCard Message", () => {
     expect(messageLink()).toBeUndefined();
     await render("someone-else", { role: "pending" });
     expect(messageLink()).toBeUndefined();
+  });
+});
+
+describe("PersonCard Report and Block", () => {
+  const moreActions = () => host.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+  const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
+  const openMenu = async () => {
+    await act(async () => moreActions()!.click());
+  };
+
+  it("offers Report profile and Block on someone else's entry, with Messages off", async () => {
+    messagesOn = false;
+    await render("someone-else");
+    await openMenu();
+    expect(menuItems()).toEqual(["Report profile", "Block Sam"]);
+  });
+
+  it("offers no menu on the viewer's own entry, in the profile preview, or for a person without an account", async () => {
+    await render("me");
+    expect(moreActions()).toBeNull();
+    await render();
+    expect(moreActions()).toBeNull();
+    await render("someone-else", { has_login: false });
+    expect(moreActions()).toBeNull();
+  });
+
+  it("shows a blocked person's notice with Unblock, and leaves Block out of the menu", async () => {
+    blockedIds = ["me"];
+    await render("someone-else");
+    expect(host.textContent).toContain("You blocked Sam. Their posts are hidden from you.");
+    await openMenu();
+    expect(menuItems()).toEqual(["Report profile"]);
+  });
+
+  it("unblocks from the notice and refreshes the page", async () => {
+    blockedIds = ["me"];
+    await render("someone-else");
+    const unblock = [...host.querySelectorAll("button")].find((b) => b.textContent === "Unblock")!;
+    await act(async () => unblock.click());
+    expect(fetchMock).toHaveBeenCalledWith("/api/messages/blocks/me", { method: "DELETE" });
+    expect(refresh).toHaveBeenCalled();
+    expect(host.textContent).not.toContain("You blocked Sam.");
+  });
+
+  it("asks before blocking, then blocks and shows the notice", async () => {
+    messagesOn = true;
+    await render("someone-else");
+    await openMenu();
+    const block = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Block Sam")!;
+    await act(async () => block.click());
+    expect(document.body.textContent).toContain("Block Sam?");
+    expect(document.body.textContent).toContain("In Messages, neither of you can start a direct message");
+    const confirm = [...document.querySelectorAll("button")].find((b) => b.textContent === "Block")!;
+    await act(async () => confirm.click());
+    expect(fetchMock).toHaveBeenCalledWith("/api/messages/blocks", expect.objectContaining({ method: "POST", body: JSON.stringify({ profileId: "me" }) }));
+    expect(refresh).toHaveBeenCalled();
+    expect(host.textContent).toContain("You blocked Sam.");
   });
 });

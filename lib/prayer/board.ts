@@ -1,7 +1,9 @@
 import { logError } from "@/lib/log";
 import type { PrayerCommentView } from "@/lib/prayer/comments";
+import { readBlockedIds } from "@/lib/moderation/blockedPeople";
 import {
   commentWriterNames,
+  dropBlockedWriters,
   mergeCommentRows,
   openComments,
   readCommentRows,
@@ -75,22 +77,35 @@ async function readThreads(opts: {
   wall: PrayerWallRow[];
 }): Promise<PrayerThreads | "unavailable" | "failed"> {
   const supabase = await createClient();
-  const [readable, hashOnly] = await Promise.all([
+  const [readable, hashOnly, blocked] = await Promise.all([
     readCommentRows(supabase, opts.orgId, opts.groupId),
     readHashOnlyPrivateComments(await createServiceClient(), opts.orgId, {
       requestIds: opts.wall.map((r) => r.id),
       anonymousRequestIds: opts.wall.filter((r) => r.is_anonymous).map((r) => r.id),
     }),
+    readBlockedIds(supabase, opts.orgId, opts.viewerId),
   ]);
-  if (readable.error || !readable.data || hashOnly.error || !hashOnly.data) {
-    logError("Failed to read prayer comments", readable.error ?? hashOnly.error, { route: "/g/[groupId]/prayer" });
+  const failure = readable.error ?? hashOnly.error ?? blocked.error;
+  if (failure || !readable.data || !hashOnly.data || !blocked.data) {
+    logError("Failed to read prayer comments", failure, { route: "/g/[groupId]/prayer" });
     return "unavailable";
   }
+  const requests = new Map(opts.wall.map((r) => [r.id, r]));
+  let churchAdmin = false;
+  if (blocked.data.size > 0) {
+    const admin = await supabase.rpc("is_admin");
+    if (admin.error) {
+      logError("Failed to read prayer comments", admin.error, { route: "/g/[groupId]/prayer", step: "church_admin" });
+      return "unavailable";
+    }
+    churchAdmin = admin.data === true;
+  }
+  const hashOnlyShown = dropBlockedWriters(hashOnly.data, { blocked: blocked.data, requests, churchAdmin });
   let opened;
   try {
-    opened = openComments(mergeCommentRows(readable.data, hashOnly.data), {
+    opened = openComments(mergeCommentRows(readable.data, hashOnlyShown), {
       ...opts,
-      requests: new Map(opts.wall.map((r) => [r.id, r])),
+      requests,
     });
   } catch (err) {
     logError("Prayer comments could not be opened", err, { route: "/g/[groupId]/prayer" });

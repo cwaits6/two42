@@ -4,6 +4,8 @@ import { Alert, StyleSheet, View } from "react-native";
 import type { WriteResult } from "@/data/backend";
 import { useGroup } from "@/member/GroupContext";
 import { CommentForm, CommentThread } from "@/screens/CommentThread";
+import { useBlockChanges } from "@/screens/messages/blocks";
+import { announcementCommentWhere, useOpenReport } from "@/screens/reportTarget";
 import { backend } from "@/services";
 import {
   ANNOUNCEMENT_COMMENT_MAX,
@@ -19,11 +21,12 @@ import { Text } from "@/ui/Text";
 
 import { managesAnnouncements } from "./managesAnnouncements";
 
-/** One announcement's reactions and comments, under its text. */
-export function AnnouncementResponses({ announcementId }: { announcementId: string }) {
+/** One announcement's reactions and comments, under its text. `title` names it on a report. */
+export function AnnouncementResponses({ announcementId, title }: { announcementId: string; title?: string }) {
   const { viewer, group } = useGroup();
   const canDeleteAny = managesAnnouncements(group);
-  const { state, reload, updateData } = useLoad(
+  const openReport = useOpenReport();
+  const { state, reload, refresh, updateData } = useLoad(
     () => backend.announcementResponses(viewer, announcementId),
     [announcementId],
     "/g/[groupId]/announcements/[id]",
@@ -32,6 +35,7 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
   const [editing, setEditing] = useState<string | null>(null);
   // Counts editor openings, so a save that finishes late can tell its editor from a later one.
   const editSession = useRef(0);
+  useBlockChanges(refresh);
 
   if (state.status === "loading") {
     return (
@@ -126,6 +130,21 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
           mine: comment.mine,
           time: `${timeAgo(comment.created_at, viewer.timeZone)}${comment.edited ? " · Edited" : ""}`,
           body: comment.body,
+          menu: comment.mine
+            ? undefined
+            : [
+                {
+                  label: "Report comment",
+                  run: () =>
+                    openReport({
+                      kind: "announcement_comment",
+                      id: comment.id,
+                      writer: comment.writer,
+                      text: comment.body,
+                      where: announcementCommentWhere(title, group.name),
+                    }),
+                },
+              ],
           editor:
             editing === comment.id ? (
               <CommentForm

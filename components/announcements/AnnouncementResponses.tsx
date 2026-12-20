@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { CommentForm } from "@/components/comments/CommentForm";
 import { CommentThread } from "@/components/comments/CommentThread";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ContentMenu } from "@/components/moderation/ContentMenu";
+import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportDialog";
 import { ReactionRow } from "@/components/reactions/ReactionRow";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +19,7 @@ import {
 } from "@/lib/announcementResponses";
 import { failureMessage } from "@/lib/errorCopy";
 import { timeAgo } from "@/lib/prayer/wallRow";
+import { reportTitle, wherePosted } from "@/lib/reports/copy";
 import { createClient } from "@/lib/supabase/client";
 
 type SavedComment = { id: string; body: string; created_at: string; edited_at: string | null };
@@ -27,6 +30,7 @@ const ALREADY_THERE = "23505";
 export function AnnouncementResponses({
   announcementId,
   announcementTitle,
+  groupName,
   viewerId,
   viewerName,
   canDeleteAny,
@@ -35,6 +39,8 @@ export function AnnouncementResponses({
 }: {
   announcementId: string;
   announcementTitle: string;
+  /** For a report's "where it was posted" line. */
+  groupName: string;
   viewerId: string;
   /** How the viewer's own new comment is signed until the page is read again. */
   viewerName: string;
@@ -51,6 +57,7 @@ export function AnnouncementResponses({
   // Counts editor openings, so a save that finishes late can tell its editor from a later one.
   const editSession = useRef(0);
   const [deleting, setDeleting] = useState<AnnouncementCommentView | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
 
   /** True once this call added or removed the reaction; false when it was already there. */
   async function toggle(raw: string): Promise<boolean> {
@@ -191,7 +198,7 @@ export function AnnouncementResponses({
               onCancel={() => setEditing(null)}
             />
           ),
-          actions: (c.mine || canDeleteAny) && (
+          actions: (
             <>
               {c.mine && (
                 <Button variant="outline" size="sm" onClick={() => startEditing(c.id)}>
@@ -199,10 +206,32 @@ export function AnnouncementResponses({
                   Edit
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => setDeleting(c)}>
-                <Trash2 aria-hidden="true" />
-                Delete
-              </Button>
+              {(c.mine || canDeleteAny) && (
+                <Button variant="outline" size="sm" onClick={() => setDeleting(c)}>
+                  <Trash2 aria-hidden="true" />
+                  Delete
+                </Button>
+              )}
+              <ContentMenu
+                items={
+                  c.mine
+                    ? []
+                    : [
+                        {
+                          label: "Report comment",
+                          onSelect: () =>
+                            setReporting({
+                              kind: "announcement_comment",
+                              id: c.id,
+                              title: reportTitle("announcement_comment"),
+                              where: wherePosted("announcement_comment", { groupName, parentTitle: announcementTitle }),
+                              writer: c.writer,
+                              text: c.body,
+                            }),
+                        },
+                      ]
+                }
+              />
             </>
           ),
         }))}
@@ -229,6 +258,7 @@ export function AnnouncementResponses({
           if (deleting) await deleteComment(deleting);
         }}
       />
+      <ReportDialog target={reporting} onClose={() => setReporting(null)} />
     </section>
   );
 }

@@ -2,6 +2,8 @@
 title: Announcements
 description: Read a group's news, react to it and comment on it, and add, schedule, edit and delete announcements as a leader or with Manage announcements.
 sources:
+  - "components/moderation/**"
+  - "mobile/src/screens/ReportContent.tsx"
   - "app/g/[groupId]/announcements/**"
   - "components/announcements/**"
   - "components/reactions/**"
@@ -65,6 +67,12 @@ Leaders of the group, and members a leader gives **Manage announcements**, see *
 
 A leader of another group, and a church admin who isn't in the group, can't read the group's announcements, their reactions or their comments.
 
+## Report a comment
+
+To tell your church admins about a comment someone else wrote, select **⋯** on the comment, then **Report comment**. Add a note if you like, and select **Send report**. "Thanks. A church admin will look at this." says it's sent. Your church admins see a copy of the comment as it was, even if it's edited or deleted later. The person who wrote it isn't told. You can't report your own comment. See [Reports](/docs/administer/reports).
+
+When you [block someone](/docs/use/safety#block-someone), their comments on announcements are hidden from you, and the count of comments leaves them out. Leaders and members with **Manage announcements** still see every comment on their group's announcements.
+
 ## React and comment in the iPhone app
 
 Open an announcement in the app. Under its content are the same reactions and comments as on the web.
@@ -75,6 +83,7 @@ Open an announcement in the app. Under its content are the same reactions and co
 - **Comment**: write under **Add a comment** and tap **Post comment**.
 - **Edit** and **Delete** are on your own comments. **Edit** opens **Edit your comment**; tap **Save comment**. **Delete** asks first, and **Delete comment** removes it.
 - Leaders of the group, and members with **Manage announcements**, have **Delete** on every comment.
+- **Report comment** is under **⋯** on someone else's comment.
 
 If they can't be read, the app shows **Reactions and comments couldn't load.** with **Try again**.
 

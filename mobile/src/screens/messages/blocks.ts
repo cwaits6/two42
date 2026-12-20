@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Alert } from "react-native";
 
 import type { Viewer } from "@/data/types";
@@ -17,6 +17,17 @@ let writes = 0;
 // Each read takes the next number, so only the latest read's answer is kept.
 let reads = 0;
 const busy = new Set<string>();
+// Counts block changes, for the prayer and announcement screens to read again: the database hides a blocked person's posts.
+const blockChanges = createStore(0);
+
+/** Calls `onChange` after each block or unblock that landed while the screen is mounted. */
+export function useBlockChanges(onChange: () => void): void {
+  const latest = useRef(onChange);
+  useEffect(() => {
+    latest.current = onChange;
+  });
+  useEffect(() => blockChanges.subscribe(() => latest.current()), []);
+}
 
 function ask(viewer: Viewer): void {
   if (asked === viewer.userId) return;
@@ -45,8 +56,14 @@ export function useBlockedIds(viewer: Viewer): ReadonlySet<string> | null {
 }
 
 export const blockTitle = (person: BlockTarget) => `Block ${person.firstName}?`;
-export const BLOCK_EXPLAINED =
-  "Neither of you can start a direct message with the other or add the other to a chat, and neither of you can send in the direct message you have. They aren’t told.";
+const HIDDEN_EXPLAINED = "Their prayer requests and comments are hidden from you on the web and in the iPhone app.";
+const MESSAGES_EXPLAINED =
+  "Neither of you can start a direct message with the other or add the other to a chat, and neither of you can send in the direct message you have.";
+
+/** What the Block confirm says; the Messages sentence only where the church has Messages on. */
+export function blockExplained(messagesOn: boolean): string {
+  return [HIDDEN_EXPLAINED, messagesOn ? MESSAGES_EXPLAINED : null, "They aren’t told."].filter(Boolean).join(" ");
+}
 
 /** Blocks or unblocks, and keeps every screen's copy in step. A failure says so in a system alert. */
 export async function setBlocked(viewer: Viewer, person: BlockTarget, blocked: boolean): Promise<boolean> {
@@ -71,16 +88,17 @@ export async function setBlocked(viewer: Viewer, person: BlockTarget, blocked: b
   blockedFor.set({ viewerId: viewer.userId, ids });
   // Who may be messaged changes with a block, so Message on a Directory entry reads it again.
   forgetMessageable();
+  blockChanges.set(blockChanges.get() + 1);
   return true;
 }
 
 /** Block confirms in a system alert first; Unblock goes straight away. */
-export function toggleBlock(viewer: Viewer, person: BlockTarget, blocked: boolean): void {
+export function toggleBlock(viewer: Viewer, person: BlockTarget, blocked: boolean, messagesOn = true): void {
   if (blocked) {
     void setBlocked(viewer, person, false);
     return;
   }
-  Alert.alert(blockTitle(person), BLOCK_EXPLAINED, [
+  Alert.alert(blockTitle(person), blockExplained(messagesOn), [
     { text: "Cancel", style: "cancel" },
     { text: "Block", style: "destructive", onPress: () => void setBlocked(viewer, person, true) },
   ]);
@@ -93,4 +111,5 @@ export function resetBlocks(): void {
   reads = 0;
   busy.clear();
   blockedFor.set(null);
+  blockChanges.set(0);
 }

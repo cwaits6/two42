@@ -118,6 +118,7 @@ function MemberStack() {
         />
         <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="find-a-group" options={{ presentation: "modal", headerShown: false }} />
+        <Stack.Screen name="report" options={{ presentation: "modal" }} />
         <Stack.Screen
           name="notifications-intro"
           options={{ presentation: "modal", headerShown: false, gestureEnabled: false }}

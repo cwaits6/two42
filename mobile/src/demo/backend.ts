@@ -68,6 +68,7 @@ import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
 import { createDemoMessages } from "./messages";
 import { createDemoSafety } from "./messagesSafety";
+import { createDemoContentReports } from "./contentReports";
 import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
@@ -896,6 +897,9 @@ export function createDemoBackend(): Backend {
   });
 
   const safety = createDemoSafety();
+  // As the database does: a blocked person's named posts leave the blocker's reads, unless the blocker looks after them.
+  const prayerHidden = (row: { audience: string; group_id: string; is_anonymous: boolean; authorId: string }, viewer: Viewer) =>
+    !row.is_anonymous && safety.blocks(viewer.userId, row.authorId) && !moderatesPrayer(row) && viewer.role !== "admin";
   return {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
@@ -932,6 +936,17 @@ export function createDemoBackend(): Backend {
         }),
     }),
     ...safety,
+    ...createDemoContentReports({
+      name: (id) => (newMembers.some((p) => p.id === id) || ACCOUNTS.some((p) => p.id === id) ? named(id) : undefined),
+      authorOf: (report) =>
+        report.kind === "profile"
+          ? report.id
+          : report.kind === "prayer_request"
+            ? (prayer.find((r) => r.id === report.id)?.authorId ?? null)
+            : report.kind === "prayer_comment"
+              ? (prayerComments.find((c) => c.id === report.id)?.writerId ?? null)
+              : null,
+    }),
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({
       me: () => me().id,
@@ -943,6 +958,7 @@ export function createDemoBackend(): Backend {
       manages: (groupId) => managesWith(groupId, "announcements"),
       name: named,
       gone: (id) => state.deletedAccounts.has(id),
+      hidden: (authorId, groupId) => safety.blocks(me().id, authorId) && !managesWith(groupId, "announcements") && me().id !== DEMO_ADMIN_ID,
     }),
     ...createDemoEventWrites(events),
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
@@ -1296,7 +1312,7 @@ export function createDemoBackend(): Backend {
 
     async prayerWall(viewer, groupId) {
       return prayer
-        .filter((row) => row.group_id === groupId && prayerVisible(row, viewer.userId))
+        .filter((row) => row.group_id === groupId && prayerVisible(row, viewer.userId) && !prayerHidden(row, viewer))
         .map(({ authorId, ...row }) => {
           const people = praying.get(row.id) ?? new Set();
           return {
@@ -1456,6 +1472,8 @@ export function createDemoBackend(): Backend {
         if (!request || request.group_id !== groupId || !prayerVisible(request, viewer.userId)) continue;
         const mine = writerId === viewer.userId;
         if (comment.only_asker && !mine && request.authorId !== viewer.userId) continue;
+        if (prayerHidden(request, viewer)) continue;
+        if (!comment.hide_name && prayerHidden({ ...request, is_anonymous: false, authorId: writerId }, viewer)) continue;
         (comments[comment.request_id] ??= []).push({
           ...comment,
           ...(comment.hide_name ? NAMELESS : named(writerId)),
@@ -1707,14 +1725,15 @@ export function createDemoBackend(): Backend {
 
     async openPrayerCounts(viewer, groupIds) {
       return Object.fromEntries(
-        groupIds.map((id) => [id, prayer.filter((r) => r.group_id === id && !r.is_answered && prayerVisible(r, viewer.userId)).length]),
+        groupIds.map((id) => [id, prayer.filter((r) => r.group_id === id && !r.is_answered && prayerVisible(r, viewer.userId) && !prayerHidden(r, viewer)).length]),
       );
     },
 
     async newPrayerCount(viewer, groupId) {
       const cutoff = Date.now() - NEW_WINDOW_MS;
       return prayer.filter(
-        (r) => r.group_id === groupId && !r.is_answered && prayerVisible(r, viewer.userId) && Date.parse(r.created_at) >= cutoff,
+        (r) =>
+          r.group_id === groupId && !r.is_answered && prayerVisible(r, viewer.userId) && !prayerHidden(r, viewer) && Date.parse(r.created_at) >= cutoff,
       ).length;
     },
 

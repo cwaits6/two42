@@ -88,6 +88,30 @@ export async function readHashOnlyPrivateComments(
   return { data: mergeCommentRows(...rows), error: null };
 }
 
+/**
+ * Leaves out the comments a named writer the viewer blocked wrote, as the read
+ * policy does on the request client, except on requests the viewer looks
+ * after. For the service-key read, which no read policy filters.
+ */
+export function dropBlockedWriters<Row extends Pick<SealedCommentRow, "request_id" | "hide_name" | "writer_id">>(
+  rows: readonly Row[],
+  opts: {
+    blocked: ReadonlySet<string>;
+    requests: ReadonlyMap<string, { can_moderate: boolean }>;
+    /** A church admin looks after every request they can read. */
+    churchAdmin: boolean;
+  },
+): Row[] {
+  if (opts.blocked.size === 0 || opts.churchAdmin) return [...rows];
+  return rows.filter(
+    (row) =>
+      row.hide_name ||
+      !row.writer_id ||
+      !opts.blocked.has(row.writer_id) ||
+      opts.requests.get(row.request_id)?.can_moderate === true,
+  );
+}
+
 /** Both reads together, by id, oldest first. */
 export function mergeCommentRows(...reads: readonly (readonly SealedCommentRow[])[]): SealedCommentRow[] {
   const byId = new Map<string, SealedCommentRow>();
