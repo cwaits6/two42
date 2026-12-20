@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.41.0](https://github.com/cwaits6/two42/compare/v0.40.0...v0.41.0) (2026-12-20)
+
+
+### Features
+
+* **android:** move around the Android app with a bottom bar and a drawer ([#1318](https://github.com/cwaits6/two42/issues/1318)) ([c4db872](https://github.com/cwaits6/two42/commit/c4db872a93b5bcc4b7c2eeeaf9f02d1beb3c8f70))
+* **announcements:** react to and comment on announcements ([#1268](https://github.com/cwaits6/two42/issues/1268)) ([b1126db](https://github.com/cwaits6/two42/commit/b1126db375e2cf5745138b7f535b5699470d54f6))
+* **announcements:** use the Messages reaction row and emoji picker on announcements ([#1287](https://github.com/cwaits6/two42/issues/1287)) ([3a33c2d](https://github.com/cwaits6/two42/commit/3a33c2d526c29310da18f394ce6b96b89e9ecd89))
+* **auth:** agree to the Terms when creating an account ([#1404](https://github.com/cwaits6/two42/issues/1404)) ([7bfa7ad](https://github.com/cwaits6/two42/commit/7bfa7ada3094671e39750d609d8f2c74591eca22))
+* **db:** store encrypted messages and deliver them to each person's devices ([#1285](https://github.com/cwaits6/two42/issues/1285)) ([88043ef](https://github.com/cwaits6/two42/commit/88043ef29a6750fa80dd68dd952c2d70b6b30c5d))
+* **directory:** save everyone in a group to phone contacts at once ([#1406](https://github.com/cwaits6/two42/issues/1406)) ([3cb1d24](https://github.com/cwaits6/two42/commit/3cb1d24ee9a05c2a73e38f8389006bade3d0c7b4))
+* **directory:** tap a profile or household photo to see it full size ([#1331](https://github.com/cwaits6/two42/issues/1331)) ([92b89c1](https://github.com/cwaits6/two42/commit/92b89c14db6e8f2d060c017d323d712dbadf26f4))
+* **groups:** let leaders approve people who join through an invite link or QR code ([#1402](https://github.com/cwaits6/two42/issues/1402)) ([e837bd8](https://github.com/cwaits6/two42/commit/e837bd8e16b849a1ca13e1daaf88b2d70c6107e2))
+* **messages:** back up your messages with a key saved to your password app, and restore them on a new phone ([#1354](https://github.com/cwaits6/two42/issues/1354)) ([86a4f5b](https://github.com/cwaits6/two42/commit/86a4f5b8db8a6dd3e07c9d73fb8389ec262d2cb0))
+* **messages:** delete, export and keep messages the way the privacy policy says ([#1314](https://github.com/cwaits6/two42/issues/1314)) ([56969ae](https://github.com/cwaits6/two42/commit/56969ae65abc09f2b22d6a9504b9ad134d4c56df))
+* **messages:** point web members to Messages in the app, and turn group and team chats on or off ([#1290](https://github.com/cwaits6/two42/issues/1290)) ([3d9ab0d](https://github.com/cwaits6/two42/commit/3d9ab0dbf43a7be8f3cf8eb4f1d630298d29a62d))
+* **messages:** report a message and block a person in the iPhone app ([#1352](https://github.com/cwaits6/two42/issues/1352)) ([fe826e2](https://github.com/cwaits6/two42/commit/fe826e27ae9eeb7571fb7a5900f3e0bccd0e86bb))
+* **messages:** review reported messages on the web and enforce blocks ([#1315](https://github.com/cwaits6/two42/issues/1315)) ([a47c57f](https://github.com/cwaits6/two42/commit/a47c57f2fd8d9d4ef60e497d8eb46bba81f7f9a9))
+* **messages:** send a push for each new message, with mute and a switch to turn them off ([#1330](https://github.com/cwaits6/two42/issues/1330)) ([c1ab041](https://github.com/cwaits6/two42/commit/c1ab041905986623dc79f7f1c2f58110696ff9c3))
+* **messages:** send direct messages and start chats in the iPhone app ([#1302](https://github.com/cwaits6/two42/issues/1302)) ([6e791da](https://github.com/cwaits6/two42/commit/6e791da09903e565981b91da52c81d5ea0ede65f))
+* **messages:** send earlier messages and photos with a report, and let church admins remove a reported message ([#1341](https://github.com/cwaits6/two42/issues/1341)) ([2f9a2b1](https://github.com/cwaits6/two42/commit/2f9a2b1c71877efa8b6bc49ca01c928383f52c13))
+* **messages:** send photos, reply in threads and see times in iPhone chats ([#1317](https://github.com/cwaits6/two42/issues/1317)) ([96ec07d](https://github.com/cwaits6/two42/commit/96ec07dfc180f1553384340c323739ffe45c1c79))
+* **messages:** talk in your group's chat and your team's chat in the iPhone app ([#1349](https://github.com/cwaits6/two42/issues/1349)) ([6b49770](https://github.com/cwaits6/two42/commit/6b49770fb9558b1fc6365ee7624dadd59da8a958))
+* **moderation:** let people report and block outside Messages ([#1409](https://github.com/cwaits6/two42/issues/1409)) ([6b24d62](https://github.com/cwaits6/two42/commit/6b24d62d917b55c349c1137a134547aa314a21f8))
+* **platform:** ask members to update when their app version is no longer supported ([#1301](https://github.com/cwaits6/two42/issues/1301)) ([29c786b](https://github.com/cwaits6/two42/commit/29c786b8890b1ec1be1907001d1025467181210f))
+* **profile:** add a work email, website, social profiles and how to say your name ([#1410](https://github.com/cwaits6/two42/issues/1410)) ([117ccb2](https://github.com/cwaits6/two42/commit/117ccb2b8d533cf86fc06e7d1ec415397358a3e9))
+* **serving:** put people and couples on serving dates more easily, and show team members compactly ([#1299](https://github.com/cwaits6/two42/issues/1299)) ([a2f12c5](https://github.com/cwaits6/two42/commit/a2f12c51ce061b5a70effd098a2e61e250fed538))
+
+
+### Bug Fixes
+
+* **account:** keep group content out of a former member's data download ([#1289](https://github.com/cwaits6/two42/issues/1289)) ([84913f3](https://github.com/cwaits6/two42/commit/84913f3d989006413106224af52e97af5806a13f))
+* **design:** switch dark mode to neutral near-black and greys on the web and in the phone app ([#1300](https://github.com/cwaits6/two42/issues/1300)) ([90853f1](https://github.com/cwaits6/two42/commit/90853f1d0097450bb38060689f4084c361f39271))
+* **directory:** save every detail of a person's entry to phone contacts ([#1391](https://github.com/cwaits6/two42/issues/1391)) ([1be398e](https://github.com/cwaits6/two42/commit/1be398ebc866e196376f33cadf3359d9424da2e0))
+* **group:** keep every Group tab row one line tall and give Prayer a matching icon ([#1313](https://github.com/cwaits6/two42/issues/1313)) ([af0abf9](https://github.com/cwaits6/two42/commit/af0abf9358eff84ce6bb5ee6fccf2d7572ad9854))
+* **household:** show the household form only to people who can save it ([#1328](https://github.com/cwaits6/two42/issues/1328)) ([d4f2f49](https://github.com/cwaits6/two42/commit/d4f2f49bf812a42c8096fc7d5e68c61104e41492))
+* **messages:** keep a message within 4,000 characters when choosing a mention on iPhone ([#1351](https://github.com/cwaits6/two42/issues/1351)) ([811e5f2](https://github.com/cwaits6/two42/commit/811e5f2327d03d72d86d05bf51c0485ba51d20de))
+* **messages:** keep Messages working in the dev app after a code reload ([#1332](https://github.com/cwaits6/two42/issues/1332)) ([18f49aa](https://github.com/cwaits6/two42/commit/18f49aac66c63eb7ed11883987501ea0aaad3bc1))
+* **profile:** only let a profile photo point at that person's own photo ([#1412](https://github.com/cwaits6/two42/issues/1412)) ([e9c7175](https://github.com/cwaits6/two42/commit/e9c7175cba8e5e86ac8f40e2a7422ba580dede52))
+
 ## [0.40.0](https://github.com/cwaits6/two42/compare/v0.39.0...v0.40.0) (2026-12-15)
 
 
