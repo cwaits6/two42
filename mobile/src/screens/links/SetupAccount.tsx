@@ -1,13 +1,17 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { backend, session } from "@/services";
 import { MIN_PASSWORD_LENGTH, passwordFieldErrors, type PasswordFieldErrors } from "@/shared/passwordRules";
+import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
+import { colors, MIN_TARGET, type } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
+import { Text } from "@/ui/Text";
 
 import { AccountAgeNotice, FormError, InvalidLink, LinkHeading, SignInInstead, useMounted, useSignedIn } from "./LinkParts";
 
@@ -190,7 +194,73 @@ function SetupForm({
       <FormError message={formError} />
       {formError === ACCOUNT_EXISTS ? <SignInInstead /> : null}
       <AccountAgeNotice />
+      <AgreeToTerms />
       <Button label={busy ? "Creating account…" : "Create account"} busy={busy} onPress={submit} testID="setup-create" />
     </>
   );
 }
+
+const AGREE_LEAD = "By creating an account, you agree to the";
+// About a space's width at the callout size, so the gap between words grows with the text.
+const SPACE_EM = 0.28;
+const MAX_SCALE = 2;
+
+/**
+ * The agreement above Create account. Each word is its own Text so the sentence wraps around links
+ * that are 44pt targets; VoiceOver reads each run of plain words once, on its first word.
+ */
+function AgreeToTerms() {
+  const { fontScale } = useWindowDimensions();
+  const gap = Math.round(type.callout.fontSize * SPACE_EM * Math.min(fontScale, MAX_SCALE));
+  return (
+    <View style={[styles.agree, { columnGap: gap }]} testID="setup-agree">
+      <Words text={AGREE_LEAD} />
+      <TermsLink label="Terms" path="/terms" testID="setup-terms" />
+      <Words text="and" />
+      <View style={styles.last}>
+        <TermsLink label="Privacy Policy" path="/privacy" testID="setup-privacy" />
+        <Text variant="callout" color={colors.subtle}>
+          .
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function Words({ text }: { text: string }) {
+  return text.split(" ").map((word, i) => (
+    <Text
+      key={i}
+      variant="callout"
+      color={colors.subtle}
+      accessibilityLabel={i === 0 ? text : undefined}
+      accessibilityElementsHidden={i > 0}
+      importantForAccessibility={i > 0 ? "no-hide-descendants" : undefined}
+    >
+      {word}
+    </Text>
+  ));
+}
+
+function TermsLink({ label, path, testID }: { label: string; path: string; testID: string }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={() => void openWeb(path)}
+      style={({ pressed }) => [styles.link, pressed && { opacity: 0.7 }]}
+      testID={testID}
+    >
+      <Text variant="callout" color={colors.clayText} style={styles.linkText}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  agree: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
+  last: { flexDirection: "row", alignItems: "center" },
+  link: { minHeight: MIN_TARGET, justifyContent: "center" },
+  linkText: { fontFamily: type.bodyStrong.fontFamily, textDecorationLine: "underline" },
+});

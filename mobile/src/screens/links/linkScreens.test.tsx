@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 
 import { backend, session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
@@ -239,6 +240,33 @@ describe("SetupAccount", () => {
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
     expect(mocked.setUpAccount).toHaveBeenCalledWith("t", "a long password", false);
     expect(session.signIn).toHaveBeenCalledWith("riley@example.test", "a long password");
+  });
+
+  it("shows the agreement directly above Create account, with links that open the Terms and Privacy Policy", async () => {
+    mocked.verifySetupLink.mockResolvedValue(ready);
+    await render(<SetupAccount token="t" />);
+    await screen.findByText("Create account");
+    expect(screen.getByLabelText("By creating an account, you agree to the")).toBeTruthy();
+    const terms = screen.getByTestId("setup-terms");
+    const privacy = screen.getByTestId("setup-privacy");
+    for (const link of [terms, privacy]) {
+      expect(link.props.accessibilityRole).toBe("link");
+      expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    }
+    expect(screen.getByRole("link", { name: "Terms" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeTruthy();
+
+    const tree = JSON.stringify(screen.toJSON());
+    const age = tree.indexOf("You must be 13 or older to have an account.");
+    const agree = tree.indexOf('"setup-agree"');
+    expect(age).toBeGreaterThan(-1);
+    expect(agree).toBeGreaterThan(age);
+    expect(tree.indexOf('"setup-create"')).toBeGreaterThan(tree.indexOf('"setup-privacy"'));
+
+    await fireEvent.press(terms);
+    expect(openWeb).toHaveBeenCalledWith("/terms");
+    await fireEvent.press(privacy);
+    expect(openWeb).toHaveBeenCalledWith("/privacy");
   });
 
   it("asks for a sign-in when the account was made but signing in failed", async () => {

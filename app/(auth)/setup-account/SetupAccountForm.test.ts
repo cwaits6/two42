@@ -236,3 +236,18 @@ describe("SetupAccountForm sharing details with the church office", () => {
     expect((await submitShared(link, false)).body.share).toBe(false);
   });
 });
+
+describe("SetupAccountForm agreement", () => {
+  it("states the agreement directly above Create account, linking the Terms and Privacy Policy", async () => {
+    await render(async () => Response.json({ name: "Ada", email: "ada@example.com" }));
+    const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.textContent).toBe("Create account");
+    const line = submit.previousElementSibling!;
+    expect(line.textContent).toBe("By creating an account, you agree to the Terms and Privacy Policy.");
+    const links = [...line.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(links).toEqual([
+      ["Terms", "/terms"],
+      ["Privacy Policy", "/privacy"],
+    ]);
+  });
+});
