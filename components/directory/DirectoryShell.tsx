@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -25,11 +25,25 @@ const TABS = [
  * the shared data under them. Rendered by the org-level and the group-level
  * directory layouts with a different basePath and default scope.
  */
-export function DirectoryShell({ children, ...provider }: DirectoryProviderProps) {
+export function DirectoryShell({
+  children,
+  menu,
+  ...provider
+}: DirectoryProviderProps & {
+  /** A small More menu in the header's corner; the group directory has one, the church-wide one none. */
+  menu?: ReactNode;
+}) {
   return (
     <DirectoryProvider {...provider}>
       <PageContainer size="wide">
-        <PageHeader title="Directory" className="mb-6" />
+        {menu ? (
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <PageHeader title="Directory" className="mb-0 min-w-0" />
+            <div className="shrink-0">{menu}</div>
+          </div>
+        ) : (
+          <PageHeader title="Directory" className="mb-6" />
+        )}
         <TabStrip basePath={provider.basePath} />
         <ScopeControl />
         {children}
