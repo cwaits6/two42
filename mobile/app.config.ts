@@ -57,6 +57,43 @@ export function associatedDomains(env: Record<string, string | undefined>): stri
  */
 const MESSAGE_EXTENSION = process.env.TWO42_MESSAGE_EXTENSION === "1";
 
+const collected = (type: string) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: true,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+});
+
+/**
+ * The app's privacy manifest. The API reasons are the union of what the app's libraries declare in their own
+ * manifests, so an upload is not refused when a precompiled library's manifest is left out of the app's.
+ * The data types match the App Store privacy labels and components/legal/privacy.ts.
+ */
+export const PRIVACY_MANIFEST = {
+  NSPrivacyTracking: false,
+  NSPrivacyTrackingDomains: [] as string[],
+  NSPrivacyAccessedAPITypes: [
+    { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
+    {
+      NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp",
+      NSPrivacyAccessedAPITypeReasons: ["C617.1", "0A2A.1", "3B52.1"],
+    },
+    { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
+    { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryDiskSpace", NSPrivacyAccessedAPITypeReasons: ["E174.1", "85F4.1"] },
+  ],
+  NSPrivacyCollectedDataTypes: [
+    collected("Name"),
+    collected("EmailAddress"),
+    collected("PhoneNumber"),
+    collected("PhysicalAddress"),
+    collected("PhotosorVideos"),
+    collected("OtherUserContent"),
+    collected("UserID"),
+    // Church membership is religious affiliation, which Apple counts as sensitive info.
+    collected("SensitiveInfo"),
+  ],
+};
+
 // The demo build is CI-only: refuse it in any EAS build, so a store binary can
 // never ship the fixture backend.
 assertDemoModeAllowed(process.env);
@@ -75,6 +112,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     associatedDomains: associatedDomains(process.env),
     supportsTablet: true,
     config: { usesNonExemptEncryption: true },
+    privacyManifests: PRIVACY_MANIFEST,
     infoPlist: {
       // Give asks whether Venmo is on the phone before opening it; iOS answers only for schemes listed here.
       LSApplicationQueriesSchemes: ["venmo"],

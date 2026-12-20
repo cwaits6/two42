@@ -211,3 +211,62 @@ describe("the Android app", () => {
     expect(build.production.android.buildType).toBe("app-bundle");
   });
 });
+
+describe("the privacy manifest", () => {
+  type Manifest = {
+    NSPrivacyTracking?: boolean;
+    NSPrivacyTrackingDomains?: string[];
+    NSPrivacyAccessedAPITypes?: { NSPrivacyAccessedAPIType: string; NSPrivacyAccessedAPITypeReasons: string[] }[];
+    NSPrivacyCollectedDataTypes?: {
+      NSPrivacyCollectedDataType: string;
+      NSPrivacyCollectedDataTypeLinked: boolean;
+      NSPrivacyCollectedDataTypeTracking: boolean;
+      NSPrivacyCollectedDataTypePurposes: string[];
+    }[];
+  };
+  const manifest = () =>
+    (loadConfig({}).built as { ios?: { privacyManifests?: Manifest } }).ios?.privacyManifests ?? {};
+
+  it("turns tracking off and lists no tracking domains", () => {
+    expect(manifest().NSPrivacyTracking).toBe(false);
+    expect(manifest().NSPrivacyTrackingDomains).toEqual([]);
+  });
+
+  // The reasons the app's libraries declare in their own manifests; a library update that adds one belongs here too.
+  it.each([
+    ["UserDefaults", ["CA92.1"]],
+    ["FileTimestamp", ["C617.1", "0A2A.1", "3B52.1"]],
+    ["SystemBootTime", ["35F9.1"]],
+    ["DiskSpace", ["E174.1", "85F4.1"]],
+  ])("gives the reasons the app reads %s", (category, reasons) => {
+    const entry = manifest().NSPrivacyAccessedAPITypes?.find(
+      (type) => type.NSPrivacyAccessedAPIType === `NSPrivacyAccessedAPICategory${category}`,
+    );
+    expect(entry?.NSPrivacyAccessedAPITypeReasons).toEqual(reasons);
+  });
+
+  it("lists only the API categories it gives reasons for", () => {
+    expect(manifest().NSPrivacyAccessedAPITypes?.map((type) => type.NSPrivacyAccessedAPIType)).toHaveLength(4);
+  });
+
+  it("lists the data two42 collects, linked to the person, for the app's own use and never for tracking", () => {
+    const types = manifest().NSPrivacyCollectedDataTypes ?? [];
+    expect(types.map((type) => type.NSPrivacyCollectedDataType)).toEqual(
+      [
+        "Name",
+        "EmailAddress",
+        "PhoneNumber",
+        "PhysicalAddress",
+        "PhotosorVideos",
+        "OtherUserContent",
+        "UserID",
+        "SensitiveInfo",
+      ].map((type) => `NSPrivacyCollectedDataType${type}`),
+    );
+    for (const type of types) {
+      expect(type.NSPrivacyCollectedDataTypeLinked).toBe(true);
+      expect(type.NSPrivacyCollectedDataTypeTracking).toBe(false);
+      expect(type.NSPrivacyCollectedDataTypePurposes).toEqual(["NSPrivacyCollectedDataTypePurposeAppFunctionality"]);
+    }
+  });
+});
