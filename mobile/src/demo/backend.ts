@@ -1597,15 +1597,17 @@ export function createDemoBackend(): Backend {
     async groupContactsFile(groupId) {
       const group = allGroups().find((g) => g.id === groupId);
       if (!group) return { ok: false, message: failureMessage("save everyone", 404) };
+      const text = (value: string) => value.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\r\n|\r|\n/g, "\\n");
       const cards = inGroup(groupId)
         .filter((p) => !profileOf(p.id).is_unlisted)
         .map(listed)
         .map((p) =>
-          ["BEGIN:VCARD", "VERSION:3.0", `FN:${displayName(p)}`, `N:${p.last_name ?? ""};${p.first_name ?? ""};;;`]
-            .concat(p.phone_mobile ? [`TEL;TYPE=CELL:${p.phone_mobile}`] : [], ["END:VCARD"])
+          ["BEGIN:VCARD", "VERSION:3.0", `FN:${text(displayName(p))}`, `N:${text(p.last_name ?? "")};${text(p.first_name ?? "")};;;`]
+            .concat(p.phone_mobile ? [`TEL;TYPE=CELL:${text(p.phone_mobile)}`] : [], ["END:VCARD"])
             .join("\r\n"),
         );
-      const fileName = `${group.name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group"}-contacts.vcf`;
+      const name = savedGroups.get(groupId)?.name ?? group.name;
+      const fileName = `${name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group"}-contacts.vcf`;
       return { ok: true, fileName, contents: cards.map((card) => `${card}\r\n`).join("") };
     },
 

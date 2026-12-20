@@ -596,4 +596,25 @@ describe("demo group contact file", () => {
     if (!before.ok || !after.ok) throw new Error("no file");
     expect(after.contents.match(/BEGIN:VCARD/g)).toHaveLength(before.contents.match(/BEGIN:VCARD/g)!.length - 1);
   });
+
+  it("names the file for the group's saved name", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "zoe.dummyfield@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = DEMO_GROUPS[1];
+    await backend.saveGroupDetails(viewer, group.id, { group: { name: "Tuesday Group", description: null } });
+    const file = await backend.groupContactsFile(group.id);
+    if (!file.ok) throw new Error(file.message);
+    expect(file.fileName).toBe("Tuesday-Group-contacts.vcf");
+  });
+
+  it("escapes a semicolon in a saved name so it stays one name part", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    await backend.saveProfile(viewer, { last_name: "Smith;Jones" });
+    const file = await backend.groupContactsFile(DEMO_GROUPS[0].id);
+    if (!file.ok) throw new Error(file.message);
+    expect(file.contents).toContain("N:Smith\\;Jones;");
+  });
 });
