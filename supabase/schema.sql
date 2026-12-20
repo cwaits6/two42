@@ -2224,7 +2224,25 @@ begin
     raise exception 'invite join rejected: link is not valid' using errcode = 'GI001';
   end if;
 
-  if _private then
+  if _inv.requires_approval then
+    -- The link asks first, whatever the group's own rules: a leader decides
+    -- through review_group_join_request().
+    insert into public.group_join_requests (org_id, group_id, profile_id, group_invite_id)
+    values (_org, _inv.group_id, _uid, _inv.id)
+    on conflict (group_id, profile_id) where status = 'pending'
+    -- A request still naming a live link keeps it; one naming none, or a
+    -- revoked one that would hide it from Requests, takes this link.
+    do update set group_invite_id = case
+      when exists (
+        select 1 from public.group_invites gi
+        where gi.id = public.group_join_requests.group_invite_id
+          and gi.org_id = public.group_join_requests.org_id
+          and gi.revoked_at is null)
+      then public.group_join_requests.group_invite_id
+      else excluded.group_invite_id
+    end;
+    _result := 'requested';
+  elsif _private then
     -- A private group has no discoverable join path, so the link is the
     -- approval: the creator vouches, as added_by records.
     insert into public.group_members (org_id, group_id, profile_id, role, added_by)
@@ -2252,7 +2270,7 @@ $$;
 ALTER FUNCTION "public"."group_invite_join"("_token" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."group_invite_join"("_token" "uuid") IS 'A signed-in member follows a group invite. Tenant anchor: the caller''s own profiles row (GI006 when none or pending); the invite row, locked for update, must carry that org (GI001 for foreign, missing, revoked, expired or used up). Returns already_member with no use row; joined at once for a private group (added_by = the invite''s creator); otherwise join_group_apply() decides joined or requested. One use row per person per link.';
+COMMENT ON FUNCTION "public"."group_invite_join"("_token" "uuid") IS 'A signed-in member follows a group invite. Tenant anchor: the caller''s own profiles row (GI006 when none or pending); the invite row, locked for update, must carry that org (GI001 for foreign, missing, revoked, expired or used up). Returns already_member with no use row; requested through a link with requires_approval, filing a pending group_join_requests row that names the link, private group or not; joined at once for a private group (added_by = the invite''s creator); otherwise join_group_apply() decides joined or requested. One use row per person per link.';
 
 
 
@@ -2271,8 +2289,10 @@ declare
   _request uuid;
   _status text;
   _request_invite uuid;
+  _leader_approved boolean;
   _counted boolean;
   _outcome text;
+  _use_outcome text;
 begin
   if auth.uid() is not null then
     raise exception 'invite redeem rejected: a signed-in caller takes the member path'
@@ -2342,7 +2362,8 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('public.access_requests:redeem:' || _org::text || ':' || _email_norm, 0));
 
-  select ar.id, ar.status, ar.group_invite_id into _request, _status, _request_invite
+  select ar.id, ar.status, ar.group_invite_id, ar.group_approved_at is not null
+    into _request, _status, _request_invite, _leader_approved
   from public.access_requests ar
   where ar.org_id = _org and lower(ar.email) = _email_norm
   order by ar.created_at desc
@@ -2354,14 +2375,67 @@ begin
     raise exception 'invite redeem rejected: address was denied by an admin' using errcode = 'GI004';
   end if;
 
-  if _policy = 'ask_admin' then
+  if _inv.requires_approval then
+    if _status = 'approved' and not exists (
+      select 1 from public.group_invites gi
+      where gi.id = _request_invite and gi.org_id = _org and gi.revoked_at is not null) then
+      -- Already approved: the setup link is sent again for the group it was
+      -- approved into, so this link moves nobody past its leaders.
+      update public.access_requests ar
+        set signup_token = _signup_token,
+            token_expires_at = _token_expires_at
+        where ar.id = _request and ar.org_id = _org;
+      select ar.group_id, g.name into _group, _gname
+      from public.access_requests ar
+      left join public.groups g on g.id = ar.group_id and g.org_id = ar.org_id
+      where ar.id = _request and ar.org_id = _org;
+      _outcome := 'signup_sent';
+      _use_outcome := 'signup_sent';
+    elsif _status = 'pending' and _leader_approved and _request_invite = _inv.id then
+      -- This link's leaders already approved; a church admin is next.
+      update public.access_requests ar set name = _name_norm
+        where ar.id = _request and ar.org_id = _org;
+      _outcome := 'requested';
+      _use_outcome := 'requested';
+    else
+      if _request is not null then
+        update public.access_requests ar
+          set status = 'awaiting_leader',
+              name = _name_norm,
+              reviewed_by = null,
+              reviewed_at = null,
+              signup_token = null,
+              token_expires_at = null,
+              group_approved_by = null,
+              group_approved_at = null,
+              group_id = _group,
+              group_invite_id = _inv.id
+          where ar.id = _request and ar.org_id = _org;
+      else
+        insert into public.access_requests (org_id, name, email, status, group_id, group_invite_id)
+        values (_org, _name_norm, _email_norm, 'awaiting_leader', _group, _inv.id)
+        returning id into _request;
+      end if;
+      _request_invite := _inv.id;
+      _outcome := 'awaiting_leader';
+      _use_outcome := 'requested';
+    end if;
+  elsif _status = 'awaiting_leader' and _request_invite = _inv.id then
+    -- The same person on the same link, which has since stopped asking first:
+    -- the request they already made still waits for its leaders. Someone new
+    -- through the now-open link is let in by the branches below.
+    update public.access_requests ar set name = _name_norm
+      where ar.id = _request and ar.org_id = _org;
+    _outcome := 'awaiting_leader';
+    _use_outcome := 'requested';
+  elsif _policy = 'ask_admin' then
     if _request is null then
       insert into public.access_requests (org_id, name, email, status, group_id, group_invite_id)
       values (_org, _name_norm, _email_norm, 'pending', _group, _inv.id)
       returning id into _request;
       _request_invite := _inv.id;
       _outcome := 'requested';
-    elsif _status = 'pending' or exists (
+    elsif _status in ('pending', 'awaiting_leader', 'leader_declined') or exists (
       select 1 from public.group_invites gi
       where gi.id = _request_invite and gi.org_id = _org and gi.revoked_at is not null) then
       -- The latest link wins, as it does when links admit at once. An approval
@@ -2374,6 +2448,8 @@ begin
             reviewed_at = null,
             signup_token = null,
             token_expires_at = null,
+            group_approved_by = null,
+            group_approved_at = null,
             group_id = _group,
             group_invite_id = _inv.id
         where ar.id = _request and ar.org_id = _org;
@@ -2395,6 +2471,7 @@ begin
       where ar.id = _request and ar.org_id = _org;
       _outcome := 'signup_sent';
     end if;
+    _use_outcome := _outcome;
   else
     if _request is not null then
       -- The latest link wins, including over a request that named another group.
@@ -2405,6 +2482,8 @@ begin
             reviewed_at = now(),
             signup_token = _signup_token,
             token_expires_at = _token_expires_at,
+            group_approved_by = null,
+            group_approved_at = null,
             group_id = _group,
             group_invite_id = _inv.id
         where ar.id = _request and ar.org_id = _org;
@@ -2419,12 +2498,13 @@ begin
     end if;
     _request_invite := _inv.id;
     _outcome := 'signup_sent';
+    _use_outcome := _outcome;
   end if;
 
   -- A link spends a use only on a request that names it.
   if not _counted and _request_invite = _inv.id then
     insert into public.group_invite_uses (org_id, invite_id, group_id, email, outcome, access_request_id)
-    values (_org, _inv.id, _inv.group_id, _email_norm, _outcome, _request);
+    values (_org, _inv.id, _inv.group_id, _email_norm, _use_outcome, _request);
   end if;
 
   return query select _org, _group, _gname, _request, _outcome;
@@ -2435,8 +2515,25 @@ $$;
 ALTER FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) IS 'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent with that group''s id and name (both null when the approval names no group), unless the link it was approved through is revoked, when it waits again as requested. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
+COMMENT ON FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) IS 'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Through a link with requires_approval the request waits as awaiting_leader with no token and outcome is awaiting_leader: the caller mails nothing (an address already approved keeps its group and gets signup_sent; one this link''s leaders approved and a church admin has yet to is requested). Otherwise under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent with that group''s id and name (both null when the approval names no group), unless the link it was approved through is revoked, when it waits again as requested. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."group_invites_revoke_is_final"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if old.revoked_at is not null
+     and (new.revoked_at is null or new.requires_approval is distinct from old.requires_approval) then
+    raise exception 'a revoked invite link stays revoked' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."group_invites_revoke_is_final"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."group_member_removed_leaves_funds"() RETURNS "trigger"
@@ -3321,7 +3418,16 @@ begin
 
   insert into public.group_join_requests (org_id, group_id, profile_id)
   values (_org, _group_id, _actor_id)
-  on conflict (group_id, profile_id) where status = 'pending' do nothing;
+  on conflict (group_id, profile_id) where status = 'pending'
+  -- A request naming a link since revoked is hidden from Requests and cannot
+  -- be decided; asking again here makes it a plain request once more.
+  do update set group_invite_id = null
+    where public.group_join_requests.group_invite_id is not null
+      and not exists (
+        select 1 from public.group_invites gi
+        where gi.id = public.group_join_requests.group_invite_id
+          and gi.org_id = public.group_join_requests.org_id
+          and gi.revoked_at is null);
   return 'requested';
 end;
 $$;
@@ -5082,19 +5188,49 @@ COMMENT ON FUNCTION "public"."organizations_timezone_check"() IS 'Trigger functi
 
 
 
-CREATE OR REPLACE FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") RETURNS TABLE("id" "uuid", "created_at" timestamp with time zone, "first_name" "text", "last_name" "text", "preferred_name" "text", "email" "text", "suffix" "text")
+CREATE OR REPLACE FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") RETURNS TABLE("id" "uuid", "created_at" timestamp with time zone, "name" "text", "email" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select ar.id, ar.created_at, ar.name, ar.email
+  from public.profiles me
+  join public.access_requests ar on ar.org_id = me.org_id
+  join public.group_invites gi
+    on gi.id = ar.group_invite_id and gi.group_id = ar.group_id and gi.org_id = ar.org_id
+  where me.id = auth.uid() and me.role <> 'pending'
+    and ar.group_id = _group_id
+    and ar.status = 'awaiting_leader'
+    and gi.revoked_at is null
+    and (public.is_admin() or public.has_group_permission(_group_id, 'members'))
+  order by ar.created_at;
+$$;
+
+
+ALTER FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") IS 'People new to two42 waiting for a leader of the group, through an invite link that asks first and is still live, with the name and email they gave. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") RETURNS TABLE("id" "uuid", "created_at" timestamp with time zone, "first_name" "text", "last_name" "text", "preferred_name" "text", "email" "text", "suffix" "text", "from_invite" boolean)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
   select r.id, r.created_at, p.first_name, p.last_name, p.preferred_name,
     case when p.hide_email then null else p.email end,
-    p.suffix
+    p.suffix,
+    r.group_invite_id is not null
   from public.profiles me
   join public.group_join_requests r on r.org_id = me.org_id
   join public.profiles p on p.id = r.profile_id and p.org_id = r.org_id
   where me.id = auth.uid() and me.role <> 'pending'
     and r.group_id = _group_id
     and r.status = 'pending'
+    and (r.group_invite_id is null or exists (
+      select 1 from public.group_invites gi
+      where gi.id = r.group_invite_id and gi.group_id = r.group_id
+        and gi.org_id = r.org_id and gi.revoked_at is null))
     and (public.is_admin() or public.has_group_permission(_group_id, 'members'))
   order by r.created_at;
 $$;
@@ -5103,7 +5239,7 @@ $$;
 ALTER FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") IS 'Pending requests for a group with each requester''s name and email (NULL when hide_email), for the review list. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
+COMMENT ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") IS 'Pending requests for a group with each requester''s name and email (NULL when hide_email), for the review list; from_invite says the request came through an invite link that asks first; a request through a link since revoked is left out. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
 
 
 
@@ -7434,6 +7570,99 @@ COMMENT ON FUNCTION "public"."reported_message_queue_photo_cleanup"() IS 'Trigge
 
 
 
+CREATE OR REPLACE FUNCTION "public"."review_group_access_request"("_group_id" "uuid", "_request_id" "uuid", "_approve" boolean) RETURNS TABLE("org_id" "uuid", "group_id" "uuid", "group_name" "text", "name" "text", "email" "text", "outcome" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _actor uuid := auth.uid();
+  _org uuid;
+  _req public.access_requests%rowtype;
+  _gname text;
+  _policy text;
+  _outcome text;
+  _n integer;
+begin
+  if _approve is null then
+    raise exception 'review rejected: approve flag is required' using errcode = '22004';
+  end if;
+  if _actor is null then
+    raise exception 'review rejected: no authenticated principal' using errcode = 'GJ002';
+  end if;
+  select p.org_id into _org from public.profiles p where p.id = _actor and p.role <> 'pending';
+  if _org is null then
+    raise exception 'review rejected: actor % is not an approved member', _actor using errcode = 'GJ002';
+  end if;
+
+  -- The request row is read by id AND the caller's org; its own group is
+  -- what the caller's permission is checked against.
+  select ar.* into _req from public.access_requests ar
+  where ar.id = _request_id and ar.org_id = _org and ar.group_id = _group_id
+    and ar.status = 'awaiting_leader'
+  for update;
+  if not found
+     or _req.group_id is null
+     or not exists (
+       select 1 from public.group_invites gi
+       where gi.id = _req.group_invite_id and gi.group_id = _req.group_id
+         and gi.org_id = _org and gi.revoked_at is null)
+     or not (public.is_admin() or public.has_group_permission(_req.group_id, 'members')) then
+    raise exception 'review rejected: no request % waiting for this group', _request_id using errcode = 'GJ004';
+  end if;
+  select g.name into _gname from public.groups g where g.id = _req.group_id and g.org_id = _org;
+  select o.invite_link_policy into _policy from public.organizations o where o.id = _org;
+
+  if not _approve then
+    update public.access_requests ar
+      set status = 'leader_declined', reviewed_by = _actor, reviewed_at = now()
+      where ar.id = _req.id and ar.org_id = _org and ar.status = 'awaiting_leader';
+    _outcome := 'declined';
+  elsif _policy = 'ask_admin' then
+    update public.access_requests ar
+      set status = 'pending', group_approved_by = _actor, group_approved_at = now()
+      where ar.id = _req.id and ar.org_id = _org and ar.status = 'awaiting_leader';
+    _outcome := 'church_admin';
+  else
+    -- The same refusals as at redemption: a setup link that cannot work is never mailed.
+    if exists (select 1 from public.profiles p where lower(p.email) = lower(_req.email))
+       or exists (
+         select 1 from public.access_requests ar
+         where lower(ar.email) = lower(_req.email) and ar.status = 'approved' and ar.org_id <> _org)
+       or exists (
+         select 1 from public.family_invites fi
+         where lower(fi.invite_email) = lower(_req.email) and fi.accepted_at is null and fi.org_id <> _org) then
+      raise exception 'review rejected: address cannot sign up' using errcode = 'GI003';
+    end if;
+    -- No token here: a caller who chose one could finish the person's
+    -- account setup. The route stores one it minted with the service client.
+    update public.access_requests ar
+      set status = 'approved',
+          reviewed_by = _actor,
+          reviewed_at = now(),
+          group_approved_by = _actor,
+          group_approved_at = now(),
+          signup_token = null,
+          token_expires_at = now() + interval '7 days'
+      where ar.id = _req.id and ar.org_id = _org and ar.status = 'awaiting_leader';
+    _outcome := 'signup_sent';
+  end if;
+  get diagnostics _n = row_count;
+  if _n <> 1 then
+    raise exception 'review rejected: request % was not stamped', _req.id using errcode = 'GJ004';
+  end if;
+
+  return query select _org, _req.group_id, _gname, _req.name, _req.email, _outcome;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."review_group_access_request"("_group_id" "uuid", "_request_id" "uuid", "_approve" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."review_group_access_request"("_group_id" "uuid", "_request_id" "uuid", "_approve" boolean) IS 'A leader or member manager of the request''s group (or a church admin) decides a new person''s awaiting_leader request. Tenant anchor: the caller''s own profiles row; the request is read by id AND that org AND _group_id (the group the caller asked about), and the permission is checked in the row''s own group, never a parameter. Decline: leader_declined, outcome declined. Approve under ''join'': approved with a 7-day token_expires_at and NO signup_token, outcome signup_sent; the caller''s server stores a token it minted with the service client (filtered on id, org, approved, null token) and mails it, so no authenticated caller ever chooses or reads the setup credential. Approve under ''ask_admin'': pending with group_approved_by/at and no token, outcome church_admin, for a church admin to approve. GJ004 when the request is missing, another org''s or another group''s, decided, on a revoked link, or the caller may not decide it; GI003 the address can no longer sign up; 22004 null approve.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) RETURNS "text"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -7461,6 +7690,13 @@ begin
   for update;
   if not found or not (public.is_admin() or public.has_group_permission(_req.group_id, 'members')) then
     raise exception 'review rejected: no pending join request %', _request_id using errcode = 'GJ004';
+  end if;
+  if _req.group_invite_id is not null and not exists (
+    select 1 from public.group_invites gi
+    where gi.id = _req.group_invite_id and gi.group_id = _req.group_id
+      and gi.org_id = _org and gi.revoked_at is null) then
+    raise exception 'review rejected: join request % came through a revoked invite link', _request_id
+      using errcode = 'GJ004';
   end if;
 
   if _approve then
@@ -7492,7 +7728,7 @@ $$;
 ALTER FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) IS 'Approves (writes the group_members row) or declines a pending join request in one transaction. Tenant anchor: the caller''s own profiles row; the request is selected by id AND that org with for update, and the caller must lead its group or be an org admin (GJ004 for missing, foreign, decided or not permitted). GJ002 when the requester is no longer an approved member. 22004 when _approve is NULL, so a missing flag never reads as a decline.';
+COMMENT ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) IS 'Approves (writes the group_members row) or declines a pending join request in one transaction. Tenant anchor: the caller''s own profiles row; the request is selected by id AND that org with for update, and the caller must hold the members permission in its group or be an org admin (GJ004 for missing, foreign, decided or not permitted, and for a request that came through an invite link since revoked). GJ002 when the requester is no longer an approved member. 22004 when _approve is NULL, so a missing flag never reads as a decline.';
 
 
 
@@ -10573,12 +10809,18 @@ CREATE TABLE IF NOT EXISTS "public"."access_requests" (
     "approved_role" "text",
     "group_id" "uuid",
     "group_invite_id" "uuid",
+    "group_approved_by" "uuid",
+    "group_approved_at" timestamp with time zone,
     CONSTRAINT "access_requests_approved_role_check" CHECK ((("approved_role" IS NULL) OR ("approved_role" = ANY (ARRAY['member'::"text", 'admin'::"text"])))),
-    CONSTRAINT "access_requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'denied'::"text"])))
+    CONSTRAINT "access_requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'denied'::"text", 'awaiting_leader'::"text", 'leader_declined'::"text"])))
 );
 
 
 ALTER TABLE "public"."access_requests" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."access_requests"."status" IS 'pending waits for a church admin; approved holds (or held) a setup link; denied refuses the address in this church. awaiting_leader waits for a leader of group_id, through a link that asks first; leader_declined is a leader''s no, which refuses nothing beyond that request.';
+
 
 
 COMMENT ON COLUMN "public"."access_requests"."approved_role" IS 'Role handle_new_user() grants when this approved request resolves a signup. NULL means the pre-Phase-4 behavior (member). Set to admin only by provision_organization() for the founding owner, or by an org admin within their own org.';
@@ -10586,6 +10828,14 @@ COMMENT ON COLUMN "public"."access_requests"."approved_role" IS 'Role handle_new
 
 
 COMMENT ON COLUMN "public"."access_requests"."group_id" IS 'The group an invite link admits this person into. handle_new_user() enrols them there instead of falling back to the one-group rule.';
+
+
+
+COMMENT ON COLUMN "public"."access_requests"."group_approved_by" IS 'The leader or member manager who approved this request into group_id before a church admin''s review; null when no leader was asked.';
+
+
+
+COMMENT ON COLUMN "public"."access_requests"."group_approved_at" IS 'When group_approved_by approved the request.';
 
 
 
@@ -11208,7 +11458,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_invite_uses" (
 ALTER TABLE "public"."group_invite_uses" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."group_invite_uses" IS 'One row per redemption of a group invite. Written only by group_invite_redeem() and group_invite_join(); profile_id is stamped by handle_new_user() when the person signs up. outcome is signup_sent when the setup link was mailed at once, requested when the redemption waits for an approval, joined when a member joined. The count per invite is what max_uses is compared against.';
+COMMENT ON TABLE "public"."group_invite_uses" IS 'One row per redemption of a group invite. Written only by group_invite_redeem() and group_invite_join(); profile_id is stamped by handle_new_user() when the person signs up. outcome is signup_sent when the setup link was mailed at once, requested when the redemption waits for an approval (a church admin''s, or a leader''s through a link that asks first), joined when a member joined. The count per invite is what max_uses is compared against.';
 
 
 
@@ -11222,6 +11472,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_invites" (
     "expires_at" timestamp with time zone,
     "max_uses" integer,
     "revoked_at" timestamp with time zone,
+    "requires_approval" boolean DEFAULT false NOT NULL,
     CONSTRAINT "group_invites_max_uses_positive" CHECK ((("max_uses" IS NULL) OR ("max_uses" > 0)))
 );
 
@@ -11230,6 +11481,10 @@ ALTER TABLE "public"."group_invites" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."group_invites" IS 'A link into one group. token is the plaintext the link carries; the row is read by the service client on /join/<token> and is the org anchor for everything that follows. Dead when revoked_at is set, expires_at has passed, or group_invite_uses holds max_uses rows. The nightly clean-up-expired-data job deletes it 90 days after it is revoked or expires; no client can delete it.';
+
+
+
+COMMENT ON COLUMN "public"."group_invites"."requires_approval" IS 'When true, people who use the link wait for a leader or member manager of the group to approve them instead of joining or being mailed a setup link. Read by group_invite_redeem() and group_invite_join() at each use, so a change affects only later uses.';
 
 
 
@@ -11242,6 +11497,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_join_requests" (
     "reviewed_by" "uuid",
     "reviewed_at" timestamp with time zone,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "group_invite_id" "uuid",
     CONSTRAINT "group_join_requests_reviewed_consistent" CHECK ((("status" = 'pending'::"text") = ("reviewed_at" IS NULL))),
     CONSTRAINT "group_join_requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'declined'::"text"])))
 );
@@ -11251,6 +11507,10 @@ ALTER TABLE "public"."group_join_requests" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."group_join_requests" IS 'A member''s request to join a group under the approval policy. Written only by join_group_apply() and review_group_join_request(); read by the requester, the group''s leaders and org admins. Declined rows are the record and are never deleted by the app.';
+
+
+
+COMMENT ON COLUMN "public"."group_join_requests"."group_invite_id" IS 'The invite link that asked before letting this member in; null for a request filed from Find a group.';
 
 
 
@@ -14104,6 +14364,10 @@ CREATE INDEX "group_invites_org_id_idx" ON "public"."group_invites" USING "btree
 
 
 
+CREATE INDEX "group_join_requests_group_invite_id_idx" ON "public"."group_join_requests" USING "btree" ("group_invite_id");
+
+
+
 CREATE INDEX "group_join_requests_group_status_idx" ON "public"."group_join_requests" USING "btree" ("group_id", "status");
 
 
@@ -14859,6 +15123,10 @@ CREATE OR REPLACE TRIGGER "giving_funds_keep_recipients_in_group" BEFORE INSERT 
 
 
 
+CREATE OR REPLACE TRIGGER "group_invites_revoke_is_final" BEFORE UPDATE OF "revoked_at", "requires_approval" ON "public"."group_invites" FOR EACH ROW EXECUTE FUNCTION "public"."group_invites_revoke_is_final"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_member_permissions_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."group_member_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_permission"();
 
 
@@ -15171,6 +15439,11 @@ ALTER TABLE ONLY "public"."about_page"
 
 ALTER TABLE ONLY "public"."about_page"
     ADD CONSTRAINT "about_page_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."access_requests"
+    ADD CONSTRAINT "access_requests_group_approved_by_fkey" FOREIGN KEY ("group_approved_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
 
 
 
@@ -15561,6 +15834,11 @@ ALTER TABLE ONLY "public"."group_invites"
 
 ALTER TABLE ONLY "public"."group_join_requests"
     ADD CONSTRAINT "group_join_requests_group_id_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."group_join_requests"
+    ADD CONSTRAINT "group_join_requests_group_invite_id_fkey" FOREIGN KEY ("group_invite_id", "group_id", "org_id") REFERENCES "public"."group_invites"("id", "group_id", "org_id") ON DELETE SET NULL ("group_invite_id");
 
 
 
@@ -17052,6 +17330,10 @@ CREATE POLICY "Managers keep drafts" ON "public"."supper_drafts" TO "authenticat
 
 
 
+CREATE POLICY "Member managers and admins can change invite approval" ON "public"."group_invites" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("revoked_at" IS NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("revoked_at" IS NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
 CREATE POLICY "Member managers and admins can create group invites" ON "public"."group_invites" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("revoked_at" IS NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
 
 
@@ -18540,6 +18822,11 @@ GRANT ALL ON FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "t
 
 
 
+REVOKE ALL ON FUNCTION "public"."group_invites_revoke_is_final"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_invites_revoke_is_final"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."group_member_removed_leaves_funds"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."group_member_removed_leaves_funds"() TO "service_role";
 
@@ -18904,6 +19191,12 @@ GRANT ALL ON FUNCTION "public"."organizations_timezone_check"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") TO "service_role";
@@ -19227,6 +19520,11 @@ GRANT ALL ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") TO "
 
 REVOKE ALL ON FUNCTION "public"."reported_message_queue_photo_cleanup"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reported_message_queue_photo_cleanup"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."review_group_access_request"("_group_id" "uuid", "_request_id" "uuid", "_approve" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."review_group_access_request"("_group_id" "uuid", "_request_id" "uuid", "_approve" boolean) TO "authenticated";
 
 
 
@@ -19962,6 +20260,10 @@ GRANT ALL ON TABLE "public"."group_invites" TO "service_role";
 
 
 GRANT UPDATE("revoked_at") ON TABLE "public"."group_invites" TO "authenticated";
+
+
+
+GRANT UPDATE("requires_approval") ON TABLE "public"."group_invites" TO "authenticated";
 
 
 
