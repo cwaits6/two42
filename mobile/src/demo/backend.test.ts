@@ -584,4 +584,16 @@ describe("demo group contact file", () => {
     expect(file.contents.match(/BEGIN:VCARD/g)).toHaveLength(people.length);
     expect((await backend.groupContactsFile("no-such-group")).ok).toBe(false);
   });
+
+  it("leaves out a member who hid themselves from the directory", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = DEMO_GROUPS[0];
+    const before = await backend.groupContactsFile(group.id);
+    await backend.saveProfile(viewer, { is_unlisted: true });
+    const after = await backend.groupContactsFile(group.id);
+    if (!before.ok || !after.ok) throw new Error("no file");
+    expect(after.contents.match(/BEGIN:VCARD/g)).toHaveLength(before.contents.match(/BEGIN:VCARD/g)!.length - 1);
+  });
 });

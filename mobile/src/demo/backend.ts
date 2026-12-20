@@ -1598,6 +1598,7 @@ export function createDemoBackend(): Backend {
       const group = allGroups().find((g) => g.id === groupId);
       if (!group) return { ok: false, message: failureMessage("save everyone", 404) };
       const cards = inGroup(groupId)
+        .filter((p) => !profileOf(p.id).is_unlisted)
         .map(listed)
         .map((p) =>
           ["BEGIN:VCARD", "VERSION:3.0", `FN:${displayName(p)}`, `N:${p.last_name ?? ""};${p.first_name ?? ""};;;`]

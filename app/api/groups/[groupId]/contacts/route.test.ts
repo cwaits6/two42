@@ -14,9 +14,11 @@ const requestClient = {
   auth: { getUser: () => Promise.resolve({ data: { user: user.value } }) },
   from(table: string) {
     const filters: ((row: Row) => boolean)[] = [];
+    let window: [number, number] | null = null;
     const result = () => {
       if (failing.has(table)) return { data: null, error: { code: "500" } };
-      return { data: (tables[table] ?? []).filter((row) => filters.every((f) => f(row))), error: null };
+      const rows = (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
+      return { data: window ? rows.slice(window[0], window[1] + 1) : rows, error: null };
     };
     const query = {
       select: () => query,
@@ -26,6 +28,11 @@ const requestClient = {
       },
       in(column: string, values: unknown[]) {
         filters.push((row) => values.includes(row[column]));
+        return query;
+      },
+      order: () => query,
+      range(from: number, to: number) {
+        window = [from, to];
         return query;
       },
       then: (resolve: (value: unknown) => unknown) => resolve(result()),

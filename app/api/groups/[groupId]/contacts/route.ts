@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { isUuid, resolveActiveGroup } from "@/lib/groups/active";
@@ -81,7 +82,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
   if (!group) return new Response("Not found", { status: 404 });
 
   const supabase = await createClient();
-  const roster = await supabase.from("group_members").select("profile_id").eq("group_id", group.id);
+  const roster = await fetchAll((from, to) =>
+    supabase.from("group_members").select("profile_id").eq("group_id", group.id).order("profile_id").range(from, to),
+  );
   if (roster.error) {
     logError("Group contacts roster read failed", roster.error, { route: "/api/groups/[groupId]/contacts", step: "group_members" });
     return new Response("Couldn't make the contact file", { status: 500 });
