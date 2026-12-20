@@ -1,0 +1,111 @@
+import { execFileSync } from "node:child_process";
+import type { BrowserContext, Page } from "@playwright/test";
+import { expect, openAs, test } from "./fixtures/auth";
+import { GROUP_B, PERSONAS } from "./fixtures/personas";
+
+// Redeeming the link leaves an access request and a use row, and nothing in
+// the UI deletes either, so the hooks revoke the link and delete the
+// visitor's rows through the stack's own Postgres container whatever happens
+// between.
+test.describe.configure({ mode: "serial" });
+
+const DB_CONTAINER = "supabase_db_small-group-hub";
+const VISITOR = { name: "Quinn Askleader", email: "quinn.askleader@example.test" };
+
+// A minute's margin for a database clock that runs behind this one.
+const STARTED = new Date(Date.now() - 60_000).toISOString();
+
+const RESTORE_SQL = `
+  update public.group_invites i set revoked_at = now()
+    from public.profiles p
+    where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
+      and i.created_at >= '${STARTED}' and i.revoked_at is null;
+  delete from public.group_invite_uses where email = '${VISITOR.email}';
+  delete from public.access_requests where email = '${VISITOR.email}';
+`;
+
+function restoreSeed() {
+  execFileSync(
+    "docker",
+    ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
+      "-v", "ON_ERROR_STOP=1", "-q", "-c", RESTORE_SQL],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+}
+
+let admin: { context: BrowserContext; page: Page };
+let groupAId: string;
+
+test.beforeAll(async ({ browser }) => {
+  restoreSeed();
+  const baseURL = test.info().project.use.baseURL;
+  if (!baseURL) throw new Error("baseURL is not configured");
+  admin = await openAs(browser, baseURL, "admin");
+  // Group A has no fixed id: reach it through the switcher and read the id off the URL.
+  await admin.page.goto(`/g/${GROUP_B}/dashboard`);
+  await admin.page.getByRole("button", { name: "Switch group. Current group: Group B" }).click();
+  await admin.page.getByRole("menuitem").filter({ hasText: "Group A" }).click();
+  await admin.page.waitForURL(
+    (url) => /^\/g\/[0-9a-f-]{36}\//.test(url.pathname) && !url.pathname.includes(GROUP_B),
+  );
+  groupAId = new URL(admin.page.url()).pathname.split("/")[2];
+});
+
+test.afterAll(async () => {
+  try {
+    restoreSeed();
+  } finally {
+    await admin?.context.close();
+  }
+});
+
+test("a link that asks first admits nobody, and the request waits in the group's Requests", async ({ browser }) => {
+  const baseURL = test.info().project.use.baseURL!;
+
+  await admin.page.goto(`/g/${groupAId}/settings/invites`);
+  await admin.page.getByRole("button", { name: "Add link" }).click();
+  const dialog = admin.page.getByRole("dialog");
+  await dialog.getByRole("switch", { name: "Ask before letting people in" }).click();
+  await dialog.getByRole("button", { name: "Add link" }).click();
+  await expect(admin.page.getByText("Link added.")).toBeVisible();
+  const firstLink = admin.page.locator("section", { hasText: "Active links" }).getByRole("listitem").first();
+  await expect(firstLink).toContainText("Asks before letting people in");
+  const inviteUrl = (await firstLink.locator("p.font-mono").innerText()).trim();
+  expect(inviteUrl).toMatch(/\/join\/[0-9a-f-]{36}$/);
+
+  const anonymous = await browser.newContext({ baseURL });
+  try {
+    const page = await anonymous.newPage();
+    await page.goto(new URL(inviteUrl).pathname);
+    await expect(page.getByRole("heading", { name: "Ask to join Group A" })).toBeVisible();
+    await page.getByLabel("Name").fill(VISITOR.name);
+    await page.getByLabel("Email").fill(VISITOR.email);
+    await page.getByRole("button", { name: "Send request" }).click();
+    await expect(page.getByText("Request sent")).toBeVisible();
+    await expect(
+      page.getByText(`Your request was sent to the leaders of Group A. You'll get an email at ${VISITOR.email} when they let you in.`),
+    ).toBeVisible();
+    await expect(page.getByText("Check your email")).toHaveCount(0);
+  } finally {
+    await anonymous.close();
+  }
+
+  // The group's Requests has them, tagged as new to two42.
+  await admin.page.goto(`/g/${groupAId}/settings/requests`);
+  const request = admin.page.locator("[data-slot=card]").filter({ hasText: VISITOR.name });
+  await expect(request).toHaveCount(1);
+  await expect(request).toContainText("New to two42");
+  await expect(request).toContainText(VISITOR.email);
+  await expect(request).toContainText("· from an invite link");
+  await expect(admin.page.getByText("Approving someone new to two42 emails them a link to set up their account.")).toBeVisible();
+
+  // A church admin is not asked under Join right away.
+  await admin.page.goto("/admin/requests");
+  await expect(admin.page.getByRole("heading", { name: "Requests" }).first()).toBeVisible();
+  await expect(admin.page.getByText(VISITOR.name)).toHaveCount(0);
+
+  // And the person is in neither the church nor the group.
+  await admin.page.goto(`/g/${groupAId}/directory`);
+  await expect(admin.page.getByText(PERSONAS.householdPrimary.name).first()).toBeVisible();
+  await expect(admin.page.getByText(VISITOR.name)).toHaveCount(0);
+});

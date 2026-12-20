@@ -17,6 +17,9 @@ sources:
   - "mobile/src/screens/groupSettings/InviteLinks.tsx"
   - "mobile/src/screens/groupSettings/AddInviteLink.tsx"
   - "mobile/src/screens/groupSettings/inviteRows.ts"
+  - "mobile/src/screens/groupSettings/Tag.tsx"
+  - "mobile/src/screens/links/JoinGroup.tsx"
+  - "supabase/migrations/20261231050000_invite_link_approval.sql"
 ---
 
 ## What an invite link does
@@ -30,6 +33,8 @@ An invite link lets whoever has it join one group. Share it by text or email, or
   After 5 tries in 10 minutes on one link from the same network, the page says "This link has been tried too many times from your network. Wait 10 minutes, then try again."
 - **A member of the church who is signed in.** They open the link and choose **Join group**. If the group is private, or its **How people join** is **Open**, they join at once. If the group needs approval, they file a request to join, which a leader or a member with **Manage members** reviews in **Group settings** → **Requests**.
 
+A link with **Ask before letting people in** turned on lets nobody in until a leader approves them. See [Ask before letting people in](#ask-before-letting-people-in).
+
 The two42 iPhone app is in testing with a closed group through TestFlight. On an iPhone with it installed, the link opens in the app, with the same steps and words. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app).
 
 A link from a church that isn't theirs doesn't work for a signed-in member. An email address that a church admin declined before can't sign up through a link, and neither can one that already has an account; someone with an account signs in and opens the link again.
@@ -37,6 +42,24 @@ A link from a church that isn't theirs doesn't work for a signed-in member. An e
 <Callout type="warn">
 Anyone with an active link, or who scans its QR code, can join the group. With **Join right away**, someone new joins the church with it; with **Ask a church admin first**, they wait for a church admin. Give a link an expiry or a use limit when you share it widely, and revoke it when you're done.
 </Callout>
+
+## Ask before letting people in
+
+Each link has its own **Ask before letting people in** switch: "People who use this link wait in Requests until you or another leader approves them." It starts off, so a new link, and every link made before the switch existed, lets people in as described above. One group can have an open link for a welcome table and a link that asks first for a QR code on a slide.
+
+Turn it on when you add a link, or on any link under **Active links**. A link with it on shows the tag **Asks before letting people in**, in the list and in the QR code dialog, which reads "Scan with a phone camera to ask to join. A leader approves each request."
+
+With it on:
+
+- **Someone new to two42** sees **Ask to join** and the group's name, enters their name and email, and chooses **Send request**. They see "Request sent" and "Your request was sent to the leaders of" the group, and that they'll get an email when you let them in. Nothing is emailed yet.
+- **A member who is signed in** chooses **Send request** and sees "Request sent". This holds for a private group too, and for a group whose **How people join** is **Open**.
+- The request waits in **Group settings** → **Requests**, for the group's leaders and members with **Manage members**. Someone new to two42 shows with their name and email and a **New to two42** tag. See [Group settings](/docs/administer/group-settings#review-requests-to-join).
+- **Approve** emails someone new the link to set up their account, and setting it up puts them in the group; a member joins at once. **Decline** sends nothing, and they can ask again later.
+- A request counts as one use of the link, so a link limited to 10 people stops at 10 people asking.
+
+Turning it on changes only what happens the next time someone uses the link; people already in the group stay in. Turning it off leaves requests already waiting in **Requests** for you to decide. Revoking the link removes its waiting requests from **Requests**.
+
+When the church has chosen **Ask a church admin first**, someone new needs two approvals, in order. A leader approves them into the group first. They get an email saying a leader approved and the church will confirm next. Their request then waits on the church admin's **Requests**, naming the group. Once a church admin approves it, they get the email to set up their account. A member who is signed in needs only the leader.
 
 ## Choose what a link does for someone new
 
@@ -59,6 +82,8 @@ With **Ask a church admin first**:
 - If the link is revoked before they set up their account, the approval no longer adds them.
 - Someone a church admin has already approved, who hasn't set up their account yet, gets their setup email again and stays in the group they were approved for. If the link they were approved through has been revoked, the revoked link itself shows "This link isn't valid anymore"; when they open another of the church's links, they see "Request sent" and wait on **Requests** again, for that link's group.
 
+A link with **Ask before letting people in** goes to the group's leaders first, whichever is chosen; see [Ask before letting people in](#ask-before-letting-people-in).
+
 The choice doesn't change what a link does for a member who is signed in: the group's **How people join** still decides that. Changing the choice doesn't change requests already waiting or people already added. This setting is on the web only.
 
 ## Add a link
@@ -67,7 +92,8 @@ The choice doesn't change what a link does for a member who is signed in: the gr
 2. Choose **Add link**.
 3. Choose when it **Expires**: **Never**, **7 days** or **30 days**.
 4. Choose how many **Uses**: **No limit**, **1 person** or **10 people**.
-5. Choose **Add link**.
+5. Turn on **Ask before letting people in** if you want to approve each person first.
+6. Choose **Add link**.
 
 The link shows under **Active links**. Choose **Copy link** to copy it.
 
@@ -103,7 +129,9 @@ Household invites are different: they add someone to a household, not a group. S
 In the app, **Group settings** › **Invite links** opens in the app for leaders and members with **Manage members**. It lists the group's links under **Active links** and **Past links**, each with when it expires, how many times it was used and who created it.
 
 1. Tap **+** to open **Add invite link**.
-2. Choose when it **Expires** and how many **Uses**, with the same choices as on the web.
+2. Choose when it **Expires** and how many **Uses**, with the same choices as on the web, and turn **Ask before letting people in** on or off.
 3. Tap **Add**.
+
+Each active link has the same **Ask before letting people in** switch, and a link with it on shows the **Asks before letting people in** tag.
 
 **Share link** opens the iPhone's share sheet with the link, to send in Messages, Mail or any other app. **Revoke link** asks first, then stops the link and any account setup links people got from it and haven't used yet. **Show QR code** is on the web only. Coming back to **Invite links** shows a link's latest number of uses. See [iPhone app](/docs/run/iphone-app#group-settings).
