@@ -573,9 +573,10 @@ select is(
     where n.nspname = 'public' and p.prosecdef
       and p.prosrc ~ 'prayer_(requests|responses|wall)'
       and has_function_privilege('authenticated', p.oid, 'execute')),
-  -- can_moderate_prayer_request answers true only on a request the caller can already read.
-  array['can_moderate_prayer_request', 'prayer_request_visible_author'],
-  'the author helper and the moderation check are the only definer functions a member can call that read prayer rows');
+  -- can_moderate_prayer_request answers true only on a request the caller can already read;
+  -- content_report_delete returns nothing of the row and refuses anyone but a church admin.
+  array['can_moderate_prayer_request', 'content_report_delete', 'prayer_request_visible_author'],
+  'the author helper, the moderation check and the church admin''s report delete are the only definer functions a member can call that read prayer rows');
 
 -- Home dates an answered prayer by this column, which prayer_wall does not carry.
 select matches(

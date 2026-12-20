@@ -7,6 +7,9 @@ import { SignInSecurityCard } from "./SignInSecurityCard";
 import { NotificationsCard } from "./NotificationsCard";
 import { FeedbackCard } from "./FeedbackCard";
 import { YourDataCard } from "./YourDataCard";
+import { BlockedPeopleCard } from "./BlockedPeopleCard";
+import { listBlockedPeople } from "@/lib/moderation/blockedPeople";
+import { resolveRequestOrgId } from "@/lib/org";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { NO_ROW } from "@/lib/landing";
 import { getPlatformAdmin } from "@/lib/platform/access";
@@ -37,6 +40,9 @@ export default async function SettingsPage() {
     if (!isOperator) redirect("/dashboard");
   }
 
+  const orgId = member ? await resolveRequestOrgId(supabase, { label: "Settings blocked people" }) : null;
+  const blocked = orgId ? await listBlockedPeople(supabase, orgId, user.id) : null;
+
   return (
     <PageContainer>
       {member ? (
@@ -59,6 +65,7 @@ export default async function SettingsPage() {
                 email_supper_club: member.email_supper_club ?? true,
               }}
             />
+            <BlockedPeopleCard people={blocked} />
             <FeedbackCard />
             <YourDataCard />
           </>

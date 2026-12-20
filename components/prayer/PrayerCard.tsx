@@ -1,10 +1,14 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { Check, HandHeart, Trash2, UserRound } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PrayerThread } from "@/components/prayer/PrayerThread";
+import { ContentMenu } from "@/components/moderation/ContentMenu";
+import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportDialog";
+import { reportTitle, wherePosted } from "@/lib/reports/copy";
 import { initials } from "@/lib/names";
 import { prayerAuthorLabel, timeAgo } from "@/lib/prayer/wallRow";
 import { cn } from "@/lib/utils";
@@ -21,6 +25,7 @@ export function PrayerCard({
   onComment,
   onDeleteComment,
   timeZone,
+  groupName,
 }: {
   row: PrayerWallRow;
   prayPending: boolean;
@@ -33,7 +38,11 @@ export function PrayerCard({
   onDeleteComment: (comment: PrayerCommentView) => void;
   /** The church's zone; older requests show the date there. */
   timeZone: string;
+  /** The group the board is in, for a report's "where it was posted" line. */
+  groupName: string;
 }) {
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
   const hasName = row.first_name || row.last_name || row.preferred_name;
   const showAvatar = !row.is_anonymous && hasName;
   // A prayer-team request's lead moderates it through its comments only.
@@ -107,6 +116,27 @@ export function PrayerCard({
               Delete
             </Button>
           )}
+
+          <ContentMenu returnFocus={menuButton}
+            items={
+              row.mine
+                ? []
+                : [
+                    {
+                      label: "Report request",
+                      onSelect: () =>
+                        setReporting({
+                          kind: "prayer_request",
+                          id: row.id,
+                          title: reportTitle("prayer_request"),
+                          where: wherePosted("prayer_request", { groupName }),
+                          writer: prayerAuthorLabel(row),
+                          text: row.body,
+                        }),
+                    },
+                  ]
+            }
+          />
         </div>
         <span className="text-base text-muted-foreground">
           <strong className="font-semibold text-foreground">{row.praying_count}</strong> praying
@@ -119,7 +149,9 @@ export function PrayerCard({
         onComment={onComment}
         onDeleteComment={onDeleteComment}
         timeZone={timeZone}
+        groupName={groupName}
       />
+      <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
     </article>
   );
 }

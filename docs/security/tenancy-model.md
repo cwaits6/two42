@@ -859,6 +859,30 @@ anonymous `access_requests` INSERT policy is dropped (a household invitee
 files their request through `app/api/family-invites/request/route.ts`,
 anchored on the `family_invites` row), and no client sends an org header.
 
+### Content reports and blocking
+
+`content_reports` (`20261231060000_content_reports_and_blocking.sql`) holds a
+member's report on a prayer request, a prayer comment, an announcement
+comment or a profile. It carries `org_id` with the fail-closed default, the
+restrictive isolation floor, and composite foreign keys into every row it
+names (the reported row, the reporter, the named writer, the group, the
+church admin who closed it), each `on delete set null (<col>)` so the report
+and its copy outlive what was reported. One permissive SELECT policy shows a
+report to its reporter and to church admins; no client role may write it.
+Every write goes through the `SECURITY DEFINER` functions under "Content
+reports" in [`service-role-inventory.md`](service-role-inventory.md), which
+take the org from the reported row or the report row, never a parameter.
+
+Blocking reuses `blocked_people`. The read policies on `prayer_requests`,
+`prayer_comments` and `announcement_comments` leave out a row whose named
+writer the viewer blocked, unless the viewer looks after it (the prayer or
+announcements permission, or a prayer team's lead; never `is_admin()`), through
+the security-invoker `viewer_blocked()`. An anonymous request and a
+hidden-name comment are never left out: their writer is a keyed hash the
+database can't match. The one service-key comment read,
+`readHashOnlyPrivateComments()`, is filtered the same way in
+`lib/prayer/board.ts`.
+
 ### Group context (app layer)
 
 The URL segment `/g/<groupId>` names the group a request is about, and

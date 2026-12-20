@@ -27,6 +27,7 @@ import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Failed, Loading } from "@/ui/States";
@@ -171,6 +172,18 @@ export default function Settings() {
               />
             </AdaptiveRow>
           </Card>
+        ) : null}
+        {viewer.role !== "pending" ? (
+          <RowGroup>
+            <Row
+              label="Blocked people"
+              onPress={() => {
+                setDone(null);
+                router.push("/profile/blocked-people" as Href);
+              }}
+              testID="open-blocked-people"
+            />
+          </RowGroup>
         ) : null}
         {messagesOn && viewer.role !== "pending" ? (
           <Card style={styles.card} testID="messages-settings">

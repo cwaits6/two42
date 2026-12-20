@@ -73,6 +73,7 @@ describe("PrayerCard", () => {
         comments,
         onComment: async () => true,
         onDeleteComment: () => {},
+        groupName: "Grace",
         timeZone: "America/New_York",
       })
     );
@@ -121,6 +122,19 @@ describe("PrayerCard", () => {
 
   it("gives a prayer team's lead no Delete on the card of someone else's prayer-team request", () => {
     expect(render({ ...row, audience: "prayer_team", can_moderate: true })).not.toContain(">Delete<");
+  });
+
+  it("offers a More actions menu on someone else's request, anonymous or not, and none on the viewer's own", () => {
+    expect(render(row)).toContain('aria-label="More actions"');
+    expect(render({ ...row, is_anonymous: true })).toContain('aria-label="More actions"');
+    expect(render({ ...row, mine: true })).not.toContain("More actions");
+  });
+
+  it("offers a More actions menu on someone else's comment, and none on the viewer's own", () => {
+    const own = render({ ...row, mine: true }, [{ ...comment, mine: true, can_delete: true }]);
+    expect(own).not.toContain("More actions");
+    const other = render({ ...row, mine: true }, [comment]);
+    expect(other.match(/aria-label="More actions"/g)).toHaveLength(1);
   });
 
   it("marks a request shared with the prayer team", () => {

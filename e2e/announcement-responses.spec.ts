@@ -84,7 +84,9 @@ test.describe("another member of the group, at 1280 wide", () => {
     await page.keyboard.press("Escape");
 
     await expect(comment(page, ISAAC_TEXT).getByText(PERSONAS.oneGroup.name)).toBeVisible();
-    await expect(comment(page, ISAAC_TEXT).getByRole("button")).toHaveCount(0);
+    await expect(comment(page, ISAAC_TEXT).getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await expect(comment(page, ISAAC_TEXT).getByRole("button", { name: "Delete" })).toHaveCount(0);
+    await expect(comment(page, ISAAC_TEXT).getByRole("button", { name: "More actions" })).toHaveCount(1);
 
     await postComment(page, LEO_TEXT);
     await comment(page, LEO_TEXT).getByRole("button", { name: "Edit" }).click();

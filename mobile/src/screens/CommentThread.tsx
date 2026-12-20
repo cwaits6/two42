@@ -1,11 +1,16 @@
 import { useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { colors, radius, space } from "@/theme/tokens";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
+import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
+
+/** One choice in a comment's `…` menu. */
+export type CommentMenuItem = { label: string; run: () => void };
 
 export type ThreadComment = {
   id: string;
@@ -21,6 +26,8 @@ export type ThreadComment = {
   actions?: ReactNode;
   /** Shown in place of the text while the viewer edits the comment. */
   editor?: ReactNode;
+  /** The comment's `…` menu; no button when empty. */
+  menu?: CommentMenuItem[];
 };
 
 /** The comments, oldest first, then whatever adds one. */
@@ -50,6 +57,7 @@ export function CommentThread({
             <Text variant="caption" color={colors.muted}>
               {comment.time}
             </Text>
+            {comment.menu?.length ? <CommentMenu items={comment.menu} testID={`${testID}-more`} /> : null}
           </View>
           {comment.editor ?? (
             <>
@@ -63,6 +71,25 @@ export function CommentThread({
       ))}
       {children}
     </View>
+  );
+}
+
+function CommentMenu({ items, testID }: { items: CommentMenuItem[]; testID: string }) {
+  const options = [...items.map((item) => item.label), "Cancel"];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="More actions"
+      onPress={() =>
+        showActionSheet({ options, cancelButtonIndex: options.length - 1 }, (index) => {
+          items[index]?.run();
+        })
+      }
+      style={({ pressed }) => [styles.more, pressed && styles.pressed]}
+      testID={testID}
+    >
+      <Icon name="more" size={20} tintColor={colors.muted} />
+    </Pressable>
   );
 }
 
@@ -157,4 +184,6 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
   },
   form: { gap: space.sm, paddingTop: space.sm },
+  more: { width: 48, height: 48, marginLeft: "auto", marginVertical: -space.sm, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.6 },
 });

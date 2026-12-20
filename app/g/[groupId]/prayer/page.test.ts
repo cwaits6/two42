@@ -118,6 +118,7 @@ beforeEach(() => {
     prayer_comments: { data: [], error: null },
     "service:prayer_comments": { data: [], error: null },
     profiles: { data: [], error: null },
+    blocked_people: { data: [], error: null },
   };
 });
 
@@ -129,11 +130,11 @@ describe("PrayerPage", () => {
     expect(html).not.toMatch(/prayer call/i);
   });
 
-  it("reads only the wall, its comments and the viewer's profile, and writes nothing, so no event is deleted", async () => {
+  it("reads only the wall, its comments, the viewer's profile and blocks, and writes nothing, so no event is deleted", async () => {
     role = "leader";
     await render();
     expect(new Set(calls.map((c) => c.table))).toEqual(
-      new Set(["profiles", "prayer_wall", "prayer_comments", "service:prayer_comments"]),
+      new Set(["profiles", "prayer_wall", "prayer_comments", "service:prayer_comments", "blocked_people"]),
     );
     const writes = calls.filter((c) => ["insert", "update", "upsert", "delete", "rpc"].includes(c.method));
     expect(writes).toEqual([]);

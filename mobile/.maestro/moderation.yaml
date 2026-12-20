@@ -1,0 +1,184 @@
+# Signs in to the demo build as EMAIL, a member. Reports another member's
+# prayer request through its Request actions menu and the report screen, opens
+# a comment's More actions on an announcement, then on Ava's page in the
+# Directory opens More, blocks her through the confirmation, sees the notice,
+# finds her announcement comment gone, and unblocks her from Settings.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 60000
+- tapOn:
+    id: "group-prayer"
+- extendedWaitUntil:
+    visible: ".*Grateful that the new job came through.*"
+    timeout: 60000
+- tapOn: ".*Grateful that the new job came through.*"
+- extendedWaitUntil:
+    visible: "Request actions"
+    timeout: 30000
+- tapOn: "Request actions"
+- extendedWaitUntil:
+    visible: "Report request"
+    timeout: 10000
+- assertNotVisible: "Delete request"
+- takeScreenshot: ${SHOT}-1-request-menu
+- tapOn: "Report request"
+- extendedWaitUntil:
+    visible:
+      id: "report-content"
+    timeout: 30000
+- assertVisible: "Note \\(optional\\)"
+- takeScreenshot: ${SHOT}-2-report
+- scrollUntilVisible:
+    element:
+      id: "report-send"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "report-send"
+- extendedWaitUntil:
+    visible: "Thanks\\. A church admin will look at this\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3-report-sent
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "Request actions"
+    timeout: 30000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible: "Announcements"
+    timeout: 30000
+- tapOn: "Announcements"
+- extendedWaitUntil:
+    visible: ".*Potluck sign-up is open.*"
+    timeout: 30000
+- tapOn: ".*Potluck sign-up is open.*"
+- scrollUntilVisible:
+    element:
+      id: "announcement-comment-more"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: ".*bring a salad.*"
+- tapOn:
+    id: "announcement-comment-more"
+- extendedWaitUntil:
+    visible: "Report comment"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-4-comment-menu
+- tapOn: "Cancel"
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+- extendedWaitUntil:
+    visible:
+      id: "directory-filter"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Ava Sampleton.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Ava Sampleton.*"
+- extendedWaitUntil:
+    visible: "More"
+    timeout: 30000
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Report profile"
+    timeout: 10000
+- assertVisible: "Block Ava"
+- assertNotVisible: "Unblock Ava"
+- takeScreenshot: ${SHOT}-5-person-menu
+- tapOn: "Block Ava"
+- extendedWaitUntil:
+    visible: "Block Ava\\?"
+    timeout: 10000
+- assertVisible: ".*hidden from you on the web and in the iPhone app.*"
+- takeScreenshot: ${SHOT}-6-block-confirm
+- tapOn:
+    text: "Block"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "person-blocked"
+    timeout: 30000
+- assertVisible: "You blocked Ava\\. Their posts are hidden from you, except anonymous ones.*"
+- takeScreenshot: ${SHOT}-7-person-blocked
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible: "Announcements"
+    timeout: 30000
+- tapOn: "Announcements"
+- extendedWaitUntil:
+    visible: ".*Potluck sign-up is open.*"
+    timeout: 30000
+- tapOn: ".*Potluck sign-up is open.*"
+# The comment box sits just below the comments, so with it and the Comments
+# heading both on screen, Ava's comment would be on screen too.
+- scrollUntilVisible:
+    element:
+      id: "announcement-comment-input"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Comments"
+- assertNotVisible: ".*bring a salad.*"
+- takeScreenshot: ${SHOT}-8-comment-hidden
+# Calendar is still at its root, where the header has the profile photo.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "profile-button"
+    timeout: 30000
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      id: "open-blocked-people"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "open-blocked-people"
+- extendedWaitUntil:
+    visible: "Unblock Ava"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9-blocked-people
+- tapOn: "Unblock Ava"
+- extendedWaitUntil:
+    visible: "You haven’t blocked anyone\\."
+    timeout: 30000

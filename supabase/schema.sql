@@ -276,6 +276,274 @@ COMMENT ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") IS 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."content_report"("_kind" "text", "_target_id" "uuid", "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.app_current_org_id();
+begin
+  if _kind = 'announcement_comment' then
+    -- The announcement read policy's own test, run for the caller.
+    if not exists (
+      select 1 from public.announcement_comments c
+      join public.announcements a on a.id = c.announcement_id and a.org_id = c.org_id
+      where c.id = _target_id and c.org_id = _org
+        and public.is_group_member(a.group_id)
+        and (a.is_published or public.has_group_permission(a.group_id, 'announcements'))
+        and (not public.viewer_blocked(c.author_id, _me)
+          or public.has_group_permission(a.group_id, 'announcements'))
+    ) then
+      raise exception 'nothing to report' using errcode = 'CR006';
+    end if;
+  elsif _kind = 'profile' then
+    -- Who the caller's directory lists, as prayer_request_visible_author() reads it.
+    if not exists (
+      select 1 from public.profiles p
+      where p.id = _target_id and p.org_id = _org
+        and p.role in ('member', 'admin')
+        and (p.id = _me
+          or public.is_admin()
+          or (p.family_id is not null and p.family_id = public.current_family_id())
+          or (not p.is_unlisted and (public.org_directory_visible() or public.shares_group_with(p.id))))
+    ) then
+      raise exception 'nothing to report' using errcode = 'CR006';
+    end if;
+  else
+    -- Prayer kinds go through prayer_content_report(): only server code can
+    -- tell whether an anonymous request or a hidden-name comment is the caller's.
+    raise exception 'report this through the app' using errcode = 'CR005';
+  end if;
+
+  return public.content_report_file(_me, _kind, _target_id, _note);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."content_report"("_kind" "text", "_target_id" "uuid", "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."content_report"("_kind" "text", "_target_id" "uuid", "_note" "text") IS 'Reports an announcement comment or a profile the caller can read and didn''t write, with an optional note. Tenant anchor: the reported row''s own org_id, which must be the caller''s (CR006, the same as a row they can''t read). CR004 for their own comment or profile; CR005 for any other kind.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."content_report_delete"("_report_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid;
+  _kind text;
+  _target uuid;
+  _resolution text;
+  _photo text;
+  _copy_photo text;
+  _copy_version text;
+  _current_photo text;
+  _current_version text;
+  _key text;
+  _count integer;
+begin
+  if not public.is_admin() then
+    raise exception 'only a church admin can delete what was reported' using errcode = 'CR003';
+  end if;
+
+  select r.org_id, r.kind, r.target_id, r.copy_avatar_url, r.copy_avatar_version
+    into _org, _kind, _target, _copy_photo, _copy_version
+  from public.content_reports r
+  where r.id = _report_id and r.org_id = public.app_current_org_id();
+  if not found then
+    raise exception 'no such report' using errcode = 'CR006';
+  end if;
+
+  -- Every report on the row closes, so all are locked, in one order.
+  perform 1 from public.content_reports r
+  where r.org_id = _org and r.kind = _kind and r.target_id = _target
+  order by r.id
+  for update;
+
+  select r.resolution into _resolution from public.content_reports r where r.id = _report_id;
+  if _resolution = 'dismissed' then
+    raise exception 'that report was dismissed' using errcode = 'CR006';
+  end if;
+  -- A repeat must not clear a photo uploaded since the first delete.
+  if _resolution = 'deleted' then
+    return pg_catalog.jsonb_build_object('deleted', false, 'photo_url', null);
+  end if;
+
+  if _kind = 'prayer_request' then
+    delete from public.prayer_requests x where x.id = _target and x.org_id = _org;
+  elsif _kind = 'prayer_comment' then
+    delete from public.prayer_comments x where x.id = _target and x.org_id = _org;
+  elsif _kind = 'announcement_comment' then
+    delete from public.announcement_comments x where x.id = _target and x.org_id = _org;
+  else
+    select p.avatar_url into _current_photo from public.profiles p
+    where p.id = _target and p.org_id = _org
+    for no key update;
+    _key := public.profile_photo_key(_org, _target, _current_photo);
+    _current_version := public.profile_photo_version(_key);
+    -- Only the photo the admin saw goes; a newer one wasn't reported, even
+    -- when it was uploaded to the same key.
+    if _current_photo = _copy_photo and _current_version is not distinct from _copy_version then
+      _photo := _current_photo;
+      _current_photo := null;
+    end if;
+    update public.profiles p set avatar_url = null
+    where p.id = _target and p.org_id = _org and _photo is not null and p.avatar_url = _photo;
+  end if;
+  get diagnostics _count = row_count;
+
+  -- A report of the photo the profile still has stays open.
+  update public.content_reports r
+     set resolved_at = pg_catalog.now(), resolved_by = _me, resolution = 'deleted'
+   where r.org_id = _org and r.kind = _kind and r.target_id = _target and r.resolved_at is null
+     and (_kind <> 'profile' or _current_photo is null or r.copy_avatar_url is distinct from _current_photo
+       or r.copy_avatar_version is distinct from _current_version);
+
+  -- deleted is false when the row was already gone: the reports still close.
+  -- Only the profile's own object is handed back for removal: a URL naming
+  -- anyone else's photo is cleared from this profile and the file stays.
+  return pg_catalog.jsonb_build_object('deleted', _count = 1,
+    'photo_url', case when _key is not null then _photo end);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."content_report_delete"("_report_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."content_report_delete"("_report_id" "uuid") IS 'For a church admin only (CR003): deletes the prayer request, prayer comment or announcement comment a report is about, or for a profile clears its photo when it is still the reported one, the same URL and, for the profile''s own object, the same storage version (the name stays), and closes every open report on that row as deleted except one of the photo the profile still has. Returns {deleted, photo_url}: deleted is false when the row or the reported photo was already gone, which changes nothing but closing the reports; photo_url is the cleared photo''s stored URL when it is the profile''s own object under <org>/profiles/<profile>/, for the caller to remove the file, and null for any other URL. A dismissed report raises CR006; a report already closed as deleted changes nothing and returns deleted false. Tenant anchor: the report row''s org_id, which must be the caller''s own (CR006 otherwise).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."content_report_dismiss"("_report_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _count integer;
+begin
+  if not public.is_admin() then
+    raise exception 'only a church admin can dismiss a report' using errcode = 'CR003';
+  end if;
+
+  update public.content_reports r
+     set resolved_at = pg_catalog.now(), resolved_by = _me, resolution = 'dismissed'
+   where r.id = _report_id and r.org_id = public.app_current_org_id() and r.resolved_at is null;
+  get diagnostics _count = row_count;
+  if _count <> 1 then
+    raise exception 'no such open report' using errcode = 'CR006';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."content_report_dismiss"("_report_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."content_report_dismiss"("_report_id" "uuid") IS 'Closes an open content report as dismissed, for a church admin only (CR003). Tenant anchor: the report row''s org_id, which must be the caller''s own; a report in another church, already closed, or missing raises CR006.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."content_report_file"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid;
+  _author uuid;
+  _group uuid;
+  _parent uuid;
+  _parent_title text;
+  _body text;
+  _ciphertext text;
+  _avatar text;
+  _avatar_version text;
+  _anonymous boolean := false;
+  _clean_note text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
+  _id uuid;
+begin
+  if pg_catalog.char_length(_clean_note) > 1000 then
+    raise exception 'a note of at most 1000 characters' using errcode = 'CR005';
+  end if;
+
+  if _kind = 'prayer_request' then
+    select r.org_id, r.author_id, r.group_id, r.body, r.body_ciphertext, r.is_anonymous
+      into _org, _author, _group, _body, _ciphertext, _anonymous
+    from public.prayer_requests r where r.id = _target_id;
+  elsif _kind = 'prayer_comment' then
+    select c.org_id, c.writer_id, r.group_id, c.request_id, c.body_ciphertext, c.hide_name
+      into _org, _author, _group, _parent, _ciphertext, _anonymous
+    from public.prayer_comments c
+    join public.prayer_requests r on r.id = c.request_id and r.org_id = c.org_id
+    where c.id = _target_id;
+  elsif _kind = 'announcement_comment' then
+    select c.org_id, c.author_id, a.group_id, a.id, a.title, c.body
+      into _org, _author, _group, _parent, _parent_title, _body
+    from public.announcement_comments c
+    join public.announcements a on a.id = c.announcement_id and a.org_id = c.org_id
+    where c.id = _target_id;
+  elsif _kind = 'profile' then
+    select p.org_id, p.id, pg_catalog.btrim(pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)),
+           p.avatar_url
+      into _org, _author, _body, _avatar
+    from public.profiles p where p.id = _target_id and p.role in ('member', 'admin');
+    _avatar_version := public.profile_photo_version(public.profile_photo_key(_org, _target_id, _avatar));
+  else
+    raise exception 'no such kind of report' using errcode = 'CR005';
+  end if;
+
+  if _org is null
+     or not exists (select 1 from public.profiles me
+                     where me.id = _reporter and me.org_id = _org and me.role in ('member', 'admin')) then
+    raise exception 'nothing to report' using errcode = 'CR006';
+  end if;
+  if _author = _reporter then
+    raise exception 'you can''t report your own post or page' using errcode = 'CR004';
+  end if;
+
+  -- The open report the insert ran into can close before the lookup reads it;
+  -- the next insert then goes in.
+  for _attempt in 1..3 loop
+    insert into public.content_reports (
+      org_id, kind, target_id, prayer_request_id, prayer_comment_id, announcement_comment_id,
+      reported_profile_id, reporter_id, author_profile_id, group_id, parent_id, parent_title,
+      copy_body, copy_ciphertext, copy_avatar_url, copy_avatar_version, copy_is_anonymous, note)
+    values (
+      _org, _kind, _target_id,
+      case when _kind = 'prayer_request' then _target_id end,
+      case when _kind = 'prayer_comment' then _target_id end,
+      case when _kind = 'announcement_comment' then _target_id end,
+      case when _kind = 'profile' then _target_id end,
+      _reporter,
+      case when _anonymous then null else _author end,
+      _group, _parent, _parent_title, _body, _ciphertext, _avatar, _avatar_version, _anonymous, _clean_note)
+    on conflict (kind, target_id, reporter_id) where resolved_at is null do nothing
+    returning id into _id;
+
+    if _id is null then
+      select r.id into _id from public.content_reports r
+      where r.org_id = _org and r.kind = _kind and r.target_id = _target_id and r.reporter_id = _reporter
+        and r.resolved_at is null;
+    end if;
+    exit when _id is not null;
+  end loop;
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."content_report_file"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."content_report_file"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") IS 'Stores a report by _reporter on one row, with a copy of it read from the row itself; a second report of the same row by the same person, while their first is open, returns the first. Called only by content_report() and prayer_content_report(). Tenant anchor: the reported row''s own org_id; _reporter must be a member or church admin of that org (CR006). CR004 when _reporter is the row''s named writer or the profile itself; CR005 for an unknown kind or a note over 1000 characters.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3109,6 +3377,68 @@ ALTER FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission"
 COMMENT ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") IS 'True when the caller (auth.uid()) is a non-pending leader of the group, holds the permission in it, or is on a team of the group that carries it. Caller and org resolved from auth.uid() only. The only reader of group_member_permissions and team_permissions that decides access: every policy, definer function and app check asks this.';
 
 
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."content_reports" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "kind" "text" NOT NULL,
+    "target_id" "uuid" NOT NULL,
+    "prayer_request_id" "uuid",
+    "prayer_comment_id" "uuid",
+    "announcement_comment_id" "uuid",
+    "reported_profile_id" "uuid",
+    "reporter_id" "uuid",
+    "author_profile_id" "uuid",
+    "group_id" "uuid",
+    "parent_id" "uuid",
+    "parent_title" "text",
+    "copy_body" "text",
+    "copy_ciphertext" "text",
+    "copy_avatar_url" "text",
+    "copy_avatar_version" "text",
+    "copy_is_anonymous" boolean DEFAULT false NOT NULL,
+    "note" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "resolved_at" timestamp with time zone,
+    "resolved_by" "uuid",
+    "resolution" "text",
+    CONSTRAINT "content_reports_kind_check" CHECK (("kind" = ANY (ARRAY['prayer_request'::"text", 'prayer_comment'::"text", 'announcement_comment'::"text", 'profile'::"text"]))),
+    CONSTRAINT "content_reports_note_check" CHECK (("char_length"("note") <= 1000)),
+    CONSTRAINT "content_reports_resolution_check" CHECK (("resolution" = ANY (ARRAY['dismissed'::"text", 'deleted'::"text"]))),
+    CONSTRAINT "content_reports_resolved_shape" CHECK ((("resolved_at" IS NULL) = ("resolution" IS NULL)))
+);
+
+
+ALTER TABLE "public"."content_reports" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."content_reports" IS 'A report on a prayer request, a prayer comment, an announcement comment or a profile. The copy columns hold what was reported when the report was made, read from the row by the database, so they outlive an edit or a delete; for prayer kinds the copy is the sealed text, opened by server code. Written only by content_report(), prayer_content_report(), content_report_dismiss() and content_report_delete(). Read by the reporter and by every church admin, including one who is the person reported; never by a reported member who is not a church admin.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select _r.kind = 'profile' and exists (
+    select 1 from public.profiles p
+    where p.id = _r.target_id and p.org_id = _r.org_id and p.avatar_url = _r.copy_avatar_url
+      and public.profile_photo_version(public.profile_photo_key(p.org_id, p.id, p.avatar_url))
+        is not distinct from _r.copy_avatar_version
+  );
+$$;
+
+
+ALTER FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") IS 'True when a profile report''s photo is still the profile''s photo: the same URL and, for the profile''s own object, the same storage version. Security invoker.';
+
+
 
 CREATE OR REPLACE FUNCTION "public"."household_visible"("_family_id" "uuid", "_is_admin" boolean, "_is_member" boolean, "_own_family_id" "uuid", "_directory_open" boolean, "_hidden_family_ids" "uuid"[]) RETURNS boolean
     LANGUAGE "sql" STABLE
@@ -3862,10 +4192,6 @@ ALTER FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") OWNER TO
 
 COMMENT ON FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") IS 'Makes a link request the caller opened answerable once its email has left, and ends the member''s earlier one. Actor from auth.uid(), who must have opened it and still be allowed to; tenant anchor: app_request_org_id(), fail-closed on NULL. Raises ML006 otherwise.';
 
-
-SET default_tablespace = '';
-
-SET default_table_access_method = "heap";
 
 
 CREATE TABLE IF NOT EXISTS "public"."member_account_requests" (
@@ -5326,6 +5652,26 @@ COMMENT ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "_o
 
 
 
+CREATE OR REPLACE FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if _kind not in ('prayer_request', 'prayer_comment') then
+    raise exception 'report this kind with content_report()' using errcode = 'CR005';
+  end if;
+  return public.content_report_file(_reporter, _kind, _target_id, _note);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") IS 'Reports a prayer request or prayer comment for _reporter. service_role only: the report route first reads the row as the signed-in person, so their own read rules prove they can see it, and checks the keyed hash so nobody reports their own anonymous request or hidden-name comment. Tenant anchor: the reported row''s own org_id; _reporter must be of that org (CR006). CR004 when _reporter is the named writer.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE
     AS $$
@@ -5402,6 +5748,39 @@ ALTER FUNCTION "public"."profile_directory_email"("_profile_id" "uuid") OWNER TO
 
 
 COMMENT ON FUNCTION "public"."profile_directory_email"("_profile_id" "uuid") IS 'A person''s address as the directory shows it: null when hide_email, and null wherever the profiles read policy hides the person from the caller. Tenant anchor: the caller''s own org, never a parameter. Mirrors the profiles read policy and must change with it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uuid", "_url" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $_$
+  select s.k
+  from (select pg_catalog.substring(_url, '/storage/v1/object/public/avatars/([^?#]+)') as k) s
+  where pg_catalog.starts_with(s.k, _org::text || '/profiles/' || _profile::text || '/')
+    and s.k !~ '(^|/)\.\.?(/|$)';
+$_$;
+
+
+ALTER FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uuid", "_url" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uuid", "_url" "text") IS 'The avatars object key in _url when it lies under _org''s profiles/<_profile>/ folder, else null.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."profile_photo_version"("_key" "text") RETURNS "text"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select o.version from storage.objects o where o.bucket_id = 'avatars' and o.name = _key;
+$$;
+
+
+ALTER FUNCTION "public"."profile_photo_version"("_key" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profile_photo_version"("_key" "text") IS 'The storage version of the avatars object at _key, which changes with every upload to that key; null when there is none.';
 
 
 
@@ -10777,6 +11156,23 @@ COMMENT ON FUNCTION "public"."usage_page_patterns"() IS 'The route patterns usag
 
 
 
+CREATE OR REPLACE FUNCTION "public"."viewer_blocked"("_author" "uuid", "_viewer" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    AS $$
+  select _author is not null and exists (
+    select 1 from public.blocked_people b
+    where b.blocker_id = _viewer and b.blocked_id = _author
+  );
+$$;
+
+
+ALTER FUNCTION "public"."viewer_blocked"("_author" "uuid", "_viewer" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."viewer_blocked"("_author" "uuid", "_viewer" "uuid") IS 'True when _viewer (the caller''s auth.uid()) blocked _author. Security invoker: blocked_people''s policies limit it to the caller''s own blocks in their own org.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."about_page" (
     "body" "text" DEFAULT ''::"text" NOT NULL,
     "updated_by" "uuid",
@@ -13344,6 +13740,16 @@ ALTER TABLE ONLY "public"."class_teachers"
 
 
 
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."conversation_members"
     ADD CONSTRAINT "conversation_members_pkey" PRIMARY KEY ("conversation_id", "profile_id");
 
@@ -13691,6 +14097,11 @@ ALTER TABLE ONLY "public"."organizations"
 
 ALTER TABLE ONLY "public"."platform_admins"
     ADD CONSTRAINT "platform_admins_pkey" PRIMARY KEY ("profile_id");
+
+
+
+ALTER TABLE ONLY "public"."prayer_comments"
+    ADD CONSTRAINT "prayer_comments_id_org_unique" UNIQUE ("id", "org_id");
 
 
 
@@ -14213,6 +14624,54 @@ CREATE INDEX "calendar_subscription_tokens_org_id_idx" ON "public"."calendar_sub
 
 
 CREATE INDEX "class_teachers_group_id_idx" ON "public"."class_teachers" USING "btree" ("group_id");
+
+
+
+CREATE INDEX "content_reports_announcement_comment_idx" ON "public"."content_reports" USING "btree" ("announcement_comment_id", "org_id") WHERE ("announcement_comment_id" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_author_idx" ON "public"."content_reports" USING "btree" ("author_profile_id", "org_id") WHERE ("author_profile_id" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_group_idx" ON "public"."content_reports" USING "btree" ("group_id", "org_id") WHERE ("group_id" IS NOT NULL);
+
+
+
+CREATE UNIQUE INDEX "content_reports_one_open_per_reporter" ON "public"."content_reports" USING "btree" ("kind", "target_id", "reporter_id") WHERE ("resolved_at" IS NULL);
+
+
+
+CREATE INDEX "content_reports_open_idx" ON "public"."content_reports" USING "btree" ("org_id", "created_at" DESC) WHERE ("resolved_at" IS NULL);
+
+
+
+CREATE INDEX "content_reports_org_id_idx" ON "public"."content_reports" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "content_reports_prayer_comment_idx" ON "public"."content_reports" USING "btree" ("prayer_comment_id", "org_id") WHERE ("prayer_comment_id" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_prayer_request_idx" ON "public"."content_reports" USING "btree" ("prayer_request_id", "org_id") WHERE ("prayer_request_id" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_reported_profile_idx" ON "public"."content_reports" USING "btree" ("reported_profile_id", "org_id") WHERE ("reported_profile_id" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_reporter_idx" ON "public"."content_reports" USING "btree" ("reporter_id", "org_id") WHERE ("reporter_id" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_resolved_by_idx" ON "public"."content_reports" USING "btree" ("resolved_by", "org_id") WHERE ("resolved_by" IS NOT NULL);
+
+
+
+CREATE INDEX "content_reports_target_idx" ON "public"."content_reports" USING "btree" ("org_id", "kind", "target_id");
 
 
 
@@ -15574,6 +16033,51 @@ ALTER TABLE ONLY "public"."class_teachers"
 
 ALTER TABLE ONLY "public"."class_teachers"
     ADD CONSTRAINT "class_teachers_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_announcement_comment_fkey" FOREIGN KEY ("announcement_comment_id", "org_id") REFERENCES "public"."announcement_comments"("id", "org_id") ON DELETE SET NULL ("announcement_comment_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_author_fkey" FOREIGN KEY ("author_profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("author_profile_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_group_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE SET NULL ("group_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_prayer_comment_fkey" FOREIGN KEY ("prayer_comment_id", "org_id") REFERENCES "public"."prayer_comments"("id", "org_id") ON DELETE SET NULL ("prayer_comment_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_prayer_request_fkey" FOREIGN KEY ("prayer_request_id", "org_id") REFERENCES "public"."prayer_requests"("id", "org_id") ON DELETE SET NULL ("prayer_request_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_reported_profile_fkey" FOREIGN KEY ("reported_profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("reported_profile_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_reporter_fkey" FOREIGN KEY ("reporter_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("reporter_id");
+
+
+
+ALTER TABLE ONLY "public"."content_reports"
+    ADD CONSTRAINT "content_reports_resolved_by_fkey" FOREIGN KEY ("resolved_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("resolved_by");
 
 
 
@@ -17204,7 +17708,7 @@ CREATE POLICY "Group members can view lectures" ON "public"."lectures" FOR SELEC
 
 
 
-CREATE POLICY "Group members can view prayer requests" ON "public"."prayer_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."prayer_request_admits_reader"("group_id", "audience", "author_id", "prayer_team_id", ( SELECT "auth"."uid"() AS "uid"))));
+CREATE POLICY "Group members can view prayer requests" ON "public"."prayer_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."prayer_request_admits_reader"("group_id", "audience", "author_id", "prayer_team_id", ( SELECT "auth"."uid"() AS "uid")) AND ("is_anonymous" OR (NOT "public"."viewer_blocked"("author_id", ( SELECT "auth"."uid"() AS "uid"))) OR "public"."can_moderate_prayer_request"("id"))));
 
 
 
@@ -17640,7 +18144,7 @@ CREATE POLICY "Profiles are visible per access rules" ON "public"."profiles" FOR
 
 CREATE POLICY "Readers of a request read its comments" ON "public"."prayer_comments" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."prayer_requests" "r"
-  WHERE (("r"."id" = "prayer_comments"."request_id") AND ("r"."org_id" = "prayer_comments"."org_id")))) AND ((NOT "only_asker") OR ("writer_id" = ( SELECT "auth"."uid"() AS "uid")) OR ("public"."prayer_request_visible_author"("request_id") = ( SELECT "auth"."uid"() AS "uid")))));
+  WHERE (("r"."id" = "prayer_comments"."request_id") AND ("r"."org_id" = "prayer_comments"."org_id")))) AND ((NOT "only_asker") OR ("writer_id" = ( SELECT "auth"."uid"() AS "uid")) OR ("public"."prayer_request_visible_author"("request_id") = ( SELECT "auth"."uid"() AS "uid"))) AND ("hide_name" OR (NOT "public"."viewer_blocked"("writer_id", ( SELECT "auth"."uid"() AS "uid"))) OR "public"."can_moderate_prayer_request"("request_id"))));
 
 
 
@@ -17658,7 +18162,7 @@ CREATE POLICY "Readers of an announcement add their own reactions" ON "public"."
 
 CREATE POLICY "Readers of an announcement read its comments" ON "public"."announcement_comments" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."announcements" "a"
-  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id"))))));
+  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id") AND ((NOT "public"."viewer_blocked"("announcement_comments"."author_id", ( SELECT "auth"."uid"() AS "uid"))) OR "public"."has_group_permission"("a"."group_id", 'announcements'::"public"."group_permission")))))));
 
 
 
@@ -17671,6 +18175,10 @@ CREATE POLICY "Readers of an announcement read its reactions" ON "public"."annou
 CREATE POLICY "Replies read with their supper" ON "public"."supper_replies" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."suppers" "d"
   WHERE ("d"."id" = "supper_replies"."supper_id")))));
+
+
+
+CREATE POLICY "Reporters and church admins can view content reports" ON "public"."content_reports" FOR SELECT TO "authenticated" USING ((("reporter_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."is_admin"() AS "is_admin")));
 
 
 
@@ -17814,6 +18322,9 @@ ALTER TABLE "public"."calendar_subscription_tokens" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."class_teachers" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."content_reports" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."conversation_members" ENABLE ROW LEVEL SECURITY;
 
 
@@ -17953,6 +18464,10 @@ CREATE POLICY "org isolation" ON "public"."calendar_subscription_tokens" AS REST
 
 
 CREATE POLICY "org isolation" ON "public"."class_teachers" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."content_reports" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -18585,6 +19100,29 @@ GRANT ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") T
 
 
 
+REVOKE ALL ON FUNCTION "public"."content_report"("_kind" "text", "_target_id" "uuid", "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."content_report"("_kind" "text", "_target_id" "uuid", "_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."content_report"("_kind" "text", "_target_id" "uuid", "_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."content_report_delete"("_report_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."content_report_delete"("_report_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."content_report_delete"("_report_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."content_report_dismiss"("_report_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."content_report_dismiss"("_report_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."content_report_dismiss"("_report_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."content_report_file"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."content_report_file"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) TO "service_role";
@@ -18878,6 +19416,17 @@ GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."content_reports" TO "service_role";
+GRANT SELECT ON TABLE "public"."content_reports" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") TO "service_role";
 
 
 
@@ -19208,6 +19757,11 @@ GRANT ALL ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "
 
 
 
+REVOKE ALL ON FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") TO "service_role";
@@ -19221,6 +19775,18 @@ GRANT ALL ON FUNCTION "public"."prayer_request_visible_author"("_request_id" "uu
 
 REVOKE ALL ON FUNCTION "public"."profile_directory_email"("_profile_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profile_directory_email"("_profile_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uuid", "_url" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uuid", "_url" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uuid", "_url" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") TO "service_role";
 
 
 
@@ -19859,6 +20425,12 @@ GRANT ALL ON FUNCTION "public"."usage_counts_prune"("_org_id" "uuid", "_before" 
 
 REVOKE ALL ON FUNCTION "public"."usage_page_patterns"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."usage_page_patterns"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."viewer_blocked"("_author" "uuid", "_viewer" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."viewer_blocked"("_author" "uuid", "_viewer" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."viewer_blocked"("_author" "uuid", "_viewer" "uuid") TO "service_role";
 
 
 

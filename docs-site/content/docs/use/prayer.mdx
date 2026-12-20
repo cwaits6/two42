@@ -2,6 +2,9 @@
 title: Prayer
 description: Post prayer requests to your group or its prayer team, with your name or anonymously, and pray and comment on others.
 sources:
+  - "components/moderation/**"
+  - "app/api/reports/**"
+  - "mobile/src/screens/ReportContent.tsx"
   - "app/g/[groupId]/prayer/**"
   - "components/prayer/**"
   - "components/comments/**"
@@ -97,6 +100,22 @@ Nobody can edit a comment after posting it.
 2. Select **Delete comment** to confirm.
 
 You can delete your own comments and any comment on your own requests. Leaders and members with **Moderate prayer** can delete any comment on a whole-group request. The prayer team's lead can delete any comment on a prayer-team request.
+
+## Report a request or comment
+
+If a request or a comment someone else posted is hurtful or doesn't belong, report it to your church admins:
+
+1. Select **⋯** on the request, or on the comment, then **Report request** or **Report comment**. In the iPhone app, tap **⋯** the same way.
+2. The dialog shows what you're reporting and where it was posted. You can add a note if your church admins should know something more.
+3. Select **Send report**. "Thanks. A church admin will look at this." says it's sent.
+
+Your church admins see a copy of the request or comment as it was when you reported it, even if it's edited or deleted later, and that you reported it. The person who posted it isn't told, and never sees who reported it. Reporting an anonymous request doesn't show your church admins who posted it. You can't report your own request or comment, and reporting the same one again doesn't send a second report. See [Reports](/docs/administer/reports).
+
+## When you block someone
+
+When you [block someone](/docs/use/safety#block-someone), their requests and their comments are hidden from you, on the web and in the iPhone app. A hidden comment leaves no gap, and the count of comments leaves it out. Anonymous requests and comments posted with the name hidden still show: two42 doesn't know who posted them, so it can't hide them without telling you who did. Unblock them and their posts show again.
+
+The person you block sees no change and isn't told. Leaders and members with **Moderate prayer** still see every request and comment in their group, even from someone they blocked.
 
 ## How long requests are kept
 

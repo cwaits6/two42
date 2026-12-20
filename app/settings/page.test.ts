@@ -38,10 +38,17 @@ vi.mock("./SignInSecurityCard", () => ({ SignInSecurityCard: () => null }));
 vi.mock("./NotificationsCard", () => ({ NotificationsCard: () => null }));
 vi.mock("./FeedbackCard", () => ({ FeedbackCard: () => null }));
 vi.mock("./YourDataCard", () => ({ YourDataCard: () => null }));
+vi.mock("./BlockedPeopleCard", () => ({ BlockedPeopleCard: () => null }));
+vi.mock("@/lib/org", () => ({ resolveRequestOrgId: async () => "org-1" }));
+const listBlockedPeople = vi.fn(async () => [{ id: "p-2", person: null }]);
+vi.mock("@/lib/moderation/blockedPeople", () => ({
+  listBlockedPeople: (...args: unknown[]) => listBlockedPeople(...(args as [])),
+}));
 
 const { SignInSecurityCard } = await import("./SignInSecurityCard");
 const { NotificationsCard } = await import("./NotificationsCard");
 const { YourDataCard } = await import("./YourDataCard");
+const { BlockedPeopleCard } = await import("./BlockedPeopleCard");
 const { default: SettingsPage } = await import("./page");
 
 type Node = { type?: unknown; props?: { children?: unknown } } | null | undefined | false;
@@ -64,7 +71,20 @@ beforeEach(() => {
   profileResult.mockReset();
   getPlatformAdmin.mockReset();
   getPlatformAdmin.mockResolvedValue(null);
+  listBlockedPeople.mockClear();
 });
+
+/** Every element in the rendered tree whose type is `type`. */
+function elementsOf(node: unknown, type: unknown, found: { props: Record<string, unknown> }[] = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) elementsOf(child, type, found);
+    return found;
+  }
+  const element = node as { type?: unknown; props?: Record<string, unknown> } | null;
+  if (!element || typeof element !== "object") return found;
+  if (element.type === type && element.props) found.push({ props: element.props });
+  return elementsOf(element.props?.children, type, found);
+}
 
 describe("SettingsPage", () => {
   it("shows a member every card without asking the operator gate", async () => {
@@ -79,6 +99,15 @@ describe("SettingsPage", () => {
     expect(types).toContain(NotificationsCard);
     expect(types).toContain(YourDataCard);
     expect(getPlatformAdmin).not.toHaveBeenCalled();
+  });
+
+  it("lists a member's blocked people, read for them in their own church", async () => {
+    profileResult.mockResolvedValue({ data: { role: "member" }, error: null });
+
+    const cards = elementsOf(await SettingsPage(), BlockedPeopleCard);
+
+    expect(listBlockedPeople).toHaveBeenCalledWith(expect.anything(), "org-1", "user-1");
+    expect(cards.map((c) => c.props.people)).toEqual([[{ id: "p-2", person: null }]]);
   });
 
   it("shows an operator with no profile the sign-in card, and no card that needs a profile", async () => {

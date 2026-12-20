@@ -8,6 +8,8 @@ import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useBlockPerson } from "@/screens/messages/useBlockPerson";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { PersonDetail } from "@/screens/PersonDetail";
+import { PROFILE_WHERE, useOpenReport } from "@/screens/reportTarget";
+import { displayName } from "@/shared/names";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
@@ -27,6 +29,7 @@ export default function PersonScreen() {
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const blockPerson = useBlockPerson();
+  const openReport = useOpenReport();
   const toolbarIcon = useToolbarIcon();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
@@ -38,15 +41,26 @@ export default function PersonScreen() {
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
   const block = person ? blockPerson(person) : undefined;
+  // As on the web: anyone else listed can be reported; Block needs an account, so blockPerson() leaves it out otherwise.
+  const reportable = !!person && person.id !== viewer.userId;
   return (
     <>
       <Stack.Screen options={{ title: "" }} />
-      {block ? (
+      {person && reportable ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="More">
-            <Stack.Toolbar.MenuAction icon={toolbarIcon("handRaised")} destructive={!block.blocked} onPress={block.run}>
-              {block.label}
+            <Stack.Toolbar.MenuAction
+              icon={toolbarIcon("flag")}
+              onPress={() => openReport({ kind: "profile", id: person.id, writer: displayName(person), text: "", where: PROFILE_WHERE })}
+            >
+              Report profile
             </Stack.Toolbar.MenuAction>
+            {/* Unblock is on the page itself and in Settings, never here. */}
+            {block && !block.blocked ? (
+              <Stack.Toolbar.MenuAction icon={toolbarIcon("handRaised")} destructive onPress={block.block}>
+                {`Block ${block.firstName}`}
+              </Stack.Toolbar.MenuAction>
+            ) : null}
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       ) : null}
@@ -67,6 +81,7 @@ export default function PersonScreen() {
               timeZone: viewer.timeZone,
             })}
             onMessage={messagePerson(person.id)}
+            blocked={block?.blocked ? { firstName: block.firstName, onUnblock: block.unblock } : undefined}
           />
         ) : null}
       </Screen>

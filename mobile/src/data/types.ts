@@ -214,6 +214,8 @@ export interface DirectoryPerson {
   avatar_url: string | null;
   bio: string | null;
   gender: Gender | null;
+  /** False for a member a leader added who can't sign in; left out where it isn't read. */
+  has_login?: boolean;
 }
 
 export interface HouseholdPerson {

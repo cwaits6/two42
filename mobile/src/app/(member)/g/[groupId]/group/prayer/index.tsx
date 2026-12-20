@@ -8,7 +8,9 @@ import { PrayerCard } from "@/screens/PrayerCard";
 import { PrayerDetail } from "@/screens/PrayerDetail";
 import { commentPoster } from "@/screens/commentPoster";
 import { matchesPrayerSearch } from "@/screens/prayerRules";
+import { useBlockChanges } from "@/screens/messages/blocks";
 import { usePrayerActions } from "@/screens/usePrayerActions";
+import { usePrayerReports } from "@/screens/usePrayerReports";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -51,6 +53,8 @@ export default function Prayer() {
   const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
   const addComment = commentPoster(viewer, group.groupId, updateData);
   const actions = usePrayerActions(group.groupId, updateData);
+  const reports = usePrayerReports(group.name);
+  useBlockChanges(refresh);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/group/prayer/${id}` as Href);
 
   // Coming back from Add request or a request's page shows what changed there.
@@ -130,11 +134,13 @@ export default function Prayer() {
                     comments={comments && (comments[open.id] ?? [])}
                     onComment={(comment) => addComment(open.id, comment)}
                     onDeleteComment={actions.deleteComment}
+                    onReportComment={reports.reportComment}
                     actions={
                       <PrayerActions
                         request={open}
                         placement="inline"
                         onToggleAnswered={() => void actions.toggleAnswered(open)}
+                        onReport={() => reports.reportRequest(open)}
                         onDelete={() => actions.deleteRequest(open, () => selection.clearIf(open.id))}
                       />
                     }

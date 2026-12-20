@@ -19,6 +19,7 @@ export function PrayerThread({
   zone,
   onComment,
   onDeleteComment,
+  onReportComment,
 }: {
   request: PrayerWallRow;
   /** Null when the comments couldn't be read: none are shown and none can be added. */
@@ -27,6 +28,8 @@ export function PrayerThread({
   onComment: (comment: NewPrayerComment) => Promise<WriteResult>;
   /** Offered only on a comment the route says the viewer may delete. */
   onDeleteComment: (comment: PrayerComment) => void;
+  /** Offered on every comment that isn't the viewer's own. */
+  onReportComment?: (comment: PrayerComment) => void;
 }) {
   if (comments === null) {
     return (
@@ -45,6 +48,7 @@ export function PrayerThread({
         time: timeAgo(comment.created_at, zone),
         body: comment.body,
         badges: comment.only_asker ? ["Private"] : undefined,
+        menu: !comment.mine && onReportComment ? [{ label: "Report comment", run: () => onReportComment(comment) }] : undefined,
         actions: comment.can_delete ? (
           <Button
             kind="plain"
