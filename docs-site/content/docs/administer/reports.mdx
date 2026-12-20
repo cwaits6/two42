@@ -8,7 +8,9 @@ sources:
   - "lib/messages/reports.ts"
   - "lib/messages/reportPhotos.ts"
   - "lib/messages/reportEmail.ts"
-  - "lib/email/resend.ts"
+contentSources:
+  - glob: "lib/email/resend.ts"
+    contains: "sendMessageReportEmail"
 ---
 
 **Reports** is a church admin page. It lists the messages members reported in [Messages](/docs/use/messages), newest first. Open it from **Church admin**, below **Requests**. See [Church admin pages](/docs/administer/church-admin).
