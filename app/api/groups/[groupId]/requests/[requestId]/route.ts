@@ -28,8 +28,10 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ groupId: string; requestId: string }> },
 ) {
-  const { groupId, requestId } = await params;
-  if (!isUuid(groupId) || !isUuid(requestId)) return json({ error: "Not found" }, 404);
+  const { groupId: rawGroupId, requestId } = await params;
+  if (!isUuid(rawGroupId) || !isUuid(requestId)) return json({ error: "Not found" }, 404);
+  // Postgres returns uuids in lowercase, and the row's group is compared below.
+  const groupId = rawGroupId.toLowerCase();
 
   const body = (await request.json().catch(() => null)) as { approve?: unknown } | null;
   if (typeof body?.approve !== "boolean") return json({ error: "Invalid request" }, 400);
@@ -97,9 +99,10 @@ export async function POST(
     .is("signup_token", null)
     .select("id");
 
-  // Only the approval this call made, with no token yet, is put back; a row
-  // someone has since re-approved holds another token and is left alone.
-  async function undo(token: string | null) {
+  // Only the approval this call made is put back: one still with no token, or
+  // one holding the token minted here. A row someone has since re-approved
+  // holds another token and is left alone.
+  async function undo(token: string, orUntokened: boolean) {
     let reset = service
       .from("access_requests")
       .update({
@@ -114,7 +117,9 @@ export async function POST(
       .eq("id", requestId)
       .eq("org_id", orgId)
       .eq("status", "approved");
-    reset = token === null ? reset.is("signup_token", null) : reset.eq("signup_token", token);
+    // An error from the store can hide a write that committed, so that path
+    // matches either state; the token is hex, safe inside the filter.
+    reset = orUntokened ? reset.or(`signup_token.is.null,signup_token.eq.${token}`) : reset.eq("signup_token", token);
     const { data: undone, error: undoError } = await reset.select("id");
     // A filtered update that matches nothing reports no error.
     if (undoError || !undone || undone.length === 0) {
@@ -128,7 +133,7 @@ export async function POST(
 
   if (storeError || !stored || stored.length === 0) {
     logError("Group access request review: the setup token could not be stored", storeError, { route: "/api/groups/[groupId]/requests/[requestId]", ids });
-    await undo(null);
+    await undo(signupToken, true);
     return failed();
   }
 
@@ -142,7 +147,7 @@ export async function POST(
     });
   } catch (sendError) {
     logError("Group access request review: setup email failed", sendError, { route: "/api/groups/[groupId]/requests/[requestId]", ids });
-    await undo(signupToken);
+    await undo(signupToken, false);
     return json({ error: "We couldn't send the email right now. Try again in a few minutes." }, 500);
   }
 

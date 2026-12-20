@@ -104,7 +104,9 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   const [expiry, setExpiry] = useState<ExpiryPreset>(DEFAULT_EXPIRY_PRESET);
   const [uses, setUses] = useState<UsePreset>(DEFAULT_USE_PRESET);
   const [askFirst, setAskFirst] = useState(false);
-  const [savingAskFirst, setSavingAskFirst] = useState<string | null>(null);
+  // Per link: a save finishing on one link must not free another's switch
+  // while that link's own save is still in flight.
+  const [savingAskFirst, setSavingAskFirst] = useState<ReadonlySet<string>>(() => new Set());
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<GroupInvite | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -225,7 +227,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   }
 
   async function changeAskFirst(invite: GroupInvite, next: boolean) {
-    setSavingAskFirst(invite.id);
+    setSavingAskFirst((prev) => new Set(prev).add(invite.id));
     // A link revoked meanwhile, or a caller without the permission, updates no
     // row and reports no error, so only a returned row means it was saved.
     const { data, error } = await supabase
@@ -235,7 +237,11 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
       .eq("group_id", groupId)
       .is("revoked_at", null)
       .select("id");
-    setSavingAskFirst(null);
+    setSavingAskFirst((prev) => {
+      const rest = new Set(prev);
+      rest.delete(invite.id);
+      return rest;
+    });
     if (error || !data || data.length === 0) {
       if (error) logError("Failed to change invite approval", error, { route: "/g/[groupId]/settings/invites", ids: { invite: invite.id } });
       toast.error("Couldn't change the link. Try again.");
@@ -348,7 +354,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                             id={`ask-first-${invite.id}`}
                             className="shrink-0"
                             checked={invite.requires_approval}
-                            disabled={savingAskFirst === invite.id}
+                            disabled={savingAskFirst.has(invite.id)}
                             onCheckedChange={(next) => changeAskFirst(invite, next)}
                           />
                         </div>

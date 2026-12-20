@@ -11,28 +11,21 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = "supabase_db_small-group-hub";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VISITOR = { name: "Quinn Askleader", email: "quinn.askleader@example.test" };
 
-// A minute's margin for a database clock that runs behind this one.
-const STARTED = new Date(Date.now() - 60_000).toISOString();
-
-// Set once the test reads its link back, so teardown deletes that link alone.
-let createdToken: string | undefined;
+// Read off the insert's own response, so teardown deletes this test's link
+// alone; when unset, the test never created one and no link is deleted.
+let createdId: string | undefined;
 
 function restoreSeed({ deleteLink }: { deleteLink: boolean }) {
   const visitorRows = `
     delete from public.group_invite_uses where email = '${VISITOR.email}';
     delete from public.access_requests where email = '${VISITOR.email}';
   `;
-  // Without a token the test failed between adding the link and reading it,
-  // so fall back to the admin's gated links made since this file loaded.
-  const link = createdToken
-    ? `delete from public.group_invites where token = '${createdToken}';`
-    : `delete from public.group_invites i
-         using public.profiles p
-         where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
-           and i.requires_approval
-           and i.created_at >= '${STARTED}';`;
+  const link = createdId && UUID.test(createdId)
+    ? `delete from public.group_invites where id = '${createdId}';`
+    : "";
   execFileSync(
     "docker",
     ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
@@ -74,13 +67,19 @@ test("a link that asks first admits nobody, and the request waits in the group's
   await admin.page.getByRole("button", { name: "Add link" }).click();
   const dialog = admin.page.getByRole("dialog");
   await dialog.getByRole("switch", { name: "Ask before letting people in" }).click();
+  const inserted = admin.page.waitForResponse(
+    (res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/rest/v1/group_invites",
+  );
   await dialog.getByRole("button", { name: "Add link" }).click();
+  const insertedRow = (await (await inserted).json()) as { id: string; token: string } | { id: string; token: string }[];
+  const created = Array.isArray(insertedRow) ? insertedRow[0] : insertedRow;
+  createdId = created.id;
   await expect(admin.page.getByText("Link added.")).toBeVisible();
   const firstLink = admin.page.locator("section", { hasText: "Active links" }).getByRole("listitem").first();
   await expect(firstLink).toContainText("Asks before letting people in");
   const inviteUrl = (await firstLink.locator("p.font-mono").innerText()).trim();
   expect(inviteUrl).toMatch(/\/join\/[0-9a-f-]{36}$/);
-  createdToken = inviteUrl.split("/").pop();
+  expect(inviteUrl.split("/").pop()).toBe(created.token);
 
   const anonymous = await browser.newContext({ baseURL });
   try {

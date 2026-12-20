@@ -23,9 +23,16 @@ type StoredInvite = Omit<typeof INVITE, "expires_at" | "max_uses"> & {
   max_uses: number | null;
 };
 
-const stored: { invite: StoredInvite; uses: { invite_id: string }[] } = { invite: { ...INVITE }, uses: [] };
+const stored: { invite: StoredInvite; others: StoredInvite[]; uses: { invite_id: string }[] } = {
+  invite: { ...INVITE },
+  others: [],
+  uses: [],
+};
 const updates: { payload: unknown; filters: unknown[][] }[] = [];
 let updateRows: unknown[] = [{ id: INVITE.id }];
+// When set, each update waits until the test releases it.
+let holdUpdates = false;
+const heldUpdates: (() => void)[] = [];
 function chain(result: () => unknown) {
   const builder: Record<string, unknown> = {};
   for (const method of ["select", "order", "in"]) builder[method] = () => builder;
@@ -39,11 +46,14 @@ function chain(result: () => unknown) {
   builder.is = (...args: unknown[]) => (update?.filters.push(["is", ...args]), builder);
   const plain = result;
   result = () => (update ? { data: updateRows, error: null } : plain());
-  builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result()).then(resolve);
+  builder.then = (resolve: (v: unknown) => unknown) =>
+    update && holdUpdates
+      ? new Promise((r) => heldUpdates.push(() => r(result()))).then(resolve)
+      : Promise.resolve(result()).then(resolve);
   return builder;
 }
 const supabase = {
-  from: () => chain(() => ({ data: [{ ...stored.invite }], error: null })),
+  from: () => chain(() => ({ data: [{ ...stored.invite }, ...stored.others.map((o) => ({ ...o }))], error: null })),
   auth: { getUser: vi.fn() },
 };
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => supabase }));
@@ -84,7 +94,10 @@ async function mount() {
 
 beforeEach(() => {
   stored.invite = { ...INVITE };
+  stored.others = [];
   stored.uses = [];
+  holdUpdates = false;
+  heldUpdates.length = 0;
   qrProps.length = 0;
   updates.length = 0;
   updateRows = [{ id: INVITE.id }];
@@ -239,6 +252,27 @@ describe("InviteLinksManager — asking before letting people in", () => {
       },
     ]);
     expect(document.body.textContent).toContain("Asks before letting people in");
+  });
+
+  it("keeps a link's switch locked while its own save is in flight, whatever another link's save does", async () => {
+    const OTHER = { ...INVITE, id: "66666666-6666-4666-8666-666666666666", token: "77777777-7777-4777-8777-777777777777" };
+    stored.others = [OTHER];
+    await mount();
+    const otherSwitch = () => document.querySelector<HTMLElement>(`#ask-first-${OTHER.id}`)!;
+    holdUpdates = true;
+    await act(async () => askSwitch().click());
+    await act(async () => otherSwitch().click());
+    await flush();
+    expect(askSwitch().hasAttribute("data-disabled") || askSwitch().hasAttribute("disabled")).toBe(true);
+
+    await act(async () => heldUpdates[1]());
+    await flush();
+    expect(otherSwitch().hasAttribute("data-disabled") || otherSwitch().hasAttribute("disabled")).toBe(false);
+    expect(askSwitch().hasAttribute("data-disabled") || askSwitch().hasAttribute("disabled")).toBe(true);
+
+    await act(async () => heldUpdates[0]());
+    await flush();
+    expect(askSwitch().hasAttribute("data-disabled") || askSwitch().hasAttribute("disabled")).toBe(false);
   });
 
   it("says so when no row changed", async () => {

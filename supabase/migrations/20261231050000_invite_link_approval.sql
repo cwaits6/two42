@@ -6,7 +6,8 @@
 --     on or off on a live link, under the same rule that lets them revoke it.
 --   * group_invite_join(): through a gated link a signed-in member files a
 --     pending group_join_requests row naming the link, private group or not.
---     review_group_join_request() decides it, unchanged.
+--     review_group_join_request() decides it, and refuses one whose link has
+--     since been revoked; the Requests list leaves such a request out.
 --   * group_invite_redeem(): through a gated link someone new to two42 gets an
 --     access_requests row in the new status awaiting_leader, holding no signup
 --     token. Installed phone apps read and decline the church admin queue as
@@ -253,6 +254,14 @@ begin
       _outcome := 'awaiting_leader';
       _use_outcome := 'requested';
     end if;
+  elsif _status = 'awaiting_leader' and _request_invite = _inv.id then
+    -- The same person on the same link, which has since stopped asking first:
+    -- the request they already made still waits for its leaders. Someone new
+    -- through the now-open link is let in by the branches below.
+    update public.access_requests ar set name = _name_norm
+      where ar.id = _request and ar.org_id = _org;
+    _outcome := 'awaiting_leader';
+    _use_outcome := 'requested';
   elsif _policy = 'ask_admin' then
     if _request is null then
       insert into public.access_requests (org_id, name, email, status, group_id, group_invite_id)
@@ -398,7 +407,17 @@ begin
     insert into public.group_join_requests (org_id, group_id, profile_id, group_invite_id)
     values (_org, _inv.group_id, _uid, _inv.id)
     on conflict (group_id, profile_id) where status = 'pending'
-    do update set group_invite_id = coalesce(public.group_join_requests.group_invite_id, excluded.group_invite_id);
+    -- A request still naming a live link keeps it; one naming none, or a
+    -- revoked one that would hide it from Requests, takes this link.
+    do update set group_invite_id = case
+      when exists (
+        select 1 from public.group_invites gi
+        where gi.id = public.group_join_requests.group_invite_id
+          and gi.org_id = public.group_join_requests.org_id
+          and gi.revoked_at is null)
+      then public.group_join_requests.group_invite_id
+      else excluded.group_invite_id
+    end;
     _result := 'requested';
   elsif _private then
     -- A private group has no discoverable join path, so the link is the
@@ -447,6 +466,10 @@ as $$
   where me.id = auth.uid() and me.role <> 'pending'
     and r.group_id = _group_id
     and r.status = 'pending'
+    and (r.group_invite_id is null or exists (
+      select 1 from public.group_invites gi
+      where gi.id = r.group_invite_id and gi.group_id = r.group_id
+        and gi.org_id = r.org_id and gi.revoked_at is null))
     and (public.is_admin() or public.has_group_permission(_group_id, 'members'))
   order by r.created_at;
 $$;
@@ -455,7 +478,7 @@ revoke execute on function public.pending_group_join_requests(uuid) from public,
 grant execute on function public.pending_group_join_requests(uuid) to authenticated;
 
 comment on function public.pending_group_join_requests(uuid) is
-  'Pending requests for a group with each requester''s name and email (NULL when hide_email), for the review list; from_invite says the request came through an invite link that asks first. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
+  'Pending requests for a group with each requester''s name and email (NULL when hide_email), for the review list; from_invite says the request came through an invite link that asks first; a request through a link since revoked is left out. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
 
 create function public.pending_group_access_requests(_group_id uuid)
   returns table (id uuid, created_at timestamptz, name text, email text)
@@ -481,7 +504,77 @@ grant execute on function public.pending_group_access_requests(uuid) to authenti
 comment on function public.pending_group_access_requests(uuid) is
   'People new to two42 waiting for a leader of the group, through an invite link that asks first and is still live, with the name and email they gave. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
 
--- ── 7. A leader decides a new person's request ────────────────────────────
+-- ── 7. A leader decides a member's request ─────────────────────────────────
+-- As defined in 20261216000000_group_permissions.sql, plus one refusal: a
+-- request filed through a link since revoked is not decided, as a new
+-- person's is not.
+create or replace function public.review_group_join_request(_request_id uuid, _approve boolean) returns text
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _actor uuid := auth.uid();
+  _org uuid;
+  _req public.group_join_requests%rowtype;
+  _next text;
+  _n integer;
+begin
+  if _approve is null then
+    raise exception 'review rejected: approve flag is required' using errcode = '22004';
+  end if;
+  if _actor is null then
+    raise exception 'review rejected: no authenticated principal' using errcode = 'GJ002';
+  end if;
+  select p.org_id into _org from public.profiles p where p.id = _actor and p.role <> 'pending';
+  if _org is null then
+    raise exception 'review rejected: actor % is not an approved member', _actor using errcode = 'GJ002';
+  end if;
+
+  select r.* into _req from public.group_join_requests r
+  where r.id = _request_id and r.org_id = _org and r.status = 'pending'
+  for update;
+  if not found or not (public.is_admin() or public.has_group_permission(_req.group_id, 'members')) then
+    raise exception 'review rejected: no pending join request %', _request_id using errcode = 'GJ004';
+  end if;
+  if _req.group_invite_id is not null and not exists (
+    select 1 from public.group_invites gi
+    where gi.id = _req.group_invite_id and gi.group_id = _req.group_id
+      and gi.org_id = _org and gi.revoked_at is null) then
+    raise exception 'review rejected: join request % came through a revoked invite link', _request_id
+      using errcode = 'GJ004';
+  end if;
+
+  if _approve then
+    if not exists (
+      select 1 from public.profiles p
+      where p.id = _req.profile_id and p.org_id = _org and p.role <> 'pending'
+    ) then
+      raise exception 'review rejected: requester % is not an approved member of org %', _req.profile_id, _org
+        using errcode = 'GJ002';
+    end if;
+    insert into public.group_members (org_id, group_id, profile_id, role, added_by)
+    values (_org, _req.group_id, _req.profile_id, 'member', _actor)
+    on conflict (group_id, profile_id) do nothing;
+  end if;
+
+  _next := case when _approve then 'approved' else 'declined' end;
+  update public.group_join_requests
+    set status = _next, reviewed_by = _actor, reviewed_at = now()
+    where id = _req.id and org_id = _org;
+  get diagnostics _n = row_count;
+  if _n <> 1 then
+    raise exception 'review rejected: join request % was not stamped', _req.id using errcode = 'GJ004';
+  end if;
+  return _next;
+end;
+$$;
+
+revoke execute on function public.review_group_join_request(uuid, boolean) from public, anon;
+grant execute on function public.review_group_join_request(uuid, boolean) to authenticated;
+
+comment on function public.review_group_join_request(uuid, boolean) is
+  'Approves (writes the group_members row) or declines a pending join request in one transaction. Tenant anchor: the caller''s own profiles row; the request is selected by id AND that org with for update, and the caller must hold the members permission in its group or be an org admin (GJ004 for missing, foreign, decided or not permitted, and for a request that came through an invite link since revoked). GJ002 when the requester is no longer an approved member. 22004 when _approve is NULL, so a missing flag never reads as a decline.';
+
+-- ── 8. A leader decides a new person's request ────────────────────────────
 create function public.review_group_access_request(
   _group_id uuid,
   _request_id uuid,

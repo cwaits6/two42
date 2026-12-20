@@ -1088,6 +1088,38 @@ update public.group_invites set requires_approval = false where id = current_set
 select is(
   (select status from public.access_requests where id = current_setting('gi.s8_request')::uuid),
   'awaiting_leader', 'turning the setting off leaves the request waiting');
+
+-- Sending the form again on the now-open link keeps that request waiting for
+-- its leaders under either church setting; someone new is let in at once.
+do $$
+declare
+  tok uuid := current_setting('gi.s8_token')::uuid;
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  join_r record; ask_r record; new_r record;
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  select * into join_r from public.group_invite_redeem(tok, 'Asker One', 'asker-one@group-invites.example.test', 'tok-asker-1c', now() + interval '7 days');
+  update public.organizations set invite_link_policy = 'ask_admin' where id = org_a;
+  select * into ask_r from public.group_invite_redeem(tok, 'Asker One', 'asker-one@group-invites.example.test', 'tok-asker-1d', now() + interval '7 days');
+  update public.organizations set invite_link_policy = 'join' where id = org_a;
+  select * into new_r from public.group_invite_redeem(tok, 'Open Now', 'open-now@group-invites.example.test', 'tok-open-now', now() + interval '7 days');
+  perform set_config('gi.s8_off_join', join_r.outcome || ':' || (join_r.access_request_id = current_setting('gi.s8_request')::uuid)::text, true);
+  perform set_config('gi.s8_off_ask', ask_r.outcome || ':' || (ask_r.access_request_id = current_setting('gi.s8_request')::uuid)::text, true);
+  perform set_config('gi.s8_off_new', new_r.outcome, true);
+end $$;
+select is(current_setting('gi.s8_off_join'), 'awaiting_leader:true',
+  'under join, sending the form again after the setting is off keeps the same request waiting');
+select is(current_setting('gi.s8_off_ask'), 'awaiting_leader:true',
+  'and under ask_admin too');
+select is(
+  (select status || ':' || coalesce(signup_token, 'no-token') || ':' || coalesce(reviewed_by::text, 'nobody')
+     from public.access_requests where id = current_setting('gi.s8_request')::uuid),
+  'awaiting_leader:no-token:nobody', 'the request still holds no setup token and nobody approved it');
+select is(current_setting('gi.s8_off_new'), 'signup_sent', 'someone new through the now-open link is let in');
+delete from public.group_invite_uses where email = 'open-now@group-invites.example.test';
+delete from public.access_requests where email = 'open-now@group-invites.example.test';
+
 update public.group_invites set requires_approval = true where id = current_setting('gi.s8_link')::uuid;
 
 -- Deciding them.
@@ -1292,6 +1324,62 @@ select is(
   (select count(*)::int from public.group_members
      where profile_id = current_setting('gi.plain_a')::uuid and group_id = current_setting('gi.grp_a3')::uuid),
   1, 'and the member is in the private group');
+
+-- A member's request through a link since revoked leaves Requests and is not
+-- decided; following a live gated link again brings it back.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a2 uuid := current_setting('gi.grp_a2')::uuid;
+  leader_a2 uuid := current_setting('gi.leader_a2')::uuid;
+  plain_a uuid := current_setting('gi.plain_a')::uuid;
+  req uuid; old_link uuid; new_tok uuid;
+  before_n int; after_n int; again_n int;
+  approve_err text := 'none'; decline_err text := 'none'; review text;
+begin
+  select r.id, r.group_invite_id into req, old_link from public.group_join_requests r
+    where r.group_id = grp_a2 and r.profile_id = plain_a and r.status = 'pending';
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a2)::text, true);
+  select count(*) into before_n from public.pending_group_join_requests(grp_a2) where id = req;
+  reset role;
+  update public.group_invites set revoked_at = now() where id = old_link;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a2)::text, true);
+  select count(*) into after_n from public.pending_group_join_requests(grp_a2) where id = req;
+  begin perform public.review_group_join_request(req, true);
+  exception when others then approve_err := sqlstate; end;
+  begin perform public.review_group_join_request(req, false);
+  exception when others then decline_err := sqlstate; end;
+  reset role;
+
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a2, leader_a2, true) returning token into new_tok;
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', plain_a)::text, true);
+  perform public.group_invite_join(new_tok);
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a2)::text, true);
+  select count(*) into again_n from public.pending_group_join_requests(grp_a2) where id = req;
+  review := public.review_group_join_request(req, true);
+  reset role;
+
+  perform set_config('gi.s8_rv_req', coalesce(req::text, 'none'), true);
+  perform set_config('gi.s8_rv_counts', format('%s:%s:%s', before_n, after_n, again_n), true);
+  perform set_config('gi.s8_rv_approve_err', approve_err, true);
+  perform set_config('gi.s8_rv_decline_err', decline_err, true);
+  perform set_config('gi.s8_rv_review', review, true);
+end $$;
+select isnt(current_setting('gi.s8_rv_req'), 'none', 'positive control: the member''s gated request exists');
+select is(split_part(current_setting('gi.s8_rv_counts'), ':', 1), '1', 'it is in Requests while its link is live');
+select is(split_part(current_setting('gi.s8_rv_counts'), ':', 2), '0', 'and leaves Requests once the link is revoked');
+select is(current_setting('gi.s8_rv_approve_err'), 'GJ004', 'a request through a revoked link cannot be approved');
+select is(current_setting('gi.s8_rv_decline_err'), 'GJ004', 'nor declined');
+select is(split_part(current_setting('gi.s8_rv_counts'), ':', 3), '1',
+  'following a live gated link again puts the same request back in Requests');
+select is(current_setting('gi.s8_rv_review'), 'approved', 'and then it can be approved');
 
 -- Under ask_admin: the leader first, then a church admin, then the setup link.
 do $$

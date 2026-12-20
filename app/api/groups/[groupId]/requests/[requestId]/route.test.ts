@@ -27,6 +27,7 @@ const serviceClient = {
       const builder = {
         eq: (...args: unknown[]) => (call.filters.push(args), builder),
         is: (...args: unknown[]) => (call.filters.push(["is", ...args]), builder),
+        or: (...args: unknown[]) => (call.filters.push(["or", ...args]), builder),
         select: () => builder,
         then: (resolve: (v: Result) => unknown) =>
           Promise.resolve({ data: serviceUpdates.length === 1 ? storeRows : undoRows, error: null }).then(resolve),
@@ -129,12 +130,15 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
     expect((await post({ approve: true })).status).toBe(500);
     expect(sendSetupLinkEmail).not.toHaveBeenCalled();
     expect(serviceUpdates).toHaveLength(2);
+    const token = (serviceUpdates[0].payload as { signup_token: string }).signup_token;
     expect(serviceUpdates[1].payload).toMatchObject({ status: "awaiting_leader", signup_token: null });
+    // The store's error may hide a write that committed, so the undo matches
+    // the minted token as well as no token.
     expect(serviceUpdates[1].filters).toEqual([
       ["id", REQUEST],
       ["org_id", "org-a"],
       ["status", "approved"],
-      ["is", "signup_token", null],
+      ["or", `signup_token.is.null,signup_token.eq.${token}`],
     ]);
   });
 
@@ -188,6 +192,13 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
   it("answers 404 when the request is gone or not the caller's to decide", async () => {
     rpcResult = { data: null, error: { code: "GJ004", message: "no" } };
     expect((await post({ approve: true })).status).toBe(404);
+  });
+
+  it("accepts a group id written in uppercase", async () => {
+    rpcResult = reviewed("declined");
+    const res = await post({ approve: false }, GROUP.toUpperCase());
+    expect(res.status).toBe(200);
+    expect(rpcCalls[0].args).toEqual({ _group_id: GROUP, _request_id: REQUEST, _approve: false });
   });
 
   it("mails nothing for a row of another group than the page's", async () => {
