@@ -232,11 +232,10 @@ describe("hashedCommentsOf", () => {
 describe("dropBlockedWriters", () => {
   const OTHER = comment("c0000000-0000-4000-8000-000000000004", { privately: true, writer: MEMBER });
   const read = [PRIVATE, HIDDEN_PRIVATE, OTHER];
-  const shown = (opts: { blocked?: string[]; moderates?: boolean; churchAdmin?: boolean }) =>
+  const shown = (opts: { blocked?: string[]; moderates?: boolean }) =>
     dropBlockedWriters(read, {
       blocked: new Set(opts.blocked ?? []),
       requests: new Map([[REQUEST, { can_moderate: opts.moderates ?? false }]]),
-      churchAdmin: opts.churchAdmin ?? false,
     }).map((c) => c.id);
 
   it("leaves out a named writer the viewer blocked", () => {
@@ -247,9 +246,8 @@ describe("dropBlockedWriters", () => {
     expect(shown({ blocked: [WRITER, MEMBER] })).toEqual([HIDDEN_PRIVATE.id]);
   });
 
-  it("leaves everything in for someone who looks after the request, and for a church admin", () => {
+  it("leaves everything in for someone who looks after the request", () => {
     expect(shown({ blocked: [WRITER], moderates: true })).toEqual(read.map((c) => c.id));
-    expect(shown({ blocked: [WRITER], churchAdmin: true })).toEqual(read.map((c) => c.id));
   });
 
   it("leaves everything in when the viewer blocked nobody", () => {

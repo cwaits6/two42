@@ -395,8 +395,7 @@ create policy "Group members can view prayer requests" on public.prayer_requests
       (select auth.uid()))
     and (is_anonymous
       or not public.viewer_blocked(author_id, (select auth.uid()))
-      or public.can_moderate_prayer_request(id)
-      or (select public.is_admin())));
+      or public.can_moderate_prayer_request(id)));
 
 drop policy "Readers of a request read its comments" on public.prayer_comments;
 create policy "Readers of a request read its comments" on public.prayer_comments
@@ -411,8 +410,7 @@ create policy "Readers of a request read its comments" on public.prayer_comments
       or public.prayer_request_visible_author(request_id) = (select auth.uid()))
     and (hide_name
       or not public.viewer_blocked(writer_id, (select auth.uid()))
-      or public.can_moderate_prayer_request(request_id)
-      or (select public.is_admin())));
+      or public.can_moderate_prayer_request(request_id)));
 
 drop policy "Readers of an announcement read its comments" on public.announcement_comments;
 create policy "Readers of an announcement read its comments" on public.announcement_comments
@@ -422,6 +420,5 @@ create policy "Readers of an announcement read its comments" on public.announcem
       select 1 from public.announcements a
       where a.id = announcement_comments.announcement_id and a.org_id = announcement_comments.org_id
         and (not public.viewer_blocked(announcement_comments.author_id, (select auth.uid()))
-          or public.has_group_permission(a.group_id, 'announcements')
-          or (select public.is_admin()))
+          or public.has_group_permission(a.group_id, 'announcements'))
     ));

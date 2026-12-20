@@ -98,11 +98,9 @@ export function dropBlockedWriters<Row extends Pick<SealedCommentRow, "request_i
   opts: {
     blocked: ReadonlySet<string>;
     requests: ReadonlyMap<string, { can_moderate: boolean }>;
-    /** A church admin looks after every request they can read. */
-    churchAdmin: boolean;
   },
 ): Row[] {
-  if (opts.blocked.size === 0 || opts.churchAdmin) return [...rows];
+  if (opts.blocked.size === 0) return [...rows];
   return rows.filter(
     (row) =>
       row.hide_name ||

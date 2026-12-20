@@ -1,8 +1,8 @@
 -- Blocking hides a person's posts outside Messages. Pins that once a member
 -- blocks someone they read none of that person's named prayer requests,
 -- prayer comments or announcement comments; that another member, and the
--- blocked person, read them all as before; that a leader and a church admin
--- who blocked still read what they look after; that an anonymous request
+-- blocked person, read them all as before; that a leader who blocked still
+-- reads what they look after, and a church admin who is only a member does not; that an anonymous request
 -- stays; that unblocking brings everything back; and that a block never
 -- names a person in another church.
 --
@@ -157,11 +157,12 @@ select is(pg_temp.sees('ben'), 'rows:1/rows:2/rows:1', 'the blocked person sees 
 select is(pg_temp.run('ben', format('select 1 from public.blocked_people where blocked_id = %L', pg_temp.fx('ben'))),
   'rows:0', 'the blocked person can''t read that they were blocked');
 
--- ── Leaders and church admins still see ─────────────────────────────────────
+-- ── Leaders still see; a church admin is a member here ──────────────────────
 select is(pg_temp.blocks('lead', 'ben'), 'rows:1', 'the group''s leader blocks ben');
 select is(pg_temp.sees('lead'), 'rows:1/rows:2/rows:1', 'a leader who blocked still reads every post in their group');
 select is(pg_temp.blocks('admin', 'ben'), 'rows:1', 'the church admin blocks ben');
-select is(pg_temp.sees('admin'), 'rows:1/rows:2/rows:1', 'a church admin who blocked still reads every post they can read');
+select is(pg_temp.sees('admin'), 'rows:0/rows:0/rows:0',
+  'a church admin who is a member of the group and blocked reads none of ben''s posts, like any member');
 
 -- ── Unblocking ──────────────────────────────────────────────────────────────
 select is(pg_temp.unblocks('ann', 'ben'), 'rows:1', 'ann unblocks ben');
@@ -201,11 +202,12 @@ select ok(
      and policyname = 'Readers of an announcement read its comments')
     like '%viewer_blocked(announcement_comments.author_id, ( SELECT auth.uid() AS uid))%',
   'announcement comment read policy passes the viewer as (select auth.uid())');
-select ok(
-  (select bool_and(qual like '%( SELECT is_admin() AS is_admin)%') from pg_policies
+select is(
+  (select count(*)::int from pg_policies
     where schemaname = 'public' and policyname in ('Group members can view prayer requests',
-      'Readers of a request read its comments', 'Readers of an announcement read its comments')),
-  'the church admin arm is wrapped as (select is_admin())');
+      'Readers of a request read its comments', 'Readers of an announcement read its comments')
+      and qual ~ 'is_admin\('),
+  0, 'no read policy that hides a blocked person''s posts names is_admin()');
 select is(
   (select provolatile::text || '/' || prosecdef::text || '/' || coalesce(array_to_string(proconfig, ','), '')
      from pg_proc where oid = 'public.viewer_blocked(uuid, uuid)'::regprocedure),

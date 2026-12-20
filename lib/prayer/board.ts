@@ -91,16 +91,7 @@ async function readThreads(opts: {
     return "unavailable";
   }
   const requests = new Map(opts.wall.map((r) => [r.id, r]));
-  let churchAdmin = false;
-  if (blocked.data.size > 0) {
-    const admin = await supabase.rpc("is_admin");
-    if (admin.error) {
-      logError("Failed to read prayer comments", admin.error, { route: "/g/[groupId]/prayer", step: "church_admin" });
-      return "unavailable";
-    }
-    churchAdmin = admin.data === true;
-  }
-  const hashOnlyShown = dropBlockedWriters(hashOnly.data, { blocked: blocked.data, requests, churchAdmin });
+  const hashOnlyShown = dropBlockedWriters(hashOnly.data, { blocked: blocked.data, requests });
   let opened;
   try {
     opened = openComments(mergeCommentRows(readable.data, hashOnlyShown), {

@@ -876,7 +876,7 @@ take the org from the reported row or the report row, never a parameter.
 Blocking reuses `blocked_people`. The read policies on `prayer_requests`,
 `prayer_comments` and `announcement_comments` leave out a row whose named
 writer the viewer blocked, unless the viewer looks after it (the prayer or
-announcements permission, a prayer team's lead, or a church admin), through
+announcements permission, or a prayer team's lead; never `is_admin()`), through
 the security-invoker `viewer_blocked()`. An anonymous request and a
 hidden-name comment are never left out: their writer is a keyed hash the
 database can't match. The one service-key comment read,

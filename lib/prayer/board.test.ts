@@ -12,7 +12,6 @@ const keys = testKeys();
 
 let wall: Record<string, unknown>[];
 let blocked: { blocked_id: string }[];
-let churchAdmin: boolean;
 let serviceRows: Record<string, unknown>[];
 const filters: [string, string, string, unknown][] = [];
 
@@ -52,7 +51,6 @@ vi.mock("@/lib/supabase/server", () => ({
       chain("request", table, () =>
         table === "prayer_wall" ? wall : table === "blocked_people" ? blocked : table === "profiles" ? [] : [],
       ),
-    rpc: async (name: string) => ({ data: name === "is_admin" ? churchAdmin : null, error: null }),
   }),
   createServiceClient: async () => ({ from: (table: string) => chain("service", table, () => serviceRows) }),
 }));
@@ -83,7 +81,6 @@ beforeEach(() => {
     },
   ];
   blocked = [{ blocked_id: BLOCKED }];
-  churchAdmin = false;
   serviceRows = [privateComment("c0000000-0000-4000-8000-000000000001", BLOCKED), privateComment("c0000000-0000-4000-8000-000000000002", OTHER)];
   filters.length = 0;
 });
@@ -95,11 +92,8 @@ describe("readPrayerBoard", () => {
     expect(filters).toContainEqual(["request", "blocked_people", "blocker_id", ME]);
   });
 
-  it("keeps it for someone who looks after the request, and for a church admin", async () => {
+  it("keeps it for someone who looks after the request", async () => {
     wall[0].can_moderate = true;
-    expect(await read()).toHaveLength(2);
-    wall[0].can_moderate = false;
-    churchAdmin = true;
     expect(await read()).toHaveLength(2);
   });
 
