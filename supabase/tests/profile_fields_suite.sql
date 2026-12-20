@@ -1,7 +1,8 @@
--- Gender, title and suffix on profiles, and a child's graduation year on
--- family_members: the checks each column refuses, the column grants, the read
--- paths that carry them, and that a child's grade reaches only someone who
--- can already see the household.
+-- Gender, title and suffix on profiles, a child's graduation year on
+-- family_members, and a work email, website, social profiles and how to say a
+-- name on profiles: the checks each column refuses, the column grants, the read
+-- paths that carry them, that a child's grade reaches only someone who can
+-- already see the household, and that another church reads none of them.
 --
 -- Run locally (rollback-safe, never mutates the shared local stack):
 --
@@ -12,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(31);
+select plan(64);
 
 create function pg_temp.as_text(_actor uuid, _query text) returns text
   language plpgsql as $$
@@ -34,6 +35,21 @@ begin
   return 'ok';
 exception when others then
   return sqlstate;
+end $$;
+
+-- Rows an authenticated person's own write reached: a policy that filters a
+-- write out raises nothing, so the count is the proof.
+create function pg_temp.rows_as(_actor uuid, _query text) returns int
+  language plpgsql as $$
+declare _count int;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', _actor, 'role', 'authenticated')::text, true);
+  perform set_config('request.headers', '{}', true);
+  set local role authenticated;
+  execute _query;
+  get diagnostics _count = row_count;
+  reset role;
+  return _count;
 end $$;
 
 create function pg_temp.id(_name text) returns uuid
@@ -174,6 +190,96 @@ select is(
   pg_temp.as_text(pg_temp.id('b_member'), format(
     'select public.family_directory_people(%L)::text', pg_temp.id('fam'))),
   '[]', 'another church''s member gets none of them');
+
+-- ── Work email, website, social profiles, how to say a name ────────────────
+update public.profiles
+   set phonetic_first_name = 'BILL', phonetic_last_name = 'FEELD-tun',
+       work_email = 'bill@work.example.test',
+       website_url = 'https://fieldton.example.test/shop', website_kind = 'business',
+       social_profiles = '{"pinterest": "bill_f", "facebook": "bill.fieldton", "instagram": "bill.f", "linkedin": "bill-fieldton",
+                          "x": "bill_f", "youtube": "BillF", "tiktok": "bill.f", "threads": "bill.f", "snapchat": "bill-f"}'
+ where id = pg_temp.id('parent');
+
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'http://example.test' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a website must be https');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://exa mple.test' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a website has no spaces');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'javascript:alert(1)' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a website is never another scheme');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://sharer.example.test/about?x=1' where id = %L$q$, pg_temp.id('sharer'))),
+  'ok', 'an https website is kept');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://sharer.example.test:99999/' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a website port is at most 65535');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://sharer.example.test:8443/about' where id = %L$q$, pg_temp.id('sharer'))),
+  'ok', 'a website with a valid port is kept');
+select is(pg_temp.writes(format($q$update public.profiles set website_kind = 'business' where id = %L$q$, pg_temp.id('outsider'))),
+  '23514', 'Shown as needs a website');
+select is(pg_temp.writes(format($q$update public.profiles set website_kind = 'shop' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'Shown as is website or business');
+select is(pg_temp.writes(format($q$update public.profiles set work_email = 'nope' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a work email is an address');
+select is(pg_temp.writes(format($q$update public.profiles set work_email = 'sharer@work.example.test' where id = %L$q$, pg_temp.id('sharer'))),
+  'ok', 'a work email is kept');
+select is(pg_temp.writes(format($q$update public.profiles set phonetic_first_name = ' shi-VAWN' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'how to say a name is stored trimmed');
+select is(pg_temp.writes(format($q$update public.profiles set phonetic_last_name = '' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'an empty half of how to say a name is null, not empty text');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"myspace": "tom"}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile is on one of the nine services');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"facebook": "evil.example/x"}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile username holds no slash');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"x": "https://evil.example"}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile is never a link');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"instagram": "a@b"}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile username holds no @');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"instagram": ".."}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile username is not only dots');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '"bill"' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'social profiles are an object');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'no social profiles is null, not an empty object');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"x": 5}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile username is text');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"x": "sharer_x"}' where id = %L$q$, pg_temp.id('sharer'))),
+  'ok', 'a social profile username is kept');
+
+select ok(has_column_privilege('authenticated', 'public.profiles', c, 'select'), 'authenticated reads profiles.' || c)
+from unnest(array['phonetic_first_name', 'phonetic_last_name', 'work_email', 'website_url', 'website_kind', 'social_profiles']) c;
+
+select is(
+  pg_temp.rows_as(pg_temp.id('sharer'), format(
+    $q$update public.profiles set phonetic_first_name = 'SHARE-er', work_email = null, website_url = null,
+         website_kind = null, social_profiles = null where id = %L$q$, pg_temp.id('sharer'))),
+  1, 'a member changes and removes their own details');
+
+select is(
+  pg_temp.as_text(pg_temp.id('sharer'), format(
+    $q$select concat_ws('|', phonetic_first_name, phonetic_last_name, work_email, website_url, website_kind)
+         from public.profiles_directory where id = %L$q$, pg_temp.id('parent'))),
+  'BILL|FEELD-tun|bill@work.example.test|https://fieldton.example.test/shop|business',
+  'a member sharing a group reads how to say the name, the work email and the website from the directory');
+select is(
+  pg_temp.as_text(pg_temp.id('sharer'), format(
+    $q$select string_agg(s->>'name' || '=' || (s->>'url'), ' ' order by ord)
+         from public.profiles_directory d, jsonb_array_elements(d.social_profiles) with ordinality as e(s, ord)
+        where d.id = %L$q$, pg_temp.id('parent'))),
+  'Facebook=https://www.facebook.com/bill.fieldton Instagram=https://www.instagram.com/bill.f '
+  'LinkedIn=https://www.linkedin.com/in/bill-fieldton X=https://x.com/bill_f YouTube=https://www.youtube.com/@BillF '
+  'TikTok=https://www.tiktok.com/@bill.f Threads=https://www.threads.com/@bill.f Snapchat=https://www.snapchat.com/add/bill-f '
+  'Pinterest=https://www.pinterest.com/bill_f',
+  'the directory builds each link on the service''s own domain, spelled as the service spells it, in the fixed order');
+select is(
+  pg_temp.as_text(pg_temp.id('sharer'), format(
+    $q$select social_profiles::text from public.profiles_directory where id = %L$q$, pg_temp.id('sharer'))),
+  '[]', 'no social profiles read as an empty list');
+select is(
+  pg_temp.as_text(pg_temp.id('b_member'), format(
+    $q$select count(*)::text from public.profiles where id = %L and work_email is not null$q$, pg_temp.id('parent'))),
+  '0', 'another church''s member reads none of them from the table');
+select is(
+  pg_temp.as_text(pg_temp.id('b_member'), format(
+    $q$select count(*)::text from public.profiles_directory where id = %L$q$, pg_temp.id('parent'))),
+  '0', 'nor from the directory');
 
 select * from finish();
 rollback;

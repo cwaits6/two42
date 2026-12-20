@@ -11,7 +11,9 @@ import {
   Briefcase,
   Cake,
   Download,
+  Globe,
   Home,
+  Link2,
   Mail,
   MapPin,
   MessageCircle,
@@ -20,6 +22,7 @@ import {
   Phone,
 } from "lucide-react";
 import { formatPhone } from "@/lib/sanitize";
+import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/lib/profile/socialProfiles";
 import { displayName, formalName, initials } from "@/lib/names";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { GroupBadge } from "@/components/directory/GroupBadge";
@@ -115,6 +118,9 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
         ...(otherAccount && blocked === false ? [{ label: `Block ${name}`, onSelect: () => setConfirmingBlock(true) }] : []),
       ]
     : [];
+  const sayName = sayNameLine(profile.phonetic_first_name, profile.phonetic_last_name);
+  // The database refuses anything else; checked again so no other scheme becomes a link.
+  const website = profile.website_url?.startsWith("https://") ? profile.website_url : null;
   const addressUnavailable = !address && !!family && live?.households[family.id]?.address?.state === "unavailable";
 
   const avatar = (
@@ -146,6 +152,11 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
                 ({formalName(profile)})
               </p>
             )}
+          {sayName && (
+            <p className="text-base text-muted-foreground">
+              How to say it: <span className="italic text-foreground">{sayName}</span>
+            </p>
+          )}
           {family && (
             <p className="text-base text-muted-foreground">{family.family_name}</p>
           )}
@@ -239,11 +250,36 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
         {/* Email */}
         {profile.email && (
           <ContactLine icon={Mail}>
-            <a href={`mailto:${profile.email}`} className={`${contactLink} break-all`}>
+            <a href={mailtoHref(profile.email)} className={`${contactLink} break-all`}>
               {profile.email}
             </a>
           </ContactLine>
         )}
+
+        {profile.work_email && (
+          <ContactLine icon={Mail} kind="Work email">
+            <a href={mailtoHref(profile.work_email)} className={`${contactLink} break-all`}>
+              {profile.work_email}
+            </a>
+          </ContactLine>
+        )}
+
+        {website && (
+          <ContactLine icon={Globe} kind={websiteLabel(profile.website_kind)}>
+            <a href={website} target="_blank" rel="noopener noreferrer" className={`${contactLink} break-all`}>
+              {websiteDomain(website)}
+            </a>
+          </ContactLine>
+        )}
+
+        {/* Built on the server from the username, so the link is always on the service's own domain. */}
+        {profile.social_profiles?.map((social) => (
+          <ContactLine key={social.service} icon={Link2} kind={social.name}>
+            <a href={social.url} target="_blank" rel="noopener noreferrer" className={`${contactLink} break-all`}>
+              {social.username}
+            </a>
+          </ContactLine>
+        ))}
 
         <LiveUnavailableNote />
 

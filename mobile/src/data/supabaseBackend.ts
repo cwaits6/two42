@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { colorOrDefault } from "@/shared/groups";
+import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
 import { expandOccurrences } from "@/shared/recurrence";
 import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
@@ -109,7 +110,7 @@ const EVENT_COLUMNS =
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
 const DIRECTORY_COLUMNS =
-  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, avatar_url, bio, gender, groups, has_login";
+  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, avatar_url, bio, gender, groups, phonetic_first_name, phonetic_last_name, work_email, website_url, website_kind, social_profiles, has_login";
 
 const HOUSEHOLD_COLUMNS =
   "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code, photo_url";
@@ -634,6 +635,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       // A refused update matches no rows and reports no error.
       if (!error && data && data.length > 0) return { ok: true };
       logError("Profile save failed", error ?? { code: "no_rows" }, { route: "/profile/edit" });
+      const refused = moreDetailsDatabaseError(error);
+      if (refused) return { ok: false, message: Object.values(refused)[0], fields: refused };
       return { ok: false, message: SAVE_FAILED };
     },
 

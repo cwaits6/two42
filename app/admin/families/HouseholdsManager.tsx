@@ -805,7 +805,6 @@ export function HouseholdsManager() {
                 onChange={(e) =>
                   setForm({ ...form, family_name: e.target.value })
                 }
-                placeholder="The Okafor family"
                 {...invalidFieldProps("family_name", formErrors.family_name)}
               />
               <FieldError fieldId="family_name" message={formErrors.family_name} />
@@ -958,7 +957,6 @@ export function HouseholdsManager() {
                       phone_home: formatPhoneAsYouType(e.target.value),
                     })
                   }
-                  placeholder="(555) 123-4567"
                   {...invalidFieldProps("f_phone", formErrors.phone_home)}
                 />
                 <FieldError fieldId="f_phone" message={formErrors.phone_home} />

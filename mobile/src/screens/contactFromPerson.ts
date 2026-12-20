@@ -43,7 +43,8 @@ const contactDate = (date: { year: number | null; month: number; day: number }) 
  * it. Where the contact came from never goes in another field: department and company are the person's
  * own work. Related names take Apple's own labels where it has them.
  * Android: the form takes a birthday only as a dated event and a nickname only as an extra name; a
- * relation label Android has no type for is kept as a custom label.
+ * relation label Android has no type for is kept as a custom label. Android has no social profile
+ * kind, so each is a website labelled with the service, which it keeps as a custom label.
  */
 export function contactFromPerson(person: DirectoryPerson, extras: ContactExtras): CreateContactRecord {
   const { household, source, image, platform, people = [], iphoneNote = false } = extras;
@@ -64,10 +65,15 @@ export function contactFromPerson(person: DirectoryPerson, extras: ContactExtras
     displayName,
   );
 
+  const website = person.website_url?.startsWith("https://") ? person.website_url : null;
+  const socials = person.social_profiles ?? [];
+
   const contact: CreateContactRecord = {
     givenName: person.first_name ?? undefined,
     familyName: person.last_name ?? undefined,
     suffix: person.suffix?.trim() || undefined,
+    phoneticGivenName: person.phonetic_first_name ?? undefined,
+    phoneticFamilyName: person.phonetic_last_name ?? undefined,
     nickname: ios ? nickname : undefined,
     extraNames: !ios && nickname ? [{ label: "default", name: nickname }] : undefined,
     image: image ?? undefined,
@@ -80,7 +86,18 @@ export function contactFromPerson(person: DirectoryPerson, extras: ContactExtras
       household && showsHouseholdPhone(person, household) && phone(householdPhoneLabel(household), household.phone_home),
       phone("work", person.phone_work),
     ]),
-    emails: person.email ? [{ label: "home", address: person.email }] : undefined,
+    emails: some([
+      person.email ? { label: "home", address: person.email } : null,
+      person.work_email ? { label: "work", address: person.work_email } : null,
+    ]),
+    urlAddresses: some([
+      website ? { label: person.website_kind === "business" ? "work" : "homepage", url: website } : null,
+      ...(ios ? [] : socials.map((social) => ({ label: social.name, url: social.url }))),
+    ]),
+    // The link was built on the server from the username, on the service's own domain.
+    socialProfiles: ios
+      ? some(socials.map((social) => ({ label: social.name, service: social.name, username: social.username, url: social.url })))
+      : undefined,
     addresses: address
       ? [
           {

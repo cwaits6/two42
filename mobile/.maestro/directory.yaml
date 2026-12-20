@@ -155,11 +155,32 @@ appId: app.two42.mobile
     visible: "My profile"
     timeout: 10000
 - tapOn: "My profile"
-# The preview row can start below the fold, so the wait is on the heading above it.
+# The preview and its heading can start below the fold, so the wait is on the Edit button at the top.
 - extendedWaitUntil:
-    visible: "HOW OTHERS SEE YOU"
+    visible: "Edit"
     timeout: 30000
 - takeScreenshot: ${SHOT}-9-my-profile
+# Edit, then the details added one at a time below the usual fields.
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element: "More details"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9a-more-details
+- scrollUntilVisible:
+    element: "Add a social profile"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9b-more-details-adds
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "preview-entry"

@@ -136,6 +136,56 @@ describe("buildVCard", () => {
     expect(out.some((l) => l.startsWith("NOTE:Likes"))).toBe(false);
   });
 
+  it("carries how to say the name, the work email, the website and each social profile", () => {
+    const out = lines(
+      card({
+        reader: "apple",
+        profile: {
+          ...person,
+          email: "henry@example.test",
+          phonetic_first_name: "HEN-ree",
+          phonetic_last_name: "MOCK-ing-um",
+          work_email: "henry@work.example.test",
+          website_url: "https://henry.example.test/about",
+          website_kind: "website",
+          social_profiles: [
+            { service: "instagram", name: "Instagram", username: "hank.m", url: "https://www.instagram.com/hank.m" },
+            { service: "x", name: "X", username: "hank_m", url: "https://x.com/hank_m" },
+          ],
+        },
+      }),
+    );
+    expect(out).toEqual(
+      expect.arrayContaining([
+        "X-PHONETIC-FIRST-NAME:HEN-ree",
+        "X-PHONETIC-LAST-NAME:MOCK-ing-um",
+        "EMAIL;TYPE=INTERNET:henry@example.test",
+        "EMAIL;TYPE=INTERNET;TYPE=WORK:henry@work.example.test",
+        "item1.URL:https://henry.example.test/about",
+        "item1.X-ABLabel:_$!<HomePage>!$_",
+        "X-SOCIALPROFILE;TYPE=Instagram;X-USER=hank.m:https://www.instagram.com/hank.m",
+        "item2.URL:https://www.instagram.com/hank.m",
+        "item2.X-ABLabel:Instagram",
+        "X-SOCIALPROFILE;TYPE=X;X-USER=hank_m:https://x.com/hank_m",
+        "item3.URL:https://x.com/hank_m",
+        "item3.X-ABLabel:X",
+      ]),
+    );
+  });
+
+  it("marks a business website as work, and leaves out each detail that isn't set", () => {
+    const out = lines(
+      card({ profile: { ...person, website_url: "https://shop.example.test", website_kind: "business" } }),
+    );
+    expect(out).toContain("URL;TYPE=WORK:https://shop.example.test");
+    expect(out.some((l) => /PHONETIC|SOCIALPROFILE|TYPE=WORK:/.test(l) && !l.startsWith("URL;"))).toBe(false);
+  });
+
+  it("never writes a website that isn't https", () => {
+    const out = lines(card({ profile: { ...person, website_url: "javascript:alert(1)" } }));
+    expect(out.some((l) => l.includes("javascript"))).toBe(false);
+  });
+
   it("embeds the photo in folded lines, never as a link", () => {
     const photo = "A".repeat(400);
     const out = card({ photoJpeg: photo });

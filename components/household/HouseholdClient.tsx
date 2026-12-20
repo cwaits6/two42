@@ -458,7 +458,6 @@ export function HouseholdClient({
                 onBlur={(e) =>
                   setInfo({ ...info, address_line1: titleCaseStreet(e.target.value) || "" })
                 }
-                placeholder="123 Main St"
                 className="text-base py-5"
               />
             </div>
@@ -474,7 +473,6 @@ export function HouseholdClient({
                 onBlur={(e) =>
                   setInfo({ ...info, address_line2: titleCaseStreet(e.target.value) || "" })
                 }
-                placeholder="Apt 4B"
                 className="text-base py-5"
               />
             </div>
@@ -503,7 +501,6 @@ export function HouseholdClient({
                   value={info.state}
                   onChange={(e) => edit({ state: e.target.value.toUpperCase() })}
                   maxLength={2}
-                  placeholder="TX"
                   className="text-base py-5 uppercase"
                   {...invalidFieldProps("state", errors.state)}
                 />
@@ -517,7 +514,6 @@ export function HouseholdClient({
                   id="postal_code"
                   value={info.postal_code}
                   onChange={(e) => edit({ postal_code: e.target.value })}
-                  placeholder="12345"
                   className="text-base py-5"
                   {...invalidFieldProps("postal_code", errors.postal_code)}
                 />
@@ -569,7 +565,6 @@ export function HouseholdClient({
                   inputMode="tel"
                   value={info.phone_home}
                   onChange={(e) => edit({ phone_home: formatPhoneAsYouType(e.target.value) })}
-                  placeholder="(555) 123-4567"
                   className="text-base py-5"
                   {...invalidFieldProps("phone_home", errors.phone_home)}
                 />

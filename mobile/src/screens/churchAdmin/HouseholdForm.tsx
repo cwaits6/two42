@@ -124,7 +124,7 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
           </Text>
         ) : null}
         <Card>
-          {field("family_name", "Household name *", { placeholder: "The Okafor family", autoFocus: !editing })}
+          {field("family_name", "Household name *", { autoFocus: !editing })}
         </Card>
         <Card>
           <Text variant="heading">Address</Text>
@@ -155,7 +155,6 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
             field("phone_home", "Home phone", {
               keyboardType: "phone-pad",
               textContentType: "telephoneNumber",
-              placeholder: "(555) 123-4567",
               onChangeText: (value: string) => set("phone_home")(formatPhoneAsYouType(value)),
             })
           )}
@@ -163,8 +162,8 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
         <Card>
           <Text variant="heading">Anniversary</Text>
           <View style={styles.row}>
-            <View style={styles.cell}>{field("anniversary_month", "Month", { keyboardType: "number-pad", placeholder: "6" })}</View>
-            <View style={styles.cell}>{field("anniversary_day", "Day", { keyboardType: "number-pad", placeholder: "21" })}</View>
+            <View style={styles.cell}>{field("anniversary_month", "Month", { keyboardType: "number-pad" })}</View>
+            <View style={styles.cell}>{field("anniversary_day", "Day", { keyboardType: "number-pad" })}</View>
             <View style={styles.cell}>{field("anniversary_year", "Year", { keyboardType: "number-pad" })}</View>
           </View>
           <Text variant="caption" color={colors.muted}>

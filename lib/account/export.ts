@@ -33,7 +33,8 @@ type AnnouncementEmbed = { group_id: string; title: string; groups: { name: stri
 const PROFILE_COLUMNS =
   "first_name, last_name, preferred_name, title, suffix, gender, email, phone, phone_mobile, phone_home, phone_work, " +
   "address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, " +
-  "anniversary, occupation, employer, bio, relationship, role, is_unlisted, hide_email, " +
+  "anniversary, occupation, employer, phonetic_first_name, phonetic_last_name, work_email, website_url, " +
+  "website_kind, social_profiles, bio, relationship, role, is_unlisted, hide_email, " +
   "email_announcements, email_group_announcements, email_event_reminders, email_supper_club, created_at";
 
 const HOUSEHOLD_COLUMNS =

@@ -31,7 +31,6 @@ export default function Contact() {
       }}
       error={errors[field]}
       keyboardType="phone-pad"
-      placeholder="(555) 123-4567"
       testID={`setup-${field}`}
       {...extra}
     />

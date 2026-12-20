@@ -45,6 +45,14 @@ import { birthdayColumns, birthdayErrors } from "@/components/profile/birthday";
 import { MonthSelect } from "@/components/profile/MonthSelect";
 import { CLAIMED_BIRTHDAY_KEPT, clearClaimedBirthday, removesBirthday } from "@/components/profile/claimedBirthday";
 import { DirectoryNotice } from "@/components/profile/DirectoryNotice";
+import { MoreDetails } from "@/components/profile/MoreDetails";
+import {
+  moreDetailsDatabaseError,
+  moreDetailsFromProfile,
+  moreDetailsUpdates,
+  type MoreDetailsErrors,
+  type MoreDetailsState,
+} from "@/components/profile/moreDetailsForm";
 import { useAvatarCrop } from "@/components/profile/useAvatarCrop";
 import {
   canManageAvatar,
@@ -215,11 +223,14 @@ export function ProfileForm({
   );
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [more, setMore] = useState<MoreDetailsState>(() => moreDetailsFromProfile(profile));
+  const [moreErrors, setMoreErrors] = useState<MoreDetailsErrors>({});
   // An object, so a second submit with the same first error still refocuses.
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [confirmingRemovePhoto, setConfirmingRemovePhoto] = useState(false);
+  const someoneElse = editingOther || isAdmin;
   const nameLocked = isLocked(records, "name");
   const titleLocked = isLocked(records, "title");
   const suffixLocked = isLocked(records, "suffix");
@@ -439,8 +450,12 @@ export function ProfileForm({
       found.postal_code = "Enter a 5-digit ZIP code, or ZIP+4.";
     }
 
+    // Only the person adds these, so someone else's save leaves them as they are.
+    const moreResult = someoneElse ? null : moreDetailsUpdates(more);
+    setMoreErrors(moreResult?.errors ?? {});
+
     setErrors(found);
-    const firstInvalid = Object.keys(found)[0];
+    const firstInvalid = Object.keys(found)[0] ?? Object.keys(moreResult?.errors ?? {})[0];
     if (firstInvalid) {
       setSaving(false);
       setFocusTarget({
@@ -479,6 +494,7 @@ export function ProfileForm({
         : {}),
       hide_email: state.hide_email,
       is_unlisted: state.is_unlisted,
+      ...(moreResult?.columns ?? {}),
     };
 
     const claimed = removesBirthday(profile, updates) ? await clearClaimedBirthday(profile.id) : null;
@@ -503,6 +519,12 @@ export function ProfileForm({
       setFocusTarget({ id: "email" });
       return;
     }
+    const refused = moreDetailsDatabaseError(error);
+    if (refused) {
+      setMoreErrors(refused);
+      setFocusTarget({ id: Object.keys(refused)[0] });
+      return;
+    }
     if (error || saved.length === 0) {
       if (error) logError("Failed to save the profile", error);
       toast.error(failureMessage("save the profile"));
@@ -510,6 +532,9 @@ export function ProfileForm({
     }
 
     if (isAdmin) setSavedFamilyId(state.family_id || null);
+    // A detail saved blank was removed, so it goes back to its Add button; an edit
+    // made while the write was in flight is kept instead.
+    if (moreResult) setMore((current) => (current === more ? moreDetailsFromProfile(moreResult.columns) : current));
     if (claimed?.kept) toast.info(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
     else toast.success("Profile saved.");
     router.refresh();
@@ -523,7 +548,6 @@ export function ProfileForm({
     !avatarCaller ||
     canManageAvatar(avatarCaller, { id: profile.id, family_id: savedFamilyId });
 
-  const someoneElse = editingOther || isAdmin;
   // Someone else's address is a church admin's to read, not the household's.
   const canSeeEmail = isAdmin || !editingOther;
 
@@ -694,7 +718,6 @@ export function ProfileForm({
                 id="title"
                 value={state.title}
                 onChange={(e) => update("title", e.target.value)}
-                placeholder="e.g. Dr., Pastor"
                 className="py-5 text-base"
                 {...invalidFieldProps("title", errors.title)}
               />
@@ -713,7 +736,6 @@ export function ProfileForm({
                 id="suffix"
                 value={state.suffix}
                 onChange={(e) => update("suffix", e.target.value)}
-                placeholder="e.g. Jr., III"
                 className="py-5 text-base"
                 {...invalidFieldProps("suffix", errors.suffix)}
               />
@@ -723,8 +745,8 @@ export function ProfileForm({
             )}
           </div>
           <p className="text-base text-muted-foreground">
-            A suffix shows after the name everywhere. A title shows only on this profile and a
-            group&apos;s Leadership list.
+            A title, like Dr. or Pastor, shows only on this profile and a group&apos;s Leadership
+            list. A suffix, like Jr. or III, shows after the name everywhere.
           </p>
 
           <Separator />
@@ -773,7 +795,6 @@ export function ProfileForm({
               onChange={(e) =>
                 update("phone_mobile", formatPhoneAsYouType(e.target.value))
               }
-              placeholder="(555) 123-4567"
               className="py-5 text-base"
               {...invalidFieldProps("phone_mobile", errors.phone_mobile)}
             />
@@ -792,7 +813,6 @@ export function ProfileForm({
               onChange={(e) =>
                 update("phone_home", formatPhoneAsYouType(e.target.value))
               }
-              placeholder="(555) 123-4567"
               className="py-5 text-base"
               {...invalidFieldProps("phone_home", errors.phone_home)}
             />
@@ -810,7 +830,6 @@ export function ProfileForm({
               onChange={(e) =>
                 update("phone_work", formatPhoneAsYouType(e.target.value))
               }
-              placeholder="(555) 123-4567"
               className="py-5 text-base"
               {...invalidFieldProps("phone_work", errors.phone_work)}
             />
@@ -931,7 +950,6 @@ export function ProfileForm({
                       titleCaseStreet(e.target.value) || "",
                     )
                   }
-                  placeholder="123 Main St"
                   className="py-5 text-base"
                 />
               </div>
@@ -949,7 +967,6 @@ export function ProfileForm({
                       titleCaseStreet(e.target.value) || "",
                     )
                   }
-                  placeholder="Apt 4B"
                   className="py-5 text-base"
                 />
               </div>
@@ -979,7 +996,6 @@ export function ProfileForm({
                       update("state", e.target.value.toUpperCase())
                     }
                     maxLength={2}
-                    placeholder="TX"
                     className="py-5 text-base uppercase"
                     {...invalidFieldProps("state", errors.state)}
                   />
@@ -993,7 +1009,6 @@ export function ProfileForm({
                     id="postal_code"
                     value={state.postal_code}
                     onChange={(e) => update("postal_code", e.target.value)}
-                    placeholder="12345"
                     className="py-5 text-base"
                     {...invalidFieldProps("postal_code", errors.postal_code)}
                   />
@@ -1015,7 +1030,6 @@ export function ProfileForm({
                 id="occupation"
                 value={state.occupation}
                 onChange={(e) => update("occupation", e.target.value)}
-                placeholder="e.g. Plumber, Teacher"
                 className="py-5 text-base"
               />
             </div>
@@ -1027,7 +1041,6 @@ export function ProfileForm({
                 id="employer"
                 value={state.employer}
                 onChange={(e) => update("employer", e.target.value)}
-                placeholder="Company / organization"
                 className="py-5 text-base"
               />
             </div>
@@ -1039,6 +1052,21 @@ export function ProfileForm({
           </p>
 
           <Separator />
+
+          {!someoneElse && (
+            <>
+              <MoreDetails
+                state={more}
+                onChange={(next) => {
+                  setMore(next);
+                  setMoreErrors({});
+                }}
+                errors={moreErrors}
+                onFocus={(id) => setFocusTarget({ id })}
+              />
+              <Separator />
+            </>
+          )}
 
           {/* Directory listing */}
           <div className="space-y-1">

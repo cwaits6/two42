@@ -65,7 +65,6 @@ export function DateFields({
           onChangeText={(month) => onChange({ ...value, month })}
           error={errors[`${prefix}_month`]}
           keyboardType="number-pad"
-          placeholder="3"
           testID={`setup-${prefix}-month`}
         />
       </View>
@@ -76,7 +75,6 @@ export function DateFields({
           onChangeText={(day) => onChange({ ...value, day })}
           error={errors[`${prefix}_day`]}
           keyboardType="number-pad"
-          placeholder="14"
           testID={`setup-${prefix}-day`}
         />
       </View>

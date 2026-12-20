@@ -74,7 +74,6 @@ export default function Work() {
           label="Occupation"
           value={fields.occupation}
           onChangeText={(occupation) => change({ occupation })}
-          placeholder="e.g. Teacher, Plumber"
           editable={editable}
           testID="setup-occupation"
         />

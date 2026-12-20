@@ -86,6 +86,12 @@ const blankProfile = (id: string, first: string, last: string): OwnProfile => ({
   suffix: null,
   gender: null,
   avatar_url: null,
+  phonetic_first_name: null,
+  phonetic_last_name: null,
+  work_email: null,
+  website_url: null,
+  website_kind: null,
+  social_profiles: null,
 });
 
 const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();

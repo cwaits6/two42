@@ -783,7 +783,6 @@ export function SetupWizard({
                     setPhoneMobile(formatPhoneAsYouType(e.target.value));
                     clearError("phone_mobile");
                   }}
-                  placeholder="(555) 123-4567"
                   className="py-5 text-base"
                   {...invalidFieldProps("phone_mobile", errors.phone_mobile)}
                 />
@@ -825,7 +824,6 @@ export function SetupWizard({
                         setPhoneHome(formatPhoneAsYouType(e.target.value));
                         clearError("phone_home");
                       }}
-                      placeholder="(555) 123-4567"
                       className="py-5 text-base"
                       {...invalidFieldProps("phone_home", errors.phone_home)}
                     />
@@ -844,7 +842,6 @@ export function SetupWizard({
                         setPhoneWork(formatPhoneAsYouType(e.target.value));
                         clearError("phone_work");
                       }}
-                      placeholder="(555) 123-4567"
                       className="py-5 text-base"
                       {...invalidFieldProps("phone_work", errors.phone_work)}
                     />
@@ -1050,7 +1047,6 @@ export function SetupWizard({
                   id="occupation"
                   value={occupation}
                   onChange={(e) => setOccupation(e.target.value)}
-                  placeholder="e.g. Teacher, Plumber"
                   className="py-5 text-base"
                 />
               </div>
