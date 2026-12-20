@@ -4152,6 +4152,9 @@ isOneToOne: false
 "person_deletion_outcomes":
 { Args: { "_org_id": string,"_person_id": string }; Returns: Json
                            },
+"photo_url_in_folder":
+{ Args: { "_id": string,"_kind": string,"_org": string,"_url": string }; Returns: boolean
+                           },
 "prayer_request_admits_reader":
 { Args: { "_audience": Database["public"]['Enums']["prayer_audience"],"_author_id": string,"_group_id": string,"_prayer_team_id": string,"_viewer": string }; Returns: boolean
                            },

@@ -581,7 +581,7 @@ begin
     values (_org, 'Unconnected', 5, 6, '4 Pine St', 'Austin') returning id into _family;
   update public.profiles
      set role = 'admin', family_id = _family, relationship = 'primary', phone_mobile = '+15125550177',
-         birth_month = 1, birth_day = 1, avatar_url = 'https://example.test/a.jpg'
+         birth_month = 1, birth_day = 1, avatar_url = format('https://example.test/storage/v1/object/public/avatars/%s/profiles/%s/avatar.jpg', _org, _owner)
    where id = _owner;
   insert into public.records_field_settings (org_id, field, mode)
     select _org, f, 'member' from unnest(array['phone_mobile', 'birthday', 'anniversary', 'address', 'photo']) f;

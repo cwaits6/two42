@@ -1365,6 +1365,19 @@ takes the org from a validated anchor and refuses a key under another org.
 proves the isolation (cross-org read/insert/update/delete all denied, with
 own-org positive controls) and pins the policy shape structurally.
 
+The columns that store a photo's address are held to the row's own folder,
+not only its org: `profiles.avatar_url` must sit under
+`<org_id>/profiles/<id>/`, `family_units.photo_url` under
+`<org_id>/families/<id>/` and `family_members.avatar_url` under
+`<org_id>/family-members/<id>/`, as a public `avatars` URL with one plain file
+segment. Without this a member could point their profile at another member's
+photo in the same church. `BEFORE` triggers check every new value, from every
+writer (request client, service role, `records_apply_copy()`), and refuse with
+`23514`; an unchanged value is not checked, so a row still holding an older
+key shape stays readable as it is
+(`20261231080000_profile_photo_own_folder.sql`,
+`supabase/tests/profile_photo_own_folder_suite.sql`).
+
 **Decision (ADR-3, revised by CWA-59 /
 [#333](https://github.com/cwaits6/two42/issues/333)): both buckets are
 `public => false`; reads go through signed URLs.** The original ADR-3
