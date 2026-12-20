@@ -9428,6 +9428,63 @@ COMMENT ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."social_profile_links"("_profiles" "jsonb") RETURNS "jsonb"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'service', s.service,
+      'name', s.name,
+      'username', _profiles ->> s.service,
+      'url', s.prefix || (_profiles ->> s.service)
+    ) order by s.ord), '[]'::jsonb)
+    from (values
+      (1, 'facebook',  'Facebook',  'https://www.facebook.com/'),
+      (2, 'instagram', 'Instagram', 'https://www.instagram.com/'),
+      (3, 'linkedin',  'LinkedIn',  'https://www.linkedin.com/in/'),
+      (4, 'x',         'X',         'https://x.com/'),
+      (5, 'youtube',   'YouTube',   'https://www.youtube.com/@'),
+      (6, 'tiktok',    'TikTok',    'https://www.tiktok.com/@'),
+      (7, 'threads',   'Threads',   'https://www.threads.com/@'),
+      (8, 'snapchat',  'Snapchat',  'https://www.snapchat.com/add/'),
+      (9, 'pinterest', 'Pinterest', 'https://www.pinterest.com/')
+    ) as s(ord, service, name, prefix)
+   where jsonb_typeof(_profiles) = 'object'
+     and jsonb_typeof(_profiles -> s.service) = 'string';
+$$;
+
+
+ALTER FUNCTION "public"."social_profile_links"("_profiles" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."social_profiles_valid"("_profiles" "jsonb") RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $_$
+  select jsonb_typeof(_profiles) = 'object'
+    and exists (select 1 from jsonb_each(_profiles))
+    and not exists (
+      select 1
+        from jsonb_each(_profiles) e
+       where jsonb_typeof(e.value) <> 'string'
+          or not coalesce(e.value #>> '{}' ~ case e.key
+                when 'facebook'  then '^(?!\.\.?$)[A-Za-z0-9.]{1,50}$'
+                when 'instagram' then '^(?!\.\.?$)[A-Za-z0-9._]{1,30}$'
+                when 'linkedin'  then '^[A-Za-z0-9_-]{2,100}$'
+                when 'x'         then '^[A-Za-z0-9_]{1,15}$'
+                when 'youtube'   then '^[A-Za-z0-9._-]{3,30}$'
+                when 'tiktok'    then '^[A-Za-z0-9._]{2,24}$'
+                when 'threads'   then '^[A-Za-z0-9._]{1,30}$'
+                when 'snapchat'  then '^[A-Za-z0-9._-]{3,15}$'
+                when 'pinterest' then '^[A-Za-z0-9_]{3,30}$'
+              end, false)
+    );
+$_$;
+
+
+ALTER FUNCTION "public"."social_profiles_valid"("_profiles" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") RETURNS integer
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -11621,14 +11678,27 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "suffix" "text",
     "has_login" boolean DEFAULT true NOT NULL,
     "email_group_announcements" boolean DEFAULT true NOT NULL,
+    "phonetic_first_name" "text",
+    "phonetic_last_name" "text",
+    "work_email" "text",
+    "website_url" "text",
+    "website_kind" "text",
+    "social_profiles" "jsonb",
     CONSTRAINT "profiles_birth_day_check" CHECK ((("birth_day" >= 1) AND ("birth_day" <= 31))),
     CONSTRAINT "profiles_birth_month_check" CHECK ((("birth_month" >= 1) AND ("birth_month" <= 12))),
     CONSTRAINT "profiles_birth_year_check" CHECK ((("birth_year" >= 1900) AND ("birth_year" <= 2100))),
     CONSTRAINT "profiles_gender_check" CHECK (("gender" = ANY (ARRAY['male'::"text", 'female'::"text"]))),
+    CONSTRAINT "profiles_phonetic_first_name_check" CHECK (((("char_length"("phonetic_first_name") >= 1) AND ("char_length"("phonetic_first_name") <= 100)) AND ("phonetic_first_name" = "btrim"("phonetic_first_name")))),
+    CONSTRAINT "profiles_phonetic_last_name_check" CHECK (((("char_length"("phonetic_last_name") >= 1) AND ("char_length"("phonetic_last_name") <= 100)) AND ("phonetic_last_name" = "btrim"("phonetic_last_name")))),
     CONSTRAINT "profiles_relationship_check" CHECK (("relationship" = ANY (ARRAY['primary'::"text", 'spouse'::"text", 'child'::"text", 'parent'::"text", 'sibling'::"text", 'other'::"text"]))),
     CONSTRAINT "profiles_role_check" CHECK (("role" = ANY (ARRAY['pending'::"text", 'member'::"text", 'admin'::"text"]))),
+    CONSTRAINT "profiles_social_profiles_check" CHECK ("public"."social_profiles_valid"("social_profiles")),
     CONSTRAINT "profiles_suffix_check" CHECK ((("suffix" IS NULL) OR ((("char_length"("suffix") >= 1) AND ("char_length"("suffix") <= 20)) AND ("suffix" = "btrim"("suffix"))))),
-    CONSTRAINT "profiles_title_check" CHECK ((("title" IS NULL) OR ((("char_length"("title") >= 1) AND ("char_length"("title") <= 40)) AND ("title" = "btrim"("title")))))
+    CONSTRAINT "profiles_title_check" CHECK ((("title" IS NULL) OR ((("char_length"("title") >= 1) AND ("char_length"("title") <= 40)) AND ("title" = "btrim"("title"))))),
+    CONSTRAINT "profiles_website_kind_check" CHECK (("website_kind" = ANY (ARRAY['website'::"text", 'business'::"text"]))),
+    CONSTRAINT "profiles_website_kind_needs_url_check" CHECK ((("website_kind" IS NULL) OR ("website_url" IS NOT NULL))),
+    CONSTRAINT "profiles_website_url_check" CHECK ((("char_length"("website_url") <= 500) AND ("website_url" ~ '^https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(:[0-9]{1,5})?([/?#][^[:space:]]*)?$'::"text") AND (COALESCE(("substring"("website_url", '^https://[^/?#:]+:([0-9]+)'::"text"))::integer, 0) <= 65535))),
+    CONSTRAINT "profiles_work_email_check" CHECK ((("char_length"("work_email") <= 254) AND ("work_email" ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'::"text")))
 );
 
 
@@ -11660,6 +11730,30 @@ COMMENT ON COLUMN "public"."profiles"."has_login" IS 'False for a member a leade
 
 
 COMMENT ON COLUMN "public"."profiles"."email_group_announcements" IS 'False stops announcement emails to this person. Separate from email_announcements, which is the serving switch; only the person can change it.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."phonetic_first_name" IS 'How to say the first name, written as it sounds. Shown under the name in the directory; a saved contact''s phonetic first name.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."phonetic_last_name" IS 'How to say the last name, written as it sounds. Shown under the name in the directory; a saved contact''s phonetic last name.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."work_email" IS 'A work address the person chose to show in the directory. Unlike email, it is not a sign-in address and is not hidden.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."website_url" IS 'One https link the person chose to show in the directory.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."website_kind" IS 'The word shown with website_url: website (also when null) or business.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."social_profiles" IS 'Service to username, one per service, keys from the fixed list in social_profiles_valid(). Never a link: read it through social_profile_links(), which builds the canonical link.';
 
 
 
@@ -12523,7 +12617,13 @@ SELECT
     NULL::"uuid" AS "org_id",
     NULL::"text" AS "suffix",
     NULL::"text" AS "gender",
-    NULL::boolean AS "has_login";
+    NULL::boolean AS "has_login",
+    NULL::"text" AS "phonetic_first_name",
+    NULL::"text" AS "phonetic_last_name",
+    NULL::"text" AS "work_email",
+    NULL::"text" AS "website_url",
+    NULL::"text" AS "website_kind",
+    NULL::"jsonb" AS "social_profiles";
 
 
 ALTER VIEW "public"."profiles_directory" OWNER TO "postgres";
@@ -15509,7 +15609,13 @@ CREATE OR REPLACE VIEW "public"."profiles_directory" WITH ("security_invoker"='t
     "p"."org_id",
     "p"."suffix",
     "p"."gender",
-    "p"."has_login"
+    "p"."has_login",
+    "p"."phonetic_first_name",
+    "p"."phonetic_last_name",
+    "p"."work_email",
+    "p"."website_url",
+    "p"."website_kind",
+    "public"."social_profile_links"("p"."social_profiles") AS "social_profiles"
    FROM (("public"."profiles" "p"
      LEFT JOIN "public"."team_members" "pg" ON ((("p"."id" = "pg"."profile_id") AND ("pg"."org_id" = "p"."org_id"))))
      LEFT JOIN "public"."teams" "mg" ON ((("pg"."team_id" = "mg"."id") AND ("mg"."org_id" = "p"."org_id"))))
@@ -20208,6 +20314,18 @@ GRANT ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid"
 
 
 
+GRANT ALL ON FUNCTION "public"."social_profile_links"("_profiles" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."social_profile_links"("_profiles" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."social_profile_links"("_profiles" "jsonb") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."social_profiles_valid"("_profiles" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."social_profiles_valid"("_profiles" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."social_profiles_valid"("_profiles" "jsonb") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") TO "service_role";
 
@@ -20776,6 +20894,36 @@ GRANT SELECT("has_login") ON TABLE "public"."profiles" TO "authenticated";
 
 GRANT SELECT("email_group_announcements") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("email_group_announcements") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
+GRANT SELECT("phonetic_first_name") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("phonetic_first_name") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
+GRANT SELECT("phonetic_last_name") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("phonetic_last_name") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
+GRANT SELECT("work_email") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("work_email") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
+GRANT SELECT("website_url") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("website_url") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
+GRANT SELECT("website_kind") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("website_kind") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
+GRANT SELECT("social_profiles") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("social_profiles") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
