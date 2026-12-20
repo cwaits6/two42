@@ -31,6 +31,8 @@ export interface PendingJoinRequestRow {
   preferred_name: string | null;
   email: string | null;
   suffix: string | null;
+  /** The request came through an invite link that asks first. */
+  from_invite?: boolean;
 }
 
 /** Tags the function's row with the group it was read for; the row itself carries no group. */

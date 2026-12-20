@@ -105,6 +105,18 @@ describe("POST /api/join/[token]", () => {
     expect(updateEqSpy).not.toHaveBeenCalled();
   });
 
+  it("mails nothing and says the leaders decide when the link asks first", async () => {
+    const { client } = makeClient({ rpc: { data: [{ ...ROW, outcome: "awaiting_leader" }], error: null } });
+    createServiceClient.mockResolvedValue(client);
+
+    const res = await post({ name: "Ada", email: "ada@example.test" });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, emailSent: false, pending: true, awaiting: "leader" });
+    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    expect(sendInviteEmail).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, "joined"])("mails nothing when the redeem outcome is %s", async (outcome) => {
     const { client } = makeClient({ rpc: { data: [{ ...ROW, outcome }], error: null } });
     createServiceClient.mockResolvedValue(client);

@@ -13,6 +13,23 @@ export interface GroupInviteLiveness {
   max_uses: number | null;
 }
 
+/** The per-link setting group_invites.requires_approval, as leaders see it. */
+export const ASK_FIRST_LABEL = "Ask before letting people in";
+export const ASK_FIRST_HELP = "People who use this link wait in Requests until you or another leader approves them.";
+export const ASK_FIRST_TAG = "Asks before letting people in";
+export const QR_OPEN_TEXT = "Scan with a phone camera to join.";
+/** A group's Requests list: people waiting on a link that asks first. */
+export const NEW_TO_TWO42_TAG = "New to two42";
+export const FROM_INVITE_LINK = "from an invite link";
+export const NEW_PERSON_APPROVAL_NOTE = "Approving someone new to two42 emails them a link to set up their account. If your church asks a church admin first, their request goes to a church admin instead.";
+
+/** What POST /api/groups/[groupId]/requests/[requestId] answers. */
+export type AccessReviewReply =
+  | { outcome: "signup_sent" | "church_admin" | "declined" }
+  | { error: string; code?: string };
+
+export const QR_ASK_FIRST_TEXT = "Scan with a phone camera to ask to join. A leader approves each request.";
+
 /** Precedence: revoked beats expired beats used up. */
 export function inviteStatus(
   row: GroupInviteLiveness,
@@ -125,8 +142,9 @@ export function parseInviteLinkPolicy(raw: unknown): InviteLinkPolicy {
 
 /**
  * What POST /api/join/[token] answers, shared with the signup form.
- * `pending` means the church asks a church admin first: the request waits
- * for their approval and no email was sent. Otherwise `emailSent: false`
+ * `pending` means the request waits and no email was sent: for the group's
+ * leaders when `awaiting` is "leader" (the link asks first), otherwise for a
+ * church admin. Otherwise `emailSent: false`
  * means the person was added but the setup email was not sent because the
  * daily-limit reservation was refused: the limit was used up or the check
  * failed. `groupName` is the group the setup link is for: someone already
@@ -134,13 +152,29 @@ export function parseInviteLinkPolicy(raw: unknown): InviteLinkPolicy {
  * link's, or null when the approval names none.
  */
 export type JoinReply =
-  | { success: true; emailSent: boolean; pending?: true; groupName?: string | null }
+  | { success: true; emailSent: boolean; pending?: true; awaiting?: "leader"; groupName?: string | null }
   | { error: string };
 
 export const JOIN_PENDING_TITLE = "Request sent";
 
 export function joinPendingText(groupName: string, email: string): string {
   return `A church admin will review your request to join ${groupName}. When they approve it, we'll email ${email} a link to set up your account.`;
+}
+
+/** The join page through a link that asks first, before and after sending. */
+export function askToJoinTitle(groupName: string): string {
+  return `Ask to join ${groupName}`;
+}
+export const ASK_TO_JOIN_BUTTON = "Send request";
+
+/** After someone new to two42 asks; nothing is emailed until a leader approves. */
+export function leaderPendingText(groupName: string, email: string): string {
+  return `Your request was sent to the leaders of ${groupName}. You'll get an email at ${email} when they let you in.`;
+}
+
+/** After a signed-in member asks; they need only a leader. */
+export function memberLeaderPendingText(groupName: string): string {
+  return `Your request was sent to the leaders of ${groupName}.`;
 }
 
 const JOIN_ERROR_MESSAGES: Record<string, string> = {

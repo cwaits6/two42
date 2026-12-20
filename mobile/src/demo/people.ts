@@ -3,7 +3,7 @@
 // Who is in which group, the people added and the labels are the backend's, so the Directory
 // reads back what these pages write. The requesters and the links are the demo's own.
 import type { WriteResult } from "@/data/backend";
-import type { InviteLink, JoinRequest, Membership, PeopleBackend } from "@/data/peopleBackend";
+import type { InviteLink, JoinRequest, Membership, NewPersonRequest, PeopleBackend } from "@/data/peopleBackend";
 import { expiresAtFromPreset, maxUsesFromPreset } from "@/shared/invites";
 import { NO_PENDING_TEXT } from "@/shared/joining";
 import { labelFormErrors } from "@/shared/labelForm";
@@ -70,6 +70,7 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       {
         id: "9c000000-0000-0000-0000-000000000001",
         token: "demo-group-b-invite",
+        requires_approval: false,
         created_at: new Date(Date.now() - 5 * DAY_MS).toISOString(),
         expires_at: null,
         max_uses: null,
@@ -77,6 +78,16 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
         uses: 2,
         creator: { first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null },
         creatorId: "a0000000-0000-0000-0000-000000000116",
+      },
+    ],
+  };
+  const newPeople: Record<string, NewPersonRequest[]> = {
+    [GROUP_B]: [
+      {
+        id: "9b000000-0000-0000-0002-000000000001",
+        created_at: new Date(Date.now() - DAY_MS).toISOString(),
+        name: "Nora Placeholder",
+        email: "nora.placeholder@example.test",
       },
     ],
   };
@@ -108,11 +119,16 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
   return {
     async groupToDo(_viewer, group) {
       if (!group.isLeader) return [];
-      return todoRows((requests[group.groupId] ?? []).length, [], [], [], group.groupId, todayIn(ZONE));
+      const waiting = (requests[group.groupId] ?? []).length + (newPeople[group.groupId] ?? []).length;
+      return todoRows(waiting, [], [], [], group.groupId, todayIn(ZONE));
     },
 
     async joinRequests(_viewer, groupId) {
-      return { requests: (requests[groupId] ?? []).map(({ profileId: _, ...request }) => request), emptyText: NO_PENDING_TEXT };
+      return {
+        requests: (requests[groupId] ?? []).map(({ profileId: _, ...request }) => request),
+        newPeople: [...(newPeople[groupId] ?? [])],
+        emptyText: NO_PENDING_TEXT,
+      };
     },
 
     async reviewJoinRequest(requestId, approve) {
@@ -129,14 +145,29 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       return { ok: false, message: "That request is no longer pending.", gone: true };
     },
 
+    async reviewNewPersonRequest(groupId, requestId, approve) {
+      const waiting = newPeople[groupId] ?? [];
+      if (!waiting.some((r) => r.id === requestId)) return { ok: false, message: "That request is no longer pending.", gone: true };
+      newPeople[groupId] = waiting.filter((r) => r.id !== requestId);
+      return { ok: true, outcome: approve ? "signup_sent" : "declined" };
+    },
+
+    async setInviteAskFirst(groupId, inviteId, askFirst) {
+      const found = (invites[groupId] ?? []).find((i) => i.id === inviteId && i.revoked_at === null);
+      if (!found) return { ok: false, message: "Couldn't change the link. Try again." };
+      found.requires_approval = askFirst;
+      return { ok: true };
+    },
+
     async inviteLinks(_viewer, groupId) {
       return (invites[groupId] ?? []).map(({ creatorId: _, ...invite }) => ({ ...invite }));
     },
 
-    async addInviteLink(_viewer, groupId, expiry, uses) {
+    async addInviteLink(_viewer, groupId, expiry, uses, askFirst) {
       const invite = {
         id: newId("9c"),
         token: `demo-${next}-${groupId.slice(-4)}`,
+        requires_approval: askFirst,
         created_at: new Date().toISOString(),
         expires_at: expiresAtFromPreset(expiry, new Date()),
         max_uses: maxUsesFromPreset(uses),

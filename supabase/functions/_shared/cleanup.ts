@@ -176,6 +176,15 @@ export async function cleanUpOrg(
       .eq("status", "denied")
       .lt("reviewed_at", expired));
 
+  // A leader's no to someone who asked through an invite link.
+  await remove("accessRequests", "access_requests declined by a leader", () =>
+    supabase
+      .from("access_requests")
+      .delete({ count: "exact" })
+      .eq("org_id", orgId)
+      .eq("status", "leader_declined")
+      .lt("reviewed_at", expired));
+
   // Founding admin rows carry approved_role and are the only record of a new
   // church's first admin, so a null role is what makes a row eligible. A used
   // setup link has a null signup_token and belongs to someone who joined.

@@ -744,7 +744,8 @@ goes through:
 - `review_group_join_request(_request_id, _approve)` — org from the
   caller's own `profiles` row; the request is selected by id **and** that
   org with `for update`, and the caller must hold its group's `members`
-  permission (every leader does) or be an org admin, else `GJ004` (the same as a missing id). Approve writes the
+  permission (every leader does) or be an org admin, else `GJ004` (the same as a missing id), as is a
+  request filed through an invite link since revoked. Approve writes the
   membership and marks the row in one transaction.
 
 `pending_group_join_requests(_group_id)` is the list for holders of the

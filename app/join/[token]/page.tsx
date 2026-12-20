@@ -5,7 +5,7 @@ import { InvalidLink } from "@/app/(auth)/_components/InvalidLink";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
-import { INVITE_INVALID_HELP } from "@/lib/groups/invites";
+import { askToJoinTitle, INVITE_INVALID_HELP } from "@/lib/groups/invites";
 import { groupInviteViewer, loadGroupInvite } from "@/lib/groups/inviteLookup";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
@@ -31,7 +31,12 @@ const loadInvite = cache(async (token: string) => {
 export async function generateMetadata({ params }: PageProps) {
   const { token } = await params;
   const lookup = await loadInvite(token);
-  const title = lookup.kind === "live" ? `Join ${lookup.invite.groupName}` : "Join a group";
+  const title =
+    lookup.kind !== "live"
+      ? "Join a group"
+      : lookup.invite.asksFirst
+        ? askToJoinTitle(lookup.invite.groupName)
+        : `Join ${lookup.invite.groupName}`;
   return pageTitle(title);
 }
 
@@ -55,18 +60,23 @@ export default async function JoinByInvitePage({ params }: PageProps) {
 
   const { invite } = lookup;
   const user = await getOptionalUser();
+  const joinTitle = invite.asksFirst ? askToJoinTitle(invite.groupName) : `Join ${invite.groupName}`;
 
   if (!user) {
     return (
       <AuthShell
         eyebrow={EYEBROW}
-        title={`Join ${invite.groupName}`}
-        kicker={`${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and we'll email you a link to set up your account.`}
+        title={joinTitle}
+        kicker={
+          invite.asksFirst
+            ? `${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and a leader will review your request.`
+            : `${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and we'll email you a link to set up your account.`
+        }
         altPrompt="Already have an account?"
         altLabel="Sign in"
         altHref={`/login?redirect=${encodeURIComponent(`/join/${token}`)}`}
       >
-        <InviteSignupForm token={token} groupName={invite.groupName} />
+        <InviteSignupForm token={token} groupName={invite.groupName} asksFirst={invite.asksFirst} />
       </AuthShell>
     );
   }
@@ -118,10 +128,15 @@ export default async function JoinByInvitePage({ params }: PageProps) {
   return (
     <AuthShell
       eyebrow={EYEBROW}
-      title={`Join ${invite.groupName}`}
+      title={joinTitle}
       kicker={`You're invited to ${invite.groupName} at ${invite.orgName}.`}
     >
-      <JoinGroupButton token={token} groupId={invite.groupId} groupName={invite.groupName} />
+      <JoinGroupButton
+        token={token}
+        groupId={invite.groupId}
+        groupName={invite.groupName}
+        asksFirst={invite.asksFirst}
+      />
     </AuthShell>
   );
 }

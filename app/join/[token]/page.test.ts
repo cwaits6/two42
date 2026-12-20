@@ -10,6 +10,7 @@ const INVITE_ROW = {
   expires_at: null,
   max_uses: null,
   revoked_at: null,
+  requires_approval: false,
   groups: { name: "Tuesday Table" },
   organizations: { name: "Grace Fellowship", branding: {} },
 };
@@ -46,5 +47,17 @@ describe("JoinByInvitePage signed out", () => {
 
     expect(html).toContain("Join Tuesday Table");
     expect(html).toContain(`href="/login?redirect=${encodeURIComponent(`/join/${TOKEN}`)}"`);
+  });
+
+  it("asks to join through a link that asks first", async () => {
+    INVITE_ROW.requires_approval = true;
+    try {
+      const page = await JoinByInvitePage({ params: Promise.resolve({ token: TOKEN }) });
+      const html = renderToStaticMarkup(page as ReactElement);
+      expect(html).toContain("Ask to join Tuesday Table");
+      expect(html).toContain("a leader will review your request");
+    } finally {
+      INVITE_ROW.requires_approval = false;
+    }
   });
 });

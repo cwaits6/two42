@@ -4,7 +4,7 @@ import type { Relationship } from "@/supabase/functions/_shared/relationships";
 
 export type UserRole = "pending" | "member" | "admin";
 
-export type AccessRequestStatus = "pending" | "approved" | "denied";
+export type AccessRequestStatus = "pending" | "approved" | "denied" | "awaiting_leader" | "leader_declined";
 
 export type RsvpStatus = "yes" | "no" | "maybe";
 

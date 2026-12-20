@@ -856,5 +856,66 @@ select is(current_setting('gd.s9_update_err'), '42501',
 select is(current_setting('gd.s9_delete_err'), '42501',
   'a leader cannot delete a join request directly: the table grants no DELETE');
 
+-- ── Requests from an invite link that asks first ────────────────────────────
+-- lurker_a follows a gated link into A2, which is open: the link asks
+-- anyway, and the request is reviewed like any other. Another group's
+-- leader and another church's admin cannot decide it, and its row says
+-- where it came from. lurker_a leaves the group again at the end so the
+-- suite's "in no group" fixture holds for anything after this block.
+do $$
+declare
+  org_a uuid := current_setting('gd.org_a')::uuid;
+  grp_a2 uuid := current_setting('gd.grp_a2')::uuid;
+  member_a3 uuid := current_setting('gd.member_a3')::uuid;
+  lurker_a uuid := current_setting('gd.lurker_a')::uuid;
+  tok uuid; outcome text; req uuid; from_invite text;
+  other_leader_err text := 'none'; b_err text := 'none'; review text; member_before int; member_after int;
+begin
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a2, member_a3, true) returning token into tok;
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', lurker_a)::text, true);
+  outcome := public.group_invite_join(tok);
+  select count(*) into member_before from public.group_members where group_id = grp_a2 and profile_id = lurker_a;
+
+  reset role;
+  select r.id into req from public.group_join_requests r
+    where r.group_id = grp_a2 and r.profile_id = lurker_a and r.status = 'pending';
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gd.leader_a1'))::text, true);
+  begin perform public.review_group_join_request(req, true);
+  exception when others then other_leader_err := sqlstate; end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gd.owner_b'))::text, true);
+  begin perform public.review_group_join_request(req, true);
+  exception when others then b_err := sqlstate; end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', member_a3)::text, true);
+  select r.from_invite::text into from_invite from public.pending_group_join_requests(grp_a2) r where r.id = req;
+  review := public.review_group_join_request(req, true);
+  reset role;
+  select count(*) into member_after from public.group_members where group_id = grp_a2 and profile_id = lurker_a;
+  delete from public.group_members where group_id = grp_a2 and profile_id = lurker_a;
+
+  perform set_config('gd.gl_outcome', outcome, true);
+  perform set_config('gd.gl_before', member_before::text, true);
+  perform set_config('gd.gl_other_leader_err', other_leader_err, true);
+  perform set_config('gd.gl_b_err', b_err, true);
+  perform set_config('gd.gl_from_invite', coalesce(from_invite, 'none'), true);
+  perform set_config('gd.gl_review', review, true);
+  perform set_config('gd.gl_after', member_after::text, true);
+end $$;
+
+select is(current_setting('gd.gl_outcome'), 'requested',
+  'a gated invite link into an open group files a request instead of joining');
+select is(current_setting('gd.gl_before')::int, 0, 'nobody is in the group before a leader approves');
+select is(current_setting('gd.gl_other_leader_err'), 'GJ004', 'another group''s leader cannot decide the request');
+select is(current_setting('gd.gl_b_err'), 'GJ004', 'another church''s admin cannot decide the request');
+select is(current_setting('gd.gl_from_invite'), 'true', 'the group''s list marks the request as from an invite link');
+select is(current_setting('gd.gl_review'), 'approved', 'the group''s leader approves it');
+select is(current_setting('gd.gl_after')::int, 1, 'and the member is in the group');
+
 select * from finish();
 rollback;

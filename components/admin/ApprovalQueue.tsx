@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Inbox, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/states/EmptyState";
@@ -8,6 +9,8 @@ import { EmptyState } from "@/components/states/EmptyState";
 export interface ApprovalQueueRow {
   id: string;
   title: string;
+  /** A short label beside the title, e.g. what kind of request it is. */
+  tag?: string;
   subtitle?: string;
   /** A plain line about the request, e.g. where it came from. */
   note?: string;
@@ -52,7 +55,14 @@ export function ApprovalQueue({
           <CardContent>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-xl font-semibold">{row.title}</p>
+                {row.tag ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="text-xl font-semibold">{row.title}</p>
+                    <Badge variant="secondary">{row.tag}</Badge>
+                  </div>
+                ) : (
+                  <p className="text-xl font-semibold">{row.title}</p>
+                )}
                 {row.subtitle && (
                   <p className="break-words text-base text-muted-foreground">{row.subtitle}</p>
                 )}

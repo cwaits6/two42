@@ -98,6 +98,7 @@ describe("invite links", () => {
   const invite = (over: Partial<InviteLink>): InviteLink => ({
     id: "i1",
     token: "abc123",
+    requires_approval: false,
     created_at: "2026-12-01T00:00:00Z",
     expires_at: null,
     max_uses: null,

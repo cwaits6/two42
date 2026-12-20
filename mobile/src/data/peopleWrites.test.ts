@@ -56,22 +56,22 @@ describe("reviewJoinRequest", () => {
 describe("invite links", () => {
   it("adds a link with the presets' expiry and uses, as the viewer", async () => {
     const now = new Date("2026-12-01T12:00:00Z");
-    const row = { id: "i1", token: "t", created_at: now.toISOString(), expires_at: "x", max_uses: 1, revoked_at: null };
+    const row = { id: "i1", token: "t", created_at: now.toISOString(), expires_at: "x", max_uses: 1, revoked_at: null, requires_approval: true };
     const { client, statements } = recordingClient(() => ok(row));
-    await expect(addInviteLink(client, viewer, "g1", "7d", "1", now)).resolves.toEqual({
+    await expect(addInviteLink(client, viewer, "g1", "7d", "1", true, now)).resolves.toEqual({
       ok: true,
       invite: { ...row, uses: 0, creator: null },
     });
     expect(statements[0]).toMatchObject({
       table: "group_invites",
       op: "insert",
-      values: { group_id: "g1", created_by: "u1", expires_at: "2026-12-08T12:00:00.000Z", max_uses: 1 },
+      values: { group_id: "g1", created_by: "u1", expires_at: "2026-12-08T12:00:00.000Z", max_uses: 1, requires_approval: true },
     });
   });
 
   it("says so when the link isn't added", async () => {
     const { client } = recordingClient(() => failed());
-    await expect(addInviteLink(client, viewer, "g1", "never", "unlimited")).resolves.toEqual({
+    await expect(addInviteLink(client, viewer, "g1", "never", "unlimited", false)).resolves.toEqual({
       ok: false,
       message: "Couldn't add the link. Try again.",
     });

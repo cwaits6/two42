@@ -71,6 +71,8 @@ jest.mock("@/services", () => ({
     waitingJoinRequests: jest.fn(),
     joinRequests: jest.fn(),
     reviewJoinRequest: jest.fn(),
+    reviewNewPersonRequest: jest.fn(),
+    setInviteAskFirst: jest.fn(),
     inviteLinks: jest.fn(),
     addInviteLink: jest.fn(),
     revokeInviteLink: jest.fn(),
@@ -147,7 +149,7 @@ describe("Requests", () => {
   const request = { id: "r1", created_at: "2026-12-01T15:00:00Z", first_name: "Rhea", last_name: "Samplewood", preferred_name: null, suffix: null, email: "rhea@example.test" };
 
   it("approves through the backend and says who joined", async () => {
-    b.joinRequests.mockResolvedValue({ requests: [request], emptyText: "No pending requests." });
+    b.joinRequests.mockResolvedValue({ requests: [request], newPeople: [], emptyText: "No pending requests." });
     b.reviewJoinRequest.mockResolvedValue({ ok: true });
     await withGroup(<RequestsList />);
     expect(await screen.findByText("Requested Dec 1, 2026")).toBeTruthy();
@@ -158,7 +160,7 @@ describe("Requests", () => {
   });
 
   it("drops a request decided elsewhere and says so", async () => {
-    b.joinRequests.mockResolvedValue({ requests: [request], emptyText: "No pending requests." });
+    b.joinRequests.mockResolvedValue({ requests: [request], newPeople: [], emptyText: "No pending requests." });
     b.reviewJoinRequest.mockResolvedValue({ ok: false, message: "That request is no longer pending.", gone: true });
     await withGroup(<RequestsList />);
     await fireEvent.press(await screen.findByLabelText("Decline Rhea Samplewood"));
@@ -166,15 +168,33 @@ describe("Requests", () => {
     expect(screen.queryByText("Rhea Samplewood")).toBeNull();
   });
 
+  it("lists someone new to two42 with the tag and approves them through the web route", async () => {
+    b.joinRequests.mockResolvedValue({
+      requests: [{ ...request, from_invite: true }],
+      newPeople: [{ id: "a1", created_at: "2026-12-02T15:00:00Z", name: "Nora Placeholder", email: "nora@example.test" }],
+      emptyText: "No pending requests.",
+    });
+    b.reviewNewPersonRequest.mockResolvedValue({ ok: true, outcome: "signup_sent" });
+    await withGroup(<RequestsList />);
+    expect(await screen.findByText("New to two42")).toBeTruthy();
+    expect(screen.getByText("Approving someone new to two42 emails them a link to set up their account. If your church asks a church admin first, their request goes to a church admin instead.")).toBeTruthy();
+    expect(screen.getByText("Requested Dec 1, 2026 · from an invite link")).toBeTruthy();
+    expect(screen.getByText("Requested Dec 2, 2026 · from an invite link")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Approve Nora Placeholder"));
+    expect(b.reviewNewPersonRequest).toHaveBeenCalledWith("g1", "a1", true);
+    expect(await screen.findByText("Approved. Nora Placeholder will get an email to set up their account.")).toBeTruthy();
+    expect(b.reviewJoinRequest).not.toHaveBeenCalled();
+  });
+
   it("shows the policy's empty sentence", async () => {
-    b.joinRequests.mockResolvedValue({ requests: [], emptyText: "Requests are approved automatically while anyone can join." });
+    b.joinRequests.mockResolvedValue({ requests: [], newPeople: [], emptyText: "Requests are approved automatically while anyone can join." });
     await withGroup(<RequestsList />);
     expect(await screen.findByText("Requests are approved automatically while anyone can join.")).toBeTruthy();
   });
 });
 
 describe("Invite links", () => {
-  const link = { id: "i1", token: "abc", created_at: "2026-12-01T00:00:00Z", expires_at: null, max_uses: null, revoked_at: null, uses: 0, creator: null };
+  const link = { id: "i1", token: "abc", requires_approval: false, created_at: "2026-12-01T00:00:00Z", expires_at: null, max_uses: null, revoked_at: null, uses: 0, creator: null };
 
   it("shares the link through the share sheet", async () => {
     const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
@@ -204,7 +224,28 @@ describe("Invite links", () => {
     await fireEvent.press(screen.getByLabelText("10 people"));
     await fireEvent.press(screen.getByText("Add"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
-    expect(b.addInviteLink).toHaveBeenCalledWith(viewer, "g1", "7d", "10");
+    expect(b.addInviteLink).toHaveBeenCalledWith(viewer, "g1", "7d", "10", false);
+  });
+
+  it("adds a link that asks before letting people in", async () => {
+    b.addInviteLink.mockResolvedValue({ ok: true, invite: { ...link, requires_approval: true } });
+    await withGroup(<AddInviteLink />);
+    expect(screen.getByText("People who use this link wait in Requests until you or another leader approves them.")).toBeTruthy();
+    await fireEvent(screen.getByTestId("invite-ask-first"), "valueChange", true);
+    await fireEvent.press(screen.getByText("Add"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.addInviteLink).toHaveBeenCalledWith(viewer, "g1", "never", "unlimited", true);
+  });
+
+  it("tags a link that asks first and turns it off in place", async () => {
+    b.inviteLinks.mockResolvedValue([{ ...link, requires_approval: true }]);
+    b.setInviteAskFirst.mockResolvedValue({ ok: true });
+    await withGroup(<InviteLinks />);
+    expect(await screen.findByText("Asks before letting people in")).toBeTruthy();
+    await fireEvent(screen.getByTestId("invite-ask-first-i1"), "valueChange", false);
+    expect(b.setInviteAskFirst).toHaveBeenCalledWith("g1", "i1", false);
+    expect(await screen.findByText("Link updated.")).toBeTruthy();
+    expect(screen.queryByText("Asks before letting people in")).toBeNull();
   });
 });
 

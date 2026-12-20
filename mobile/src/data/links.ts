@@ -18,6 +18,8 @@ export type GroupInvite = LinkRead<{
   groupId: string;
   groupName: string;
   orgName: string;
+  /** The link asks before letting people in; false from a server that doesn't say. */
+  asksFirst: boolean;
   viewer: "signed_out" | "different_account" | "member" | "can_join";
 }>;
 
@@ -30,12 +32,13 @@ export type HouseholdInvite = LinkRead<{
 }>;
 
 /**
- * `pending`: the church asks a church admin first, so the request waits and no email was sent.
+ * `pending`: the request waits and no email was sent, for the group's leaders when `awaiting` is
+ * "leader" (the link asks first), otherwise for a church admin.
  * Otherwise `emailSent: false`: the person is added but the setup email waits for the church's daily limit.
  * `groupName`: the group the setup link is for when the answer names it, null when it is for no group.
  */
 export type InviteRequestResult =
-  | { ok: true; emailSent: boolean; pending?: true; groupName?: string | null }
+  | { ok: true; emailSent: boolean; pending?: true; awaiting?: "leader"; groupName?: string | null }
   | { ok: false; message: string };
 
 export type InviteJoinResult = { ok: true; outcome: "joined" | "requested" | "other" } | { ok: false; message: string };
@@ -145,7 +148,7 @@ export async function groupInvite(client: SupabaseClient, token: string): Promis
     if (!groupId || !groupName || !orgName || !viewer) {
       return { kind: "failed", reference: logError("Group invite preview unreadable", undefined, { route: GROUP_ROUTE, step: "preview" }) };
     }
-    return { kind: "live", groupId, groupName, orgName, viewer };
+    return { kind: "live", groupId, groupName, orgName, asksFirst: field(body, "asksFirst") === true, viewer };
   } catch (error) {
     return { kind: "failed", reference: logError("Group invite preview failed", error, { route: GROUP_ROUTE, step: "preview" }) };
   }
@@ -168,7 +171,11 @@ export async function requestGroupInvite(
   try {
     const answer = await callWeb(client, `/api/join/${encodeURIComponent(token)}`, post({ name, email }), false);
     if (answer.status === 200) {
-      if (field(answer.body, "pending") === true) return { ok: true, emailSent: false, pending: true };
+      if (field(answer.body, "pending") === true) {
+        return field(answer.body, "awaiting") === "leader"
+          ? { ok: true, emailSent: false, pending: true, awaiting: "leader" }
+          : { ok: true, emailSent: false, pending: true };
+      }
       const named = field(answer.body, "groupName");
       return {
         ok: true,

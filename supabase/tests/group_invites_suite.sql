@@ -169,7 +169,8 @@ select is(
 select is(
   (select coalesce(array_agg(cmd order by cmd), '{}') from pg_catalog.pg_policies
      where schemaname = 'public' and tablename = 'group_invites' and permissive = 'PERMISSIVE'),
-  array['INSERT', 'SELECT', 'UPDATE'], 'group_invites has SELECT, INSERT and UPDATE policies and no DELETE');
+  array['INSERT', 'SELECT', 'UPDATE', 'UPDATE'],
+  'group_invites has SELECT, INSERT and two UPDATE policies (revoke, change approval) and no DELETE');
 select is(
   (select coalesce(array_agg(cmd order by cmd), '{}') from pg_catalog.pg_policies
      where schemaname = 'public' and tablename = 'group_invite_uses' and permissive = 'PERMISSIVE'),
@@ -849,6 +850,670 @@ select is(
   (select count(*)::int from public.group_members
      where group_id = current_setting('gi.grp_c1')::uuid and profile_id = current_setting('gi.s7_plain')::uuid),
   1, 'positive control: the one-group fallback still enrols an ordinary approved signup');
+
+-- ── 8. Links that ask before letting people in ──────────────────────────────
+-- manager_a holds the members permission in A1 without leading it; plain_a is
+-- a member of org A in no group. Org A has three groups, so no signup below
+-- can be enrolled by the one-group fallback.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  manager_a uuid := gen_random_uuid();
+  plain_a uuid := gen_random_uuid();
+begin
+  insert into public.access_requests (org_id, name, email, status) values
+    (org_a, 'Manager A', 'manager-a@group-invites.example.test', 'approved'),
+    (org_a, 'Plain A', 'plain-a@group-invites.example.test', 'approved');
+  insert into auth.users (id, email) values
+    (manager_a, 'manager-a@group-invites.example.test'),
+    (plain_a, 'plain-a@group-invites.example.test');
+  insert into public.group_members (org_id, group_id, profile_id, role)
+    values (org_a, grp_a1, manager_a, 'member');
+  insert into public.group_member_permissions (org_id, group_id, profile_id, permission, granted_by)
+    values (org_a, grp_a1, manager_a, 'members', leader_a1);
+  perform set_config('gi.manager_a', manager_a::text, true);
+  perform set_config('gi.plain_a', plain_a::text, true);
+end $$;
+
+select col_not_null('public', 'group_invites', 'requires_approval', 'requires_approval is NOT NULL');
+select col_default_is('public', 'group_invites', 'requires_approval', 'false',
+  'requires_approval defaults to off, so new and existing links admit as before');
+-- Scoped to this suite's churches: the shared local stack can hold gated
+-- links made by other runs.
+select is(
+  (select count(*)::int from public.group_invites
+   where requires_approval
+     and org_id in (current_setting('gi.org_a')::uuid, current_setting('gi.org_b')::uuid)),
+  0, 'every link made without the setting reads off');
+select ok(has_column_privilege('authenticated', 'public.group_invites', 'requires_approval', 'UPDATE'),
+  'authenticated may update requires_approval');
+select ok(not has_column_privilege('authenticated', 'public.group_invites', 'max_uses', 'UPDATE'),
+  'and still no other setting of a link');
+select ok(
+  has_function_privilege('authenticated', 'public.review_group_access_request(uuid, uuid, boolean)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.review_group_access_request(uuid, uuid, boolean)', 'EXECUTE')
+  and not has_function_privilege('service_role', 'public.review_group_access_request(uuid, uuid, boolean)', 'EXECUTE'),
+  'review_group_access_request: authenticated only');
+select ok(
+  has_function_privilege('authenticated', 'public.pending_group_access_requests(uuid)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.pending_group_access_requests(uuid)', 'EXECUTE'),
+  'pending_group_access_requests: authenticated, not anon');
+select ok(
+  (select prosecdef and proconfig @> array['search_path=""']
+     from pg_proc where oid = 'public.review_group_access_request(uuid, uuid, boolean)'::regprocedure),
+  'review_group_access_request is SECURITY DEFINER with an empty search_path');
+
+-- Who may turn it on and off.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  link uuid; tok uuid; made_on uuid;
+  leader_rows int; manager_off_rows int; manager_rows int; plain_rows int;
+  manager_off_value boolean; b_admin_rows int; other_leader_rows int;
+  minted_on boolean;
+  revoked_rows int; revoked_toggle_err text; unrevoke_err text;
+begin
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+
+  -- Made with it on.
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  insert into public.group_invites (group_id, created_by, requires_approval) values (grp_a1, leader_a1, true)
+    returning id into made_on;
+  select requires_approval into minted_on from public.group_invites where id = made_on;
+
+  insert into public.group_invites (group_id, created_by) values (grp_a1, leader_a1)
+    returning id, token into link, tok;
+  with u as (update public.group_invites set requires_approval = true where id = link returning 1)
+    select count(*) into leader_rows from u;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.manager_a'))::text, true);
+  with u as (update public.group_invites set requires_approval = false where id = link returning 1)
+    select count(*) into manager_off_rows from u;
+  select requires_approval into manager_off_value from public.group_invites where id = link;
+  with u as (update public.group_invites set requires_approval = true where id = link returning 1)
+    select count(*) into manager_rows from u;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.plain_a'))::text, true);
+  with u as (update public.group_invites set requires_approval = false where id = link returning 1)
+    select count(*) into plain_rows from u;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a2'))::text, true);
+  with u as (update public.group_invites set requires_approval = false where id = link returning 1)
+    select count(*) into other_leader_rows from u;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_b'))::text, true);
+  with u as (update public.group_invites set requires_approval = false where id = link returning 1)
+    select count(*) into b_admin_rows from u;
+
+  -- A revoked link's setting is left alone, and revoking it stays final.
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  with u as (update public.group_invites set revoked_at = now() where id = made_on returning 1)
+    select count(*) into revoked_rows from u;
+  begin
+    update public.group_invites set requires_approval = false where id = made_on;
+    revoked_toggle_err := 'none';
+  exception when others then revoked_toggle_err := sqlstate; end;
+  begin
+    update public.group_invites set revoked_at = null, requires_approval = false where id = made_on;
+    unrevoke_err := 'none';
+  exception when others then unrevoke_err := sqlstate; end;
+
+  reset role;
+  perform set_config('gi.s8_link', link::text, true);
+  perform set_config('gi.s8_token', tok::text, true);
+  perform set_config('gi.s8_made_on', made_on::text, true);
+  perform set_config('gi.s8_minted_on', minted_on::text, true);
+  perform set_config('gi.s8_leader_rows', leader_rows::text, true);
+  perform set_config('gi.s8_manager_off_rows', manager_off_rows::text, true);
+  perform set_config('gi.s8_manager_off_value', manager_off_value::text, true);
+  perform set_config('gi.s8_manager_rows', manager_rows::text, true);
+  perform set_config('gi.s8_plain_rows', plain_rows::text, true);
+  perform set_config('gi.s8_other_leader_rows', other_leader_rows::text, true);
+  perform set_config('gi.s8_b_admin_rows', b_admin_rows::text, true);
+  perform set_config('gi.s8_revoked_rows', revoked_rows::text, true);
+  perform set_config('gi.s8_revoked_toggle_err', revoked_toggle_err, true);
+  perform set_config('gi.s8_unrevoke_err', unrevoke_err, true);
+end $$;
+
+select is(current_setting('gi.s8_minted_on'), 'true', 'a leader makes a link with it on');
+select is(current_setting('gi.s8_leader_rows')::int, 1, 'the leader turns it on for an existing link (one row)');
+select is(current_setting('gi.s8_manager_off_rows')::int, 1,
+  'someone with the members permission, not leading the group, turns it off (one row)');
+select is(current_setting('gi.s8_manager_off_value'), 'false', 'and the link no longer asks first');
+select is(current_setting('gi.s8_manager_rows')::int, 1,
+  'and turns it back on (one row)');
+select is(current_setting('gi.s8_plain_rows')::int, 0, 'a plain member changes no link');
+select is(current_setting('gi.s8_other_leader_rows')::int, 0, 'another group''s leader changes no link');
+select is(current_setting('gi.s8_b_admin_rows')::int, 0, 'another church''s admin changes no link');
+select is(current_setting('gi.s8_revoked_rows')::int, 1, 'positive control: the leader revokes the link made with it on');
+select is(current_setting('gi.s8_revoked_toggle_err'), '42501', 'a revoked link''s setting cannot be changed');
+select is(current_setting('gi.s8_unrevoke_err'), '42501', 'nor can the link be revived while changing it');
+select is(
+  (select requires_approval::text || ':' || (revoked_at is not null)::text
+     from public.group_invites where id = current_setting('gi.s8_made_on')::uuid),
+  'true:true', 'the revoked link keeps its setting and stays revoked');
+select throws_ok(
+  format($q$ update public.group_invites set revoked_at = null where id = %L $q$, current_setting('gi.s8_made_on')),
+  '42501', null, 'even the owner cannot clear revoked_at: revoking is final');
+
+-- Someone new to two42 through a gated link: a request waits, nothing is mailed.
+do $$
+declare
+  tok uuid := current_setting('gi.s8_token')::uuid;
+  r record; r2 record;
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  capped uuid; capped_tok uuid; capped_err text := 'none';
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  select * into r from public.group_invite_redeem(tok, 'Asker One', 'asker-one@group-invites.example.test', 'tok-asker-1', now() + interval '7 days');
+  select * into r2 from public.group_invite_redeem(tok, 'Asker One', 'asker-one@group-invites.example.test', 'tok-asker-1b', now() + interval '7 days');
+  perform public.group_invite_redeem(tok, 'Asker Two', 'asker-two@group-invites.example.test', 'tok-asker-2', now() + interval '7 days');
+  perform public.group_invite_redeem(tok, 'Asker Three', 'asker-three@group-invites.example.test', 'tok-asker-3', now() + interval '7 days');
+
+  -- A request is a use: a one-use gated link takes one request.
+  insert into public.group_invites (org_id, group_id, created_by, max_uses, requires_approval)
+    values (org_a, grp_a1, leader_a1, 1, true) returning id, token into capped, capped_tok;
+  perform public.group_invite_redeem(capped_tok, 'Capped One', 'capped-one@group-invites.example.test', 'tok-capped-1', now() + interval '7 days');
+  begin
+    perform public.group_invite_redeem(capped_tok, 'Capped Two', 'capped-two@group-invites.example.test', 'tok-capped-2', now() + interval '7 days');
+  exception when others then capped_err := sqlstate; end;
+
+  perform set_config('gi.s8_outcome', r.outcome, true);
+  perform set_config('gi.s8_group', r.group_id::text, true);
+  perform set_config('gi.s8_request', r.access_request_id::text, true);
+  perform set_config('gi.s8_request_again', r2.access_request_id::text, true);
+  perform set_config('gi.s8_again_outcome', r2.outcome, true);
+  perform set_config('gi.s8_capped', capped::text, true);
+  perform set_config('gi.s8_capped_err', capped_err, true);
+end $$;
+
+select is(current_setting('gi.s8_outcome'), 'awaiting_leader', 'a gated link answers awaiting_leader');
+select is(current_setting('gi.s8_group'), current_setting('gi.grp_a1'), 'and names the link''s group');
+select is(current_setting('gi.s8_again_outcome') || ':' || (current_setting('gi.s8_request_again') = current_setting('gi.s8_request'))::text,
+  'awaiting_leader:true', 'sending the form again keeps the same waiting request');
+select is(
+  (select status || ':' || coalesce(signup_token, 'no-token') || ':' || coalesce(reviewed_by::text, 'nobody')
+      || ':' || (group_id = current_setting('gi.grp_a1')::uuid)::text
+      || ':' || (group_invite_id = current_setting('gi.s8_link')::uuid)::text
+     from public.access_requests where id = current_setting('gi.s8_request')::uuid),
+  'awaiting_leader:no-token:nobody:true:true',
+  'the request waits for a leader, holds no setup token, and names the group and link');
+select is(
+  (select string_agg(outcome, ',') from public.group_invite_uses
+     where invite_id = current_setting('gi.s8_link')::uuid and email = 'asker-one@group-invites.example.test'),
+  'requested', 'one use, recorded as requested');
+select is(current_setting('gi.s8_capped_err'), 'GI001', 'a one-use gated link stops after one request');
+
+-- Who sees the waiting requests.
+do $$
+declare
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_n int; manager_n int; plain_n int; other_leader_n int; b_admin_n int; admin_n int;
+begin
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  select count(*) into leader_n from public.pending_group_access_requests(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.manager_a'))::text, true);
+  select count(*) into manager_n from public.pending_group_access_requests(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_a'))::text, true);
+  select count(*) into admin_n from public.pending_group_access_requests(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.plain_a'))::text, true);
+  select count(*) into plain_n from public.pending_group_access_requests(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a2'))::text, true);
+  select count(*) into other_leader_n from public.pending_group_access_requests(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_b'))::text, true);
+  select count(*) into b_admin_n from public.pending_group_access_requests(grp_a1);
+  reset role;
+  perform set_config('gi.s8_seen', format('%s:%s:%s:%s:%s:%s', leader_n, manager_n, admin_n, plain_n, other_leader_n, b_admin_n), true);
+end $$;
+
+select is(current_setting('gi.s8_seen'), '4:4:4:0:0:0',
+  'the leader, a members-permission holder and the church admin see the four waiting; a plain member, another group''s leader and another church''s admin see none');
+select is(
+  (select count(*)::int from public.access_requests
+     where org_id = current_setting('gi.org_a')::uuid and status = 'pending'
+       and group_id = current_setting('gi.grp_a1')::uuid),
+  0, 'nothing reaches the church admin queue (status pending)');
+
+-- Turning the setting off leaves waiting requests waiting.
+update public.group_invites set requires_approval = false where id = current_setting('gi.s8_link')::uuid;
+select is(
+  (select status from public.access_requests where id = current_setting('gi.s8_request')::uuid),
+  'awaiting_leader', 'turning the setting off leaves the request waiting');
+
+-- Sending the form again on the now-open link keeps that request waiting for
+-- its leaders under either church setting; someone new is let in at once.
+do $$
+declare
+  tok uuid := current_setting('gi.s8_token')::uuid;
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  join_r record; ask_r record; new_r record;
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  select * into join_r from public.group_invite_redeem(tok, 'Asker One', 'asker-one@group-invites.example.test', 'tok-asker-1c', now() + interval '7 days');
+  update public.organizations set invite_link_policy = 'ask_admin' where id = org_a;
+  select * into ask_r from public.group_invite_redeem(tok, 'Asker One', 'asker-one@group-invites.example.test', 'tok-asker-1d', now() + interval '7 days');
+  update public.organizations set invite_link_policy = 'join' where id = org_a;
+  select * into new_r from public.group_invite_redeem(tok, 'Open Now', 'open-now@group-invites.example.test', 'tok-open-now', now() + interval '7 days');
+  perform set_config('gi.s8_off_join', join_r.outcome || ':' || (join_r.access_request_id = current_setting('gi.s8_request')::uuid)::text, true);
+  perform set_config('gi.s8_off_ask', ask_r.outcome || ':' || (ask_r.access_request_id = current_setting('gi.s8_request')::uuid)::text, true);
+  perform set_config('gi.s8_off_new', new_r.outcome, true);
+end $$;
+select is(current_setting('gi.s8_off_join'), 'awaiting_leader:true',
+  'under join, sending the form again after the setting is off keeps the same request waiting');
+select is(current_setting('gi.s8_off_ask'), 'awaiting_leader:true',
+  'and under ask_admin too');
+select is(
+  (select status || ':' || coalesce(signup_token, 'no-token') || ':' || coalesce(reviewed_by::text, 'nobody')
+     from public.access_requests where id = current_setting('gi.s8_request')::uuid),
+  'awaiting_leader:no-token:nobody', 'the request still holds no setup token and nobody approved it');
+select is(current_setting('gi.s8_off_new'), 'signup_sent', 'someone new through the now-open link is let in');
+delete from public.group_invite_uses where email = 'open-now@group-invites.example.test';
+delete from public.access_requests where email = 'open-now@group-invites.example.test';
+
+update public.group_invites set requires_approval = true where id = current_setting('gi.s8_link')::uuid;
+
+-- Deciding them.
+do $$
+declare
+  req uuid := current_setting('gi.s8_request')::uuid;
+  two uuid := (select id from public.access_requests where email = 'asker-two@group-invites.example.test');
+  three uuid := (select id from public.access_requests where email = 'asker-three@group-invites.example.test');
+  plain_err text := 'none'; other_leader_err text := 'none'; b_admin_err text := 'none';
+  wrong_group_err text := 'none'; again_err text := 'none'; null_err text := 'none';
+  r record; d record; m record;
+  asker uuid := gen_random_uuid();
+begin
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.plain_a'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  exception when others then plain_err := sqlstate; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a2'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  exception when others then other_leader_err := sqlstate; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_b'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  exception when others then b_admin_err := sqlstate; end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, null);
+  exception when others then null_err := sqlstate; end;
+  -- The church admin may decide in every group, so only the group check refuses this.
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_a'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a2')::uuid, req, true);
+  exception when others then wrong_group_err := sqlstate; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  select * into r from public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, false);
+  exception when others then again_err := sqlstate; end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.manager_a'))::text, true);
+  select * into d from public.review_group_access_request(current_setting('gi.grp_a1')::uuid, two, false);
+  select * into m from public.review_group_access_request(current_setting('gi.grp_a1')::uuid, three, true);
+  reset role;
+  perform set_config('gi.s8_approved_state', (select status || ':' || coalesce(signup_token, 'no-token')
+      || ':' || (token_expires_at > now() + interval '6 days')::text
+    from public.access_requests where id = req), true);
+
+  -- The route stores the token it minted, then the approved person finishes setup.
+  update public.access_requests set signup_token = 'tok-asker-approved' where id = req;
+  insert into auth.users (id, email) values (asker, 'asker-one@group-invites.example.test');
+
+  perform set_config('gi.s8_asker', asker::text, true);
+  perform set_config('gi.s8_two', two::text, true);
+  perform set_config('gi.s8_three', three::text, true);
+  perform set_config('gi.s8_plain_err', plain_err, true);
+  perform set_config('gi.s8_other_leader_err', other_leader_err, true);
+  perform set_config('gi.s8_b_admin_err', b_admin_err, true);
+  perform set_config('gi.s8_null_err', null_err, true);
+  perform set_config('gi.s8_wrong_group_err', wrong_group_err, true);
+  perform set_config('gi.s8_again_err', again_err, true);
+  perform set_config('gi.s8_approve', format('%s:%s:%s:%s', r.outcome, r.org_id = current_setting('gi.org_a')::uuid, r.group_name, r.email), true);
+  perform set_config('gi.s8_decline', d.outcome, true);
+  perform set_config('gi.s8_manager_approve', m.outcome, true);
+end $$;
+
+select is(current_setting('gi.s8_plain_err'), 'GJ004', 'a plain member cannot decide a request');
+select is(current_setting('gi.s8_other_leader_err'), 'GJ004', 'another group''s leader cannot decide it');
+select is(current_setting('gi.s8_b_admin_err'), 'GJ004', 'another church''s admin cannot decide it');
+select is(current_setting('gi.s8_null_err'), '22004', 'a null decision is refused');
+select is(current_setting('gi.s8_wrong_group_err'), 'GJ004', 'a request is not decided through another group''s page');
+select is(current_setting('gi.s8_approved_state'), 'approved:no-token:true',
+  'approval sets the expiry but no setup token: the caller never chooses one');
+select is(current_setting('gi.s8_approve'),
+  'signup_sent:t:A1:asker-one@group-invites.example.test',
+  'the leader approves: outcome signup_sent, with the org, group and address the email goes to');
+select is(current_setting('gi.s8_again_err'), 'GJ004', 'a decided request cannot be decided again');
+select is(
+  (select status || ':' || signup_token || ':' || (reviewed_by = current_setting('gi.leader_a1')::uuid)::text
+      || ':' || (group_approved_by = current_setting('gi.leader_a1')::uuid)::text
+     from public.access_requests where id = current_setting('gi.s8_request')::uuid),
+  'approved:tok-asker-approved:true:true', 'approval stores the setup token and who approved');
+select is(
+  (select string_agg(group_id::text || ':' || role, ',') from public.group_members
+     where profile_id = current_setting('gi.s8_asker')::uuid),
+  current_setting('gi.grp_a1') || ':member', 'finishing setup puts them in the link''s group');
+select is(current_setting('gi.s8_decline'), 'declined', 'a members-permission holder declines');
+select is(
+  (select status || ':' || coalesce(signup_token, 'no-token')
+     from public.access_requests where id = current_setting('gi.s8_two')::uuid),
+  'leader_declined:no-token', 'a decline holds no token and is not a church-wide denial');
+select is(current_setting('gi.s8_manager_approve'), 'signup_sent', 'a members-permission holder approves');
+
+-- A declined person may ask again through the link.
+select set_config('request.jwt.claims', '', true);
+select is(
+  (select outcome from public.group_invite_redeem(current_setting('gi.s8_token')::uuid, 'Asker Two',
+     'asker-two@group-invites.example.test', 'tok-asker-2b', now() + interval '7 days')),
+  'awaiting_leader', 'a leader''s decline does not refuse the address');
+
+-- A household invite sent from another church after the request is refused
+-- at approval too, so no setup link that signup would reject is mailed.
+do $$
+declare
+  org_b uuid := current_setting('gi.org_b')::uuid;
+  req uuid; _family uuid; _fm uuid; err text := 'none';
+begin
+  perform set_config('request.jwt.claims', '', true);
+  perform public.group_invite_redeem(current_setting('gi.s8_token')::uuid, 'Asker Four',
+    'asker-four@group-invites.example.test', 'tok-asker-4', now() + interval '7 days');
+  select id into req from public.access_requests where email = 'asker-four@group-invites.example.test';
+  insert into public.family_units (org_id, family_name) values (org_b, 'B family four') returning id into _family;
+  insert into public.family_members (org_id, family_id, first_name, relationship)
+    values (org_b, _family, 'B four', 'spouse') returning id into _fm;
+  insert into public.family_invites (org_id, family_id, family_member_id, invite_email)
+    values (org_b, _family, _fm, 'asker-four@group-invites.example.test');
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  exception when others then err := sqlstate; end;
+  reset role;
+  perform set_config('gi.s8_invited_elsewhere_err', err, true);
+  perform set_config('gi.s8_four', req::text, true);
+end $$;
+select is(current_setting('gi.s8_invited_elsewhere_err'), 'GI003',
+  'approval refuses an address with an unclaimed household invite in another church');
+select is(
+  (select status from public.access_requests where id = current_setting('gi.s8_four')::uuid),
+  'awaiting_leader', 'and the request stays waiting');
+
+-- A revoked link's waiting requests leave Requests and cannot be approved.
+do $$
+declare
+  two uuid := current_setting('gi.s8_two')::uuid;
+  seen int; err text := 'none';
+begin
+  update public.group_invites set revoked_at = now() where id = current_setting('gi.s8_link')::uuid;
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  select count(*) into seen from public.pending_group_access_requests(current_setting('gi.grp_a1')::uuid)
+    where id = two;
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, two, true);
+  exception when others then err := sqlstate; end;
+  reset role;
+  perform set_config('gi.s8_revoked_seen', seen::text, true);
+  perform set_config('gi.s8_revoked_err', err, true);
+end $$;
+select is(current_setting('gi.s8_revoked_seen')::int, 0, 'a revoked link''s request leaves Requests');
+select is(current_setting('gi.s8_revoked_err'), 'GJ004', 'and cannot be approved');
+
+-- A signed-in member through a gated link asks, even into a private group.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a2 uuid := current_setting('gi.grp_a2')::uuid;
+  grp_a3 uuid := current_setting('gi.grp_a3')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  leader_a2 uuid := current_setting('gi.leader_a2')::uuid;
+  plain_a uuid := current_setting('gi.plain_a')::uuid;
+  t_private uuid; t_open uuid; private_link uuid;
+  private_result text; private_again text; open_result text;
+  listed text; req uuid; review text;
+begin
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a3, leader_a1, true) returning id, token into private_link, t_private;
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a2, leader_a2, true) returning token into t_open;
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', plain_a)::text, true);
+  private_result := public.group_invite_join(t_private);
+  private_again := public.group_invite_join(t_private);
+  open_result := public.group_invite_join(t_open);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  select string_agg(r.from_invite::text, ','), max(r.id::text)::uuid into listed, req
+    from public.pending_group_join_requests(grp_a3) r;
+  review := public.review_group_join_request(req, true);
+  reset role;
+
+  perform set_config('gi.s8_private_link', private_link::text, true);
+  perform set_config('gi.s8_private_result', private_result, true);
+  perform set_config('gi.s8_private_again', private_again, true);
+  perform set_config('gi.s8_open_result', open_result, true);
+  perform set_config('gi.s8_listed', coalesce(listed, 'none'), true);
+  perform set_config('gi.s8_review', review, true);
+end $$;
+
+select is(current_setting('gi.s8_private_result'), 'requested',
+  'a signed-in member asks to join a private group through a gated link, instead of joining');
+select is(current_setting('gi.s8_private_again'), 'requested', 'following it again files no second request');
+select is(current_setting('gi.s8_open_result'), 'requested',
+  'a gated link into an open group asks too, whatever the group''s own rule');
+select is(
+  (select count(*)::int from public.group_members
+     where profile_id = current_setting('gi.plain_a')::uuid and group_id = current_setting('gi.grp_a2')::uuid),
+  0, 'nobody joins through a gated link before a leader approves');
+select is(
+  (select count(*)::int || ':' || string_agg(outcome, ',') from public.group_invite_uses
+     where invite_id = current_setting('gi.s8_private_link')::uuid),
+  '1:requested', 'the request is one use of the link');
+select is(current_setting('gi.s8_listed'), 'true', 'Requests marks it as from an invite link');
+select is(current_setting('gi.s8_review'), 'approved', 'the leader approves it through review_group_join_request()');
+select is(
+  (select count(*)::int from public.group_members
+     where profile_id = current_setting('gi.plain_a')::uuid and group_id = current_setting('gi.grp_a3')::uuid),
+  1, 'and the member is in the private group');
+
+-- A member's request through a link since revoked leaves Requests and is not
+-- decided; following a live gated link again brings it back.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a2 uuid := current_setting('gi.grp_a2')::uuid;
+  leader_a2 uuid := current_setting('gi.leader_a2')::uuid;
+  plain_a uuid := current_setting('gi.plain_a')::uuid;
+  req uuid; old_link uuid; new_tok uuid;
+  before_n int; after_n int; again_n int;
+  approve_err text := 'none'; decline_err text := 'none'; review text;
+begin
+  select r.id, r.group_invite_id into req, old_link from public.group_join_requests r
+    where r.group_id = grp_a2 and r.profile_id = plain_a and r.status = 'pending';
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a2)::text, true);
+  select count(*) into before_n from public.pending_group_join_requests(grp_a2) where id = req;
+  reset role;
+  update public.group_invites set revoked_at = now() where id = old_link;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a2)::text, true);
+  select count(*) into after_n from public.pending_group_join_requests(grp_a2) where id = req;
+  begin perform public.review_group_join_request(req, true);
+  exception when others then approve_err := sqlstate; end;
+  begin perform public.review_group_join_request(req, false);
+  exception when others then decline_err := sqlstate; end;
+  reset role;
+
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a2, leader_a2, true) returning token into new_tok;
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', plain_a)::text, true);
+  perform public.group_invite_join(new_tok);
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a2)::text, true);
+  select count(*) into again_n from public.pending_group_join_requests(grp_a2) where id = req;
+  review := public.review_group_join_request(req, true);
+  reset role;
+
+  perform set_config('gi.s8_rv_req', coalesce(req::text, 'none'), true);
+  perform set_config('gi.s8_rv_counts', format('%s:%s:%s', before_n, after_n, again_n), true);
+  perform set_config('gi.s8_rv_approve_err', approve_err, true);
+  perform set_config('gi.s8_rv_decline_err', decline_err, true);
+  perform set_config('gi.s8_rv_review', review, true);
+end $$;
+select isnt(current_setting('gi.s8_rv_req'), 'none', 'positive control: the member''s gated request exists');
+select is(split_part(current_setting('gi.s8_rv_counts'), ':', 1), '1', 'it is in Requests while its link is live');
+select is(split_part(current_setting('gi.s8_rv_counts'), ':', 2), '0', 'and leaves Requests once the link is revoked');
+select is(current_setting('gi.s8_rv_approve_err'), 'GJ004', 'a request through a revoked link cannot be approved');
+select is(current_setting('gi.s8_rv_decline_err'), 'GJ004', 'nor declined');
+select is(split_part(current_setting('gi.s8_rv_counts'), ':', 3), '1',
+  'following a live gated link again puts the same request back in Requests');
+select is(current_setting('gi.s8_rv_review'), 'approved', 'and then it can be approved');
+
+-- Asking again through Find a group drops a revoked link from a hidden
+-- request, so it is listed and decided; a live link's request keeps its link.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  hidden_m uuid := gen_random_uuid();
+  live_m uuid := gen_random_uuid();
+  gone_link uuid; gone_tok uuid; live_link uuid; live_tok uuid;
+  req uuid; live_req uuid;
+  hidden_n int; again_result text; listed_n int; review text; live_after uuid;
+begin
+  insert into public.access_requests (org_id, name, email, status) values
+    (org_a, 'Hidden M', 'hidden-m@group-invites.example.test', 'approved'),
+    (org_a, 'Live M', 'live-m@group-invites.example.test', 'approved');
+  insert into auth.users (id, email) values
+    (hidden_m, 'hidden-m@group-invites.example.test'),
+    (live_m, 'live-m@group-invites.example.test');
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a1, leader_a1, true) returning id, token into gone_link, gone_tok;
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a1, leader_a1, true) returning id, token into live_link, live_tok;
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', hidden_m)::text, true);
+  perform public.group_invite_join(gone_tok);
+  perform set_config('request.jwt.claims', json_build_object('sub', live_m)::text, true);
+  perform public.group_invite_join(live_tok);
+  reset role;
+  select id into req from public.group_join_requests
+    where group_id = grp_a1 and profile_id = hidden_m and status = 'pending';
+  select id into live_req from public.group_join_requests
+    where group_id = grp_a1 and profile_id = live_m and status = 'pending';
+  update public.group_invites set revoked_at = now() where id = gone_link;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  select count(*) into hidden_n from public.pending_group_join_requests(grp_a1) where id = req;
+  perform set_config('request.jwt.claims', json_build_object('sub', hidden_m)::text, true);
+  again_result := public.join_group(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', live_m)::text, true);
+  perform public.join_group(grp_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  select count(*) into listed_n from public.pending_group_join_requests(grp_a1) where id = req;
+  review := public.review_group_join_request(req, true);
+  reset role;
+  select group_invite_id into live_after from public.group_join_requests where id = live_req;
+
+  perform set_config('gi.s8_fg_hidden_m', hidden_m::text, true);
+  perform set_config('gi.s8_fg_hidden_n', hidden_n::text, true);
+  perform set_config('gi.s8_fg_again', coalesce(again_result, 'none'), true);
+  perform set_config('gi.s8_fg_req_link', coalesce((select group_invite_id::text from public.group_join_requests where id = req), 'none'), true);
+  perform set_config('gi.s8_fg_listed_n', listed_n::text, true);
+  perform set_config('gi.s8_fg_review', review, true);
+  perform set_config('gi.s8_fg_live_kept', (live_after = live_link)::text, true);
+end $$;
+select is(current_setting('gi.s8_fg_hidden_n')::int, 0, 'a member''s request on a revoked link is hidden from Requests');
+select is(current_setting('gi.s8_fg_again'), 'requested', 'asking again through Find a group answers requested');
+select is(current_setting('gi.s8_fg_req_link'), 'none', 'and the request no longer names the revoked link');
+select is(current_setting('gi.s8_fg_listed_n')::int, 1, 'so it is listed in Requests again');
+select is(current_setting('gi.s8_fg_review'), 'approved', 'and can be approved');
+select is(
+  (select count(*)::int from public.group_members
+     where profile_id = current_setting('gi.s8_fg_hidden_m')::uuid and group_id = current_setting('gi.grp_a1')::uuid),
+  1, 'and the member is in the group');
+select is(current_setting('gi.s8_fg_live_kept'), 'true',
+  'a request on a live link keeps its link when the member asks through Find a group');
+
+-- Under ask_admin: the leader first, then a church admin, then the setup link.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
+  leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
+  tok uuid; r record; l record; req uuid;
+  early_admin_rows int; admin_rows int; repeat_outcome text;
+begin
+  update public.organizations set invite_link_policy = 'ask_admin' where id = org_a;
+  insert into public.group_invites (org_id, group_id, created_by, requires_approval)
+    values (org_a, grp_a1, leader_a1, true) returning token into tok;
+
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  select * into r from public.group_invite_redeem(tok, 'Two Step', 'two-step@group-invites.example.test', 'tok-two-step', now() + interval '7 days');
+  req := r.access_request_id;
+
+  set local role authenticated;
+  -- The church admin's approval writes status = 'pending' rows only, so it
+  -- cannot skip the leader.
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_a'))::text, true);
+  with u as (
+    update public.access_requests set status = 'approved', signup_token = 'tok-early'
+    where id = req and status = 'pending' returning 1)
+  select count(*) into early_admin_rows from u;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
+  select * into l from public.review_group_access_request(grp_a1, req, true);
+
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  select outcome into repeat_outcome from public.group_invite_redeem(tok, 'Two Step', 'two-step@group-invites.example.test', 'tok-two-step-b', now() + interval '7 days');
+  perform set_config('gi.s8_two_step_state', (select status || ':' || coalesce(signup_token, 'no-token')
+      || ':' || (group_id = grp_a1)::text || ':' || (group_approved_by = leader_a1)::text
+    from public.access_requests where id = req), true);
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_a'))::text, true);
+  with u as (
+    update public.access_requests set status = 'approved', signup_token = 'tok-admin', token_expires_at = now() + interval '7 days',
+      reviewed_by = current_setting('gi.owner_a')::uuid, reviewed_at = now()
+    where id = req and status = 'pending' returning 1)
+  select count(*) into admin_rows from u;
+  reset role;
+
+  update public.organizations set invite_link_policy = 'join' where id = org_a;
+  perform set_config('gi.s8_two_step_first', r.outcome, true);
+  perform set_config('gi.s8_early_admin_rows', early_admin_rows::text, true);
+  perform set_config('gi.s8_leader_outcome', l.outcome, true);
+  perform set_config('gi.s8_repeat_outcome', repeat_outcome, true);
+  perform set_config('gi.s8_admin_rows', admin_rows::text, true);
+end $$;
+
+select is(current_setting('gi.s8_two_step_first'), 'awaiting_leader',
+  'under ask_admin a gated link waits for the leader first, not the church admin');
+select is(current_setting('gi.s8_early_admin_rows')::int, 0, 'the church admin''s approval cannot come first');
+select is(current_setting('gi.s8_leader_outcome'), 'church_admin', 'the leader''s approval hands it to a church admin');
+select is(current_setting('gi.s8_two_step_state'), 'pending:no-token:true:true',
+  'it now waits in the church admin queue, naming the group and the approving leader, with no setup link yet');
+select is(current_setting('gi.s8_repeat_outcome'), 'requested',
+  'sending the form again does not put it back in front of the leader');
+select is(current_setting('gi.s8_admin_rows')::int, 1, 'then the church admin approves it (one row)');
 
 select * from finish();
 rollback;

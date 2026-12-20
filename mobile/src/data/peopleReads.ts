@@ -18,7 +18,16 @@ import {
 import { todayIn } from "@/shared/servingDates";
 
 import { ReadError } from "./backend";
-import type { GroupLabel, GroupLabelCount, InviteLink, JoinRequest, JoinRequestsRead, MemberAdmin, MemberRole } from "./peopleBackend";
+import type {
+  GroupLabel,
+  GroupLabelCount,
+  InviteLink,
+  JoinRequest,
+  JoinRequestsRead,
+  MemberAdmin,
+  MemberRole,
+  NewPersonRequest,
+} from "./peopleBackend";
 import type { GroupMembership, Viewer } from "./types";
 
 type Page = { data: unknown[] | null; error: unknown };
@@ -95,16 +104,19 @@ export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, grou
 /** The group's waiting requests and the empty list's sentence, which the join policy words. */
 export async function readJoinRequests(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<JoinRequestsRead> {
   const route = "/g/[groupId]/settings/requests";
-  const [requests, flags] = await Promise.all([
+  const [requests, newPeople, flags] = await Promise.all([
     client.rpc("pending_group_join_requests", { _group_id: groupId }),
+    client.rpc("pending_group_access_requests", { _group_id: groupId }),
     client.from("groups").select("join_policy").eq("org_id", viewer.orgId).eq("id", groupId).maybeSingle(),
   ]);
   if (requests.error) fail("Join requests read failed", requests.error, route, "pending_group_join_requests");
+  if (newPeople.error) fail("New people's requests read failed", newPeople.error, route, "pending_group_access_requests");
   // The policy only words the empty list, so a failed read still shows the requests.
   if (flags.error || !flags.data) logWarn("Join policy read failed", flags.error ?? undefined, { route, step: "groups" });
   const policy = flags.data as { join_policy: unknown } | null;
   return {
     requests: (requests.data ?? []) as JoinRequest[],
+    newPeople: (newPeople.data ?? []) as NewPersonRequest[],
     emptyText: policy ? pendingRequestsEmptyText(parseJoinPolicy(policy.join_policy)) : NO_PENDING_TEXT,
   };
 }
@@ -118,7 +130,7 @@ export async function readInviteLinks(client: SupabaseClient, viewer: Viewer, gr
   const [invites, uses] = await Promise.all([
     client
       .from("group_invites")
-      .select("id, token, created_by, created_at, expires_at, max_uses, revoked_at")
+      .select("id, token, created_by, created_at, expires_at, max_uses, revoked_at, requires_approval")
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId)
       .order("created_at", { ascending: false }),

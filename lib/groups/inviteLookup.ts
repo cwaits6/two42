@@ -9,6 +9,8 @@ export interface LiveGroupInvite {
   groupId: string;
   groupName: string;
   orgName: string;
+  /** group_invites.requires_approval: people who use it wait for a leader. */
+  asksFirst: boolean;
 }
 
 export type GroupInviteLookup =
@@ -32,7 +34,7 @@ export async function loadGroupInvite(token: string): Promise<GroupInviteLookup>
   const { data: row, error } = await service
     .from("group_invites")
     .select(
-      "id, org_id, group_id, expires_at, max_uses, revoked_at, groups(name), organizations!group_invites_org_id_fkey(name, branding)",
+      "id, org_id, group_id, expires_at, max_uses, revoked_at, requires_approval, groups(name), organizations!group_invites_org_id_fkey(name, branding)",
     )
     .eq("token", token)
     .maybeSingle();
@@ -58,6 +60,7 @@ export async function loadGroupInvite(token: string): Promise<GroupInviteLookup>
       groupId: row.group_id,
       groupName: group.name,
       orgName: orgDisplayName(org.branding, org.name),
+      asksFirst: row.requires_approval === true,
     },
   };
 }

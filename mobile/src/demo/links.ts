@@ -44,7 +44,7 @@ export function createDemoLinks(
       const groupName = groupId && world.groupName(groupId);
       if (!groupId || !groupName) return { kind: "invalid" };
       const viewer = !world.signedIn() ? "signed_out" : world.inGroup(groupId) ? "member" : "can_join";
-      return { kind: "live", groupId, groupName, orgName: "Sample Organization", viewer };
+      return { kind: "live", groupId, groupName, orgName: "Sample Organization", asksFirst: false, viewer };
     },
     async requestGroupInvite(token) {
       return inviteGroup(token) ? { ok: true, emailSent: true } : { ok: false, message: inviteJoinErrorMessage("GI001") };

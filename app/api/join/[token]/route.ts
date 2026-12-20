@@ -2,9 +2,7 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/branding";
-import { siteConfig } from "@/lib/config";
-import { resolveEmailBranding } from "@/lib/email/identity";
-import { sendGroupInviteEmail, sendInviteEmail } from "@/lib/email/resend";
+import { sendSetupLinkEmail } from "@/lib/email/setupLink";
 import { isUuid } from "@/lib/groups/active";
 import {
   INVITE_INVALID_TEXT,
@@ -115,9 +113,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return NextResponse.json<JoinReply>({ error: "Failed to process the invite" }, { status: 500 });
   }
 
-  // Anything but the RPC's own "let in now" waits for a church admin, so an
-  // outcome this route doesn't know never mails a setup link.
+  // Anything but the RPC's own "let in now" waits for someone's approval, so
+  // an outcome this route doesn't know never mails a setup link.
   if (row.outcome !== "signup_sent") {
+    if (row.outcome === "awaiting_leader") {
+      return NextResponse.json<JoinReply>({ success: true, emailSent: false, pending: true, awaiting: "leader" });
+    }
     if (row.outcome !== "requested") {
       logError("Join route: redeem returned an unknown outcome", undefined, { route: "/api/join/[token]" });
       return NextResponse.json<JoinReply>({ error: "Failed to process the invite" }, { status: 500 });
@@ -145,11 +146,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   // Someone already approved keeps that approval, so the group the RPC
   // returns can be another than this link's, or none.
   const groupName: string | null = row.group_name ?? null;
-  const setupLink = `${siteConfig.url}/setup-account?token=${signupToken}`;
   try {
-    const branding = await resolveEmailBranding(row.org_id);
-    if (groupName) await sendGroupInviteEmail(email, name, groupName, setupLink, branding);
-    else await sendInviteEmail(email, name, setupLink, branding);
+    await sendSetupLinkEmail({ orgId: row.org_id, email, name, groupName, signupToken });
   } catch (sendError) {
     logError("Join route: setup email failed for access_requests row", sendError, { route: "/api/join/[token]", ids: { accessRequest: row.access_request_id } });
     await clearToken();
@@ -164,7 +162,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
 
 /** What GET /api/join/[token] answers the phone app, which shows the same steps as the join page. */
 export type JoinPreview =
-  | { groupId: string; groupName: string; orgName: string; viewer: "signed_out" | GroupInviteViewer }
+  | {
+      groupId: string;
+      groupName: string;
+      orgName: string;
+      /** The link asks before letting people in; absent from older servers' answers. */
+      asksFirst: boolean;
+      viewer: "signed_out" | GroupInviteViewer;
+    }
   | { error: string };
 
 /**
@@ -189,7 +194,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   }
   if (lookup.kind === "invalid") return invalid();
   const { invite } = lookup;
-  const shown = { groupId: invite.groupId, groupName: invite.groupName, orgName: invite.orgName };
+  const shown = {
+    groupId: invite.groupId,
+    groupName: invite.groupName,
+    orgName: invite.orgName,
+    asksFirst: invite.asksFirst,
+  };
 
   const user = await getOptionalUser();
   if (!user) return NextResponse.json<JoinPreview>({ ...shown, viewer: "signed_out" });
