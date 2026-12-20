@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
 
 import type { Viewer } from "@/data/types";
 import { resetBlocks } from "@/screens/messages/blocks";
@@ -13,6 +14,11 @@ jest.mock("@/services", () => ({
     blockedNames: jest.fn(),
     unblockPerson: jest.fn(async () => ({ ok: true })),
   },
+}));
+
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ width: 390, height: 844, scale: 3, fontScale: 1 })),
 }));
 
 const viewer = { userId: "me", orgId: "o1" } as Viewer;
@@ -44,5 +50,16 @@ describe("BlockedPeople", () => {
     jest.mocked(backend.blockedNames).mockResolvedValue([]);
     await render(<BlockedPeople viewer={viewer} />);
     expect(await screen.findByText("You haven’t blocked anyone.")).toBeTruthy();
+  });
+
+  it("puts Unblock under the name at the largest text size, so a name keeps whole words", async () => {
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 3.1 });
+    jest.mocked(backend.blockedPeople).mockResolvedValue(["ann"]);
+    jest.mocked(backend.blockedNames).mockResolvedValue([{ id: "ann", name: "Ann Sampleton", firstName: "Ann" }]);
+    await render(<BlockedPeople viewer={viewer} />);
+    const name = await screen.findByTestId("blocked-person");
+    let row = name.parent;
+    while (row && !StyleSheet.flatten(row.props.style)?.flexDirection) row = row.parent;
+    expect(StyleSheet.flatten(row?.props.style).flexDirection).toBe("column");
   });
 });

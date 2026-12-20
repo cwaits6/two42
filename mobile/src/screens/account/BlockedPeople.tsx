@@ -1,10 +1,13 @@
+import { StyleSheet } from "react-native";
+
 import type { Viewer } from "@/data/types";
 import { setBlocked, useBlockedIds } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
-import { Row, RowGroup } from "@/ui/Row";
+import { RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -31,23 +34,33 @@ export function BlockedPeople({ viewer }: { viewer: Viewer }) {
       {people.length > 0 ? (
         <RowGroup>
           {people.map((person) => (
-            <Row
-              key={person.id}
-              label={person.name}
-              trailing={
-                <Button
-                  kind="secondary"
-                  label="Unblock"
-                  accessibilityLabel={`Unblock ${person.firstName}`}
-                  onPress={() => void setBlocked(viewer, { id: person.id, firstName: person.firstName }, false)}
-                  testID={`unblock-${person.id}`}
-                />
-              }
-              testID="blocked-person"
-            />
+            // Stacks at large text sizes, so a long name keeps whole words beside a wide button.
+            <AdaptiveRow key={person.id} style={styles.person}>
+              <Text variant="body" color={colors.espresso} style={adaptiveText} testID="blocked-person">
+                {person.name}
+              </Text>
+              <Button
+                kind="secondary"
+                label="Unblock"
+                accessibilityLabel={`Unblock ${person.firstName}`}
+                onPress={() => void setBlocked(viewer, { id: person.id, firstName: person.firstName }, false)}
+                testID={`unblock-${person.id}`}
+              />
+            </AdaptiveRow>
           ))}
         </RowGroup>
       ) : null}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  person: {
+    minHeight: MIN_TARGET + 8,
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.hairline,
+  },
+});
