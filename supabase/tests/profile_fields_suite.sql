@@ -144,8 +144,8 @@ select is(
 select has_column('public', 'prayer_wall', 'suffix', 'prayer_wall carries the author''s suffix');
 select is(
   (select pg_get_function_result('public.pending_group_join_requests(uuid)'::regprocedure)),
-  'TABLE(id uuid, created_at timestamp with time zone, first_name text, last_name text, preferred_name text, email text, suffix text)',
-  'pending_group_join_requests() adds only the suffix, last');
+  'TABLE(id uuid, created_at timestamp with time zone, first_name text, last_name text, preferred_name text, email text, suffix text, from_invite boolean)',
+  'pending_group_join_requests() keeps the suffix after email, ahead of from_invite');
 select ok(not has_function_privilege('anon', 'public.pending_group_join_requests(uuid)', 'execute'),
   'anon still cannot run pending_group_join_requests()');
 select ok(has_function_privilege('authenticated', 'public.pending_group_join_requests(uuid)', 'execute'),
