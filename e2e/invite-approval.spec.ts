@@ -16,21 +16,27 @@ const VISITOR = { name: "Quinn Askleader", email: "quinn.askleader@example.test"
 // A minute's margin for a database clock that runs behind this one.
 const STARTED = new Date(Date.now() - 60_000).toISOString();
 
-const RESTORE_SQL = `
-  delete from public.group_invite_uses where email = '${VISITOR.email}';
-  delete from public.access_requests where email = '${VISITOR.email}';
-  delete from public.group_invites i
-    using public.profiles p
-    where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
-      and i.requires_approval
-      and i.created_at >= '${STARTED}';
-`;
+// Set once the test reads its link back, so teardown deletes that link alone.
+let createdToken: string | undefined;
 
-function restoreSeed() {
+function restoreSeed({ deleteLink }: { deleteLink: boolean }) {
+  const visitorRows = `
+    delete from public.group_invite_uses where email = '${VISITOR.email}';
+    delete from public.access_requests where email = '${VISITOR.email}';
+  `;
+  // Without a token the test failed between adding the link and reading it,
+  // so fall back to the admin's gated links made since this file loaded.
+  const link = createdToken
+    ? `delete from public.group_invites where token = '${createdToken}';`
+    : `delete from public.group_invites i
+         using public.profiles p
+         where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
+           and i.requires_approval
+           and i.created_at >= '${STARTED}';`;
   execFileSync(
     "docker",
     ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
-      "-v", "ON_ERROR_STOP=1", "-q", "-c", RESTORE_SQL],
+      "-v", "ON_ERROR_STOP=1", "-q", "-c", deleteLink ? visitorRows + link : visitorRows],
     { stdio: ["ignore", "ignore", "inherit"] },
   );
 }
@@ -39,7 +45,7 @@ let admin: { context: BrowserContext; page: Page };
 let groupAId: string;
 
 test.beforeAll(async ({ browser }) => {
-  restoreSeed();
+  restoreSeed({ deleteLink: false });
   const baseURL = test.info().project.use.baseURL;
   if (!baseURL) throw new Error("baseURL is not configured");
   admin = await openAs(browser, baseURL, "admin");
@@ -55,7 +61,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   try {
-    restoreSeed();
+    restoreSeed({ deleteLink: true });
   } finally {
     await admin?.context.close();
   }
@@ -74,6 +80,7 @@ test("a link that asks first admits nobody, and the request waits in the group's
   await expect(firstLink).toContainText("Asks before letting people in");
   const inviteUrl = (await firstLink.locator("p.font-mono").innerText()).trim();
   expect(inviteUrl).toMatch(/\/join\/[0-9a-f-]{36}$/);
+  createdToken = inviteUrl.split("/").pop();
 
   const anonymous = await browser.newContext({ baseURL });
   try {

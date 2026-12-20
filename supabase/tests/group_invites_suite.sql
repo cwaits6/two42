@@ -912,7 +912,8 @@ declare
   grp_a1 uuid := current_setting('gi.grp_a1')::uuid;
   leader_a1 uuid := current_setting('gi.leader_a1')::uuid;
   link uuid; tok uuid; made_on uuid;
-  leader_rows int; manager_rows int; plain_rows int; b_admin_rows int; other_leader_rows int;
+  leader_rows int; manager_off_rows int; manager_rows int; plain_rows int;
+  manager_off_value boolean; b_admin_rows int; other_leader_rows int;
   minted_on boolean;
   revoked_rows int; revoked_toggle_err text; unrevoke_err text;
 begin
@@ -932,7 +933,8 @@ begin
 
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.manager_a'))::text, true);
   with u as (update public.group_invites set requires_approval = false where id = link returning 1)
-    select count(*) into manager_rows from u;
+    select count(*) into manager_off_rows from u;
+  select requires_approval into manager_off_value from public.group_invites where id = link;
   with u as (update public.group_invites set requires_approval = true where id = link returning 1)
     select count(*) into manager_rows from u;
 
@@ -967,6 +969,8 @@ begin
   perform set_config('gi.s8_made_on', made_on::text, true);
   perform set_config('gi.s8_minted_on', minted_on::text, true);
   perform set_config('gi.s8_leader_rows', leader_rows::text, true);
+  perform set_config('gi.s8_manager_off_rows', manager_off_rows::text, true);
+  perform set_config('gi.s8_manager_off_value', manager_off_value::text, true);
   perform set_config('gi.s8_manager_rows', manager_rows::text, true);
   perform set_config('gi.s8_plain_rows', plain_rows::text, true);
   perform set_config('gi.s8_other_leader_rows', other_leader_rows::text, true);
@@ -978,8 +982,11 @@ end $$;
 
 select is(current_setting('gi.s8_minted_on'), 'true', 'a leader makes a link with it on');
 select is(current_setting('gi.s8_leader_rows')::int, 1, 'the leader turns it on for an existing link (one row)');
+select is(current_setting('gi.s8_manager_off_rows')::int, 1,
+  'someone with the members permission, not leading the group, turns it off (one row)');
+select is(current_setting('gi.s8_manager_off_value'), 'false', 'and the link no longer asks first');
 select is(current_setting('gi.s8_manager_rows')::int, 1,
-  'someone with the members permission, not leading the group, turns it off and on (one row)');
+  'and turns it back on (one row)');
 select is(current_setting('gi.s8_plain_rows')::int, 0, 'a plain member changes no link');
 select is(current_setting('gi.s8_other_leader_rows')::int, 0, 'another group''s leader changes no link');
 select is(current_setting('gi.s8_b_admin_rows')::int, 0, 'another church''s admin changes no link');
