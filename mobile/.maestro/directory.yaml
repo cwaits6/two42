@@ -19,11 +19,15 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1-members
 # Save everyone: the More menu, then the duplicate notice; Cancel makes no file.
 - tapOn: "More"
+- extendedWaitUntil:
+    visible: "Save everyone to my contacts"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-1a-more-menu
 - tapOn: "Save everyone to my contacts"
 - extendedWaitUntil:
     visible: "People already in your contacts will be added again.*"
     timeout: 10000
-- takeScreenshot: ${SHOT}-1a-save-everyone
+- takeScreenshot: ${SHOT}-1b-save-everyone
 - tapOn: "Cancel"
 - assertNotVisible: "People already in your contacts will be added again.*"
 - tapOn: "Female \\([0-9]+\\)"
