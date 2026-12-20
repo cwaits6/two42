@@ -33,14 +33,14 @@ isOneToOne: false
                   ]
                 },"access_requests": {
                   Row: {
-                    "approved_role": string | null,"created_at": string,"email": string,"group_id": string | null,"group_invite_id": string | null,"id": string,"invite_token": string | null,"message": string | null,"name": string,"org_id": string,"reviewed_at": string | null,"reviewed_by": string | null,"signup_token": string | null,"status": string,"token_expires_at": string | null
+                    "approved_role": string | null,"created_at": string,"email": string,"group_approved_at": string | null,"group_approved_by": string | null,"group_id": string | null,"group_invite_id": string | null,"id": string,"invite_token": string | null,"message": string | null,"name": string,"org_id": string,"reviewed_at": string | null,"reviewed_by": string | null,"signup_token": string | null,"status": string,"token_expires_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_role"?: string | null,"created_at"?: string,"email": string,"group_id"?: string | null,"group_invite_id"?: string | null,"id"?: string,"invite_token"?: string | null,"message"?: string | null,"name": string,"org_id"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"signup_token"?: string | null,"status"?: string,"token_expires_at"?: string | null
+                    "approved_role"?: string | null,"created_at"?: string,"email": string,"group_approved_at"?: string | null,"group_approved_by"?: string | null,"group_id"?: string | null,"group_invite_id"?: string | null,"id"?: string,"invite_token"?: string | null,"message"?: string | null,"name": string,"org_id"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"signup_token"?: string | null,"status"?: string,"token_expires_at"?: string | null
                   }
                   Update: {
-                    "approved_role"?: string | null,"created_at"?: string,"email"?: string,"group_id"?: string | null,"group_invite_id"?: string | null,"id"?: string,"invite_token"?: string | null,"message"?: string | null,"name"?: string,"org_id"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"signup_token"?: string | null,"status"?: string,"token_expires_at"?: string | null
+                    "approved_role"?: string | null,"created_at"?: string,"email"?: string,"group_approved_at"?: string | null,"group_approved_by"?: string | null,"group_id"?: string | null,"group_invite_id"?: string | null,"id"?: string,"invite_token"?: string | null,"message"?: string | null,"name"?: string,"org_id"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"signup_token"?: string | null,"status"?: string,"token_expires_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -939,14 +939,14 @@ isOneToOne: false
                   ]
                 },"group_invites": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"expires_at": string | null,"group_id": string,"id": string,"max_uses": number | null,"org_id": string,"revoked_at": string | null,"token": string
+                    "created_at": string,"created_by": string | null,"expires_at": string | null,"group_id": string,"id": string,"max_uses": number | null,"org_id": string,"requires_approval": boolean,"revoked_at": string | null,"token": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"group_id": string,"id"?: string,"max_uses"?: number | null,"org_id"?: string,"revoked_at"?: string | null,"token"?: string
+                    "created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"group_id": string,"id"?: string,"max_uses"?: number | null,"org_id"?: string,"requires_approval"?: boolean,"revoked_at"?: string | null,"token"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"group_id"?: string,"id"?: string,"max_uses"?: number | null,"org_id"?: string,"revoked_at"?: string | null,"token"?: string
+                    "created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"group_id"?: string,"id"?: string,"max_uses"?: number | null,"org_id"?: string,"requires_approval"?: boolean,"revoked_at"?: string | null,"token"?: string
                   }
                   Relationships: [
                     {
@@ -965,14 +965,14 @@ isOneToOne: false
                   ]
                 },"group_join_requests": {
                   Row: {
-                    "created_at": string,"group_id": string,"id": string,"org_id": string,"profile_id": string,"reviewed_at": string | null,"reviewed_by": string | null,"status": string
+                    "created_at": string,"group_id": string,"group_invite_id": string | null,"id": string,"org_id": string,"profile_id": string,"reviewed_at": string | null,"reviewed_by": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"group_id": string,"id"?: string,"org_id"?: string,"profile_id": string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string
+                    "created_at"?: string,"group_id": string,"group_invite_id"?: string | null,"id"?: string,"org_id"?: string,"profile_id": string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string
                   }
                   Update: {
-                    "created_at"?: string,"group_id"?: string,"id"?: string,"org_id"?: string,"profile_id"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string
+                    "created_at"?: string,"group_id"?: string,"group_invite_id"?: string | null,"id"?: string,"org_id"?: string,"profile_id"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {
@@ -981,6 +981,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "groups"
       referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "group_join_requests_group_invite_id_fkey"
+      columns: ["group_invite_id","group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "group_invites"
+      referencedColumns: ["id","group_id","org_id"]
     },{
       foreignKeyName: "group_join_requests_org_id_fkey"
       columns: ["org_id"]
@@ -4133,9 +4139,14 @@ isOneToOne: false
 "org_group_creation_policy":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"pending_group_access_requests":
+{ Args: { "_group_id": string }; Returns: {
+              "created_at": string,"email": string,"id": string,"name": string
+            }[]
+                           },
 "pending_group_join_requests":
 { Args: { "_group_id": string }; Returns: {
-              "created_at": string,"email": string,"first_name": string,"id": string,"last_name": string,"preferred_name": string,"suffix": string
+              "created_at": string,"email": string,"first_name": string,"from_invite": boolean,"id": string,"last_name": string,"preferred_name": string,"suffix": string
             }[]
                            },
 "person_deletion_outcomes":
@@ -4247,6 +4258,11 @@ isOneToOne: false
                            },
 "report_remove_message":
 { Args: { "_report_id": string }; Returns: undefined
+                           },
+"review_group_access_request":
+{ Args: { "_approve": boolean,"_request_id": string,"_signup_token": string,"_token_expires_at": string }; Returns: {
+              "email": string,"group_id": string,"group_name": string,"name": string,"org_id": string,"outcome": string
+            }[]
                            },
 "review_group_join_request":
 { Args: { "_approve": boolean,"_request_id": string }; Returns: string
