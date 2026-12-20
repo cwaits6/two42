@@ -1,8 +1,6 @@
 # Signs in to the demo build as a seeded member and walks the Directory's
 # filters and entries, then the household and profile pages that edit them,
 # taking a screenshot of each. SHOT names the screenshots.
-# It never taps Save to my phone contacts: the system's permission prompt
-# would stop the flow.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -162,3 +160,19 @@ appId: app.two42.mobile
     visible: "Henry Mockingham"
     timeout: 30000
 - takeScreenshot: ${SHOT}-10-preview
+# Save to my phone contacts opens the system's new-contact form, which asks for no Contacts access.
+# Its fields are drawn outside the app, where Maestro can't read or close them, so this comes last
+# and the screenshot shows what it was filled in with.
+- scrollUntilVisible:
+    element:
+      id: "save-contact"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "save-contact"
+- extendedWaitUntil:
+    visible: "New Contact"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-11-new-contact

@@ -25,7 +25,7 @@ export default function RosterScreen() {
           <GroupRoster
             name={roster.name}
             people={rosterPeople(state.data, roster.groupId)}
-            onOpenPerson={(person) => router.push(`/g/${group.groupId}/directory/person/${person.id}`)}
+            onOpenPerson={(person) => router.push(`/g/${group.groupId}/directory/person/${person.id}?from=${roster.groupId}`)}
           />
         ) : null}
       </Screen>

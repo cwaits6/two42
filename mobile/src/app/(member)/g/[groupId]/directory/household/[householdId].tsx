@@ -8,7 +8,12 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function HouseholdScreen() {
-  const { householdId } = useLocalSearchParams<{ householdId: string }>();
+  const { householdId, from, churchWide } = useLocalSearchParams<{
+    householdId: string;
+    from?: string;
+    churchWide?: string;
+  }>();
+  const scope = from ? `?from=${from}` : churchWide ? "?churchWide=1" : "";
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/household/[id]");
@@ -28,7 +33,7 @@ export default function HouseholdScreen() {
             viewerFamilyId={directory.viewerFamilyId}
             today={churchToday(viewer.timeZone)}
             controls={controls}
-            onOpenPerson={(person) => router.push(`/g/${group.groupId}/directory/person/${person.id}` as Href)}
+            onOpenPerson={(person) => router.push(`/g/${group.groupId}/directory/person/${person.id}${scope}` as Href)}
             onEdit={() => router.push("/profile/household", { withAnchor: true })}
           />
         ) : null}

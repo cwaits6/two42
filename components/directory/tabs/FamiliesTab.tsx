@@ -62,6 +62,7 @@ function FamiliesTabInner() {
     currentUserId,
     currentFamilyId,
     today,
+    contactGroupId,
   } = useDirectory();
   const [query, setQuery] = useState("");
   const searchParams = useSearchParams();
@@ -272,6 +273,7 @@ function FamiliesTabInner() {
                 profile={panel.profile}
                 viewerId={currentUserId}
                 family={panel.fromFamily}
+                groupId={contactGroupId}
               />
             </>
           )

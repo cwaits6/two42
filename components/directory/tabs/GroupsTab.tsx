@@ -157,6 +157,7 @@ function GroupsTabInner() {
                   family={
                     panel.profile.family_id ? (familyMap[panel.profile.family_id] ?? null) : null
                   }
+                  groupId={panel.fromGroup.id}
                 />
               </>
             )

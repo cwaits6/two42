@@ -2,20 +2,28 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
+import { useMember } from "@/member/MemberContext";
 import { PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useBlockPerson } from "@/screens/messages/useBlockPerson";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { PersonDetail } from "@/screens/PersonDetail";
-import { saveContact } from "@/screens/saveContact";
-import { householdOf, useDirectory } from "@/screens/useDirectory";
+import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function PersonScreen() {
-  const { personId, group: groupId } = useLocalSearchParams<{ personId: string; group?: string }>();
-  const { viewer } = useGroup();
+  const {
+    personId,
+    group: groupId,
+    from,
+    churchWide,
+  } = useLocalSearchParams<{ personId: string; group?: string; from?: string; churchWide?: string }>();
+  const { viewer, group } = useGroup();
+  const { groups } = useMember();
+  // `group` also turns on member actions; `from` only names the group in a saved contact.
+  const contactGroupId = from ?? groupId ?? (churchWide ? null : group.groupId);
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const blockPerson = useBlockPerson();
@@ -54,7 +62,10 @@ export default function PersonScreen() {
             viewerId={viewer.userId}
             controls={controls}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
-            onSaveContact={saveContact}
+            onSaveContact={saveFromDirectory(directory, {
+              group: groups.find((g) => g.groupId === contactGroupId) ?? null,
+              timeZone: viewer.timeZone,
+            })}
             onMessage={messagePerson(person.id)}
           />
         ) : null}
