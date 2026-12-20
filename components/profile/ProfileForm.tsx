@@ -533,8 +533,9 @@ export function ProfileForm({
     }
 
     if (isAdmin) setSavedFamilyId(state.family_id || null);
-    // A detail saved blank was removed, so it goes back to its Add button.
-    if (moreResult) setMore(moreDetailsFromProfile(moreResult.columns));
+    // A detail saved blank was removed, so it goes back to its Add button; an edit
+    // made while the write was in flight is kept instead.
+    if (moreResult) setMore((current) => (current === more ? moreDetailsFromProfile(moreResult.columns) : current));
     if (claimed?.kept) toast.info(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
     else toast.success("Profile saved.");
     router.refresh();

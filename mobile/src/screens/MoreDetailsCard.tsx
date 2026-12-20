@@ -1,4 +1,5 @@
-import { StyleSheet, View } from "react-native";
+import type { Ref } from "react";
+import { StyleSheet, View, type TextInputInstance } from "react-native";
 
 import {
   SAY_NAME_EXAMPLE,
@@ -38,14 +39,26 @@ function Heading({ label, removeLabel, onRemove }: { label: string; removeLabel:
  * Details a person adds one at a time below the usual fields. None shows as an
  * empty field until it is added, and removing one clears it on save.
  */
+/** The error ids of the shown inputs, top to bottom, for focusing the first invalid one. */
+export function moreDetailsInputOrder(state: MoreDetailsState): string[] {
+  return [
+    ...(state.workEmail !== null ? ["work_email"] : []),
+    ...(state.website ? ["website_url"] : []),
+    ...state.social.map((row) => socialFieldId(row.key)),
+    ...(state.sayName ? ["phonetic_first_name", "phonetic_last_name"] : []),
+  ];
+}
+
 export function MoreDetailsCard({
   state,
   onChange,
   errors,
+  inputRef,
 }: {
   state: MoreDetailsState;
   onChange: (next: MoreDetailsState) => void;
   errors: MoreDetailsErrors;
+  inputRef: (id: string) => Ref<TextInputInstance>;
 }) {
   const nextKey = state.social.reduce((max, row) => Math.max(max, row.key), -1) + 1;
   const free = servicesFor(state, null);
@@ -73,6 +86,7 @@ export function MoreDetailsCard({
       {state.workEmail !== null ? (
         <View style={styles.detail}>
           <Field
+            ref={inputRef("work_email")}
             label="Work email"
             value={state.workEmail}
             onChangeText={(workEmail) => onChange({ ...state, workEmail })}
@@ -90,6 +104,7 @@ export function MoreDetailsCard({
       {state.website ? (
         <View style={styles.detail}>
           <Field
+            ref={inputRef("website_url")}
             label="Website"
             value={state.website.url}
             onChangeText={(url) => onChange({ ...state, website: { ...state.website!, url } })}
@@ -122,6 +137,7 @@ export function MoreDetailsCard({
         return (
           <View key={row.key} style={styles.detail}>
             <Field
+              ref={inputRef(socialFieldId(row.key))}
               label={name}
               value={row.value}
               onChangeText={(value) =>
@@ -156,6 +172,7 @@ export function MoreDetailsCard({
             .
           </Text>
           <Field
+            ref={inputRef("phonetic_first_name")}
             label="First name"
             value={state.sayName.first}
             onChangeText={(first) => onChange({ ...state, sayName: { ...state.sayName!, first } })}
@@ -164,6 +181,7 @@ export function MoreDetailsCard({
             autoFocus={!state.sayName.first && !state.sayName.last}
           />
           <Field
+            ref={inputRef("phonetic_last_name")}
             label="Last name"
             value={state.sayName.last}
             onChangeText={(last) => onChange({ ...state, sayName: { ...state.sayName!, last } })}

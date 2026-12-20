@@ -91,7 +91,7 @@ describe("website", () => {
     expect(websiteError(" https://shop.example.co.uk ")).toBeNull();
   });
 
-  it.each(["http://janedoe.com", "janedoe.com", "https://", "https://jane doe.com", "ftp://janedoe.com"])(
+  it.each(["http://janedoe.com", "janedoe.com", "https://", "https://jane doe.com", "ftp://janedoe.com", "https://janedoe.com:70000"])(
     "refuses %s",
     (input) => {
       expect(websiteError(input)).not.toBeNull();

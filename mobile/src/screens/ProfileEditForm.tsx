@@ -19,7 +19,7 @@ import {
   type ProfileForm,
   type ProfileFormErrors,
 } from "@/screens/profileForm";
-import { MoreDetailsCard } from "@/screens/MoreDetailsCard";
+import { MoreDetailsCard, moreDetailsInputOrder } from "@/screens/MoreDetailsCard";
 import { changedDetails } from "@/screens/moreDetailsChanges";
 import { RecordsNote } from "@/screens/RecordsNote";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
@@ -249,6 +249,14 @@ export function ProfileEditForm({
   const [familyId, setFamilyId] = useState(profile.family_id);
   const [emailError, setEmailError] = useState<string | null>(null);
   const emailInput = useRef<TextInputInstance>(null);
+  const moreInputs = useRef<Record<string, TextInputInstance | null>>({});
+  const moreInputRef = (id: string) => (input: TextInputInstance | null) => {
+    moreInputs.current[id] = input;
+  };
+  const focusFirstMore = (found: MoreDetailsErrors) => {
+    const first = moreDetailsInputOrder(more).find((id) => found[id] && moreInputs.current[id]);
+    if (first) moreInputs.current[first]?.focus();
+  };
   const set =
     <K extends keyof ProfileForm>(field: K) =>
     (value: ProfileForm[K]) =>
@@ -308,7 +316,10 @@ export function ProfileEditForm({
       return;
     }
     setErrors({});
-    if (moreResult && Object.keys(moreResult.errors).length > 0) return;
+    if (moreResult && Object.keys(moreResult.errors).length > 0) {
+      focusFirstMore(moreResult.errors);
+      return;
+    }
     const moreChanged = moreResult ? changedDetails(moreResult.columns, base.profile) : {};
     if ("error" in emailPart) {
       emailInput.current?.focus();
@@ -333,6 +344,7 @@ export function ProfileEditForm({
     }
     if (!saved.ok && "fields" in saved && saved.fields) {
       setMoreErrors(saved.fields);
+      focusFirstMore(saved.fields);
       return;
     }
     if (!saved.ok) {
@@ -507,6 +519,7 @@ export function ProfileEditForm({
             setMoreErrors({});
           }}
           errors={moreErrors}
+          inputRef={moreInputRef}
         />
       ) : null}
       <Card>

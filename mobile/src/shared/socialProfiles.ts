@@ -191,6 +191,11 @@ export function websiteError(input: string): string | null {
   if (!value) return "Type a website address.";
   if (!/^https:\/\//i.test(value)) return "Use an address that starts with https://.";
   if (value.length > 500 || !WEBSITE.test(value)) return "That isn't a website address.";
+  try {
+    new URL(value);
+  } catch {
+    return "That isn't a website address.";
+  }
   return null;
 }
 
