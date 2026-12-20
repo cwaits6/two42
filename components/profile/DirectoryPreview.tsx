@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { PersonCard } from "@/components/directory/PersonCard";
 import { PROFILE_COLUMNS, type ProfileColumns } from "@/lib/profileColumns";
+import { socialProfileLinks } from "@/lib/profile/socialProfiles";
 import type {
   DirectoryProfile,
   FamilyDirectoryFull,
@@ -55,6 +56,13 @@ function directoryEntry(p: Profile, groups: GroupChip[]): DirectoryProfile {
     created_at: p.created_at,
     suffix: p.suffix,
     gender: p.gender,
+    phonetic_first_name: p.phonetic_first_name,
+    phonetic_last_name: p.phonetic_last_name,
+    work_email: p.work_email,
+    website_url: p.website_url,
+    website_kind: p.website_kind,
+    // Rebuilt from the usernames by the same rule as profiles_directory.
+    social_profiles: socialProfileLinks(p.social_profiles),
   };
 }
 

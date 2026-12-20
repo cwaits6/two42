@@ -1,3 +1,4 @@
+import { socialProfileLinks } from "@/shared/socialProfiles";
 import { DateTime } from "luxon";
 
 import type { AuthEvent, AuthPort } from "@/auth/session";
@@ -740,6 +741,12 @@ export function createDemoBackend(): Backend {
       suffix: null,
       gender: demoGender(seeded.first_name),
       avatar_url: demoStoredPhoto(seeded.id),
+      phonetic_first_name: null,
+      phonetic_last_name: null,
+      work_email: null,
+      website_url: null,
+      website_kind: null,
+      social_profiles: null,
       ...profileEdits.get(id),
     };
   };
@@ -750,8 +757,13 @@ export function createDemoBackend(): Backend {
   };
   /** A person as the directory lists them: their profile's shared details over the seeded entry. */
   const listed = (p: Person): DirectoryPerson => {
-    const { hide_email, is_unlisted: _, title: __, ...shared } = profileOf(p.id);
-    return { ...directoryPerson(p, photoOf(p.id)), ...shared, email: hide_email ? null : emailOf(p)! };
+    const { hide_email, is_unlisted: _, title: __, social_profiles, ...shared } = profileOf(p.id);
+    return {
+      ...directoryPerson(p, photoOf(p.id)),
+      ...shared,
+      social_profiles: socialProfileLinks(social_profiles),
+      email: hide_email ? null : emailOf(p)!,
+    };
   };
   /** Whether the household saved an anniversary, a cleared one included, which replaces the one shown from the church's records. */
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});

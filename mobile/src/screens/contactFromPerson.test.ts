@@ -177,6 +177,53 @@ describe("contactFromPerson", () => {
     expect("birthday" in contact).toBe(false);
   });
 
+  const extra: DirectoryPerson = {
+    ...blank,
+    email: "henry@example.test",
+    phonetic_first_name: "HEN-ree",
+    phonetic_last_name: "MOCK-ing-um",
+    work_email: "henry@work.example.test",
+    website_url: "https://henry.example.test",
+    website_kind: null,
+    social_profiles: [
+      { service: "instagram", name: "Instagram", username: "hank.m", url: "https://www.instagram.com/hank.m" },
+      { service: "linkedin", name: "LinkedIn", username: "hank-m", url: "https://www.linkedin.com/in/hank-m" },
+    ],
+  };
+
+  it("on iPhone, carries how to say the name, the work email, the website and each social profile", () => {
+    expect(contactFromPerson(extra, on("ios"))).toEqual({
+      givenName: "Henry",
+      familyName: "Mockingham",
+      phoneticGivenName: "HEN-ree",
+      phoneticFamilyName: "MOCK-ing-um",
+      emails: [
+        { label: "home", address: "henry@example.test" },
+        { label: "work", address: "henry@work.example.test" },
+      ],
+      urlAddresses: [{ label: "homepage", url: "https://henry.example.test" }],
+      socialProfiles: [
+        { label: "Instagram", service: "Instagram", username: "hank.m", url: "https://www.instagram.com/hank.m" },
+        { label: "LinkedIn", service: "LinkedIn", username: "hank-m", url: "https://www.linkedin.com/in/hank-m" },
+      ],
+    });
+  });
+
+  it("on Android, gives each social profile as a website labelled with the service", () => {
+    const contact = contactFromPerson({ ...extra, website_kind: "business" }, on("android"));
+    expect(contact.phoneticGivenName).toBe("HEN-ree");
+    expect(contact.urlAddresses).toEqual([
+      { label: "work", url: "https://henry.example.test" },
+      { label: "Instagram", url: "https://www.instagram.com/hank.m" },
+      { label: "LinkedIn", url: "https://www.linkedin.com/in/hank-m" },
+    ]);
+    expect("socialProfiles" in contact).toBe(false);
+  });
+
+  it("never carries a website that isn't https", () => {
+    expect("urlAddresses" in contactFromPerson({ ...blank, website_url: "javascript:alert(1)" }, on("ios"))).toBe(false);
+  });
+
   it("saves a birthday without a year without one", () => {
     const person = { ...blank, birth_month: 3, birth_day: 9 };
     expect(contactFromPerson(person, on("ios")).birthday).toEqual({ month: 3, day: 9 });

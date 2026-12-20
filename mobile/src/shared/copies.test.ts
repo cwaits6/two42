@@ -28,6 +28,8 @@ const COPIES: Record<string, string> = {
   "shared/replies.ts": "lib/events/replies.ts",
   "shared/sanitize.ts": "lib/sanitize.ts",
   "shared/signOutOtherSessions.ts": "lib/auth/signOutOtherSessions.ts",
+  "shared/socialProfiles.ts": "lib/profile/socialProfiles.ts",
+  "shared/moreDetailsForm.ts": "components/profile/moreDetailsForm.ts",
   "shared/storagePaths.ts": "lib/storage/paths.ts",
   "shared/zone.ts": "lib/time/zone.ts",
   "shared/inviteCsv.ts": "app/admin/invite/csv.ts",

@@ -1,4 +1,5 @@
 import type { PrayerAudience } from "@/lib/prayer/requests";
+import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/lib/profile/socialProfiles";
 import type { Tables } from "@/lib/supabase/database.types";
 import type { Relationship } from "@/supabase/functions/_shared/relationships";
 
@@ -36,6 +37,13 @@ export interface Profile {
   birth_year: number | null;
   occupation: string | null;
   employer: string | null;
+  phonetic_first_name: string | null;
+  phonetic_last_name: string | null;
+  work_email: string | null;
+  website_url: string | null;
+  website_kind: WebsiteKind | null;
+  /** Usernames only; read links through profiles_directory, which builds them. */
+  social_profiles: SocialProfiles | null;
   family_id: string | null;
   is_unlisted: boolean;
   hide_email: boolean;
@@ -103,6 +111,13 @@ export interface DirectoryProfile {
   gender: Gender | null;
   /** False for a member a leader added who cannot sign in. Absent means true. */
   has_login?: boolean;
+  phonetic_first_name?: string | null;
+  phonetic_last_name?: string | null;
+  work_email?: string | null;
+  website_url?: string | null;
+  website_kind?: WebsiteKind | null;
+  /** Built on the server from the stored usernames; never a link as entered. */
+  social_profiles?: SocialProfileLink[];
 }
 
 export interface AccessRequest {

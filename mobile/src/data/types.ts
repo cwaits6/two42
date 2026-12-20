@@ -2,6 +2,7 @@
 // keeps each in step or lists it as the app's own. Only the columns the app selects are listed.
 
 import type { GroupRosters } from "@/shared/directoryScope";
+import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/shared/socialProfiles";
 
 export type RsvpStatus = "yes" | "no" | "maybe";
 
@@ -214,6 +215,13 @@ export interface DirectoryPerson {
   avatar_url: string | null;
   bio: string | null;
   gender: Gender | null;
+  phonetic_first_name?: string | null;
+  phonetic_last_name?: string | null;
+  work_email?: string | null;
+  website_url?: string | null;
+  website_kind?: WebsiteKind | null;
+  /** Built on the server from the stored usernames; never a link as entered. */
+  social_profiles?: SocialProfileLink[];
 }
 
 export interface HouseholdPerson {
@@ -276,6 +284,13 @@ export interface OwnProfile {
   suffix: string | null;
   gender: Gender | null;
   avatar_url: string | null;
+  phonetic_first_name: string | null;
+  phonetic_last_name: string | null;
+  work_email: string | null;
+  website_url: string | null;
+  website_kind: WebsiteKind | null;
+  /** Usernames only; the directory builds the links. */
+  social_profiles: SocialProfiles | null;
 }
 
 export type ProfileUpdate = Partial<Omit<OwnProfile, "id" | "family_id" | "relationship">>;

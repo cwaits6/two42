@@ -5,7 +5,7 @@ import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 /** What a contact card reads of a person's directory entry. */
 export const CARD_PROFILE_COLUMNS =
-  "id, first_name, last_name, preferred_name, suffix, avatar_url, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer";
+  "id, first_name, last_name, preferred_name, suffix, avatar_url, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, phonetic_first_name, phonetic_last_name, work_email, website_url, website_kind, social_profiles";
 
 /** What a contact card reads of the person's household. */
 export const CARD_HOUSEHOLD_COLUMNS =

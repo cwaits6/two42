@@ -41,7 +41,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-19",
+  lastUpdated: "2026-12-20",
   sections: [
     {
       heading: "What this policy covers",
@@ -65,7 +65,7 @@ export const PRIVACY: LegalDocument = {
         "two42 stores what a church and its members enter so the app can show it back to them:",
         [
           "Your sign-in: your email address and password (stored only as a secure hash by Supabase), and the IP address and browser of each signed-in session.",
-          "Your profile: name, preferred name, photo, birthday, anniversary, phone numbers, address, occupation and anything else you add. Leave out anything you don't want stored. A church admin, or whoever manages your household, can also add or change these details.",
+          "Your profile: name, preferred name, how to say your name, photo, birthday, anniversary, phone numbers, address, occupation, and a work email, a website and social profiles if you add them, and anything else you add. Leave out anything you don't want stored. A church admin, or whoever manages your household, can also add or change these details.",
           "Your household: the people listed in it, including children without their own account. A parent or a church admin chooses what to enter about a child; a child no one adds is not stored in the household, only kept as a suggestion if your church turns on suggesting children, as described below.",
           "Your groups and teams, your role in each, any labels a leader gives you in a group, your RSVPs and your serving turns.",
           "If you sign up for a group's Supper club: who you signed up with, whether you can host and how many seats, the address for the suppers you host, pets, notes on getting in, whether kids are welcome, dates you can't host, your allergies and food needs, your table, what you're asked to bring, and your Going or Not going for each supper. You can turn off Supper club emails in Settings.",

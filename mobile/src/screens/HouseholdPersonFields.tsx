@@ -158,8 +158,8 @@ export function HouseholdPersonForm({
       <Card>
         <Text variant="heading">Birthday</Text>
         <View style={styles.row}>
-          <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad", placeholder: "3" })}</View>
-          <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad", placeholder: "14" })}</View>
+          <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
+          <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
           {child ? null : (
             <View style={styles.cell}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View>
           )}
