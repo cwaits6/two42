@@ -899,7 +899,10 @@ export function createDemoBackend(): Backend {
   const safety = createDemoSafety();
   // As the database does: a blocked person's named posts leave the blocker's reads, unless the blocker looks after them.
   const prayerHidden = (row: { audience: string; group_id: string; is_anonymous: boolean; authorId: string }, viewer: Viewer) =>
-    !row.is_anonymous && safety.blocks(viewer.userId, row.authorId) && !moderatesPrayer(row) && viewer.role !== "admin";
+    !row.is_anonymous &&
+    safety.blocks(viewer.userId, row.authorId) &&
+    !(row.audience === "group" && managesWith(row.group_id, "prayer")) &&
+    viewer.role !== "admin";
   const announcementResponses = createDemoAnnouncementResponses({
     me: () => me().id,
     readableGroup: (announcementId) => {

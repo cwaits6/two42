@@ -139,7 +139,7 @@ declare
   _clean_note text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
   _id uuid;
 begin
-  if char_length(_clean_note) > 1000 then
+  if pg_catalog.char_length(_clean_note) > 1000 then
     raise exception 'a note of at most 1000 characters' using errcode = 'CR005';
   end if;
 
@@ -160,7 +160,7 @@ begin
     join public.announcements a on a.id = c.announcement_id and a.org_id = c.org_id
     where c.id = _target_id;
   elsif _kind = 'profile' then
-    select p.org_id, p.id, pg_catalog.btrim(concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)),
+    select p.org_id, p.id, pg_catalog.btrim(pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)),
            p.avatar_url
       into _org, _author, _body, _avatar
     from public.profiles p where p.id = _target_id and p.role in ('member', 'admin');
@@ -351,8 +351,8 @@ begin
     delete from public.announcement_comments x where x.id = _target and x.org_id = _org;
   else
     select p.avatar_url into _photo from public.profiles p
-    where p.id = _target and p.org_id = _org and p.avatar_url is not null
-    for update;
+    where p.id = _target and p.org_id = _org
+    for no key update;
     update public.profiles p set avatar_url = null
     where p.id = _target and p.org_id = _org and p.avatar_url is not null;
   end if;

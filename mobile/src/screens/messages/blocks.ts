@@ -52,7 +52,10 @@ export async function readBlockedPeople(viewer: Viewer): Promise<string[]> {
   const startedAt = writes;
   reads += 1;
   const read = reads;
-  const ids = await backend.blockedPeople(viewer);
+  const ids = await backend.blockedPeople(viewer).catch((error: unknown) => {
+    if (read === reads && asked === viewer.userId) asked = null;
+    throw error;
+  });
   if (read === reads && asked === viewer.userId && startedAt === writes) blockedFor.set({ viewerId: viewer.userId, ids: new Set(ids) });
   return ids;
 }
