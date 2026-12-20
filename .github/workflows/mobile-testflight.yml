@@ -69,10 +69,11 @@ jobs:
       full: true
     # The called run's report job opens or updates the simulator run issue.
     # GitHub checks every called job's permissions against these, the
-    # skipped watch job's pull-requests: read included.
+    # skipped watch job's actions: write and pull-requests: read included;
+    # granting less refuses the whole run before any job starts.
     permissions:
       contents: read
-      actions: read
+      actions: write
       checks: read
       issues: write
       pull-requests: read

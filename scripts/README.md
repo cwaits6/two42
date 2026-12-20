@@ -373,6 +373,18 @@ committed files.
 node scripts/brand/render-link-preview.mjs
 ```
 
+## `check-workflow-permissions.mjs` — can every called workflow start?
+
+A job that calls a workflow in this repository (`uses: ./.github/workflows/<file>.yml`) must grant at least the permissions that each job in the called file asks for. GitHub checks this before a run starts, skipped jobs included, and refuses the whole run as "startup failure" when one asks for more. The TestFlight workflow runs only on a release or by hand, so a mismatch there reaches `main` without a pull request ever seeing it; the 0.41.0 release build was lost that way.
+
+`scripts/check-workflow-permissions.test.mjs` runs the check on `.github/workflows/` in the **Unit tests** job, so a mismatch fails the pull request that makes it. To run it by hand:
+
+```bash
+node scripts/check-workflow-permissions.mjs
+```
+
+A caller with no `permissions` at job or file level runs with the repository default, which the check cannot see, so it skips that call.
+
 ## `start-supabase-stack.sh` — the CI jobs' stack start
 
 The `Playwright boundaries` job in `.github/workflows/test.yml` and the weekly
