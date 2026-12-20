@@ -13,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(61);
+select plan(63);
 
 create function pg_temp.as_text(_actor uuid, _query text) returns text
   language plpgsql as $$
@@ -208,6 +208,10 @@ select is(pg_temp.writes(format($q$update public.profiles set website_url = 'jav
   '23514', 'a website is never another scheme');
 select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://sharer.example.test/about?x=1' where id = %L$q$, pg_temp.id('sharer'))),
   'ok', 'an https website is kept');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://sharer.example.test:99999/' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a website port is at most 65535');
+select is(pg_temp.writes(format($q$update public.profiles set website_url = 'https://sharer.example.test:8443/about' where id = %L$q$, pg_temp.id('sharer'))),
+  'ok', 'a website with a valid port is kept');
 select is(pg_temp.writes(format($q$update public.profiles set website_kind = 'business' where id = %L$q$, pg_temp.id('outsider'))),
   '23514', 'Shown as needs a website');
 select is(pg_temp.writes(format($q$update public.profiles set website_kind = 'shop' where id = %L$q$, pg_temp.id('sharer'))),

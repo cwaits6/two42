@@ -76,7 +76,8 @@ alter table public.profiles
   add column website_url text
     constraint profiles_website_url_check
       check (char_length(website_url) <= 500
-        and website_url ~ '^https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(:[0-9]{1,5})?([/?#][^[:space:]]*)?$'),
+        and website_url ~ '^https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(:[0-9]{1,5})?([/?#][^[:space:]]*)?$'
+        and coalesce(substring(website_url from '^https://[^/?#:]+:([0-9]+)')::int, 0) <= 65535),
   add column website_kind text
     constraint profiles_website_kind_check
       check (website_kind in ('website', 'business')),
