@@ -180,27 +180,32 @@ begin
     raise exception 'you can''t report your own post or page' using errcode = 'CR004';
   end if;
 
-  insert into public.content_reports (
-    org_id, kind, target_id, prayer_request_id, prayer_comment_id, announcement_comment_id,
-    reported_profile_id, reporter_id, author_profile_id, group_id, parent_id, parent_title,
-    copy_body, copy_ciphertext, copy_avatar_url, copy_is_anonymous, note)
-  values (
-    _org, _kind, _target_id,
-    case when _kind = 'prayer_request' then _target_id end,
-    case when _kind = 'prayer_comment' then _target_id end,
-    case when _kind = 'announcement_comment' then _target_id end,
-    case when _kind = 'profile' then _target_id end,
-    _reporter,
-    case when _anonymous then null else _author end,
-    _group, _parent, _parent_title, _body, _ciphertext, _avatar, _anonymous, _clean_note)
-  on conflict (kind, target_id, reporter_id) where resolved_at is null do nothing
-  returning id into _id;
+  -- The open report the insert ran into can close before the lookup reads it;
+  -- the next insert then goes in.
+  for _attempt in 1..3 loop
+    insert into public.content_reports (
+      org_id, kind, target_id, prayer_request_id, prayer_comment_id, announcement_comment_id,
+      reported_profile_id, reporter_id, author_profile_id, group_id, parent_id, parent_title,
+      copy_body, copy_ciphertext, copy_avatar_url, copy_is_anonymous, note)
+    values (
+      _org, _kind, _target_id,
+      case when _kind = 'prayer_request' then _target_id end,
+      case when _kind = 'prayer_comment' then _target_id end,
+      case when _kind = 'announcement_comment' then _target_id end,
+      case when _kind = 'profile' then _target_id end,
+      _reporter,
+      case when _anonymous then null else _author end,
+      _group, _parent, _parent_title, _body, _ciphertext, _avatar, _anonymous, _clean_note)
+    on conflict (kind, target_id, reporter_id) where resolved_at is null do nothing
+    returning id into _id;
 
-  if _id is null then
-    select r.id into _id from public.content_reports r
-    where r.org_id = _org and r.kind = _kind and r.target_id = _target_id and r.reporter_id = _reporter
-      and r.resolved_at is null;
-  end if;
+    if _id is null then
+      select r.id into _id from public.content_reports r
+      where r.org_id = _org and r.kind = _kind and r.target_id = _target_id and r.reporter_id = _reporter
+        and r.resolved_at is null;
+    end if;
+    exit when _id is not null;
+  end loop;
   return _id;
 end;
 $$;
