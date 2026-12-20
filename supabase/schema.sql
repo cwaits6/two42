@@ -1989,6 +1989,29 @@ COMMENT ON FUNCTION "public"."family_members_clear_child_year"() IS 'The one rul
 
 
 
+CREATE OR REPLACE FUNCTION "public"."family_members_photo_own_folder"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.avatar_url is not null
+     and (tg_op = 'INSERT' or new.avatar_url is distinct from old.avatar_url)
+     and not public.photo_url_in_folder(new.avatar_url, new.org_id, 'family-members', new.id) then
+    raise exception 'A household member''s photo must be stored in their own folder.'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."family_members_photo_own_folder"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."family_members_photo_own_folder"() IS 'Refuses a new family_members.avatar_url outside <org_id>/family-members/<id>/. Unchanged values are not checked.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."family_members_retire_child_details"() RETURNS "jsonb"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -2135,6 +2158,29 @@ ALTER FUNCTION "public"."family_units_phone_owner_guard"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."family_units_phone_owner_guard"() IS 'Only a spouse in the household can point the household phone at their own number; clearing it stays open to anyone the update policy allows.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."family_units_photo_own_folder"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.photo_url is not null
+     and (tg_op = 'INSERT' or new.photo_url is distinct from old.photo_url)
+     and not public.photo_url_in_folder(new.photo_url, new.org_id, 'families', new.id) then
+    raise exception 'A household photo must be stored in that household''s own folder.'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."family_units_photo_own_folder"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."family_units_photo_own_folder"() IS 'Refuses a new family_units.photo_url outside <org_id>/families/<id>/. Unchanged values are not checked.';
 
 
 
@@ -5652,6 +5698,30 @@ COMMENT ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "_o
 
 
 
+CREATE OR REPLACE FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $_$
+  select _url is null
+    or (
+      _org is not null and _id is not null
+      and _url ~ (
+        '^https?://[^/?#]+/storage/v1/object/public/avatars/'
+        || _org::text || '/' || _kind || '/' || _id::text
+        || '/[A-Za-z0-9._-]+$'
+      )
+      and _url !~ '/\.{1,2}$'
+    );
+$_$;
+
+
+ALTER FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") IS 'True when a stored photo address is null or a public avatars URL under <org>/<kind>/<id>/ with one plain file segment.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -5982,6 +6052,29 @@ $$;
 
 
 ALTER FUNCTION "public"."profiles_own_supper_club_email"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."profiles_photo_own_folder"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.avatar_url is not null
+     and (tg_op = 'INSERT' or new.avatar_url is distinct from old.avatar_url)
+     and not public.photo_url_in_folder(new.avatar_url, new.org_id, 'profiles', new.id) then
+    raise exception 'A profile photo must be stored in that person''s own folder.'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_photo_own_folder"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profiles_photo_own_folder"() IS 'Refuses a new profiles.avatar_url outside <org_id>/profiles/<id>/. Unchanged values are not checked.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."provision_organization"("_name" "text", "_owner_email" "text") RETURNS "uuid"
@@ -15664,6 +15757,10 @@ CREATE OR REPLACE TRIGGER "family_members_clear_child_year" BEFORE INSERT OR UPD
 
 
 
+CREATE OR REPLACE TRIGGER "family_members_photo_own_folder" BEFORE INSERT OR UPDATE OF "avatar_url" ON "public"."family_members" FOR EACH ROW EXECUTE FUNCTION "public"."family_members_photo_own_folder"();
+
+
+
 CREATE OR REPLACE TRIGGER "family_members_retire_child_invites" AFTER UPDATE OF "relationship", "claimed_profile_id" ON "public"."family_members" FOR EACH ROW EXECUTE FUNCTION "public"."family_members_retire_child_invites"();
 
 
@@ -15673,6 +15770,10 @@ CREATE OR REPLACE TRIGGER "family_members_touch_updated_at" BEFORE UPDATE ON "pu
 
 
 CREATE OR REPLACE TRIGGER "family_units_phone_owner_guard" BEFORE INSERT OR UPDATE ON "public"."family_units" FOR EACH ROW EXECUTE FUNCTION "public"."family_units_phone_owner_guard"();
+
+
+
+CREATE OR REPLACE TRIGGER "family_units_photo_own_folder" BEFORE INSERT OR UPDATE OF "photo_url" ON "public"."family_units" FOR EACH ROW EXECUTE FUNCTION "public"."family_units_photo_own_folder"();
 
 
 
@@ -15793,6 +15894,10 @@ CREATE OR REPLACE TRIGGER "profiles_own_group_announcements_email" BEFORE UPDATE
 
 
 CREATE OR REPLACE TRIGGER "profiles_own_supper_club_email" BEFORE UPDATE OF "email_supper_club" ON "public"."profiles" FOR EACH ROW WHEN (("old"."email_supper_club" IS DISTINCT FROM "new"."email_supper_club")) EXECUTE FUNCTION "public"."profiles_own_supper_club_email"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_photo_own_folder" BEFORE INSERT OR UPDATE OF "avatar_url" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."profiles_photo_own_folder"();
 
 
 
@@ -19388,6 +19493,12 @@ GRANT ALL ON FUNCTION "public"."family_members_clear_child_year"() TO "service_r
 
 
 
+REVOKE ALL ON FUNCTION "public"."family_members_photo_own_folder"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."family_members_photo_own_folder"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."family_members_photo_own_folder"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."family_members_retire_child_details"() FROM PUBLIC;
 
 
@@ -19399,6 +19510,12 @@ GRANT ALL ON FUNCTION "public"."family_members_retire_child_invites"() TO "servi
 
 REVOKE ALL ON FUNCTION "public"."family_units_phone_owner_guard"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."family_units_phone_owner_guard"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."family_units_photo_own_folder"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."family_units_photo_own_folder"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."family_units_photo_own_folder"() TO "service_role";
 
 
 
@@ -19863,6 +19980,12 @@ GRANT ALL ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "
 
 
 
+REVOKE ALL ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kind" "text", "_target_id" "uuid", "_note" "text") TO "service_role";
 
@@ -19943,6 +20066,12 @@ GRANT ALL ON FUNCTION "public"."profiles_own_group_announcements_email"() TO "se
 GRANT ALL ON FUNCTION "public"."profiles_own_supper_club_email"() TO "anon";
 GRANT ALL ON FUNCTION "public"."profiles_own_supper_club_email"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."profiles_own_supper_club_email"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profiles_photo_own_folder"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_photo_own_folder"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."profiles_photo_own_folder"() TO "service_role";
 
 
 
