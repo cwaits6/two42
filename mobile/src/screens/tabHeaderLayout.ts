@@ -6,11 +6,11 @@ const NARROWEST_CHIP = 120;
 
 /**
  * The width left for the group chip in a tab's header: the window less the
- * header's side margins, the profile button, the add button when there is one,
- * and the gaps between them.
+ * header's side margins, the profile button, the screen's own buttons (an add,
+ * a More menu), and the gaps between them.
  */
-export function chipMaxWidth(windowWidth: number, hasAdd: boolean): number {
-  const buttons = MIN_TARGET + (hasAdd ? MIN_TARGET + space.sm : 0);
+export function chipMaxWidth(windowWidth: number, screenButtons: number): number {
+  const buttons = MIN_TARGET + screenButtons * (MIN_TARGET + space.sm);
   const room = windowWidth - 2 * space.lg - buttons - space.md;
   return Math.max(NARROWEST_CHIP, Math.min(WIDEST_CHIP, Math.floor(room)));
 }

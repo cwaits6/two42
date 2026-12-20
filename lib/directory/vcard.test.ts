@@ -243,6 +243,11 @@ describe("contactsReader", () => {
     expect(contactsReader("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe("other");
     expect(contactsReader(null)).toBe("other");
   });
+
+  it("takes Apple's form for the iPhone app's own requests", () => {
+    expect(contactsReader("two42/42 CFNetwork/3826.500.131 Darwin/24.5.0")).toBe("apple");
+    expect(contactsReader("okhttp/4.12.0")).toBe("other");
+  });
 });
 
 describe("contact notes", () => {

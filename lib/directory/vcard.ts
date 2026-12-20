@@ -18,7 +18,8 @@ import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 export type ContactsReader = "apple" | "other";
 
 export function contactsReader(userAgent: string | null): ContactsReader {
-  return userAgent && /iPhone|iPad|iPod|Macintosh/.test(userAgent) ? "apple" : "other";
+  // An iPhone app's own requests name only Apple's network stack (`CFNetwork/… Darwin/…`), not the device.
+  return userAgent && /iPhone|iPad|iPod|Macintosh|CFNetwork|Darwin/.test(userAgent) ? "apple" : "other";
 }
 
 export interface VCardInput {

@@ -7,6 +7,7 @@ sources:
   - "components/directory/**"
   - "lib/directory/**"
   - "app/api/members/[id]/vcard/**"
+  - "app/api/groups/[groupId]/contacts/**"
   - "lib/grade.ts"
   - "lib/names.ts"
   - "mobile/src/app/(member)/g/[groupId]/directory/**"
@@ -15,6 +16,8 @@ sources:
   - "mobile/src/screens/CelebrationList.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/screens/contactFromPerson.ts"
+  - "mobile/src/screens/saveEveryone.ts"
+  - "mobile/src/data/groupContacts.ts"
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
   - "mobile/src/screens/groupSettings/memberActions.ts"
   - "lib/messages/links.ts"
@@ -85,7 +88,21 @@ It also says where you know them from: the day you saved it, and the group and c
 > Added from two42 on Dec 17, 2026
 > Young Couples at Grace Fellowship
 
-A contact saved from the whole church's directory, or from your own entry, names the church alone. The iPhone app can't write a contact's notes yet, so a contact saved there doesn't have these lines.
+A contact saved from the whole church's directory, or from your own entry, names the church alone. The iPhone app can't write a contact's notes when it saves one person, so a contact saved there that way doesn't have these lines; [Save everyone to my contacts](#save-everyone-in-a-group) does write them.
+
+### Save everyone in a group
+
+To save everyone in a group at once, open the group's directory, select the **…** (More) button beside **Directory**, then **Save everyone to my contacts**. Before anything is saved, you read:
+
+> People already in your contacts will be added again. Your Contacts app can find and merge duplicates.
+
+Select **Save contacts** to download one contact file with everyone you can see in the group, or **Cancel** to save nothing. Open the file on your phone: an iPhone offers **Add All Contacts**, and Android's Contacts app imports everyone and asks which account to save them to.
+
+- Each contact holds exactly what saving that person on their own does, including the notes naming the group and the church (see [What a saved contact holds](#what-a-saved-contact-holds)).
+- Only people you can see in the group's directory are in it, with each person's hidden details left out.
+- People in a household who don't have an account of their own don't get a contact of their own. They're in it as related names on the contacts of their household.
+- It's a copy made once. Nothing is kept up to date afterward, and nothing already in your contacts is changed or removed.
+- It's on a group's directory only, not on the directory of your whole church.
 
 People only show what they choose to add, apart from details your church shows from its records: see [Details from your church's records](#details-from-your-churchs-records). There's no switch to hide a phone number or an address they've entered; they leave it out of their profile instead. An address shown live from your church's records can be hidden with **Don't show**, below. A person with no address of their own shows their household's, so to keep an address out of the directory, leave it off the household too. Hiding yourself from the directory removes the household's address only when no one else in the household with an account is still listed.
 
@@ -155,6 +172,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Dir
 - A person's entry has **Call**, **Text** and **Email** buttons. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Report profile** and **Block (their first name)**; see [Report or block someone](#report-or-block-someone).
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
 - **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts.
+- The **…** (More) button at the top of **Directory** has **Save everyone to my contacts**. After the same notice as on the web, **Save contacts** opens the share sheet with the group's contact file; choose **Contacts** there to add them all. It's the same file as on the web (see [Save everyone in a group](#save-everyone-in-a-group)), and it doesn't need access to your contacts either.
 - **Don't show** and **Show again** work the same as on the web.
 - On **Groups**, selecting a group marked **Join** or **Request to join** does the same as that button.
 

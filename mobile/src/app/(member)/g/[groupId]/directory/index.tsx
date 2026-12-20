@@ -23,6 +23,7 @@ import { managedGroup, PersonMemberActions } from "@/screens/groupSettings/Membe
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
+import { SAVE_EVERYONE, useSaveEveryone } from "@/screens/saveEveryone";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useGroupRoster } from "@/screens/useGroupRoster";
@@ -67,6 +68,7 @@ export default function Directory() {
   const chosenFilter = useStore(directoryFilter);
   const router = useRouter();
   const messagePerson = useMessagePerson();
+  const saveEveryone = useSaveEveryone(group.groupId);
   const { state, controls, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
   // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
   // again each minute, on return, and on a pull to refresh; it changes only when the day does.
@@ -301,6 +303,8 @@ export default function Directory() {
               }
             : undefined
         }
+        // The file is the group's whatever the scope control shows.
+        more={[{ label: SAVE_EVERYONE, onPress: saveEveryone }]}
       />
       {searches ? (
         <Stack.SearchBar
