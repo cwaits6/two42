@@ -39,10 +39,16 @@ describe("groupInvite", () => {
       groupId: GROUP,
       groupName: "Group A",
       orgName: "Sample Organization",
+      asksFirst: false,
       viewer: "can_join",
     });
     expect(fetchMock.mock.calls[0][0]).toMatch(new RegExp(`/api/join/${TOKEN}$`));
     expect(headersOf(fetchMock).Authorization).toBe("Bearer session-token");
+  });
+
+  it("reads whether the link asks before letting people in", async () => {
+    respond(200, { groupId: GROUP, groupName: "Group A", orgName: "Sample Organization", asksFirst: true, viewer: "signed_out" });
+    await expect(groupInvite(signedOut(), TOKEN)).resolves.toMatchObject({ asksFirst: true });
   });
 
   it("reads it anonymously when signed out", async () => {

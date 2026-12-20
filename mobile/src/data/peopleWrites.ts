@@ -23,6 +23,7 @@ import type {
   LabelSaved,
   LabelsSet,
   MemberRole,
+  NewPersonReviewed,
   ReviewResult,
   WithoutAccountAdded,
 } from "./peopleBackend";
@@ -53,6 +54,7 @@ export async function addInviteLink(
   groupId: string,
   expiry: ExpiryPreset,
   uses: UsePreset,
+  askFirst: boolean,
   now: Date = new Date(),
 ): Promise<InviteAdded> {
   const { data, error } = await client
@@ -62,8 +64,9 @@ export async function addInviteLink(
       created_by: viewer.userId,
       expires_at: expiresAtFromPreset(expiry, now),
       max_uses: maxUsesFromPreset(uses),
+      requires_approval: askFirst,
     })
-    .select("id, token, created_at, expires_at, max_uses, revoked_at")
+    .select("id, token, created_at, expires_at, max_uses, revoked_at, requires_approval")
     .single();
   if (error || !data) {
     logError("Invite link add failed", error ?? "no row", { route: "/g/[groupId]/settings/invites", step: "group_invites" });
@@ -71,6 +74,61 @@ export async function addInviteLink(
   }
   const invite = data as Omit<InviteLink, "uses" | "creator">;
   return { ok: true, invite: { ...invite, uses: 0, creator: null } };
+}
+
+/** Turns asking first on or off for a live link; a link revoked meanwhile updates no row. */
+export async function setInviteAskFirst(
+  client: SupabaseClient,
+  groupId: string,
+  inviteId: string,
+  askFirst: boolean,
+): Promise<WriteResult> {
+  const { data, error } = await client
+    .from("group_invites")
+    .update({ requires_approval: askFirst })
+    .eq("id", inviteId)
+    .eq("group_id", groupId)
+    .is("revoked_at", null)
+    .select("id");
+  if (error || !data || data.length === 0) {
+    if (error) logError("Invite approval change failed", error, { route: "/g/[groupId]/settings/invites", step: "group_invites" });
+    return refused("Couldn't change the link. Try again.");
+  }
+  return { ok: true };
+}
+
+/** Decides a new person's request through the web route, which mails the setup link on approval. */
+export async function reviewNewPersonRequest(
+  client: SupabaseClient,
+  groupId: string,
+  requestId: string,
+  approve: boolean,
+): Promise<NewPersonReviewed> {
+  const fallback = reviewErrorMessage(undefined);
+  let answer: WebAnswer;
+  try {
+    answer = await callWeb(client, `/api/groups/${encodeURIComponent(groupId)}/requests/${encodeURIComponent(requestId)}`, {
+      method: "POST",
+      body: JSON.stringify({ approve }),
+    });
+  } catch (error) {
+    logWarn("New person review failed", error, { route: "/g/[groupId]/settings/requests", step: "review" });
+    return { ok: false, message: fallback, gone: false };
+  }
+  if (answer === "signedOut") return { ok: false, message: "Sign in again to update the request.", gone: false };
+  const body = answer.body as { outcome?: unknown; error?: unknown } | null;
+  const outcome = body?.outcome;
+  if (answer.status === 200 && (outcome === "signup_sent" || outcome === "church_admin" || outcome === "declined")) {
+    return { ok: true, outcome };
+  }
+  if (answer.status !== 404) {
+    logWarn("New person review refused", undefined, { route: "/g/[groupId]/settings/requests", step: "review", ids: { status: answer.status } });
+  }
+  return {
+    ok: false,
+    message: typeof body?.error === "string" ? body.error : fallback,
+    gone: answer.status === 404,
+  };
 }
 
 /** Revokes through the web route, which also stops account setup links the link handed out and hasn't seen used. */

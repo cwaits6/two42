@@ -5,6 +5,8 @@ import { managesMembers } from "@/data/peopleBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import {
+  ASK_FIRST_HELP,
+  ASK_FIRST_LABEL,
   DEFAULT_EXPIRY_PRESET,
   DEFAULT_USE_PRESET,
   EXPIRY_PRESETS,
@@ -14,6 +16,7 @@ import {
 } from "@/shared/invites";
 import { colors } from "@/theme/tokens";
 import { Screen } from "@/ui/Screen";
+import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 import { ChoiceRows } from "./ChoiceRows";
@@ -25,6 +28,7 @@ export function AddInviteLink() {
   const router = useRouter();
   const [expiry, setExpiry] = useState<ExpiryPreset>(DEFAULT_EXPIRY_PRESET);
   const [uses, setUses] = useState<UsePreset>(DEFAULT_USE_PRESET);
+  const [askFirst, setAskFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const adding = useRef(false);
@@ -36,7 +40,7 @@ export function AddInviteLink() {
     setBusy(true);
     setFailure(null);
     const result = await backend
-      .addInviteLink(viewer, group.groupId, expiry, uses)
+      .addInviteLink(viewer, group.groupId, expiry, uses, askFirst)
       .catch(() => ({ ok: false as const, message: "Couldn't add the link. Try again." }));
     adding.current = false;
     setBusy(false);
@@ -74,6 +78,14 @@ export function AddInviteLink() {
         ) : null}
         <ChoiceRows title="Expires" options={EXPIRY_PRESETS} value={expiry} onChange={setExpiry} disabled={busy} testID="invite-expiry" />
         <ChoiceRows title="Uses" options={USE_PRESETS} value={uses} onChange={setUses} disabled={busy} testID="invite-uses" />
+        <SwitchRow
+          label={ASK_FIRST_LABEL}
+          detail={ASK_FIRST_HELP}
+          value={askFirst}
+          onChange={setAskFirst}
+          disabled={busy}
+          testID="invite-ask-first"
+        />
       </Screen>
     </>
   );

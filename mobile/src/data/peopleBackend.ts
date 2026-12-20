@@ -14,10 +14,21 @@ export type JoinRequest = {
   preferred_name: string | null;
   suffix: string | null;
   email: string | null;
+  /** The request came through an invite link that asks first. */
+  from_invite?: boolean;
+};
+
+/** Someone new to two42 waiting on an invite link that asks first: pending_group_access_requests(). */
+export type NewPersonRequest = {
+  id: string;
+  created_at: string;
+  name: string;
+  email: string;
 };
 
 export type JoinRequestsRead = {
   requests: JoinRequest[];
+  newPeople: NewPersonRequest[];
   /** The empty list's sentence, worded by the group's join policy. */
   emptyText: string;
 };
@@ -31,6 +42,8 @@ export type ReviewResult = { ok: true } | { ok: false; message: string; gone: bo
 export type InviteLink = {
   id: string;
   token: string;
+  /** People who use it wait in Requests for a leader. */
+  requires_approval: boolean;
   created_at: string;
   expires_at: string | null;
   max_uses: number | null;
@@ -41,6 +54,10 @@ export type InviteLink = {
 };
 
 export type InviteAdded = { ok: true; invite: InviteLink } | { ok: false; message: string };
+/** How a leader's decision on someone new to two42 ended: the setup link mailed, a church admin next, or declined. */
+export type NewPersonReviewed =
+  | { ok: true; outcome: "signup_sent" | "church_admin" | "declined" }
+  | { ok: false; message: string; gone: boolean };
 export type InviteRevoked = { ok: true; revokedAt: string } | { ok: false; message: string };
 
 export type GroupLabel = { id: string; name: string; color: string | null };
@@ -75,9 +92,13 @@ export type PeopleBackend = {
   groupToDo(viewer: Viewer, group: GroupMembership): Promise<TodoRow[]>;
   joinRequests(viewer: Viewer, groupId: string): Promise<JoinRequestsRead>;
   reviewJoinRequest(requestId: string, approve: boolean): Promise<ReviewResult>;
+  /** Through the web route, which mails the setup link when the approval lets them in. */
+  reviewNewPersonRequest(groupId: string, requestId: string, approve: boolean): Promise<NewPersonReviewed>;
   /** The group's invite links, newest first, with how often each was used. */
   inviteLinks(viewer: Viewer, groupId: string): Promise<InviteLink[]>;
-  addInviteLink(viewer: Viewer, groupId: string, expiry: ExpiryPreset, uses: UsePreset): Promise<InviteAdded>;
+  addInviteLink(viewer: Viewer, groupId: string, expiry: ExpiryPreset, uses: UsePreset, askFirst: boolean): Promise<InviteAdded>;
+  /** Turns "Ask before letting people in" on or off for a live link. */
+  setInviteAskFirst(groupId: string, inviteId: string, askFirst: boolean): Promise<WriteResult>;
   revokeInviteLink(inviteId: string): Promise<InviteRevoked>;
   groupLabels(viewer: Viewer, groupId: string): Promise<GroupLabelCount[]>;
   addLabel(viewer: Viewer, groupId: string, name: string, color: string | null): Promise<LabelSaved>;

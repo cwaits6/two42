@@ -15,17 +15,21 @@ async function signIn(email: string) {
 describe("demo people pages", () => {
   it("gives the leader requests to approve, which leave the list and To do", async () => {
     const { backend, viewer, group } = await signIn(LEADER);
-    expect((await backend.groupToDo(viewer, group)).map((r) => r.title)).toEqual(["2 people asked to join"]);
+    expect((await backend.groupToDo(viewer, group)).map((r) => r.title)).toEqual(["3 people asked to join"]);
     const { requests } = await backend.joinRequests(viewer, GROUP_B);
     expect(requests.map((r) => r.first_name)).toEqual(["Rhea", "Silas"]);
     await expect(backend.reviewJoinRequest(requests[0].id, true)).resolves.toEqual({ ok: true });
     await expect(backend.reviewJoinRequest(requests[0].id, false)).resolves.toMatchObject({ ok: false, gone: true });
+    expect((await backend.groupToDo(viewer, group)).map((r) => r.title)).toEqual(["2 people asked to join"]);
+    const { newPeople } = await backend.joinRequests(viewer, GROUP_B);
+    await expect(backend.reviewNewPersonRequest(GROUP_B, newPeople[0].id, true)).resolves.toEqual({ ok: true, outcome: "signup_sent" });
+    await expect(backend.reviewNewPersonRequest(GROUP_B, newPeople[0].id, true)).resolves.toMatchObject({ ok: false, gone: true });
     expect((await backend.groupToDo(viewer, group)).map((r) => r.title)).toEqual(["1 person asked to join"]);
   });
 
   it("adds and revokes invite links", async () => {
     const { backend, viewer } = await signIn(LEADER);
-    const added = await backend.addInviteLink(viewer, GROUP_B, "7d", "1");
+    const added = await backend.addInviteLink(viewer, GROUP_B, "7d", "1", false);
     if (!added.ok) throw new Error("not added");
     expect(added.invite.max_uses).toBe(1);
     expect((await backend.inviteLinks(viewer, GROUP_B))[0].id).toBe(added.invite.id);

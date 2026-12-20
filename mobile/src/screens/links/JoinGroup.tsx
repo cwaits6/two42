@@ -4,7 +4,15 @@ import { useRef, useState } from "react";
 import { markGroupsChanged } from "@/member/groupsChanged";
 import { signOutHere } from "@/auth/signOutHere";
 import { backend } from "@/services";
-import { INVITE_INVALID_HELP, JOIN_PENDING_TITLE, joinPendingText } from "@/shared/invites";
+import {
+  ASK_TO_JOIN_BUTTON,
+  askToJoinTitle,
+  INVITE_INVALID_HELP,
+  JOIN_PENDING_TITLE,
+  joinPendingText,
+  leaderPendingText,
+  memberLeaderPendingText,
+} from "@/shared/invites";
 import { useLoad } from "@/shared/useLoad";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
@@ -46,14 +54,19 @@ export function JoinGroup({ token }: { token: string }) {
     );
   }
 
+  const joinTitle = invite.asksFirst ? askToJoinTitle(invite.groupName) : `Join ${invite.groupName}`;
   if (invite.viewer === "signed_out") {
     return (
       <>
         <LinkHeading
-          title={`Join ${invite.groupName}`}
-          kicker={`${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and we'll email you a link to set up your account.`}
+          title={joinTitle}
+          kicker={
+            invite.asksFirst
+              ? `${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and a leader will review your request.`
+              : `${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and we'll email you a link to set up your account.`
+          }
         />
-        <InviteSignupForm token={token} groupName={invite.groupName} />
+        <InviteSignupForm token={token} groupName={invite.groupName} asksFirst={invite.asksFirst} />
         <SignInInstead />
       </>
     );
@@ -79,8 +92,8 @@ export function JoinGroup({ token }: { token: string }) {
   }
   return (
     <>
-      <LinkHeading title={`Join ${invite.groupName}`} kicker={`You're invited to ${invite.groupName} at ${invite.orgName}.`} />
-      <JoinGroupButton token={token} groupId={invite.groupId} groupName={invite.groupName} />
+      <LinkHeading title={joinTitle} kicker={`You're invited to ${invite.groupName} at ${invite.orgName}.`} />
+      <JoinGroupButton token={token} groupId={invite.groupId} groupName={invite.groupName} asksFirst={invite.asksFirst} />
     </>
   );
 }
@@ -95,7 +108,17 @@ function OpenGroup({ groupId }: { groupId: string }) {
   return <Button label="Open group" onPress={open} />;
 }
 
-function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId: string; groupName: string }) {
+function JoinGroupButton({
+  token,
+  groupId,
+  groupName,
+  asksFirst,
+}: {
+  token: string;
+  groupId: string;
+  groupName: string;
+  asksFirst: boolean;
+}) {
   const router = useRouter();
   const mounted = useMounted();
   const [busy, setBusy] = useState(false);
@@ -123,7 +146,14 @@ function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId
   if (requested) {
     return (
       <Notice>
-        <Text variant="body">{`Request sent. A leader of ${groupName} will review it.`}</Text>
+        {asksFirst ? (
+          <>
+            <Text variant="heading">{JOIN_PENDING_TITLE}</Text>
+            <Text variant="body">{memberLeaderPendingText(groupName)}</Text>
+          </>
+        ) : (
+          <Text variant="body">{`Request sent. A leader of ${groupName} will review it.`}</Text>
+        )}
         <Button kind="secondary" label="Go to Home" onPress={() => router.replace("/")} />
       </Notice>
     );
@@ -131,12 +161,17 @@ function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId
   return (
     <>
       <FormError message={error} />
-      <Button label={busy ? "Joining…" : "Join group"} busy={busy} onPress={join} testID="join-group" />
+      <Button
+        label={busy ? (asksFirst ? "Sending…" : "Joining…") : asksFirst ? ASK_TO_JOIN_BUTTON : "Join group"}
+        busy={busy}
+        onPress={join}
+        testID="join-group"
+      />
     </>
   );
 }
 
-function InviteSignupForm({ token, groupName }: { token: string; groupName: string }) {
+function InviteSignupForm({ token, groupName, asksFirst }: { token: string; groupName: string; asksFirst: boolean }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
@@ -145,6 +180,7 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
   const sentTo = sent?.email ?? null;
   const [held, setHeld] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [waitingForLeader, setWaitingForLeader] = useState(false);
   const [joining, setJoining] = useState<string | null>(groupName);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -165,7 +201,10 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
       setError(result.message);
       return false;
     }
-    if (result.pending) return "waiting";
+    if (result.pending) {
+      setWaitingForLeader(result.awaiting === "leader");
+      return "waiting";
+    }
     if (result.groupName !== undefined) setJoining(result.groupName);
     return result.emailSent ? "sent" : "held";
   }
@@ -197,7 +236,9 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
     return (
       <Notice>
         <Text variant="heading">{JOIN_PENDING_TITLE}</Text>
-        <Text variant="body">{joinPendingText(groupName, sentTo)}</Text>
+        <Text variant="body">
+          {waitingForLeader ? leaderPendingText(groupName, sentTo) : joinPendingText(groupName, sentTo)}
+        </Text>
       </Notice>
     );
   }
@@ -254,7 +295,12 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
       />
       <FormError message={error} />
       <AccountAgeNotice />
-      <Button label={sending ? "Sending…" : "Continue"} busy={sending} onPress={submit} testID="invite-continue" />
+      <Button
+        label={sending ? "Sending…" : asksFirst ? ASK_TO_JOIN_BUTTON : "Continue"}
+        busy={sending}
+        onPress={submit}
+        testID="invite-continue"
+      />
     </>
   );
 }

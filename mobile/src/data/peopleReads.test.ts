@@ -70,15 +70,24 @@ describe("readJoinRequests", () => {
     const { client, statements } = pagingClient((s) => (s.op === "rpc" ? ok([]) : ok({ join_policy: "open" })));
     await expect(readJoinRequests(client, viewer, "g1")).resolves.toEqual({
       requests: [],
+      newPeople: [],
       emptyText: "Requests are approved automatically while anyone can join.",
     });
     expect(statements[0]).toMatchObject({ op: "rpc", table: "pending_group_join_requests", values: { _group_id: "g1" } });
+    expect(statements[1]).toMatchObject({ op: "rpc", table: "pending_group_access_requests", values: { _group_id: "g1" } });
   });
 
   it("still shows the requests when the policy can't be read", async () => {
     const row = { id: "r1", created_at: "2026-12-01T00:00:00Z", first_name: "A", last_name: "B", preferred_name: null, suffix: null, email: null };
-    const { client } = pagingClient((s) => (s.op === "rpc" ? ok([row]) : failed()));
-    await expect(readJoinRequests(client, viewer, "g1")).resolves.toEqual({ requests: [row], emptyText: "No pending requests." });
+    const newcomer = { id: "a1", created_at: "2026-12-02T00:00:00Z", name: "C D", email: "c@example.test" };
+    const { client } = pagingClient((s) =>
+      s.op !== "rpc" ? failed() : s.table === "pending_group_access_requests" ? ok([newcomer]) : ok([row]),
+    );
+    await expect(readJoinRequests(client, viewer, "g1")).resolves.toEqual({
+      requests: [row],
+      newPeople: [newcomer],
+      emptyText: "No pending requests.",
+    });
   });
 
   it("fails when the requests can't be read", async () => {
