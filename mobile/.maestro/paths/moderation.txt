@@ -1,0 +1,13 @@
+moderation|mobile/src/screens/ReportContent*
+moderation|mobile/src/screens/reportTarget*
+moderation|mobile/src/screens/usePrayerReports*
+moderation|mobile/src/screens/PrayerActions*
+moderation|mobile/src/screens/PersonDetail*
+moderation|mobile/src/screens/messages/blocks*
+moderation|mobile/src/screens/messages/useBlockPerson*
+moderation|mobile/src/screens/account/BlockedPeople*
+moderation|mobile/src/app/(member)/report.tsx
+moderation|mobile/src/app/(member)/profile/blocked-people.tsx
+moderation|mobile/src/app/(member)/g/*/directory/person/*
+moderation|mobile/src/data/contentReports*
+moderation|mobile/src/demo/contentReports*

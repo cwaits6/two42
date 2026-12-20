@@ -304,6 +304,8 @@ begin
     values (_org, _message, _conversation, _owner);
   insert into public.blocked_people (org_id, blocker_id, blocked_id)
     values (_org, _owner, _second);
+  insert into public.content_reports (org_id, kind, target_id, reported_profile_id, reporter_id, copy_body)
+    values (_org, 'profile', _owner, _owner, _second, _tag || ' reported profile');
   insert into public.storage_cleanup_pending (org_id, bucket, object_key)
     values (_org, 'message-photos', _org || '/messages/' || _conversation || '/gone.bin');
   insert into public.removed_device_sends (org_id, profile_id, sent)

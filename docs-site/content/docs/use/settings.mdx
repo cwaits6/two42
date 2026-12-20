@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Change your text size, choose light or dark, change your password and email, choose which emails you get, send feedback, and download your data.
+description: Change your text size, choose light or dark, change your password and email, choose which emails you get, unblock people, send feedback, and download your data.
 sources:
   - "app/settings/**"
   - "lib/appearance.ts"
@@ -78,6 +78,10 @@ Under **Notifications**, turn each switch on or off. Each change saves as soon a
 
 A member without an account can't open Settings. Their serving emails end with **Stop these emails**, which turns off **Email me serving reminders and open dates** for them. See [Stop serving emails without an account](/docs/use/serving#stop-serving-emails-without-an-account).
 
+## Blocked people
+
+**Blocked people** lists everyone you've blocked, each with **Unblock**. Unblock someone and their prayer requests and comments show to you again. It says "You haven't blocked anyone." when there's no one. To block someone, use **⋯** on their page in the directory; see [Report or block someone](/docs/use/directory#report-or-block-someone).
+
 ## Send feedback
 
 1. Under **Feedback**, choose **An idea** or **Something's broken**.
@@ -114,6 +118,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Set
 
 - **Notifications** has this phone's **Event reminders**, **Announcements** and **Messages** switches (**Announcements** also covers new comments on announcements you added; **Messages** covers each new message sent to you, and is on until you turn it off) and, under **Email**, the same four email switches as here. Changing one in the app changes it on the web too.
 - **Settings** has **Change password** and **Change email**, with the same steps.
+- **Blocked people** lists the people you've blocked, each with **Unblock**, the same as on the web.
 - **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.
 - **Download my data** builds `my-two42-data.json` and opens the iPhone's share sheet, to save it to Files or send it on.
 - **Messages** has **Messages backup** and **Export my messages**, while your church has Messages turned on. It says "Saved on two42, encrypted. Only your Messages key can open it." **Messages backup** turns backup on or off and makes a new key; see [Back up your messages](/docs/use/messages-backup).

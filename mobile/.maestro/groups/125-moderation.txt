@@ -1,0 +1,3 @@
+# Report a prayer request, a comment's More actions, and on a person's page
+# Report profile, Block, the blocked notice and Unblock in Settings.
+pr|moderation|moderation.yaml|member

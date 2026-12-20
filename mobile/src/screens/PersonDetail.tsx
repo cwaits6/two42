@@ -19,6 +19,7 @@ import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/shared/s
 import { colors, radius, space } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
@@ -74,6 +75,7 @@ export function PersonDetail({
   onEdit,
   onSaveContact,
   onMessage,
+  blocked,
 }: {
   person: DirectoryPerson;
   household: DirectoryHouseholdFull | null;
@@ -84,6 +86,8 @@ export function PersonDetail({
   onSaveContact?: (person: DirectoryPerson) => void;
   /** Starts a direct message with them; left out when the viewer can't message this person. */
   onMessage?: () => void;
+  /** Set when the viewer blocked this person: a notice with Unblock. */
+  blocked?: { firstName: string; onUnblock: () => void };
 }) {
   const mobile = person.phone_mobile;
   const email = person.email;
@@ -142,6 +146,13 @@ export function PersonDetail({
           </View>
         ) : null}
       </View>
+
+      {blocked ? (
+        <Card testID="person-blocked">
+          <Text variant="body">{`You blocked ${blocked.firstName}. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate.`}</Text>
+          <Button kind="secondary" label="Unblock" accessibilityLabel={`Unblock ${blocked.firstName}`} onPress={blocked.onUnblock} testID="person-unblock" />
+        </Card>
+      ) : null}
 
       {person.groups.length > 0 ? (
         <View style={styles.chips} accessibilityLabel={`Teams: ${person.groups.map((g) => g.name).join(", ")}`}>

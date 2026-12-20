@@ -222,6 +222,8 @@ export interface DirectoryPerson {
   website_kind?: WebsiteKind | null;
   /** Built on the server from the stored usernames; never a link as entered. */
   social_profiles?: SocialProfileLink[];
+  /** False for a member a leader added who can't sign in; left out where it isn't read. */
+  has_login?: boolean;
 }
 
 export interface HouseholdPerson {

@@ -76,6 +76,24 @@ const controls = (on: LiveDirectoryOn, hide = jest.fn()): LiveControls => ({ liv
 const texts = () => screen.queryAllByText(/./).map((node) => String(node.props.children));
 
 describe("a person's entry", () => {
+  it("says when the viewer blocked the person, and unblocks from the notice", async () => {
+    const onUnblock = jest.fn();
+    await render(
+      <PersonDetail person={olivia} household={null} viewerId="henry" controls={null} blocked={{ firstName: "Olivia", onUnblock }} />,
+    );
+    expect(
+      screen.getByText("You blocked Olivia. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate."),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Unblock Olivia"));
+    expect(onUnblock).toHaveBeenCalled();
+  });
+
+  it("shows no notice for someone not blocked", async () => {
+    await render(<PersonDetail person={olivia} household={null} viewerId="henry" controls={null} />);
+    expect(screen.queryByText(/You blocked/)).toBeNull();
+    expect(screen.queryByText("Unblock")).toBeNull();
+  });
+
   it("shows the formal name, relationship, teams, phones, address and birthday the way the web does", async () => {
     await render(
       <PersonDetail

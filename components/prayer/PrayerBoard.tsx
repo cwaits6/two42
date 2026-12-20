@@ -267,6 +267,7 @@ export function PrayerBoard({
               onComment={(draft) => handleComment(r, draft)}
               onDeleteComment={setDeletingComment}
               timeZone={timeZone}
+              groupName={group.name}
             />
           ))}
         </div>

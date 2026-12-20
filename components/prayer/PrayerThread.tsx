@@ -1,10 +1,14 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { CommentThread } from "@/components/comments/CommentThread";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PrayerCommentForm } from "@/components/prayer/PrayerCommentForm";
+import { ContentMenu } from "@/components/moderation/ContentMenu";
+import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportDialog";
+import { reportTitle, wherePosted } from "@/lib/reports/copy";
 import { prayerAuthorLabel, timeAgo } from "@/lib/prayer/wallRow";
 import type { NewPrayerComment, PrayerCommentView } from "@/lib/prayer/comments";
 import type { PrayerWallRow } from "@/lib/types";
@@ -26,6 +30,7 @@ export function PrayerThread({
   onComment,
   onDeleteComment,
   timeZone,
+  groupName,
 }: {
   row: PrayerWallRow;
   /** Null when the comments couldn't be read: none are shown and none can be added. */
@@ -33,8 +38,12 @@ export function PrayerThread({
   onComment: (draft: NewPrayerComment) => Promise<boolean>;
   onDeleteComment: (comment: PrayerCommentView) => void;
   timeZone: string;
+  groupName: string;
 }) {
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
   return (
+    <>
     <CommentThread
       comments={
         comments &&
@@ -45,11 +54,35 @@ export function PrayerThread({
           time: timeAgo(c.created_at, timeZone),
           body: c.body,
           badges: c.only_asker && <Badge variant="outline">Private</Badge>,
-          actions: c.can_delete && (
-            <Button variant="outline" size="sm" onClick={() => onDeleteComment(c)}>
-              <Trash2 aria-hidden="true" />
-              Delete
-            </Button>
+          actions: (c.can_delete || !c.mine) && (
+            <>
+              {c.can_delete && (
+                <Button variant="outline" size="sm" onClick={() => onDeleteComment(c)}>
+                  <Trash2 aria-hidden="true" />
+                  Delete
+                </Button>
+              )}
+              <ContentMenu returnFocus={menuButton}
+                items={
+                  c.mine
+                    ? []
+                    : [
+                        {
+                          label: "Report comment",
+                          onSelect: () =>
+                            setReporting({
+                              kind: "prayer_comment",
+                              id: c.id,
+                              title: reportTitle("prayer_comment"),
+                              where: wherePosted("prayer_comment", { groupName }),
+                              writer: commentWriterLabel(c),
+                              text: c.body,
+                            }),
+                        },
+                      ]
+                }
+              />
+            </>
           ),
         }))
       }
@@ -67,5 +100,7 @@ export function PrayerThread({
         />
       )}
     />
+    <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
+    </>
   );
 }

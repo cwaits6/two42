@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRef, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,11 @@ import {
 import { LiveHideButton, LiveUnavailableNote, NOT_AVAILABLE, useLiveControls } from "@/components/directory/LiveDetailsContext";
 import { useMessagesOn } from "@/components/layout/SidebarContext";
 import { messagesHref } from "@/lib/messages/links";
+import { BlockDialog } from "@/components/moderation/BlockDialog";
+import { ContentMenu, type ContentMenuItem } from "@/components/moderation/ContentMenu";
+import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportDialog";
+import { useBlocked } from "@/components/moderation/blocks";
+import { blockedNotice, blockStateFailed, firstName, reportTitle, wherePosted } from "@/lib/reports/copy";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import type { ComponentType, ReactNode } from "react";
 
@@ -86,13 +92,32 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
   const live = useLiveControls()?.live;
   const birthdaySlot = live?.people[profile.id]?.birthday;
   const ownBirthday = live?.canHide.person === profile.id;
-  // Only someone who can sign in has the app to be messaged in, and nobody messages themselves.
-  const canMessage =
-    useMessagesOn() &&
-    viewerId !== undefined &&
-    profile.id !== viewerId &&
-    profile.has_login !== false &&
-    profile.role !== "pending";
+  const messagesOn = useMessagesOn();
+  // Anyone else listed can be reported; only someone who can sign in posts, has the app to be messaged in, or can be blocked.
+  const otherPerson = viewerId !== undefined && profile.id !== viewerId && profile.role !== "pending";
+  const otherAccount = otherPerson && profile.has_login !== false;
+  const canMessage = messagesOn && otherAccount;
+  const { blocked, failed: blockReadFailed, retry, block, unblock } = useBlocked(otherAccount ? profile.id : null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
+  const name = firstName(profile);
+  const menu: ContentMenuItem[] = otherPerson
+    ? [
+        {
+          label: "Report profile",
+          onSelect: () =>
+            setReporting({
+              kind: "profile",
+              id: profile.id,
+              title: reportTitle("profile", name),
+              where: wherePosted("profile"),
+              writer: displayName(profile),
+            }),
+        },
+        ...(otherAccount && blocked === false ? [{ label: `Block ${name}`, onSelect: () => setConfirmingBlock(true) }] : []),
+      ]
+    : [];
   const sayName = sayNameLine(profile.phonetic_first_name, profile.phonetic_last_name);
   // The database refuses anything else; checked again so no other scheme becomes a link.
   const website = profile.website_url?.startsWith("https://") ? profile.website_url : null;
@@ -116,7 +141,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
         ) : (
           avatar
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="font-serif text-2xl md:text-3xl font-medium leading-tight text-foreground">
             {displayName(profile)}
           </h2>
@@ -146,7 +171,32 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
             </div>
           )}
         </div>
+        <ContentMenu returnFocus={menuButton} items={menu} className="self-start" />
       </div>
+
+      {blocked && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3"
+        >
+          <p className="text-base text-foreground">{blockedNotice(name)}</p>
+          <Button variant="outline" onClick={() => void unblock()}>
+            Unblock
+          </Button>
+        </div>
+      )}
+
+      {blockReadFailed && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3"
+        >
+          <p className="text-base text-foreground">{blockStateFailed(name)}</p>
+          <Button variant="outline" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      )}
 
       {/* Groups */}
       {profile.groups && profile.groups.length > 0 && (
@@ -305,6 +355,18 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
           Save to my phone contacts
         </Button>
       </div>
+
+      <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
+      <BlockDialog
+        name={name}
+        open={confirmingBlock}
+        messagesOn={messagesOn}
+        onOpenChange={setConfirmingBlock}
+        finalFocus={menuButton}
+        onConfirm={async () => {
+          if (await block()) setConfirmingBlock(false);
+        }}
+      />
     </div>
   );
 }

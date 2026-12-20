@@ -23,6 +23,7 @@ const render = (canDeleteAny: boolean, view = initial) =>
     createElement(AnnouncementResponses, {
       announcementId: "a1",
       announcementTitle: "Picnic",
+      groupName: "Tuesday Group",
       viewerId: "me",
       viewerName: "Mia Me",
       canDeleteAny,
@@ -58,6 +59,12 @@ describe("AnnouncementResponses", () => {
     const html = render(true);
     expect(count(html, ">Edit<")).toBe(1);
     expect(count(html, ">Delete<")).toBe(2);
+  });
+
+  it("offers a More actions menu on someone else's comment only", () => {
+    const html = render(false);
+    expect(count(html, 'aria-label="More actions"')).toBe(1);
+    expect(render(false, { ...initial, comments: [initial.comments[1]] })).not.toContain("More actions");
   });
 
   it("names the announcement for someone who can't see the page", () => {

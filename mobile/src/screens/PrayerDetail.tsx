@@ -22,6 +22,7 @@ export function PrayerDetail({
   comments,
   onComment,
   onDeleteComment,
+  onReportComment,
   actions,
 }: {
   request: PrayerWallRow;
@@ -32,6 +33,7 @@ export function PrayerDetail({
   comments: PrayerComment[] | null;
   onComment: (comment: NewPrayerComment) => Promise<WriteResult>;
   onDeleteComment: (comment: PrayerComment) => void;
+  onReportComment?: (comment: PrayerComment) => void;
   /** The request's actions button, when it is shown beside the list rather than on its own page. */
   actions?: ReactNode;
 }) {
@@ -80,6 +82,7 @@ export function PrayerDetail({
           zone={zone}
           onComment={onComment}
           onDeleteComment={onDeleteComment}
+          onReportComment={onReportComment}
         />
       </Card>
     </View>

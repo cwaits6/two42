@@ -43,7 +43,7 @@ export function AnnouncementBody({
         </Text>
       ))}
       {/* Keyed to the announcement, so what is open for one never shows on the next. */}
-      <AnnouncementResponses key={announcement.id} announcementId={announcement.id} />
+      <AnnouncementResponses key={announcement.id} announcementId={announcement.id} title={announcement.title} />
     </View>
   );
 }

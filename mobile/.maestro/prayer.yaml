@@ -2,7 +2,7 @@
 # with its Share with choice, which turns Share anonymously off for the prayer
 # team, then search, and on the new request's page Mark answered, a comment's
 # Delete and Delete request, each through its confirmation. A member then opens
-# another member's request and finds no actions; a leader and the church admin,
+# another member's request and finds only Report request; a leader and the church admin,
 # who lead the group the app opens on, find only Delete request and use it.
 # ROLE is "member", "leader" or "admin"; SHOT names the screenshots.
 appId: app.two42.mobile
@@ -140,7 +140,12 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Comments"
           timeout: 30000
-      - assertNotVisible: "Request actions"
+      - tapOn: "Request actions"
+      - extendedWaitUntil:
+          visible: "Report request"
+          timeout: 10000
+      - assertNotVisible: "Delete request"
+      - assertNotVisible: "Mark answered"
       - takeScreenshot: ${SHOT}-7-other-request
 - runFlow:
     when:
