@@ -259,6 +259,11 @@ select is(
   'deleted/gone/Something unkind,deleted/gone/Something unkind',
   'both reports on the comment close, and each keeps its copy');
 
+create function pg_temp.avatar(_who text, _file text) returns text language sql stable as $$
+  select 'http://127.0.0.1:54321/storage/v1/object/public/avatars/' || pg_temp.fx('org_a') || '/profiles/'
+    || pg_temp.fx(_who) || '/' || _file;
+$$;
+
 -- A profile: the photo goes, the name stays.
 delete from public.content_reports where id = pg_temp.fx('rep_profile');
 select lives_ok(format('select public.prayer_content_report(%L, ''prayer_request'', %L)',
@@ -270,21 +275,21 @@ select is(
   'deleting a profile''s photo returns its stored URL for the file to be removed');
 select is((select coalesce(avatar_url, 'none') || '|' || first_name from public.profiles where id = pg_temp.fx('ben')),
   'none|Ben', 'the photo is cleared and the name stays');
-update public.profiles set avatar_url = 'http://127.0.0.1:54321/storage/v1/object/public/avatars/new.jpg'
+update public.profiles set avatar_url = pg_temp.avatar('ben', 'new.jpg')
   where id = pg_temp.fx('ben');
 select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::text', pg_temp.fx('rep_profile2'))),
   '{"deleted": false, "photo_url": null}', 'deleting again on a closed report changes nothing');
 select is((select avatar_url from public.profiles where id = pg_temp.fx('ben')),
-  'http://127.0.0.1:54321/storage/v1/object/public/avatars/new.jpg', 'a photo uploaded since stays');
+  pg_temp.avatar('ben', 'new.jpg'), 'a photo uploaded since stays');
 insert into fx select 'rep_profile3', public.content_report_file(pg_temp.fx('cal'), 'profile', pg_temp.fx('ben'), null);
 select isnt(pg_temp.fx('rep_profile3'), pg_temp.fx('rep_profile2'), 'once a report is closed, reporting the row again opens a new one');
-update public.profiles set avatar_url = 'http://127.0.0.1:54321/storage/v1/object/public/avatars/newer.jpg'
+update public.profiles set avatar_url = pg_temp.avatar('ben', 'newer.jpg')
   where id = pg_temp.fx('ben');
 insert into fx select 'rep_profile4', public.content_report_file(pg_temp.fx('ann'), 'profile', pg_temp.fx('ben'), null);
 select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::text', pg_temp.fx('rep_profile3'))),
   '{"deleted": false, "photo_url": null}', 'a photo changed since the report isn''t the one deleted');
 select is((select avatar_url from public.profiles where id = pg_temp.fx('ben')),
-  'http://127.0.0.1:54321/storage/v1/object/public/avatars/newer.jpg', 'the newer photo stays');
+  pg_temp.avatar('ben', 'newer.jpg'), 'the newer photo stays');
 select is(
   (select string_agg(coalesce(resolution, 'open'), ',' order by reporter_id = pg_temp.fx('cal') desc)
      from public.content_reports where id in (pg_temp.fx('rep_profile3'), pg_temp.fx('rep_profile4'))),
@@ -292,10 +297,6 @@ select is(
 
 -- A new upload to the same key: Storage gives it a new version, so it is a
 -- different photo from the one reported.
-create function pg_temp.avatar(_who text, _file text) returns text language sql stable as $$
-  select 'http://127.0.0.1:54321/storage/v1/object/public/avatars/' || pg_temp.fx('org_a') || '/profiles/'
-    || pg_temp.fx(_who) || '/' || _file;
-$$;
 update public.profiles set avatar_url = pg_temp.avatar('ben', 'avatar.jpg') where id = pg_temp.fx('ben');
 insert into storage.objects (bucket_id, name, version) values
   ('avatars', pg_temp.fx('org_a') || '/profiles/' || pg_temp.fx('ben') || '/avatar.jpg', 'v1'),
@@ -321,8 +322,11 @@ select is(
 select is(pg_temp.val('admin', format('select public.content_report_delete(%L) ->> ''photo_url''', pg_temp.fx('rep_v2'))),
   pg_temp.avatar('ben', 'avatar.jpg'), 'the replacement, once reported, is the one deleted');
 
--- A URL naming another member's photo: cleared from this profile, never removed.
+-- A URL naming another member's photo, held from before profiles were kept to
+-- their own folder: cleared from this profile, never removed.
+alter table public.profiles disable trigger profiles_photo_own_folder;
 update public.profiles set avatar_url = pg_temp.avatar('ann', 'avatar.jpg') where id = pg_temp.fx('cal');
+alter table public.profiles enable trigger profiles_photo_own_folder;
 insert into fx select 'rep_foreign', public.content_report_file(pg_temp.fx('ben'), 'profile', pg_temp.fx('cal'), null);
 select is((select coalesce(copy_avatar_version, 'none') from public.content_reports where id = pg_temp.fx('rep_foreign')),
   'none', 'another member''s object has no version on this profile''s report');
