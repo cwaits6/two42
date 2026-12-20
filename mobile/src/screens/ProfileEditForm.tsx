@@ -331,6 +331,10 @@ export function ProfileEditForm({
       emailInput.current?.focus();
       return;
     }
+    if (!saved.ok && "fields" in saved && saved.fields) {
+      setMoreErrors(saved.fields);
+      return;
+    }
     if (!saved.ok) {
       setFailure(saved.message);
       return;

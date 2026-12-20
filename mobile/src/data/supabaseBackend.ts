@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { colorOrDefault } from "@/shared/groups";
+import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
 import { expandOccurrences } from "@/shared/recurrence";
 import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
@@ -633,6 +634,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       // A refused update matches no rows and reports no error.
       if (!error && data && data.length > 0) return { ok: true };
       logError("Profile save failed", error ?? { code: "no_rows" }, { route: "/profile/edit" });
+      const refused = moreDetailsDatabaseError(error);
+      if (refused) return { ok: false, message: Object.values(refused)[0], fields: refused };
       return { ok: false, message: SAVE_FAILED };
     },
 

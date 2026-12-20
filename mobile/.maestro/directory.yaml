@@ -160,6 +160,27 @@ appId: app.two42.mobile
     visible: "HOW OTHERS SEE YOU"
     timeout: 30000
 - takeScreenshot: ${SHOT}-9-my-profile
+# Edit, then the details added one at a time below the usual fields.
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element: "More details"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9a-more-details
+- scrollUntilVisible:
+    element: "Add a social profile"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9b-more-details-adds
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "HOW OTHERS SEE YOU"
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "preview-entry"
