@@ -278,6 +278,17 @@ export function SetupAccountForm() {
           </p>
         )}
         <AccountAgeNotice />
+        <p className="text-base text-muted-foreground">
+          By creating an account, you agree to the{" "}
+          <Link href="/terms" className={LINK_CLASS}>
+            Terms
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className={LINK_CLASS}>
+            Privacy Policy
+          </Link>
+          .
+        </p>
         <Button type="submit" size="lg" className="w-full font-semibold" disabled={loading}>
           {loading ? "Creating account…" : "Create account"}
         </Button>

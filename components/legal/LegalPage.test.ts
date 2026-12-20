@@ -85,3 +85,12 @@ describe("the security contact in the Terms", () => {
     expect(securityTxt).toContain(`Contact: mailto:${SECURITY_EMAIL}`);
   });
 });
+
+describe("Acceptable use in the Terms", () => {
+  it("says abusive content is not tolerated and church admins remove it", () => {
+    const section = TERMS.sections.find((s) => s.heading === "Acceptable use");
+    expect(section?.blocks).toContain(
+      "There is no tolerance for objectionable or abusive content. Church admins remove it, and can remove the people who post it.",
+    );
+  });
+});

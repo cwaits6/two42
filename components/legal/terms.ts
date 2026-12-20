@@ -12,7 +12,7 @@ const AGPL_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
 export const TERMS: LegalDocument = {
   title: "Terms of service",
   summary: "The agreement between two42 and the churches and people that use the hosted service at two42.io.",
-  lastUpdated: "2026-11-13",
+  lastUpdated: "2026-12-19",
   sections: [
     {
       heading: "Who these terms are with",
@@ -65,6 +65,7 @@ export const TERMS: LegalDocument = {
           "Upload malware, probe for weaknesses without permission, or try to reach another church's data.",
           "Overload the service or get around its limits.",
         ],
+        "There is no tolerance for objectionable or abusive content. Church admins remove it, and can remove the people who post it.",
         `If you find a security problem, write to [${SECURITY_EMAIL}](mailto:${SECURITY_EMAIL}) instead of testing it further, and don't touch real members' data.`,
       ],
     },
