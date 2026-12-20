@@ -122,6 +122,7 @@ export function saveFromDirectory(
       groupName: group && directory.rosters[group.groupId]?.has(person.id) ? group.name : null,
       churchName: directory.orgName,
       timeZone: where.timeZone,
+      people: directory.held.people,
     });
   };
 }

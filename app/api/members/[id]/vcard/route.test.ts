@@ -4,6 +4,8 @@ type Row = Record<string, unknown> | null;
 
 const user = { value: { id: "viewer" } as { id: string } | null };
 const rows: Record<string, Row> = {};
+/** What a list read of each table returns. */
+const lists: Record<string, Record<string, unknown>[]> = {};
 const reads: { table: string; columns: string }[] = [];
 const photo = { bytes: null as Uint8Array | null };
 
@@ -16,6 +18,8 @@ const requestClient = {
         return query;
       },
       eq: () => query,
+      in: () => query,
+      then: (resolve: (value: unknown) => unknown) => resolve({ data: lists[table] ?? [], error: null }),
       single: () => Promise.resolve(rows[table] ? { data: rows[table], error: null } : { data: null, error: { code: "PGRST116" } }),
       maybeSingle: () => Promise.resolve({ data: rows[table] ?? null, error: null }),
     };
@@ -78,6 +82,7 @@ beforeEach(() => {
   rows.families_directory_full = null;
   rows.groups = { name: "Young Couples" };
   rows.group_members = { profile_id: "p1" };
+  lists.profiles_directory = [];
   photo.bytes = null;
   vi.useFakeTimers({ now: new Date("2026-12-18T03:30:00Z"), toFake: ["Date"] });
 });
@@ -118,6 +123,39 @@ describe("GET /api/members/[id]/vcard", () => {
     const body = await text(await get("?group=not-a-group"));
     expect(body).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nGrace Fellowship");
     expect(reads.map((r) => r.table)).not.toContain("groups");
+  });
+
+  it("names the household the viewer can see, labelled by each person's gender", async () => {
+    const member = (id: string, first_name: string, relationship: string) => ({
+      id,
+      first_name,
+      last_name: "Mockingham",
+      preferred_name: null,
+      suffix: null,
+      relationship,
+    });
+    rows.families_directory_full = {
+      id: "f1",
+      members: [member("p1", "Henry", "primary"), member("p2", "Harriet", "spouse")],
+      family_members_list: [
+        { ...member("f1", "Jack", "child"), claimed_profile_id: null },
+        { ...member("f2", "Lodger", "other"), claimed_profile_id: null },
+      ],
+    };
+    lists.profiles_directory = [{ id: "p2", gender: "female" }];
+    const body = await text(await get("", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"));
+    const lines = body.split("\r\n");
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "item1.X-ABRELATEDNAMES:Harriet Mockingham",
+        "item1.X-ABLabel:_$!<Wife>!$_",
+        "item2.X-ABRELATEDNAMES:Jack Mockingham",
+        "item2.X-ABLabel:_$!<Child>!$_",
+      ]),
+    );
+    expect(lines.filter((l) => l.includes("X-ABRELATEDNAMES"))).toHaveLength(2);
+    expect(body).not.toContain("Lodger");
+    expect(reads.filter((r) => r.table === "profiles_directory").map((r) => r.columns)).toContain("id, gender");
   });
 
   it("embeds a JPEG photo and drops anything else", async () => {

@@ -28,6 +28,7 @@ describe("saveFromDirectory", () => {
       groupName: "Young Couples",
       churchName: "Grace Fellowship",
       timeZone: "America/Chicago",
+      people: [held],
     });
   });
 

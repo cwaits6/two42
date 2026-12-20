@@ -6,6 +6,8 @@ import { Alert, Platform } from "react-native";
 import { photoLinks } from "@/data/photoLinks";
 import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
 
+import { IPHONE_CONTACT_NOTE } from "@/config";
+
 import { contactFromPerson, type ContactExtras } from "./contactFromPerson";
 import { saveContact } from "./saveContact";
 
@@ -206,6 +208,51 @@ describe("contactFromPerson", () => {
     expect(contactFromPerson(blank, on("android", { source: { ...source, groupName: null } })).note).toBe(
       "Added from two42 on Dec 17, 2026\nGrace Fellowship",
     );
+  });
+  it("writes the note on iPhone only when the app has the notes entitlement", () => {
+    expect(IPHONE_CONTACT_NOTE).toBe(false);
+    expect(contactFromPerson(blank, on("ios", { iphoneNote: true })).note).toBe(
+      "Added from two42 on Dec 17, 2026\nYoung Couples at Grace Fellowship",
+    );
+  });
+
+  const family = {
+    ...household,
+    members: [
+      { id: "u1", first_name: "Henry", last_name: "Mockingham", preferred_name: null, relationship: "primary" },
+      { id: "u2", first_name: "Harriet", last_name: "Mockingham", preferred_name: "Hattie", relationship: "spouse" },
+    ],
+    family_members_list: [
+      { id: "f1", first_name: "Jack", last_name: "Mockingham", preferred_name: null, relationship: "child", claimed_profile_id: null },
+      { id: "f2", first_name: "Pat", last_name: "Mockingham", preferred_name: null, relationship: "parent", claimed_profile_id: null },
+      { id: "f3", first_name: "Lodger", last_name: null, preferred_name: null, relationship: "other", claimed_profile_id: null },
+    ],
+  } as unknown as DirectoryHouseholdFull;
+  const people = [{ id: "u2", gender: "female" as const }];
+
+  it("on iPhone, names the household as related names with Apple's labels", () => {
+    const spouse = { ...blank, id: "u2", relationship: "spouse" as const };
+    const husband = [{ id: "u1", gender: "male" as const }];
+    expect(contactFromPerson(spouse, on("ios", { household: family, people: husband })).relations).toEqual([
+      { name: "Henry Mockingham", label: "husband" },
+      { name: "Jack Mockingham", label: "child" },
+      { name: "Pat Mockingham", label: "parentInLaw" },
+    ]);
+  });
+
+  it("on Android, names the household with the labels as written", () => {
+    expect(contactFromPerson(blank, on("android", { household: family, people })).relations).toEqual([
+      { name: "Hattie Mockingham", label: "wife" },
+      { name: "Jack Mockingham", label: "child" },
+      { name: "Pat Mockingham", label: "parent" },
+    ]);
+    const child = { ...blank, id: "u9", relationship: "child" as const };
+    expect(contactFromPerson(child, on("android", { household: family, people })).relations).toEqual([
+      { name: "Henry Mockingham", label: "parent" },
+      { name: "Hattie Mockingham", label: "mother" },
+      { name: "Jack Mockingham", label: "sibling" },
+      { name: "Pat Mockingham", label: "grandparent" },
+    ]);
   });
 });
 

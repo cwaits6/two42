@@ -63,7 +63,7 @@ const source = {
 };
 
 const card = (overrides: Partial<VCardInput> = {}) =>
-  buildVCard({ profile: person, household: null, photoJpeg: null, source, reader: "other", ...overrides });
+  buildVCard({ profile: person, household: null, photoJpeg: null, source, relatedNames: [], reader: "other", ...overrides });
 
 /** The card's properties, unfolded, one per entry. */
 const lines = (vcard: string) => vcard.replace(/\r\n /g, "").split("\r\n").filter(Boolean);
@@ -181,9 +181,14 @@ describe("buildVCard", () => {
 
   it("adds the household anniversary for the primary and spouse", () => {
     expect(lines(card({ household }))).toContain("ANNIVERSARY:2010-06-12");
+    expect(lines(card({ household }))).toContain("X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;2010-06-12;1");
+    expect(lines(card({ household: { ...household, anniversary_year: null } }))).toContain(
+      "X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;--06-12;1",
+    );
     const apple = lines(card({ household: { ...household, anniversary_year: null }, reader: "apple" }));
     expect(apple).toContain("item1.X-ABDATE;X-APPLE-OMIT-YEAR=1604:1604-06-12");
     expect(apple).toContain("item1.X-ABLabel:_$!<Anniversary>!$_");
+    expect(apple.some((l) => l.startsWith("X-ANDROID-CUSTOM") || l.startsWith("ANNIVERSARY"))).toBe(false);
     const spouse = lines(card({ profile: { ...person, relationship: "spouse" }, household }));
     expect(spouse).toContain("ANNIVERSARY:2010-06-12");
   });
@@ -193,6 +198,33 @@ describe("buildVCard", () => {
     expect(child.some((l) => l.includes("ANNIVERSARY"))).toBe(false);
     const single = lines(card({ household: { ...household, members: [household.members[0]] } }));
     expect(single.some((l) => l.includes("ANNIVERSARY"))).toBe(false);
+  });
+
+  it("lists related names with Apple's labels, and a label Apple lacks as written", () => {
+    const relatedNames = [
+      { name: "Hattie Mockingham", label: "wife" },
+      { name: "Pat Mockingham", label: "mother-in-law" },
+      { name: "Sam O'Neil, Jr.", label: "aunt or uncle" },
+    ];
+    const apple = lines(card({ relatedNames, reader: "apple" }));
+    expect(apple).toEqual(
+      expect.arrayContaining([
+        "item1.X-ABRELATEDNAMES:Hattie Mockingham",
+        "item1.X-ABLabel:_$!<Wife>!$_",
+        "item2.X-ABRELATEDNAMES:Pat Mockingham",
+        "item2.X-ABLabel:_$!<MotherInLaw>!$_",
+        "item3.X-ABRELATEDNAMES:Sam O'Neil\\, Jr.",
+        "item3.X-ABLabel:aunt or uncle",
+      ]),
+    );
+    expect(apple.some((l) => l.startsWith("X-ANDROID-CUSTOM"))).toBe(false);
+    const other = lines(card({ relatedNames, reader: "other" }));
+    expect(other).toContain("item2.X-ABRELATEDNAMES:Pat Mockingham");
+    expect(other).toContain("X-ANDROID-CUSTOM:vnd.android.cursor.item/relation;Pat Mockingham;0;mother-in-law");
+  });
+
+  it("keeps the bio out of the notes", () => {
+    expect(card()).not.toContain("fishing");
   });
 
   it("escapes the names in the notes", () => {

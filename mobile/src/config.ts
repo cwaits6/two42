@@ -8,6 +8,12 @@ export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === "1";
 /** Set only for the unsigned iOS simulator builds (CI and scripts/ios-local-check.sh), which iOS gives no keychain. */
 export const NO_KEYCHAIN = process.env.EXPO_PUBLIC_NO_KEYCHAIN === "1";
 
+/**
+ * Whether a contact saved on iPhone carries its note. Writing a contact's note needs Apple's
+ * contacts-notes entitlement; turn this on only in the build that adds it.
+ */
+export const IPHONE_CONTACT_NOTE = false;
+
 /** Matches the scheme app.config.ts gives each variant. */
 export const APP_SCHEME = process.env.EXPO_PUBLIC_APP_VARIANT === "development" ? "two42-dev" : "two42";
 /** Where the password reset and email change emails send the member back to. Each scheme must be on Supabase's redirect allow list. */

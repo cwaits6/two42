@@ -3,6 +3,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Alert, Platform } from "react-native";
 
+import { IPHONE_CONTACT_NOTE } from "@/config";
 import { photoLinks } from "@/data/photoLinks";
 import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
 import { logWarn } from "@/log";
@@ -22,6 +23,8 @@ export interface ContactContext {
   groupName: string | null;
   churchName: string;
   timeZone: string;
+  /** The directory's people, for the gender of each household member the contact names. */
+  people?: Pick<DirectoryPerson, "id" | "gender">[];
 }
 
 let saves = 0;
@@ -66,6 +69,8 @@ export async function saveContact(person: DirectoryPerson, context: ContactConte
         },
         image,
         platform: Platform.OS === "ios" ? "ios" : "android",
+        people: context.people,
+        iphoneNote: IPHONE_CONTACT_NOTE,
       }),
     );
   } catch (error) {

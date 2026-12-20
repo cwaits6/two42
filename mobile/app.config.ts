@@ -5,6 +5,9 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 const PAPER = { light: "#F4EEE2", dark: "#0A0A0B" };
 const CLAY = "#B85C38";
 const PHOTOS_PERMISSION = "two42 uses the photos you choose as your profile photo or in Messages.";
+// The note it describes is written on iPhone only once the app has the contacts-notes entitlement.
+const CONTACTS_PERMISSION =
+  "two42 adds people you choose to your contacts. When you save someone, two42 adds a short note to that new contact saying it was added from two42, on what date, and which group and church the person is in. two42 never reads your existing contacts or their notes.";
 
 /** The build-time switch for the fixture backend used by the simulator checks in CI. */
 const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
@@ -139,7 +142,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     ...(MESSAGE_EXTENSION ? ["./plugins/withMessageNotifications"] : []),
-    ["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }],
+    ["expo-contacts", { contactsPermission: CONTACTS_PERMISSION }],
     [
       "expo-image-picker",
       {

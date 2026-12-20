@@ -1,6 +1,12 @@
 import { displayName } from "@/lib/names";
 import { householdPhoneLabel, resolveAddress, showsHouseholdPhone } from "@/components/directory/utils";
-import { contactAnniversary, contactNote, type ContactSource } from "@/lib/directory/contactDetails";
+import {
+  appleRelationLabel,
+  contactAnniversary,
+  contactNote,
+  type ContactSource,
+  type RelatedName,
+} from "@/lib/directory/contactDetails";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 /**
@@ -21,6 +27,8 @@ export interface VCardInput {
   /** Base64 JPEG bytes of the photo, embedded so the card needs no link that later expires. */
   photoJpeg: string | null;
   source: ContactSource;
+  /** The other people in the household the viewer can see, labelled from this person's side. */
+  relatedNames: RelatedName[];
   reader: ContactsReader;
 }
 
@@ -68,7 +76,7 @@ function dateValue(
 }
 
 /** The person's directory entry as a vCard 3.0 file: only what the entry shows, as the viewer sees it. */
-export function buildVCard({ profile: p, household, photoJpeg, source, reader }: VCardInput): string {
+export function buildVCard({ profile: p, household, photoJpeg, source, relatedNames, reader }: VCardInput): string {
   const lines: string[] = ["BEGIN:VCARD", "VERSION:3.0"];
   let item = 0;
   const labelled = (property: string, value: string, label: string) => {
@@ -111,8 +119,22 @@ export function buildVCard({ profile: p, household, photoJpeg, source, reader }:
   const anniversary = contactAnniversary(p, household);
   if (anniversary) {
     const { params, value } = dateValue(anniversary, reader);
-    if (reader === "apple") labelled(`X-ABDATE${params}`, value, "_$!<Anniversary>!$_");
-    else lines.push(`ANNIVERSARY:${value}`);
+    if (reader === "apple") {
+      labelled(`X-ABDATE${params}`, value, "_$!<Anniversary>!$_");
+    } else {
+      // Android's importer keeps a dated event only as its own custom row; type 1 is an anniversary.
+      lines.push(`ANNIVERSARY:${value}`, `X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;${value};1`);
+    }
+  }
+
+  for (const { name, label } of relatedNames) {
+    // Apple writes its own relation labels in this form, and a label it has none for as written.
+    const apple = appleRelationLabel(label);
+    labelled("X-ABRELATEDNAMES", escapeText(name), apple ? `_$!<${apple[0].toUpperCase()}${apple.slice(1)}>!$_` : label);
+    if (reader === "other") {
+      // Android's importer reads a related name only as its own row; type 0 keeps the label as written.
+      lines.push(`X-ANDROID-CUSTOM:vnd.android.cursor.item/relation;${escapeText(name)};0;${escapeText(label)}`);
+    }
   }
 
   if (p.occupation) lines.push(`TITLE:${escapeText(p.occupation)}`);

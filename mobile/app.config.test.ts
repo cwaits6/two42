@@ -127,7 +127,7 @@ describe("the Contacts permission", () => {
   it("says why the app asks, in the words the system prompt shows", () => {
     const { built } = loadConfig({});
     const plugins = (built as { plugins?: unknown[] }).plugins ?? [];
-    expect(plugins).toContainEqual(["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }]);
+    expect(plugins).toContainEqual(["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts. When you save someone, two42 adds a short note to that new contact saying it was added from two42, on what date, and which group and church the person is in. two42 never reads your existing contacts or their notes." }]);
   });
 });
 

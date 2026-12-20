@@ -2,7 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getRequestBranding } from "@/lib/branding";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { parseStoragePublicUrl } from "@/lib/storage/paths";
-import { churchDay } from "@/lib/directory/contactDetails";
+import { churchDay, contactRelatedNames, type ContactGender } from "@/lib/directory/contactDetails";
+import { displayName } from "@/lib/names";
 import { buildVCard, contactsReader } from "@/lib/directory/vcard";
 import { logWarn } from "@/lib/log";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
@@ -66,6 +67,29 @@ async function memberGroupName(
   return membership.data && name ? name : null;
 }
 
+/**
+ * The gender of each other person with an account in the household, for the related names' labels.
+ * Read through the directory view like the person; on a failed read the labels fall back to the neutral word.
+ */
+async function householdGenders(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  household: FamilyDirectoryFull | null,
+  personId: string,
+): Promise<Map<string, ContactGender>> {
+  const ids = (household?.members ?? []).map((m) => m.id).filter((memberId) => memberId !== personId);
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase.from("profiles_directory").select("id, gender").in("id", ids);
+  if (error) {
+    logWarn("Contact card household genders read failed", error, { route: "/api/members/[id]/vcard", step: "profiles_directory" });
+    return new Map();
+  }
+  return new Map(
+    ((data ?? []) as { id: string; gender: ContactGender | null }[]).flatMap((row) =>
+      row.gender ? [[row.id, row.gender] as const] : [],
+    ),
+  );
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
@@ -105,11 +129,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
 
   const groupId = new URL(request.url).searchParams.get("group");
-  const [branding, timeZone, photo, groupName] = await Promise.all([
+  const [branding, timeZone, photo, groupName, genders] = await Promise.all([
     getRequestBranding(),
     getOrgTimeZone(),
     photoJpeg(supabase, p.avatar_url),
     memberGroupName(supabase, groupId, p.id),
+    householdGenders(supabase, household, p.id),
   ]);
 
   const card = buildVCard({
@@ -117,6 +142,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     household,
     photoJpeg: photo,
     source: { savedOn: churchDay(new Date(), timeZone), groupName, churchName: branding.display_name },
+    relatedNames: contactRelatedNames(p, household, (memberId) => genders.get(memberId) ?? null, displayName),
     reader: contactsReader(request.headers.get("user-agent")),
   });
 
