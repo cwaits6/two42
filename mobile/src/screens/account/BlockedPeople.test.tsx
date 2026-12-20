@@ -45,6 +45,18 @@ describe("BlockedPeople", () => {
     expect(screen.getByText("Bo Lee")).toBeTruthy();
   });
 
+  it("shows on refresh someone blocked away from this phone", async () => {
+    jest.mocked(backend.blockedPeople).mockResolvedValue([]);
+    jest.mocked(backend.blockedNames).mockResolvedValue([]);
+    const view = await render(<BlockedPeople viewer={viewer} />);
+    expect(await screen.findByText("You haven’t blocked anyone.")).toBeTruthy();
+    jest.mocked(backend.blockedPeople).mockResolvedValue(["ann"]);
+    jest.mocked(backend.blockedNames).mockResolvedValue([{ id: "ann", name: "Ann Lee", firstName: "Ann" }]);
+    await view.unmount();
+    await render(<BlockedPeople viewer={viewer} />);
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+  });
+
   it("says when nobody is blocked", async () => {
     jest.mocked(backend.blockedPeople).mockResolvedValue([]);
     jest.mocked(backend.blockedNames).mockResolvedValue([]);

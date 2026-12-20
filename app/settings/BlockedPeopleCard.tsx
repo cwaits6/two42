@@ -16,6 +16,12 @@ export function BlockedPeopleCard({ people }: { people: BlockedPerson[] | null }
   const router = useRouter();
   const [unblocked, setUnblocked] = useState<ReadonlySet<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
+  // A refreshed list is the server's word, so someone blocked again elsewhere shows.
+  const [listed, setListed] = useState(people);
+  if (listed !== people) {
+    setListed(people);
+    setUnblocked(new Set());
+  }
   const shown = people?.filter((p) => !unblocked.has(p.id)) ?? null;
 
   async function unblock(person: BlockedPerson, name: string) {

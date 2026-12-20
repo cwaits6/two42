@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, HandHeart, Trash2, UserRound } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +42,7 @@ export function PrayerCard({
   groupName: string;
 }) {
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
   const hasName = row.first_name || row.last_name || row.preferred_name;
   const showAvatar = !row.is_anonymous && hasName;
   // A prayer-team request's lead moderates it through its comments only.
@@ -116,7 +117,7 @@ export function PrayerCard({
             </Button>
           )}
 
-          <ContentMenu
+          <ContentMenu returnFocus={menuButton}
             items={
               row.mine
                 ? []
@@ -150,7 +151,7 @@ export function PrayerCard({
         timeZone={timeZone}
         groupName={groupName}
       />
-      <ReportDialog target={reporting} onClose={() => setReporting(null)} />
+      <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
     </article>
   );
 }

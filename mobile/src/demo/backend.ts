@@ -900,6 +900,18 @@ export function createDemoBackend(): Backend {
   // As the database does: a blocked person's named posts leave the blocker's reads, unless the blocker looks after them.
   const prayerHidden = (row: { audience: string; group_id: string; is_anonymous: boolean; authorId: string }, viewer: Viewer) =>
     !row.is_anonymous && safety.blocks(viewer.userId, row.authorId) && !moderatesPrayer(row) && viewer.role !== "admin";
+  const announcementResponses = createDemoAnnouncementResponses({
+    me: () => me().id,
+    readableGroup: (announcementId) => {
+      const found = announcements.find((a) => a.id === announcementId);
+      if (!found || !groupsOf(me()).some((g) => g.id === found.group_id)) return null;
+      return published(found) || managesWith(found.group_id, "announcements") ? found.group_id : null;
+    },
+    manages: (groupId) => managesWith(groupId, "announcements"),
+    name: named,
+    gone: (id) => state.deletedAccounts.has(id),
+    hidden: (authorId, groupId) => safety.blocks(me().id, authorId) && !managesWith(groupId, "announcements") && me().id !== DEMO_ADMIN_ID,
+  });
   return {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
@@ -945,21 +957,12 @@ export function createDemoBackend(): Backend {
             ? (prayer.find((r) => r.id === report.id)?.authorId ?? null)
             : report.kind === "prayer_comment"
               ? (prayerComments.find((c) => c.id === report.id)?.writerId ?? null)
-              : null,
+              : report.kind === "announcement_comment"
+                ? announcementResponses.announcementCommentAuthor(report.id)
+                : null,
     }),
     ...createDemoWebSignIn(),
-    ...createDemoAnnouncementResponses({
-      me: () => me().id,
-      readableGroup: (announcementId) => {
-        const found = announcements.find((a) => a.id === announcementId);
-        if (!found || !groupsOf(me()).some((g) => g.id === found.group_id)) return null;
-        return published(found) || managesWith(found.group_id, "announcements") ? found.group_id : null;
-      },
-      manages: (groupId) => managesWith(groupId, "announcements"),
-      name: named,
-      gone: (id) => state.deletedAccounts.has(id),
-      hidden: (authorId, groupId) => safety.blocks(me().id, authorId) && !managesWith(groupId, "announcements") && me().id !== DEMO_ADMIN_ID,
-    }),
+    ...announcementResponses,
     ...createDemoEventWrites(events),
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({

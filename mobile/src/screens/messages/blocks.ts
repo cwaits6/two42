@@ -46,6 +46,17 @@ function ask(viewer: Viewer): void {
   );
 }
 
+/** Reads the viewer's blocks from the server and keeps every screen's copy in step with them. */
+export async function readBlockedPeople(viewer: Viewer): Promise<string[]> {
+  asked = viewer.userId;
+  const startedAt = writes;
+  reads += 1;
+  const read = reads;
+  const ids = await backend.blockedPeople(viewer);
+  if (read === reads && asked === viewer.userId && startedAt === writes) blockedFor.set({ viewerId: viewer.userId, ids: new Set(ids) });
+  return ids;
+}
+
 /** The people the viewer blocked; null until read, so Block and Unblock aren't offered on a guess. */
 export function useBlockedIds(viewer: Viewer): ReadonlySet<string> | null {
   const known = useStore(blockedFor);

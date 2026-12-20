@@ -58,6 +58,7 @@ export function AnnouncementResponses({
   const editSession = useRef(0);
   const [deleting, setDeleting] = useState<AnnouncementCommentView | null>(null);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
 
   /** True once this call added or removed the reaction; false when it was already there. */
   async function toggle(raw: string): Promise<boolean> {
@@ -212,7 +213,7 @@ export function AnnouncementResponses({
                   Delete
                 </Button>
               )}
-              <ContentMenu
+              <ContentMenu returnFocus={menuButton}
                 items={
                   c.mine
                     ? []
@@ -258,7 +259,7 @@ export function AnnouncementResponses({
           if (deleting) await deleteComment(deleting);
         }}
       />
-      <ReportDialog target={reporting} onClose={() => setReporting(null)} />
+      <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
     </section>
   );
 }

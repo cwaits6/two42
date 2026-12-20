@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
@@ -35,14 +35,17 @@ export async function setBlocked(profileId: string, blocked: boolean): Promise<b
 export function useBlocked(profileId: string | null) {
   const router = useRouter();
   const [read, setRead] = useState<{ id: string; blocked: boolean } | null>(null);
+  // A read that started before a change may answer with the state before it.
+  const changes = useRef(0);
 
   useEffect(() => {
     if (!profileId) return;
     let current = true;
+    const startedAt = changes.current;
     fetch("/api/messages/blocks")
       .then((response) => (response.ok ? response.json() : null))
       .then((body: { blocked?: { profileId: string }[] } | null) => {
-        if (current && body?.blocked) {
+        if (current && startedAt === changes.current && body?.blocked) {
           setRead({ id: profileId, blocked: body.blocked.some((b) => b.profileId === profileId) });
         }
       })
@@ -54,6 +57,7 @@ export function useBlocked(profileId: string | null) {
 
   const change = async (blocked: boolean) => {
     if (!profileId || !(await setBlocked(profileId, blocked))) return false;
+    changes.current += 1;
     setRead({ id: profileId, blocked });
     router.refresh();
     return true;

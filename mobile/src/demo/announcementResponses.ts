@@ -33,7 +33,9 @@ export type DemoAnnouncementWorld = {
 };
 
 /** Reactions and comments on the demo announcements, under the rules the database keeps. */
-export function createDemoAnnouncementResponses(world: DemoAnnouncementWorld): AnnouncementResponsesBackend {
+export function createDemoAnnouncementResponses(
+  world: DemoAnnouncementWorld,
+): AnnouncementResponsesBackend & { announcementCommentAuthor(commentId: string): string | null } {
   const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
   const reactions: Reaction[] = [
     { announcement_id: POTLUCK, profile_id: AVA, emoji: "👍" },
@@ -63,6 +65,7 @@ export function createDemoAnnouncementResponses(world: DemoAnnouncementWorld): A
   const refused = (action: string) => ({ ok: false as const, message: failureMessage(action) });
 
   return {
+    announcementCommentAuthor: (commentId) => comments.find((c) => c.id === commentId)?.author_id ?? null,
     async announcementResponses(_viewer, announcementId) {
       const groupId = world.readableGroup(announcementId);
       if (!groupId) return { reactions: [], comments: [] };

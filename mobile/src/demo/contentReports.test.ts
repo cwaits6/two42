@@ -66,4 +66,16 @@ describe("demo content reports", () => {
     const own = (await backend.prayerBoard(viewer, group.groupId)).requests.find((r) => r.mine)!;
     expect(await backend.reportContent(viewer, { kind: "prayer_request", id: own.id })).toEqual({ ok: false, message: REPORT_OWN });
   });
+
+  it("refuses a report of the viewer's own announcement comment and takes one of someone else's", async () => {
+    const { backend, viewer } = await signedIn("henry.mockingham@example.test");
+    const added = await backend.addAnnouncementComment(viewer, POTLUCK, "Mine");
+    if (!added.ok) throw new Error("comment not added");
+    expect(await backend.reportContent(viewer, { kind: "announcement_comment", id: added.comment.id })).toEqual({
+      ok: false,
+      message: REPORT_OWN,
+    });
+    const other = (await backend.announcementResponses(viewer, POTLUCK)).comments.find((c) => !c.mine)!;
+    expect(await backend.reportContent(viewer, { kind: "announcement_comment", id: other.id })).toEqual({ ok: true });
+  });
 });

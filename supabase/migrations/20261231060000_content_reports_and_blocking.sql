@@ -222,6 +222,8 @@ begin
       where c.id = _target_id and c.org_id = _org
         and public.is_group_member(a.group_id)
         and (a.is_published or public.has_group_permission(a.group_id, 'announcements'))
+        and (not public.viewer_blocked(c.author_id, _me)
+          or public.has_group_permission(a.group_id, 'announcements'))
     ) then
       raise exception 'nothing to report' using errcode = 'CR006';
     end if;
@@ -336,6 +338,10 @@ begin
   if _resolution = 'dismissed' then
     raise exception 'that report was dismissed' using errcode = 'CR006';
   end if;
+  -- A repeat must not clear a photo uploaded since the first delete.
+  if _resolution = 'deleted' then
+    return pg_catalog.jsonb_build_object('deleted', false, 'photo_url', null);
+  end if;
 
   if _kind = 'prayer_request' then
     delete from public.prayer_requests x where x.id = _target and x.org_id = _org;
@@ -362,7 +368,7 @@ end;
 $$;
 
 comment on function public.content_report_delete(uuid) is
-  'For a church admin only (CR003): deletes the prayer request, prayer comment or announcement comment a report is about, or for a profile clears its photo (the name stays), and closes every open report on that row as deleted. Returns {deleted, photo_url}: deleted is false when the row or photo was already gone, which changes nothing but closing the reports; photo_url is the cleared photo''s stored URL, for the caller to remove the file. A dismissed report raises CR006. Tenant anchor: the report row''s org_id, which must be the caller''s own (CR006 otherwise).';
+  'For a church admin only (CR003): deletes the prayer request, prayer comment or announcement comment a report is about, or for a profile clears its photo (the name stays), and closes every open report on that row as deleted. Returns {deleted, photo_url}: deleted is false when the row or photo was already gone, which changes nothing but closing the reports; photo_url is the cleared photo''s stored URL, for the caller to remove the file. A dismissed report raises CR006; a report already closed as deleted changes nothing and returns deleted false. Tenant anchor: the report row''s org_id, which must be the caller''s own (CR006 otherwise).';
 
 revoke execute on function public.content_report_delete(uuid) from public, anon;
 grant execute on function public.content_report_delete(uuid) to authenticated;

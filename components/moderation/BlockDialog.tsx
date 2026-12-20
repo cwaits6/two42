@@ -1,5 +1,6 @@
 "use client";
 
+import type { RefObject } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { blockBody, blockTitle } from "@/lib/reports/copy";
 
@@ -10,6 +11,7 @@ export function BlockDialog({
   messagesOn,
   onOpenChange,
   onConfirm,
+  finalFocus,
 }: {
   /** The name they go by. */
   name: string;
@@ -17,6 +19,7 @@ export function BlockDialog({
   messagesOn: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => Promise<void>;
+  finalFocus?: RefObject<HTMLElement | null>;
 }) {
   return (
     <ConfirmDialog
@@ -27,6 +30,7 @@ export function BlockDialog({
       confirmLabel="Block"
       pendingLabel="Blocking…"
       onConfirm={onConfirm}
+      finalFocus={finalFocus}
     />
   );
 }

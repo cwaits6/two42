@@ -42,6 +42,11 @@ export function useOpenReport(): (target: ReportTarget) => void {
   };
 }
 
+/** Forgets what was about to be reported, so the next member on this phone never sees it. */
+export function forgetReportTarget(): void {
+  store.set(null);
+}
+
 /** For tests. */
 export function setReportTarget(target: ReportTarget | null): void {
   store.set(target);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { CommentThread } from "@/components/comments/CommentThread";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +41,7 @@ export function PrayerThread({
   groupName: string;
 }) {
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
   return (
     <>
     <CommentThread
@@ -61,7 +62,7 @@ export function PrayerThread({
                   Delete
                 </Button>
               )}
-              <ContentMenu
+              <ContentMenu returnFocus={menuButton}
                 items={
                   c.mine
                     ? []
@@ -99,7 +100,7 @@ export function PrayerThread({
         />
       )}
     />
-    <ReportDialog target={reporting} onClose={() => setReporting(null)} />
+    <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
     </>
   );
 }

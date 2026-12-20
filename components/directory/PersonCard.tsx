@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -96,6 +96,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
   const canMessage = messagesOn && otherAccount;
   const { blocked, block, unblock } = useBlocked(otherAccount ? profile.id : null);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
   const [confirmingBlock, setConfirmingBlock] = useState(false);
   const name = firstName(profile);
   const menu: ContentMenuItem[] = otherAccount
@@ -159,7 +160,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
             </div>
           )}
         </div>
-        <ContentMenu items={menu} className="self-start" />
+        <ContentMenu returnFocus={menuButton} items={menu} className="self-start" />
       </div>
 
       {blocked && (
@@ -307,12 +308,13 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
         </Button>
       </div>
 
-      <ReportDialog target={reporting} onClose={() => setReporting(null)} />
+      <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
       <BlockDialog
         name={name}
         open={confirmingBlock}
         messagesOn={messagesOn}
         onOpenChange={setConfirmingBlock}
+        finalFocus={menuButton}
         onConfirm={async () => {
           if (await block()) setConfirmingBlock(false);
         }}

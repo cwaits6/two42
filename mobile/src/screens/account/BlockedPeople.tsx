@@ -1,7 +1,7 @@
 import { StyleSheet } from "react-native";
 
 import type { Viewer } from "@/data/types";
-import { setBlocked, useBlockedIds } from "@/screens/messages/blocks";
+import { readBlockedPeople, setBlocked, useBlockedIds } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
@@ -15,7 +15,7 @@ import { Text } from "@/ui/Text";
 /** The people the member blocked, each with Unblock. */
 export function BlockedPeople({ viewer }: { viewer: Viewer }) {
   const { state, reload, refresh, refreshing } = useLoad(
-    async () => backend.blockedNames(viewer, await backend.blockedPeople(viewer)),
+    async () => backend.blockedNames(viewer, await readBlockedPeople(viewer)),
     [viewer.userId],
     "/profile/blocked-people",
   );

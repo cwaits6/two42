@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(50);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -165,6 +165,15 @@ select is(pg_temp.reports('ann', 'announcement_comment', 'ac_ben'),
 select is((select count(*)::int from public.content_reports where target_id = pg_temp.fx('ac_ben')), 2,
   'the repeat adds no row');
 select is(pg_temp.reports('ann', 'announcement_comment', 'ac_ann'), 'CR004', 'nobody reports their own comment');
+insert into public.blocked_people (org_id, blocker_id, blocked_id) values
+  (pg_temp.fx('org_a'), pg_temp.fx('cal'), pg_temp.fx('ben')),
+  (pg_temp.fx('org_a'), pg_temp.fx('lead'), pg_temp.fx('ben'));
+select is(pg_temp.reports('cal', 'announcement_comment', 'ac_ben'), 'CR006',
+  'a comment hidden by a block can''t be reported');
+select is(pg_temp.reports('lead', 'announcement_comment', 'ac_ben') ~ '^[0-9a-f-]{36}$', true,
+  'a leader who blocked the writer still reports the comment');
+delete from public.content_reports where reporter_id = pg_temp.fx('lead');
+delete from public.blocked_people where blocked_id = pg_temp.fx('ben');
 select is(pg_temp.reports('ann', 'profile', 'ben') ~ '^[0-9a-f-]{36}$', true, 'a member reports another person''s profile');
 select is(pg_temp.reports('ann', 'profile', 'ann'), 'CR004', 'nobody reports their own page');
 select is(pg_temp.reports('ann', 'prayer_request', 'r_named'), 'CR005',
@@ -261,6 +270,12 @@ select is(
   'deleting a profile''s photo returns its stored URL for the file to be removed');
 select is((select coalesce(avatar_url, 'none') || '|' || first_name from public.profiles where id = pg_temp.fx('ben')),
   'none|Ben', 'the photo is cleared and the name stays');
+update public.profiles set avatar_url = 'http://127.0.0.1:54321/storage/v1/object/public/avatars/new.jpg'
+  where id = pg_temp.fx('ben');
+select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::text', pg_temp.fx('rep_profile2'))),
+  '{"deleted": false, "photo_url": null}', 'deleting again on a closed report changes nothing');
+select is((select avatar_url from public.profiles where id = pg_temp.fx('ben')),
+  'http://127.0.0.1:54321/storage/v1/object/public/avatars/new.jpg', 'a photo uploaded since stays');
 
 -- A request: its comments go with it; every report on it closes and keeps its copy.
 insert into fx select 'rep_request', id from public.content_reports

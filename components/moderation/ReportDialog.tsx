@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { toast } from "sonner";
 import { ReportedCopy } from "@/components/moderation/ReportedCopy";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,15 @@ export interface ReportTarget {
 const NOTE_ID = "report-note";
 
 /** Sends a report on a post, a comment or a profile. Open while `target` is set. */
-export function ReportDialog({ target, onClose }: { target: ReportTarget | null; onClose: () => void }) {
+export function ReportDialog({
+  target,
+  onClose,
+  finalFocus,
+}: {
+  target: ReportTarget | null;
+  onClose: () => void;
+  finalFocus?: RefObject<HTMLElement | null>;
+}) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -63,7 +71,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget | null;
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{target?.title}</DialogTitle>
           {sent && <DialogDescription className="text-base">{REPORT_SENT}</DialogDescription>}
