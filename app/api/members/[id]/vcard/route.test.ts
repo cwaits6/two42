@@ -163,6 +163,19 @@ describe("GET /api/members/[id]/vcard", () => {
     expect(await text(await get())).toContain("PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AEC");
     photo.bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     expect(await text(await get())).not.toContain("PHOTO");
+ 
+  });
+
+  it("keeps a photo as large as a church-records copy, and drops a larger one", async () => {
+    const jpeg = (size: number) => {
+      const bytes = new Uint8Array(size);
+      bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+      return bytes;
+    };
+    photo.bytes = jpeg(512 * 1024);
+    expect(await text(await get())).toContain("PHOTO;ENCODING=b;TYPE=JPEG:");
+    photo.bytes = jpeg(512 * 1024 + 1);
+    expect(await text(await get())).not.toContain("PHOTO");
   });
 
   it("writes a birthday without a year for the device that asked", async () => {

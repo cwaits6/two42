@@ -181,10 +181,8 @@ describe("buildVCard", () => {
 
   it("adds the household anniversary for the primary and spouse", () => {
     expect(lines(card({ household }))).toContain("ANNIVERSARY:2010-06-12");
-    expect(lines(card({ household }))).toContain("X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;2010-06-12;1");
-    expect(lines(card({ household: { ...household, anniversary_year: null } }))).toContain(
-      "X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;--06-12;1",
-    );
+    expect(lines(card({ household })).filter((l) => l.includes("2010-06-12"))).toEqual(["ANNIVERSARY:2010-06-12"]);
+    expect(lines(card({ household: { ...household, anniversary_year: null } }))).toContain("ANNIVERSARY:--06-12");
     const apple = lines(card({ household: { ...household, anniversary_year: null }, reader: "apple" }));
     expect(apple).toContain("item1.X-ABDATE;X-APPLE-OMIT-YEAR=1604:1604-06-12");
     expect(apple).toContain("item1.X-ABLabel:_$!<Anniversary>!$_");

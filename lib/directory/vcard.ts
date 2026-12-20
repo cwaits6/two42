@@ -119,12 +119,10 @@ export function buildVCard({ profile: p, household, photoJpeg, source, relatedNa
   const anniversary = contactAnniversary(p, household);
   if (anniversary) {
     const { params, value } = dateValue(anniversary, reader);
-    if (reader === "apple") {
-      labelled(`X-ABDATE${params}`, value, "_$!<Anniversary>!$_");
-    } else {
-      // Android's importer keeps a dated event only as its own custom row; type 1 is an anniversary.
-      lines.push(`ANNIVERSARY:${value}`, `X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;${value};1`);
-    }
+    // Android's importer reads ANNIVERSARY as an anniversary event, so a second row of its own would
+    // save it twice; Apple reads only its labelled date.
+    if (reader === "apple") labelled(`X-ABDATE${params}`, value, "_$!<Anniversary>!$_");
+    else lines.push(`ANNIVERSARY:${value}`);
   }
 
   for (const { name, label } of relatedNames) {

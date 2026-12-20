@@ -8,9 +8,9 @@ import { buildVCard, contactsReader } from "@/lib/directory/vcard";
 import { logWarn } from "@/lib/log";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
-// Avatars are stored as JPEGs of at most 400px, well under this; anything larger is left out
-// rather than making the card slow to open.
-const MAX_PHOTO_BYTES = 200 * 1024;
+// The largest photo any avatar is stored at: the church-records photo copy keeps a JPEG up to this
+// size (supabase/functions/_shared/rock-copy.ts). Anything larger is left out of the card.
+const MAX_PHOTO_BYTES = 512 * 1024;
 
 /** The photo as base64 JPEG, read under the viewer's own storage access; none on any failure. */
 async function photoJpeg(
