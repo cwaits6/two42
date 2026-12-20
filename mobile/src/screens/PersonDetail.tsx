@@ -15,7 +15,7 @@ import type { HideableField } from "@/shared/livePlan";
 import { displayName, formalName, initials } from "@/shared/names";
 import { isOwnEntry, isOwnHousehold } from "@/shared/ownEntry";
 import { formatPhone } from "@/shared/sanitize";
-import { sayNameLine, websiteDomain, websiteLabel } from "@/shared/socialProfiles";
+import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/shared/socialProfiles";
 import { colors, radius, space } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -86,6 +86,8 @@ export function PersonDetail({
   onMessage?: () => void;
 }) {
   const mobile = person.phone_mobile;
+  const email = person.email;
+  const workEmail = person.work_email;
   const callable = mobile ?? person.phone_home ?? person.phone_work;
   const address = resolveAddress(person, household);
   const live = controls?.live;
@@ -159,8 +161,8 @@ export function PersonDetail({
         {mobile ? (
           <Button kind="secondary" label="Text" onPress={() => Linking.openURL(`sms:${dialable(mobile)}`)} style={styles.action} />
         ) : null}
-        {person.email ? (
-          <Button kind="secondary" label="Email" onPress={() => Linking.openURL(`mailto:${person.email}`)} style={styles.action} />
+        {email ? (
+          <Button kind="secondary" label="Email" onPress={() => Linking.openURL(mailtoHref(email))} style={styles.action} />
         ) : null}
       </View>
 
@@ -182,11 +184,11 @@ export function PersonDetail({
         {person.phone_work ? (
           <Row label={formatPhone(person.phone_work)} detail="work" onPress={call(person.phone_work)} accessibilityHint="Calls this number" />
         ) : null}
-        {person.email ? (
-          <Row label={person.email} detail="email" onPress={() => Linking.openURL(`mailto:${person.email}`)} />
+        {email ? (
+          <Row label={email} detail="email" onPress={() => Linking.openURL(mailtoHref(email))} />
         ) : null}
-        {person.work_email ? (
-          <Row label={person.work_email} detail="Work email" onPress={() => Linking.openURL(`mailto:${person.work_email}`)} />
+        {workEmail ? (
+          <Row label={workEmail} detail="Work email" onPress={() => Linking.openURL(mailtoHref(workEmail))} />
         ) : null}
         {website ? (
           <Row

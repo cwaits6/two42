@@ -35,7 +35,7 @@ const SERVICES: readonly ServiceRule[] = [
     name: "Facebook",
     hosts: ["facebook.com", "www.facebook.com", "m.facebook.com"],
     path: /^\/([^/]+)\/?$/,
-    username: /^[A-Za-z0-9.]{1,50}$/,
+    username: /^(?!\.\.?$)[A-Za-z0-9.]{1,50}$/,
     prefix: "https://www.facebook.com/",
   },
   {
@@ -43,7 +43,7 @@ const SERVICES: readonly ServiceRule[] = [
     name: "Instagram",
     hosts: ["instagram.com", "www.instagram.com"],
     path: /^\/([^/]+)\/?$/,
-    username: /^[A-Za-z0-9._]{1,30}$/,
+    username: /^(?!\.\.?$)[A-Za-z0-9._]{1,30}$/,
     prefix: "https://www.instagram.com/",
   },
   {
@@ -222,6 +222,11 @@ export function workEmailError(input: string): string | null {
   if (!value) return "Type a work email.";
   if (value.length > 254 || !EMAIL.test(value)) return "That isn't an email address.";
   return null;
+}
+
+/** A mailto: link that opens a message to the address alone; a ? or # in it would otherwise start the message fields. */
+export function mailtoHref(address: string): string {
+  return `mailto:${encodeURIComponent(address).replace(/%40/g, "@")}`;
 }
 
 /** How to say a name, as the one line shown under it; null when neither half is set. */

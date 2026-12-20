@@ -21,7 +21,7 @@ import {
   Phone,
 } from "lucide-react";
 import { formatPhone } from "@/lib/sanitize";
-import { sayNameLine, websiteDomain, websiteLabel } from "@/lib/profile/socialProfiles";
+import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/lib/profile/socialProfiles";
 import { displayName, formalName, initials } from "@/lib/names";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { GroupBadge } from "@/components/directory/GroupBadge";
@@ -200,7 +200,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
         {/* Email */}
         {profile.email && (
           <ContactLine icon={Mail}>
-            <a href={`mailto:${profile.email}`} className={`${contactLink} break-all`}>
+            <a href={mailtoHref(profile.email)} className={`${contactLink} break-all`}>
               {profile.email}
             </a>
           </ContactLine>
@@ -208,7 +208,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
 
         {profile.work_email && (
           <ContactLine icon={Mail} kind="Work email">
-            <a href={`mailto:${profile.work_email}`} className={`${contactLink} break-all`}>
+            <a href={mailtoHref(profile.work_email)} className={`${contactLink} break-all`}>
               {profile.work_email}
             </a>
           </ContactLine>

@@ -22,8 +22,8 @@ as $$
         from jsonb_each(_profiles) e
        where jsonb_typeof(e.value) <> 'string'
           or not coalesce(e.value #>> '{}' ~ case e.key
-                when 'facebook'  then '^[A-Za-z0-9.]{1,50}$'
-                when 'instagram' then '^[A-Za-z0-9._]{1,30}$'
+                when 'facebook'  then '^(?!\.\.?$)[A-Za-z0-9.]{1,50}$'
+                when 'instagram' then '^(?!\.\.?$)[A-Za-z0-9._]{1,30}$'
                 when 'linkedin'  then '^[A-Za-z0-9_-]{2,100}$'
                 when 'x'         then '^[A-Za-z0-9_]{1,15}$'
                 when 'youtube'   then '^[A-Za-z0-9._-]{3,30}$'

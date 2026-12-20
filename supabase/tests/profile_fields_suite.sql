@@ -13,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(64);
 
 create function pg_temp.as_text(_actor uuid, _query text) returns text
   language plpgsql as $$
@@ -232,6 +232,8 @@ select is(pg_temp.writes(format($q$update public.profiles set social_profiles = 
   '23514', 'a social profile is never a link');
 select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"instagram": "a@b"}' where id = %L$q$, pg_temp.id('sharer'))),
   '23514', 'a social profile username holds no @');
+select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{"instagram": ".."}' where id = %L$q$, pg_temp.id('sharer'))),
+  '23514', 'a social profile username is not only dots');
 select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '"bill"' where id = %L$q$, pg_temp.id('sharer'))),
   '23514', 'social profiles are an object');
 select is(pg_temp.writes(format($q$update public.profiles set social_profiles = '{}' where id = %L$q$, pg_temp.id('sharer'))),

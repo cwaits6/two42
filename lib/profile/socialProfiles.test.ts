@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SOCIAL_SERVICES,
+  mailtoHref,
   parseSocialProfile,
   sayNameLine,
   socialProfileLinks,
@@ -54,6 +55,12 @@ describe("parseSocialProfile", () => {
     expect(parseSocialProfile("x", "this_name_is_far_too_long")).toEqual({ error: "That username won't work on X." });
     expect(parseSocialProfile("instagram", "jane doe")).toHaveProperty("error");
     expect(parseSocialProfile("instagram", "")).toHaveProperty("error");
+  });
+
+  it("refuses a username that is only dots, which would link to the service's home page", () => {
+    expect(parseSocialProfile("instagram", "..")).toHaveProperty("error");
+    expect(parseSocialProfile("facebook", ".")).toHaveProperty("error");
+    expect(parseSocialProfile("instagram", "jane.doe.")).toEqual({ username: "jane.doe." });
   });
 });
 
@@ -117,6 +124,13 @@ describe("workEmailError", () => {
     expect(workEmailError("jane@work.example")).toBeNull();
     expect(workEmailError("jane")).toBe("That isn't an email address.");
     expect(workEmailError("")).toBe("Type a work email.");
+  });
+});
+
+describe("mailtoHref", () => {
+  it("keeps the whole address as the recipient", () => {
+    expect(mailtoHref("jane@work.example")).toBe("mailto:jane@work.example");
+    expect(mailtoHref("jane@work.example?subject=hi")).toBe("mailto:jane@work.example%3Fsubject%3Dhi");
   });
 });
 
