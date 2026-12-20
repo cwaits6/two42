@@ -4260,7 +4260,7 @@ isOneToOne: false
 { Args: { "_report_id": string }; Returns: undefined
                            },
 "review_group_access_request":
-{ Args: { "_approve": boolean,"_request_id": string,"_signup_token": string,"_token_expires_at": string }; Returns: {
+{ Args: { "_approve": boolean,"_group_id": string,"_request_id": string }; Returns: {
               "email": string,"group_id": string,"group_name": string,"name": string,"org_id": string,"outcome": string
             }[]
                            },

@@ -10,8 +10,6 @@ import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
-const SIGNUP_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
 const json = (body: AccessReviewReply, status: number) => NextResponse.json<AccessReviewReply>(body, { status });
 const failed = () => json({ error: reviewErrorMessage(undefined) }, 500);
 
@@ -20,7 +18,8 @@ const failed = () => json({ error: reviewErrorMessage(undefined) }, 500);
  * approves or declines someone new to two42 who asked through an invite link.
  * review_group_access_request() decides who may, on the caller's own client,
  * from the request row's own org and group. When the approval lets them in,
- * this mails the setup link it minted; if the email never leaves, the request
+ * this stores a setup token it minted (the function never takes one, so no
+ * leader can choose it) and mails the link; if either step fails, the request
  * goes back to waiting so it can be approved again. When the church asks a
  * church admin too, the person is told the church confirms next. Declining
  * sends nothing. The address and the token are never logged.
@@ -45,13 +44,10 @@ export async function POST(
   if (!orgId) return json({ error: "Unauthorized" }, 401);
   const ids = { user: user.id, group: groupId, request: requestId, org: orgId };
 
-  const signupToken = crypto.randomBytes(32).toString("hex");
-  const tokenExpiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS).toISOString();
   const { data, error } = await supabase.rpc("review_group_access_request", {
+    _group_id: groupId,
     _request_id: requestId,
     _approve: approve,
-    _signup_token: signupToken,
-    _token_expires_at: tokenExpiresAt,
   });
   if (error) {
     if (error.code === "GJ004") return json({ error: reviewErrorMessage(error.code), code: error.code }, 404);
@@ -87,21 +83,24 @@ export async function POST(
     return failed();
   }
 
-  try {
-    await sendSetupLinkEmail({
-      orgId,
-      email: row.email,
-      name: row.name,
-      groupName: row.group_name,
-      signupToken,
-    });
-  } catch (sendError) {
-    logError("Group access request review: setup email failed", sendError, { route: "/api/groups/[groupId]/requests/[requestId]", ids });
-    // Leaders cannot write access_requests, so the undo needs the service
-    // client; the org is the one the request row resolved to above, and the
-    // token match leaves a row someone has since re-approved alone.
-    const service = await createServiceClient();
-    const { data: undone, error: undoError } = await service
+  // Leaders cannot write access_requests, so the token and the undo need the
+  // service client; the org is the one the request row resolved to above.
+  const service = await createServiceClient();
+  const signupToken = crypto.randomBytes(32).toString("hex");
+  const { data: stored, error: storeError } = await service
+    .from("access_requests")
+    .update({ signup_token: signupToken })
+    .eq("id", requestId)
+    .eq("org_id", orgId)
+    .eq("status", "approved")
+    .eq("reviewed_by", user.id)
+    .is("signup_token", null)
+    .select("id");
+
+  // Only the approval this call made, with no token yet, is put back; a row
+  // someone has since re-approved holds another token and is left alone.
+  async function undo(token: string | null) {
+    let reset = service
       .from("access_requests")
       .update({
         status: "awaiting_leader",
@@ -114,16 +113,36 @@ export async function POST(
       })
       .eq("id", requestId)
       .eq("org_id", orgId)
-      .eq("signup_token", signupToken)
-      .select("id");
+      .eq("status", "approved");
+    reset = token === null ? reset.is("signup_token", null) : reset.eq("signup_token", token);
+    const { data: undone, error: undoError } = await reset.select("id");
     // A filtered update that matches nothing reports no error.
     if (undoError || !undone || undone.length === 0) {
       logError(
-        "Group access request review: setup email never sent AND the approval could not be undone; access_requests row holds an unsent token",
+        "Group access request review: setup email never sent AND the approval could not be undone; access_requests row is approved without a delivered token",
         undoError,
         { route: "/api/groups/[groupId]/requests/[requestId]", ids },
       );
     }
+  }
+
+  if (storeError || !stored || stored.length === 0) {
+    logError("Group access request review: the setup token could not be stored", storeError, { route: "/api/groups/[groupId]/requests/[requestId]", ids });
+    await undo(null);
+    return failed();
+  }
+
+  try {
+    await sendSetupLinkEmail({
+      orgId,
+      email: row.email,
+      name: row.name,
+      groupName: row.group_name,
+      signupToken,
+    });
+  } catch (sendError) {
+    logError("Group access request review: setup email failed", sendError, { route: "/api/groups/[groupId]/requests/[requestId]", ids });
+    await undo(signupToken);
     return json({ error: "We couldn't send the email right now. Try again in a few minutes." }, 500);
   }
 

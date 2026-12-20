@@ -483,10 +483,9 @@ comment on function public.pending_group_access_requests(uuid) is
 
 -- ── 7. A leader decides a new person's request ────────────────────────────
 create function public.review_group_access_request(
+  _group_id uuid,
   _request_id uuid,
-  _approve boolean,
-  _signup_token text,
-  _token_expires_at timestamptz
+  _approve boolean
 ) returns table (org_id uuid, group_id uuid, group_name text, name text, email text, outcome text)
   language plpgsql security definer set search_path = ''
 as $$
@@ -513,7 +512,8 @@ begin
   -- The request row is read by id AND the caller's org; its own group is
   -- what the caller's permission is checked against.
   select ar.* into _req from public.access_requests ar
-  where ar.id = _request_id and ar.org_id = _org and ar.status = 'awaiting_leader'
+  where ar.id = _request_id and ar.org_id = _org and ar.group_id = _group_id
+    and ar.status = 'awaiting_leader'
   for update;
   if not found
      or _req.group_id is null
@@ -538,9 +538,6 @@ begin
       where ar.id = _req.id and ar.org_id = _org and ar.status = 'awaiting_leader';
     _outcome := 'church_admin';
   else
-    if _signup_token is null or btrim(_signup_token) = '' or _token_expires_at is null then
-      raise exception 'review rejected: a signup token is required' using errcode = 'GI002';
-    end if;
     -- The same refusals as at redemption: a setup link that cannot work is never mailed.
     if exists (select 1 from public.profiles p where lower(p.email) = lower(_req.email))
        or exists (
@@ -548,14 +545,16 @@ begin
          where lower(ar.email) = lower(_req.email) and ar.status = 'approved' and ar.org_id <> _org) then
       raise exception 'review rejected: address cannot sign up' using errcode = 'GI003';
     end if;
+    -- No token here: a caller who chose one could finish the person's
+    -- account setup. The route stores one it minted with the service client.
     update public.access_requests ar
       set status = 'approved',
           reviewed_by = _actor,
           reviewed_at = now(),
           group_approved_by = _actor,
           group_approved_at = now(),
-          signup_token = _signup_token,
-          token_expires_at = _token_expires_at
+          signup_token = null,
+          token_expires_at = now() + interval '7 days'
       where ar.id = _req.id and ar.org_id = _org and ar.status = 'awaiting_leader';
     _outcome := 'signup_sent';
   end if;
@@ -568,10 +567,10 @@ begin
 end;
 $$;
 
-revoke execute on function public.review_group_access_request(uuid, boolean, text, timestamptz)
+revoke execute on function public.review_group_access_request(uuid, uuid, boolean)
   from public, anon, service_role;
-grant execute on function public.review_group_access_request(uuid, boolean, text, timestamptz)
+grant execute on function public.review_group_access_request(uuid, uuid, boolean)
   to authenticated;
 
-comment on function public.review_group_access_request(uuid, boolean, text, timestamptz) is
-  'A leader or member manager of the request''s group (or a church admin) decides a new person''s awaiting_leader request. Tenant anchor: the caller''s own profiles row; the request is read by id AND that org, and the permission is checked in the row''s own group, never a parameter. Decline: leader_declined, outcome declined. Approve under ''join'': approved with _signup_token, outcome signup_sent, and the caller mails it. Approve under ''ask_admin'': pending with group_approved_by/at and no token, outcome church_admin, for a church admin to approve. GJ004 when the request is missing, another org''s, decided, on a revoked link, or the caller may not decide it; GI002 no token for an approval that mails one; GI003 the address can no longer sign up; 22004 null approve.';
+comment on function public.review_group_access_request(uuid, uuid, boolean) is
+  'A leader or member manager of the request''s group (or a church admin) decides a new person''s awaiting_leader request. Tenant anchor: the caller''s own profiles row; the request is read by id AND that org AND _group_id (the group the caller asked about), and the permission is checked in the row''s own group, never a parameter. Decline: leader_declined, outcome declined. Approve under ''join'': approved with a 7-day token_expires_at and NO signup_token, outcome signup_sent; the caller''s server stores a token it minted with the service client (filtered on id, org, approved, null token) and mails it, so no authenticated caller ever chooses or reads the setup credential. Approve under ''ask_admin'': pending with group_approved_by/at and no token, outcome church_admin, for a church admin to approve. GJ004 when the request is missing, another org''s or another group''s, decided, on a revoked link, or the caller may not decide it; GI003 the address can no longer sign up; 22004 null approve.';

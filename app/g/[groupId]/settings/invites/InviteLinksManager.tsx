@@ -113,6 +113,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   const copyButtons = useRef<Record<string, HTMLButtonElement | null>>({});
   // Loads can overlap (create, create, revoke); only the newest may write state.
   const loadSeq = useRef(0);
+  const loadSettled = useRef(0);
 
   // Only the first load shows the placeholder: a refresh after create or
   // revoke keeps the list mounted, so focus can land on the new link's button.
@@ -136,6 +137,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
     if (seq !== loadSeq.current) return;
     if (inviteRows.error || useRows.error) {
       logError("Failed to load invite links", inviteRows.error ?? useRows.error, { route: "/g/[groupId]/settings/invites" });
+      loadSettled.current = seq;
       setLoadFailed(true);
       setLoading(false);
       return;
@@ -157,6 +159,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
       creatorRows = (data ?? []) as Creator[];
     }
     if (seq !== loadSeq.current) return;
+    loadSettled.current = seq;
     setInvites(rows);
     setUseCounts(counts);
     setCreators(Object.fromEntries(creatorRows.map((c) => [c.id, c])));
@@ -240,6 +243,8 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
       return;
     }
     setInvites((prev) => prev.map((i) => (i.id === invite.id ? { ...i, requires_approval: next } : i)));
+    // A refresh still in flight read the row before this save and would undo it.
+    if (loadSettled.current !== loadSeq.current) load();
     toast.success("Link updated.");
   }
 

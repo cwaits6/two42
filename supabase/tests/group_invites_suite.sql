@@ -892,9 +892,9 @@ select ok(has_column_privilege('authenticated', 'public.group_invites', 'require
 select ok(not has_column_privilege('authenticated', 'public.group_invites', 'max_uses', 'UPDATE'),
   'and still no other setting of a link');
 select ok(
-  has_function_privilege('authenticated', 'public.review_group_access_request(uuid, boolean, text, timestamptz)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.review_group_access_request(uuid, boolean, text, timestamptz)', 'EXECUTE')
-  and not has_function_privilege('service_role', 'public.review_group_access_request(uuid, boolean, text, timestamptz)', 'EXECUTE'),
+  has_function_privilege('authenticated', 'public.review_group_access_request(uuid, uuid, boolean)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.review_group_access_request(uuid, uuid, boolean)', 'EXECUTE')
+  and not has_function_privilege('service_role', 'public.review_group_access_request(uuid, uuid, boolean)', 'EXECUTE'),
   'review_group_access_request: authenticated only');
 select ok(
   has_function_privilege('authenticated', 'public.pending_group_access_requests(uuid)', 'EXECUTE')
@@ -902,7 +902,7 @@ select ok(
   'pending_group_access_requests: authenticated, not anon');
 select ok(
   (select prosecdef and proconfig @> array['search_path=""']
-     from pg_proc where oid = 'public.review_group_access_request(uuid, boolean, text, timestamptz)'::regprocedure),
+     from pg_proc where oid = 'public.review_group_access_request(uuid, uuid, boolean)'::regprocedure),
   'review_group_access_request is SECURITY DEFINER with an empty search_path');
 
 -- Who may turn it on and off.
@@ -1090,36 +1090,43 @@ declare
   two uuid := (select id from public.access_requests where email = 'asker-two@group-invites.example.test');
   three uuid := (select id from public.access_requests where email = 'asker-three@group-invites.example.test');
   plain_err text := 'none'; other_leader_err text := 'none'; b_admin_err text := 'none';
-  no_token_err text := 'none'; again_err text := 'none'; null_err text := 'none';
+  wrong_group_err text := 'none'; again_err text := 'none'; null_err text := 'none';
   r record; d record; m record;
   asker uuid := gen_random_uuid();
 begin
   set local role authenticated;
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.plain_a'))::text, true);
-  begin perform public.review_group_access_request(req, true, 'tok-plain', now() + interval '7 days');
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
   exception when others then plain_err := sqlstate; end;
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a2'))::text, true);
-  begin perform public.review_group_access_request(req, true, 'tok-other', now() + interval '7 days');
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
   exception when others then other_leader_err := sqlstate; end;
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_b'))::text, true);
-  begin perform public.review_group_access_request(req, true, 'tok-b', now() + interval '7 days');
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
   exception when others then b_admin_err := sqlstate; end;
 
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
-  begin perform public.review_group_access_request(req, null, 'tok-null', now() + interval '7 days');
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, null);
   exception when others then null_err := sqlstate; end;
-  begin perform public.review_group_access_request(req, true, null, null);
-  exception when others then no_token_err := sqlstate; end;
-  select * into r from public.review_group_access_request(req, true, 'tok-asker-approved', now() + interval '7 days');
-  begin perform public.review_group_access_request(req, false, null, null);
+  -- The church admin may decide in every group, so only the group check refuses this.
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.owner_a'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a2')::uuid, req, true);
+  exception when others then wrong_group_err := sqlstate; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  select * into r from public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, false);
   exception when others then again_err := sqlstate; end;
 
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.manager_a'))::text, true);
-  select * into d from public.review_group_access_request(two, false, null, null);
-  select * into m from public.review_group_access_request(three, true, 'tok-asker-three', now() + interval '7 days');
+  select * into d from public.review_group_access_request(current_setting('gi.grp_a1')::uuid, two, false);
+  select * into m from public.review_group_access_request(current_setting('gi.grp_a1')::uuid, three, true);
   reset role;
+  perform set_config('gi.s8_approved_state', (select status || ':' || coalesce(signup_token, 'no-token')
+      || ':' || (token_expires_at > now() + interval '6 days')::text
+    from public.access_requests where id = req), true);
 
-  -- The approved person finishes setup.
+  -- The route stores the token it minted, then the approved person finishes setup.
+  update public.access_requests set signup_token = 'tok-asker-approved' where id = req;
   insert into auth.users (id, email) values (asker, 'asker-one@group-invites.example.test');
 
   perform set_config('gi.s8_asker', asker::text, true);
@@ -1129,7 +1136,7 @@ begin
   perform set_config('gi.s8_other_leader_err', other_leader_err, true);
   perform set_config('gi.s8_b_admin_err', b_admin_err, true);
   perform set_config('gi.s8_null_err', null_err, true);
-  perform set_config('gi.s8_no_token_err', no_token_err, true);
+  perform set_config('gi.s8_wrong_group_err', wrong_group_err, true);
   perform set_config('gi.s8_again_err', again_err, true);
   perform set_config('gi.s8_approve', format('%s:%s:%s:%s', r.outcome, r.org_id = current_setting('gi.org_a')::uuid, r.group_name, r.email), true);
   perform set_config('gi.s8_decline', d.outcome, true);
@@ -1140,7 +1147,9 @@ select is(current_setting('gi.s8_plain_err'), 'GJ004', 'a plain member cannot de
 select is(current_setting('gi.s8_other_leader_err'), 'GJ004', 'another group''s leader cannot decide it');
 select is(current_setting('gi.s8_b_admin_err'), 'GJ004', 'another church''s admin cannot decide it');
 select is(current_setting('gi.s8_null_err'), '22004', 'a null decision is refused');
-select is(current_setting('gi.s8_no_token_err'), 'GI002', 'an approval that mails a link needs a token');
+select is(current_setting('gi.s8_wrong_group_err'), 'GJ004', 'a request is not decided through another group''s page');
+select is(current_setting('gi.s8_approved_state'), 'approved:no-token:true',
+  'approval sets the expiry but no setup token: the caller never chooses one');
 select is(current_setting('gi.s8_approve'),
   'signup_sent:t:A1:asker-one@group-invites.example.test',
   'the leader approves: outcome signup_sent, with the org, group and address the email goes to');
@@ -1179,7 +1188,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
   select count(*) into seen from public.pending_group_access_requests(current_setting('gi.grp_a1')::uuid)
     where id = two;
-  begin perform public.review_group_access_request(two, true, 'tok-revoked', now() + interval '7 days');
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, two, true);
   exception when others then err := sqlstate; end;
   reset role;
   perform set_config('gi.s8_revoked_seen', seen::text, true);
@@ -1275,7 +1284,7 @@ begin
   select count(*) into early_admin_rows from u;
 
   perform set_config('request.jwt.claims', json_build_object('sub', leader_a1)::text, true);
-  select * into l from public.review_group_access_request(req, true, null, null);
+  select * into l from public.review_group_access_request(grp_a1, req, true);
 
   reset role;
   perform set_config('request.jwt.claims', '', true);

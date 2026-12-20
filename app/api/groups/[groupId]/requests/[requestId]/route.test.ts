@@ -9,6 +9,7 @@ const orgId = { value: "org-a" as string | null };
 let rpcResult: Result = { data: null, error: null };
 const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
 const serviceUpdates: { payload: unknown; filters: unknown[][] }[] = [];
+let storeRows: unknown[] = [{ id: REQUEST }];
 let undoRows: unknown[] = [{ id: REQUEST }];
 
 const requestClient = {
@@ -25,8 +26,10 @@ const serviceClient = {
       serviceUpdates.push(call);
       const builder = {
         eq: (...args: unknown[]) => (call.filters.push(args), builder),
+        is: (...args: unknown[]) => (call.filters.push(["is", ...args]), builder),
         select: () => builder,
-        then: (resolve: (v: Result) => unknown) => Promise.resolve({ data: undoRows, error: null }).then(resolve),
+        then: (resolve: (v: Result) => unknown) =>
+          Promise.resolve({ data: serviceUpdates.length === 1 ? storeRows : undoRows, error: null }).then(resolve),
       };
       return builder;
     },
@@ -79,6 +82,7 @@ beforeEach(() => {
   rpcResult = { data: null, error: null };
   rpcCalls.length = 0;
   serviceUpdates.length = 0;
+  storeRows = [{ id: REQUEST }];
   undoRows = [{ id: REQUEST }];
   logError.mockReset();
   sendSetupLinkEmail.mockReset();
@@ -93,14 +97,23 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it("emails the setup link it minted when the approval lets them in", async () => {
+  it("stores and emails the setup link it minted when the approval lets them in", async () => {
     rpcResult = reviewed("signup_sent");
     const res = await post({ approve: true });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ outcome: "signup_sent" });
-    const token = rpcCalls[0].args._signup_token;
     expect(rpcCalls[0].name).toBe("review_group_access_request");
-    expect(rpcCalls[0].args).toMatchObject({ _request_id: REQUEST, _approve: true });
+    expect(rpcCalls[0].args).toEqual({ _group_id: GROUP, _request_id: REQUEST, _approve: true });
+    expect(serviceUpdates).toHaveLength(1);
+    const token = (serviceUpdates[0].payload as { signup_token: string }).signup_token;
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(serviceUpdates[0].filters).toEqual([
+      ["id", REQUEST],
+      ["org_id", "org-a"],
+      ["status", "approved"],
+      ["reviewed_by", "leader"],
+      ["is", "signup_token", null],
+    ]);
     expect(sendSetupLinkEmail).toHaveBeenCalledWith({
       orgId: "org-a",
       email: "ana@example.test",
@@ -108,7 +121,21 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
       groupName: "Tuesday Class",
       signupToken: token,
     });
-    expect(serviceUpdates).toEqual([]);
+  });
+
+  it("puts the request back to waiting, mailing nothing, when the token is not stored", async () => {
+    rpcResult = reviewed("signup_sent");
+    storeRows = [];
+    expect((await post({ approve: true })).status).toBe(500);
+    expect(sendSetupLinkEmail).not.toHaveBeenCalled();
+    expect(serviceUpdates).toHaveLength(2);
+    expect(serviceUpdates[1].payload).toMatchObject({ status: "awaiting_leader", signup_token: null });
+    expect(serviceUpdates[1].filters).toEqual([
+      ["id", REQUEST],
+      ["org_id", "org-a"],
+      ["status", "approved"],
+      ["is", "signup_token", null],
+    ]);
   });
 
   it("puts the request back to waiting when the email never leaves", async () => {
@@ -116,12 +143,14 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
     sendSetupLinkEmail.mockRejectedValueOnce(new Error("down"));
     const res = await post({ approve: true });
     expect(res.status).toBe(500);
-    expect(serviceUpdates).toHaveLength(1);
-    expect(serviceUpdates[0].payload).toMatchObject({ status: "awaiting_leader", signup_token: null });
-    expect(serviceUpdates[0].filters).toEqual([
+    expect(serviceUpdates).toHaveLength(2);
+    const token = (serviceUpdates[0].payload as { signup_token: string }).signup_token;
+    expect(serviceUpdates[1].payload).toMatchObject({ status: "awaiting_leader", signup_token: null });
+    expect(serviceUpdates[1].filters).toEqual([
       ["id", REQUEST],
       ["org_id", "org-a"],
-      ["signup_token", rpcCalls[0].args._signup_token],
+      ["status", "approved"],
+      ["signup_token", token],
     ]);
   });
 
@@ -131,7 +160,7 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
     undoRows = [];
     expect((await post({ approve: true })).status).toBe(500);
     expect(logError.mock.calls.map((call) => call[0])).toContain(
-      "Group access request review: setup email never sent AND the approval could not be undone; access_requests row holds an unsent token",
+      "Group access request review: setup email never sent AND the approval could not be undone; access_requests row is approved without a delivered token",
     );
   });
 
