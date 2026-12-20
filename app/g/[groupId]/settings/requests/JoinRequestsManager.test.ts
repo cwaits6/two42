@@ -119,7 +119,7 @@ describe("JoinRequestsManager — invite links that ask first", () => {
   it("lists someone new to two42 with the tag, the note and where both requests came from", () => {
     expect(container.textContent).toContain("Ana Ruiz");
     expect(container.textContent).toContain("New to two42");
-    expect(container.textContent).toContain("Approving someone new to two42 emails them a link to set up their account.");
+    expect(container.textContent).toContain("Approving someone new to two42 emails them a link to set up their account. If your church asks a church admin first, their request goes to a church admin instead.");
     expect(container.textContent).toContain("Requested Nov 1, 2026 · from an invite link");
     expect(container.textContent).toContain("Requested Nov 2, 2026 · from an invite link");
   });

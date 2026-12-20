@@ -21,7 +21,7 @@ export const QR_OPEN_TEXT = "Scan with a phone camera to join.";
 /** A group's Requests list: people waiting on a link that asks first. */
 export const NEW_TO_TWO42_TAG = "New to two42";
 export const FROM_INVITE_LINK = "from an invite link";
-export const NEW_PERSON_APPROVAL_NOTE = "Approving someone new to two42 emails them a link to set up their account.";
+export const NEW_PERSON_APPROVAL_NOTE = "Approving someone new to two42 emails them a link to set up their account. If your church asks a church admin first, their request goes to a church admin instead.";
 
 /** What POST /api/groups/[groupId]/requests/[requestId] answers. */
 export type AccessReviewReply =

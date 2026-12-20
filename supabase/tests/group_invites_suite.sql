@@ -1177,6 +1177,36 @@ select is(
      'asker-two@group-invites.example.test', 'tok-asker-2b', now() + interval '7 days')),
   'awaiting_leader', 'a leader''s decline does not refuse the address');
 
+-- A household invite sent from another church after the request is refused
+-- at approval too, so no setup link that signup would reject is mailed.
+do $$
+declare
+  org_b uuid := current_setting('gi.org_b')::uuid;
+  req uuid; _family uuid; _fm uuid; err text := 'none';
+begin
+  perform set_config('request.jwt.claims', '', true);
+  perform public.group_invite_redeem(current_setting('gi.s8_token')::uuid, 'Asker Four',
+    'asker-four@group-invites.example.test', 'tok-asker-4', now() + interval '7 days');
+  select id into req from public.access_requests where email = 'asker-four@group-invites.example.test';
+  insert into public.family_units (org_id, family_name) values (org_b, 'B family four') returning id into _family;
+  insert into public.family_members (org_id, family_id, first_name, relationship)
+    values (org_b, _family, 'B four', 'spouse') returning id into _fm;
+  insert into public.family_invites (org_id, family_id, family_member_id, invite_email)
+    values (org_b, _family, _fm, 'asker-four@group-invites.example.test');
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gi.leader_a1'))::text, true);
+  begin perform public.review_group_access_request(current_setting('gi.grp_a1')::uuid, req, true);
+  exception when others then err := sqlstate; end;
+  reset role;
+  perform set_config('gi.s8_invited_elsewhere_err', err, true);
+  perform set_config('gi.s8_four', req::text, true);
+end $$;
+select is(current_setting('gi.s8_invited_elsewhere_err'), 'GI003',
+  'approval refuses an address with an unclaimed household invite in another church');
+select is(
+  (select status from public.access_requests where id = current_setting('gi.s8_four')::uuid),
+  'awaiting_leader', 'and the request stays waiting');
+
 -- A revoked link's waiting requests leave Requests and cannot be approved.
 do $$
 declare

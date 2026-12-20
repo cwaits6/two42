@@ -177,7 +177,7 @@ describe("Requests", () => {
     b.reviewNewPersonRequest.mockResolvedValue({ ok: true, outcome: "signup_sent" });
     await withGroup(<RequestsList />);
     expect(await screen.findByText("New to two42")).toBeTruthy();
-    expect(screen.getByText("Approving someone new to two42 emails them a link to set up their account.")).toBeTruthy();
+    expect(screen.getByText("Approving someone new to two42 emails them a link to set up their account. If your church asks a church admin first, their request goes to a church admin instead.")).toBeTruthy();
     expect(screen.getByText("Requested Dec 1, 2026 · from an invite link")).toBeTruthy();
     expect(screen.getByText("Requested Dec 2, 2026 · from an invite link")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Approve Nora Placeholder"));

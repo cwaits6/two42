@@ -22,6 +22,7 @@ const RESTORE_SQL = `
   delete from public.group_invites i
     using public.profiles p
     where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
+      and i.requires_approval
       and i.created_at >= '${STARTED}';
 `;
 
@@ -98,7 +99,7 @@ test("a link that asks first admits nobody, and the request waits in the group's
   await expect(request).toContainText("New to two42");
   await expect(request).toContainText(VISITOR.email);
   await expect(request).toContainText("· from an invite link");
-  await expect(admin.page.getByText("Approving someone new to two42 emails them a link to set up their account.")).toBeVisible();
+  await expect(admin.page.getByText("Approving someone new to two42 emails them a link to set up their account. If your church asks a church admin first, their request goes to a church admin instead.")).toBeVisible();
 
   // A church admin is not asked under Join right away.
   await admin.page.goto("/admin/requests");

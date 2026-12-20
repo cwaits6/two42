@@ -542,7 +542,10 @@ begin
     if exists (select 1 from public.profiles p where lower(p.email) = lower(_req.email))
        or exists (
          select 1 from public.access_requests ar
-         where lower(ar.email) = lower(_req.email) and ar.status = 'approved' and ar.org_id <> _org) then
+         where lower(ar.email) = lower(_req.email) and ar.status = 'approved' and ar.org_id <> _org)
+       or exists (
+         select 1 from public.family_invites fi
+         where lower(fi.invite_email) = lower(_req.email) and fi.accepted_at is null and fi.org_id <> _org) then
       raise exception 'review rejected: address cannot sign up' using errcode = 'GI003';
     end if;
     -- No token here: a caller who chose one could finish the person's
