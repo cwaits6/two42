@@ -342,14 +342,14 @@ export function SetupWizard({
     setUploadingAvatar(true);
     try {
       const url = await uploadImage(file, "avatar", relObjectPath("profiles", profile.id, "avatar"));
-      // A freshly minted signed URL is already unique (its token), so the
-      // new image shows immediately — no manual cache-busting needed.
-      setAvatarUrl(await mintSignedUrl(url));
       const { error } = await supabase
         .from("profiles")
         .update({ avatar_url: url })
         .eq("id", profile.id);
       if (error) throw error;
+      // A freshly minted signed URL is already unique (its token), so the
+      // new image shows immediately — no manual cache-busting needed.
+      setAvatarUrl(await mintSignedUrl(url));
       toast.success("Photo updated.");
       // The frame shows the signed-in person's own photo and name.
       router.refresh();

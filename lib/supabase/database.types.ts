@@ -4265,6 +4265,9 @@ isOneToOne: false
 "person_deletion_outcomes":
 { Args: { "_org_id": string,"_person_id": string }; Returns: Json
                            },
+"photo_url_in_folder":
+{ Args: { "_id": string,"_kind": string,"_org": string,"_url": string }; Returns: boolean
+                           },
 "prayer_content_report":
 { Args: { "_kind": string,"_note"?: string,"_reporter": string,"_target_id": string }; Returns: string
                            },

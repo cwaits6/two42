@@ -85,9 +85,10 @@ create function pg_temp.fm(_name text) returns text
 $$;
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
--- Both triggers are off while the rows they would refuse are built, because the
+-- These triggers are off while the rows they would refuse are built, because the
 -- sweep has to find what the old app could have stored.
 alter table public.family_members disable trigger family_members_clear_child_year;
+alter table public.family_members disable trigger family_members_photo_own_folder;
 alter table public.family_invites disable trigger family_invites_refuse_child;
 
 do $$
@@ -226,6 +227,7 @@ do $$ begin
 end $$;
 
 alter table public.family_members enable trigger family_members_clear_child_year;
+alter table public.family_members enable trigger family_members_photo_own_folder;
 alter table public.family_invites enable trigger family_invites_refuse_child;
 
 create function pg_temp.swept(_key text) returns bigint

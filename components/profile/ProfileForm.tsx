@@ -264,10 +264,6 @@ export function ProfileForm({
         "avatar",
         relObjectPath("profiles", profile.id, "avatar"),
       );
-      // A freshly minted signed URL is already unique (its token), so the
-      // new image shows immediately — no manual cache-busting needed.
-      setAvatarUrl(await mintSignedUrl(url));
-
       // Persist on the profile so a refresh keeps the change even if the
       // user doesn't save the rest of the form.
       const { error } = await supabase
@@ -275,6 +271,9 @@ export function ProfileForm({
         .update({ avatar_url: url })
         .eq("id", profile.id);
       if (error) throw error;
+      // A freshly minted signed URL is already unique (its token), so the
+      // new image shows immediately — no manual cache-busting needed.
+      setAvatarUrl(await mintSignedUrl(url));
       toast.success("Photo updated.");
       // The frame shows the signed-in person's own photo and name.
       router.refresh();
