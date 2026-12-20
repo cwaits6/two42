@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { fetchAll } from "@/lib/supabase/fetchAll";
+import { PAGE_SIZE } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { isUuid, resolveActiveGroup } from "@/lib/groups/active";
@@ -38,6 +38,28 @@ async function readByIds<T>(
     return null;
   }
   return results.flatMap((r) => (r.data ?? []) as T[]);
+}
+
+/**
+ * The group's profile ids, null when a page fails. Keyset, not offset: a member removed mid-read
+ * must not shift an unread member past the cursor. Only an empty page ends it, as in `fetchAll`.
+ */
+async function readRoster(supabase: RequestClient, groupId: string): Promise<string[] | null> {
+  const ids = new Set<string>();
+  let after: string | null = null;
+  for (;;) {
+    let query = supabase.from("group_members").select("profile_id").eq("group_id", groupId);
+    if (after) query = query.gt("profile_id", after);
+    const { data, error } = await query.order("profile_id").limit(PAGE_SIZE);
+    if (error) {
+      logError("Group contacts roster read failed", error, { route: "/api/groups/[groupId]/contacts", step: "group_members" });
+      return null;
+    }
+    const batch = (data ?? []) as { profile_id: string }[];
+    if (batch.length === 0) return [...ids];
+    for (const row of batch) ids.add(row.profile_id);
+    after = batch[batch.length - 1].profile_id;
+  }
 }
 
 async function photoJpeg(supabase: RequestClient, avatarUrl: string | null): Promise<string | null> {
@@ -82,14 +104,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
   if (!group) return new Response("Not found", { status: 404 });
 
   const supabase = await createClient();
-  const roster = await fetchAll((from, to) =>
-    supabase.from("group_members").select("profile_id").eq("group_id", group.id).order("profile_id").range(from, to),
-  );
-  if (roster.error) {
-    logError("Group contacts roster read failed", roster.error, { route: "/api/groups/[groupId]/contacts", step: "group_members" });
-    return new Response("Couldn't make the contact file", { status: 500 });
-  }
-  const rosterIds = [...new Set(((roster.data ?? []) as { profile_id: string }[]).map((r) => r.profile_id))];
+  const rosterIds = await readRoster(supabase, group.id);
+  if (!rosterIds) return new Response("Couldn't make the contact file", { status: 500 });
 
   const rows = await readByIds<DirectoryProfile>(rosterIds, "profiles_directory", (part) =>
     supabase.from("profiles_directory").select(`${CARD_PROFILE_COLUMNS}, gender`).in("id", part),

@@ -9,16 +9,27 @@ const tables: Record<string, Row[]> = {};
 const failing = new Set<string>();
 const photos: Record<string, Uint8Array> = {};
 const memberships = { value: [] as { id: string; name: string }[], fails: false };
+/** Runs after each read of a table, to change it between pages. */
+const afterRead: Record<string, (() => void) | undefined> = {};
 
 const requestClient = {
   auth: { getUser: () => Promise.resolve({ data: { user: user.value } }) },
   from(table: string) {
     const filters: ((row: Row) => boolean)[] = [];
     let window: [number, number] | null = null;
+    let orderBy: string | null = null;
+    let cap: number | null = null;
     const result = () => {
       if (failing.has(table)) return { data: null, error: { code: "500" } };
-      const rows = (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
-      return { data: window ? rows.slice(window[0], window[1] + 1) : rows, error: null };
+      let rows = (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
+      if (orderBy) {
+        const column = orderBy;
+        rows = [...rows].sort((a, b) => String(a[column]).localeCompare(String(b[column])));
+      }
+      if (window) rows = rows.slice(window[0], window[1] + 1);
+      if (cap !== null) rows = rows.slice(0, cap);
+      afterRead[table]?.();
+      return { data: rows, error: null };
     };
     const query = {
       select: () => query,
@@ -30,7 +41,18 @@ const requestClient = {
         filters.push((row) => values.includes(row[column]));
         return query;
       },
-      order: () => query,
+      gt(column: string, value: string) {
+        filters.push((row) => String(row[column]) > value);
+        return query;
+      },
+      order(column: string) {
+        orderBy = column;
+        return query;
+      },
+      limit(count: number) {
+        cap = count;
+        return query;
+      },
       range(from: number, to: number) {
         window = [from, to];
         return query;
@@ -63,6 +85,11 @@ vi.mock("@/lib/groups/server", () => ({
 vi.mock("@/lib/branding", () => ({ getRequestBranding: () => Promise.resolve({ display_name: "Grace Fellowship" }) }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: () => Promise.resolve("America/Chicago") }));
 vi.mock("@/lib/log", () => ({ logWarn: vi.fn(), logError: vi.fn() }));
+// Two rows a page, so the three-member roster takes several pages.
+vi.mock("@/lib/supabase/fetchAll", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/supabase/fetchAll")>()),
+  PAGE_SIZE: 2,
+}));
 
 const { GET } = await import("@/app/api/groups/[groupId]/contacts/route");
 const single = await import("@/app/api/members/[id]/vcard/route");
@@ -121,6 +148,7 @@ beforeEach(() => {
   memberships.value = [{ id: GROUP, name: "Young Couples" }];
   memberships.fails = false;
   failing.clear();
+  for (const key of Object.keys(afterRead)) delete afterRead[key];
   for (const key of Object.keys(photos)) delete photos[key];
   tables.group_members = [
     { group_id: GROUP, profile_id: "p1" },
@@ -193,6 +221,19 @@ describe("GET /api/groups/[groupId]/contacts", () => {
     const body = await (await get()).text();
     expect(body.match(/BEGIN:VCARD/g)).toHaveLength(2);
     expect(names(body)).toEqual(["Ada Barnes", "Henry Mockingham"]);
+  });
+
+  it("keeps every remaining member when someone leaves the group between roster pages", async () => {
+    tables.group_members.push({ group_id: GROUP, profile_id: "p0" });
+    tables.profiles_directory.push(person("p0", "Zoe", "Abbott"));
+    let reads = 0;
+    afterRead.group_members = () => {
+      reads += 1;
+      if (reads === 1) tables.group_members = tables.group_members.filter((row) => row.profile_id !== "p0");
+    };
+    const body = await (await get()).text();
+    expect(reads).toBeGreaterThan(2);
+    expect(names(body)).toEqual(["Zoe Abbott", "Ada Barnes", "Henry Mockingham"]);
   });
 
   it("never holds a person the directory hides from the viewer", async () => {
