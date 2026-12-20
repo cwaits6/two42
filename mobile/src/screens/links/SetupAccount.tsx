@@ -261,6 +261,6 @@ function TermsLink({ label, path, testID }: { label: string; path: string; testI
 const styles = StyleSheet.create({
   agree: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
   last: { flexDirection: "row", alignItems: "center" },
-  link: { minHeight: MIN_TARGET, justifyContent: "center" },
+  link: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: "center", justifyContent: "center" },
   linkText: { fontFamily: type.bodyStrong.fontFamily, textDecorationLine: "underline" },
 });
