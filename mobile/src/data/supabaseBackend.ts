@@ -59,6 +59,7 @@ import {
 } from "./announcementResponses";
 import { deleteOwnAccount, deletionReview, emailSettings, exportOwnData, saveEmailSetting, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
+import { groupContactsFile } from "./groupContacts";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import {
   decideSuggestedChild,
@@ -704,6 +705,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     uploadOwnPhoto: (viewer, jpeg) => uploadOwnPhoto(client, viewer.userId, jpeg),
     removeOwnPhoto: (viewer) => removeOwnPhoto(client, viewer.userId),
     searchMembersToAdd: (query) => searchMembersToAdd(client, query),
+    groupContactsFile: (groupId) => groupContactsFile(client, groupId),
     addMemberToHousehold: (profileId, relationship) => addMemberToHousehold(client, profileId, relationship),
     addHouseholdPerson: (householdId, person) => addHouseholdPerson(client, householdId, person),
     removeHouseholdPerson: (viewer, householdId, personId, firstName) =>

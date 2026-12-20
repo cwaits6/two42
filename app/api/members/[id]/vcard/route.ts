@@ -2,15 +2,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getRequestBranding } from "@/lib/branding";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { parseStoragePublicUrl } from "@/lib/storage/paths";
-import { churchDay, contactRelatedNames, type ContactGender } from "@/lib/directory/contactDetails";
-import { displayName } from "@/lib/names";
-import { buildVCard, contactsReader } from "@/lib/directory/vcard";
+import { churchDay, type ContactGender } from "@/lib/directory/contactDetails";
+import { acceptedPhoto, CARD_HOUSEHOLD_COLUMNS, CARD_PROFILE_COLUMNS, personCard } from "@/lib/directory/contactCard";
+import { contactsReader } from "@/lib/directory/vcard";
 import { logWarn } from "@/lib/log";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
-
-// The largest photo any avatar is stored at: the church-records photo copy keeps a JPEG up to this
-// size (supabase/functions/_shared/rock-copy.ts). Anything larger is left out of the card.
-const MAX_PHOTO_BYTES = 512 * 1024;
 
 /** The photo as base64 JPEG, read under the viewer's own storage access; none on any failure. */
 async function photoJpeg(
@@ -25,10 +21,7 @@ async function photoJpeg(
       logWarn("Contact card photo read failed", error ?? undefined, { route: "/api/members/[id]/vcard", step: "storage" });
       return null;
     }
-    const bytes = new Uint8Array(await data.arrayBuffer());
-    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-    if (!isJpeg || bytes.length > MAX_PHOTO_BYTES) return null;
-    return Buffer.from(bytes).toString("base64");
+    return acceptedPhoto(new Uint8Array(await data.arrayBuffer()));
   } catch (err) {
     logWarn("Contact card photo read failed", err, { route: "/api/members/[id]/vcard", step: "storage" });
     return null;
@@ -105,9 +98,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // card carries exactly what the viewer's directory entry shows.
   const { data: profile, error } = await supabase
     .from("profiles_directory")
-    .select(
-      "id, first_name, last_name, preferred_name, suffix, avatar_url, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer",
-    )
+    .select(CARD_PROFILE_COLUMNS)
     .eq("id", id)
     .single();
   if (error || !profile) {
@@ -119,9 +110,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (p.family_id) {
     const { data, error: householdError } = await supabase
       .from("families_directory_full")
-      .select(
-        "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code, anniversary_month, anniversary_day, anniversary_year, members, family_members_list",
-      )
+      .select(CARD_HOUSEHOLD_COLUMNS)
       .eq("id", p.family_id)
       .maybeSingle();
     if (householdError) logWarn("Contact card household read failed", householdError, { route: "/api/members/[id]/vcard", step: "families_directory_full" });
@@ -137,12 +126,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     householdGenders(supabase, household, p.id),
   ]);
 
-  const card = buildVCard({
+  const card = personCard({
     profile: p,
     household,
+    genders,
     photoJpeg: photo,
     source: { savedOn: churchDay(new Date(), timeZone), groupName, churchName: branding.display_name },
-    relatedNames: contactRelatedNames(p, household, (memberId) => genders.get(memberId) ?? null, displayName),
     reader: contactsReader(request.headers.get("user-agent")),
   });
 

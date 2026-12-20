@@ -570,3 +570,51 @@ describe("demo announcements", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
+
+describe("demo group contact file", () => {
+  it("holds one card for each person in the group, named for the group", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = DEMO_GROUPS[0];
+    const people = await backend.people(viewer, group.id);
+    const file = await backend.groupContactsFile(group.id);
+    if (!file.ok) throw new Error(file.message);
+    expect(file.fileName.endsWith("-contacts.vcf")).toBe(true);
+    expect(file.contents.match(/BEGIN:VCARD/g)).toHaveLength(people.length);
+    expect((await backend.groupContactsFile("no-such-group")).ok).toBe(false);
+  });
+
+  it("leaves out a member who hid themselves from the directory", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = DEMO_GROUPS[0];
+    const before = await backend.groupContactsFile(group.id);
+    await backend.saveProfile(viewer, { is_unlisted: true });
+    const after = await backend.groupContactsFile(group.id);
+    if (!before.ok || !after.ok) throw new Error("no file");
+    expect(after.contents.match(/BEGIN:VCARD/g)).toHaveLength(before.contents.match(/BEGIN:VCARD/g)!.length - 1);
+  });
+
+  it("names the file for the group's saved name", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "zoe.dummyfield@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = DEMO_GROUPS[1];
+    await backend.saveGroupDetails(viewer, group.id, { group: { name: "Tuesday Group", description: null } });
+    const file = await backend.groupContactsFile(group.id);
+    if (!file.ok) throw new Error(file.message);
+    expect(file.fileName).toBe("Tuesday-Group-contacts.vcf");
+  });
+
+  it("escapes a semicolon in a saved name so it stays one name part", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    await backend.saveProfile(viewer, { last_name: "Smith;Jones" });
+    const file = await backend.groupContactsFile(DEMO_GROUPS[0].id);
+    if (!file.ok) throw new Error(file.message);
+    expect(file.contents).toContain("N:Smith\\;Jones;");
+  });
+});

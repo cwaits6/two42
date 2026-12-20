@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { DirectoryShell } from "@/components/directory/DirectoryShell";
+import { SaveEveryoneMenu } from "@/components/directory/SaveEveryoneMenu";
 import { getRequestBranding } from "@/lib/branding";
 import { liveDirectoryOn } from "@/lib/integrations/records/live";
 import { getDirectoryVisibility } from "@/lib/directory/visibility";
@@ -40,6 +41,7 @@ export default async function GroupDirectoryLayout({
       currentFamilyId={viewerFamilyId}
       today={todayIn(timeZone)}
       recordsLive={recordsLive}
+      menu={<SaveEveryoneMenu groupId={group.id} />}
     >
       {children}
     </DirectoryShell>

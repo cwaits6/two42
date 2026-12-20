@@ -66,6 +66,8 @@ export function TabHeader({
   title: string;
   all?: boolean;
   add?: { label: string; onPress: () => void };
+  /** The iPhone's More menu; the Android top bar has none yet, so these actions aren't offered here. */
+  more?: { label: string; onPress: () => void }[];
 }) {
   const { group } = useGroup();
   return (
