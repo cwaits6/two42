@@ -98,6 +98,10 @@ describe("website", () => {
     },
   );
 
+  it("asks for a lowercase https:// rather than calling the address invalid", () => {
+    expect(websiteError("HTTPS://janedoe.com")).toBe("Use an address that starts with https://.");
+  });
+
   it("shows the domain without www", () => {
     expect(websiteDomain("https://www.janedoe.com/about")).toBe("janedoe.com");
   });
