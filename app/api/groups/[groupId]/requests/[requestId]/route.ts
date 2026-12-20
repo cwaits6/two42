@@ -101,7 +101,7 @@ export async function POST(
     // client; the org is the one the request row resolved to above, and the
     // token match leaves a row someone has since re-approved alone.
     const service = await createServiceClient();
-    const { error: undoError } = await service
+    const { data: undone, error: undoError } = await service
       .from("access_requests")
       .update({
         status: "awaiting_leader",
@@ -114,8 +114,10 @@ export async function POST(
       })
       .eq("id", requestId)
       .eq("org_id", orgId)
-      .eq("signup_token", signupToken);
-    if (undoError) {
+      .eq("signup_token", signupToken)
+      .select("id");
+    // A filtered update that matches nothing reports no error.
+    if (undoError || !undone || undone.length === 0) {
       logError(
         "Group access request review: setup email never sent AND the approval could not be undone; access_requests row holds an unsent token",
         undoError,

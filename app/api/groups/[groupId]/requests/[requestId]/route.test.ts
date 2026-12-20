@@ -9,6 +9,7 @@ const orgId = { value: "org-a" as string | null };
 let rpcResult: Result = { data: null, error: null };
 const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
 const serviceUpdates: { payload: unknown; filters: unknown[][] }[] = [];
+let undoRows: unknown[] = [{ id: REQUEST }];
 
 const requestClient = {
   auth: { getUser: () => Promise.resolve({ data: { user: user.value } }) },
@@ -24,7 +25,8 @@ const serviceClient = {
       serviceUpdates.push(call);
       const builder = {
         eq: (...args: unknown[]) => (call.filters.push(args), builder),
-        then: (resolve: (v: Result) => unknown) => Promise.resolve({ data: null, error: null }).then(resolve),
+        select: () => builder,
+        then: (resolve: (v: Result) => unknown) => Promise.resolve({ data: undoRows, error: null }).then(resolve),
       };
       return builder;
     },
@@ -35,7 +37,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => Promise.resolve(serviceClient),
 }));
 vi.mock("@/lib/org", () => ({ resolveRequestOrgId: () => Promise.resolve(orgId.value) }));
-vi.mock("@/lib/log", () => ({ logError: vi.fn(), logWarn: vi.fn() }));
+const logError = vi.fn();
+vi.mock("@/lib/log", () => ({ logError: (...a: unknown[]) => logError(...a), logWarn: vi.fn() }));
 const sendSetupLinkEmail = vi.fn();
 vi.mock("@/lib/email/setupLink", () => ({ sendSetupLinkEmail: (...a: unknown[]) => sendSetupLinkEmail(...a) }));
 const sendGroupRequestApprovedEmail = vi.fn();
@@ -76,6 +79,8 @@ beforeEach(() => {
   rpcResult = { data: null, error: null };
   rpcCalls.length = 0;
   serviceUpdates.length = 0;
+  undoRows = [{ id: REQUEST }];
+  logError.mockReset();
   sendSetupLinkEmail.mockReset();
   sendGroupRequestApprovedEmail.mockReset();
 });
@@ -118,6 +123,16 @@ describe("POST /api/groups/[groupId]/requests/[requestId]", () => {
       ["org_id", "org-a"],
       ["signup_token", rpcCalls[0].args._signup_token],
     ]);
+  });
+
+  it("says so when the undo changed no row", async () => {
+    rpcResult = reviewed("signup_sent");
+    sendSetupLinkEmail.mockRejectedValueOnce(new Error("down"));
+    undoRows = [];
+    expect((await post({ approve: true })).status).toBe(500);
+    expect(logError.mock.calls.map((call) => call[0])).toContain(
+      "Group access request review: setup email never sent AND the approval could not be undone; access_requests row holds an unsent token",
+    );
   });
 
   it("sends nothing on a decline", async () => {

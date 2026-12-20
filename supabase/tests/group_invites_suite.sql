@@ -880,9 +880,13 @@ end $$;
 select col_not_null('public', 'group_invites', 'requires_approval', 'requires_approval is NOT NULL');
 select col_default_is('public', 'group_invites', 'requires_approval', 'false',
   'requires_approval defaults to off, so new and existing links admit as before');
+-- Scoped to this suite's churches: the shared local stack can hold gated
+-- links made by other runs.
 select is(
-  (select count(*)::int from public.group_invites where requires_approval),
-  0, 'every link made before the setting exists reads off');
+  (select count(*)::int from public.group_invites
+   where requires_approval
+     and org_id in (current_setting('gi.org_a')::uuid, current_setting('gi.org_b')::uuid)),
+  0, 'every link made without the setting reads off');
 select ok(has_column_privilege('authenticated', 'public.group_invites', 'requires_approval', 'UPDATE'),
   'authenticated may update requires_approval');
 select ok(not has_column_privilege('authenticated', 'public.group_invites', 'max_uses', 'UPDATE'),

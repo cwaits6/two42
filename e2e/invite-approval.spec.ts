@@ -4,9 +4,10 @@ import { expect, openAs, test } from "./fixtures/auth";
 import { GROUP_B, PERSONAS } from "./fixtures/personas";
 
 // Redeeming the link leaves an access request and a use row, and nothing in
-// the UI deletes either, so the hooks revoke the link and delete the
-// visitor's rows through the stack's own Postgres container whatever happens
-// between.
+// the UI deletes either, so the hooks delete the link and the visitor's rows
+// through the stack's own Postgres container whatever happens between. The
+// link is deleted rather than revoked: a gated link left in the shared stack
+// would be found by every later run.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = "supabase_db_small-group-hub";
@@ -16,12 +17,12 @@ const VISITOR = { name: "Quinn Askleader", email: "quinn.askleader@example.test"
 const STARTED = new Date(Date.now() - 60_000).toISOString();
 
 const RESTORE_SQL = `
-  update public.group_invites i set revoked_at = now()
-    from public.profiles p
-    where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
-      and i.created_at >= '${STARTED}' and i.revoked_at is null;
   delete from public.group_invite_uses where email = '${VISITOR.email}';
   delete from public.access_requests where email = '${VISITOR.email}';
+  delete from public.group_invites i
+    using public.profiles p
+    where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
+      and i.created_at >= '${STARTED}';
 `;
 
 function restoreSeed() {
