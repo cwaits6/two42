@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
+import { socialProfileLinks } from "@/shared/socialProfiles";
 
 import { ReadError } from "./backend";
 import type { HouseholdRow } from "./directoryReads";
@@ -95,6 +96,13 @@ export async function readOwnDirectoryEntry(
       avatar_url: own.avatar_url,
       bio: own.bio,
       gender: own.gender,
+      phonetic_first_name: own.phonetic_first_name,
+      phonetic_last_name: own.phonetic_last_name,
+      work_email: own.work_email,
+      website_url: own.website_url,
+      website_kind: own.website_kind,
+      // Rebuilt from the usernames by the same rule as profiles_directory.
+      social_profiles: socialProfileLinks(own.social_profiles),
     },
   };
 }

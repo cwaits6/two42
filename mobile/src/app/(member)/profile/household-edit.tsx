@@ -139,8 +139,8 @@ function Form({
       <Card>
         <Text variant="heading">Anniversary</Text>
         <View style={styles.row}>
-          <View style={styles.cell}>{field("anniversary_month", "Month", { keyboardType: "number-pad", placeholder: "6" })}</View>
-          <View style={styles.cell}>{field("anniversary_day", "Day", { keyboardType: "number-pad", placeholder: "14" })}</View>
+          <View style={styles.cell}>{field("anniversary_month", "Month", { keyboardType: "number-pad" })}</View>
+          <View style={styles.cell}>{field("anniversary_day", "Day", { keyboardType: "number-pad" })}</View>
           <View style={styles.cell}>{field("anniversary_year", "Year", { keyboardType: "number-pad" })}</View>
         </View>
         <Text variant="caption" color={colors.muted}>

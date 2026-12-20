@@ -101,6 +101,12 @@ const profile: Profile = {
   birth_year: null,
   occupation: null,
   employer: null,
+  phonetic_first_name: null,
+  phonetic_last_name: null,
+  work_email: null,
+  website_url: null,
+  website_kind: null,
+  social_profiles: null,
   family_id: null,
   is_unlisted: false,
   hide_email: false,
@@ -758,5 +764,105 @@ describe("ProfileForm Remove photo", () => {
     expect(deleteImage).toHaveBeenCalledExactlyOnceWith("avatar", "profiles/p1/avatar");
     expect(update).toHaveBeenCalledWith({ avatar_url: null });
     expect(toast.success).toHaveBeenCalledWith("Photo removed.");
+  });
+});
+
+describe("ProfileForm more details", () => {
+  const buttonNamed = (name: string) =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
+  const click = async (name: string) => {
+    const found = buttonNamed(name);
+    if (!found) throw new Error(`No button ${name}`);
+    await act(async () => found.click());
+  };
+
+  it("shows only the Add buttons until something is added", async () => {
+    await mount();
+    for (const label of ["Add a work email", "Add a website", "Add a social profile", "Add how to say your name"]) {
+      expect(buttonNamed(label)).toBeDefined();
+    }
+    for (const id of ["work_email", "website_url", "phonetic_first_name", "social_service_0"]) {
+      expect(document.getElementById(id)).toBeNull();
+    }
+  });
+
+  it("saves each detail added, with the link reduced to its username", async () => {
+    const form = await mount();
+    await click("Add a work email");
+    await form.type("work_email", " ada@work.example ");
+    await click("Add a website");
+    await form.type("website_url", "https://ada.example");
+    await form.choose("website_kind", "Business");
+    await click("Add a social profile");
+    await form.choose("social_service_0", "Instagram");
+    await form.type("social_0", "https://www.instagram.com/ada.l/");
+    await click("Add how to say your name");
+    expect(document.body.textContent).toContain("For names people often get wrong, like Siobhan: shi-VAWN.");
+    expect(document.querySelector("em")?.textContent).toBe("Siobhan: shi-VAWN");
+    await form.type("phonetic_first_name", "AY-duh");
+    await form.submit();
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        work_email: "ada@work.example",
+        website_url: "https://ada.example",
+        website_kind: "business",
+        social_profiles: { instagram: "ada.l" },
+        phonetic_first_name: "AY-duh",
+        phonetic_last_name: null,
+      }),
+    );
+  });
+
+  it("takes a service out of the list once it is added", async () => {
+    const form = await mount({ social_profiles: { facebook: "ada" } });
+    await click("Add a social profile");
+    await act(async () => form.field("social_service_1").click());
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+    expect(options).not.toContain("Facebook");
+    expect(options).toContain("Instagram");
+  });
+
+  it("refuses a link off the service's domain and a website that isn't https, without saving", async () => {
+    const form = await mount();
+    await click("Add a website");
+    await form.type("website_url", "http://ada.example");
+    await click("Add a social profile");
+    await form.choose("social_service_0", "Facebook");
+    await form.type("social_0", "https://facebook.com.evil.example/ada");
+    await form.submit();
+
+    expect(form.message("website_url")).toBe("Use an address that starts with https://.");
+    expect(form.message("social_0")).toMatch(/^That link isn't on Facebook\./);
+    expect(document.activeElement).toBe(form.field("website_url"));
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("clears a removed detail on save", async () => {
+    const form = await mount({ work_email: "ada@work.example", website_url: "https://ada.example", website_kind: "website" });
+    expect((form.field("work_email") as HTMLInputElement).value).toBe("ada@work.example");
+    await click("Remove work email");
+    await click("Remove website");
+    await form.submit();
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ work_email: null, website_url: null, website_kind: null, social_profiles: null }),
+    );
+    expect(buttonNamed("Add a work email")).toBeDefined();
+  });
+
+  it("shows the field the database refused", async () => {
+    written.error = { code: "23514", message: 'new row violates check constraint "profiles_work_email_check"' } as never;
+    const form = await mount({ work_email: "ada@work.example" });
+    await form.submit();
+    expect(form.message("work_email")).toBe("That isn't an email address.");
+  });
+
+  it("is left out, and left alone, when someone else edits the profile", async () => {
+    const form = await mount({ work_email: "ada@work.example" }, { editingOther: true });
+    expect(buttonNamed("Add a website")).toBeUndefined();
+    await form.submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(Object.keys(update.mock.calls[0][0])).not.toContain("work_email");
   });
 });

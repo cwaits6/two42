@@ -15,6 +15,7 @@ import type { HideableField } from "@/shared/livePlan";
 import { displayName, formalName, initials } from "@/shared/names";
 import { isOwnEntry, isOwnHousehold } from "@/shared/ownEntry";
 import { formatPhone } from "@/shared/sanitize";
+import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/shared/socialProfiles";
 import { colors, radius, space } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -89,6 +90,8 @@ export function PersonDetail({
   blocked?: { firstName: string; onUnblock: () => void };
 }) {
   const mobile = person.phone_mobile;
+  const email = person.email;
+  const workEmail = person.work_email;
   const callable = mobile ?? person.phone_home ?? person.phone_work;
   const address = resolveAddress(person, household);
   const live = controls?.live;
@@ -97,6 +100,10 @@ export function PersonDetail({
   const hasBirthday = !!(person.birth_month && person.birth_day);
   const addressUnavailable = !address && !!household && live?.households[household.id]?.address?.state === "unavailable";
   const householdPhone = household?.phone_home && showsHouseholdPhone(person, household) ? household.phone_home : null;
+  const sayName = sayNameLine(person.phonetic_first_name, person.phonetic_last_name);
+  // The database refuses anything else; checked again so no other scheme is opened.
+  const website = person.website_url?.startsWith("https://") ? person.website_url : null;
+  const socials = person.social_profiles ?? [];
   const showsFormal = !!person.preferred_name && !!person.first_name && person.preferred_name !== person.first_name;
   const birthdayRow = hasBirthday ? (
     <Row
@@ -110,7 +117,7 @@ export function PersonDetail({
   ) : null;
   const nothing =
     !mobile && !person.phone_home && !householdPhone && !person.phone_work && !person.email && !address && !addressUnavailable &&
-    !birthdayRow && !person.occupation && !person.employer;
+    !birthdayRow && !person.occupation && !person.employer && !person.work_email && !website && socials.length === 0;
 
   return (
     <View style={styles.stack}>
@@ -120,6 +127,14 @@ export function PersonDetail({
           {displayName(person)}
         </Text>
         {showsFormal ? <Text variant="callout" color={colors.muted}>{`(${formalName(person)})`}</Text> : null}
+        {sayName ? (
+          <Text variant="callout" color={colors.muted} style={styles.center}>
+            {"How to say it: "}
+            <Text variant="callout" style={styles.sayName}>
+              {sayName}
+            </Text>
+          </Text>
+        ) : null}
         {household?.family_name ? (
           <Text variant="callout" color={colors.muted}>{`${household.family_name} household`}</Text>
         ) : null}
@@ -157,8 +172,8 @@ export function PersonDetail({
         {mobile ? (
           <Button kind="secondary" label="Text" onPress={() => Linking.openURL(`sms:${dialable(mobile)}`)} style={styles.action} />
         ) : null}
-        {person.email ? (
-          <Button kind="secondary" label="Email" onPress={() => Linking.openURL(`mailto:${person.email}`)} style={styles.action} />
+        {email ? (
+          <Button kind="secondary" label="Email" onPress={() => Linking.openURL(mailtoHref(email))} style={styles.action} />
         ) : null}
       </View>
 
@@ -180,9 +195,30 @@ export function PersonDetail({
         {person.phone_work ? (
           <Row label={formatPhone(person.phone_work)} detail="work" onPress={call(person.phone_work)} accessibilityHint="Calls this number" />
         ) : null}
-        {person.email ? (
-          <Row label={person.email} detail="email" onPress={() => Linking.openURL(`mailto:${person.email}`)} />
+        {email ? (
+          <Row label={email} detail="email" onPress={() => Linking.openURL(mailtoHref(email))} />
         ) : null}
+        {workEmail ? (
+          <Row label={workEmail} detail="Work email" onPress={() => Linking.openURL(mailtoHref(workEmail))} />
+        ) : null}
+        {website ? (
+          <Row
+            label={websiteDomain(website)}
+            detail={websiteLabel(person.website_kind)}
+            onPress={() => Linking.openURL(website)}
+            accessibilityHint="Opens the website"
+          />
+        ) : null}
+        {/* Built on the server from the username, so the link is always on the service's own domain. */}
+        {socials.map((social) => (
+          <Row
+            key={social.service}
+            label={social.username}
+            detail={social.name}
+            onPress={() => Linking.openURL(social.url)}
+            accessibilityHint={`Opens the ${social.name} profile`}
+          />
+        ))}
         {addressUnavailable ? <Row label={`Address — ${NOT_AVAILABLE}`} /> : null}
         {address ? <Row label={addressText(address)} detail="address" /> : null}
         {birthdayRow}
@@ -338,6 +374,7 @@ const styles = StyleSheet.create({
   stack: { gap: space.lg },
   head: { alignItems: "center", gap: space.sm },
   center: { textAlign: "center" },
+  sayName: { fontStyle: "italic" },
   chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm },
   chip: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: colors.sunken },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

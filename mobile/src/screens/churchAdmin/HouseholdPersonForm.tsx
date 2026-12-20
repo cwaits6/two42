@@ -157,8 +157,8 @@ function Form({ householdId, person }: { householdId: string; person: ListedPers
             </Text>
           ) : null}
           <View style={styles.row}>
-            <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad", placeholder: "3" })}</View>
-            <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad", placeholder: "14" })}</View>
+            <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
+            <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
             {withYear ? <View style={styles.cell}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View> : null}
           </View>
         </Card>

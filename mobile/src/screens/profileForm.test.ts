@@ -28,6 +28,12 @@ const profile: OwnProfile = {
   suffix: null,
   gender: "male",
   avatar_url: null,
+  phonetic_first_name: null,
+  phonetic_last_name: null,
+  work_email: null,
+  website_url: null,
+  website_kind: null,
+  social_profiles: null,
 };
 // The household's address, which the member above keeps a copy of as their own.
 const household = { address_line1: "505 Example Drive", city: "Springfield" };

@@ -1,3 +1,4 @@
+import { socialProfileLinks } from "@/shared/socialProfiles";
 import { DateTime } from "luxon";
 
 import type { AuthEvent, AuthPort } from "@/auth/session";
@@ -569,6 +570,16 @@ function householdPerson(p: DemoPerson, photo: string | null): HouseholdPerson {
 }
 
 /** Fixture data for the simulator checks in CI, which have no database to sign in to. */
+/** One seeded member fills in every extra detail, so the simulator runs show each row. */
+const HENRY_DETAILS: Partial<OwnProfile> = {
+  phonetic_first_name: "HEN-ree",
+  phonetic_last_name: "MOCK-ing-um",
+  work_email: "henry@springfieldlibrary.example",
+  website_url: "https://www.springfieldlibrary.example",
+  website_kind: "business",
+  social_profiles: { instagram: "henry.mockingham", linkedin: "henry-mockingham" },
+};
+
 export function createDemoBackend(): Backend {
   const state: AuthState = { session: null, deletedAccounts: new Set() };
   // The one way an account is deleted, by the church admin or by the person themself.
@@ -741,6 +752,13 @@ export function createDemoBackend(): Backend {
       suffix: null,
       gender: demoGender(seeded.first_name),
       avatar_url: demoStoredPhoto(seeded.id),
+      phonetic_first_name: null,
+      phonetic_last_name: null,
+      work_email: null,
+      website_url: null,
+      website_kind: null,
+      social_profiles: null,
+      ...(seeded.first_name === "Henry" && seeded.last_name === "Mockingham" ? HENRY_DETAILS : {}),
       ...profileEdits.get(id),
     };
   };
@@ -751,8 +769,13 @@ export function createDemoBackend(): Backend {
   };
   /** A person as the directory lists them: their profile's shared details over the seeded entry. */
   const listed = (p: Person): DirectoryPerson => {
-    const { hide_email, is_unlisted: _, title: __, ...shared } = profileOf(p.id);
-    return { ...directoryPerson(p, photoOf(p.id)), ...shared, email: hide_email ? null : emailOf(p)! };
+    const { hide_email, is_unlisted: _, title: __, social_profiles, ...shared } = profileOf(p.id);
+    return {
+      ...directoryPerson(p, photoOf(p.id)),
+      ...shared,
+      social_profiles: socialProfileLinks(social_profiles),
+      email: hide_email ? null : emailOf(p)!,
+    };
   };
   /** Whether the household saved an anniversary, a cleared one included, which replaces the one shown from the church's records. */
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});

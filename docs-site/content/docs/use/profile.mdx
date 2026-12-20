@@ -22,6 +22,8 @@ sources:
   - "mobile/src/app/(member)/profile/household*.tsx"
   - "mobile/src/app/(member)/profile/household-member/**"
   - "mobile/src/screens/ProfileEditForm.tsx"
+  - "mobile/src/screens/MoreDetailsCard.tsx"
+  - "lib/profile/**"
   - "mobile/src/screens/SuggestedChildrenCard.tsx"
 ---
 
@@ -60,7 +62,7 @@ Everything you add on this page shows in the directory, except a birth year, whi
 You can edit:
 
 - **First name**, **Last name** and **Preferred name**. If your last name differs from your household's, turn on **My last name is different from my household's** to enter your own.
-- **Title** (such as Dr. or Pastor) and **Suffix** (such as Jr. or III). A suffix shows after your name everywhere your name shows. A title shows only on your profile and on a group's **Leadership** list on its About page.
+- **Title** and **Suffix**. A title, like Dr. or Pastor, shows only on your profile and on a group's **Leadership** list on its About page. A suffix, like Jr. or III, shows after your name everywhere your name shows.
 - **Mobile phone**, **Home phone** and **Work phone**.
 - **Birthday**: a month and day, with an optional year.
 - Your address: **Street address**, **Apt / unit**, **City**, **State** and **ZIP**. If your household has an address, these show only when you turn on **My address is different from my household's**; otherwise the household's address is used.
@@ -68,6 +70,19 @@ You can edit:
 - **Occupation** and **Employer**, so people in your groups can find help from someone they know.
 
 **First name** and **Last name** are required, marked \*. Select **Save changes** when you're done.
+
+## Add more details
+
+Below those fields, **More details** has a row of buttons for details most people leave out. Nothing shows as an empty field until you add it, and nothing asks you to fill these in.
+
+- **Add a work email**: one address, shown in the directory as **Work email**. It's separate from your sign-in email and isn't hidden by **Hide my email from the directory**.
+- **Add a website**: one address that starts with `https://`. Anything else is refused with "Use an address that starts with https://." Under it, **Shown as** picks the word shown beside the link: **Website** (the default, for a personal or family site) or **Business** (for a company site). The directory shows the site's domain, such as example.com.
+- **Add a social profile**: choose the service, then type your username or paste a link to your profile. The services are Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Threads, Snapchat and Pinterest, one profile each; a service you've added leaves the list. A pasted link is accepted with or without `https://` at the start, such as `facebook.com/yourname`, but only when it's on that service's own site; otherwise you read, for example, "That link isn't on Facebook." two42 keeps only the username and builds the profile link itself, and always shows the service's name spelled the service's way.
+- **Add how to say your name**: two boxes, **First name** and **Last name**, written the way they sound. It's there for names people often get wrong, like *Siobhan: shi-VAWN*. It shows under your name in the directory.
+
+Select **Remove** beside a detail to take it off, then **Save changes**. A detail you leave blank is removed when you save. Only you add these to your own profile; they aren't on the profile a church admin or your household's primary or spouse edits for you.
+
+In the iPhone app, **More details** is near the end of **My profile** › **Edit**, with the same buttons. **Add a social profile** and **Shown as** open a list of choices.
 
 ## Details from your church's records
 

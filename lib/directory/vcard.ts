@@ -89,6 +89,9 @@ export function buildVCard({ profile: p, household, photoJpeg, source, relatedNa
   lines.push(
     `N:${[p.last_name, p.first_name, "", "", p.suffix?.trim()].map((part) => escapeText(part ?? "")).join(";")}`,
   );
+  // Both Apple's and Android's importers read these as the phonetic name.
+  if (p.phonetic_first_name) lines.push(`X-PHONETIC-FIRST-NAME:${escapeText(p.phonetic_first_name)}`);
+  if (p.phonetic_last_name) lines.push(`X-PHONETIC-LAST-NAME:${escapeText(p.phonetic_last_name)}`);
   const preferred = p.preferred_name?.trim();
   if (preferred && preferred !== p.first_name) lines.push(`NICKNAME:${escapeText(preferred)}`);
   if (photoJpeg) lines.push(`PHOTO;ENCODING=b;TYPE=JPEG:${photoJpeg}`);
@@ -103,6 +106,7 @@ export function buildVCard({ profile: p, household, photoJpeg, source, relatedNa
   if (p.phone_work) lines.push(`TEL;TYPE=WORK:${escapeText(p.phone_work)}`);
 
   if (p.email) lines.push(`EMAIL;TYPE=INTERNET:${escapeText(p.email)}`);
+  if (p.work_email) lines.push(`EMAIL;TYPE=INTERNET;TYPE=WORK:${escapeText(p.work_email)}`);
 
   const address = resolveAddress(p, household);
   if (address) {
@@ -134,6 +138,20 @@ export function buildVCard({ profile: p, household, photoJpeg, source, relatedNa
       // Android's importer reads a related name only as its own row; type 0 keeps the label as written.
       lines.push(`X-ANDROID-CUSTOM:vnd.android.cursor.item/relation;${escapeText(name)};0;${escapeText(label)}`);
     }
+  }
+
+  if (p.website_url?.startsWith("https://")) {
+    if (p.website_kind === "business") lines.push(`URL;TYPE=WORK:${escapeText(p.website_url)}`);
+    else labelled("URL", escapeText(p.website_url), "_$!<HomePage>!$_");
+  }
+
+  // The link was built on the server from the username. Apple reads its own social profile form;
+  // every importer reads the URL, labelled with the service.
+  for (const social of p.social_profiles ?? []) {
+    const service = social.name.replace(/[^A-Za-z]/g, "");
+    const user = social.username.replace(/[^A-Za-z0-9._-]/g, "");
+    lines.push(`X-SOCIALPROFILE;TYPE=${service};X-USER=${user}:${escapeText(social.url)}`);
+    labelled("URL", escapeText(social.url), social.name);
   }
 
   if (p.occupation) lines.push(`TITLE:${escapeText(p.occupation)}`);

@@ -19,9 +19,17 @@ import {
   type ProfileForm,
   type ProfileFormErrors,
 } from "@/screens/profileForm";
+import { MoreDetailsCard, moreDetailsInputOrder } from "@/screens/MoreDetailsCard";
+import { changedDetails } from "@/screens/moreDetailsChanges";
 import { RecordsNote } from "@/screens/RecordsNote";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { backend } from "@/services";
+import {
+  moreDetailsFromProfile,
+  moreDetailsUpdates,
+  type MoreDetailsErrors,
+  type MoreDetailsState,
+} from "@/shared/moreDetailsForm";
 import { initials } from "@/shared/names";
 import { FIELD_COLUMNS, type ValueField } from "@/shared/recordsCopy";
 import { recordsLabel } from "@/shared/recordsLabels";
@@ -228,6 +236,10 @@ export function ProfileEditForm({
   const [base, setBase] = useState(() => ({ profile, household, email }));
   const [form, setForm] = useState<ProfileForm>(() => profileForm(base.profile, base.household));
   const [errors, setErrors] = useState<ProfileFormErrors>({});
+  // Only the person adds these, so they are left out of anyone else's edit.
+  const ownDetails = !editingOther && !admin;
+  const [more, setMore] = useState<MoreDetailsState>(() => moreDetailsFromProfile(base.profile));
+  const [moreErrors, setMoreErrors] = useState<MoreDetailsErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -237,6 +249,14 @@ export function ProfileEditForm({
   const [familyId, setFamilyId] = useState(profile.family_id);
   const [emailError, setEmailError] = useState<string | null>(null);
   const emailInput = useRef<TextInputInstance>(null);
+  const moreInputs = useRef<Record<string, TextInputInstance | null>>({});
+  const moreInputRef = (id: string) => (input: TextInputInstance | null) => {
+    moreInputs.current[id] = input;
+  };
+  const focusFirstMore = (found: MoreDetailsErrors) => {
+    const first = moreDetailsInputOrder(more).find((id) => found[id] && moreInputs.current[id]);
+    if (first) moreInputs.current[first]?.focus();
+  };
   const set =
     <K extends keyof ProfileForm>(field: K) =>
     (value: ProfileForm[K]) =>
@@ -288,19 +308,26 @@ export function ProfileEditForm({
     const result = profileUpdate(form, base.profile, base.household, locks);
     const emailPart = admin ? emailChange(emailDraft, base.email, admin.withoutAccount) : {};
     setEmailError("error" in emailPart ? emailPart.error : null);
+    const moreResult = ownDetails ? moreDetailsUpdates(more) : null;
+    setMoreErrors(moreResult?.errors ?? {});
     if ("errors" in result) {
       setErrors(result.errors);
       focusFirst(result.errors);
       return;
     }
     setErrors({});
+    if (moreResult && Object.keys(moreResult.errors).length > 0) {
+      focusFirstMore(moreResult.errors);
+      return;
+    }
+    const moreChanged = moreResult ? changedDetails(moreResult.columns, base.profile) : {};
     if ("error" in emailPart) {
       emailInput.current?.focus();
       return;
     }
     const update = admin
       ? { ...result.update, ...emailPart, ...householdChange(familyId, base.profile.family_id, admin.withoutAccount) }
-      : result.update;
+      : { ...result.update, ...moreChanged };
     if (Object.keys(update).length === 0) {
       onDone(false);
       return;
@@ -313,6 +340,11 @@ export function ProfileEditForm({
     if (!saved.ok && "field" in saved && saved.field === "email") {
       setEmailError(saved.message);
       emailInput.current?.focus();
+      return;
+    }
+    if (!saved.ok && "fields" in saved && saved.fields) {
+      setMoreErrors(saved.fields);
+      focusFirstMore(saved.fields);
       return;
     }
     if (!saved.ok) {
@@ -359,7 +391,7 @@ export function ProfileEditForm({
           <LockedValue label="Title" value={form.title} />
         ) : (
           <>
-            {field("title", "Title", { placeholder: "e.g. Dr., Pastor", autoCapitalize: "none" })}
+            {field("title", "Title", { autoCapitalize: "none" })}
             {note("title")}
           </>
         )}
@@ -367,12 +399,13 @@ export function ProfileEditForm({
           <LockedValue label="Suffix" value={form.suffix} />
         ) : (
           <>
-            {field("suffix", "Suffix", { placeholder: "e.g. Jr., III", autoCapitalize: "none" })}
+            {field("suffix", "Suffix", { autoCapitalize: "none" })}
             {note("suffix")}
           </>
         )}
         <Text variant="caption" color={colors.muted}>
-          A suffix shows after the name everywhere. A title shows only on this profile and a group’s Leadership list.
+          A title, like Dr. or Pastor, shows only on this profile and a group’s Leadership list. A suffix, like Jr. or
+          III, shows after the name everywhere.
         </Text>
       </Card>
       <Card>
@@ -428,8 +461,8 @@ export function ProfileEditForm({
       <Card>
         <Text variant="heading">Birthday</Text>
         <View style={styles.row}>
-          <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad", placeholder: "3" })}</View>
-          <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad", placeholder: "14" })}</View>
+          <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
+          <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
           <View style={styles.cell}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View>
         </View>
         <Text variant="caption" color={colors.muted}>
@@ -462,11 +495,11 @@ export function ProfileEditForm({
         ) : null}
         {ownAddress ? (
           <>
-            {field("address_line1", "Street address", { autoComplete: "street-address", placeholder: "123 Main St" })}
-            {field("address_line2", "Apt / unit", { placeholder: "Apt 4B" })}
+            {field("address_line1", "Street address", { autoComplete: "street-address" })}
+            {field("address_line2", "Apt / unit")}
             {field("city", "City")}
-            {field("state", "State", { autoCapitalize: "characters", maxLength: 2, placeholder: "TX" })}
-            {field("postal_code", "ZIP", { keyboardType: "number-pad", placeholder: "12345" })}
+            {field("state", "State", { autoCapitalize: "characters", maxLength: 2 })}
+            {field("postal_code", "ZIP", { keyboardType: "number-pad" })}
           </>
         ) : null}
       </Card>
@@ -478,6 +511,17 @@ export function ProfileEditForm({
           Sharing what you do helps people in your groups find help from someone they know.
         </Text>
       </Card>
+      {ownDetails ? (
+        <MoreDetailsCard
+          state={more}
+          onChange={(next) => {
+            setMore(next);
+            setMoreErrors({});
+          }}
+          errors={moreErrors}
+          inputRef={moreInputRef}
+        />
+      ) : null}
       <Card>
         <SwitchRow
           label={editingOther ? "Hide from the directory" : "Hide me from the directory"}
