@@ -112,8 +112,9 @@ function GroupHome() {
   );
   // A date taken or cancelled on a team's page changes this week's serving marks.
   useServingChanges(refresh);
-  // A block or unblock changes which prayer requests show.
-  useBlockChanges(refresh);
+  // A block or unblock changes which prayer requests show. Read afresh rather than refreshed, so a
+  // failed read shows Home's failed state instead of keeping a blocked person's request.
+  useBlockChanges(reload);
   const [savingReplies, setSavingReplies] = useState<ReadonlySet<string>>(new Set());
   const setSaving = (id: string, saving: boolean) =>
     setSavingReplies((ids) => {

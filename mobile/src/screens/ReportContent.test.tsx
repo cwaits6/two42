@@ -85,6 +85,18 @@ describe("ReportContent", () => {
     expect(backend.reportContent).toHaveBeenCalledTimes(2);
   });
 
+  it("says Sending… on both send controls while the report is on its way", async () => {
+    let finish: (value: { ok: false; message: string }) => void = () => {};
+    jest.mocked(backend.reportContent).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await render(<ReportContent viewer={viewer} target={comment} onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("report-send"));
+    expect(screen.getByLabelText("header Sending…").props.accessibilityState?.disabled).toBe(true);
+    expect(screen.getAllByText("Sending…")).toHaveLength(2);
+    finish({ ok: false, message: "Couldn’t send the report. Check your connection and try again." });
+    await waitFor(() => expect(screen.getByLabelText("header Send report")).toBeTruthy());
+    expect(screen.queryByText("Sending…")).toBeNull();
+  });
+
   it("closes on Cancel without sending", async () => {
     const onClose = jest.fn();
     await render(<ReportContent viewer={viewer} target={comment} onClose={onClose} />);

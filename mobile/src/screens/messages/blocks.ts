@@ -46,18 +46,27 @@ function ask(viewer: Viewer): void {
   );
 }
 
-/** Reads the viewer's blocks from the server and keeps every screen's copy in step with them. */
+/**
+ * Reads the viewer's blocks from the server and keeps every screen's copy in
+ * step with them. A block or unblock that lands while the read is out makes
+ * it read again, so what it returns is the server's list after that change.
+ */
 export async function readBlockedPeople(viewer: Viewer): Promise<string[]> {
-  asked = viewer.userId;
-  const startedAt = writes;
-  reads += 1;
-  const read = reads;
-  const ids = await backend.blockedPeople(viewer).catch((error: unknown) => {
-    if (read === reads && asked === viewer.userId) asked = null;
-    throw error;
-  });
-  if (read === reads && asked === viewer.userId && startedAt === writes) blockedFor.set({ viewerId: viewer.userId, ids: new Set(ids) });
-  return ids;
+  for (let attempt = 1; ; attempt += 1) {
+    asked = viewer.userId;
+    const startedAt = writes;
+    reads += 1;
+    const read = reads;
+    const ids = await backend.blockedPeople(viewer).catch((error: unknown) => {
+      if (read === reads && asked === viewer.userId) asked = null;
+      throw error;
+    });
+    if (read !== reads || asked !== viewer.userId) return ids;
+    if (startedAt === writes || attempt === 3) {
+      blockedFor.set({ viewerId: viewer.userId, ids: new Set(ids) });
+      return ids;
+    }
+  }
 }
 
 /** The people the viewer blocked; null until read, so Block and Unblock aren't offered on a guess. */
@@ -71,12 +80,15 @@ export function useBlockedIds(viewer: Viewer): ReadonlySet<string> | null {
 
 export const blockTitle = (person: BlockTarget) => `Block ${person.firstName}?`;
 const HIDDEN_EXPLAINED = "Their prayer requests and comments are hidden from you on the web and in the iPhone app.";
+/** What a block leaves showing: posts that don't name them, and posts in groups the blocker looks after. */
+export const BLOCK_EXCEPTIONS =
+  "Anonymous requests, comments with the name hidden, and posts in groups where you lead or moderate still show.";
 const MESSAGES_EXPLAINED =
   "Neither of you can start a direct message with the other or add the other to a chat, and neither of you can send in the direct message you have.";
 
 /** What the Block confirm says; the Messages sentence only where the church has Messages on. */
 export function blockExplained(messagesOn: boolean): string {
-  return [HIDDEN_EXPLAINED, messagesOn ? MESSAGES_EXPLAINED : null, "They aren’t told."].filter(Boolean).join(" ");
+  return [HIDDEN_EXPLAINED, BLOCK_EXCEPTIONS, messagesOn ? MESSAGES_EXPLAINED : null, "They aren’t told."].filter(Boolean).join(" ");
 }
 
 /** Blocks or unblocks, and keeps every screen's copy in step. A failure says so in a system alert. */

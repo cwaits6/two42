@@ -1,7 +1,8 @@
 import type { Viewer } from "@/data/types";
-import { REPORT_OWN, UNNAMED_BLOCKED } from "@/data/contentReports";
+import { REPORT_GONE, REPORT_OWN, UNNAMED_BLOCKED } from "@/data/contentReports";
 
 import { createDemoBackend } from "./backend";
+import { createDemoContentReports } from "./contentReports";
 import { DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 
 const POTLUCK = "a1000000-0000-0000-0000-000000000001";
@@ -65,6 +66,22 @@ describe("demo content reports", () => {
     await backend.addPrayerRequest(group.groupId, "Mine", false);
     const own = (await backend.prayerBoard(viewer, group.groupId)).requests.find((r) => r.mine)!;
     expect(await backend.reportContent(viewer, { kind: "prayer_request", id: own.id })).toEqual({ ok: false, message: REPORT_OWN });
+  });
+
+  it("refuses a report of a prayer request or comment that was deleted, and stores nothing", async () => {
+    const { backend, viewer } = await signedIn("henry.mockingham@example.test");
+    const gone = "00000000-0000-4000-8000-00000000dead";
+    expect(await backend.reportContent(viewer, { kind: "prayer_request", id: gone })).toEqual({ ok: false, message: REPORT_GONE });
+    expect(await backend.reportContent(viewer, { kind: "prayer_comment", id: gone })).toEqual({ ok: false, message: REPORT_GONE });
+  });
+
+  it("stores no report of something already deleted", async () => {
+    const reports = createDemoContentReports({ name: () => undefined, authorOf: () => null, exists: () => false });
+    expect(await reports.reportContent({ userId: "me" } as Viewer, { kind: "prayer_request", id: "r1" })).toEqual({
+      ok: false,
+      message: REPORT_GONE,
+    });
+    expect(reports.contentReports()).toEqual([]);
   });
 
   it("refuses a report of the viewer's own announcement comment and takes one of someone else's", async () => {

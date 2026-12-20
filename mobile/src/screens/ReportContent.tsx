@@ -26,6 +26,7 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
   const [sent, setSent] = useState(false);
   const sending = useRef(false);
   const canSend = !!target && !busy;
+  const sendLabel = busy && !sent ? "Sending…" : "Send report";
   // Android's Back would leave mid-send; released once sent so the acknowledgement can close the screen.
   usePreventRemove(busy && !sent, () => {});
 
@@ -60,7 +61,7 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button variant="done" disabled={!canSend} onPress={() => void send()}>
-          Send report
+          {sendLabel}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
@@ -98,7 +99,7 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
               testID="report-note"
             />
             {/* The header button can be out of reach of a simulator flow, so the same action ends the form. */}
-            <Row label="Send report" disabled={!canSend} onPress={() => void send()} testID="report-send" />
+            <Row label={sendLabel} disabled={!canSend} onPress={() => void send()} testID="report-send" />
           </>
         )}
       </Screen>

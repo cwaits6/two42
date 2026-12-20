@@ -7,6 +7,7 @@ import type { NameParts } from "@/lib/names";
 import { decryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import type { ReportKind } from "@/lib/reports/copy";
 import type { Database } from "@/lib/supabase/database.types";
+import { fetchAll, PAGE_SIZE } from "@/lib/supabase/fetchAll";
 import { readList } from "@/lib/supabase/readList";
 
 const NAME_COLUMNS = "first_name, last_name, preferred_name, suffix";
@@ -15,7 +16,7 @@ const COPY_COLUMNS =
   "id, org_id, kind, target_id, parent_title, copy_body, copy_ciphertext, copy_avatar_url, copy_is_anonymous";
 
 export const OPEN_CONTENT_REPORT_SELECT =
-  `${COPY_COLUMNS}, note, created_at, reporter:profiles!content_reports_reporter_fkey(${NAME_COLUMNS}), author:profiles!content_reports_author_fkey(${NAME_COLUMNS}), reported:profiles!content_reports_reported_profile_fkey(avatar_url), group:groups!content_reports_group_fkey(name)` as const;
+  `${COPY_COLUMNS}, note, created_at, reporter:profiles!content_reports_reporter_fkey(${NAME_COLUMNS}), author:profiles!content_reports_author_fkey(${NAME_COLUMNS}), has_reported_photo, group:groups!content_reports_group_fkey(name)` as const;
 
 export const DELETED_CONTENT_REPORT_SELECT =
   `${COPY_COLUMNS}, resolved_at, author:profiles!content_reports_author_fkey(${NAME_COLUMNS}), resolver:profiles!content_reports_resolved_by_fkey(${NAME_COLUMNS}), group:groups!content_reports_group_fkey(name)` as const;
@@ -38,7 +39,8 @@ type OpenRow = CopyRow & {
   note: string | null;
   created_at: string;
   reporter: NameParts | null;
-  reported: { avatar_url: string | null } | null;
+  /** has_reported_photo(): the same URL and, for the profile's own object, the same upload. */
+  has_reported_photo: boolean | null;
 };
 
 type DeletedRow = CopyRow & { resolved_at: string; resolver: NameParts | null };
@@ -106,12 +108,16 @@ export async function listOpenContentReports(
   orgId: string,
   keys: PrayerKeys | null,
 ): Promise<OpenContentReport[] | null> {
-  const read = await supabase
-    .from("content_reports")
-    .select(OPEN_CONTENT_REPORT_SELECT)
-    .eq("org_id", orgId)
-    .is("resolved_at", null)
-    .order("created_at", { ascending: false });
+  const read = await fetchAll((from, to) =>
+    supabase
+      .from("content_reports")
+      .select(OPEN_CONTENT_REPORT_SELECT)
+      .eq("org_id", orgId)
+      .is("resolved_at", null)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
   const rows = readList(read as unknown as { data: OpenRow[] | null; error: typeof read.error }, "open content reports");
   return (
     rows?.map((row) => ({
@@ -120,7 +126,7 @@ export async function listOpenContentReports(
       created_at: row.created_at,
       reporter: row.reporter,
       photo_url: row.kind === "profile" ? row.copy_avatar_url : null,
-      has_photo: row.kind === "profile" && !!row.reported?.avatar_url && row.reported.avatar_url === row.copy_avatar_url,
+      has_photo: row.kind === "profile" && row.has_reported_photo === true,
     })) ?? null
   );
 }
@@ -128,7 +134,6 @@ export async function listOpenContentReports(
 /** How long deleted content stays listed on the Reports page, as removed messages do. */
 export const DELETED_CONTENT_DAYS = 30;
 const DELETED_CONTENT_LIMIT = 200;
-const DELETED_CONTENT_READ = 1000;
 
 /**
  * What a church admin deleted from a report in the last 30 days, newest
@@ -141,25 +146,31 @@ export async function listDeletedContentReports(
   now: Date = new Date(),
 ): Promise<DeletedContentReport[] | null> {
   const since = new Date(now.getTime() - DELETED_CONTENT_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const read = await supabase
-    .from("content_reports")
-    .select(DELETED_CONTENT_REPORT_SELECT)
-    .eq("org_id", orgId)
-    .eq("resolution", "deleted")
-    .gte("resolved_at", since)
-    .order("resolved_at", { ascending: false })
-    .order("id")
-    .limit(DELETED_CONTENT_READ);
-  const rows = readList(read as unknown as { data: DeletedRow[] | null; error: typeof read.error }, "deleted content reports");
-  if (!rows) return null;
   const seen = new Set<string>();
   const deleted: DeletedContentReport[] = [];
-  for (const row of rows) {
-    const target = `${row.kind}:${row.target_id}`;
-    if (seen.has(target)) continue;
-    seen.add(target);
-    deleted.push({ ...openCopy(row, keys), resolved_at: row.resolved_at, resolver: row.resolver });
-    if (deleted.length === DELETED_CONTENT_LIMIT) break;
+  // Several reports can share one target, so pages are read until enough
+  // distinct targets are in; only an empty page ends it, as fetchAll() does.
+  for (let from = 0; deleted.length < DELETED_CONTENT_LIMIT; ) {
+    const read = await supabase
+      .from("content_reports")
+      .select(DELETED_CONTENT_REPORT_SELECT)
+      .eq("org_id", orgId)
+      .eq("resolution", "deleted")
+      .gte("resolved_at", since)
+      .order("resolved_at", { ascending: false })
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+    const rows = readList(read as unknown as { data: DeletedRow[] | null; error: typeof read.error }, "deleted content reports");
+    if (!rows) return null;
+    if (rows.length === 0) break;
+    from += rows.length;
+    for (const row of rows) {
+      const target = `${row.kind}:${row.target_id}`;
+      if (seen.has(target)) continue;
+      seen.add(target);
+      deleted.push({ ...openCopy(row, keys), resolved_at: row.resolved_at, resolver: row.resolver });
+      if (deleted.length === DELETED_CONTENT_LIMIT) break;
+    }
   }
   return deleted;
 }

@@ -7,7 +7,6 @@ import { contentReportErrorStatus } from "@/lib/reports/request";
 import { removeAvatarObjects } from "@/lib/storage/delete";
 import { parseStoragePublicUrl } from "@/lib/storage/paths";
 
-
 /**
  * Deletes what a content report is about, or a profile's photo, and closes
  * every open report on it. `deleted` is false when it was already gone; the
@@ -35,7 +34,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const result = (data ?? {}) as { deleted?: boolean; photo_url?: string | null };
   if (result.photo_url) {
     const parsed = parseStoragePublicUrl(result.photo_url);
-    if (parsed?.bucket === "avatars") {
+    // content_report_delete() hands back only a profile's own photo; a key outside the church's profiles is never removed.
+    if (parsed?.bucket === "avatars" && parsed.path.startsWith(`${orgId}/profiles/`)) {
       // The photo is already off the profile; a file left behind is logged by removeAvatarObjects().
       await removeAvatarObjects(orgId, [parsed.path]);
     } else {

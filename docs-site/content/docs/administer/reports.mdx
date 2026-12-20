@@ -10,6 +10,7 @@ sources:
   - "lib/messages/reportEmail.ts"
   - "lib/reports/**"
   - "app/api/reports/**"
+  - "supabase/migrations/20261231060000_content_reports_and_blocking.sql"
 contentSources:
   - glob: "lib/email/resend.ts"
     contains: "sendMessageReportEmail"
@@ -21,11 +22,11 @@ Each report has a tag saying what kind it is: **Prayer request**, **Prayer comme
 
 ## What a report on a post or profile shows
 
-When a member reports a prayer request, a comment or a profile, two42 keeps a copy of it as it was at that moment. Editing or deleting it later doesn't change the copy. Each report shows:
+When a member reports a prayer request, a comment or a profile, two42 keeps a copy of its text as it was at that moment, and for a profile the name. Editing or deleting it later doesn't change the copy. A profile's photo isn't copied: the report shows it only while the profile still has that photo, so once the person changes or removes it, or their account is deleted, the report shows no photo. Each report shows:
 
 - **Where it was posted**: for example, "Prayer request in Group B", "Comment on a prayer request in Group B", "Comment on “Parking lot repaving next week” in Group B", or "Directory" for a profile.
 - **Reported by**: who reported it, and when.
-- The copy: the text, or for a profile the name and photo. An anonymous request or a comment posted with the name hidden doesn't name who wrote it, here or anywhere.
+- The copy: the text, or for a profile the name, and the photo while they still have it. An anonymous request or a comment posted with the name hidden doesn't name who wrote it, here or anywhere.
 - **Note**: what the reporter added, if anything.
 
 The person reported isn't told. A member who is reported never sees who reported them, but every church admin sees every report, including one about their own post or profile. A report is saved even when no church admin is around to read it.

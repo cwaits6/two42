@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockBody, deleteLabel, firstName, reportTitle, wherePosted } from "./copy";
+import { blockBody, blockedNotice, deleteLabel, firstName, reportTitle, wherePosted } from "./copy";
 
 describe("report copy", () => {
   it("says where each kind was posted", () => {
@@ -32,5 +32,10 @@ describe("report copy", () => {
     expect(blockBody(false)).not.toContain("Messages");
     expect(blockBody(true)).toContain("In Messages");
     expect(blockBody(false)).toMatch(/They aren’t told\.$/);
+  });
+
+  it("names what a block leaves showing", () => {
+    expect(blockBody(false)).toContain("Anonymous requests, comments with the name hidden, and posts in groups where you lead or moderate still show.");
+    expect(blockedNotice("Sam")).toContain("except anonymous ones and posts in groups where you lead or moderate");
   });
 });

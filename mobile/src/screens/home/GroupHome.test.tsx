@@ -6,6 +6,7 @@ import type { GroupHomeReads } from "@/data/homeReads";
 import type { Event, GroupMembership, PrayerWallRow, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
+import { setBlocked } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { dayKey } from "@/shared/zone";
@@ -20,7 +21,15 @@ jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("@/services", () => ({
-  backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn(), nextSupper: jest.fn(), servingHome: jest.fn(), groupToDo: jest.fn() },
+  backend: {
+    groupHome: jest.fn(),
+    setReply: jest.fn(),
+    setPraying: jest.fn(),
+    nextSupper: jest.fn(),
+    servingHome: jest.fn(),
+    groupToDo: jest.fn(),
+    blockPerson: jest.fn(async () => ({ ok: true })),
+  },
   activeGroup: { allGroups: { get: () => false, subscribe: () => () => {} } },
 }));
 
@@ -281,6 +290,18 @@ describe("one group's Home", () => {
 
     await show(reads({ events: [potluck], hasOpenPrayer: true }));
     expect(screen.queryByText("Prayer")).toBeNull();
+  });
+
+  it("drops a blocked person's request when Home can't be read again after the block", async () => {
+    const request = { id: "r1", group_id: "g1", body: "Pray for Ruth.", first_name: "Zoe", last_name: "Dummyfield", created_at: fromNow(-HOUR), praying_count: 0 } as PrayerWallRow;
+    await show(reads({ events: [potluck], openPrayers: [request], hasOpenPrayer: true }));
+    expect(screen.getByText("Pray for Ruth.")).toBeTruthy();
+    groupHome.mockRejectedValue(new Error("offline"));
+    await act(async () => {
+      await setBlocked(viewer, { id: "zoe", firstName: "Zoe" }, true);
+    });
+    await waitFor(() => expect(screen.queryByText("Pray for Ruth.")).toBeNull());
+    expect(screen.getByText(/Couldn’t load your group/)).toBeTruthy();
   });
 
   it("fails each section on its own, with the reference it was logged under", async () => {

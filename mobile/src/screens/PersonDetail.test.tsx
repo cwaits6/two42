@@ -81,7 +81,9 @@ describe("a person's entry", () => {
     await render(
       <PersonDetail person={olivia} household={null} viewerId="henry" controls={null} blocked={{ firstName: "Olivia", onUnblock }} />,
     );
-    expect(screen.getByText("You blocked Olivia. Their posts are hidden from you.")).toBeTruthy();
+    expect(
+      screen.getByText("You blocked Olivia. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate."),
+    ).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Unblock Olivia"));
     expect(onUnblock).toHaveBeenCalled();
   });

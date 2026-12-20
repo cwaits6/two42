@@ -351,14 +351,14 @@ isOneToOne: false
                   ]
                 },"content_reports": {
                   Row: {
-                    "announcement_comment_id": string | null,"author_profile_id": string | null,"copy_avatar_url": string | null,"copy_body": string | null,"copy_ciphertext": string | null,"copy_is_anonymous": boolean,"created_at": string,"group_id": string | null,"id": string,"kind": string,"note": string | null,"org_id": string,"parent_id": string | null,"parent_title": string | null,"prayer_comment_id": string | null,"prayer_request_id": string | null,"reported_profile_id": string | null,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"target_id": string
+                    "announcement_comment_id": string | null,"author_profile_id": string | null,"copy_avatar_url": string | null,"copy_avatar_version": string | null,"copy_body": string | null,"copy_ciphertext": string | null,"copy_is_anonymous": boolean,"created_at": string,"group_id": string | null,"id": string,"kind": string,"note": string | null,"org_id": string,"parent_id": string | null,"parent_title": string | null,"prayer_comment_id": string | null,"prayer_request_id": string | null,"reported_profile_id": string | null,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"target_id": string,"has_reported_photo": boolean | null
                   }
-                  ComputedFields: never
+                  ComputedFields: "has_reported_photo"
                   Insert: {
-                    "announcement_comment_id"?: string | null,"author_profile_id"?: string | null,"copy_avatar_url"?: string | null,"copy_body"?: string | null,"copy_ciphertext"?: string | null,"copy_is_anonymous"?: boolean,"created_at"?: string,"group_id"?: string | null,"id"?: string,"kind": string,"note"?: string | null,"org_id"?: string,"parent_id"?: string | null,"parent_title"?: string | null,"prayer_comment_id"?: string | null,"prayer_request_id"?: string | null,"reported_profile_id"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"target_id": string
+                    "announcement_comment_id"?: string | null,"author_profile_id"?: string | null,"copy_avatar_url"?: string | null,"copy_avatar_version"?: string | null,"copy_body"?: string | null,"copy_ciphertext"?: string | null,"copy_is_anonymous"?: boolean,"created_at"?: string,"group_id"?: string | null,"id"?: string,"kind": string,"note"?: string | null,"org_id"?: string,"parent_id"?: string | null,"parent_title"?: string | null,"prayer_comment_id"?: string | null,"prayer_request_id"?: string | null,"reported_profile_id"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"target_id": string
                   }
                   Update: {
-                    "announcement_comment_id"?: string | null,"author_profile_id"?: string | null,"copy_avatar_url"?: string | null,"copy_body"?: string | null,"copy_ciphertext"?: string | null,"copy_is_anonymous"?: boolean,"created_at"?: string,"group_id"?: string | null,"id"?: string,"kind"?: string,"note"?: string | null,"org_id"?: string,"parent_id"?: string | null,"parent_title"?: string | null,"prayer_comment_id"?: string | null,"prayer_request_id"?: string | null,"reported_profile_id"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"target_id"?: string
+                    "announcement_comment_id"?: string | null,"author_profile_id"?: string | null,"copy_avatar_url"?: string | null,"copy_avatar_version"?: string | null,"copy_body"?: string | null,"copy_ciphertext"?: string | null,"copy_is_anonymous"?: boolean,"created_at"?: string,"group_id"?: string | null,"id"?: string,"kind"?: string,"note"?: string | null,"org_id"?: string,"parent_id"?: string | null,"parent_title"?: string | null,"prayer_comment_id"?: string | null,"prayer_request_id"?: string | null,"reported_profile_id"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"target_id"?: string
                   }
                   Relationships: [
                     {
@@ -4055,6 +4055,9 @@ isOneToOne: false
 "has_group_permission":
 { Args: { "_group_id": string,"_permission": Database["public"]['Enums']["group_permission"] }; Returns: boolean
                            },
+"has_reported_photo":
+{ Args: { "_r": Omit<Database["public"]['Tables']["content_reports"]['Row'], Database["public"]['Tables']["content_reports"]['ComputedFields']> }; Returns: boolean
+                           },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
                            },
@@ -4273,6 +4276,12 @@ isOneToOne: false
                            },
 "profile_directory_email":
 { Args: { "_profile_id": string }; Returns: string
+                           },
+"profile_photo_key":
+{ Args: { "_org": string,"_profile": string,"_url": string }; Returns: string
+                           },
+"profile_photo_version":
+{ Args: { "_key": string }; Returns: string
                            },
 "provision_organization":
 { Args: { "_name": string,"_owner_email": string }; Returns: string

@@ -2,6 +2,7 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { logError } from "@/lib/log";
 import type { NameParts } from "@/lib/names";
 import type { Database } from "@/lib/supabase/database.types";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 
 /**
  * The ids of the people the viewer blocked. Pass the request client: row
@@ -13,11 +14,15 @@ export async function readBlockedIds(
   orgId: string,
   viewerId: string,
 ): Promise<{ data: Set<string> | null; error: PostgrestError | null }> {
-  const { data, error } = await client
-    .from("blocked_people")
-    .select("blocked_id")
-    .eq("org_id", orgId)
-    .eq("blocker_id", viewerId);
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("blocked_people")
+      .select("blocked_id")
+      .eq("org_id", orgId)
+      .eq("blocker_id", viewerId)
+      .order("blocked_id")
+      .range(from, to),
+  );
   return error ? { data: null, error } : { data: new Set((data ?? []).map((row) => row.blocked_id)), error: null };
 }
 
@@ -33,13 +38,17 @@ export async function listBlockedPeople(
   orgId: string,
   viewerId: string,
 ): Promise<BlockedPerson[] | null> {
-  const { data, error } = await client
-    .from("blocked_people")
-    .select("blocked_id, person:profiles!blocked_people_blocked_fkey(first_name, last_name, preferred_name, suffix)")
-    .eq("org_id", orgId)
-    .eq("blocker_id", viewerId)
-    .order("created_at", { ascending: false })
-    .returns<{ blocked_id: string; person: NameParts | null }[]>();
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("blocked_people")
+      .select("blocked_id, person:profiles!blocked_people_blocked_fkey(first_name, last_name, preferred_name, suffix)")
+      .eq("org_id", orgId)
+      .eq("blocker_id", viewerId)
+      .order("created_at", { ascending: false })
+      .order("blocked_id")
+      .range(from, to)
+      .returns<{ blocked_id: string; person: NameParts | null }[]>(),
+  );
   if (error) {
     logError("Reading blocked people failed", error);
     return null;

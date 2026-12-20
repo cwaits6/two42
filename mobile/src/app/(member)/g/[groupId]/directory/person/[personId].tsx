@@ -41,8 +41,8 @@ export default function PersonScreen() {
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
   const block = person ? blockPerson(person) : undefined;
-  // As on the web: someone who can't sign in posts nothing and has no page to report.
-  const reportable = !!person && person.id !== viewer.userId && person.has_login !== false;
+  // As on the web: anyone else listed can be reported; Block needs an account, so blockPerson() leaves it out otherwise.
+  const reportable = !!person && person.id !== viewer.userId;
   return (
     <>
       <Stack.Screen options={{ title: "" }} />

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { BlockedPerson } from "@/lib/moderation/blockedPeople";
 import { displayName, hasName } from "@/lib/names";
+import { BLOCK_EXCEPTIONS } from "@/lib/reports/copy";
 
 const UNSEEN = "A member";
 
@@ -39,7 +40,7 @@ export function BlockedPeopleCard({ people }: { people: BlockedPerson[] | null }
       <CardContent className="pt-6">
         <h2 className="mb-2 text-2xl">Blocked people</h2>
         <p className="mb-5 text-base text-muted-foreground">
-          Their prayer requests and comments are hidden from you. They aren’t told.
+          Their prayer requests and comments are hidden from you. {BLOCK_EXCEPTIONS} They aren’t told.
         </p>
         {shown === null ? (
           <p className="text-base text-muted-foreground">Couldn’t load the people you blocked.</p>

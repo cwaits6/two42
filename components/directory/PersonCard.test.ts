@@ -138,19 +138,25 @@ describe("PersonCard Report and Block", () => {
     expect(menuItems()).toEqual(["Report profile", "Block Sam"]);
   });
 
-  it("offers no menu on the viewer's own entry, in the profile preview, or for a person without an account", async () => {
+  it("offers no menu on the viewer's own entry or in the profile preview", async () => {
     await render("me");
     expect(moreActions()).toBeNull();
     await render();
     expect(moreActions()).toBeNull();
+  });
+
+  it("offers only Report profile for a person without an account", async () => {
     await render("someone-else", { has_login: false });
-    expect(moreActions()).toBeNull();
+    await openMenu();
+    expect(menuItems()).toEqual(["Report profile"]);
   });
 
   it("shows a blocked person's notice with Unblock, and leaves Block out of the menu", async () => {
     blockedIds = ["me"];
     await render("someone-else");
-    expect(host.textContent).toContain("You blocked Sam. Their posts are hidden from you.");
+    expect(host.textContent).toContain(
+      "You blocked Sam. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate.",
+    );
     await openMenu();
     expect(menuItems()).toEqual(["Report profile"]);
   });
@@ -178,5 +184,43 @@ describe("PersonCard Report and Block", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/messages/blocks", expect.objectContaining({ method: "POST", body: JSON.stringify({ profileId: "me" }) }));
     expect(refresh).toHaveBeenCalled();
     expect(host.textContent).toContain("You blocked Sam.");
+  });
+});
+
+describe("PersonCard block state", () => {
+  const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
+  const openMenu = async () => {
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click());
+  };
+  const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+
+  it("says when the block state couldn't be read, and reads it again on Try again", async () => {
+    fetchMock.mockImplementationOnce(async () => ({ ok: false, status: 500, json: async () => ({ ok: false }) }));
+    await render("someone-else");
+    expect(host.textContent).toContain("Couldn’t check whether you blocked Sam.");
+    await openMenu();
+    expect(menuItems()).toEqual(["Report profile"]);
+    await act(async () => button("Try again")!.click());
+    expect(host.textContent).not.toContain("Couldn’t check");
+    expect(menuItems()).toEqual(["Report profile", "Block Sam"]);
+  });
+
+  it("keeps another profile's read when a change to the first finishes after switching", async () => {
+    blockedIds = ["me"];
+    let finishUnblock: (value: unknown) => void = () => {};
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return new Promise((resolve) => (finishUnblock = resolve)) as never;
+      if (url === "/api/messages/blocks" && !init) {
+        return { ok: true, status: 200, json: async () => ({ blocked: blockedIds.map((profileId) => ({ profileId })) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    });
+    await render("someone-else");
+    act(() => button("Unblock")!.click());
+    await render("someone-else", { id: "ava", first_name: "Ava" });
+    await act(async () => finishUnblock({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    expect(host.textContent).not.toContain("You blocked");
+    await openMenu();
+    expect(menuItems()).toEqual(["Report profile", "Block Ava"]);
   });
 });

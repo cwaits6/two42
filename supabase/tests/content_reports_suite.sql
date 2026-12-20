@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(54);
+select plan(66);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -289,6 +289,57 @@ select is(
   (select string_agg(coalesce(resolution, 'open'), ',' order by reporter_id = pg_temp.fx('cal') desc)
      from public.content_reports where id in (pg_temp.fx('rep_profile3'), pg_temp.fx('rep_profile4'))),
   'deleted,open', 'the report of the old photo closes; the report of the photo the profile has stays open');
+
+-- A new upload to the same key: Storage gives it a new version, so it is a
+-- different photo from the one reported.
+create function pg_temp.avatar(_who text, _file text) returns text language sql stable as $$
+  select 'http://127.0.0.1:54321/storage/v1/object/public/avatars/' || pg_temp.fx('org_a') || '/profiles/'
+    || pg_temp.fx(_who) || '/' || _file;
+$$;
+update public.profiles set avatar_url = pg_temp.avatar('ben', 'avatar.jpg') where id = pg_temp.fx('ben');
+insert into storage.objects (bucket_id, name, version) values
+  ('avatars', pg_temp.fx('org_a') || '/profiles/' || pg_temp.fx('ben') || '/avatar.jpg', 'v1'),
+  ('avatars', pg_temp.fx('org_a') || '/profiles/' || pg_temp.fx('ann') || '/avatar.jpg', 'a1');
+insert into fx select 'rep_v1', public.content_report_file(pg_temp.fx('lead'), 'profile', pg_temp.fx('ben'), null);
+select is((select copy_avatar_version from public.content_reports where id = pg_temp.fx('rep_v1')), 'v1',
+  'a profile report keeps the version of the photo it saw');
+select is(pg_temp.val('admin', format('select public.has_reported_photo(r) from public.content_reports r where r.id = %L',
+  pg_temp.fx('rep_v1'))), 'true', 'the Reports page sees the reported photo is still there');
+update storage.objects set version = 'v2'
+  where bucket_id = 'avatars' and name = pg_temp.fx('org_a') || '/profiles/' || pg_temp.fx('ben') || '/avatar.jpg';
+select is(pg_temp.val('admin', format('select public.has_reported_photo(r) from public.content_reports r where r.id = %L',
+  pg_temp.fx('rep_v1'))), 'false', 'a replacement uploaded to the same key isn''t the reported photo');
+insert into fx select 'rep_v2', public.content_report_file(pg_temp.fx('cal'), 'profile', pg_temp.fx('ben'), null);
+select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::text', pg_temp.fx('rep_v1'))),
+  '{"deleted": false, "photo_url": null}', 'deleting a report of a replaced photo removes nothing');
+select is((select avatar_url from public.profiles where id = pg_temp.fx('ben')), pg_temp.avatar('ben', 'avatar.jpg'),
+  'the replacement stays on the profile');
+select is(
+  (select string_agg(coalesce(resolution, 'open'), ',' order by id = pg_temp.fx('rep_v1') desc)
+     from public.content_reports where id in (pg_temp.fx('rep_v1'), pg_temp.fx('rep_v2'))),
+  'deleted,open', 'the report of the replaced photo closes; the report of the replacement stays open');
+select is(pg_temp.val('admin', format('select public.content_report_delete(%L) ->> ''photo_url''', pg_temp.fx('rep_v2'))),
+  pg_temp.avatar('ben', 'avatar.jpg'), 'the replacement, once reported, is the one deleted');
+
+-- A URL naming another member's photo: cleared from this profile, never removed.
+update public.profiles set avatar_url = pg_temp.avatar('ann', 'avatar.jpg') where id = pg_temp.fx('cal');
+insert into fx select 'rep_foreign', public.content_report_file(pg_temp.fx('ben'), 'profile', pg_temp.fx('cal'), null);
+select is((select coalesce(copy_avatar_version, 'none') from public.content_reports where id = pg_temp.fx('rep_foreign')),
+  'none', 'another member''s object has no version on this profile''s report');
+select is(pg_temp.val('admin', format('select public.content_report_delete(%L)::text', pg_temp.fx('rep_foreign'))),
+  '{"deleted": true, "photo_url": null}', 'a photo outside the profile''s own folder is never handed back for removal');
+select is(
+  (select coalesce(avatar_url, 'none') from public.profiles where id = pg_temp.fx('cal'))
+    || '|' || (select resolution from public.content_reports where id = pg_temp.fx('rep_foreign')),
+  'none|deleted', 'the profile no longer shows it and the report closes');
+select is(
+  public.profile_photo_key(pg_temp.fx('org_a'), pg_temp.fx('cal'),
+    'http://127.0.0.1:54321/storage/v1/object/public/avatars/' || pg_temp.fx('org_a') || '/profiles/'
+      || pg_temp.fx('cal') || '/../' || pg_temp.fx('ann') || '/avatar.jpg'),
+  null, 'a key that climbs out of the profile''s folder isn''t its own');
+select is(
+  public.profile_photo_key(pg_temp.fx('org_b'), pg_temp.fx('ben'), pg_temp.avatar('ben', 'avatar.jpg')),
+  null, 'a key under another church isn''t the profile''s own');
 
 -- A request: its comments go with it; every report on it closes and keeps its copy.
 insert into fx select 'rep_request', id from public.content_reports

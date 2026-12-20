@@ -66,12 +66,21 @@ export function blockTitle(name: string): string {
   return `Block ${name}?`;
 }
 
+export const BLOCK_HIDES = "Their prayer requests and comments are hidden from you on the web and in the iPhone app.";
+
+/** What a block leaves showing: posts that don't name them, and posts in groups the blocker looks after. */
+export const BLOCK_EXCEPTIONS =
+  "Anonymous requests, comments with the name hidden, and posts in groups where you lead or moderate still show.";
+
 export function blockBody(messagesOn: boolean): string {
-  const posts = "Their prayer requests and comments are hidden from you on the web and in the iPhone app.";
   const messages = " In Messages, neither of you can start a direct message with the other or add the other to a chat.";
-  return `${posts}${messagesOn ? messages : ""} They aren’t told.`;
+  return `${BLOCK_HIDES} ${BLOCK_EXCEPTIONS}${messagesOn ? messages : ""} They aren’t told.`;
 }
 
 export function blockedNotice(name: string): string {
-  return `You blocked ${name}. Their posts are hidden from you.`;
+  return `You blocked ${name}. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate.`;
+}
+
+export function blockStateFailed(name: string): string {
+  return `Couldn’t check whether you blocked ${name}.`;
 }

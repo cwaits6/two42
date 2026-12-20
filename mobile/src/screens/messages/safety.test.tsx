@@ -439,7 +439,7 @@ describe("a person's Directory page", () => {
     result.current(named("ann", "Ann"))!.block();
     expect(alert.mock.calls[0][0]).toBe("Block Ann?");
     expect(alert.mock.calls[0][1]).toBe(
-      "Their prayer requests and comments are hidden from you on the web and in the iPhone app. They aren’t told.",
+      "Their prayer requests and comments are hidden from you on the web and in the iPhone app. Anonymous requests, comments with the name hidden, and posts in groups where you lead or moderate still show. They aren’t told.",
     );
     expect((alert.mock.calls[0][2] as AlertButton[]).map((b) => [b.text, b.style])).toEqual([
       ["Cancel", "cancel"],

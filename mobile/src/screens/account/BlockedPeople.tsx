@@ -1,7 +1,7 @@
 import { StyleSheet } from "react-native";
 
 import type { Viewer } from "@/data/types";
-import { readBlockedPeople, setBlocked, useBlockedIds } from "@/screens/messages/blocks";
+import { BLOCK_EXCEPTIONS, readBlockedPeople, setBlocked, useBlockedIds } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
@@ -26,7 +26,7 @@ export function BlockedPeople({ viewer }: { viewer: Viewer }) {
   return (
     <Screen onRefresh={refresh} refreshing={refreshing}>
       <Text variant="callout" color={colors.muted}>
-        You don’t see the prayer requests or comments of someone you blocked. They aren’t told.
+        {`You don’t see the prayer requests or comments of someone you blocked. ${BLOCK_EXCEPTIONS} They aren’t told.`}
       </Text>
       {state.status === "loading" ? <Loading rows={2} label="Loading the people you blocked" /> : null}
       {state.status === "failed" ? <Failed what="the people you blocked" reference={state.reference} onRetry={reload} /> : null}

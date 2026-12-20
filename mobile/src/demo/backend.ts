@@ -963,6 +963,14 @@ export function createDemoBackend(): Backend {
               : report.kind === "announcement_comment"
                 ? announcementResponses.announcementCommentAuthor(report.id)
                 : null,
+      exists: (report) =>
+        report.kind === "prayer_request"
+          ? prayer.some((r) => r.id === report.id)
+          : report.kind === "prayer_comment"
+            ? prayerComments.some((c) => c.id === report.id)
+            : report.kind === "announcement_comment"
+              ? announcementResponses.announcementCommentAuthor(report.id) !== null
+              : true,
     }),
     ...createDemoWebSignIn(),
     ...announcementResponses,

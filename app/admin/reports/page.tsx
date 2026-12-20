@@ -44,9 +44,13 @@ async function Reports() {
   );
 }
 
-/** A signed link to each reported profile's photo as it was, by report id; a photo deleted since has none. */
+/**
+ * A signed link to each reported profile's photo, by report id, while the
+ * profile still has that photo: a new upload can reuse its link, so a photo
+ * changed or deleted since has none.
+ */
 async function profilePhotoUrls(content: OpenContentReport[]): Promise<Record<string, string>> {
-  const withPhoto = content.filter((report) => report.photo_url);
+  const withPhoto = content.filter((report) => report.photo_url && report.has_photo);
   const urls = await mintSignedUrls(withPhoto.map((report) => report.photo_url));
   const byReport: Record<string, string> = {};
   withPhoto.forEach((report, index) => {

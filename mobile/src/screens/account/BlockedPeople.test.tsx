@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { StyleSheet, useWindowDimensions } from "react-native";
 
 import type { Viewer } from "@/data/types";
@@ -55,6 +55,29 @@ describe("BlockedPeople", () => {
     await view.unmount();
     await render(<BlockedPeople viewer={viewer} />);
     expect(await screen.findByText("Ann Lee")).toBeTruthy();
+  });
+
+  it("shows the server's remaining blocked people after an unblock that lands during a refresh", async () => {
+    const names: Record<string, string> = { ann: "Ann", bo: "Bo", cy: "Cy" };
+    jest.mocked(backend.blockedNames).mockImplementation(async (_viewer, ids) =>
+      ids.map((id) => ({ id, name: `${names[id]} Lee`, firstName: names[id] })),
+    );
+    jest.mocked(backend.blockedPeople).mockResolvedValueOnce(["ann", "bo"]);
+    await render(<BlockedPeople viewer={viewer} />);
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+
+    // Cy was blocked on another device; the refresh's first read answers from before Ann's unblock.
+    let answer: (ids: string[]) => void = () => {};
+    jest.mocked(backend.blockedPeople).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    jest.mocked(backend.blockedPeople).mockResolvedValue(["bo", "cy"]);
+    await act(async () => screen.root!.props.refreshControl.props.onRefresh());
+    await fireEvent.press(screen.getByLabelText("Unblock Ann"));
+    await act(async () => answer(["ann", "bo", "cy"]));
+
+    expect(await screen.findByText("Cy Lee")).toBeTruthy();
+    expect(screen.getByText("Bo Lee")).toBeTruthy();
+    expect(screen.queryByText("Ann Lee")).toBeNull();
+    expect(screen.queryByText("You haven’t blocked anyone.")).toBeNull();
   });
 
   it("says when nobody is blocked", async () => {

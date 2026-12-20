@@ -134,7 +134,7 @@ export function PersonDetail({
 
       {blocked ? (
         <Card testID="person-blocked">
-          <Text variant="body">{`You blocked ${blocked.firstName}. Their posts are hidden from you.`}</Text>
+          <Text variant="body">{`You blocked ${blocked.firstName}. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate.`}</Text>
           <Button kind="secondary" label="Unblock" accessibilityLabel={`Unblock ${blocked.firstName}`} onPress={blocked.onUnblock} testID="person-unblock" />
         </Card>
       ) : null}

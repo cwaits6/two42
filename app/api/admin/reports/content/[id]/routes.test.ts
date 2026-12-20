@@ -91,6 +91,14 @@ describe("POST /api/admin/reports/content/[id]/delete", () => {
     expect(removeAvatarObjects).toHaveBeenCalledWith(ORG, [PHOTO]);
   });
 
+  it("never removes a file outside the church's profile photos", async () => {
+    for (const path of [`${ORG}/families/f1/avatar.jpg`, "legacy-id/avatar.jpg", `other-org/profiles/p1/avatar.jpg`]) {
+      rpcResult = { data: { deleted: true, photo_url: `http://127.0.0.1:54321/storage/v1/object/public/avatars/${path}` }, error: null };
+      expect(await (await call(deletePost, REPORT)).json()).toEqual({ ok: true, deleted: true });
+    }
+    expect(removeAvatarObjects).not.toHaveBeenCalled();
+  });
+
   it("deletes nothing when the caller's church can't be resolved", async () => {
     orgId = null;
     expect((await call(deletePost, REPORT)).status).toBe(401);

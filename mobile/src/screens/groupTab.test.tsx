@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import Group, { opensGroupSettings, prayerDetail, settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
 import ProfileMenu from "@/app/(member)/profile/index";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
+import { setBlocked } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 
@@ -21,7 +22,15 @@ jest.mock("expo-router", () => {
 });
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/services", () => ({
-  backend: { waitingJoinRequests: jest.fn(), newPrayerCount: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), groupChat: jest.fn(), churchRequestsWaiting: jest.fn() },
+  backend: {
+    waitingJoinRequests: jest.fn(),
+    newPrayerCount: jest.fn(),
+    servingOffered: jest.fn(),
+    supperClubEnabled: jest.fn(),
+    groupChat: jest.fn(),
+    churchRequestsWaiting: jest.fn(),
+    blockPerson: jest.fn(async () => ({ ok: true })),
+  },
 }));
 jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
@@ -168,6 +177,17 @@ describe("the Group tab", () => {
     await renderGroup("member", false);
     await waitFor(() => expect(newPrayers).toHaveBeenCalled());
     expect(rows()[0]).toBe("Prayer");
+  });
+
+  it("drops the number after a block when the new count can't be read", async () => {
+    newPrayers.mockResolvedValue(2);
+    await renderGroup("member", false);
+    expect(await screen.findByLabelText("Prayer, 2 new")).toBeTruthy();
+    newPrayers.mockRejectedValue(new Error("offline"));
+    await act(async () => {
+      await setBlocked(viewer("member"), { id: "ava", firstName: "Ava" }, true);
+    });
+    await waitFor(() => expect(rows()[0]).toBe("Prayer"));
   });
 
   it("opens Announcements in the app", async () => {

@@ -39,7 +39,7 @@ import { BlockDialog } from "@/components/moderation/BlockDialog";
 import { ContentMenu, type ContentMenuItem } from "@/components/moderation/ContentMenu";
 import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportDialog";
 import { useBlocked } from "@/components/moderation/blocks";
-import { blockedNotice, firstName, reportTitle, wherePosted } from "@/lib/reports/copy";
+import { blockedNotice, blockStateFailed, firstName, reportTitle, wherePosted } from "@/lib/reports/copy";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import type { ComponentType, ReactNode } from "react";
 
@@ -90,16 +90,16 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
   const birthdaySlot = live?.people[profile.id]?.birthday;
   const ownBirthday = live?.canHide.person === profile.id;
   const messagesOn = useMessagesOn();
-  // Only someone who can sign in posts, has the app to be messaged in, or can be blocked.
-  const otherAccount =
-    viewerId !== undefined && profile.id !== viewerId && profile.has_login !== false && profile.role !== "pending";
+  // Anyone else listed can be reported; only someone who can sign in posts, has the app to be messaged in, or can be blocked.
+  const otherPerson = viewerId !== undefined && profile.id !== viewerId && profile.role !== "pending";
+  const otherAccount = otherPerson && profile.has_login !== false;
   const canMessage = messagesOn && otherAccount;
-  const { blocked, block, unblock } = useBlocked(otherAccount ? profile.id : null);
+  const { blocked, failed: blockReadFailed, retry, block, unblock } = useBlocked(otherAccount ? profile.id : null);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const menuButton = useRef<HTMLElement | null>(null);
   const [confirmingBlock, setConfirmingBlock] = useState(false);
   const name = firstName(profile);
-  const menu: ContentMenuItem[] = otherAccount
+  const menu: ContentMenuItem[] = otherPerson
     ? [
         {
           label: "Report profile",
@@ -112,7 +112,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
               writer: displayName(profile),
             }),
         },
-        ...(blocked === false ? [{ label: `Block ${name}`, onSelect: () => setConfirmingBlock(true) }] : []),
+        ...(otherAccount && blocked === false ? [{ label: `Block ${name}`, onSelect: () => setConfirmingBlock(true) }] : []),
       ]
     : [];
   const addressUnavailable = !address && !!family && live?.households[family.id]?.address?.state === "unavailable";
@@ -171,6 +171,18 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
           <p className="text-base text-foreground">{blockedNotice(name)}</p>
           <Button variant="outline" onClick={() => void unblock()}>
             Unblock
+          </Button>
+        </div>
+      )}
+
+      {blockReadFailed && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3"
+        >
+          <p className="text-base text-foreground">{blockStateFailed(name)}</p>
+          <Button variant="outline" onClick={retry}>
+            Try again
           </Button>
         </div>
       )}
