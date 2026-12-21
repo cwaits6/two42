@@ -297,17 +297,16 @@ appId: app.two42.mobile
     visible: "All my groups"
     timeout: 30000
 - takeScreenshot: ${SHOT}-11-subscribe
-# The Subscribe sheet covers the tab bar. A swipe down on it closes it; its
-# height changes with the device and text size, so swipe until it is gone.
+# The Subscribe sheet covers the tab bar. Its height changes with the device
+# and text size, and a swipe that starts on its list is taken by the list at
+# the largest text size, so tap the dimmed page above it instead.
 - repeat:
     times: 3
     while:
       visible: "All my groups"
     commands:
-      - swipe:
-          start: 50%, 70%
-          end: 50%, 98%
-          duration: 400
+      - tapOn:
+          point: 50%, 8%
 - extendedWaitUntil:
     notVisible: "All my groups"
     timeout: 15000
@@ -316,11 +315,18 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-messages
-# The first open of Messages offers the backup; Not now shows the list.
+# The first open of Messages offers the backup; Not now shows the list. At
+# the largest text size the buttons are below the fold.
 - extendedWaitUntil:
     visible:
       id: "backup-offer"
     timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "backup-not-now"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
 - tapOn:
     id: "backup-not-now"
 - scrollUntilVisible:
