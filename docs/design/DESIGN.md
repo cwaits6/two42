@@ -25,8 +25,8 @@ Canonical assets are outlined SVGs in [`public/brand/`](../../public/brand) — 
 | File | Use |
 |---|---|
 | `two42-wordmark.svg` | Espresso `two` + Clay `42` — **light** backgrounds |
-| `two42-wordmark-dark.svg` | Warm Paper `two` + Marigold `42` — **dark** backgrounds |
-| `two42-mark.svg` | the `42` tile (Marigold on a Clay ground, rounded square) — favicon, avatar, app icon |
+| `two42-wordmark-dark.svg` | Warm Paper `two` + Clay `42` — **dark** backgrounds |
+| `two42-mark.svg` | the `42` tile (white on a Clay ground, rounded square) — favicon, avatar, app icon |
 
 **Rules**
 - Never re-typeset the wordmark in a live font — ship the SVG.
@@ -57,7 +57,7 @@ Warm and earthen — deliberately not the church-tech default blue. Four brand c
 | Name | Hex | Role |
 |---|---|---|
 | **Clay** | `#B85C38` | primary accent — primary **fills**: buttons, active-nav borders, bars, and the `42` on light grounds. Never text on a light ground (3.93:1 on Warm Paper): text uses deep clay `#8A4227` (`text-brand-primary-text`, 6.3:1 on Warm Paper, 6.8:1 on card, 6.0:1 on brand-warm). Hovered primary fills use `#A65332` (`bg-brand-primary-hover`, 5.4:1 with white text). |
-| **Marigold** | `#E8A33D` | secondary highlight — fills, bars, and the `42` on dark grounds. Never text on a light ground (about 2:1): eyebrows, badges, and warnings use `#7A5411` (`text-brand-accent-text`, 5.9:1 on Warm Paper) |
+| **Marigold** | `#E8A33D` | secondary highlight — fills and bars. Never text on a light ground (about 2:1): eyebrows, badges, and warnings use `#7A5411` (`text-brand-accent-text`, 5.9:1 on Warm Paper) |
 | **Espresso** | `#2A211A` | ink on light grounds / the ground of a band that stays dark in both modes |
 | **Warm Paper** | `#F4EEE2` | light-mode ground / text on an Espresso band |
 
