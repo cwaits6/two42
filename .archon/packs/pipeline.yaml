@@ -6,3 +6,6 @@ settings:
   ticket_rules: docs/contributing/issues-and-prs.md
   vocabulary: CONTEXT.md
   design_doc: docs/design/DESIGN.md
+  review_state: Design Review
+  launch_labels: next-release
+  migrations_dir: supabase/migrations
