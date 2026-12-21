@@ -17,9 +17,9 @@ Next.js + Supabase app for a church small group, deployed on Vercel. Open source
 
 - The local Supabase stack (API `:54321`, Postgres `:54322`, Studio `:54323`) is a **single shared instance** used by every worktree and parallel agent session. Never stop, restart, or reset it.
 - Migrations are timestamped SQL files in `supabase/migrations/`. Keep them additive. Two open branches may add migrations at the same time:
-  - Each branch builds and tests on its own local database: a separate stack started with `npx supabase start --workdir <dir>`, with its own `project_id` and ports. Do not apply a branch's migrations to the shared local stack.
+  - Each branch builds and tests on its own local database: a separate stack in a directory `<dir>` outside the repo, with its own `supabase/config.toml` (its own `project_id` and ports) and a copy of the branch's `supabase/migrations/` and `supabase/seed.sql`. Start it with `npx supabase start --workdir <dir>`. Run its pgTAP suites against its container, `supabase_db_<project_id>`, not `supabase_db_small-group-hub`. Do not apply a branch's migrations to the shared local stack.
   - Branches with migrations merge one at a time.
-  - If `main` gets a new migration before a branch merges, rebase the branch. Rename its migration so that it sorts last. Regenerate `lib/supabase/database.types.ts` from the branch's own database: `npx supabase gen types typescript --local --schema public --workdir <dir> > lib/supabase/database.types.ts`. Wait for CI to pass again before the merge.
+  - If `main` gets a new migration before a branch merges, rebase the branch. Rename its migration so that it sorts last. Copy the rebased `supabase/migrations/` into `<dir>` again, then rebuild the branch's database: `npx supabase stop --workdir <dir> --no-backup`, then `npx supabase start --workdir <dir>`. These commands act only on that stack. Regenerate `lib/supabase/database.types.ts` from it: `npx supabase gen types typescript --local --schema public --workdir <dir> > lib/supabase/database.types.ts`. Run its pgTAP suites again. Wait for CI to pass again before the merge.
   - If your task needs a schema change and two other open PRs already add migrations, flag it. Do not start a third.
 
 ### Changing something an installed app uses: add, move, remove
@@ -97,6 +97,8 @@ Full rationale, the helper inventory, and the deviations register: [`docs/securi
   docker exec -i supabase_db_small-group-hub \
     psql -U postgres -d postgres -f - < supabase/tests/<file>.sql
   ```
+
+  On a branch that adds a migration, run them against the branch's own database instead: replace `supabase_db_small-group-hub` with `supabase_db_<project_id>`, the container of that branch's stack.
 
 - **Never run `supabase test db` locally.** It resets the database, which violates the shared-stack rules above. CI runs it in the `pgtap` job of `.github/workflows/supabase.yml` against an ephemeral, isolated Postgres.
 - Regenerate DB types after schema changes with `npm run db:types` (read-only against the local stack; a branch on its own database runs the `--workdir` command in the migration rule above instead); CI fails if `lib/supabase/database.types.ts` drifts from the migrations. The Supabase CLI version is the `supabase` devDependency in `package.json` — `npm run db:types` and CI both use it, so never regenerate with a globally installed CLI, whose output format differs between versions.
