@@ -46,7 +46,7 @@ Every ticket gets exactly one **Type**, at least one **Surface**, and any **Risk
 
 A GitHub issue opened from the form records Type and Who as text, not labels. Triage adds the Type label and the matching Surface labels (member → `member`, leader → `leader`, church admin → `admin`, operator → `platform`) before work starts.
 
-**Risk** — `migration` (adds a file under `supabase/migrations/`; only one in-flight branch may, so filter open `migration` tickets before starting one) · `tenancy` (touches an `org_id` boundary, a service-role client, or a `SECURITY DEFINER` function) · `security`.
+**Risk** — `migration` (adds a file under `supabase/migrations/`; at most two open branches may add migrations at the same time, and they merge one at a time, so filter open `migration` tickets before starting one) · `tenancy` (touches an `org_id` boundary, a service-role client, or a `SECURITY DEFINER` function) · `security`.
 
 ---
 
@@ -59,6 +59,8 @@ A GitHub issue opened from the form records Type and Who as text, not labels. Tr
 - Bugs name the correct behavior, so the fix reads as the title: `Delete only the chosen date of a repeating event`, not `Series delete bug`.
 - No type prefix, scope, ticket id, or `[WIP]` — the Type label carries the type, and the PR adds the prefix.
 
+The ticket is the only input an agent run reads. A workflow adds the fixed rules, such as checks and review order, and the run coordination. So the ticket holds the whole spec, in these sections and in this order:
+
 ```markdown
 ## Problem
 What's wrong or missing, from the person's side. One paragraph.
@@ -67,7 +69,13 @@ What's wrong or missing, from the person's side. One paragraph.
 member | leader | church admin | operator — and where (route or surface).
 
 ## Proposal
-The change, plainly. Decisions already made, with dates.
+The change, plainly.
+
+## Decisions
+- 2026-12-20: Each decision on its own line, with its date.
+
+## Copy
+- Every approved string, word for word: labels, buttons, help text, errors, empty states.
 
 ## Acceptance
 - [ ] Observable outcomes: copy, counts, states, viewports (390 and 1280).
@@ -80,13 +88,43 @@ The change, plainly. Decisions already made, with dates.
 
 ## References
 Related issues, PRs, files (`path:line`).
+
+>>> Agent notes
+
+- Current file paths, and the code to reuse.
+- The chosen fix.
+- The tests to add or extend: pgTAP suites, the e2e spec, the `ios:check` flow groups.
+- The docs pages to change.
+
+>>>
 ```
+
+- **Decisions** and **Copy** are optional. Leave a section out when it has nothing to hold.
+- **Agent notes** is Linear's collapsible block: a line `>>> Agent notes`, the content, then a line `>>>`. Triage adds it in Linear. The GitHub issue form does not ask for it.
 
 Rules:
 
-- **Edit the sections; don't append.** No `Added <date>:` addenda at the bottom — fold new information into Problem / Proposal / Acceptance, or open a new ticket.
+- **Edit the sections; don't append.** No `Added <date>:` addenda at the bottom — fold new information into the section it belongs to, or open a new ticket.
+- A ticket in Todo has no open questions.
+- A ticket does not hold run coordination: migration file names, migration order, file ownership or "wait for branch X". The workflow calculates these when a run starts.
+- If a decision changes after Todo, edit the ticket. Do not put the decision only in a brief or a comment.
 - No `Phase` footers or tracking tags in the body's prose.
 - Acceptance items are things a reviewer can check by looking, not "code is clean".
+
+### Writing rules (ASD-STE100)
+
+These rules apply to ticket text. They do not apply to the Copy section, because that section holds the app's own words.
+
+- Write one instruction in each sentence.
+- Write instructions in the imperative.
+- Keep instruction sentences to 20 words or fewer. Keep descriptive sentences to 25 words or fewer.
+- Use the active voice. Name the person or the part that does the action.
+- Use one word for one meaning. Use the terms in [`CONTEXT.md`](../../CONTEXT.md). Do not use a synonym for a term.
+- Use the simple present, past or future tense.
+- Put a condition before its instruction: "If X, do Y."
+- Use a list for steps and for more than two conditions.
+- Keep each paragraph to one topic and six sentences or fewer.
+- Do not put necessary information in parentheses.
 
 ---
 
@@ -103,13 +141,29 @@ PR       fix(directory): keep member rows on one line on phones
 
 - `<type>` comes from the ticket's Type label (table above).
 - `<scope>` is the area of the product the change belongs to, so the changelog groups changes the way people use the app. One scope per PR, from this list:
-  - Member and leader areas: `announcements`, `calendar`, `events`, `prayer`, `directory`, `profile`, `settings`, `groups`, `serving`, `giving`, `lessons`, `supper-club`, `church-records`, `email`.
-  - Access: `auth`, `rbac` for who can do what in a group, `admin` for church admin, `security`.
+  - Member and leader areas: `announcements`, `calendar`, `events`, `prayer`, `messages`, `directory`, `profile`, `settings`, `groups`, `serving`, `giving`, `lessons`, `supper-club`, `church-records`, `email`.
+  - Access: `auth`, `rbac` for who can do what in a group, `admin` for church admin, `security`, `moderation` for reports and blocks.
   - The phone app: `mobile`, for everything in `mobile/` and for backend work that exists only for the app, such as push notifications, phone registration and the app's sign-in token. There is no `ios` or `android` scope: the app is one codebase for both. When a change affects only one platform, name it in the description.
-  - Foundation: `ui`, `shell`, `platform`, `db`, `deps`.
-  - `ci:` commits name the pipeline they change, such as `ci(supabase)` or `ci(e2e)`.
+  - Public pages: `site` for the landing page, the docs site and link previews; `legal` for the Privacy policy, the Terms of use and the license.
+  - Foundation: `ui`, `shell`, `platform`, `db`, `deps`, `contributing` for how the project works: these docs, `AGENTS.md` and the issue and PR templates.
+  - `ci:` commits name the pipeline they change, such as `ci(supabase)`, `ci(e2e)`, `ci(release)`, `ci(docs)` or `ci(vercel)`.
 
-  A new area gets a new scope, added to this list in the same PR. Retired scopes: `dinner-club` and `members`. Use `supper-club` and `directory` or `profile` instead.
+  A new area gets a new scope, added to this list in the same PR. Outside `ci:` commits, use the listed scope for these names:
+
+  | Not a scope | Use |
+  |---|---|
+  | `household`, `households` | `directory` |
+  | `invites` | `groups` for group invite links, `directory` for household invites |
+  | `account` | `settings` |
+  | `records` | `church-records` |
+  | `group` | `groups` |
+  | `ios`, `android` | `mobile` |
+  | `design` | `ui` |
+  | `seo`, `docs-site` | `site` |
+  | `license` | `legal` |
+  | `agents` | `contributing` |
+  | `dinner-club` (retired) | `supper-club` |
+  | `members` (retired) | `directory` or `profile` |
 - Breaking changes add `!` after the scope and a `BREAKING CHANGE:` footer.
 
 **Body** starts with `Closes T42-NN`.
