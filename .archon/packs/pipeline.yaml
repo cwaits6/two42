@@ -1,0 +1,8 @@
+# Settings for the maintainer's `pipeline` Archon pack, which turns ideas into Linear
+# tickets. Archon reads this file for any run of that pack in this repo; a run's own
+# --input still wins. Contributors who do not use the pack can ignore it.
+settings:
+  linear_team: T42
+  ticket_rules: docs/contributing/issues-and-prs.md
+  vocabulary: CONTEXT.md
+  design_doc: docs/design/DESIGN.md
