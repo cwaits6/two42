@@ -16,7 +16,11 @@ _Avoid_: class, small group, ministry, team
 
 **Member**:
 A person who belongs to a group.
-_Avoid_: user, person (in copy), attendee. A count of the people on a team, a prayer team or a Supper club table says "people" ("12 people", "1 person"), since "members" would mean the group's.
+_Avoid_: user, person (in copy), attendee (an attendee is anyone going to an event, member or not). A count of the people on a team, a prayer team or a Supper club table says "people" ("12 people", "1 person"), since "members" would mean the group's.
+
+**Guest**:
+A person who is not a member of the group yet: someone new to the church, or someone who came to an event through its link or QR code. A guest who signs in is pending until the church approves them.
+_Avoid_: visitor, newcomer, first-timer
 
 **Household**:
 The people who live together and are listed together in the directory. A surname may label one ("The Okafor family"), but the thing is always a household.
@@ -26,7 +30,7 @@ _Avoid_: family (as the name of the thing)
 
 **Leader**:
 A member who runs a group: approves requests to join it, publishes its content, and manages its teams. Say "group leader" only where "leader" alone is ambiguous. A group can have several leaders, each with the same rights. "Co-leader" is a role shortcut that gives a member every permission; it does not make them a leader.
-_Avoid_: group admin, organizer, host, teacher. In a Supper club, host means the member whose home a table meets at; see **Host**.
+_Avoid_: group admin, organizer, host, teacher. A host runs one event or one supper; see **Host**.
 
 **Permission**:
 One part of a leader's job in one group (Manage members, Manage calendar, Manage announcements, Manage lessons, Manage teams, Manage Supper club, Moderate prayer, Manage giving) that a leader gives a member. A leader holds every permission. A role shortcut such as Event planner or Treasurer only ticks permissions; nothing stores a role.
@@ -46,7 +50,7 @@ _Avoid_: team leader, captain
 
 **Pending**:
 A person who has signed in but whom the church has not approved yet, or whom a church admin has moved back to pending. A pending person sees only their own profile and their own requests; someone moved back keeps their groups and teams, which return when they are approved again.
-_Avoid_: unapproved, guest
+_Avoid_: unapproved. A guest who signs in is pending; say pending for that state.
 
 **Operator**:
 A person on the two42 team who sets up churches and keeps the platform running. Being an operator grants nothing inside a church.
@@ -57,6 +61,10 @@ _Avoid_: platform admin, superuser (in copy)
 **Event**:
 Anything on a group's calendar, including the group's own regular meetings. The calendar is where events appear, never the thing itself.
 _Avoid_: meeting, gathering, calendar item, session, occurrence (in copy)
+
+**Attendee**:
+A person going to a date of an event: a member, someone in a member's household, or a guest. On member screens say "Who's coming" and "Going"; use attendee where a noun is needed, such as in host tools and docs.
+_Avoid_: guest (for everyone at an event), participant, RSVP (as a person)
 
 **Event reminder**:
 The email sent before a date of an event to the members who answered Yes or Maybe for that date. An answer is for one date: answering one date of a repeating event says nothing about its other dates. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
@@ -123,7 +131,7 @@ One date of one table.
 _Avoid_: dinner, event, meeting, night (in copy)
 
 **Host**:
-The member whose home a table meets at for a supper. Not a leader.
+For an event, the person who made it and the co-hosts they add, who run it and see every answer. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
 
 **Party**:
 One or two members who sign up together and are always seated together. Each person replies to each supper on their own.
