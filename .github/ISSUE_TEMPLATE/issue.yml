@@ -55,6 +55,17 @@ body:
       label: Proposal
       description: The change, plainly. Leave blank if you're only reporting a problem.
   - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions
+      description: Optional. Each decision already made, on its own line, with its date.
+      placeholder: "- 2026-12-20: Show the list to leaders only."
+  - type: textarea
+    id: copy
+    attributes:
+      label: Copy
+      description: Optional. Every approved string, word for word, in one list. Include labels, buttons, help text, errors and empty states.
+  - type: textarea
     id: acceptance
     attributes:
       label: Acceptance

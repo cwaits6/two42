@@ -22,14 +22,14 @@ Linear (team `T42`) holds every ticket. Its status says how far the ticket has c
 
 A ticket moves into Todo only when every one of these holds:
 
-1. No open questions. Every decision is written in the ticket, with its date.
+1. No open questions. Every decision is written in the ticket's Decisions section, with its date, and every approved string is in its Copy section. If a decision changes later, the ticket is edited, not only a comment or a brief.
 2. The Acceptance boxes are outcomes someone can check.
 3. A new or changed screen has a mockup the maintainer approved.
 4. It fits in one pull request, or it is split into parts (part 1, part 2).
 5. Whatever blocks it is linked in Linear as **Blocked by**.
 6. **It can go out in whatever release comes next.** Everything on `main` ships at the next release, so work that must not ship yet doesn't go in Todo, or it lands behind its effort's reveal switch (below).
 
-A ticket in Todo is built in the order Linear gives: highest priority first, then the order in the list, skipping anything blocked. Up to six are built at once. Two tickets that change the same files go in one pull request or wait for each other. Only one ticket with a migration is in flight at a time; the migration tickets are chained with **Blocked by** links in the order they run.
+A ticket in Todo is built in the order Linear gives: highest priority first, then the order in the list, skipping anything blocked. Up to six are built at once. Two tickets that change the same files go in one pull request or wait for each other. Two tickets with a migration may be in flight at the same time. Each builds on its own local database, and their pull requests merge one at a time. The run works out the order when it starts, so the tickets don't name migration files or the order they run in.
 
 ---
 
@@ -89,7 +89,7 @@ Projects group an effort. There are no cycles: a release isn't tied to a date.
 - an App Store or Google Play block on a release;
 - a failed production deploy.
 
-An Urgent ticket skips Backlog and goes straight to Todo. It is built next, as a seventh run if six are already going, and it takes the migration slot ahead of the queue. Once it merges to `main`, the maintainer is told at once and releases early. Because `main` is always releasable, that is a normal release.
+An Urgent ticket skips Backlog and goes straight to Todo. It is built next, as a seventh run if six are already going, and it takes the next migration slot ahead of the queue. Once it merges to `main`, the maintainer is told at once and releases early. Because `main` is always releasable, that is a normal release.
 
 A route for releasing a single fix from a maintenance branch, without the rest of `main`, is under consideration.
 
