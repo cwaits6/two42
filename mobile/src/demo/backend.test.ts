@@ -434,6 +434,53 @@ describe("demo calendar", () => {
     expect(await backend.ownReplies(viewer)).toHaveLength(1);
   });
 
+  it("answers for the household, keeping the counts, names and held answers in step", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const read = async () => {
+      const detail = (await backend.event(viewer, group.groupId, POTLUCK, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { event: detail.event, replies: detail.replies };
+    };
+    const before = await read();
+    const held = (replies: typeof before.replies) => replies.household.map((p) => [p.first_name, p.status]);
+    expect(held(before.replies)).toEqual(expect.arrayContaining([["Henry", null], ["Chloe", null]]));
+    expect(before.replies.household).toHaveLength(2);
+    const ids = before.replies.household.map((p) => p.id);
+
+    expect(await backend.setHouseholdReply(viewer, before.event, ids, "yes")).toEqual({ ok: true });
+    const both = (await read()).replies;
+    expect(both.going).toBe(before.replies.going + 2);
+    expect(both.goingNames.map((p) => p.first_name)).toContain("Chloe");
+    expect(both.household.every((p) => p.status === "yes")).toBe(true);
+
+    await backend.setHouseholdReply(viewer, before.event, ids.filter((id) => id !== viewer.userId), "no");
+    const split = (await read()).replies;
+    expect(split).toMatchObject({ going: before.replies.going + 1, mine: "yes" });
+    expect(held(split)).toEqual(expect.arrayContaining([["Henry", "yes"], ["Chloe", "no"]]));
+
+    await backend.setHouseholdReply(viewer, before.event, ids, null);
+    expect((await read()).replies).toEqual(before.replies);
+  });
+
+  it("refuses an answer for someone outside the household, or for nobody, and saves none of it", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const detail = (await backend.event(viewer, group.groupId, POTLUCK, null))!;
+    if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+    const stranger = detail.replies.goingNames[0].id!;
+    expect(await backend.setHouseholdReply(viewer, detail.event, [viewer.userId, stranger], "no")).toMatchObject({ ok: false });
+    expect(await backend.setHouseholdReply(viewer, detail.event, [], "no")).toMatchObject({ ok: false });
+    expect((await backend.event(viewer, group.groupId, POTLUCK, null))!.replies).toEqual(detail.replies);
+  });
+
+  it("gives the church admin, who has no household, only themselves", async () => {
+    const { backend, viewer } = await signIn("admin@local.dev");
+    const [group] = await backend.memberships(viewer);
+    const detail = (await backend.event(viewer, group.groupId, POTLUCK, null))!;
+    expect(detail.replies).toMatchObject({ household: [{ id: viewer.userId }] });
+  });
+
   it("makes a calendar link token without a server", async () => {
     const { backend } = await signIn("henry.mockingham@example.test");
     expect(await backend.calendarLinkToken()).toEqual({ ok: true, token: expect.stringMatching(/^[0-9a-f-]{36}$/) });

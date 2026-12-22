@@ -1,16 +1,17 @@
 import { useRouter } from "expo-router";
-import { useId, useState } from "react";
-import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useId, useRef, useState } from "react";
+import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
 import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
+import { nextStatus, shownStatus } from "@/shared/householdReply";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -18,14 +19,10 @@ import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
+import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
+import { heldStatuses, withHouseholdReply } from "./calendar/householdReplies";
 import { WhosComing } from "./calendar/WhosComing";
-
-const CHOICES: { status: RsvpStatus; label: string }[] = [
-  { status: "yes", label: "Going" },
-  { status: "maybe", label: "Maybe" },
-  { status: "no", label: "Can’t go" },
-];
 
 const REPEATS: Record<string, string> = {
   daily: "Repeats daily",
@@ -60,7 +57,15 @@ export function EventDetail({
     "/g/[groupId]/calendar/[id]",
   );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
+  // Who the next reply is for. Held with the date it was chosen on, so another date opens with only the member.
+  const dateAsked = `${eventId}|${occurrence ?? ""}`;
+  const [picked, setPicked] = useState({ dateAsked, ids: [viewer.userId] });
   const self = useId();
+  // The read as it is when a save returns, which may not be the one it was tapped on.
+  const latest = useRef(state);
+  useEffect(() => {
+    latest.current = state;
+  });
   // A reply to this date saved somewhere else on the phone, such as Home's row, is read again here.
   useReplyChanges((change) => {
     if (change.from === self) return;
@@ -89,27 +94,46 @@ export function EventDetail({
   const joinState = getJoinState(now, event.start_time, event.end_time, event.meeting_lead_minutes);
   const canReply = !!replies && replyOpen(now, event.start_time, event.end_time);
 
+  const hasChooser = !!replies && replies.household.length > 1;
+  const pickedIds = picked.dateAsked === dateAsked ? picked.ids : [viewer.userId];
+  // A read since can drop someone who left the group while they were chosen.
+  const chosenIds = hasChooser ? pickedIds.filter((id) => replies.household.some((p) => p.id === id)) : [viewer.userId];
+
+  function toggleChosen(id: string) {
+    setPicked({
+      dateAsked,
+      ids: chosenIds.includes(id) ? chosenIds.filter((other) => other !== id) : [...chosenIds, id],
+    });
+  }
+
   async function reply(status: RsvpStatus) {
-    if (!replies) return;
-    // Tapping the current answer again clears it, as on the web.
-    const next = replies.mine === status ? null : status;
+    if (!replies || chosenIds.length === 0) return;
+    // Tapping the answer shown again clears it, as on the web.
+    const next = nextStatus(shownStatus(heldStatuses(replies, viewer.userId), chosenIds), status);
     setSaving(status);
     const key = replyKey(event, zone);
-    const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
+    const result = await queueReplySave(key, () =>
+      hasChooser ? backend.setHouseholdReply(viewer, event, chosenIds, next) : backend.setReply(viewer, event, next),
+    );
     setSaving(null);
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
       return;
     }
-    updateData((held) => {
-      if (!held?.replies || held.replies === "unavailable") return held;
-      const was = held.replies;
-      // A refresh can land the saved answer first, so the held answer comes off even when it is the new one.
-      const count = (s: RsvpStatus, n: number) => n + Number(next === s) - Number(was.mine === s);
-      return { ...held, replies: { ...was, mine: next, going: count("yes", was.going), maybe: count("maybe", was.maybe) } };
-    });
-    publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
-    onReplied?.(event, next);
+    updateData((held) =>
+      held?.replies && held.replies !== "unavailable"
+        ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next) }
+        : held,
+    );
+    // A read since the tap may list nobody else, and may not count this save, so it is read again.
+    const since = latest.current.status === "ready" ? latest.current.data?.replies : null;
+    if (since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id))) {
+      refresh();
+    }
+    // A save for others alone leaves the member's own answer, which this screen may hold out of date.
+    const own = chosenIds.includes(viewer.userId) ? next : undefined;
+    publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
+    if (own !== undefined) onReplied?.(event, own);
   }
 
   // The date as read, which a save on this phone may have moved from the one asked for.
@@ -157,25 +181,14 @@ export function EventDetail({
         <Card>
           <Text variant="heading">Are you going?</Text>
           {canReply ? (
-            <View style={styles.choices} accessibilityRole="radiogroup">
-              {CHOICES.map((choice) => {
-                const chosen = replies.mine === choice.status;
-                return (
-                  <Pressable
-                    key={choice.status}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: chosen, busy: saving === choice.status }}
-                    disabled={!!saving}
-                    onPress={() => reply(choice.status)}
-                    style={({ pressed }) => [styles.choice, chosen && styles.chosen, pressed && { opacity: 0.7 }]}
-                  >
-                    <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
-                      {choice.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <EventAnswer
+              replies={replies}
+              viewerId={viewer.userId}
+              chosenIds={chosenIds}
+              saving={saving}
+              onToggle={toggleChosen}
+              onChoose={reply}
+            />
           ) : (
             <Text variant="callout" color={colors.muted}>
               Replies are closed for this date.
@@ -232,18 +245,4 @@ const styles = StyleSheet.create({
   head: { gap: space.xs },
   eyebrowRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
   eyebrow: { flex: 1 },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  choice: {
-    minHeight: MIN_TARGET,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-    justifyContent: "center",
-    flexGrow: 1,
-    alignItems: "center",
-  },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
 });

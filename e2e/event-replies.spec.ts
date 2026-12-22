@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "./fixtures/auth";
+import { expect, openAs, test } from "./fixtures/auth";
 import { GROUP_B, PERSONAS } from "./fixtures/personas";
 
 // A reply is for one date: each date of the seeded weekly Sunday Class (Group
@@ -8,21 +8,31 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // The seed holds no reply on Sunday Class; the hooks clear any left from a
 // run and add two Group B events that have ended, each with Zoe's Yes on its
 // first date. Every page is read at phone width, where the calendar opens in
-// List.
+// List, and the household's answers at desktop width too.
+//
+// Henry and Chloe are a household, and the last block answers the third and
+// fourth dates for both of them. Nell Mockingham, a member without an account
+// in their household, is added for it and starts outside Group B.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const SUNDAY_CLASS = "e0000000-0000-0000-0000-000000000002";
 const PAST_ONCE = "e2180000-0000-0000-0000-000000000001";
 const PAST_SERIES = "e2180000-0000-0000-0000-000000000002";
 const CALENDAR = `/g/${GROUP_B}/calendar`;
 const PHONE = { width: 390, height: 844 };
-const { oneGroup, leadsB } = PERSONAS;
+const DESKTOP = { width: 1280, height: 900 };
+const NELL_ID = "e2370000-0000-0000-0000-000000000001";
+const NELL = "Nell Mockingham";
+const { oneGroup, leadsB, householdPrimary: henry, spouse: chloe } = PERSONAS;
 
 const CLEAR_SQL = `
   delete from public.events where id in ('${PAST_ONCE}', '${PAST_SERIES}');
   delete from public.rsvps where event_id = '${SUNDAY_CLASS}'
-    and user_id in (select id from public.profiles where email in ('${oneGroup.email}', '${leadsB.email}'));
+    and user_id in (select id from public.profiles
+      where email in ('${oneGroup.email}', '${leadsB.email}', '${henry.email}', '${chloe.email}'));
+  delete from public.member_without_account_adds where id = '${NELL_ID}';
+  delete from auth.users where id = '${NELL_ID}';
 `;
 
 const SETUP_SQL = `
@@ -42,6 +52,20 @@ const SETUP_SQL = `
     join public.events e on e.org_id = p.org_id
     join public.organizations o on o.id = e.org_id
     where p.email = '${leadsB.email}' and e.id in ('${PAST_ONCE}', '${PAST_SERIES}');
+  insert into public.member_without_account_adds (id, org_id, group_id, first_name, last_name, created_by)
+    select '${NELL_ID}', g.org_id, g.id, 'Nell', 'Mockingham', p.id
+    from public.groups g
+    join public.profiles p on p.org_id = g.org_id and p.email = '${leadsB.email}'
+    where g.id = '${GROUP_B}';
+  insert into auth.users (id, email) values ('${NELL_ID}', 'no-login-${NELL_ID}@no-login.invalid');
+  delete from public.group_members where profile_id = '${NELL_ID}';
+  update public.profiles set family_id = (select family_id from public.profiles where email = '${henry.email}')
+    where id = '${NELL_ID}';
+`;
+
+const NELL_JOINS_SQL = `
+  insert into public.group_members (org_id, group_id, profile_id, role)
+    select g.org_id, g.id, '${NELL_ID}', 'member' from public.groups g where g.id = '${GROUP_B}';
 `;
 
 function sql(statement: string): string {
@@ -80,14 +104,15 @@ async function whosComing(page: Page): Promise<string[]> {
   return strip.locator("li > span:first-of-type").allTextContents();
 }
 
-/** The first two Sunday Class dates' pages, from the list. */
-async function firstTwoDates(page: Page): Promise<[string, string]> {
+/** Two neighboring Sunday Class dates' pages, from the list, which opens at phone width. */
+async function twoDates(page: Page, from: number): Promise<[string, string]> {
   await page.goto(CALENDAR);
-  const first = await dateLinks(page).nth(0).getAttribute("href");
-  const second = await dateLinks(page).nth(1).getAttribute("href");
-  if (!first || !second) throw new Error("Sunday Class has fewer than two upcoming dates");
+  const first = await dateLinks(page).nth(from).getAttribute("href");
+  const second = await dateLinks(page).nth(from + 1).getAttribute("href");
+  if (!first || !second) throw new Error("Sunday Class has too few upcoming dates");
   return [first, second];
 }
+const firstTwoDates = (page: Page) => twoDates(page, 0);
 
 test.describe("a member of Group B on the calendar list", () => {
   test.use({ persona: "oneGroup", viewport: PHONE });
@@ -187,5 +212,144 @@ test.describe("a member answering two dates on the calendar list", () => {
     expect(await whosComing(page)).toEqual([oneGroup.name]);
     await page.goto(second);
     expect(await whosComing(page)).toEqual([leadsB.name]);
+  });
+});
+
+const reply = (page: Page) => page.getByRole("group", { name: "Your reply" });
+const pressed = (page: Page) => reply(page).locator('button[aria-pressed="true"]');
+const chooser = (page: Page) => page.getByRole("group", { name: "Who is this reply for?" });
+const person = (page: Page, name: string) => chooser(page).getByRole("checkbox", { name, exact: true });
+const summary = (page: Page) => page.getByTestId("household-summary").locator("p");
+
+test.describe("a member answering for their household", () => {
+  test.use({ persona: "householdPrimary", viewport: PHONE });
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    test.describe(`at ${viewport.width}`, () => {
+      let third: string;
+      let fourth: string;
+
+      test.beforeEach(async ({ page }) => {
+        sql(`delete from public.rsvps where event_id = '${SUNDAY_CLASS}'
+          and user_id in (select id from public.profiles where email in ('${henry.email}', '${chloe.email}'))`);
+        await page.setViewportSize(PHONE);
+        [third, fourth] = await twoDates(page, 2);
+        await page.setViewportSize(viewport);
+      });
+
+      /** Stores answers to the third date without going through the page. */
+      const seedAnswers = (answers: { email: string; status: string }[]) => {
+        const start = new Date(new URL(third, "http://localhost").searchParams.get("occurrence") ?? "").toISOString();
+        for (const { email, status } of answers) {
+          sql(`insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+            select p.org_id, '${SUNDAY_CLASS}', p.id, '${status}', ('${start}'::timestamptz at time zone o.timezone)::date
+            from public.profiles p join public.organizations o on o.id = p.org_id
+            where p.email = '${email}'`);
+        }
+      };
+
+      test("answers once for both, on that date only", async ({ page }) => {
+        await page.goto(third);
+        await expect(chooser(page).getByRole("checkbox")).toHaveText(["You", chloe.name]);
+        await expect(person(page, "You")).toBeChecked();
+        await expect(person(page, chloe.name)).not.toBeChecked();
+        await person(page, chloe.name).click();
+        await answer(page, reply(page), "Going");
+        await expect(summary(page)).toHaveText(["Going: You and Chloe"]);
+        await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+        expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
+
+        await page.goto(fourth);
+        await expect(person(page, "You")).toBeVisible();
+        await expect(summary(page)).toHaveCount(0);
+        expect(await whosComing(page)).toEqual([]);
+      });
+
+      test("unchooses themselves and answers for the spouse alone", async ({ page }) => {
+        await page.goto(third);
+        await person(page, "You").click();
+        await expect(page.getByText("Choose who this reply is for.")).toBeVisible();
+        for (const name of ["Going", "Maybe", "Can't go"]) {
+          await expect(reply(page).getByRole("button", { name })).toBeDisabled();
+        }
+        await person(page, chloe.name).click();
+        await answer(page, reply(page), "Going");
+        await expect(page.getByText("1 going", { exact: true })).toBeVisible();
+        expect(await whosComing(page)).toEqual([chloe.name]);
+        await expect(summary(page)).toHaveText(["Going: Chloe"]);
+      });
+
+      test("sees a spouse's Can't go before any tap, and no answer as chosen while theirs differ", async ({ page }) => {
+        seedAnswers([{ email: henry.email, status: "yes" }, { email: chloe.email, status: "no" }]);
+        await page.goto(third);
+        await expect(summary(page)).toHaveText(["Going: You", "Can't go: Chloe"]);
+        await expect(pressed(page)).toHaveText("Going");
+        await person(page, chloe.name).click();
+        await expect(pressed(page)).toHaveCount(0);
+        await answer(page, reply(page), "Maybe");
+        await expect(pressed(page)).toHaveText("Maybe");
+        await expect(page.getByText("2 maybe", { exact: true })).toBeVisible();
+        expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
+      });
+
+      test("clears the answer both hold with one tap", async ({ page }) => {
+        seedAnswers([{ email: henry.email, status: "yes" }, { email: chloe.email, status: "yes" }]);
+        await page.goto(third);
+        await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+        await person(page, chloe.name).click();
+        await expect(pressed(page)).toHaveText("Going");
+        await answer(page, reply(page), "Going");
+        await expect(pressed(page)).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Who's coming" })).toHaveCount(0);
+        await expect(summary(page)).toHaveCount(0);
+      });
+    });
+  }
+
+  test("sees the answer the spouse changed", async ({ page, browser, baseURL }) => {
+    const [third] = await twoDates(page, 2);
+    await page.goto(third);
+    await person(page, chloe.name).click();
+    await answer(page, reply(page), "Going");
+
+    const spouse = await openAs(browser, baseURL!, "spouse");
+    try {
+      await spouse.page.goto(third);
+      await expect(summary(spouse.page)).toHaveText(["Going: You and Henry"]);
+      await answer(spouse.page, reply(spouse.page), "Can't go");
+      await expect(summary(spouse.page)).toHaveText(["Going: Henry", "Can't go: You"]);
+    } finally {
+      await spouse.context.close();
+    }
+
+    await page.reload();
+    await expect(summary(page)).toHaveText(["Going: You", "Can't go: Chloe"]);
+    expect(await whosComing(page)).toEqual([henry.name]);
+  });
+
+  test("answers for themselves alone in the list", async ({ page }) => {
+    await page.goto(CALENDAR);
+    await answer(page, replyGroups(page).nth(3), "Going");
+    await expect(chooser(page)).toHaveCount(0);
+    const [, fourth] = await twoDates(page, 2);
+    await page.goto(fourth);
+    await expect(summary(page)).toHaveText(["Going: You"]);
+    expect(await whosComing(page)).toEqual([henry.name]);
+  });
+
+  test("can answer for a member without an account once they are in the group", async ({ page }) => {
+    const [third] = await twoDates(page, 2);
+    await page.goto(third);
+    await expect(person(page, chloe.name)).toBeVisible();
+    await expect(person(page, NELL)).toHaveCount(0);
+
+    sql(NELL_JOINS_SQL);
+    await page.reload();
+    await person(page, "You").click();
+    await person(page, NELL).click();
+    await answer(page, reply(page), "Going");
+    await expect(summary(page)).toHaveText(["Going: You and Nell", "Can't go: Chloe"]);
+    await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+    expect(await whosComing(page)).toContain(NELL);
   });
 });

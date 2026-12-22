@@ -325,7 +325,8 @@ can go once this migration is live, since no row can hold the value after it.
 Rows that reach a group through a parent do so under the caller's own RLS
 rather than carrying a column: `rsvps` through `exists (select 1 from
 events e where e.id = rsvps.event_id)`, so a member RSVPs to and sees RSVPs
-on exactly the events they can see; `serving_signups`,
+on exactly the events they can see (another person's `rsvps` row is written
+only by `rsvp_set_for()`, for the caller's own household); `serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`

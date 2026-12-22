@@ -3,8 +3,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { mintSignedUrls } from "@/lib/storage/read";
 import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
+import { EventAnswer } from "@/components/events/EventAnswer";
 import { EventMap } from "@/components/events/EventMap";
-import { RsvpControl } from "@/components/events/RsvpControl";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip, type Attendee } from "./_components/AttendeeStrip";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
@@ -18,6 +18,7 @@ import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
 import type { Event, RsvpStatus } from "@/lib/types";
+import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import { replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
 import { logError } from "@/lib/log";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -157,27 +158,47 @@ export default async function EventDetailPage({
   // Replies and Who's coming are for the date shown. One read holds every
   // row that can answer it; repliesForDate() keeps one per person.
   const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
-  let userStatus: RsvpStatus | null = null;
+  const takesReplies = event.is_rsvp_enabled && !!user && replyOpen(new Date(), displayStartTime, displayEndTime);
+  // Who the member can answer for, themselves included, and what each has answered.
+  let household: HouseholdPerson[] = [];
+  let householdStatuses: HeldStatuses = {};
   let attendees: Attendee[] = [];
   if (event.is_rsvp_enabled) {
-    const { data: rsvpsRaw, error: rsvpsError } = await supabase
-      .from("rsvps")
-      .select("event_id, user_id, status, occurrence_date")
-      .or(replyDateFilter(key));
+    const [{ data: rsvpsRaw, error: rsvpsError }, { data: householdRead, error: householdError }] = await Promise.all([
+      supabase.from("rsvps").select("event_id, user_id, status, occurrence_date").or(replyDateFilter(key)),
+      takesReplies
+        ? supabase.rpc("my_household_profile_ids", { _group_id: group.id })
+        : { data: [], error: null },
+    ]);
+    const householdIds: string[] = householdRead ?? [];
     if (rsvpsError) logError("Failed to load the event's replies", rsvpsError, { ids: { event: id } });
+    if (householdError) logError("Failed to load who a reply can be for", householdError, { ids: { event: id } });
 
     const forDate = repliesForDate(rsvpsRaw ?? [], key);
-    userStatus = user ? ((forDate.get(user.id)?.status as RsvpStatus | undefined) ?? null) : null;
     const coming = [...forDate.values()].filter((r) => r.status === "yes" || r.status === "maybe");
-    const { data: people, error: peopleError } = coming.length
+    const named = [...new Set([...coming.map((r) => r.user_id), ...householdIds])];
+    const { data: people, error: peopleError } = named.length
       ? await supabase
           .from("profiles")
           .select("id, first_name, last_name, preferred_name, suffix, avatar_url")
-          .in("id", coming.map((r) => r.user_id))
+          .in("id", named)
       : { data: [], error: null };
-    if (peopleError) logError("Failed to load who's coming", peopleError, { ids: { event: id } });
-    if (rsvpsError || peopleError) repliesFailed = true;
+    if (peopleError) logError("Failed to load the names on the event's replies", peopleError, { ids: { event: id } });
+    if (rsvpsError || householdError || peopleError) repliesFailed = true;
     const byId = new Map((people ?? []).map((p) => [p.id, p]));
+    household = householdIds.map((personId) => {
+      const p = byId.get(personId);
+      return {
+        id: personId,
+        first_name: p?.first_name ?? null,
+        last_name: p?.last_name ?? null,
+        preferred_name: p?.preferred_name ?? null,
+        suffix: p?.suffix ?? null,
+      };
+    });
+    householdStatuses = Object.fromEntries(
+      householdIds.map((personId) => [personId, (forDate.get(personId)?.status as RsvpStatus | undefined) ?? null]),
+    );
     attendees = coming.map((r) => {
       const p = byId.get(r.user_id);
       return {
@@ -264,8 +285,7 @@ export default async function EventDetailPage({
       recordingsHref={recordingsHref}
     />
   );
-  const showRsvp =
-    event.is_rsvp_enabled && !!user && !repliesFailed && replyOpen(new Date(), displayStartTime, displayEndTime);
+  const showRsvp = takesReplies && !repliesFailed;
 
   return (
     <PageContainer size="wide">
@@ -326,12 +346,14 @@ export default async function EventDetailPage({
               {showRsvp && (
                 <>
                   <h2 className="mb-4 font-serif text-2xl font-medium leading-snug">Are you going?</h2>
-                  <RsvpControl
+                  {/* Keyed by the date: moving to another one opens with only the member chosen. */}
+                  <EventAnswer
+                    key={`${key.eventId}:${key.date}`}
                     eventId={key.eventId}
                     occurrenceDate={key.date}
                     userId={user.id}
-                    currentStatus={userStatus}
-                    tone="primary"
+                    people={household}
+                    statuses={householdStatuses}
                   />
                 </>
               )}

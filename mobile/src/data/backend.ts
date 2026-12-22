@@ -111,6 +111,8 @@ export type Backend = {
   /** One date of an event; `occurrence` picks a date of a repeating one. */
   event(viewer: Viewer, groupId: string, eventId: string, occurrence: string | null): Promise<EventDetail | null>;
   setReply(viewer: Viewer, event: Event, status: RsvpStatus | null): Promise<WriteResult>;
+  /** One answer for each of `profileIds`, all saved or none; refused for anyone not in the event's `household`. */
+  setHouseholdReply(viewer: Viewer, event: Event, profileIds: string[], status: RsvpStatus | null): Promise<WriteResult>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
   /** `shareWith` is sent only when the group has a prayer team; a prayer team request is never anonymous. */

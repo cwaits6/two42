@@ -107,9 +107,11 @@ function GroupHome() {
   );
 
   // A reply saved here or on the event's page reaches the rows the same way.
-  useReplyChanges((change) =>
-    updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, change.status) } : held)),
-  );
+  useReplyChanges((change) => {
+    const { status } = change;
+    if (status === undefined) return;
+    updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, status) } : held));
+  });
   // A date taken or cancelled on a team's page changes this week's serving marks.
   useServingChanges(refresh);
   // A block or unblock changes which prayer requests show. Read afresh rather than refreshed, so a

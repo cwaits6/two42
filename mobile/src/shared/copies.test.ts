@@ -17,6 +17,7 @@ const COPIES: Record<string, string> = {
   "shared/contactDetails.ts": "lib/directory/contactDetails.ts",
   "shared/grade.ts": "lib/grade.ts",
   "shared/householdForm.ts": "app/admin/families/householdForm.ts",
+  "shared/householdReply.ts": "lib/events/householdReply.ts",
   "shared/householdUpdates.ts": "app/api/household/householdUpdates.ts",
   "shared/meetings.ts": "lib/meetings.ts",
   "shared/name-case.ts": "supabase/functions/_shared/name-case.ts",

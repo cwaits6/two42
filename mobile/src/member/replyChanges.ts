@@ -4,10 +4,11 @@ import type { RsvpStatus } from "@/data/types";
 import { createStore } from "@/shared/store";
 
 /**
- * A reply the member saved: the date it answers, keyed as replyKey() names it, and the answer it holds after the save.
+ * A reply the member saved: the date it answers, keyed as replyKey() names it, and the member's own answer after
+ * the save, left out when the save was only for others in their household.
  * `from` names the screen that saved it, for one that already shows its own save.
  */
-export type ReplyChange = { eventId: string; date: string; status: RsvpStatus | null; from?: string };
+export type ReplyChange = { eventId: string; date: string; status?: RsvpStatus | null; from?: string };
 
 /** The last reply saved on this phone, so Home's rows and an open event page show each other's. */
 export const replyChanges = createStore<ReplyChange | null>(null);

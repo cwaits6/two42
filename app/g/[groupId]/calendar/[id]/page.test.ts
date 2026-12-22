@@ -8,6 +8,9 @@ const UPCOMING = new Date(Date.now() + 7 * 86400000).toISOString();
 
 let rsvps: Result;
 let profiles: Result;
+let household: Result;
+let rpcCalls: { fn: string; args: unknown }[];
+let namesAsked: string[] | null;
 
 const EVENT = {
   id: "e1",
@@ -53,10 +56,18 @@ function from(table: string) {
       replyFilter = filter;
       return Promise.resolve(rsvps);
     },
-    in: () => Promise.resolve(profiles),
+    in: (_column: string, ids: string[]) => {
+      namesAsked = ids;
+      return Promise.resolve(profiles);
+    },
     then: (resolve: (r: Result) => unknown) => resolve(edited),
   };
   return chain;
+}
+
+function rpc(fn: string, args: unknown) {
+  rpcCalls.push({ fn, args });
+  return Promise.resolve(household);
 }
 
 vi.mock("next/navigation", () => ({
@@ -67,7 +78,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect ${path}`);
   },
 }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from, rpc }) }));
 vi.mock("@/lib/groups/server", () => ({
   requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member", permissions: [] }),
 }));
@@ -79,7 +90,7 @@ vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: (string | null)[]) => urls,
 }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
-vi.mock("@/components/events/RsvpControl", () => ({ RsvpControl: function RsvpControl() { return null; } }));
+vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventAnswer() { return null; } }));
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
 vi.mock("@/components/events/AddToCalendarButton", () => ({ AddToCalendarButton: () => null }));
 vi.mock("@/components/events/EventMap", () => ({ EventMap: () => null }));
@@ -88,7 +99,7 @@ vi.mock("@/components/events/JoinMeetingBlock", () => ({ JoinMeetingBlock: () =>
 
 const { dayKey } = await import("@/lib/time/zone");
 const { ErrorState } = await import("@/components/states/ErrorState");
-const { RsvpControl } = await import("@/components/events/RsvpControl");
+const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
 const { default: EventDetailPage } = await import("./page");
 
@@ -117,7 +128,7 @@ async function renderedTypes() {
 }
 
 async function replyProps(id: string, occurrence?: string) {
-  const control = (await render(id, occurrence)).find((e) => e.type === RsvpControl);
+  const control = (await render(id, occurrence)).find((e) => e.type === EventAnswer);
   return control?.props as { eventId: string; occurrenceDate: string } | undefined;
 }
 
@@ -150,13 +161,16 @@ beforeEach(() => {
   editedOrder = [];
   rsvps = { data: [GOING], error: null };
   profiles = { data: [PERSON], error: null };
+  household = { data: ["u1"], error: null };
+  rpcCalls = [];
+  namesAsked = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 describe("EventDetailPage replies", () => {
   it("asks for a reply and shows who's coming when both reads succeed", async () => {
     const types = await renderedTypes();
-    expect(types).toContain(RsvpControl);
+    expect(types).toContain(EventAnswer);
     expect(types).toContain(AttendeeStrip);
     expect(types).not.toContain(ErrorState);
   });
@@ -165,7 +179,7 @@ describe("EventDetailPage replies", () => {
     rsvps = { data: null, error: FAILED };
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
-    expect(types).not.toContain(RsvpControl);
+    expect(types).not.toContain(EventAnswer);
     expect(types).not.toContain(AttendeeStrip);
   });
 
@@ -173,8 +187,55 @@ describe("EventDetailPage replies", () => {
     profiles = { data: null, error: FAILED };
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
-    expect(types).not.toContain(RsvpControl);
+    expect(types).not.toContain(EventAnswer);
     expect(types).not.toContain(AttendeeStrip);
+  });
+});
+
+describe("EventDetailPage household", () => {
+  const answerProps = async () =>
+    (await render()).find((e) => e.type === EventAnswer)?.props as {
+      userId: string;
+      people: { id: string; first_name: string | null }[];
+      statuses: Record<string, string | null>;
+    };
+
+  it("hands the answer block who the member can answer for and what each answered, Can't go included", async () => {
+    household = { data: ["u1", "u3"], error: null };
+    rsvps = { data: [GOING, { ...GOING, user_id: "u3", status: "no" }], error: null };
+    profiles = {
+      data: [PERSON, { ...PERSON, id: "u1", first_name: "Henry" }, { ...PERSON, id: "u3", first_name: "Chloe" }],
+      error: null,
+    };
+    const props = await answerProps();
+    expect(rpcCalls).toEqual([{ fn: "my_household_profile_ids", args: { _group_id: "g1" } }]);
+    expect(props.userId).toBe("u1");
+    expect(props.people.map((p) => [p.id, p.first_name])).toEqual([["u1", "Henry"], ["u3", "Chloe"]]);
+    expect(props.statuses).toEqual({ u1: null, u3: "no" });
+  });
+
+  it("reads names once, and lists only the people coming under Who's coming", async () => {
+    household = { data: ["u1", "u2", "u3"], error: null };
+    const elements = await render();
+    expect(namesAsked).toEqual(["u2", "u1", "u3"]);
+    const strip = elements.find((e) => e.type === AttendeeStrip)?.props as { attendees: { id: string }[] };
+    expect(strip.attendees.map((a) => a.id)).toEqual(["u2"]);
+  });
+
+  it("shows the replies as unavailable, not as a household of one, when the household read fails", async () => {
+    household = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(types).toContain(ErrorState);
+    expect(types).not.toContain(EventAnswer);
+  });
+
+  it("asks for no household once the event has ended, and still shows who came", async () => {
+    events.e1 = { ...EVENT, start_time: new Date(Date.now() - 7 * 86400000).toISOString() };
+    household = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(rpcCalls).toEqual([]);
+    expect(types).not.toContain(EventAnswer);
+    expect(types).toContain(AttendeeStrip);
   });
 });
 
@@ -219,7 +280,7 @@ describe("EventDetailPage reply date", () => {
     edited = { data: null, error: FAILED };
     const types = (await render("s1", SUNDAY)).map((e) => e.type);
     expect(types).toContain(ErrorState);
-    expect(types).not.toContain(RsvpControl);
+    expect(types).not.toContain(EventAnswer);
   });
 
   it("shows no replies error when that read fails on a series that takes no replies", async () => {
@@ -227,6 +288,6 @@ describe("EventDetailPage reply date", () => {
     edited = { data: null, error: FAILED };
     const types = (await render("s1", SUNDAY)).map((e) => e.type);
     expect(types).not.toContain(ErrorState);
-    expect(types).not.toContain(RsvpControl);
+    expect(types).not.toContain(EventAnswer);
   });
 });

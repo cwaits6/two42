@@ -3,7 +3,9 @@
 # button and no event actions. A leader and the church admin lead the group
 # the app opens on, so they add an event, edit its title from the event's
 # menu, and delete it again, with a screenshot of the form, the menu and the
-# delete confirmation. SHOT names the screenshots.
+# delete confirmation. The member and the leader each have a spouse in the
+# group and answer the event for both of them; the church admin has no household
+# and gets no chooser. SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -31,14 +33,6 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - tapOn: ".*Weekly Group Meeting.*"
-      - scrollUntilVisible:
-          element:
-            id: "event-subscribe"
-          direction: DOWN
-          timeout: 60000
-          visibilityPercentage: 10
-      - assertNotVisible: "Event actions"
-      - takeScreenshot: ${SHOT}-2-event
 - runFlow:
     when:
       true: ${ROLE != 'member'}
@@ -89,6 +83,90 @@ appId: app.two42.mobile
           visible: "Practice potluck"
           timeout: 30000
       - takeScreenshot: ${SHOT}-6-event-saved
+- runFlow:
+    when:
+      true: ${ROLE != 'admin'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "event-reply-no"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Who is this reply for."
+      - assertNotVisible:
+          id: "household-summary"
+      - tapOn:
+          id: "event-reply-no"
+      - extendedWaitUntil:
+          visible: "Can.t go: You"
+          timeout: 10000
+      - assertVisible:
+          id: "event-reply-no"
+          selected: true
+      # The spouse has no answer, so with both chosen no answer shows as chosen.
+      - tapOn:
+          id: "reply-for-other"
+      - assertNotVisible:
+          id: "event-reply-.*"
+          selected: true
+      - takeScreenshot: ${SHOT}-household-1-mixed
+      - tapOn:
+          id: "event-reply-yes"
+      - extendedWaitUntil:
+          visible: "Going: You and (Caleb|Chloe)"
+          timeout: 10000
+      - assertVisible:
+          id: "event-reply-yes"
+          selected: true
+      - scrollUntilVisible:
+          element:
+            text: "2 going"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-household-2-both-going
+      - scrollUntilVisible:
+          element:
+            id: "reply-for-you"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "reply-for-you"
+      - tapOn:
+          id: "event-reply-maybe"
+      - extendedWaitUntil:
+          visible: "Maybe: (Caleb|Chloe)"
+          timeout: 10000
+      - assertVisible: "Going: You"
+      - tapOn:
+          id: "reply-for-other"
+      - assertVisible: "Choose who this reply is for."
+      - takeScreenshot: ${SHOT}-household-3-nobody
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - assertNotVisible: "Who is this reply for."
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "event-subscribe"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - assertNotVisible: "Event actions"
+      - takeScreenshot: ${SHOT}-2-event
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
       - tapOn: "Event actions"
       - extendedWaitUntil:
           visible: "Delete event"
