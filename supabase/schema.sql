@@ -4632,6 +4632,12 @@ begin
   where r.org_id = _org and r.profile_id = _member
   on conflict on constraint supper_replies_pkey do nothing;
 
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+  select _org, r.event_id, _account, r.status, r.occurrence_date
+  from public.rsvps r
+  where r.org_id = _org and r.user_id = _member
+  on conflict (event_id, user_id, occurrence_date) do nothing;
+
   insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
   select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
   from public.class_teachers t
@@ -4654,7 +4660,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
@@ -5420,6 +5426,29 @@ ALTER FUNCTION "public"."my_group_permissions"("_org_id" "uuid") OWNER TO "postg
 
 
 COMMENT ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") IS 'The caller''s permissions in each of their groups in _org_id, which must be their own org (otherwise no rows). Security invoker; every row is decided by has_group_permission().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") RETURNS "uuid"[]
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(pg_catalog.array_agg(p.id), '{}')
+  from public.profiles p
+  join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id
+  where gm.group_id = _group_id
+    and p.org_id = public.app_current_org_id()
+    and p.role <> 'pending'
+    -- A caller with no household compares with null, which matches nobody.
+    and (p.id = auth.uid() or p.family_id = public.current_family_id())
+    and public.is_group_member(_group_id);
+$$;
+
+
+ALTER FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") IS 'The profile ids the caller can answer an event of this group for: their own and those of their household who are non-pending members of the group. Empty for anyone who is not an active member of the group. Household and org come from auth.uid()''s own profiles row (app_current_org_id()), never from the caller.';
 
 
 
@@ -8740,6 +8769,74 @@ ALTER FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date"
 
 
 COMMENT ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") IS 'Sets the signed-in person''s reply to one date of an event, or clears it when _status is null or left out. SECURITY INVOKER: tenant anchor is auth.uid() under the rsvps policies and their restrictive org isolation; an event the caller cannot see raises 42501.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_current_org_id();
+  _group uuid;
+  _series uuid;
+begin
+  if auth.uid() is null or _org is null then
+    raise exception 'a reply needs a signed-in person' using errcode = '42501';
+  end if;
+  if _occurrence_date is null then
+    raise exception 'a reply needs a date' using errcode = '22023';
+  end if;
+  if coalesce(pg_catalog.cardinality(_profile_ids), 0) = 0 then
+    raise exception 'a reply needs someone to answer for' using errcode = '22023';
+  end if;
+
+  select e.group_id, e.series_id into _group, _series
+  from public.events e
+  where e.id = _event_id and e.org_id = _org and public.is_group_member(e.group_id);
+  if not found then
+    raise exception 'event % not found', _event_id using errcode = '42501';
+  end if;
+  if _series is not null then
+    raise exception 'a reply names the series, not a date edited on its own' using errcode = '22023';
+  end if;
+
+  -- Waits out a member_without_account_link_confirm() of anyone named, which
+  -- would otherwise delete a reply saved after it copied theirs. Members without
+  -- an account are locked first, the order that function locks in.
+  perform 1
+  from public.profiles p
+  where p.org_id = _org and p.id = any (_profile_ids)
+  order by p.has_login, p.id
+  for key share;
+
+  -- After the lock, so a member linked while it waited is no longer offered.
+  if (_profile_ids operator(pg_catalog.<@) public.my_household_profile_ids(_group)) is not true then
+    raise exception 'a reply is only for people of your household in the group' using errcode = '42501';
+  end if;
+
+  if _status is null then
+    delete from public.rsvps r
+    where r.org_id = _org
+      and r.event_id = _event_id
+      and r.occurrence_date = _occurrence_date
+      and r.user_id = any (_profile_ids);
+    return;
+  end if;
+
+  -- distinct: one insert cannot update the same row twice.
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+  select distinct _org, _event_id, person, _status, _occurrence_date
+  from pg_catalog.unnest(_profile_ids) as person
+  on conflict (event_id, user_id, occurrence_date) do update set status = excluded.status;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text") IS 'Sets or clears (no _status) the reply of each named person to one date of an event, all or none. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for no people, no date or a date edited on its own. The only path that writes another person''s rsvps row.';
 
 
 
@@ -19931,6 +20028,12 @@ GRANT ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") TO "serv
 
 
 
+REVOKE ALL ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."org_directory_visible"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."org_directory_visible"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."org_directory_visible"() TO "service_role";
@@ -20384,6 +20487,12 @@ GRANT ALL ON FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_gro
 REVOKE ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text") TO "service_role";
 
 
 
