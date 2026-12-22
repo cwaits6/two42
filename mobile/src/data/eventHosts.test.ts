@@ -43,7 +43,10 @@ describe("what someone may do to an event", () => {
 
 it("lists the group's members by last name", async () => {
   const { client, queries } = recordingClient({
-    group_members: ok([{ profiles: { ...person("a", "Young"), role: "member" } }, { profiles: { ...person("b", "Adams"), role: "admin" } }]),
+    group_members: [
+      ok([{ profiles: { ...person("a", "Young"), role: "member" } }, { profiles: { ...person("b", "Adams"), role: "admin" } }]),
+      ok([]),
+    ],
   });
   expect(await createSupabaseEventHosts(client).coHostCandidates(viewer, "g1")).toEqual([person("b", "Adams"), person("a", "Young")]);
   expect(queries.group_members[0]).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "group_id", "g1"]]));

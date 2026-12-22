@@ -127,6 +127,12 @@ export function EditEventForm({
   const [reminderDays, setReminderDays] = useState(event.reminder_days_before);
   // Held here because the section unmounts while "This date only" is picked.
   const [changedCoHosts, setChangedCoHosts] = useState<CoHost[] | null>(null);
+  // A newer read replaces the local list; a failed one leaves it in place.
+  const [readCoHosts, setReadCoHosts] = useState(coHosts);
+  if (coHosts && coHosts !== readCoHosts) {
+    setReadCoHosts(coHosts);
+    setChangedCoHosts(null);
+  }
   const [loading, setLoading] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>("all");

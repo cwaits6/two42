@@ -702,7 +702,7 @@ export function createDemoBackend(): Backend {
     person: (id) => ({ id, ...named(id), avatar_url: photoOf(id) }),
     members: (groupId) =>
       inGroup(groupId)
-        .filter((p) => p.email)
+        .filter(signsIn)
         .map((p) => ({ id: p.id, ...named(p.id), avatar_url: photoOf(p.id) }))
         .sort(byLastName),
   });
@@ -822,6 +822,7 @@ export function createDemoBackend(): Backend {
     state.deletedAccounts.add(id);
     for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
     replies.delete(id);
+    for (const [eventId, maker] of eventMakers) if (maker === id) eventMakers.delete(eventId);
     for (const people of praying.values()) people.delete(id);
     const asked = new Set(prayer.filter((r) => r.authorId === id).map((r) => r.id));
     prayer.splice(0, prayer.length, ...prayer.filter((r) => !asked.has(r.id)));

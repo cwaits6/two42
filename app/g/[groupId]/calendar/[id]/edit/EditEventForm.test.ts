@@ -108,24 +108,26 @@ async function mount(shown: Event = event, canDelete = true) {
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted = { root, container };
-  await act(async () =>
-    root.render(
-      createElement(EditEventForm, {
-        groupId: "g1",
-        event: shown,
-        timeZone: "America/Chicago",
-        groupSharing: { joinDetails: false, notes: true, location: true },
-        groupRemindersOff: false,
-        coHosts: shown.series_id ? null : [],
-        canDelete,
-      })
-    )
-  );
+  const render = (coHosts: { id: string; person: null }[] | null) =>
+    act(async () =>
+      root.render(
+        createElement(EditEventForm, {
+          groupId: "g1",
+          event: shown,
+          timeZone: "America/Chicago",
+          groupSharing: { joinDetails: false, notes: true, location: true },
+          groupRemindersOff: false,
+          coHosts,
+          canDelete,
+        })
+      )
+    );
+  await render(shown.series_id ? null : []);
   const submit = () =>
     act(async () =>
       container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
     );
-  return { container, submit };
+  return { container, submit, render };
 }
 
 const pickScope = (container: HTMLElement, scope: "This date only" | "Every date") =>
@@ -285,6 +287,17 @@ describe("EditEventForm on every date of a repeating event", () => {
     const row = update.mock.calls[0][0] as Record<string, unknown>;
     expect(row).not.toHaveProperty("start_time");
     expect(row).not.toHaveProperty("end_time");
+  });
+});
+
+describe("EditEventForm co-hosts", () => {
+  it("lists a newer read over its own changes, and keeps them when a read fails", async () => {
+    const { render } = await mount();
+    await act(async () => section!.onChange((held) => [...held, { id: "u3" }]));
+    await render(null);
+    expect(section!.coHosts).toEqual([{ id: "u3" }]);
+    await render([{ id: "u3", person: null }, { id: "u4", person: null }]);
+    expect(section!.coHosts!.map((h) => h.id)).toEqual(["u3", "u4"]);
   });
 });
 

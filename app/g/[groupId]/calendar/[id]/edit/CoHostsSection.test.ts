@@ -20,7 +20,16 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) =>
       table === "group_members"
-        ? { select: () => ({ eq: () => ({ in: async () => members }) }) }
+        ? {
+            // One page of members, then the empty page that ends the read.
+            select: () => ({
+              eq: () => ({
+                in: () => ({
+                  order: () => ({ range: async (from: number) => (from === 0 ? members : { data: [], error: null }) }),
+                }),
+              }),
+            }),
+          }
         : {
             insert: async (row: unknown) => insert(row),
             delete: () => {

@@ -27,7 +27,7 @@ export async function getEventAccess(
   ]);
   const error = manage.error ?? remove.error;
   if (error) {
-    logError("Failed to check who can change the event", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: eventId } });
+    logError("Failed to check who can change the event", error, { ids: { event: eventId } });
     return "failed";
   }
   return { canManage: manage.data === true, canDelete: remove.data === true };
@@ -50,7 +50,7 @@ export async function getEventHosts(
     .order("profile_id", { referencedTable: "event_hosts" })
     .maybeSingle();
   if (error || !data) {
-    logError("Failed to load the event's hosts", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]", ids: { event: event.id } });
+    logError("Failed to load the event's hosts", error ?? { code: "no_rows" }, { ids: { event: event.id } });
     return null;
   }
   // The to-one embeds read as arrays in the inferred type.

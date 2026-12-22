@@ -114,7 +114,7 @@ export function EventFormScreen({
       ]);
       return { settings, event, canDelete: access.canDelete };
     },
-    [groupId, eventId ?? "", manages],
+    [groupId, eventId ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
   );
 

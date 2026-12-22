@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
 import { ADD_FAILED, byLastName, REMOVE_FAILED, type CoHost, type EventHosts, type HostPerson } from "@/shared/coHosts";
+import { fetchAll } from "@/shared/fetchAll";
 import { STORED_MEMBER_ROLES } from "@/shared/roles";
 
 import { ReadError, type WriteResult } from "./backend";
@@ -64,12 +65,16 @@ export async function readEventAccess(client: SupabaseClient, eventId: string): 
 }
 
 export async function coHostCandidates(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<HostPerson[]> {
-  const { data, error } = await client
-    .from("group_members")
-    .select(`profiles!inner(${HOST_COLUMNS}, role)`)
-    .eq("org_id", viewer.orgId)
-    .eq("group_id", groupId)
-    .in("profiles.role", STORED_MEMBER_ROLES);
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("group_members")
+      .select(`profiles!inner(${HOST_COLUMNS}, role)`)
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .in("profiles.role", STORED_MEMBER_ROLES)
+      .order("profile_id")
+      .range(from, to),
+  );
   if (error) throw new ReadError(logError("Group members read failed", error, { route: EDIT_ROUTE, step: "group_members" }));
   return ((data ?? []) as unknown as { profiles: HostPerson & { role?: string } }[])
     .map(({ profiles: { role: _role, ...person } }) => person)

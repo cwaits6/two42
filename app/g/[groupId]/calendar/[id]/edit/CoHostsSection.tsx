@@ -30,6 +30,7 @@ import { displayName } from "@/lib/names";
 import { STORED_MEMBER_ROLES } from "@/lib/roles";
 import { mintSignedUrls } from "@/lib/storage/upload";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { PersonAvatar } from "../_components/PersonAvatar";
 
 const UNIQUE_VIOLATION = "23505";
@@ -59,11 +60,15 @@ export function CoHostsSection({ groupId, eventId, makerId, coHosts, onChange, c
 
   const loadPeople = async () => {
     setPeopleFailed(false);
-    const { data, error } = await supabase
-      .from("group_members")
-      .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
-      .eq("group_id", groupId)
-      .in("profiles.role", STORED_MEMBER_ROLES);
+    const { data, error } = await fetchAll((from, to) =>
+      supabase
+        .from("group_members")
+        .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
+        .eq("group_id", groupId)
+        .in("profiles.role", STORED_MEMBER_ROLES)
+        .order("profile_id")
+        .range(from, to),
+    );
     if (error) {
       logError("Failed to load the group's members", error, { route: "/g/[groupId]/calendar/[id]/edit" });
       setPeopleFailed(true);
