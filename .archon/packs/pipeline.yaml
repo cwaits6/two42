@@ -14,3 +14,8 @@ settings:
   # A change to the phone app passes the local simulator check on its head before it merges.
   device_check: cd mobile && npm run ios:check
   device_paths: mobile/
+  # The iPhone jobs wait hours for one of GitHub's few Macs, so they never hold up a merge;
+  # device_check is the gate. One that ran and failed still goes to the maintainer.
+  advisory_checks: simulator,iOS
+  # One review is enough: the first of these that has a review left.
+  reviewers: coderabbit,coderabbit-cli,kody
