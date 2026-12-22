@@ -88,18 +88,19 @@ export function CoHostsSection({ groupId, eventId, makerId, coHosts, onChange, c
 
   /** One write at a time. The tapped row leaves the page, so focus goes back to Add co-host. */
   const write = async (save: () => Promise<boolean>, failed: string, change: (held: CoHost[]) => CoHost[]) => {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true);
     const saved = await save();
     setBusy(false);
     if (!saved) {
       toast.error(failed);
-      return;
+      return false;
     }
     onChange(change);
     setQuery("");
     toggle.current?.focus({ preventScroll: true });
     router.refresh();
+    return true;
   };
 
   const add = (person: HostPerson) =>
@@ -116,8 +117,8 @@ export function CoHostsSection({ groupId, eventId, makerId, coHosts, onChange, c
       (held) => [...held.filter((h) => h.id !== person.id), { id: person.id, person }],
     );
 
-  const remove = (id: string) =>
-    write(
+  const remove = async (id: string) => {
+    const removed = await write(
       async () => {
         const { data, error } = await supabase
           .from("event_hosts")
@@ -132,6 +133,9 @@ export function CoHostsSection({ groupId, eventId, makerId, coHosts, onChange, c
       REMOVE_FAILED,
       (held) => held.filter((h) => h.id !== id),
     );
+    // The remove may have landed and only its answer been lost.
+    if (!removed) router.refresh();
+  };
 
   const choices =
     people && coHosts

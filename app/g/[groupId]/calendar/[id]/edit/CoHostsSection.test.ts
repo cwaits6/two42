@@ -10,9 +10,10 @@ type Answer = { data?: unknown; error: { code: string } | null };
 const insert = vi.fn<(row: unknown) => Answer>();
 const remove = vi.fn<(filters: Record<string, string>) => Answer>();
 const toastError = vi.fn();
+const refresh = vi.fn();
 let members: Answer;
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("sonner", () => ({ toast: { error: (message: string) => toastError(message) } }));
 vi.mock("@/lib/analytics/recordUsage", () => ({ recordUsage: async () => {} }));
 vi.mock("@/lib/storage/upload", () => ({ mintSignedUrls: async (urls: (string | null)[]) => urls }));
@@ -114,6 +115,7 @@ beforeEach(() => {
   insert.mockReset().mockReturnValue({ error: null });
   remove.mockReset().mockReturnValue({ data: [{ profile_id: "p1" }], error: null });
   toastError.mockReset();
+  refresh.mockReset();
   submitted.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -193,6 +195,8 @@ describe("CoHostsSection", () => {
     await press(container, "Remove Person1 Last1");
     expect(toastError).toHaveBeenCalledWith("Couldn't remove the co-host. Try again.");
     expect(buttons(container)).toContain("Remove Person1 Last1");
+    // It may have landed all the same, so the page reads the co-hosts again.
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("gives a co-host the list and no way to change it", async () => {

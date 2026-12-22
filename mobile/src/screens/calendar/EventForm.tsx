@@ -185,12 +185,14 @@ function EventFormBody({
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [coHostPending, setCoHostPending] = useState(false);
+  const pending = saving || coHostPending;
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
 
   // A swipe down would close the sheet without asking; with changes to lose, only Cancel closes it.
   useEffect(() => {
-    navigation.setOptions({ gestureEnabled: !dirty && !saving });
-  }, [navigation, dirty, saving]);
+    navigation.setOptions({ gestureEnabled: !dirty && !pending });
+  }, [navigation, dirty, pending]);
 
   const editing = !!event;
   const series = !!event && isSeries(event);
@@ -258,7 +260,7 @@ function EventFormBody({
   }
 
   function save() {
-    if (saving) return;
+    if (pending) return;
     if (!event) return void add();
     if (!series || !occurrence) return void saveEvery();
     const found = editEventErrors(values, true);
@@ -290,12 +292,12 @@ function EventFormBody({
       <Stack.Screen options={{ title }} />
       <Stack.Toolbar placement="left">
         {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
-        <Stack.Toolbar.Button disabled={saving} onPress={cancel}>
+        <Stack.Toolbar.Button disabled={pending} onPress={cancel}>
           Cancel
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" disabled={saving} onPress={save}>
+        <Stack.Toolbar.Button variant="done" disabled={pending} onPress={save}>
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
@@ -384,7 +386,16 @@ function EventFormBody({
         </Card>
 
         {/* Kept on the series, so the form for a moved date only says where to find them. */}
-        {event && !moved ? <CoHosts viewer={viewer} groupId={group.groupId} eventId={event.id} canChange={canDelete} /> : null}
+        {event && !moved ? (
+          <CoHosts
+            viewer={viewer}
+            groupId={group.groupId}
+            eventId={event.id}
+            canChange={canDelete}
+            disabled={saving}
+            onBusyChange={setCoHostPending}
+          />
+        ) : null}
         {moved ? (
           <Text variant="callout" color={colors.muted}>
             {WHOLE_EVENT_LINE}

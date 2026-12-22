@@ -196,6 +196,10 @@ select is(pg_temp.try(pg_temp.fx(who), pg_temp.one_date('study', true)), want, f
 from (values ('cole', '42501'), ('mia', 'rows:1'), ('manager', 'rows:1')) v(who, want);
 select is(pg_temp.try(pg_temp.fx(who), pg_temp.set_event('moved', 'is_cancelled = true')), want, format('%s deletes a moved date: %s', who, want))
 from (values ('cole', '42501'), ('mia', 'rows:1'), ('manager', 'rows:1')) v(who, want);
+update public.events set is_cancelled = true where id = pg_temp.fx('moved');
+select is(pg_temp.try(pg_temp.fx(who), pg_temp.set_event('moved', 'is_cancelled = false')), want, format('%s restores a deleted date: %s', who, want))
+from (values ('cole', 'rows:0'), ('mia', 'rows:1'), ('manager', 'rows:1')) v(who, want);
+update public.events set is_cancelled = false where id = pg_temp.fx('moved');
 
 -- ── What a host can't rewrite ───────────────────────────────────────────────
 select is(pg_temp.try(pg_temp.fx(who), pg_temp.set_event(ev, setting)), want, format('%s sets %s on %s: %s', who, setting, ev, want))

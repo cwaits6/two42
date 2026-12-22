@@ -334,6 +334,30 @@ describe("Co-hosts on the form", () => {
     expect(screen.getByText("Couldn't add the co-host. Try again.")).toBeTruthy();
     expect(screen.queryByLabelText("Remove Person3 Last3")).toBeNull();
   });
+
+  it("reads the list again after a failed remove, in case it landed", async () => {
+    jest.mocked(backend.eventHosts).mockResolvedValueOnce({ maker: host(0), coHosts: [host(1)] });
+    jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: false, message: "Couldn't remove the co-host. Try again." });
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+    await act(async () => {});
+    expect(screen.getByText("Couldn't remove the co-host. Try again.")).toBeTruthy();
+    expect(screen.queryByText("Person1 Last1")).toBeNull();
+  });
+
+  it("holds Save while a change is pending, so a refusal is seen", async () => {
+    let answer: (result: { ok: false; message: string }) => void = () => {};
+    jest.mocked(backend.addCoHost).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    await openAdd();
+    await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
+    await fireEvent.press(screen.getByText("Save"));
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: false, message: "Couldn't add the co-host. Try again." }));
+    expect(screen.getByText("Couldn't add the co-host. Try again.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalled();
+  });
 });
 
 describe("the event's actions", () => {

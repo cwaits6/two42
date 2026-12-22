@@ -152,12 +152,15 @@ create policy "Calendar managers and hosts can insert events" on public.events
     )
   );
 
--- Cancelling a one-date row deletes that date.
+-- Cancelling a one-date row deletes that date, so restoring one takes the same check.
 create policy "Calendar managers and hosts can update events" on public.events
   for update to authenticated
   using (
     org_id = (select public.app_request_org_id())
-    and (public.has_group_permission(group_id, 'calendar') or public.can_manage_event(id))
+    and (
+      public.has_group_permission(group_id, 'calendar')
+      or (public.can_manage_event(id) and (not is_cancelled or public.can_delete_event(id)))
+    )
   )
   with check (
     org_id = (select public.app_request_org_id())

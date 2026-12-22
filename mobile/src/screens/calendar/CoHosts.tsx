@@ -115,23 +115,30 @@ export function CoHosts({
   groupId,
   eventId,
   canChange,
+  disabled,
+  onBusyChange,
 }: {
   viewer: Viewer;
   groupId: string;
   eventId: string;
   canChange: boolean;
+  disabled: boolean;
+  /** A refusal shows here, so the form stays open while a write is pending. */
+  onBusyChange: (busy: boolean) => void;
 }) {
-  const { state, reload, updateData } = useLoad(() => backend.eventHosts(viewer, groupId, eventId), [groupId, eventId], ROUTE);
+  const { state, reload, refresh, updateData } = useLoad(() => backend.eventHosts(viewer, groupId, eventId), [groupId, eventId], ROUTE);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
   async function write(save: () => Promise<WriteResult>, change: (held: CoHost[]) => CoHost[]): Promise<boolean> {
-    if (busy) return false;
+    if (busy || disabled) return false;
     setBusy(true);
+    onBusyChange(true);
     setFailure(null);
     const result = await save();
     setBusy(false);
+    onBusyChange(false);
     if (!result.ok) {
       setFailure(result.message);
       return false;
@@ -141,11 +148,17 @@ export function CoHosts({
     return true;
   }
 
-  const remove = (id: string) =>
-    write(
+  async function remove(id: string) {
+    const removed = await write(
       () => backend.removeCoHost(viewer, groupId, eventId, id),
       (held) => held.filter((h) => h.id !== id),
     );
+    // The remove may have landed and only its answer been lost.
+    if (!removed) {
+      refresh();
+      publishEventChange("saved");
+    }
+  }
 
   return (
     <Card testID="co-hosts">
@@ -174,8 +187,8 @@ export function CoHosts({
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={removeLabel(person)}
-                        accessibilityState={{ disabled: busy }}
-                        disabled={busy}
+                        accessibilityState={{ disabled: busy || disabled }}
+                        disabled={busy || disabled}
                         onPress={() => void remove(id)}
                         style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
                       >
@@ -201,7 +214,7 @@ export function CoHosts({
               viewer={viewer}
               groupId={groupId}
               hosts={state.data}
-              busy={busy}
+              busy={busy || disabled}
               onAdd={(person) =>
                 write(
                   () => backend.addCoHost(viewer, groupId, eventId, person.id),
