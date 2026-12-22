@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 
+import { checkedStateName } from "./stateName";
 import { fromBase64, toBase64 } from "./wire";
 
 // A device's exported state holds its private keys, so it lives only in the
@@ -15,8 +16,6 @@ const OPTIONS: SecureStore.SecureStoreOptions = {
 // A stored item stays under the size some Android versions warn about.
 const PIECE_LENGTH = 1800;
 
-const NAME = /^[A-Za-z0-9_-]{1,40}$/;
-
 type Pieces = { generation: number; pieces: number };
 
 // `stale` names every set of pieces that is not the current state: one being
@@ -31,11 +30,6 @@ function manifestKey(name: string): string {
 
 function pieceKey(name: string, generation: number, piece: number): string {
   return `mls.${name}.${generation}.${piece}`;
-}
-
-function checked(name: string): string {
-  if (!NAME.test(name)) throw new Error("An MLS state name is letters, digits, - and _ only.");
-  return name;
 }
 
 function isPieces(value: unknown): value is Pieces {
@@ -83,7 +77,7 @@ async function deletePieces(name: string, sets: readonly Pieces[]): Promise<void
 const turns = new Map<string, Promise<void>>();
 
 function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
-  checked(name);
+  checkedStateName(name);
   const result = (turns.get(name) ?? Promise.resolve()).then(work);
   const settled = result.then(
     () => undefined,

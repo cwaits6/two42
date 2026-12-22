@@ -1,6 +1,6 @@
 import { logError, logWarn } from "@/log";
 
-import { backupKeyName, BACKUP_RECORD_FILE, KEY_LENGTH, savedKey } from "./backup";
+import { backupKeyIdName, backupKeyName, BACKUP_RECORD_FILE, KEY_LENGTH, parseHeldKeyId, savedKey } from "./backup";
 import { BACKUP_AFTER_MS } from "./index";
 import { fakeChurch, phone, settled } from "./testWorld";
 
@@ -8,6 +8,7 @@ jest.mock("@/log", () => ({ logError: jest.fn(() => "ref"), logWarn: jest.fn(), 
 
 const ANN = "a0000000-0000-4000-8000-000000000001";
 const BEN = "b0000000-0000-4000-8000-000000000002";
+const NOT_BACKED_UP = { ok: false, message: "Couldn’t back up your messages. Try again." };
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new TextEncoder().encode("JFIF"), 0xff, 0xd9]);
 const text = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes);
 
@@ -41,6 +42,14 @@ async function talking() {
   annSide.send("Dinner", [], { photos: [{ uri: "file:///picked.jpg", w: 2048, h: 1536 }] });
   await settled();
   return { c, ann, ben, a, b, id, annSide, benSide };
+}
+
+/** Whether `key` opens Ann's stored backup, tried on a phone that has never had it. */
+async function opens(c: ReturnType<typeof fakeChurch>, key: string, seed: number) {
+  const later = phone(c, ANN, seed);
+  const l = later.start();
+  await l.setUpMessages(later.viewer);
+  return l.restoreBackup(later.viewer, key);
 }
 
 describe("backing up", () => {
@@ -113,9 +122,9 @@ describe("backing up", () => {
     const first = c.backups.get(ANN);
     benSide.send("One more", []);
     await settled();
-    ann.online.value = false;
-    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
-    ann.online.value = true;
+    ann.refuseBackups.value = true;
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toEqual(NOT_BACKED_UP);
+    ann.refuseBackups.value = false;
     ann.advance(BACKUP_AFTER_MS);
     await settled();
     expect(c.backups.get(ANN)).not.toBe(first);
@@ -157,23 +166,57 @@ describe("backing up", () => {
     await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
   });
 
-  it("isn't on when the first backup couldn't be stored", async () => {
-    const { ann, a } = await talking();
-    ann.online.value = false;
-    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
-    ann.online.value = true;
+  it("isn't on when the server refuses the first backup, and a second try works", async () => {
+    const { c, ann, a } = await talking();
+    ann.refuseBackups.value = true;
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toEqual(NOT_BACKED_UP);
     await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
     expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
+    expect(ann.keychain.has(backupKeyIdName(ANN))).toBe(false);
+    ann.refuseBackups.value = false;
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("not on");
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    await expect(opens(c, made.key, 4)).resolves.toEqual({ ok: true });
   });
 
-  it("keeps the old key and backup on when a new key can't be stored", async () => {
+  it.each(["sealing", "saving the key's id"])("isn't on when %s fails on the phone before the upload", async (step) => {
+    const { c, ann, a } = await talking();
+    const { backupSeal, saveState } = ann.mls;
+    if (step === "sealing") {
+      ann.mls.backupSeal = async () => {
+        throw new Error("no memory");
+      };
+    } else {
+      ann.mls.saveState = async (name, bytes) => {
+        if (name === backupKeyIdName(ANN)) throw new Error("keychain write failed");
+        return saveState(name, bytes);
+      };
+    }
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toEqual(NOT_BACKED_UP);
+    expect(c.backups.has(ANN)).toBe(false);
+    expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
+    Object.assign(ann.mls, { backupSeal, saveState });
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each(["the server refuses it", "sealing it fails"])("keeps the old key and backup on when a new key can't be stored because %s", async (cause) => {
     const { c, ann, a, benSide } = await talking();
     const first = await a.turnOnBackup(ann.viewer);
     if (!first.ok) throw new Error("not on");
     ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
-    ann.online.value = false;
-    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
-    ann.online.value = true;
+    const { backupSeal } = ann.mls;
+    if (cause === "sealing it fails") {
+      ann.mls.backupSeal = async () => {
+        throw new Error("no memory");
+      };
+    } else {
+      ann.refuseBackups.value = true;
+    }
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toEqual(NOT_BACKED_UP);
+    ann.mls.backupSeal = backupSeal;
+    ann.refuseBackups.value = false;
     await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
     expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(first.key);
     const stored = c.backups.get(ANN);
@@ -182,10 +225,40 @@ describe("backing up", () => {
     ann.advance(BACKUP_AFTER_MS);
     await settled();
     expect(c.backups.get(ANN)).not.toBe(stored);
-    const later = phone(c, ANN, 4);
-    const l = later.start();
-    await l.setUpMessages(later.viewer);
-    await expect(l.restoreBackup(later.viewer, first.key)).resolves.toEqual({ ok: true });
+    await expect(opens(c, first.key, 4)).resolves.toEqual({ ok: true });
+  });
+
+  it("gives the person their key when the phone fails after the server stored the backup", async () => {
+    const { c, ann, a } = await talking();
+    const { saveState } = ann.mls;
+    const confirmed = () => parseHeldKeyId(ann.keychain.get(backupKeyIdName(ANN)) ?? null)?.confirmed;
+    ann.mls.saveState = async (name, bytes) => {
+      if (name === backupKeyIdName(ANN) && parseHeldKeyId(bytes)?.confirmed) throw new Error("keychain write failed");
+      return saveState(name, bytes);
+    };
+    const made = await a.turnOnBackup(ann.viewer);
+    ann.mls.saveState = saveState;
+    if (!made.ok) throw new Error("not on");
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    await expect(opens(c, made.key, 4)).resolves.toEqual({ ok: true });
+    expect(confirmed()).toBe(false);
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(confirmed()).toBe(true);
+    await expect(opens(c, made.key, 5)).resolves.toEqual({ ok: true });
+  });
+
+  it("gives the person their key when the server never answers, and uploads the backup later", async () => {
+    const { c, ann, a } = await talking();
+    ann.online.value = false;
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("not on");
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    expect(c.backups.has(ANN)).toBe(false);
+    ann.online.value = true;
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    await expect(opens(c, made.key, 4)).resolves.toEqual({ ok: true });
   });
 
   it("keeps a new key whose backup record couldn't be written, and writes the record before the next upload", async () => {

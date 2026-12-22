@@ -2,6 +2,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypt
 
 import type { Viewer } from "@/data/types";
 
+import { checkedStateName } from "../../../modules/two42-mls/src/stateName";
+
 import type { Mls, Processed } from "./device";
 import { memoryFolder } from "./files";
 import { createMessages, type Foreground } from "./index";
@@ -187,11 +189,11 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
     },
     keyPackageIdentity: async (keyPackage) => new TextEncoder().encode(dec(keyPackage).kp as string),
     async saveState(name, bytes) {
-      keychain.set(name, bytes);
+      keychain.set(checkedStateName(name), bytes);
     },
-    loadState: async (name) => keychain.get(name) ?? null,
+    loadState: async (name) => keychain.get(checkedStateName(name)) ?? null,
     async deleteState(name) {
-      keychain.delete(name);
+      keychain.delete(checkedStateName(name));
     },
     // Stands in for Argon2id and AES-256-GCM: a wrong key fails the tag, as it does in the library.
     async backupSeal(key, plaintext) {
@@ -328,6 +330,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     const signedInAs: { value: string | null } = { value: profileId };
     /** Stores what was sent and then loses the answer, once. */
     const loseNextAnswer = { value: false };
+    /** While set, the server answers a backup sealed with a new key with a no. */
+    const refuseBackups = { value: false };
     /** While set, a send waits for it before the server answers, as on a slow connection. */
     const hold: { value: Promise<void> | null } = { value: null };
     /** While set, the read of who leads a group or team fails. */
@@ -345,7 +349,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return "saved";
       },
       async replaceBackup(_orgId, owner, keyId, sealed) {
-        if (!online.value || owner !== profileId) return "refused";
+        if (!online.value) return "unknown";
+        if (refuseBackups.value || owner !== profileId) return "refused";
         backups.set(owner, sealed.slice());
         backupKeys.set(owner, keyId);
         if (loseNextAnswer.value) {
@@ -598,7 +603,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return () => listeners.delete(onRows);
       },
     };
-    return { server, online, loseNextAnswer, hold, signedInAs, rolesUnreadable };
+    return { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable };
   }
 
   /** What the server does when a church admin removes a message: lists it, and tells each reader. */
@@ -725,7 +730,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     await removeFiles(path);
     for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
   };
-  const { server, online, loseNextAnswer, hold, signedInAs, rolesUnreadable } = church.serverFor(profileId);
+  const { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable } = church.serverFor(profileId);
   const disk = memoryDisk(folder);
   // An app restart drops the old process's live subscriptions, retries and foreground listeners.
   const subscriptions = new Set<() => void>();
@@ -796,6 +801,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     disk,
     online,
     loseNextAnswer,
+    refuseBackups,
     signedInAs,
     hold,
     clock,
