@@ -189,7 +189,7 @@ describe("answering for the household", () => {
       mine,
       household: people,
     };
-    return { event, groupName: "Group A", replies };
+    return { ...detail(mine), replies };
   };
   const me = { ...viewer, firstName: "Henry", lastName: "Mockingham" } as Viewer;
   const onReplied = jest.fn();

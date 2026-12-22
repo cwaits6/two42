@@ -104,7 +104,7 @@ describe("an event's replies", () => {
 
   it("lists who the member can answer for with each one's answer, Can't go included, from the same reads", async () => {
     const { client, calls } = recordingClient({
-      events: [ok(event)],
+      events: [ok(event), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
       rsvps: [ok([reply("u2", "yes"), reply("u3", "no")])],
       my_household_profile_ids: [ok(["u1", "u3"])],
@@ -126,7 +126,7 @@ describe("an event's replies", () => {
 
   it("are unavailable when the household can't be read, not a household of one", async () => {
     const { client } = recordingClient({
-      events: [ok(event)],
+      events: [ok(event), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
       my_household_profile_ids: [{ data: null, error: { message: "boom" } }],
     });
@@ -135,7 +135,7 @@ describe("an event's replies", () => {
 
   it("ask for no household once the event has ended", async () => {
     const { client, calls } = recordingClient({
-      events: [ok({ ...event, start_time: "2020-03-01T00:00:00Z", end_time: "2020-03-01T02:00:00Z" })],
+      events: [ok({ ...event, start_time: "2020-03-01T00:00:00Z", end_time: "2020-03-01T02:00:00Z" }), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
     });
     expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toMatchObject({ household: [] });
