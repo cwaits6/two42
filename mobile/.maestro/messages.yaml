@@ -289,7 +289,7 @@ appId: app.two42.mobile
     visible:
       id: "details-leave"
     timeout: 30000
-- assertVisible: "End-to-end encrypted.*"
+- assertVisible: "End-to-end encrypted with OpenMLS"
 - takeScreenshot: ${SHOT}-8-details
 - tapOn:
     id: "BackButton"
