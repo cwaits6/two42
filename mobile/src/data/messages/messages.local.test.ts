@@ -68,7 +68,18 @@ async function member(email: string) {
     newId: randomUUID,
   });
   const viewer = { userId: row.id, orgId: row.org_id, role: "member", firstName: row.first_name } as Viewer;
-  return { client, messages, viewer, folder };
+  /** Another phone the member signs in on: the same session, with nothing kept from the first. */
+  const newPhone = () => {
+    const other = memoryFolder();
+    return createMessages({
+      server: createMessagesServer(client),
+      mls: fakeMls((path) => other.files.set(path.slice(other.root().length + 1), "(encrypted store)")).mls,
+      folder: other,
+      foreground: { active: () => true, listen: () => () => undefined },
+      newId: randomUUID,
+    });
+  };
+  return { client, messages, viewer, folder, mls, newPhone };
 }
 
 describe("Messages against a local stack", () => {
@@ -86,6 +97,11 @@ describe("Messages against a local stack", () => {
     // A fresh pair each run: an earlier run's phones are gone with their memory.
     await admin.from("conversations").delete().eq("org_id", mia.viewer.orgId).in("kind", ["direct", "chat"]);
     await admin.from("devices").delete().eq("org_id", mia.viewer.orgId).in("profile_id", [mia.viewer.userId, ava.viewer.userId]);
+    // An earlier run's backup would be there to restore, and its tries count toward the five an hour.
+    for (const table of ["messages_backups", "messages_backup_tries"]) {
+      const cleared = await admin.from(table).delete().eq("org_id", mia.viewer.orgId).eq("profile_id", mia.viewer.userId);
+      expect(cleared.error).toBeNull();
+    }
   });
 
   afterAll(async () => {
@@ -121,7 +137,8 @@ describe("Messages against a local stack", () => {
     expect(none.count).toBe(0);
 
     await expect(ava.messages.setUpMessages(ava.viewer)).resolves.toEqual({ ok: true });
-    const [listed] = await ava.messages.conversations(ava.viewer);
+    // The seeded groups' and teams' chats are listed too.
+    const listed = (await ava.messages.conversations(ava.viewer)).find((c) => c.id === id);
     expect(listed).toMatchObject({ id, notJoinedFor: "Mia", preview: null });
 
     stops.push(mia.messages.watchMessages(mia.viewer, () => undefined), ava.messages.watchMessages(ava.viewer, () => undefined));
@@ -167,7 +184,7 @@ describe("Messages against a local stack", () => {
   });
 
   it("stores a retried send once", async () => {
-    const [row] = await mia.messages.conversations(mia.viewer);
+    const row = (await mia.messages.conversations(mia.viewer)).find((c) => c.kind === "direct")!;
     const side = await mia.messages.openConversation(mia.viewer, row.id);
     const before = await admin.from("mls_messages").select("id", { count: "exact", head: true }).eq("org_id", mia.viewer.orgId).eq("conversation_id", row.id);
     side.send("Sent once", []);
@@ -205,5 +222,34 @@ describe("Messages against a local stack", () => {
     await mia.messages.conversations(mia.viewer);
     const pending = await admin.from("conversation_pending_changes").select("id").eq("org_id", mia.viewer.orgId).eq("conversation_id", started.conversationId);
     expect(pending.error).toBeNull();
+  });
+
+  it("turns on backup, restores it on another phone, and a new key replaces the old one", async () => {
+    const started = await mia.messages.startDirect(mia.viewer, ava.viewer.userId);
+    if (!started.ok) throw new Error(started.message);
+    const id = started.conversationId;
+    const first = await mia.messages.turnOnBackup(mia.viewer);
+    if (!first.ok) throw new Error(first.message);
+    await expect(mia.messages.backupOn(mia.viewer)).resolves.toBe(true);
+    const stored = await admin.from("messages_backups").select("ciphertext").eq("org_id", mia.viewer.orgId).eq("profile_id", mia.viewer.userId).single();
+    const bytes = Buffer.from(String((stored.data as { ciphertext: string }).ciphertext).replace(/^\\x/, ""), "hex").toString("latin1");
+    expect(bytes).not.toContain("Welcome");
+    expect(bytes).not.toContain(first.key);
+
+    const second = mia.newPhone();
+    await expect(second.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
+    await expect(second.backupPrompt(mia.viewer)).resolves.toBe("restore");
+    await expect(second.restoreBackup(mia.viewer, first.key)).resolves.toEqual({ ok: true });
+    const texts = (await second.openConversation(mia.viewer, id)).get().messages.map((m) => m.text);
+    expect(texts).toEqual(expect.arrayContaining(["Welcome, Ava", "Thanks @Mia"]));
+
+    // The stand-in's random bytes are fixed; a real phone's never repeat.
+    mia.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    const next = await mia.messages.turnOnBackup(mia.viewer);
+    if (!next.ok) throw new Error(next.message);
+    const third = mia.newPhone();
+    await expect(third.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
+    await expect(third.restoreBackup(mia.viewer, first.key)).resolves.toEqual({ ok: false, why: "wrong_key" });
+    await expect(third.restoreBackup(mia.viewer, next.key)).resolves.toEqual({ ok: true });
   });
 });

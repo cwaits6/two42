@@ -88,6 +88,8 @@ begin
     values (org, grp_b, cal_b, 'B event', now() + interval '3 days', leader_b) returning id into event_b;
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values
     (org, event_a, owner, 'yes', current_date + 3), (org, event_b, leader_b, 'yes', current_date + 3);
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id) values
+    (org, event_a, grp_a, member_a), (org, event_b, grp_b, leader_b);
 
   insert into public.announcements (org_id, group_id, title, content, is_published, author_id) values
     (org, grp_a, 'A news', 'body', true, owner),
@@ -158,7 +160,7 @@ declare
   team_a uuid := current_setting('gs.team_a')::uuid;
   team_b uuid := current_setting('gs.team_b')::uuid;
   own_tables text[] := array[
-    'events', 'event_calendars', 'announcements', 'lectures', 'lecture_series',
+    'events', 'event_calendars', 'event_hosts', 'announcements', 'lectures', 'lecture_series',
     'about_page', 'class_teachers', 'prayer_requests', 'prayer_responses',
     'giving_funds', 'giving_fund_methods', 'group_settings'];
   team_tables text[] := array['serving_signups', 'serving_broadcasts', 'serving_team_settings'];
@@ -193,14 +195,14 @@ end $$;
 select ok(split_part(current_setting('gs.r_' || t), '|', 1)::int >= 1,
   format('non-vacuity: a member of A reads A''s %s', t))
 from unnest(array[
-  'events', 'event_calendars', 'announcements', 'lectures', 'lecture_series',
+  'events', 'event_calendars', 'event_hosts', 'announcements', 'lectures', 'lecture_series',
   'about_page', 'class_teachers', 'prayer_requests', 'prayer_responses',
   'giving_funds', 'giving_fund_methods', 'group_settings',
   'serving_signups', 'serving_team_settings']) as t;
 select is(split_part(current_setting('gs.r_' || t), '|', 2)::int, 0,
   format('a member of A reads no %s of B', t))
 from unnest(array[
-  'events', 'event_calendars', 'announcements', 'lectures', 'lecture_series',
+  'events', 'event_calendars', 'event_hosts', 'announcements', 'lectures', 'lecture_series',
   'about_page', 'class_teachers', 'prayer_requests', 'prayer_responses',
   'giving_funds', 'giving_fund_methods', 'group_settings',
   'serving_signups', 'serving_broadcasts', 'serving_team_settings']) as t;
@@ -208,7 +210,7 @@ select is(split_part(current_setting('gs.r_' || t), '|', 3)::int
           + split_part(current_setting('gs.r_' || t), '|', 4)::int, 0,
   format('an org admin in no group reads no %s of either group', t))
 from unnest(array[
-  'events', 'event_calendars', 'announcements', 'lectures', 'lecture_series',
+  'events', 'event_calendars', 'event_hosts', 'announcements', 'lectures', 'lecture_series',
   'about_page', 'class_teachers', 'prayer_requests', 'prayer_responses',
   'giving_funds', 'giving_fund_methods', 'group_settings',
   'serving_signups', 'serving_broadcasts', 'serving_team_settings']) as t;
@@ -653,7 +655,7 @@ select is(
   (select count(*)::int from pg_policies
     where schemaname = 'public'
       and tablename in (
-        'events', 'event_calendars', 'announcements', 'lectures', 'lecture_series',
+        'events', 'event_calendars', 'event_hosts', 'announcements', 'lectures', 'lecture_series',
         'about_page', 'class_teachers', 'prayer_requests', 'prayer_responses',
         'giving_funds', 'giving_fund_methods', 'group_settings',
         'rsvps', 'serving_signups', 'serving_signup_attendees', 'serving_broadcasts',

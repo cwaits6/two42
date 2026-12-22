@@ -38,10 +38,11 @@ import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import type { HeadCountSettings } from "@/lib/events/headCounts";
-import { WHOLE_EVENT_LINE } from "@/lib/events/wholeEvent";
 import { countUpcomingOccurrences, occurrenceEndTime } from "@/lib/recurrence";
 import { formatEventDate, isoToLocalInput } from "@/lib/time/zone";
+import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
 import type { Event } from "@/lib/types";
+import { CoHostsSection } from "./CoHostsSection";
 import { DeleteEventDialog } from "./DeleteEventDialog";
 import { cancelMovedDate, cancelOccurrence, deleteEvent } from "./deleteEvent";
 import { everyDateTimeChanges, isMovedDate } from "./eventUpdate";
@@ -80,6 +81,8 @@ export function EditEventForm({
   timeZone,
   groupSharing,
   groupRemindersOff,
+  coHosts,
+  canDelete,
 }: {
   groupId: string;
   event: Event;
@@ -89,6 +92,10 @@ export function EditEventForm({
   groupSharing: CalendarSharing | null;
   /** The group's leader turned event reminders off; false when the settings couldn't be loaded. */
   groupRemindersOff: boolean;
+  /** The event's co-hosts; null when they couldn't be loaded, or for a moved date, which has none of its own. */
+  coHosts: CoHost[] | null;
+  /** Whether the viewer deletes the event and changes its co-hosts; a co-host does neither. */
+  canDelete: boolean;
 }) {
   const eventId = event.id;
   const router = useRouter();
@@ -126,6 +133,14 @@ export function EditEventForm({
   // the event never chose.
   const [sharingTouched, setSharingTouched] = useState(false);
   const [reminderDays, setReminderDays] = useState(event.reminder_days_before);
+  // Held here because the section unmounts while "This date only" is picked.
+  const [changedCoHosts, setChangedCoHosts] = useState<CoHost[] | null>(null);
+  // A newer read replaces the local list; a failed one leaves it in place.
+  const [readCoHosts, setReadCoHosts] = useState(coHosts);
+  if (coHosts && coHosts !== readCoHosts) {
+    setReadCoHosts(coHosts);
+    setChangedCoHosts(null);
+  }
   const [loading, setLoading] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>("all");
@@ -302,6 +317,7 @@ export function EditEventForm({
 
   const isRecurringSeries = !!event.recurrence_frequency && !event.series_id;
   const showScopeChoice = isRecurringSeries && !!occurrenceISO;
+  // The form is for one date: "This date only" is picked, or the date was moved on its own.
   const editsOneDate = (showScopeChoice && editScope === "this") || !!event.series_id;
 
   const occurrenceLabel = occurrenceISO ? formatEventDate(occurrenceISO, timeZone) : null;
@@ -399,6 +415,14 @@ export function EditEventForm({
             ) : (
               <>
                 {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
+                <CoHostsSection
+                  groupId={groupId}
+                  eventId={eventId}
+                  makerId={event.created_by}
+                  coHosts={changedCoHosts ?? coHosts}
+                  onChange={(change) => setChangedCoHosts((held) => change(held ?? coHosts ?? []))}
+                  canChange={canDelete}
+                />
                 <MeetingFieldsSection
                   meetingUrl={meetingUrl}
                   onMeetingUrlChange={(value) => {
@@ -440,27 +464,31 @@ export function EditEventForm({
               <Button size="lg" variant="outline" nativeButton={false} render={<Link href={detailHref} />}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                size="lg"
-                variant="destructive"
-                className="sm:ml-auto"
-                onClick={() => setConfirmingDelete(true)}
-              >
-                Delete event
-              </Button>
+              {canDelete && (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="destructive"
+                  className="sm:ml-auto"
+                  onClick={() => setConfirmingDelete(true)}
+                >
+                  Delete event
+                </Button>
+              )}
             </div>
           </form>
         </CardContent>
       </Card>
-      <DeleteEventDialog
-        open={confirmingDelete}
-        onOpenChange={setConfirmingDelete}
-        series={isRecurringSeries ? { upcomingCount } : null}
-        occurrenceLabel={showScopeChoice ? occurrenceLabel : null}
-        onDeleteDate={handleDeleteDate}
-        onDeleteAll={handleDeleteAll}
-      />
+      {canDelete && (
+        <DeleteEventDialog
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+          series={isRecurringSeries ? { upcomingCount } : null}
+          occurrenceLabel={showScopeChoice ? occurrenceLabel : null}
+          onDeleteDate={handleDeleteDate}
+          onDeleteAll={handleDeleteAll}
+        />
+      )}
     </PageContainer>
   );
 }

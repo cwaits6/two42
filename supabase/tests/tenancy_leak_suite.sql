@@ -130,6 +130,8 @@ begin
   insert into public.events (org_id, group_id, title, start_time, calendar_id, created_by)
     values (_org, _group, _tag || ' event', now() + interval '7 days', _calendar, _owner)
     returning id into _event;
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+    values (_org, _event, _group, _owner);
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
     values (_org, _event, _owner, 'yes', current_date + 7);
   insert into public.event_answer_counts (org_id, event_id, occurrence_date, family_id, profile_id)

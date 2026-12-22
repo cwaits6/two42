@@ -19,6 +19,11 @@ function hostParent(node: Node): Node | null {
   return parent;
 }
 
+it("reads a pressable row by its own accessibility label when it has one", async () => {
+  await render(<Row label="Ruth Seedly" accessibilityLabel="Add Ruth Seedly" onPress={() => {}} />);
+  expect(screen.getByRole("button").props.accessibilityLabel).toBe("Add Ruth Seedly");
+});
+
 describe("rowAccessibilityLabel", () => {
   it.each([
     ["Prayer", null, null, "Prayer"],

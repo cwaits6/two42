@@ -257,6 +257,16 @@ counts them for every member with a seat on the team who is not pending, on top 
 their own, and no policy changed for it. Role names ("Event planner") are app
 shortcuts that tick permissions and are never stored or keyed on.
 
+An event's hosts are the one arm outside the permissions. The person who made an
+event (the root row's `created_by`) edits it, deletes it and changes its co-hosts
+without `calendar`, and a co-host (`event_hosts`) edits it, both only while they
+are in the group. `can_manage_event()` and `can_delete_event()` hold the rule for
+the `events` write policies, `event_hosts` and the event-image policies, and
+`events_identity_guard()` stops a host from changing who made the event.
+`event_hosts` rows hang off the root row only, and its foreign key to
+`group_members` keeps a co-host inside the event's group and drops the row when
+they leave. Adding an event still needs `calendar`.
+
 Leader-only, through policies that still ask `is_group_leader()`: changing a
 membership's `role` (the `group_members` UPDATE policy), giving or taking
 permissions, `group_settings` (which holds the prayer team switch), `groups`,
@@ -328,10 +338,10 @@ events e where e.id = rsvps.event_id)`, so a member RSVPs to and sees RSVPs
 on exactly the events they can see (another person's `rsvps` row is written
 only by `rsvp_set_for()`, for the caller's own household);
 `event_answer_counts` through the same `events` hop and, narrower than
-`rsvps`, only the caller's own household's set, or every set for a holder of
-the group's `calendar` permission: everyone else gets the date's totals from
-`event_head_count_totals()`, which gives the childcare number to that
-permission alone; `serving_signups`,
+`rsvps`, only the caller's own household's set, or every set on an event
+the caller can manage (`can_manage_event()`): everyone else gets the date's
+totals from `event_head_count_totals()`, which gives the childcare number to
+those hosts alone; `serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`
@@ -1684,8 +1694,7 @@ The lint reads the `public` schema only. Policies on `realtime.messages` and
   decision: product feedback is about the app and read by org admins, and
   the giving setting is org policy. Storage event-image keys stay
   `<org_id>/events/<event_id>/…` — the event id resolves the group, and the
-  three event-image policies gate on `has_group_permission(e.group_id,
-  'calendar')` through it.
+  three event-image write policies gate on `can_manage_event(e.id)` through it.
 - `prayer_requests` has a column-level `select` grant that leaves out
   `author_id`, the same shape as `organizations`: a new column is unreadable to
   clients until it is listed. No client role writes the table; the two prayer

@@ -8,13 +8,13 @@ import type { GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
+import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { REMINDER_DAYS, reminderLabel } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { WHOLE_EVENT_LINE } from "@/shared/wholeEvent";
 import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
@@ -30,6 +30,7 @@ import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 import { canManageCalendar } from "./canManageCalendar";
+import { CoHosts } from "./CoHosts";
 import { publishEventChange } from "./eventChanges";
 import {
   dateOnlyRow,
@@ -97,18 +98,24 @@ export function EventFormScreen({
   const { groups } = useMember();
   const router = useRouter();
   const group = groups.find((g) => g.groupId === groupId);
-  const allowed = !!group && canManageCalendar(group);
+  const manages = !!group && canManageCalendar(group);
   const title = eventId ? "Edit event" : "Add event";
   const { state, reload } = useLoad(
     async () => {
-      if (!allowed) return null;
+      // Without Manage calendar, only an event's own hosts open its form.
+      const access = manages
+        ? { canEdit: true, canDelete: true }
+        : group && eventId
+          ? await backend.eventAccess(viewer, groupId, eventId)
+          : { canEdit: false, canDelete: false };
+      if (!access.canEdit) return null;
       const [settings, event] = await Promise.all([
         backend.eventFormSettings(viewer, groupId),
         eventId ? backend.eventForEdit(viewer, groupId, eventId) : Promise.resolve(null),
       ]);
-      return { settings, event };
+      return { settings, event, canDelete: access.canDelete };
     },
-    [groupId, eventId ?? "", allowed],
+    [groupId, eventId ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
   );
 
@@ -122,10 +129,14 @@ export function EventFormScreen({
     </>
   );
 
-  if (!group || !allowed) return waiting(<Empty message="Only a leader or someone with Manage calendar can change this group’s events." />);
+  const refused = eventId
+    ? "Only this event’s hosts, a leader or someone with Manage calendar can change it."
+    : "Only a leader or someone with Manage calendar can change this group’s events.";
+  if (!group || (!manages && !eventId)) return waiting(<Empty message={refused} />);
   if (state.status === "loading") return waiting(<Loading rows={4} label="Loading the form" />);
   if (state.status === "failed") return waiting(<Failed what="the event" reference={state.reference} onRetry={reload} />);
-  const loaded = state.data!;
+  const loaded = state.data;
+  if (!loaded) return waiting(<Empty message={refused} />);
   if (eventId && !loaded.event) return waiting(<Empty message="This event isn’t on the calendar any more." />);
   // A date of a series is edited from its series' row; any other row ignores the date it was opened for.
   const forDate = loaded.event && isSeries(loaded.event) ? (occurrence ?? null) : null;
@@ -136,6 +147,7 @@ export function EventFormScreen({
       group={group}
       settings={loaded.settings}
       event={loaded.event}
+      canDelete={loaded.canDelete}
       occurrence={forDate}
       date={date ?? null}
     />
@@ -147,6 +159,7 @@ function EventFormBody({
   group,
   settings,
   event,
+  canDelete,
   occurrence,
   date,
 }: {
@@ -154,6 +167,8 @@ function EventFormBody({
   group: GroupMembership;
   settings: EventFormSettings;
   event: EditableEvent | null;
+  /** Whether the viewer changes the event's co-hosts; a co-host doesn't. */
+  canDelete: boolean;
   occurrence: string | null;
   date: string | null;
 }) {
@@ -171,12 +186,14 @@ function EventFormBody({
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [coHostPending, setCoHostPending] = useState(false);
+  const pending = saving || coHostPending;
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
 
   // A swipe down would close the sheet without asking; with changes to lose, only Cancel closes it.
   useEffect(() => {
-    navigation.setOptions({ gestureEnabled: !dirty && !saving });
-  }, [navigation, dirty, saving]);
+    navigation.setOptions({ gestureEnabled: !dirty && !pending });
+  }, [navigation, dirty, pending]);
 
   const editing = !!event;
   const series = !!event && isSeries(event);
@@ -244,7 +261,7 @@ function EventFormBody({
   }
 
   function save() {
-    if (saving) return;
+    if (pending) return;
     if (!event) return void add();
     if (!series || !occurrence) return void saveEvery();
     const found = editEventErrors(values, true);
@@ -276,12 +293,12 @@ function EventFormBody({
       <Stack.Screen options={{ title }} />
       <Stack.Toolbar placement="left">
         {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
-        <Stack.Toolbar.Button disabled={saving} onPress={cancel}>
+        <Stack.Toolbar.Button disabled={pending} onPress={cancel}>
           Cancel
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" disabled={saving} onPress={save}>
+        <Stack.Toolbar.Button variant="done" disabled={pending} onPress={save}>
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
@@ -370,12 +387,24 @@ function EventFormBody({
           {values.rsvp && !moved ? (
             <HeadCountFields value={values.headCounts} onChange={(next) => set("headCounts", next)} disabled={saving} />
           ) : null}
-          {moved ? (
-            <Text variant="callout" color={colors.muted}>
-              {WHOLE_EVENT_LINE}
-            </Text>
-          ) : null}
         </Card>
+
+        {/* Kept on the series, so the form for a moved date only says where to find them. */}
+        {event && !moved ? (
+          <CoHosts
+            viewer={viewer}
+            groupId={group.groupId}
+            eventId={event.id}
+            canChange={canDelete}
+            disabled={saving}
+            onBusyChange={setCoHostPending}
+          />
+        ) : null}
+        {moved ? (
+          <Text variant="callout" color={colors.muted}>
+            {WHOLE_EVENT_LINE}
+          </Text>
+        ) : null}
 
         {!moved ? (
           <RowGroup>

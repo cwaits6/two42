@@ -494,6 +494,25 @@ describe("demo calendar", () => {
     expect((await read()).counts).toEqual(before);
   });
 
+  it("shows a co-host every household's counts and the childcare number on that event only", async () => {
+    const { backend, viewer: leader } = await signIn("zoe.dummyfield@example.test");
+    const asHenry = async () => {
+      await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+      const henry = (await backend.viewer())!;
+      const [, group] = await backend.memberships(henry);
+      const detail = (await backend.event(henry, group.groupId, PICNIC, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { henry, groupId: group.groupId, counts: detail.replies.headCounts! };
+    };
+    const { henry, groupId, counts: before } = await asHenry();
+    expect([before.sets.length, before.totals!.childcare_kids]).toEqual([0, null]);
+    await backend.auth.signInWithPassword({ email: "zoe.dummyfield@example.test", password: SEED_PASSWORD });
+    expect(await backend.addCoHost(leader, groupId, PICNIC, henry.userId)).toEqual({ ok: true });
+    const { counts: after } = await asHenry();
+    expect([after.sets.length, after.totals!.childcare_kids]).toEqual([1, 1]);
+    expect((await backend.eventAccess(henry, groupId, POTLUCK)).canEdit).toBe(false);
+  });
+
   it("refuses an answer for someone outside the household, or for nobody, and saves none of it", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
     const [group] = await backend.memberships(viewer);

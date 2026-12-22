@@ -7,6 +7,7 @@ import { EventAnswer } from "@/components/events/EventAnswer";
 import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip, type Attendee } from "./_components/AttendeeStrip";
+import { HostedBy } from "./_components/HostedBy";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -16,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { Pencil } from "lucide-react";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can } from "@/lib/groups/permissions";
 import type { Event, RsvpStatus } from "@/lib/types";
 import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import {
@@ -31,6 +31,8 @@ import {
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
 import { replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
+import { orderedHosts } from "@/lib/events/coHosts";
+import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { logError } from "@/lib/log";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -112,9 +114,6 @@ export default async function EventDetailPage({
 
   const user = await getOptionalUser();
 
-  // requireActiveGroup() admitted only an approved member of this group.
-  const canManage = can(group, "calendar");
-
   // Formatting helpers.
   // When viewing a specific occurrence of a recurring series, shift the displayed
   // start/end times to that occurrence's date while preserving the event duration.
@@ -188,6 +187,9 @@ export default async function EventDetailPage({
       repliesFailed = event.is_rsvp_enabled;
     }
   }
+
+  const [access, hosts] = await Promise.all([getEventAccess(group, event.id), getEventHosts(group, event)]);
+  const canManage = access !== "failed" && access.canManage;
 
   // Replies and Who's coming are for the date shown. One read holds every
   // row that can answer it; repliesForDate() keeps one per person.
@@ -428,6 +430,8 @@ export default async function EventDetailPage({
             />
             <SubscribeToEventButton eventId={event.id} />
           </div>
+
+          {hosts ? <HostedBy hosts={orderedHosts(hosts)} /> : <ErrorState thing="the hosts" className="py-8" />}
 
           {repliesFailed && <ErrorState thing="the replies" className="py-8" />}
 

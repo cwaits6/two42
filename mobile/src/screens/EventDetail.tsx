@@ -22,6 +22,7 @@ import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
+import { HostedBy } from "./calendar/HostedBy";
 import { withHouseholdReply } from "./calendar/householdReplies";
 import { WhosComing } from "./calendar/WhosComing";
 
@@ -46,7 +47,7 @@ export function EventDetail({
 }: {
   eventId: string;
   occurrence: string | null;
-  /** Where Edit event and Delete event go for someone who manages the calendar; none when left out. */
+  /** Where Edit event and Delete event go for someone who may use them; none when left out. */
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
   onReplied?: (event: Event, status: RsvpStatus | null) => void;
@@ -145,13 +146,13 @@ export function EventDetail({
   const shownDate = occurrence ? event.start_time : null;
   return (
     <View style={styles.stack}>
-      {manage === "header" ? <EventManage event={event} occurrence={shownDate} placement="header" /> : null}
+      {manage === "header" ? <EventManage event={event} occurrence={shownDate} access={detail.access} placement="header" /> : null}
       <View style={styles.head}>
         <View style={styles.eyebrowRow}>
           <Text variant="eyebrow" color={colors.marigoldText} style={styles.eyebrow}>
             {detail.groupName.toUpperCase()}
           </Text>
-          {manage === "inline" ? <EventManage event={event} occurrence={shownDate} placement="inline" /> : null}
+          {manage === "inline" ? <EventManage event={event} occurrence={shownDate} access={detail.access} placement="inline" /> : null}
         </View>
         <Text variant="title">{event.title}</Text>
         <Text variant="body">{formatEventDate(event.start_time, zone)}</Text>
@@ -182,6 +183,8 @@ export function EventDetail({
         </Card>
       ) : null}
 
+      <HostedBy hosts={detail.hosts} />
+
       {replies ? (
         <Card>
           <Text variant="heading">Are you going?</Text>
@@ -201,7 +204,7 @@ export function EventDetail({
               Replies are closed for this date.
             </Text>
           )}
-          <WhosComing replies={replies} viewer={viewer} settings={event} host={canManageCalendar(group)} />
+          <WhosComing replies={replies} viewer={viewer} settings={event} host={canManageCalendar(group) || detail.access.canEdit} />
         </Card>
       ) : detail.replies === "unavailable" ? (
         <Card>

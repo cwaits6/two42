@@ -225,35 +225,41 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async replaceBackup(orgId, profileId, keyId, sealed) {
-      // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
+      // Outside the try: failing here is the phone's, with nothing sent.
       const bytes = toBytea(sealed);
       const outcome = (error: { code?: string }) => (ANSWERED.test(error.code ?? "") ? "refused" : "unknown");
-      const updated = await bounded((signal) =>
-        client
-          .from("messages_backups")
-          .update({ key_id: keyId, ciphertext: bytes })
-          .eq("org_id", orgId)
-          .eq("profile_id", profileId)
-          .select("updated_at")
-          .abortSignal(signal),
-      );
-      if (updated.error) {
-        warn("Backup not saved", updated.error, "messages_backups");
-        return outcome(updated.error);
+      try {
+        // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
+        const updated = await bounded((signal) =>
+          client
+            .from("messages_backups")
+            .update({ key_id: keyId, ciphertext: bytes })
+            .eq("org_id", orgId)
+            .eq("profile_id", profileId)
+            .select("updated_at")
+            .abortSignal(signal),
+        );
+        if (updated.error) {
+          warn("Backup not saved", updated.error, "messages_backups");
+          return outcome(updated.error);
+        }
+        if ((updated.data ?? []).length > 0) return "saved";
+        const added = await bounded((signal) =>
+          client.from("messages_backups").insert({ profile_id: profileId, key_id: keyId, ciphertext: bytes }).select("updated_at").abortSignal(signal),
+        );
+        if (added.error) {
+          warn("Backup not saved", added.error, "messages_backups");
+          return outcome(added.error);
+        }
+        if ((added.data ?? []).length === 0) {
+          warn("Backup not saved", { code: "no_rows" }, "messages_backups");
+          return "refused";
+        }
+        return "saved";
+      } catch {
+        warn("Backup not saved", { code: "no_answer" }, "messages_backups");
+        return "unknown";
       }
-      if ((updated.data ?? []).length > 0) return "saved";
-      const added = await bounded((signal) =>
-        client.from("messages_backups").insert({ profile_id: profileId, key_id: keyId, ciphertext: bytes }).select("updated_at").abortSignal(signal),
-      );
-      if (added.error) {
-        warn("Backup not saved", added.error, "messages_backups");
-        return outcome(added.error);
-      }
-      if ((added.data ?? []).length === 0) {
-        warn("Backup not saved", { code: "no_rows" }, "messages_backups");
-        return "refused";
-      }
-      return "saved";
     },
 
     async fetchBackup() {

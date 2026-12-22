@@ -79,7 +79,7 @@ create policy "Households read their own counts, hosts read all" on public.event
         and (
           event_answer_counts.family_id = (select public.current_family_id())
           or event_answer_counts.profile_id = (select auth.uid())
-          or public.has_group_permission(e.group_id, 'calendar')
+          or public.can_manage_event(e.id)
         )
     )
   );
@@ -433,7 +433,7 @@ create function public.event_head_count_totals(_event_id uuid, _occurrence_date 
 as $$
   with event as (
     select e.org_id, e.allow_others,
-           e.ask_childcare and public.has_group_permission(e.group_id, 'calendar') as shows_childcare
+           e.ask_childcare and public.can_manage_event(e.id) as shows_childcare
     from public.events e
     where e.id = _event_id
       and e.org_id = public.app_request_org_id()

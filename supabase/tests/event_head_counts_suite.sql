@@ -4,7 +4,7 @@
 --
 -- Henry and Chloe are a household with two kids who have no account, Kit and
 -- Kim. Sol and Sid are in the group with no household. Lee leads the group,
--- Pat has Manage calendar, and Otto leads another group.
+-- Pat has Manage calendar, and Otto leads another group. Sid hosts for a while.
 --
 -- Run locally on the branch's own stack (never `supabase test db`):
 --
@@ -197,6 +197,34 @@ select is(pg_temp.readable('lee'), '2', 'a leader reads every set');
 select is(pg_temp.readable('pat'), '2', 'and so does a member with Manage calendar');
 select is(pg_temp.readable('otto'), '0', 'a leader of another group reads none');
 select is(pg_temp.readable('owner_b'), '0', 'and another church''s admin reads none');
+
+-- ── The event's own hosts ───────────────────────────────────────────────────
+do $$
+declare
+  made uuid;
+begin
+  insert into public.events (org_id, group_id, title, start_time, ask_head_counts, allow_others, others_limit, ask_childcare)
+    values (pg_temp.id('org_a'), pg_temp.id('grp'), 'Someone else''s', '2031-12-07 10:00-05', true, true, 3, true) returning id into made;
+  perform set_config('hc.other', made::text, true);
+end $$;
+select is(pg_temp.save('henry', array['henry', 'kit'], 'yes', array[0, 0, 1], '2031-12-07', 'other'), '1', 'another event has a set too');
+select is(pg_temp.totals('sid'), regexp_replace(pg_temp.totals('lee'), '[^/]+$', '-'), 'before hosting, no childcare number');
+insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+  values (pg_temp.id('org_a'), pg_temp.id('weekly'), pg_temp.id('grp'), pg_temp.id('sid'));
+select is(pg_temp.readable('sid'), '2', 'a co-host with no permission reads every set on their event, and none on another');
+select is(pg_temp.totals('sid'), pg_temp.totals('lee'), 'and its childcare number, as a leader does');
+select is(pg_temp.totals('sid', '2031-12-07', 'other'), '1/1/0/-', 'but not another event''s');
+select is(pg_temp.totals('lee', '2031-12-07', 'other'), '1/1/0/1', 'which a leader reads');
+select is(pg_temp.wrote('sid', format('update public.events set others_limit = 4 where id = %L', pg_temp.id('weekly'))), '1',
+  'a co-host can change what their event asks');
+select is(pg_temp.wrote('lee', format('update public.events set others_limit = 3 where id = %L', pg_temp.id('weekly'))), '1', 'put back');
+delete from public.event_hosts where event_id = pg_temp.id('weekly');
+select is(pg_temp.readable('sid'), '0', 'no longer a co-host, they read none');
+update public.events set created_by = pg_temp.id('sid') where id = pg_temp.id('weekly');
+select is(pg_temp.readable('sid'), '2', 'the person who made the event reads every set on it');
+select is(pg_temp.totals('sid'), pg_temp.totals('lee'), 'and its childcare number');
+update public.events set created_by = null where id = pg_temp.id('weekly');
+delete from public.events where id = pg_temp.id('other');
 select is(pg_temp.totals('otto'), null, 'another group''s leader gets no totals');
 select is(pg_temp.totals('owner_b'), null, 'and another church''s admin gets none');
 

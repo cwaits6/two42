@@ -2,10 +2,11 @@
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
 # button and no event actions. A leader and the church admin lead the group
 # the app opens on, so they add an event, edit its title from the event's
-# menu, and delete it again, with a screenshot of the form, the menu and the
-# delete confirmation. The leader then answers the picnic, which asks for
-# others coming and childcare: nothing saves until Save, the answer folds and
-# Change answer opens it with the saved counts. The member and the leader each have a spouse in the
+# menu, add a co-host there and remove them, and delete the event again, with a
+# screenshot of the form, the menu, the co-hosts and the delete confirmation.
+# The leader then answers the picnic, which asks for others coming and
+# childcare: nothing saves until Save, the answer folds and Change answer opens
+# it with the saved counts. The member and the leader each have a spouse in the
 # group and answer the event for both of them; the church admin has no household
 # and gets no chooser. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -106,6 +107,37 @@ appId: app.two42.mobile
       - eraseText: 30
       - inputText: "Practice potluck"
       - takeScreenshot: ${SHOT}-5-edit-event
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "add-co-host"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "add-co-host"
+      - scrollUntilVisible:
+          element:
+            text: "[0-9]+ more. Search to find anyone in the group."
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-5b-add-co-host
+      - tapOn:
+          text: "Add Henry Mockingham"
+      - scrollUntilVisible:
+          element:
+            text: "Remove Henry Mockingham"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-5c-co-host-added
+      - tapOn: "Remove Henry Mockingham"
+      - extendedWaitUntil:
+          notVisible: "Remove Henry Mockingham"
+          timeout: 10000
       - tapOn: "Save"
       - extendedWaitUntil:
           visible: "Practice potluck"

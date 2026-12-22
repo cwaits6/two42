@@ -499,6 +499,23 @@ test.describe("an event that asks for others coming and childcare", () => {
           expect(await totals.json()).toEqual([expect.objectContaining({ others: 2, childcare_kids: null })]);
         });
 
+        test("made a co-host of the event sees each household's counts and the childcare total", async ({ page }) => {
+          await page.goto(picnicPage);
+          await expect(headCount(page)).toBeVisible();
+          await expect(entries(page)).toHaveCount(0);
+          const isaac = `(select id from public.profiles where email = '${oneGroup.email}')`;
+          sql(`insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+            select org_id, id, group_id, ${isaac} from public.events where id = '${PICNIC}'`);
+          try {
+            await page.reload();
+            await expect(entries(page)).toHaveCount(1);
+            await expect(entries(page)).toContainText("Others coming: 1 adult, 1 kid · Childcare: 1 kid");
+            await expect(headCount(page)).toContainText("1 kid needs childcare");
+          } finally {
+            sql(`delete from public.event_hosts where event_id = '${PICNIC}'`);
+          }
+        });
+
         test("who said Going in the list adds others on the event's page", async ({ page }) => {
           await page.goto(picnicPage);
           await expect(headCount(page)).toContainText("4 adults · 2 kids");

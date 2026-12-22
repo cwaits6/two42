@@ -5,6 +5,7 @@ import type { EditableEvent } from "@/data/eventColumns";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
 
 import { EventFormScreen } from "./EventForm";
 import { confirmDelete, editHref, EventManage } from "./EventManage";
@@ -35,6 +36,7 @@ jest.mock("expo-router", () => {
   };
 });
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("@expo/ui/community/datetime-picker", () => {
   const { View } = jest.requireActual("react-native");
   return { __esModule: true, default: (props: object) => <View {...props} /> };
@@ -50,6 +52,11 @@ jest.mock("@/services", () => ({
     cancelEventDate: jest.fn(),
     cancelMovedDate: jest.fn(),
     deleteEvent: jest.fn(),
+    eventAccess: jest.fn(),
+    eventHosts: jest.fn(),
+    coHostCandidates: jest.fn(),
+    addCoHost: jest.fn(),
+    removeCoHost: jest.fn(),
   },
 }));
 
@@ -93,6 +100,12 @@ const series = {
 const oneOff = { ...series, id: "e1", recurrence_frequency: null, recurrence_end_mode: null, recurrence_count: null } as EditableEvent;
 const occurrence = "2027-03-18T01:00:00.000Z";
 
+const host = (i: number): CoHost => ({
+  id: `p${i}`,
+  person: { id: `p${i}`, first_name: `Person${i}`, last_name: `Last${i}`, preferred_name: null, suffix: null, avatar_url: null },
+});
+const none = { canEdit: false, canDelete: false };
+
 function chooseFromSheet(label: string) {
   return jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((options, callback) => {
     callback(options.options.indexOf(label));
@@ -126,6 +139,11 @@ beforeEach(() => {
   jest.mocked(backend.cancelEventDate).mockResolvedValue({ ok: true });
   jest.mocked(backend.deleteEvent).mockResolvedValue({ ok: true });
   jest.mocked(backend.cancelMovedDate).mockResolvedValue({ ok: true });
+  jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: false, canDelete: false });
+  jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [] });
+  jest.mocked(backend.coHostCandidates).mockResolvedValue(Array.from({ length: 10 }, (_, i) => host(i).person!));
+  jest.mocked(backend.addCoHost).mockResolvedValue({ ok: true });
+  jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: true });
 });
 
 describe("Add event", () => {
@@ -274,6 +292,117 @@ describe("Edit event", () => {
   });
 });
 
+describe("who can open Edit event", () => {
+  it("is this event's hosts, and no other member", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    await open(member, { groupId: "g1", eventId: "e1" });
+    expect(screen.getByText("Only this event’s hosts, a leader or someone with Manage calendar can change it.")).toBeTruthy();
+    expect(backend.eventForEdit).not.toHaveBeenCalled();
+  });
+
+  it("lets a co-host save, with the co-hosts only to read", async () => {
+    jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: true, canDelete: false });
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [host(1)] });
+    await open(member, { groupId: "g1", eventId: "e1" });
+    expect(screen.getByText("Person1 Last1")).toBeTruthy();
+    expect(screen.queryByLabelText("Add co-host")).toBeNull();
+    expect(screen.queryByLabelText("Remove Person1 Last1")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalledWith(viewer, "g1", "e1", expect.anything());
+  });
+});
+
+describe("Co-hosts on the form", () => {
+  const addRows = () => screen.queryAllByLabelText(/^Add Person/).map((row) => row.props.accessibilityLabel);
+  const openAdd = async () => {
+    await fireEvent.press(screen.getByLabelText("Add co-host"));
+    await act(async () => {});
+  };
+
+  it("shows on a date of a series, and an add there is written to the series", async () => {
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    expect(screen.getByText("Co-hosts can edit this event and see every answer.")).toBeTruthy();
+    expect(screen.queryByText(WHOLE_EVENT_LINE)).toBeNull();
+    await openAdd();
+    await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
+    expect(backend.addCoHost).toHaveBeenCalledWith(viewer, "g1", "s1", "p3");
+    expect(screen.getByLabelText("Remove Person3 Last3")).toBeTruthy();
+    expect(addRows()).not.toContain("Add Person3 Last3");
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("gives way to the whole-event line on a moved date", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence });
+    await open(leader, { groupId: "g1", eventId: "e4" });
+    expect(screen.getByText(WHOLE_EVENT_LINE)).toBeTruthy();
+    expect(screen.queryByText("Co-hosts")).toBeNull();
+    expect(backend.eventHosts).not.toHaveBeenCalled();
+  });
+
+  it("is not on Add event", async () => {
+    await open(leader, { groupId: "g1" });
+    expect(screen.queryByText("Co-hosts")).toBeNull();
+    expect(screen.queryByText(WHOLE_EVENT_LINE)).toBeNull();
+  });
+
+  it("lists seven members and how many more, then every match of a search", async () => {
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    await openAdd();
+    expect(addRows()).toEqual([1, 2, 3, 4, 5, 6, 7].map((i) => `Add Person${i} Last${i}`));
+    expect(screen.getByText("2 more. Search to find anyone in the group.")).toBeTruthy();
+    expect(screen.queryByLabelText("Add")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("co-host-search"), "person");
+    expect(addRows()).toHaveLength(9);
+    expect(screen.getByText("9 found")).toBeTruthy();
+    expect(screen.queryByText(/more\. Search/)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("co-host-search"), "nobody");
+    expect(screen.getByText("No one matches your search.")).toBeTruthy();
+  });
+
+  it("removes a co-host with the x at once", async () => {
+    jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [host(1)] });
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    expect(screen.queryByText("Remove")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+    expect(backend.removeCoHost).toHaveBeenCalledWith(viewer, "g1", "s1", "p1");
+    expect(screen.queryByText("Person1 Last1")).toBeNull();
+  });
+
+  it("keeps the list and says so when a change is refused", async () => {
+    jest.mocked(backend.addCoHost).mockResolvedValue({ ok: false, message: "Couldn't add the co-host. Try again." });
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    await openAdd();
+    await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
+    expect(screen.getByText("Couldn't add the co-host. Try again.")).toBeTruthy();
+    expect(screen.queryByLabelText("Remove Person3 Last3")).toBeNull();
+  });
+
+  it("reads the list again after a failed remove, in case it landed", async () => {
+    jest.mocked(backend.eventHosts).mockResolvedValueOnce({ maker: host(0), coHosts: [host(1)] });
+    jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: false, message: "Couldn't remove the co-host. Try again." });
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+    await act(async () => {});
+    expect(screen.getByText("Couldn't remove the co-host. Try again.")).toBeTruthy();
+    expect(screen.queryByText("Person1 Last1")).toBeNull();
+  });
+
+  it("holds Save while a change is pending, so a refusal is seen", async () => {
+    let answer: (result: { ok: false; message: string }) => void = () => {};
+    jest.mocked(backend.addCoHost).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    await openAdd();
+    await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
+    await fireEvent.press(screen.getByText("Save"));
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: false, message: "Couldn't add the co-host. Try again." }));
+    expect(screen.getByText("Couldn't add the co-host. Try again.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalled();
+  });
+});
+
 describe("the event's actions", () => {
   const shown = { ...series, start_time: occurrence, end_time: "2027-03-18T02:30:00.000Z" } as Event;
   const done = jest.fn();
@@ -281,16 +410,41 @@ describe("the event's actions", () => {
   it("are not shown to a member", async () => {
     await render(
       <GroupContext.Provider value={{ viewer, group: member }}>
-        <EventManage event={shown} occurrence={occurrence} placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={none} placement="header" />
       </GroupContext.Provider>,
     );
     expect(screen.queryByLabelText("Edit event")).toBeNull();
   });
 
+  it("are Edit event alone for a co-host, in the menu and in the sheet", async () => {
+    const access = { canEdit: true, canDelete: false };
+    const sheet = chooseFromSheet("Edit event");
+    await render(
+      <GroupContext.Provider value={{ viewer, group: member }}>
+        <EventManage event={shown} occurrence={occurrence} access={access} placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={access} placement="inline" />
+      </GroupContext.Provider>,
+    );
+    expect(screen.getByLabelText("Edit event")).toBeTruthy();
+    expect(screen.queryByLabelText("Delete event")).toBeNull();
+    await fireEvent.press(screen.getByTestId("event-actions"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit event", "Cancel"]);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("include Delete event for the person who made it", async () => {
+    await render(
+      <GroupContext.Provider value={{ viewer, group: member }}>
+        <EventManage event={shown} occurrence={occurrence} access={{ canEdit: true, canDelete: true }} placement="header" />
+      </GroupContext.Provider>,
+    );
+    expect(screen.getByLabelText("Delete event")).toBeTruthy();
+  });
+
   it("open Edit event on the series with the date", async () => {
     await render(
       <GroupContext.Provider value={{ viewer, group: leader }}>
-        <EventManage event={shown} occurrence={occurrence} placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={none} placement="header" />
       </GroupContext.Provider>,
     );
     await fireEvent.press(screen.getByLabelText("Edit event"));
@@ -315,7 +469,7 @@ describe("the event's actions", () => {
     mockFocused = focused;
     await render(
       <GroupContext.Provider value={{ viewer, group: leader }}>
-        <EventManage event={oneOff} occurrence={null} placement="header" />
+        <EventManage event={oneOff} occurrence={null} access={none} placement="header" />
       </GroupContext.Provider>,
     );
     await fireEvent.press(screen.getByLabelText("Delete event"));

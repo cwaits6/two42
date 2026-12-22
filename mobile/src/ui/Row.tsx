@@ -24,6 +24,7 @@ export function Row({
   leading,
   trailing,
   onPress,
+  accessibilityLabel,
   accessibilityHint,
   selected,
   disabled,
@@ -39,6 +40,8 @@ export function Row({
   leading?: ReactNode;
   trailing?: ReactNode;
   onPress?: () => void;
+  /** What VoiceOver reads for a pressable row instead of its label, count and detail. */
+  accessibilityLabel?: string;
   accessibilityHint?: string;
   selected?: boolean;
   /** Keeps the row a button that can't be pressed, so it still says whether it is selected. */
@@ -88,7 +91,7 @@ export function Row({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={spoken}
+      accessibilityLabel={accessibilityLabel ?? spoken}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected: !!selected, disabled: !!disabled }}
       disabled={disabled}

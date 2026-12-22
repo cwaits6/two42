@@ -14,7 +14,9 @@ jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("./calendar/EventManage", () => ({ EventManage: (props: object) => mockManage(props) }));
 
+const mockManage = jest.fn((_props: object) => null);
 const readEvent = jest.mocked(backend.event);
 const setReply = jest.mocked(backend.setReply);
 const setHouseholdReply = jest.mocked(backend.setHouseholdReply);
@@ -39,6 +41,8 @@ const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { 
   event,
   groupName: "Group A",
   replies: { going: mine === "yes" ? 1 : 0, maybe: 0, goingNames: [], maybeNames: [], mine, household: [] },
+  hosts: { maker: null, coHosts: [] },
+  access: { canEdit: false, canDelete: false },
 });
 
 async function show() {
@@ -53,6 +57,46 @@ async function show() {
 beforeEach(() => {
   jest.clearAllMocks();
   replyChanges.set(null);
+});
+
+describe("an event's hosts", () => {
+  const ruth = { id: "u2", first_name: "Ruth", last_name: "Seedly", preferred_name: null, suffix: null, avatar_url: null };
+  const isaac = { ...ruth, id: "u3", first_name: "Isaac" };
+
+  it("names the person who made it, then its co-hosts", async () => {
+    readEvent.mockResolvedValue({
+      ...detail(null),
+      hosts: { maker: { id: "u2", person: ruth }, coHosts: [{ id: "u3", person: isaac }] },
+    });
+    await show();
+    expect(screen.getByText("Hosted by")).toBeTruthy();
+    expect(screen.getAllByText(/Seedly$/).map((name) => name.props.children)).toEqual(["Ruth Seedly", "Isaac Seedly"]);
+  });
+
+  it("shows no Hosted by when no one is on record", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    await show();
+    expect(screen.queryByText("Hosted by")).toBeNull();
+    expect(screen.queryByText("Hosts unavailable. Try again later.")).toBeNull();
+  });
+
+  it("says so when they couldn't be read", async () => {
+    readEvent.mockResolvedValue({ ...detail(null), hosts: "unavailable" });
+    await show();
+    expect(screen.getByText("Hosts unavailable. Try again later.")).toBeTruthy();
+  });
+
+  it("hands what the viewer may do to the event's actions", async () => {
+    const access = { canEdit: true, canDelete: false };
+    readEvent.mockResolvedValue({ ...detail(null), access });
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} manage="header" />
+      </GroupContext.Provider>,
+    );
+    await screen.findByText("Potluck Dinner");
+    expect(mockManage).toHaveBeenLastCalledWith(expect.objectContaining({ access }));
+  });
 });
 
 describe("an event's page and replies saved elsewhere", () => {
@@ -146,7 +190,7 @@ describe("answering for the household", () => {
       mine,
       household: people,
     };
-    return { event, groupName: "Group A", replies };
+    return { ...detail(mine), replies };
   };
   const me = { ...viewer, firstName: "Henry", lastName: "Mockingham" } as Viewer;
   const onReplied = jest.fn();
@@ -300,6 +344,8 @@ describe("an event that asks for others and childcare", () => {
         household: people,
         headCounts: { totals: { adults: 1, kids: 1, others: 0, childcare_kids: null }, own, sets: [] },
       },
+      hosts: { maker: null, coHosts: [] },
+      access: { canEdit: false, canDelete: false },
     };
   };
   const open = async (first: EventDetailRead, then: EventDetailRead = first) => {
@@ -373,6 +419,18 @@ describe("an event that asks for others and childcare", () => {
     await waitFor(() => expect(alert).toHaveBeenCalledWith("Not saved", "You can bring up to 1 other."));
     expect(number("others-adults")).toBe("1");
     expect(screen.queryByTestId("answer-folded")).toBeNull();
+  });
+
+  it("shows a co-host each household's counts, and another member none", async () => {
+    const shown = read("yes", null);
+    const replies = shown.replies as ReplySummary;
+    const set = { family_id: "f1", profile_id: null, others_adults: 1, others_kids: 0, childcare_kids: 0 };
+    const counted = { ...shown, replies: { ...replies, headCounts: { ...replies.headCounts!, sets: [set] } } };
+    await open(counted);
+    const held = screen.queryAllByTestId("household-entry").length;
+    await screen.unmount();
+    await open({ ...counted, access: { canEdit: true, canDelete: false } });
+    expect([held, screen.getAllByTestId("household-entry").length]).toEqual([0, 1]);
   });
 
   it("saves in one tap with head counts alone, and reads the totals again", async () => {
