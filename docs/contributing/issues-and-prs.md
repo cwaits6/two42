@@ -59,7 +59,7 @@ A GitHub issue opened from the form records Type and Who as text, not labels. Tr
 - Bugs name the correct behavior, so the fix reads as the title: `Delete only the chosen date of a repeating event`, not `Series delete bug`.
 - No type prefix, scope, ticket id, or `[WIP]` — the Type label carries the type, and the PR adds the prefix.
 
-The ticket is the only input an agent run reads. A workflow adds the fixed rules, such as checks and review order, and the run coordination. So the ticket holds the whole spec, in these sections and in this order:
+The ticket is the only input an agent run reads. A workflow adds the fixed rules, such as checks and review order, and the run coordination. So the ticket holds the whole spec of what must happen, in these sections and in this order. The builder decides how to build it, from the code as it is when the work starts:
 
 ```markdown
 ## Problem
@@ -91,9 +91,9 @@ Related issues, PRs, files (`path:line`).
 
 >>> Agent notes
 
-- Current file paths, and the code to reuse.
-- The chosen fix.
-- The tests to add or extend: pgTAP suites, the e2e spec, the `ios:check` flow groups.
+- Current file paths to start from, and the code to reuse.
+- Limits the build must respect.
+- The behavior a test must prove.
 - The docs pages to change.
 
 >>>
@@ -104,6 +104,7 @@ Related issues, PRs, files (`path:line`).
 
 Rules:
 
+- **Say what must happen, not how to build it.** State every behavior, edge case, string and access rule. Do not name new tables, columns, functions or triggers, and do not list tests one by one. Name an implementation choice only when it is a real limit, such as a column an installed app version already uses.
 - **Edit the sections; don't append.** No `Added <date>:` addenda at the bottom — fold new information into the section it belongs to, or open a new ticket.
 - A ticket in Todo has no open questions.
 - A ticket does not hold run coordination: migration file names, migration order, file ownership or "wait for branch X". The workflow calculates these when a run starts.
