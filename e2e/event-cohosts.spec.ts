@@ -1,0 +1,149 @@
+import { execFileSync } from "node:child_process";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures/auth";
+import { GROUP_B, PERSONAS } from "./fixtures/personas";
+
+// Group B gets two events: a weekly one Leo made, with no permission of his
+// own, and a one-off with no maker on record. Zoe leads the group; Isaac
+// becomes the weekly event's co-host and stops being one.
+test.describe.configure({ mode: "serial" });
+
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
+const SUNDAY_CLASS = "e0000000-0000-0000-0000-000000000002";
+const HOSTED = "e5420000-0000-0000-0000-000000000001";
+const UNHOSTED = "e5420000-0000-0000-0000-000000000002";
+const PHONE = { width: 390, height: 844 };
+const { oneGroup, twoGroups } = PERSONAS;
+
+const CLEAR_SQL = `delete from public.events where id in ('${HOSTED}', '${UNHOSTED}') or series_id = '${HOSTED}';`;
+const SETUP_SQL = `
+  ${CLEAR_SQL}
+  insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time, created_by,
+                             recurrence_frequency, recurrence_end_mode)
+    select '${HOSTED}', e.org_id, e.group_id, e.calendar_id, 'Porch supper', now() + interval '3 days',
+           now() + interval '3 days 1 hour', p.id, 'weekly', 'never'
+    from public.events e join public.profiles p on p.email = '${twoGroups.email}' and p.org_id = e.org_id
+    where e.id = '${SUNDAY_CLASS}';
+  insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time)
+    select '${UNHOSTED}', org_id, group_id, calendar_id, 'Work day', now() + interval '4 days', now() + interval '4 days 1 hour'
+    from public.events where id = '${SUNDAY_CLASS}';
+`;
+
+function sql(statement: string): string {
+  return execFileSync(
+    "docker",
+    ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
+      "-v", "ON_ERROR_STOP=1", "-Atq", "-c", statement],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+  ).trim();
+}
+
+test.beforeAll(() => {
+  sql(SETUP_SQL);
+});
+test.afterAll(() => {
+  sql(CLEAR_SQL);
+});
+
+const eventUrl = (id: string) => `/g/${GROUP_B}/calendar/${id}`;
+/** The second weekly date, so the first keeps answering the series' own link. */
+const secondDate = () =>
+  sql(`select to_char((start_time + interval '7 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from public.events where id = '${HOSTED}'`);
+const editButton = (page: Page) => page.getByRole("button", { name: "Edit event" });
+const hostNames = (page: Page) =>
+  page.getByRole("region", { name: "Hosted by" }).getByRole("listitem").locator("span").allTextContents();
+
+test.describe("the leader of Group B", () => {
+  test.use({ persona: "leadsB" });
+
+  test("adds a co-host from the search, and the event names both hosts", async ({ page }) => {
+    await page.goto(eventUrl(HOSTED));
+    await expect(page.getByRole("heading", { name: "Porch supper" })).toBeVisible();
+    expect(await hostNames(page)).toEqual([twoGroups.name]);
+
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await page.getByRole("button", { name: "Add co-host" }).click();
+    await expect(page.getByRole("button", { name: /^Add (?!co-host)/ })).toHaveCount(7);
+    await expect(page.getByText(/^\d+ more\. Search to find anyone in the group\.$/)).toBeVisible();
+    await expect(page.getByRole("button", { name: `Add ${twoGroups.name}` })).toHaveCount(0);
+    await page.getByLabel("Search members").fill(oneGroup.name);
+    await expect(page.getByText("1 found")).toBeVisible();
+    await page.getByRole("button", { name: `Add ${oneGroup.name}` }).click();
+    await expect(page.getByRole("button", { name: `Remove ${oneGroup.name}` })).toBeVisible();
+
+    await page.goto(eventUrl(HOSTED));
+    await expect(page.getByRole("heading", { name: "Hosted by" })).toBeVisible();
+    expect(await hostNames(page)).toEqual([twoGroups.name, oneGroup.name]);
+  });
+
+  test("sees no Hosted by on an event with no host on record", async ({ page }) => {
+    await page.goto(eventUrl(UNHOSTED));
+    await expect(page.getByRole("heading", { name: "Work day" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hosted by" })).toHaveCount(0);
+  });
+});
+
+test.describe("the co-host, with no permission", () => {
+  test.use({ persona: "oneGroup", viewport: PHONE });
+
+  test("has Edit event on that event and not on another", async ({ page }) => {
+    await page.goto(eventUrl(HOSTED));
+    await expect(editButton(page)).toBeVisible();
+    await page.goto(eventUrl(UNHOSTED));
+    await expect(page.getByRole("heading", { name: "Work day" })).toBeVisible();
+    await expect(editButton(page)).toHaveCount(0);
+    expect((await page.goto(`${eventUrl(UNHOSTED)}/edit`))?.status()).toBe(404);
+  });
+
+  test("reads the co-hosts without changing them, has no Delete event, and saves the event", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await expect(page.getByRole("list", { name: "Co-hosts" }).getByText(oneGroup.name)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add co-host" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete event" })).toHaveCount(0);
+    await page.getByLabel("Title").fill("Porch potluck");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("heading", { name: "Porch potluck" })).toBeVisible();
+  });
+
+  test("saves one date, whose form points to the whole event", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit?occurrence=${encodeURIComponent(secondDate())}`);
+    await expect(page.getByRole("heading", { name: "Co-hosts" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Save changes for" }).click();
+    await page.getByRole("option", { name: "This date only" }).click();
+    await expect(page.getByRole("heading", { name: "Co-hosts" })).toHaveCount(0);
+    await expect(page.getByText("Co-hosts and other event settings are set on the whole event.")).toBeVisible();
+    await page.getByLabel("Title").fill("Porch breakfast");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForURL((url) => url.pathname === `/g/${GROUP_B}/calendar`);
+
+    const date = sql(`select id from public.events where series_id = '${HOSTED}' and title = 'Porch breakfast'`);
+    await page.goto(eventUrl(date));
+    await expect(editButton(page)).toBeVisible();
+    expect(await hostNames(page)).toEqual([twoGroups.name, oneGroup.name]);
+  });
+});
+
+test.describe("the member who made the event, with no permission", () => {
+  test.use({ persona: "twoGroups" });
+
+  test("removes the co-host, and can delete the event", async ({ page }) => {
+    await page.goto(eventUrl(HOSTED));
+    await expect(editButton(page)).toBeVisible();
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await expect(page.getByRole("button", { name: "Delete event" })).toBeVisible();
+    await page.getByRole("button", { name: `Remove ${oneGroup.name}` }).click();
+    await expect(page.getByRole("button", { name: `Remove ${oneGroup.name}` })).toHaveCount(0);
+  });
+});
+
+test.describe("the removed co-host", () => {
+  test.use({ persona: "oneGroup" });
+
+  test("has no Edit event on the next page load", async ({ page }) => {
+    await page.goto(eventUrl(HOSTED));
+    await expect(page.getByRole("heading", { name: "Porch potluck" })).toBeVisible();
+    await expect(editButton(page)).toHaveCount(0);
+    expect(await hostNames(page)).toEqual([twoGroups.name]);
+  });
+});

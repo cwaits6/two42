@@ -4,6 +4,7 @@ import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { Alert, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
+import type { EventAccess } from "@/data/eventHosts";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
@@ -94,16 +95,29 @@ export async function confirmDelete(
 }
 
 /**
- * Edit event and Delete event for whoever can manage the group's calendar: a `…` menu in the
- * header on the event's own page, or a `…` button beside the event shown next to the calendar.
+ * Edit event and Delete event for whoever can manage the group's calendar or made this event, and
+ * Edit event alone for a co-host: a `…` menu in the header on the event's own page, or a `…`
+ * button beside the event shown next to the calendar.
  */
-export function EventManage({ event, occurrence, placement }: { event: Event; occurrence: string | null; placement: "header" | "inline" }) {
+export function EventManage({
+  event,
+  occurrence,
+  access,
+  placement,
+}: {
+  event: Event;
+  occurrence: string | null;
+  access: EventAccess;
+  placement: "header" | "inline";
+}) {
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const navigation = useNavigation();
   const { groupId: routeGroupId } = useLocalSearchParams<{ groupId: string }>();
-  if (!canManageCalendar(group)) return null;
+  const manages = canManageCalendar(group);
+  const canDelete = manages || access.canDelete;
+  if (!canDelete && !access.canEdit) return null;
 
   const edit = () => router.push(editHref(routeGroupId ?? group.groupId, event, occurrence));
   const remove = () => {
@@ -125,9 +139,11 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
           <Stack.Toolbar.MenuAction icon={toolbarIcon("edit")} onPress={edit}>
             Edit event
           </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction icon={toolbarIcon("delete")} destructive onPress={remove}>
-            Delete event
-          </Stack.Toolbar.MenuAction>
+          {canDelete ? (
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("delete")} destructive onPress={remove}>
+              Delete event
+            </Stack.Toolbar.MenuAction>
+          ) : null}
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
     );
@@ -138,10 +154,12 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
       accessibilityLabel="Event actions"
       onPress={() =>
         showActionSheet(
-          { options: ["Edit event", "Delete event", "Cancel"], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+          canDelete
+            ? { options: ["Edit event", "Delete event", "Cancel"], destructiveButtonIndex: 1, cancelButtonIndex: 2 }
+            : { options: ["Edit event", "Cancel"], cancelButtonIndex: 1 },
           (index) => {
             if (index === 0) edit();
-            else if (index === 1) remove();
+            else if (index === 1 && canDelete) remove();
           },
         )
       }

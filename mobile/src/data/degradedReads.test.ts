@@ -48,10 +48,23 @@ const event = {
   recurrence_frequency: null,
   series_id: null,
   series_occurrence_date: null,
-} as Event;
+  created_by: null,
+  event_hosts: [],
+} as unknown as Event;
 
 const ok = (data: unknown): Result => ({ data, error: null });
 const failed: Result = { data: null, error: { message: "boom" } };
+
+describe("an event whose access check fails", () => {
+  it("still shows the event, with nothing to edit or delete", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({ events: ok(event), groups: ok({ name: "Tuesday group" }), rsvps: ok([]), can_manage_event: failed, can_delete_event: ok(true) }),
+    );
+    const detail = await backend.event(viewer, "g1", "e1", null);
+    expect(detail?.event.id).toBe("e1");
+    expect(detail?.access).toEqual({ canEdit: false, canDelete: false });
+  });
+});
 
 describe("an event whose replies can't be read", () => {
   it("still shows the event and marks its replies unavailable", async () => {
@@ -62,6 +75,8 @@ describe("an event whose replies can't be read", () => {
       event,
       groupName: "Tuesday group",
       replies: "unavailable",
+      hosts: { maker: null, coHosts: [] },
+      access: { canEdit: false, canDelete: false },
     });
   });
 
@@ -92,6 +107,8 @@ describe("labels that can't be read", () => {
       event: { ...event, is_rsvp_enabled: false },
       groupName: "",
       replies: null,
+      hosts: { maker: null, coHosts: [] },
+      access: { canEdit: false, canDelete: false },
     });
   });
 

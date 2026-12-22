@@ -445,6 +445,10 @@ declare
   ghost_family_err text := null;
   ghost_event_err text := null;
   own_event_err text := null;
+  plain_event_err text := null;
+  cohost_event_err text := null;
+  other_event uuid;
+  other_event_err text := null;
 begin
   -- (a) A plain member, inside their own org.
   set local role authenticated;
@@ -474,6 +478,36 @@ begin
     values ('avatars', org_b || '/profiles/' || member_b || '/avatar.jpg', member_b, member_b);
   exception when others then
     own_profile_err := sqlstate;
+  end;
+
+  -- An event image is its hosts': refused to the member until they co-host it.
+  begin
+    insert into storage.objects (bucket_id, name, owner, owner_id)
+    values ('event-images', org_b || '/events/' || event_b || '/host.jpg', member_b, member_b);
+  exception when others then
+    plain_event_err := sqlstate;
+  end;
+  reset role;
+  insert into public.group_members (org_id, group_id, profile_id, role)
+    select org_id, group_id, member_b, 'member' from public.events where id = event_b
+    on conflict (group_id, profile_id) do nothing;
+  insert into public.event_hosts (org_id, group_id, event_id, profile_id)
+    select org_id, group_id, id, member_b from public.events where id = event_b;
+  insert into public.events (org_id, group_id, title, start_time, created_by)
+    select org_id, group_id, 'B other event', start_time, created_by from public.events where id = event_b
+    returning id into other_event;
+  set local role authenticated;
+  begin
+    insert into storage.objects (bucket_id, name, owner, owner_id)
+    values ('event-images', org_b || '/events/' || event_b || '/host.jpg', member_b, member_b);
+  exception when others then
+    cohost_event_err := sqlstate;
+  end;
+  begin
+    insert into storage.objects (bucket_id, name, owner, owner_id)
+    values ('event-images', org_b || '/events/' || other_event || '/host.jpg', member_b, member_b);
+  exception when others then
+    other_event_err := sqlstate;
   end;
 
   -- (b) The org-B founding admin / content editor, inside their own org.
@@ -533,6 +567,12 @@ begin
   insert into storage_tenancy_results
     select is(coalesce(own_event_err, 'ok'), 'ok',
       'positive control: the content editor writes an image for a REAL own-org event');
+  insert into storage_tenancy_results
+    select is(plain_event_err, '42501', 'intra-org: a plain member cannot write an event image');
+  insert into storage_tenancy_results
+    select is(coalesce(cohost_event_err, 'ok'), 'ok', 'a co-host writes an image for the event they co-host');
+  insert into storage_tenancy_results
+    select is(other_event_err, '42501', 'a co-host cannot write an image for another event in the group');
 end $$;
 
 -- ── Fail-closed with no principal and no header ─────────────────────────────

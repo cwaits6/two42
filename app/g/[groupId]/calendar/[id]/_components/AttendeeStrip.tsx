@@ -1,5 +1,6 @@
-import { displayName, initials } from "@/lib/names";
+import { displayName } from "@/lib/names";
 import type { RsvpStatus } from "@/lib/types";
+import { PersonAvatar } from "./PersonAvatar";
 
 export interface Attendee {
   id: string;
@@ -13,20 +14,6 @@ export interface Attendee {
 
 interface AttendeeStripProps {
   attendees: Attendee[];
-}
-
-const PALETTE = [
-  "var(--color-brand-primary)",
-  "var(--color-brand-accent)",
-  "var(--color-avatar-sage)",
-  "var(--color-avatar-tan)",
-  "var(--color-brand-primary-light)",
-];
-
-function colorFor(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return PALETTE[Math.abs(h) % PALETTE.length];
 }
 
 const ROW_HEIGHT_PX = 48;
@@ -61,18 +48,7 @@ export function AttendeeStrip({ attendees }: AttendeeStripProps) {
           const isMaybe = a.status === "maybe";
           return (
             <li key={a.id} className="flex items-center gap-3">
-              <div
-                className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full font-sans text-sm font-bold text-white"
-                style={{ background: colorFor(a.id) }}
-                aria-hidden="true"
-              >
-                {a.avatar_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={a.avatar_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
-                ) : (
-                  initials(a)
-                )}
-              </div>
+              <PersonAvatar id={a.id} person={a} photo={a.avatar_url} />
               <span className="flex-1 truncate font-sans text-base text-foreground">{name}</span>
               {isMaybe && <span className="shrink-0 font-sans text-base text-muted-foreground">Maybe</span>}
             </li>

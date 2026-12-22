@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import type { EventHosts } from "@/lib/events/coHosts";
 
 type Result = { data: unknown; error: { code: string; message: string } | null };
 
@@ -7,6 +8,8 @@ const FAILED = { code: "57014", message: "canceling statement" };
 const UPCOMING = new Date(Date.now() + 7 * 86400000).toISOString();
 
 let rsvps: Result;
+let access: { canManage: boolean; canDelete: boolean } | "failed";
+let hosts: EventHosts | null;
 let profiles: Result;
 let household: Result;
 let rpcCalls: { fn: string; args: unknown }[];
@@ -89,6 +92,10 @@ vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_
 vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: (string | null)[]) => urls,
 }));
+vi.mock("@/lib/events/hosts", () => ({
+  getEventAccess: async () => access,
+  getEventHosts: async () => hosts,
+}));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventAnswer() { return null; } }));
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
@@ -101,6 +108,8 @@ const { dayKey } = await import("@/lib/time/zone");
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
+const { HostedBy } = await import("./_components/HostedBy");
+const { PageHeader } = await import("@/components/layout/PageHeader");
 const { default: EventDetailPage } = await import("./page");
 
 function flatten(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
@@ -159,6 +168,8 @@ beforeEach(() => {
   edited = { data: [], error: null };
   replyFilter = null;
   editedOrder = [];
+  access = { canManage: false, canDelete: false };
+  hosts = { maker: null, coHosts: [] };
   rsvps = { data: [GOING], error: null };
   profiles = { data: [PERSON], error: null };
   household = { data: ["u1"], error: null };
@@ -236,6 +247,39 @@ describe("EventDetailPage household", () => {
     expect(rpcCalls).toEqual([]);
     expect(types).not.toContain(EventAnswer);
     expect(types).toContain(AttendeeStrip);
+  });
+});
+
+describe("EventDetailPage hosts", () => {
+  const ruth = { id: "u2", first_name: "Ruth", last_name: "Seedly", preferred_name: null, suffix: null, avatar_url: null };
+  const isaac = { ...ruth, id: "u3", first_name: "Isaac" };
+  const actions = async () =>
+    ((await render()).find((e) => e.type === PageHeader)!.props as { actions: unknown }).actions;
+
+  it("names the person who made the event, then its co-hosts", async () => {
+    hosts = { maker: { id: "u2", person: ruth }, coHosts: [{ id: "u3", person: isaac }] };
+    const shown = (await render()).find((e) => e.type === HostedBy)!;
+    expect(shown.props).toEqual({ hosts: [ruth, isaac] });
+    expect(HostedBy({ hosts: [ruth, isaac] })).not.toBeNull();
+  });
+
+  it("shows no Hosted by when no one is on record", () => {
+    expect(HostedBy({ hosts: [] })).toBeNull();
+  });
+
+  it("says the hosts couldn't be loaded rather than showing none", async () => {
+    hosts = null;
+    const elements = await render();
+    expect(elements.map((e) => e.type)).not.toContain(HostedBy);
+    expect(elements.find((e) => e.type === ErrorState)!.props).toMatchObject({ thing: "the hosts" });
+  });
+
+  it("offers Edit event to whoever can manage this event, and to no one when that can't be checked", async () => {
+    expect(await actions()).toBeFalsy();
+    access = { canManage: true, canDelete: false };
+    expect(await actions()).toBeTruthy();
+    access = "failed";
+    expect(await actions()).toBeFalsy();
   });
 });
 

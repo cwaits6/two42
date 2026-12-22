@@ -637,6 +637,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"event_hosts": {
+                  Row: {
+                    "created_at": string,"event_id": string,"group_id": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"event_id": string,"group_id": string,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"event_id"?: string,"group_id"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_hosts_event_fkey"
+      columns: ["event_id","org_id","group_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id","org_id","group_id"]
+    },{
+      foreignKeyName: "event_hosts_member_fkey"
+      columns: ["group_id","profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "group_members"
+      referencedColumns: ["group_id","profile_id","org_id"]
+    },{
+      foreignKeyName: "event_hosts_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_hosts_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_hosts_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"event_reminder_passes": {
                   Row: {
                     "event_id": string,"occurrence_date": string,"org_id": string,"started_at": string
@@ -3913,6 +3957,12 @@ isOneToOne: false
 "can_change_team_members":
 { Args: { "_row_is_lead": boolean,"_team_id": string }; Returns: boolean
                            },
+"can_delete_event":
+{ Args: { "_event_id": string }; Returns: boolean
+                           },
+"can_manage_event":
+{ Args: { "_event_id": string }; Returns: boolean
+                           },
 "can_moderate_prayer_request":
 { Args: { "_request_id": string }; Returns: boolean
                            },
@@ -3996,6 +4046,9 @@ isOneToOne: false
                            },
 "email_quota_consume":
 { Args: { "_n": number,"_org_id": string }; Returns: boolean
+                           },
+"event_is_root":
+{ Args: { "_event_id": string }; Returns: boolean
                            },
 "event_reminder_claim":
 { Args: { "_event_id": string,"_occurrence_date": string,"_org_id": string,"_reply_event_id": string }; Returns: {

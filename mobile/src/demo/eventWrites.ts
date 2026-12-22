@@ -9,9 +9,9 @@ const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_
 /**
  * Event writes on the demo's own list, so a flow sees what it added, edited or deleted. A series'
  * moved and cancelled dates are rows of the list, and go with the series, as the database's
- * cascade does.
+ * cascade does. `makers` keeps who made each event added.
  */
-export function createDemoEventWrites(events: Event[]): EventWritesBackend {
+export function createDemoEventWrites(events: Event[], makers = new Map<string, string>()): EventWritesBackend {
   const sharing = new Map<string, SharingColumns>();
   let added = 0;
   const base = (fields: Partial<Event> & Pick<Event, "group_id" | "title" | "start_time">): Event => ({
@@ -64,10 +64,11 @@ export function createDemoEventWrites(events: Event[]): EventWritesBackend {
       return event ? { ...event, ...(sharing.get(event.id) ?? FOLLOW_GROUP) } : null;
     },
 
-    async addEvent(_viewer, group, event) {
+    async addEvent(viewer, group, event) {
       const [row, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
       events.push(created);
+      makers.set(created.id, viewer.userId);
       keepSharing(created.id, own);
       return { ok: true, id: created.id };
     },

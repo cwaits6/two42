@@ -31,6 +31,7 @@ import type {
   Viewer,
 } from "@/data/types";
 import type { LeaderEntry } from "@/shared/aboutChanges";
+import { byLastName, eventRootId } from "@/shared/coHosts";
 import { failureMessage } from "@/shared/errorCopy";
 import { creationActionFor, groupCreationErrorMessage } from "@/shared/groupCreation";
 import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
@@ -63,6 +64,7 @@ import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoChurchSettings } from "./churchSettings";
 import { createDemoGroupSettingsStore } from "./groupSettings";
 import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving";
+import { createDemoEventHosts } from "./eventHosts";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
@@ -586,6 +588,8 @@ export function createDemoBackend(): Backend {
   // The one way an account is deleted, by the church admin or by the person themself.
   const deletions = createDemoDeletions();
   const events = seedEvents();
+  // The seed's church admin made every event of its own.
+  const eventMakers = new Map(events.filter((e) => !e.series_id).map((e) => [e.id, DEMO_ADMIN_ID]));
   const announcements = seedAnnouncements();
   // Deleting must never hand a later add an id that is still in use.
   let announcementSerial = announcements.length;
@@ -690,6 +694,18 @@ export function createDemoBackend(): Backend {
     const edited = profileEdits.get(id)?.avatar_url;
     return edited !== undefined ? edited : demoStoredPhoto(id);
   };
+  const eventHosts = createDemoEventHosts({
+    events,
+    makers: eventMakers,
+    me: () => me().id,
+    manages: (groupId) => managesWith(groupId, "calendar"),
+    person: (id) => ({ id, ...named(id), avatar_url: photoOf(id) }),
+    members: (groupId) =>
+      inGroup(groupId)
+        .filter(signsIn)
+        .map((p) => ({ id: p.id, ...named(p.id), avatar_url: photoOf(p.id) }))
+        .sort(byLastName),
+  });
   const inGroup = (groupId: string) => everyone().filter((p) => groupsOf(p).some((g) => g.id === groupId));
   /** A leader holds every permission; anyone else only those Group settings gave them. */
   const managesWith = (groupId: string, permission: GroupPermission) =>
@@ -806,6 +822,7 @@ export function createDemoBackend(): Backend {
     state.deletedAccounts.add(id);
     for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
     replies.delete(id);
+    for (const [eventId, maker] of eventMakers) if (maker === id) eventMakers.delete(eventId);
     for (const people of praying.values()) people.delete(id);
     const asked = new Set(prayer.filter((r) => r.authorId === id).map((r) => r.id));
     prayer.splice(0, prayer.length, ...prayer.filter((r) => !asked.has(r.id)));
@@ -1015,7 +1032,8 @@ export function createDemoBackend(): Backend {
     }),
     ...createDemoWebSignIn(),
     ...announcementResponses,
-    ...createDemoEventWrites(events),
+    ...createDemoEventWrites(events, eventMakers),
+    ...eventHosts,
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({
       me: () => me().id,
@@ -1355,6 +1373,8 @@ export function createDemoBackend(): Backend {
                     : (replies.get(id)?.get(replyId(shown)) ?? null),
           })),
         },
+        hosts: await eventHosts.eventHosts(viewer, groupId, eventRootId(dated)),
+        access: await eventHosts.eventAccess(viewer, groupId, dated.id),
       };
     },
 
