@@ -120,12 +120,28 @@ describe("the offer", () => {
     expect(share).not.toHaveBeenCalled();
   });
 
-  it("says so when the backup couldn't be turned on", async () => {
-    turnOn.mockResolvedValue({ ok: false, message: "Couldn’t back up your messages. Check your connection and try again." });
-    await render(<BackupFlow viewer={viewer} prompt="offer" onDone={jest.fn()} />);
-    await fireEvent.press(screen.getByText("Write it down instead"));
-    expect(await screen.findByText("Couldn’t back up your messages. Check your connection and try again.")).toBeTruthy();
-  });
+  it.each(["Save to password app", "Save somewhere else", "Write it down instead"])(
+    "says so when %s couldn't turn on backup, and a second press works",
+    async (choice) => {
+      savePassword.mockResolvedValue("saved");
+      const share = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+      turnOn.mockResolvedValueOnce({ ok: false, message: "Couldn’t back up your messages. Try again." });
+      const onDone = jest.fn();
+      await render(<BackupFlow viewer={viewer} prompt="offer" onDone={onDone} />);
+      await fireEvent.press(screen.getByText(choice));
+      expect(await screen.findByText("Couldn’t back up your messages. Try again.")).toBeTruthy();
+      expect(savePassword).not.toHaveBeenCalled();
+      expect(share).not.toHaveBeenCalled();
+      expect(onDone).not.toHaveBeenCalled();
+
+      await fireEvent.press(screen.getByText(choice));
+      expect(turnOn).toHaveBeenCalledTimes(2);
+      if (choice === "Save to password app") expect(await screen.findByText("Your key is saved")).toBeTruthy();
+      else if (choice === "Save somewhere else") expect(onDone).toHaveBeenCalled();
+      else expect(await screen.findByText("Your Messages key")).toBeTruthy();
+      expect(screen.queryByText("Couldn’t back up your messages. Try again.")).toBeNull();
+    },
+  );
 });
 
 describe("restoring", () => {

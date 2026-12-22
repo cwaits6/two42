@@ -422,6 +422,15 @@ describe("the backup server calls", () => {
     for (const statement of updated.statements) expect(statement.filters.some(([method]) => method === "abortSignal")).toBe(true);
   });
 
+  it.each(["update", "insert"])("counts a backup's %s that throws as no answer, and logs a fixed code only", async (op) => {
+    const { server: s } = server((statement) => {
+      if (statement.op === op) throw new TypeError("Network request failed");
+      return ok([]);
+    });
+    await expect(s.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("unknown");
+    expect(jest.mocked(logWarn).mock.calls).toEqual([["Backup not saved", { code: "no_answer" }, { route: "/g/[groupId]/messages", step: "messages_backups" }]]);
+  });
+
   it("fetches through the counted function, and reads a wait and an empty answer", async () => {
     const { server: s, statements } = server(() => ok([{ ciphertext: "\\x0a0b", key_id: KEY_ID, wait_until: null }]));
     await expect(s.fetchBackup()).resolves.toEqual({ sealed: new Uint8Array([10, 11]), keyId: KEY_ID });
