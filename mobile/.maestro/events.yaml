@@ -334,6 +334,6 @@ appId: app.two42.mobile
           id: "event-change-answer"
       - extendedWaitUntil:
           visible:
-            id: "event-save-answer"
+            id: "others-adults-increase"
           timeout: 10000
       - takeScreenshot: ${SHOT}-counts-4-reopened
