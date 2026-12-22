@@ -111,7 +111,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: BUNDLE_ID,
     associatedDomains: associatedDomains(process.env),
     supportsTablet: true,
-    config: { usesNonExemptEncryption: true },
+    config: { usesNonExemptEncryption: false },
     privacyManifests: PRIVACY_MANIFEST,
     infoPlist: {
       // Give asks whether Venmo is on the phone before opening it; iOS answers only for schemes listed here.
