@@ -379,6 +379,7 @@ describe("demo calendar", () => {
     return { backend, viewer: (await backend.viewer())! };
   };
   const POTLUCK = "e0000000-0000-0000-0000-000000000003";
+  const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 
   it("has a member of two groups with events in both, for the calendar for all groups", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
@@ -465,9 +466,9 @@ describe("demo calendar", () => {
 
   it("counts others and childcare for the household once, shows a member only their own, and clears them with the last Going", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
-    const [group] = await backend.memberships(viewer);
+    const [, group] = await backend.memberships(viewer);
     const read = async (as = viewer) => {
-      const detail = (await backend.event(as, group.groupId, POTLUCK, null))!;
+      const detail = (await backend.event(as, group.groupId, PICNIC, null))!;
       if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
       return { event: detail.event, counts: detail.replies.headCounts!, ids: detail.replies.household.map((p) => p.id) };
     };

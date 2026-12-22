@@ -169,10 +169,6 @@ function seedEvents(): Event[] {
       location: "Fellowship Hall",
       start_time: daysFromToday(16, "18:00"),
       end_time: daysFromToday(16, "20:00"),
-      ask_head_counts: true,
-      allow_others: true,
-      others_limit: 3,
-      ask_childcare: true,
     }),
     event({
       id: "e0000000-0000-0000-0000-000000000004",
@@ -184,6 +180,20 @@ function seedEvents(): Event[] {
       end_time: weekday(6, "16:30"),
       recurrence_frequency: "weekly",
       recurrence_end_mode: "never",
+    }),
+    // The seed has no event that asks for others coming and childcare; the simulator flow answers this one.
+    event({
+      id: PICNIC,
+      group_id: GROUP_B,
+      title: "Harvest Picnic",
+      description: "Lunch and games in the park.",
+      location: "Sample Park",
+      start_time: daysFromToday(10, "12:00"),
+      end_time: daysFromToday(10, "15:00"),
+      ask_head_counts: true,
+      allow_others: true,
+      others_limit: 3,
+      ask_childcare: true,
     }),
     // Runs over three days around today, so Month and Week show one event on each day it covers.
     event({
@@ -201,6 +211,7 @@ function seedEvents(): Event[] {
 
 const MEETING = "e0000000-0000-0000-0000-000000000001";
 const POTLUCK = "e0000000-0000-0000-0000-000000000003";
+const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 const BREAKFAST = "e0000000-0000-0000-0000-000000000006";
 
 /** The next date of a weekly event that starts on `first`, as the series itself would place it. */
@@ -818,13 +829,13 @@ export function createDemoBackend(): Backend {
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
-  /** Who is Going or Maybe on a date: the potluck's three and two, as the seed's rsvps insert sets them, then what this phone saved. */
+  /** Who is Going or Maybe on a date: three and two at the potluck, as the seed's rsvps insert sets them, and at the picnic, then what this phone saved. */
   const repliesTo = (e: Event) => {
     const saved = new Map([...replies].flatMap(([id, held]) => (held.has(replyId(e)) ? [[id, held.get(replyId(e)) ?? null] as const] : [])));
     // Seeded names never repeat the member.
     const others = inGroup(e.group_id).filter((p) => p.relationship === "primary" && p.id !== state.session?.user.id);
     const seeded = (from: number, to: number) =>
-      e.id === POTLUCK ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
+      e.id === POTLUCK || e.id === PICNIC ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
     const savedBy = (status: RsvpStatus) => [...saved].filter(([, held]) => held === status).map(([id]) => id);
     return { yes: [...seeded(0, 3), ...savedBy("yes")], maybe: [...seeded(3, 5), ...savedBy("maybe")] };
   };
@@ -834,7 +845,7 @@ export function createDemoBackend(): Backend {
   const setsFor = (e: Event) => {
     const known = headCounts.get(replyId(e));
     if (known) return known;
-    const [first] = e.id === POTLUCK ? repliesTo(e).yes : [];
+    const [first] = e.id === PICNIC ? repliesTo(e).yes : [];
     const held = new Map<string, AnswerCounts>(first ? [[setKey(first), { others_adults: 1, others_kids: 2, childcare_kids: 1 }]] : []);
     headCounts.set(replyId(e), held);
     return held;
