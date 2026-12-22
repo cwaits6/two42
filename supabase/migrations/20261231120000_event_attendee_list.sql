@@ -137,6 +137,25 @@ grant execute on function public.event_reply_counts(uuid, date) to authenticated
 grant execute on function public.event_group_people(uuid) to authenticated;
 grant execute on function public.event_attendee_counts(uuid, date) to authenticated;
 
+-- A set's own row names its household, a hidden person's included, so a host
+-- reads other households' sets only through event_attendee_counts().
+drop policy "Households read their own counts, hosts read all" on public.event_answer_counts;
+
+create policy "Households read their own counts" on public.event_answer_counts
+  for select to authenticated
+  using (
+    org_id = (select public.app_request_org_id())
+    and exists (
+      select 1 from public.events e
+      where e.id = event_answer_counts.event_id
+        and e.org_id = event_answer_counts.org_id
+    )
+    and (
+      family_id = (select public.current_family_id())
+      or profile_id = (select auth.uid())
+    )
+  );
+
 -- ── Who reads an answer ─────────────────────────────────────────────────────
 -- The cast makes any() read the household's ids as one array, not as a subquery
 -- of arrays.

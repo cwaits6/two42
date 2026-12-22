@@ -344,11 +344,12 @@ host. With the setting off a member gets numbers from `event_reply_counts()`
 (`20261231120000_event_attendee_list.sql`,
 `supabase/tests/event_attendee_list_suite.sql`). Likewise
 `event_answer_counts` through the same `events` hop and, narrower than
-`rsvps`, only the caller's own household's set, or every set on an event
-the caller can manage (`can_manage_event()`): everyone else gets the date's
-totals from `event_head_count_totals()`, which gives the childcare number to
-those hosts alone. A host's list takes its sets from
-`event_attendee_counts()`, which names no household a hidden person is in;
+`rsvps`, only the caller's own household's set, or their own with no household.
+A host reads no other household's row, because it names the household and so
+would say whose a hidden person is: `event_attendee_counts()` hands a host the
+sets, naming no household a hidden person is in. Everyone who can see the event
+gets the date's totals from `event_head_count_totals()`, which gives the
+childcare number to those who `can_manage_event()` alone;
 `serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id

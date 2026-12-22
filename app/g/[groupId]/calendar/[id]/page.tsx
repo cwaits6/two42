@@ -237,7 +237,7 @@ export default async function EventDetailPage({
             .eq("event_id", key.eventId)
             .eq("occurrence_date", key.date)
         : { data: [], error: null },
-      // Not the rows above: a household's id would say whose household a hidden person is in.
+      // The rows above are the viewer's own household's only, for a host too.
       asks && view === "host"
         ? supabase.rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
         : { data: [], error: null },

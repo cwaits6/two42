@@ -585,8 +585,10 @@ update or delete of a household person's reply writes nothing; and by the
 
 `supabase/migrations/20261231110000_event_head_counts.sql`. A Going answer can
 carry others coming and a childcare count, one set for the household on each
-date, in `event_answer_counts`. The table has a select policy and no write
-grant, so these functions are the only way a row changes.
+date, in `event_answer_counts`. The table has no write grant, so these
+functions are the only way a row changes. Its select policy gives a household
+its own rows and a host nobody else's; a host reads the others' counts through
+`event_attendee_counts()` ([Event attendee list](#event-attendee-list--definer-function-bypass-surfaces)).
 
 **`rsvp_set_for()`** (above) also writes the set when given counts. It writes
 only the caller's own household's set, or the caller's own when they have no
@@ -1017,7 +1019,9 @@ else, and are revoked from `public` and `anon` and granted to `authenticated`.
   comes under its `family_id` while someone of it who is not hidden has a row
   in the caller's list. When everyone with a row is hidden it comes under one
   hidden person's `profile_id` with a null `family_id`, so it says nothing
-  about whose household they are in. It works out the childcare number itself,
+  about whose household they are in. It is a host's only read of another
+  household's counts: the `event_answer_counts` policy withholds the rows, since
+  each one names its household. It works out the childcare number itself,
   because a host cannot read whether a hidden person is a child.
 
 Pinned by `supabase/tests/event_attendee_list_suite.sql`.

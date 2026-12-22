@@ -3,7 +3,8 @@
 -- people's Going and Maybe only while the event lets the group see them;
 -- event_group_people() names hidden members of the group to the group alone; and
 -- event_attendee_counts() gives a host each household's head counts without
--- saying whose household a hidden person is in.
+-- saying whose household a hidden person is in, and no host reads another
+-- household's own row, which would.
 --
 -- Mel, Sam and Hal are a household; Hal is not in the group, and so is Penn,
 -- who is waiting for approval. Ida and Ned are another household, and Ida is
@@ -311,6 +312,28 @@ select is(pg_temp.sets('sam'), 'home one:2/0/0 home two:1/1/2 mo:0/3/1',
 select is(pg_temp.sets(w), '', w || ' gets none')
 from unnest(array['ned', 'mel', 'penn', 'otto', 'owner_b']) w;
 
+-- Every stored set a signed-in person reads for themselves, and on how many dates.
+create function pg_temp.stored(_who text) returns text language sql as $$
+  select pg_temp.read_as(_who, format(
+    'select coalesce(string_agg(line || '' x'' || n, '', '' order by line), '''') from (
+       select concat_ws(''+'',
+           case family_id when %L::uuid then ''home one'' when %L::uuid then ''home two'' end,
+           pg_temp.who(profile_id)) as line, count(*) as n
+       from public.event_answer_counts where event_id = %L group by 1) s',
+    current_setting('al.home_one'), current_setting('al.home_two'), current_setting('al.picnic')));
+$$;
+
+select policies_are('public', 'event_answer_counts', array['org isolation', 'Households read their own counts'],
+  'one select policy decides who reads a household''s own row');
+select is(pg_temp.stored(w), '', w || ' hosts the event and reads no household''s row')
+from unnest(array['lead', 'cody']) w;
+select is(pg_temp.stored('mo'), 'mo x1', 'the member who made it reads only their own');
+select is(pg_temp.stored('sam'), 'home one x1', 'a co-host reads only their household''s');
+select is(pg_temp.stored('ned'), 'home two x2', 'a member who is not a host reads their household''s, on each date');
+select is(pg_temp.stored('ida'), 'home two x2', 'and so does a hidden person of it');
+select is(pg_temp.stored(w), '', w || ' reads none')
+from unnest(array['otto', 'owner_b', 'penn']) w;
+
 select is(pg_temp.wrote('ned', format('select public.rsvp_set_for(%L, ''2031-11-23'', array[%L]::uuid[], ''maybe'')',
   current_setting('al.picnic'), current_setting('al.ned'))), '1', 'Ned changes to Maybe');
 select is(pg_temp.sets('lead'), 'ida:1/1/2 mel:2/0/0 mo:0/3/1',
@@ -319,6 +342,7 @@ select is(pg_temp.sets('lead'), 'ida:1/1/2 mel:2/0/0 mo:0/3/1',
 update public.profiles set role = 'admin' where id = current_setting('al.lead')::uuid;
 select is(pg_temp.sets('lead'), 'gil:4/0/0 home one:2/0/0 ida:1/1/2 mo:0/3/1',
   'a host who is a church admin gets the counts under whoever they can read, a hidden person still with no household');
+select is(pg_temp.stored('lead'), '', 'and reads no household''s row either');
 update public.profiles set role = 'member' where id = current_setting('al.lead')::uuid;
 
 update public.events set allow_others = false where id = current_setting('al.picnic')::uuid;
