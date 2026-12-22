@@ -296,8 +296,8 @@ expect "an app path git quotes runs every flow beside a prayer screen" "$pr_ever
 
 # Event files outside screens/calendar/.
 for file in member/replyChanges.ts shared/replies.ts shared/householdReply.ts screens/EventDetail.tsx \
-  screens/EventRow.tsx screens/addToCalendar.ts data/currentEvents.ts data/eventRange.ts shared/meetings.ts \
-  shared/recurrence.ts shared/deleteEventCopy.ts; do
+  screens/EventRow.tsx screens/addToCalendar.ts data/currentEvents.ts data/eventRange.ts shared/coHosts.ts \
+  shared/meetings.ts shared/recurrence.ts shared/deleteEventCopy.ts; do
   expect "$file runs the events flow and Home's" "$tabs
 $roles
 $events" "mobile/src/$file"

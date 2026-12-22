@@ -9,6 +9,7 @@ events roles|mobile/src/data/currentEvents.ts
 events roles|mobile/src/data/eventRange.ts
 events roles|mobile/src/shared/replies.ts
 events roles|mobile/src/shared/householdReply.ts
+events roles|mobile/src/shared/coHosts.ts
 events roles|mobile/src/shared/meetings.ts
 events roles|mobile/src/shared/recurrence.ts
 events roles|mobile/src/shared/deleteEventCopy.ts

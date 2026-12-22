@@ -239,9 +239,10 @@ nightly run too:
   Lessons add roles; Church admin's pages add church-admin, which runs as the
   church admin on a pull request too, since only a church admin sees them.
 - The event files outside `src/screens/calendar/`, such as the event page and
-  the reply, meeting and reminder rules, add events. Those
-  that Home or the event page uses also add roles, since Home opens the event
-  page, and those that Group settings uses also add group-settings. Their rows are in `.maestro/paths/events.txt`.
+  the reply, meeting and reminder rules, add events. Those that Home or the
+  event page uses also add roles, since Home opens the event page, and those
+  that Group settings uses also add group-settings. Their rows are in
+  `.maestro/paths/events.txt`.
 - A changed flow file adds the groups that run it, directly or through a
   flow that runs it: `prayer.yaml` adds prayer, `give.yaml` adds roles, and
   `open-tab.yaml`, which nearly every flow runs, adds nearly every group.
