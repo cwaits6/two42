@@ -5,6 +5,7 @@
 //                             clear ground, which Android masks, tints and lays over Clay
 //   ../app/apple-icon.png   the website's home-screen icon, 180×180, no alpha
 //   ../app/icon.svg         the website's tab icon, with rounded corners
+//   ../public/brand/two42-mark.svg  the brand mark, the same file as the tab icon
 // The outlines are the Clay path of public/brand/two42-wordmark.svg, only scaled and moved.
 // Run from mobile/: node scripts/app-icon.js
 // sharp is the repo root's dependency, so `npm ci` must have run there first.
@@ -24,6 +25,7 @@ const ADAPTIVE_WIDTH_SHARE = 0.5;
 const WORDMARK = path.join(__dirname, "../../public/brand/two42-wordmark.svg");
 const ASSETS = path.join(__dirname, "../assets");
 const WEB_APP = path.join(__dirname, "../../app");
+const BRAND_MARK = path.join(__dirname, "../../public/brand/two42-mark.svg");
 
 function wordmark42() {
   const svg = fs.readFileSync(WORDMARK, "utf8");
@@ -125,6 +127,7 @@ async function main() {
   // iOS and the home screen round the PNGs themselves; a browser tab shows the SVG as drawn.
   const tab = path.join(WEB_APP, "icon.svg");
   fs.writeFileSync(tab, `${iconSvg({ corner: SIZE * 0.24, label: true })}\n`);
+  fs.copyFileSync(tab, BRAND_MARK);
   process.stdout.write(`${path.relative(process.cwd(), tab)}\n`);
 }
 
