@@ -238,13 +238,22 @@ describe("an event that asks for head counts", () => {
     expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");
   });
 
-  it("asks a moved date for what its series asks, and reads the series day's counts", async () => {
+  it("asks a moved date for what its series asks, and reads the series day's counts, a host's included", async () => {
     const moved = { ...event, id: "e4", series_id: "s1", series_occurrence_date: "2099-02-22T00:00:00Z", ask_head_counts: false };
     const { ask_head_counts, allow_others, others_limit, ask_childcare } = asking;
-    const { client, calls } = recordingClient({ ...reads(), events: [ok(moved), ok({ ask_head_counts, allow_others, others_limit, ask_childcare }), ok(event)] });
+    const { client, calls } = recordingClient({
+      ...reads(),
+      events: [ok(moved), ok({ ask_head_counts, allow_others, others_limit, ask_childcare }), ok(event)],
+      can_manage_event: [ok(true)],
+      can_delete_event: [ok(false)],
+      event_attendee_counts: [ok([set("f2", null)])],
+    });
     const detail = await createSupabaseBackend(client).event(viewer, "g1", "e4", null);
     expect(detail?.event).toMatchObject({ id: "e4", ask_head_counts: true, others_limit: 3 });
-    expect(calls).toContainEqual({ table: "event_head_count_totals", method: "rpc", args: [{ _event_id: "s1", _occurrence_date: "2099-02-21" }] });
+    expect(detail?.replies).toMatchObject({ headCounts: { sets: [set("f2", null)] } });
+    for (const table of ["event_head_count_totals", "event_attendee_counts"]) {
+      expect(calls).toContainEqual({ table, method: "rpc", args: [{ _event_id: "s1", _occurrence_date: "2099-02-21" }] });
+    }
   });
 
   it("sends only the counts the event asks for, and names a count the database refused", async () => {

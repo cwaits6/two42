@@ -531,6 +531,16 @@ describe("EventDetailPage head counts", () => {
     expect(rpcCalls.find((c) => c.fn === "event_attendee_counts")!.args).toMatchObject({ _event_id: "e1" });
   });
 
+  it("asks for a moved date's household counts by the series and the series day", async () => {
+    events.s1 = { ...SERIES, ...ASKS };
+    access = { canManage: true, canDelete: false };
+    expect(strip(await render("x1")).householdCounts).toEqual(hostSets.data);
+    expect(rpcCalls).toContainEqual({
+      fn: "event_attendee_counts",
+      args: { _event_id: "s1", _occurrence_date: SUNDAY_DAY },
+    });
+  });
+
   it("shows no household's counts when who can manage the event can't be checked", async () => {
     access = "failed";
     expect(strip(await render()).householdCounts).toEqual([]);

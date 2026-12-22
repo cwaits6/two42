@@ -257,6 +257,7 @@ select isnt(pg_temp.read_as('mel', format('select family_id::text from public.ev
 -- ── The counts under a host's entries ───────────────────────────────────────
 -- Ned and Ida are going, and Ida is their household's child. Mel, hidden here,
 -- is going with Hal, who is outside the group. Mo and Gil have no household.
+-- Ned is going to the next date too, and brings more people to it.
 do $$
 declare
   org uuid := (select org_id from public.events where id = current_setting('al.weekly')::uuid);
@@ -265,14 +266,16 @@ declare
 begin
   update public.profiles set relationship = 'child' where id = current_setting('al.ida')::uuid;
   update public.profiles set is_unlisted = true where id = current_setting('al.mel')::uuid;
-  insert into public.events (org_id, group_id, title, start_time, created_by, ask_head_counts, allow_others, others_limit, ask_childcare)
-    values (org, grp, 'Picnic', '2031-11-23 10:00-05', current_setting('al.mo')::uuid, true, true, 9, true)
+  insert into public.events (org_id, group_id, title, start_time, recurrence_frequency, recurrence_end_mode, created_by, ask_head_counts, allow_others, others_limit, ask_childcare)
+    values (org, grp, 'Picnic', '2031-11-23 10:00-05', 'weekly', 'never', current_setting('al.mo')::uuid, true, true, 9, true)
     returning id into picnic;
   insert into public.event_hosts (org_id, event_id, group_id, profile_id)
   select org, picnic, grp, current_setting('al.' || w)::uuid from unnest(array['cody', 'sam']) w;
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
   select org, picnic, current_setting('al.' || w)::uuid, 'yes', '2031-11-23'
   from unnest(array['ned', 'ida', 'mel', 'hal', 'mo', 'gil']) w;
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+    values (org, picnic, current_setting('al.ned')::uuid, 'yes', '2031-11-30');
   perform set_config('al.home_one', (select family_id::text from public.profiles where id = current_setting('al.sam')::uuid), true);
   perform set_config('al.home_two', (select family_id::text from public.profiles where id = current_setting('al.ned')::uuid), true);
   insert into public.event_answer_counts
@@ -281,7 +284,8 @@ begin
     (org, picnic, '2031-11-23', current_setting('al.home_two')::uuid, null, 1, 1, 2),
     (org, picnic, '2031-11-23', current_setting('al.home_one')::uuid, null, 2, 0, 0),
     (org, picnic, '2031-11-23', null, current_setting('al.mo')::uuid, 0, 3, 1),
-    (org, picnic, '2031-11-23', null, current_setting('al.gil')::uuid, 4, 0, 0);
+    (org, picnic, '2031-11-23', null, current_setting('al.gil')::uuid, 4, 0, 0),
+    (org, picnic, '2031-11-30', current_setting('al.home_two')::uuid, null, 9, 0, 0);
   perform set_config('al.picnic', picnic::text, true);
 end $$;
 
@@ -300,6 +304,8 @@ $$;
 select is(pg_temp.sets(w), :'sets',
   w || ' gets a household''s counts while someone listed is going, a hidden child counted; one hidden person''s id and no household when the only other is not shown; and none for someone who left')
 from unnest(array['lead', 'mo', 'cody']) w;
+select is(pg_temp.sets('lead', 'picnic', '2031-11-30'), 'home two:9/0/0', 'another date gives its own counts and none of these');
+select is(pg_temp.sets('lead', 'picnic', '2031-12-07'), '', 'and a date nobody answered gives none');
 select is(pg_temp.sets('sam'), 'home one:2/0/0 home two:1/1/2 mo:0/3/1',
   'a host who can read the person outside the group gets that household''s counts under them, once');
 select is(pg_temp.sets(w), '', w || ' gets none')
