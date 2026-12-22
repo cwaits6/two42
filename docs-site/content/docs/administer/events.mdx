@@ -5,6 +5,7 @@ sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
   - "components/events/NewEventForm.tsx"
+  - "components/events/HeadCountFields.tsx"
   - "components/events/EventTimeFields.tsx"
   - "components/events/ReminderField.tsx"
   - "components/events/MeetingFieldsSection.tsx"
@@ -17,6 +18,7 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/calendar/new.tsx"
   - "mobile/src/app/(member)/g/[groupId]/calendar/edit/**"
   - "mobile/src/screens/calendar/EventForm.tsx"
+  - "mobile/src/screens/calendar/HeadCountFields.tsx"
   - "mobile/src/screens/calendar/EventManage.tsx"
   - "mobile/src/screens/calendar/canManageCalendar.ts"
   - "mobile/src/screens/calendar/CoHosts.tsx"
@@ -44,12 +46,30 @@ Every event time is entered and shown in the church's time zone, set by a church
 1. Choose **Add event**. It is on the Calendar page and on the group's Home. If you lead more than one group shown on the calendar, choose the group under **Add to**. If you lead one, you can also choose a date on the calendar to start an event on it.
 2. Enter a **Title**, and if you like a **Description** and a **Location**.
 3. Set the **Start time** and, if you like, the **End time**.
-4. Turn on **Ask for RSVPs** to let members answer.
+4. Turn on **Ask for RSVPs** to let members answer. To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts).
 5. Choose when to **Send a reminder**. See [Set a reminder](#set-a-reminder).
 6. Fill in the optional sections below if you need them.
 7. Choose **Save event**.
 
 Fields marked \* are required: **Title** and **Start time**. Editing an event asks for the same two.
+
+### Ask for head counts
+
+With **Ask for RSVPs** on, turn on **Ask for head counts** to show how many adults and kids are coming under **Who's coming** on the event's page. Adults and kids are counted from the people each answer is for. Someone whose relationship in their household is child counts as a kid, and everyone else as an adult.
+
+Two more settings then appear:
+
+- **Allow others coming** asks each **Going** answer how many others are coming too, as **Adults** and **Kids**. Use it for people who aren't in the group. **Others per answer** sets the most one household can bring, from 1 to 9.
+- **Ask about childcare** asks **Need childcare?** and for how many kids. A household can't ask for more kids than it has coming.
+
+All of these start off. They are set for the whole event, so a repeating event asks the same on every date. If you turn one off after people have answered, its question and total are hidden and the numbers are kept; turn it on again to bring them back.
+
+### See who's coming
+
+On the event's page, members see the adult and kid totals and their own household's numbers. Leaders, members with **Manage calendar** and the event's hosts also see:
+
+- Each household's people together, with a line such as "Others coming: 1 adult, 2 kids · Childcare: 1 kid" under them.
+- How many kids need childcare, under **Head count**.
 
 ### Make it repeat
 
@@ -82,7 +102,7 @@ Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-funct
 2. For a repeating event opened from one of its dates, choose whether to save the changes for **This date only** or **Every date**.
 3. Choose **Save changes**.
 
-A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's.
+A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no head count settings, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of the head count settings, the form says "Co-hosts and other event settings are set on the whole event."
 
 ## Co-hosts
 

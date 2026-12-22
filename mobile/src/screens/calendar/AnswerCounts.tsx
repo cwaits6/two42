@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import {
+  asksAboutChildcare,
+  asksForOthers,
+  othersLimitLine,
+  type AnswerCounts as Counts,
+  type HeadCountSettings,
+} from "@/shared/headCounts";
+import { colors, radius, space } from "@/theme/tokens";
+import { Icon } from "@/ui/Icon";
+import { Stepper } from "@/ui/Stepper";
+import { Text } from "@/ui/Text";
+
+/** What a Going answer is asked for: others coming, and how many kids need childcare. */
+export function AnswerCounts({
+  settings,
+  counts,
+  errors,
+  onChange,
+  disabled,
+}: {
+  settings: HeadCountSettings;
+  counts: Counts;
+  errors: { others?: string; childcare?: string };
+  onChange: (counts: Counts) => void;
+  disabled: boolean;
+}) {
+  const [limitPressed, setLimitPressed] = useState(false);
+  const change = (next: Partial<Counts>) => {
+    setLimitPressed(false);
+    onChange({ ...counts, ...next });
+  };
+  const othersError = errors.others ?? (limitPressed ? othersLimitLine(settings.others_limit) : undefined);
+  const needsChildcare = counts.childcare_kids > 0;
+  const error = (text: string) => (
+    <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      {text}
+    </Text>
+  );
+
+  return (
+    <View style={styles.stack} testID="answer-counts">
+      {asksForOthers(settings) ? (
+        <View style={styles.group}>
+          <Text variant="bodyStrong" accessibilityRole="header">
+            Others coming
+          </Text>
+          <Stepper
+            label="Adults"
+            value={counts.others_adults}
+            onChange={(others_adults) => change({ others_adults })}
+            max={settings.others_limit - counts.others_kids}
+            onLimit={() => setLimitPressed(true)}
+            disabled={disabled}
+            testID="others-adults"
+          />
+          <Stepper
+            label="Kids"
+            value={counts.others_kids}
+            onChange={(others_kids) => change({ others_kids })}
+            max={settings.others_limit - counts.others_adults}
+            onLimit={() => setLimitPressed(true)}
+            disabled={disabled}
+            testID="others-kids"
+          />
+          {othersError ? error(othersError) : null}
+        </View>
+      ) : null}
+      {asksAboutChildcare(settings) ? (
+        <View style={styles.group}>
+          <Text variant="bodyStrong" accessibilityRole="header">
+            Need childcare?
+          </Text>
+          <View style={styles.choices}>
+            {[true, false].map((need) => {
+              const chosen = need === needsChildcare;
+              return (
+                <Pressable
+                  key={String(need)}
+                  testID={need ? "childcare-yes" : "childcare-no"}
+                  accessibilityRole="button"
+                  accessibilityLabel={need ? "Yes" : "No"}
+                  accessibilityHint="Need childcare?"
+                  accessibilityState={{ selected: chosen, disabled }}
+                  disabled={disabled}
+                  onPress={() => {
+                    if (!chosen) change({ childcare_kids: need ? 1 : 0 });
+                  }}
+                  style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || disabled) && styles.dim]}
+                >
+                  {chosen ? <Icon name="check" size={16} tintColor={colors.white} /> : null}
+                  <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
+                    {need ? "Yes" : "No"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {needsChildcare ? (
+            <Stepper
+              label="How many kids?"
+              value={counts.childcare_kids}
+              onChange={(childcare_kids) => change({ childcare_kids })}
+              min={1}
+              disabled={disabled}
+              testID="childcare-kids"
+            />
+          ) : null}
+          {errors.childcare ? error(errors.childcare) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: space.lg },
+  group: {
+    gap: space.sm,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  choice: {
+    minHeight: 48,
+    flexDirection: "row",
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space.xs,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.field,
+  },
+  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+  dim: { opacity: 0.7 },
+});

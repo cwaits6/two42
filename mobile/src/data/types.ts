@@ -2,6 +2,7 @@
 // keeps each in step or lists it as the app's own. Only the columns the app selects are listed.
 
 import type { GroupRosters } from "@/shared/directoryScope";
+import type { AnswerCounts, CountsRow, HeadCountTotals } from "@/shared/headCounts";
 import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/shared/socialProfiles";
 
 export type RsvpStatus = "yes" | "no" | "maybe";
@@ -41,6 +42,11 @@ export interface Event {
   meeting_show_on_dashboard: boolean;
   meeting_lead_minutes: number;
   reminder_days_before: number;
+  /** What a Going answer is asked for. Only the series' own row counts for any of its dates. */
+  ask_head_counts: boolean;
+  allow_others: boolean;
+  others_limit: number;
+  ask_childcare: boolean;
 }
 
 export interface Rsvp {
@@ -174,6 +180,8 @@ export interface ReplySummary {
     id?: string;
     suffix?: string | null;
     avatar_url?: string | null;
+    family_id?: string | null;
+    relationship?: FamilyMemberRelationship;
   }[];
   mine: RsvpStatus | null;
   /** The people who answered Maybe, listed after those going. */
@@ -186,8 +194,18 @@ export interface ReplySummary {
     preferred_name: string | null;
     suffix: string | null;
     avatar_url: string | null;
+    family_id?: string | null;
+    relationship?: FamilyMemberRelationship;
     status: RsvpStatus | null;
   }[];
+  /** Left out when the event doesn't ask for head counts. */
+  headCounts?: {
+    totals: HeadCountTotals | null;
+    /** The member's own household's set, or theirs when they have none. */
+    own: AnswerCounts;
+    /** Every household's set for a host; a member gets only their own. */
+    sets: CountsRow[];
+  };
 }
 
 /** A team a person serves on, as profiles_directory lists them in `groups`. */

@@ -66,7 +66,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -209,6 +209,17 @@ export async function buildAccountExport(orgId: string, personId: string) {
       .eq("org_id", orgId)
       .eq("profile_id", personId)
       .order("created_at"),
+    // Others coming and childcare are one set per household for each date, so
+    // the household's sets are this person's too.
+    fetchAll((from, to) =>
+      service
+        .from("event_answer_counts")
+        .select("occurrence_date, others_adults, others_kids, childcare_kids, events(group_id, title)")
+        .eq("org_id", orgId)
+        .or(familyId ? `profile_id.eq.${personId},family_id.eq.${familyId}` : `profile_id.eq.${personId}`)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -260,6 +271,21 @@ export async function buildAccountExport(orgId: string, personId: string) {
       status: r.status,
       answered_at: r.created_at,
     })),
+    event_head_counts: rowsOf<{
+      occurrence_date: string;
+      others_adults: number;
+      others_kids: number;
+      childcare_kids: number;
+      events: { group_id: string; title: string } | null;
+    }>(headCounts, "event head counts")
+      .sort((a, b) => a.occurrence_date.localeCompare(b.occurrence_date))
+      .map((c) => ({
+        event: inCurrentGroup(c.events) ? (c.events?.title ?? null) : null,
+        date: c.occurrence_date,
+        others_coming_adults: c.others_adults,
+        others_coming_kids: c.others_kids,
+        kids_needing_childcare: c.childcare_kids,
+      })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
         group_id: string;

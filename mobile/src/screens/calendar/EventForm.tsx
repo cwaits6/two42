@@ -52,6 +52,7 @@ import {
   type RecurrenceFrequency,
   withStart,
 } from "./eventFormRows";
+import { HeadCountFields } from "./HeadCountFields";
 
 const SHARING_ROWS: { key: keyof CalendarSharing; label: string; description: string }[] = [
   { key: "joinDetails", label: "Join details", description: "The meeting link, ID and passcode." },
@@ -267,7 +268,7 @@ function EventFormBody({
     setErrors(found);
     if (hasErrors(found)) return;
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to the time, online meeting, reminder or calendar subscriptions are saved only for every date."
+      ? " Changes to the time, online meeting, reminder, calendar subscriptions or head counts are saved only for every date."
       : "";
     showActionSheet(
       {
@@ -383,6 +384,9 @@ function EventFormBody({
 
         <Card>
           <SwitchRow label="Ask for RSVPs" value={values.rsvp} onChange={(on) => set("rsvp", on)} disabled={saving} />
+          {values.rsvp && !moved ? (
+            <HeadCountFields value={values.headCounts} onChange={(next) => set("headCounts", next)} disabled={saving} />
+          ) : null}
         </Card>
 
         {/* Kept on the series, so the form for a moved date only says where to find them. */}

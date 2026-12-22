@@ -336,7 +336,12 @@ Rows that reach a group through a parent do so under the caller's own RLS
 rather than carrying a column: `rsvps` through `exists (select 1 from
 events e where e.id = rsvps.event_id)`, so a member RSVPs to and sees RSVPs
 on exactly the events they can see (another person's `rsvps` row is written
-only by `rsvp_set_for()`, for the caller's own household); `serving_signups`,
+only by `rsvp_set_for()`, for the caller's own household);
+`event_answer_counts` through the same `events` hop and, narrower than
+`rsvps`, only the caller's own household's set, or every set on an event
+the caller can manage (`can_manage_event()`): everyone else gets the date's
+totals from `event_head_count_totals()`, which gives the childcare number to
+those hosts alone; `serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`

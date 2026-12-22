@@ -6,6 +6,7 @@ import { eventSharing, hasOwnSharing, SHARE_ALL, sharingColumns, type CalendarSh
 import { addHour, isValidEndTime } from "@/shared/datetimeLocal";
 import type { GroupReminders } from "@/shared/eventReminders";
 import { nextWholeHour } from "@/shared/eventTimes";
+import { NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/shared/headCounts";
 import { meetingFieldErrors } from "@/shared/meetingFields";
 import { occurrenceEndTime } from "@/shared/recurrence";
 import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
@@ -46,6 +47,7 @@ export type EventFormValues = {
   leadMinutes: string;
   ownSharing: CalendarSharing | null;
   reminderDays: number;
+  headCounts: HeadCountSettings;
 };
 
 export type EventFormErrors = {
@@ -78,6 +80,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     leadMinutes: "15",
     ownSharing: null,
     reminderDays: reminders.defaultDays,
+    headCounts: NO_HEAD_COUNT_SETTINGS,
   };
 }
 
@@ -95,6 +98,13 @@ export function loadedTimes(event: Event, occurrence: string | null, zone: strin
     end: event.end_time ? isoToLocalInput(event.end_time, zone) : "",
   };
 }
+
+const headCountSettings = (event: HeadCountSettings): HeadCountSettings => ({
+  ask_head_counts: event.ask_head_counts,
+  allow_others: event.allow_others,
+  others_limit: event.others_limit,
+  ask_childcare: event.ask_childcare,
+});
 
 /** What Edit event starts with, from the stored row. */
 export function editEventValues(
@@ -121,6 +131,7 @@ export function editEventValues(
     leadMinutes: String(event.meeting_lead_minutes ?? 15),
     ownSharing: hasOwnSharing(event) ? eventSharing(groupSharing ?? SHARE_ALL, event) : null,
     reminderDays: event.reminder_days_before,
+    headCounts: headCountSettings(event),
   };
 }
 
@@ -183,7 +194,8 @@ export type EventInsert = {
   meeting_show_on_dashboard: boolean;
   meeting_lead_minutes: number;
   reminder_days_before: number;
-} & SharingColumns;
+} & HeadCountSettings &
+  SharingColumns;
 
 /**
  * The row before the group's calendar is known: the backend looks it up, or adds it for a group
@@ -212,6 +224,7 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
     meeting_show_on_dashboard: values.showOnHome,
     meeting_lead_minutes: Number(values.leadMinutes),
     reminder_days_before: values.reminderDays,
+    ...values.headCounts,
     ...sharingColumns(values.ownSharing),
   };
 }
@@ -229,7 +242,7 @@ function rebase(local: string, from: string, onto: string): string {
  * alone keeps its stored instant: read back, an autumn hour that repeats is its first occurrence.
  * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
  * its first date and its length. What calendar apps get is saved only once the leader changed it,
- * and a moved date follows its series for that, the reminder and the online meeting.
+ * and a moved date follows its series for that, the reminder, the online meeting and the head counts.
  */
 export function eventUpdate(
   event: Pick<Event, "series_id">,
@@ -256,6 +269,7 @@ export function eventUpdate(
           meeting_show_on_dashboard: values.showOnHome,
           meeting_lead_minutes: Number(values.leadMinutes),
           reminder_days_before: values.reminderDays,
+          ...values.headCounts,
           ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
         }),
   };
@@ -336,8 +350,8 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
   !!event.recurrence_frequency && !event.series_id;
 
 /**
- * What changes for this date only would leave behind: its times, online meeting, reminder and
- * calendar subscriptions are saved only for every date.
+ * What changes for this date only would leave behind: its times, online meeting, reminder,
+ * calendar subscriptions and head counts are saved only for every date.
  */
 export function everyDateOnlyChanges(
   event: EditableEvent,
@@ -354,6 +368,7 @@ export function everyDateOnlyChanges(
     values.showOnHome !== initial.showOnHome ||
     values.leadMinutes !== initial.leadMinutes ||
     values.reminderDays !== initial.reminderDays ||
+    JSON.stringify(values.headCounts) !== JSON.stringify(initial.headCounts) ||
     sharingTouched
   );
 }

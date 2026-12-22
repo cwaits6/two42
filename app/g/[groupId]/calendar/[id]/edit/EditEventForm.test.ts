@@ -8,6 +8,7 @@ import type { Event } from "@/lib/types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const update = vi.fn();
+const insert = vi.fn();
 const remove = vi.fn();
 let search = new URLSearchParams();
 type SectionProps = { coHosts: { id: string }[] | null; canChange: boolean; onChange: (change: (held: { id: string }[]) => { id: string }[]) => void };
@@ -40,6 +41,7 @@ vi.mock("./DeleteEventDialog", () => ({
   DeleteEventDialog: ({ onDeleteAll }: { onDeleteAll: () => Promise<void> }) =>
     createElement("button", { type: "button", id: "confirm-delete", onClick: () => onDeleteAll() }),
 }));
+vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 vi.mock("@/lib/supabase/client", () => {
   const chain = {
     eq: () => chain,
@@ -48,10 +50,15 @@ vi.mock("@/lib/supabase/client", () => {
   };
   return {
     createClient: () => ({
+      auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
       from: () => ({
         update: (row: unknown) => {
           update(row);
           return chain;
+        },
+        insert: async (row: unknown) => {
+          insert(row);
+          return { error: null };
         },
         delete: () => {
           remove();
@@ -91,6 +98,7 @@ let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
   update.mockReset();
+  insert.mockReset();
   remove.mockReset();
   search = new URLSearchParams();
 });
@@ -287,6 +295,77 @@ describe("EditEventForm on every date of a repeating event", () => {
     const row = update.mock.calls[0][0] as Record<string, unknown>;
     expect(row).not.toHaveProperty("start_time");
     expect(row).not.toHaveProperty("end_time");
+  });
+});
+
+describe("EditEventForm head counts", () => {
+  const asking = {
+    ...event,
+    is_rsvp_enabled: true,
+    ask_head_counts: true,
+    allow_others: true,
+    others_limit: 2,
+    ask_childcare: false,
+    start_time: "2027-03-04T01:00:00.000Z",
+    recurrence_frequency: "weekly",
+    recurrence_interval: 1,
+    recurrence_end_mode: "never",
+  } as unknown as Event;
+  const IDS = ["ask_head_counts", "allow_others", "ask_childcare"];
+  const shown = (container: HTMLElement) => IDS.filter((id) => container.querySelector(`#${id}`));
+  const lines = (container: HTMLElement) => container.textContent!.split(WHOLE_EVENT_LINE).length - 1;
+  const press = (container: HTMLElement, label: string) =>
+    act(async () => container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.click());
+
+  it("saves the four settings for every date, with no whole-event line", async () => {
+    const { container, submit } = await mount(asking);
+    expect(shown(container)).toEqual(IDS);
+    expect(lines(container)).toBe(0);
+    await act(async () => container.querySelector<HTMLElement>("#ask_childcare")!.click());
+    await press(container, "Increase Others per answer");
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({
+      ask_head_counts: true,
+      allow_others: true,
+      others_limit: 3,
+      ask_childcare: true,
+    });
+  });
+
+  it("keeps the limit when others are turned off", async () => {
+    const { container, submit } = await mount(asking);
+    await act(async () => container.querySelector<HTMLElement>("#allow_others")!.click());
+    expect(container.textContent).not.toContain("Others per answer");
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ allow_others: false, others_limit: 2 });
+  });
+
+  it("shows only head counts until it is on, and nothing while RSVPs are off", async () => {
+    const { container } = await mount({ ...asking, ask_head_counts: false } as Event);
+    expect(shown(container)).toEqual(["ask_head_counts"]);
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    expect(shown(container)).toEqual([]);
+  });
+
+  it("shows the whole-event line once in their place for this date only, and saves none", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container, submit } = await mount(asking);
+    expect(lines(container)).toBe(0);
+    const scope = [...container.querySelectorAll("button")].find((b) => b.textContent === "This date only")!;
+    await act(async () => scope.click());
+    expect(shown(container)).toEqual([]);
+    expect(lines(container)).toBe(1);
+    await submit();
+    expect(insert).toHaveBeenCalledOnce();
+    for (const column of [...IDS, "others_limit"]) expect(insert.mock.calls[0][0]).not.toHaveProperty(column);
+  });
+
+  it("shows the line once on a moved date, and saves none", async () => {
+    const { container, submit } = await mount({ ...moved, is_rsvp_enabled: true } as Event);
+    expect(shown(container)).toEqual([]);
+    expect(lines(container)).toBe(1);
+    await submit();
+    for (const column of [...IDS, "others_limit"]) expect(update.mock.calls[0][0]).not.toHaveProperty(column);
   });
 });
 

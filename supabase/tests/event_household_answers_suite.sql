@@ -279,11 +279,11 @@ select is(pg_temp.wrote('henry', format(
 select is(pg_temp.replies(), current_setting('ha.before'), 'so the spouse''s answer stands');
 
 -- ── Who can run them ────────────────────────────────────────────────────────
-select ok(not has_function_privilege('anon', 'public.rsvp_set_for(uuid, date, uuid[], text)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.rsvp_set_for(uuid, date, uuid[], text, smallint, smallint, smallint)', 'execute'),
   'anon cannot run rsvp_set_for');
 select ok(not has_function_privilege('anon', 'public.my_household_profile_ids(uuid)', 'execute'),
   'anon cannot run my_household_profile_ids');
-select ok(has_function_privilege('authenticated', 'public.rsvp_set_for(uuid, date, uuid[], text)', 'execute')
+select ok(has_function_privilege('authenticated', 'public.rsvp_set_for(uuid, date, uuid[], text, smallint, smallint, smallint)', 'execute')
     and has_function_privilege('authenticated', 'public.my_household_profile_ids(uuid)', 'execute'),
   'a signed-in person can run both');
 

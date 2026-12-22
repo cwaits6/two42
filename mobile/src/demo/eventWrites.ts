@@ -3,6 +3,7 @@ import type { EventWritesBackend } from "@/data/eventWrites";
 import type { Event } from "@/data/types";
 import { SHARE_ALL } from "@/shared/calendarSharing";
 import { GROUP_REMINDERS_DEFAULT } from "@/shared/eventReminders";
+import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 
 const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_event_notes: null, calendar_event_location: null };
 
@@ -35,6 +36,7 @@ export function createDemoEventWrites(events: Event[], makers = new Map<string, 
     meeting_show_on_dashboard: true,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   });
   const find = (groupId: string, id: string) => events.findIndex((e) => e.group_id === groupId && e.id === id);

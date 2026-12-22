@@ -379,6 +379,7 @@ describe("demo calendar", () => {
     return { backend, viewer: (await backend.viewer())! };
   };
   const POTLUCK = "e0000000-0000-0000-0000-000000000003";
+  const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 
   it("has a member of two groups with events in both, for the calendar for all groups", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
@@ -461,6 +462,75 @@ describe("demo calendar", () => {
 
     await backend.setHouseholdReply(viewer, before.event, ids, null);
     expect((await read()).replies).toEqual(before.replies);
+  });
+
+  it("counts others and childcare for the household once, shows a member only their own, and clears them with the last Going", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [, group] = await backend.memberships(viewer);
+    const read = async (as = viewer) => {
+      const detail = (await backend.event(as, group.groupId, PICNIC, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { event: detail.event, counts: detail.replies.headCounts!, ids: detail.replies.household.map((p) => p.id) };
+    };
+    const { event, counts: before, ids } = await read();
+    const spouse = ids.filter((id) => id !== viewer.userId);
+    expect(before.totals).toMatchObject({ others: 3, childcare_kids: null });
+    expect(before.sets).toEqual([]);
+    expect(await backend.setHouseholdReply(viewer, event, ids, "yes", { others_adults: 4, others_kids: 0, childcare_kids: 0 })).toEqual({
+      ok: false,
+      message: "You can bring up to 3 others.",
+    });
+
+    const mine = { others_adults: 1, others_kids: 1, childcare_kids: 1 };
+    expect(await backend.setHouseholdReply(viewer, event, ids, "yes", mine)).toEqual({ ok: true });
+    const both = (await read()).counts;
+    expect(both.totals).toEqual({ adults: before.totals!.adults + 3, kids: before.totals!.kids + 1, others: 5, childcare_kids: null });
+    expect(both.sets).toEqual([both.own]);
+    expect(both.own).toMatchObject(mine);
+
+    await backend.setHouseholdReply(viewer, event, spouse, "no");
+    expect((await read()).counts.own).toMatchObject(mine);
+    await backend.setReply(viewer, event, null);
+    expect((await read()).counts).toEqual(before);
+  });
+
+  it("clears a household's counts when its last Going account is deleted", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const read = async () => {
+      const as = (await backend.viewer())!;
+      const [, group] = await backend.memberships(as);
+      const detail = (await backend.event(as, group.groupId, PICNIC, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { as, event: detail.event, household: detail.replies.household, counts: detail.replies.headCounts! };
+    };
+    const { event, household } = await read();
+    const spouse = household.find((p) => p.id !== viewer.userId && p.relationship !== "child")!;
+    await backend.setHouseholdReply(viewer, event, [viewer.userId], "yes", { others_adults: 1, others_kids: 1, childcare_kids: 1 });
+    expect(await backend.deleteOwnAccount()).toMatchObject({ kind: "deleted" });
+    await backend.auth.signInWithPassword({ email: "chloe.mockingham@example.test", password: SEED_PASSWORD });
+    const after = await read();
+    expect(after.as.userId).toBe(spouse.id);
+    await backend.setReply(after.as, after.event, "yes");
+    expect((await read()).counts.own).toEqual({ others_adults: 0, others_kids: 0, childcare_kids: 0 });
+  });
+
+  it("shows a co-host every household's counts and the childcare number on that event only", async () => {
+    const { backend, viewer: leader } = await signIn("zoe.dummyfield@example.test");
+    const asHenry = async () => {
+      await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+      const henry = (await backend.viewer())!;
+      const [, group] = await backend.memberships(henry);
+      const detail = (await backend.event(henry, group.groupId, PICNIC, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { henry, groupId: group.groupId, counts: detail.replies.headCounts! };
+    };
+    const { henry, groupId, counts: before } = await asHenry();
+    expect([before.sets.length, before.totals!.childcare_kids]).toEqual([0, null]);
+    await backend.auth.signInWithPassword({ email: "zoe.dummyfield@example.test", password: SEED_PASSWORD });
+    expect(await backend.addCoHost(leader, groupId, PICNIC, henry.userId)).toEqual({ ok: true });
+    const { counts: after } = await asHenry();
+    expect([after.sets.length, after.totals!.childcare_kids]).toEqual([1, 1]);
+    expect((await backend.eventAccess(henry, groupId, POTLUCK)).canEdit).toBe(false);
   });
 
   it("refuses an answer for someone outside the household, or for nobody, and saves none of it", async () => {

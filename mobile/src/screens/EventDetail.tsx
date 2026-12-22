@@ -6,8 +6,8 @@ import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
+import { askedCounts, type AnswerCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
-import { nextStatus, shownStatus } from "@/shared/householdReply";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
@@ -18,11 +18,12 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
+import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { HostedBy } from "./calendar/HostedBy";
-import { heldStatuses, withHouseholdReply } from "./calendar/householdReplies";
+import { withHouseholdReply } from "./calendar/householdReplies";
 import { WhosComing } from "./calendar/WhosComing";
 
 const REPEATS: Record<string, string> = {
@@ -107,34 +108,38 @@ export function EventDetail({
     });
   }
 
-  async function reply(status: RsvpStatus) {
-    if (!replies || chosenIds.length === 0) return;
-    // Tapping the answer shown again clears it, as on the web.
-    const next = nextStatus(shownStatus(heldStatuses(replies, viewer.userId), chosenIds), status);
-    setSaving(status);
+  async function saveAnswer(next: RsvpStatus | null, tapped: RsvpStatus, counts?: AnswerCounts): Promise<boolean> {
+    if (!replies || chosenIds.length === 0) return false;
+    setSaving(tapped);
     const key = replyKey(event, zone);
     const result = await queueReplySave(key, () =>
-      hasChooser ? backend.setHouseholdReply(viewer, event, chosenIds, next) : backend.setReply(viewer, event, next),
+      counts
+        ? backend.setHouseholdReply(viewer, event, chosenIds, next, counts)
+        : hasChooser
+          ? backend.setHouseholdReply(viewer, event, chosenIds, next)
+          : backend.setReply(viewer, event, next),
     );
     setSaving(null);
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
-      return;
+      return false;
     }
     updateData((held) =>
       held?.replies && held.replies !== "unavailable"
-        ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next) }
+        ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next, counts && askedCounts(counts, event)) }
         : held,
     );
     // A read since the tap may list nobody else, and may not count this save, so it is read again.
     const since = latest.current.status === "ready" ? latest.current.data?.replies : null;
-    if (since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id))) {
-      refresh();
-    }
+    const missed =
+      since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
+    // The date's totals are only ever read.
+    if (missed || event.ask_head_counts) refresh();
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = chosenIds.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
     if (own !== undefined) onReplied?.(event, own);
+    return true;
   }
 
   // The date as read, which a save on this phone may have moved from the one asked for.
@@ -185,19 +190,21 @@ export function EventDetail({
           <Text variant="heading">Are you going?</Text>
           {canReply ? (
             <EventAnswer
+              key={dateAsked}
               replies={replies}
               viewerId={viewer.userId}
               chosenIds={chosenIds}
               saving={saving}
               onToggle={toggleChosen}
-              onChoose={reply}
+              settings={event}
+              onSave={saveAnswer}
             />
           ) : (
             <Text variant="callout" color={colors.muted}>
               Replies are closed for this date.
             </Text>
           )}
-          <WhosComing replies={replies} viewer={viewer} />
+          <WhosComing replies={replies} viewer={viewer} settings={event} host={canManageCalendar(group) || detail.access.canEdit} />
         </Card>
       ) : detail.replies === "unavailable" ? (
         <Card>

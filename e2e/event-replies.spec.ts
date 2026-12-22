@@ -13,12 +13,16 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // Henry and Chloe are a household, and the last block answers the third and
 // fourth dates for both of them. Nell Mockingham, a member without an account
 // in their household, is added for it and starts outside Group B.
+//
+// Head counts are asked for on their own upcoming event, Harvest picnic, which
+// is on the calendar only while the last block runs. Nell is the household's kid there.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const SUNDAY_CLASS = "e0000000-0000-0000-0000-000000000002";
 const PAST_ONCE = "e2180000-0000-0000-0000-000000000001";
 const PAST_SERIES = "e2180000-0000-0000-0000-000000000002";
+const PICNIC = "e2380000-0000-0000-0000-000000000001";
 const CALENDAR = `/g/${GROUP_B}/calendar`;
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 900 };
@@ -27,7 +31,7 @@ const NELL = "Nell Mockingham";
 const { oneGroup, leadsB, householdPrimary: henry, spouse: chloe } = PERSONAS;
 
 const CLEAR_SQL = `
-  delete from public.events where id in ('${PAST_ONCE}', '${PAST_SERIES}');
+  delete from public.events where id in ('${PAST_ONCE}', '${PAST_SERIES}', '${PICNIC}');
   delete from public.rsvps where event_id = '${SUNDAY_CLASS}'
     and user_id in (select id from public.profiles
       where email in ('${oneGroup.email}', '${leadsB.email}', '${henry.email}', '${chloe.email}'));
@@ -352,4 +356,184 @@ test.describe("a member answering for their household", () => {
     await expect(page.getByText("2 going", { exact: true })).toBeVisible();
     expect(await whosComing(page)).toContain(NELL);
   });
+});
+
+const PICNIC_SQL = `
+  delete from public.events where id = '${PICNIC}';
+  insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time,
+                             ask_head_counts, allow_others, others_limit, ask_childcare)
+    select '${PICNIC}', org_id, group_id, calendar_id, 'Harvest picnic', now() + interval '2 days', now() + interval '2 days 2 hours',
+           true, true, 2, true
+    from public.events where id = '${SUNDAY_CLASS}';
+  update public.profiles set relationship = 'child' where id = '${NELL_ID}';
+`;
+
+test.describe("an event that asks for others coming and childcare", () => {
+  const picnicPage = `/g/${GROUP_B}/calendar/${PICNIC}`;
+  const headCount = (page: Page) => page.getByTestId("head-count");
+  const entries = (page: Page) => page.getByTestId("household-entry");
+  const others = (page: Page) => page.getByRole("group", { name: "Others coming" });
+  const number = (page: Page, label: string) => page.getByRole("group", { name: label, exact: true }).getByRole("status");
+  const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+  const storedReplies = () => sql(`select count(*) from public.rsvps where event_id = '${PICNIC}'`);
+
+  async function save(page: Page) {
+    const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_set_for"));
+    await press(page, "Save");
+    expect((await saved).ok()).toBe(true);
+    await expect(page.getByRole("button", { name: "Change answer" })).toBeVisible();
+  }
+
+  test.beforeAll(() => {
+    sql(`${PICNIC_SQL}
+      delete from public.group_members where profile_id = '${NELL_ID}';
+      ${NELL_JOINS_SQL}`);
+  });
+  test.afterAll(() => {
+    sql(`delete from public.events where id = '${PICNIC}'`);
+  });
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    test.describe(`at ${viewport.width}`, () => {
+      test.use({ viewport });
+
+      test.describe("the household's primary", () => {
+        test.use({ persona: "householdPrimary" });
+
+        test("saves an answer and its counts only with Save, and sees them on the folded answer", async ({ page }) => {
+          sql(PICNIC_SQL);
+          await page.goto(picnicPage);
+          await person(page, chloe.name).click();
+          await person(page, NELL).click();
+          await expect(others(page)).toHaveCount(0);
+          await reply(page).getByRole("button", { name: "Going" }).click();
+          await expect(others(page)).toBeVisible();
+
+          await press(page, "Increase Adults");
+          await press(page, "Increase Adults");
+          // At the limit the button is marked unavailable but still answers a press.
+          await page.getByRole("button", { name: "Increase Adults" }).click({ force: true });
+          await expect(page.getByText("You can bring up to 2 others.")).toBeVisible();
+          await expect(number(page, "Adults")).toHaveText("2");
+          await press(page, "Decrease Adults");
+          await press(page, "Yes");
+          await press(page, "Increase How many kids?");
+          await expect(page.getByText("Enter no more kids than are coming.")).toBeVisible();
+          await press(page, "Save");
+          expect(storedReplies()).toBe("0");
+
+          await press(page, "Decrease How many kids?");
+          await save(page);
+          await expect(summary(page)).toHaveText(["Going: You, Chloe and Nell", "Others coming: 1 adult", "Childcare: 1 kid"]);
+          await expect(headCount(page)).toContainText("3 adults · 1 kid");
+          await expect(headCount(page)).toContainText("Includes 1 other coming");
+          await expect(headCount(page)).not.toContainText("childcare");
+          await expect(entries(page)).toHaveCount(0);
+
+          await press(page, "Change answer");
+          await expect(number(page, "Adults")).toHaveText("1");
+          await expect(number(page, "How many kids?")).toHaveText("1");
+        });
+      });
+
+      test.describe("the spouse", () => {
+        test.use({ persona: "spouse" });
+
+        test("sees the household's counts and changes them for both", async ({ page, browser, baseURL }) => {
+          await page.goto(picnicPage);
+          await press(page, "Change answer");
+          await expect(number(page, "Adults")).toHaveText("1");
+          await press(page, "Increase Kids");
+          await save(page);
+          await expect(headCount(page)).toContainText("3 adults · 2 kids");
+
+          const primary = await openAs(browser, baseURL!, "householdPrimary");
+          try {
+            await primary.page.goto(picnicPage);
+            await expect(summary(primary.page)).toContainText(["Others coming: 1 adult, 1 kid"]);
+          } finally {
+            await primary.context.close();
+          }
+        });
+      });
+
+      test.describe("the group's leader", () => {
+        test.use({ persona: "leadsB" });
+
+        test("sees the household as one entry with its counts, and the childcare total", async ({ page }) => {
+          await page.goto(picnicPage);
+          await expect(entries(page)).toHaveCount(1);
+          for (const name of [henry.name, chloe.name, NELL]) await expect(entries(page)).toContainText(name);
+          await expect(entries(page)).toContainText("Others coming: 1 adult, 1 kid · Childcare: 1 kid");
+          await expect(headCount(page)).toContainText("1 kid needs childcare");
+        });
+      });
+
+      test.describe("another member", () => {
+        test.use({ persona: "oneGroup" });
+
+        test("sees the totals and nobody else's counts, on the page or through the API", async ({ page }) => {
+          const session = page.waitForRequest((r) => r.url().includes("/rpc/rsvp_set"));
+          await page.setViewportSize(PHONE);
+          await page.goto(CALENDAR);
+          // The innermost block holding both is the picnic's own row, whichever event is listed first.
+          const row = page
+            .locator("div")
+            .filter({ has: page.getByRole("link", { name: "Harvest picnic", exact: true }) })
+            .filter({ has: page.getByRole("group", { name: "Your reply" }) })
+            .last();
+          await answer(page, row.getByRole("group", { name: "Your reply" }), "Going");
+          const request = await session;
+          await page.setViewportSize(viewport);
+
+          await page.goto(picnicPage);
+          await expect(headCount(page)).toContainText("Includes 2 others coming");
+          await expect(page.getByText(/need(s)? childcare$/)).toHaveCount(0);
+          await expect(entries(page)).toHaveCount(0);
+
+          const api = new URL(request.url()).origin;
+          const headers = { apikey: request.headers().apikey, authorization: request.headers().authorization };
+          const rows = await page.request.get(`${api}/rest/v1/event_answer_counts?select=*&event_id=eq.${PICNIC}`, { headers });
+          expect(rows.ok()).toBe(true);
+          expect(await rows.json()).toEqual([]);
+          const date = sql(`select occurrence_date from public.event_answer_counts where event_id = '${PICNIC}'`);
+          const totals = await page.request.post(`${api}/rest/v1/rpc/event_head_count_totals`, {
+            headers,
+            data: { _event_id: PICNIC, _occurrence_date: date },
+          });
+          expect(await totals.json()).toEqual([expect.objectContaining({ others: 2, childcare_kids: null })]);
+        });
+
+        test("made a co-host of the event sees each household's counts and the childcare total", async ({ page }) => {
+          await page.goto(picnicPage);
+          await expect(headCount(page)).toBeVisible();
+          await expect(entries(page)).toHaveCount(0);
+          const isaac = `(select id from public.profiles where email = '${oneGroup.email}')`;
+          sql(`insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+            select org_id, id, group_id, ${isaac} from public.events where id = '${PICNIC}'`);
+          try {
+            await page.reload();
+            await expect(entries(page)).toHaveCount(1);
+            await expect(entries(page)).toContainText("Others coming: 1 adult, 1 kid · Childcare: 1 kid");
+            await expect(headCount(page)).toContainText("1 kid needs childcare");
+          } finally {
+            sql(`delete from public.event_hosts where event_id = '${PICNIC}'`);
+          }
+        });
+
+        test("who said Going in the list adds others on the event's page", async ({ page }) => {
+          await page.goto(picnicPage);
+          await expect(headCount(page)).toContainText("4 adults · 2 kids");
+          await press(page, "Change answer");
+          await press(page, "Increase Adults");
+          await save(page);
+          await expect(headCount(page)).toContainText("5 adults · 2 kids");
+          await expect(headCount(page)).toContainText("Includes 3 others coming");
+          await expect(summary(page)).toHaveText(["Going: You", "Others coming: 1 adult"]);
+          await expect(entries(page)).toHaveCount(0);
+          await expect(page.getByText(/need(s)? childcare$/)).toHaveCount(0);
+        });
+      });
+    });
+  }
 });

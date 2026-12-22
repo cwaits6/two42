@@ -170,6 +170,11 @@ export interface Event {
   end_time: string | null;
   calendar_id: string | null;
   is_rsvp_enabled: boolean;
+  // What a Going answer is asked for; a date edited on its own follows its series.
+  ask_head_counts: boolean;
+  allow_others: boolean;
+  others_limit: number;
+  ask_childcare: boolean;
   created_by: string | null;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)

@@ -1,13 +1,17 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { ReplySummary, RsvpStatus } from "@/data/types";
-import { householdOrder, householdSummary, shownStatus } from "@/shared/householdReply";
+import { countsLines, type HeadCountSettings } from "@/shared/headCounts";
+import { householdOrder, householdSummary } from "@/shared/householdReply";
 import { displayName } from "@/shared/names";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { colors, radius, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
 
+import { AnswerCounts } from "./AnswerCounts";
 import { heldStatuses } from "./householdReplies";
+import { useAnswerDraft, type SaveAnswer } from "./useAnswerDraft";
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
   { status: "yes", label: "Going" },
@@ -18,29 +22,59 @@ const CHOICES: { status: RsvpStatus; label: string }[] = [
 /**
  * The answer on an event's page: who the reply is for, when there is anyone
  * else to choose, the reply itself, and what the household has answered. The
- * chosen answer carries a check mark, never color alone.
+ * chosen answer carries a check mark, never color alone. When the event asks
+ * for anything with Going, an answer waits for Save and the block then folds.
  */
 export function EventAnswer({
   replies,
   viewerId,
   chosenIds,
   saving,
+  settings,
   onToggle,
-  onChoose,
+  onSave,
 }: {
   replies: ReplySummary;
   viewerId: string;
   chosenIds: string[];
   /** The answer being saved, or none. */
   saving: RsvpStatus | null;
+  settings: HeadCountSettings;
   onToggle: (id: string) => void;
-  onChoose: (status: RsvpStatus) => void;
+  onSave: SaveAnswer;
 }) {
   const statuses = heldStatuses(replies, viewerId);
-  const shown = shownStatus(statuses, chosenIds);
+  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: !!saving, onSave });
+  const shown = draft.status;
   const nobody = chosenIds.length === 0;
   const off = !!saving || nobody;
   const summary = householdSummary(statuses, viewerId, replies.household);
+  const label = (status: RsvpStatus) => CHOICES.find((c) => c.status === status)!.label;
+  if (draft.folded) {
+    return (
+      <View style={styles.stack} testID="answer-folded">
+        {replies.mine ? (
+          <View style={styles.foldedAnswer}>
+            <Icon name="check" size={18} tintColor={colors.clayText} />
+            <Text variant="bodyStrong">{label(replies.mine)}</Text>
+          </View>
+        ) : null}
+        <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
+          {summary.map(({ status, names }) => (
+            <Text key={status} variant="callout">
+              {`${label(status)}: ${names}`}
+            </Text>
+          ))}
+          {countsLines(draft.saved).map((line) => (
+            <Text key={line} variant="callout">
+              {line}
+            </Text>
+          ))}
+        </View>
+        <Button kind="secondary" label="Change answer" onPress={draft.reopen} testID="event-change-answer" />
+      </View>
+    );
+  }
   return (
     <View style={styles.stack}>
       {replies.household.length > 1 ? (
@@ -85,7 +119,7 @@ export function EventAnswer({
               accessibilityHint={nobody ? "Choose who this reply is for." : undefined}
               accessibilityState={{ selected: chosen, disabled: off, busy: saving === choice.status }}
               disabled={off}
-              onPress={() => onChoose(choice.status)}
+              onPress={() => draft.choose(choice.status)}
               style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || off) && styles.dim]}
             >
               {chosen ? <Icon name="check" size={16} tintColor={colors.white} /> : null}
@@ -97,11 +131,17 @@ export function EventAnswer({
         })}
       </View>
       {nobody ? <Text variant="callout">Choose who this reply is for.</Text> : null}
+      {draft.on && !nobody && shown === "yes" ? (
+        <AnswerCounts settings={settings} counts={draft.counts} errors={draft.errors} onChange={draft.setCounts} disabled={!!saving} />
+      ) : null}
+      {draft.on && !nobody && shown ? (
+        <Button label="Save" busy={!!saving} onPress={draft.save} testID="event-save-answer" />
+      ) : null}
       {summary.length > 0 ? (
         <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
           {summary.map(({ status, names }) => (
             <Text key={status} variant="callout">
-              {`${CHOICES.find((c) => c.status === status)!.label}: ${names}`}
+              {`${label(status)}: ${names}`}
             </Text>
           ))}
         </View>
@@ -130,7 +170,7 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   choice: {
-    minHeight: MIN_TARGET,
+    minHeight: 48,
     flexDirection: "row",
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
@@ -146,4 +186,5 @@ const styles = StyleSheet.create({
   chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
   dim: { opacity: 0.7 },
   summary: { gap: space.xs },
+  foldedAnswer: { flexDirection: "row", alignItems: "center", gap: space.sm },
 });
