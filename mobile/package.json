@@ -73,6 +73,9 @@
     "eas-build-post-install": "npm run licenses"
   },
   "private": true,
+  "overrides": {
+    "plist": "^5.0.1"
+  },
   "jest": {
     "preset": "jest-expo",
     "setupFiles": [
