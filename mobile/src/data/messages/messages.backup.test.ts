@@ -248,6 +248,26 @@ describe("backing up", () => {
     await expect(opens(c, made.key, 5)).resolves.toEqual({ ok: true });
   });
 
+  it("leaves another phone's newer backup when this one couldn't note that its own was stored", async () => {
+    const { c, ann, a } = await talking();
+    const { saveState } = ann.mls;
+    ann.mls.saveState = async (name, bytes) => {
+      if (name === backupKeyIdName(ANN) && parseHeldKeyId(bytes)?.confirmed) throw new Error("keychain write failed");
+      return saveState(name, bytes);
+    };
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: true });
+    ann.mls.saveState = saveState;
+    const other = phone(c, ANN, 6);
+    const o = other.start();
+    await o.setUpMessages(other.viewer);
+    await expect(o.turnOnBackup(other.viewer)).resolves.toMatchObject({ ok: true });
+    const newer = c.backups.get(ANN);
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).toEqual(newer);
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
+  });
+
   it("gives the person their key when the server never answers, and uploads the backup later", async () => {
     const { c, ann, a } = await talking();
     ann.online.value = false;

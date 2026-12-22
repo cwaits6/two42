@@ -102,8 +102,9 @@ type Session = { profileId: string; orgId: string; device: OpenDevice; files: Me
    * The backup upload waiting to run, and the one running, so two never overlap. `failed` until one is stored again.
    * `unsaved` is the record of a key the server already holds that the phone couldn't write yet: an upload under
    * the old record's `keyId` would read as replaced and delete the new key.
+   * `answered` is the id the server said it stored, in case the phone couldn't note that beside the key.
    */
-  backup: { cancel: (() => void) | null; running: Promise<unknown>; stop: () => void; failed: boolean; unsaved: BackupRecord | null };
+  backup: { cancel: (() => void) | null; running: Promise<unknown>; stop: () => void; failed: boolean; unsaved: BackupRecord | null; answered: string | null };
 };
 
 /** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
@@ -289,7 +290,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       engine,
       photos,
       sending: new Map(),
-      backup: { cancel: null, running: Promise.resolve(), stop: () => {}, failed: false, unsaved: null },
+      backup: { cancel: null, running: Promise.resolve(), stop: () => {}, failed: false, unsaved: null, answered: null },
     };
     saveDone = () => scheduleBackup(s);
     // Leaving the app stores a backup that was waiting, since the phone may not run it later;
@@ -422,11 +423,12 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         if (!key) return false;
         const sealed = await sealAll(s, mls, key);
         if (session !== s) return false;
-        if (held && !held.confirmed) {
+        if (held && !held.confirmed && s.backup.answered !== keyId) {
           // The answer to this key's first backup never came. The person was given this key, so it is stored again in place of any other.
           const replaced = await server.replaceBackup(s.orgId, s.profileId, keyId, sealed);
           s.backup.failed = replaced !== "saved";
           if (replaced !== "saved") return false;
+          s.backup.answered = keyId;
           await mls.saveState(backupKeyIdName(s.profileId), heldKeyIdBytes({ keyId, confirmed: true }));
         } else {
           const stored = await server.saveBackup(s.orgId, s.profileId, keyId, sealed);
@@ -438,6 +440,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
             await mls.deleteState(backupKeyIdName(s.profileId));
           }
           if (stored !== "saved") return false;
+          if (held && !held.confirmed) await mls.saveState(backupKeyIdName(s.profileId), heldKeyIdBytes({ keyId, confirmed: true }));
         }
         if (!record.on || record.keyId !== keyId) await s.files.saveBackupRecord({ ...record, on: true, decided: true, keyId });
         return true;
@@ -1110,8 +1113,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
             decided: true,
             keyId,
           };
-          if (replaced === "saved") await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: true }));
-          else s.backup.failed = true;
+          if (replaced === "saved") {
+            s.backup.answered = keyId;
+            await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: true }));
+          } else s.backup.failed = true;
           await backupRecordOf(s);
           return { ok: true, key };
         } catch (error) {
