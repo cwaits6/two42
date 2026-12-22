@@ -1,22 +1,26 @@
 import { Stack, useRouter } from "expo-router";
-import { Alert } from "react-native";
+import { useRef } from "react";
+import { Alert, type ScrollViewInstance } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
 import { ProfileEditForm } from "@/screens/ProfileEditForm";
 import { backend } from "@/services";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
+import { MIN_TARGET, space } from "@/theme/tokens";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 import { AdminOnly } from "./AdminOnly";
 
 const ROUTE = "/profile/admin/members/edit/[id]";
+const HEADER_ROOM = MIN_TARGET + space.xxl * 2;
 
 function Form({ memberId }: { memberId: string }) {
   const viewer = useViewer();
   const router = useRouter();
   const { reload: reloadMember } = useMember();
+  const scroller = useRef<ScrollViewInstance>(null);
   // The form saves its Email field and household as they open, so it never opens over a failed read.
   const { state, reload, refresh } = useLoad(
     async () => {
@@ -34,22 +38,32 @@ function Form({ memberId }: { memberId: string }) {
   return (
     <>
       <Stack.Screen options={{ title: data ? `Edit ${displayName(data.member.profile)}` : "Edit member" }} />
-      <Screen>
+      <Screen scrollRef={scroller}>
         {state.status === "loading" ? <Loading rows={3} label="Loading this member" /> : null}
         {state.status === "failed" ? <Failed what="this member" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" && !data ? <Empty message="This member is no longer in your church." /> : null}
         {data ? (
           <ProfileEditForm
             editingOther
-            admin={{ households: data.households, withoutAccount: !data.member.hasLogin }}
+            admin={{
+              households: data.households,
+              withoutAccount: !data.member.hasLogin,
+              listings: async (householdId) => {
+                const chosen = await backend.adminHousehold(viewer, householdId);
+                if (!chosen) throw new Error("The household is gone");
+                return chosen.people;
+              },
+              // Clear of the header, which the page scrolls under.
+              scrollTo: (y) => scroller.current?.scrollTo({ y: Math.max(0, y - HEADER_ROOM), animated: true }),
+            }}
             profile={data.member.profile}
             email={data.member.email}
             household={data.member.household}
             records={data.records}
-            save={(update) => backend.saveChurchMember(viewer, memberId, update)}
+            save={(update, same) => (same ? backend.saveChurchMember(viewer, memberId, update, same) : backend.saveChurchMember(viewer, memberId, update))}
             onChanged={refresh}
-            onDone={(saved) => {
-              if (saved) Alert.alert("Profile saved.");
+            onDone={(saved, message = "Profile saved.") => {
+              if (saved) Alert.alert(message);
               // The name Home greets comes from the member read once per sign-in.
               if (saved && memberId === viewer.userId) reloadMember();
               router.back();

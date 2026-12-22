@@ -1,3 +1,5 @@
+import type { MemberPlace } from "@/data/churchAdminBackend";
+import type { FamilyMemberRelationship } from "@/data/types";
 import { EMAIL_PATTERN } from "@/shared/profileFormEmail";
 import { normalizeEmail } from "@/shared/sanitize";
 
@@ -21,8 +23,11 @@ export function emailChange(
   return next === normalizeEmail(stored) ? {} : { email: next };
 }
 
-/** The household part of the save: sent only when it changed; never for someone without an account. */
-export function householdChange(chosen: string | null, stored: string | null, withoutAccount: boolean): { family_id?: string | null } {
-  if (withoutAccount || chosen === stored) return {};
-  return { family_id: chosen };
+type Place = { familyId: string | null; relationship: FamilyMemberRelationship | null };
+
+/** The household part of the save, sent only when it changed. The relationship goes with it only for someone without an account, who can't say it themselves. */
+export function householdChange(chosen: Place, stored: Place, withoutAccount: boolean): MemberPlace {
+  const moved = chosen.familyId !== stored.familyId;
+  const related = withoutAccount && chosen.familyId && (moved || chosen.relationship !== stored.relationship) ? chosen.relationship : null;
+  return { ...(moved ? { family_id: chosen.familyId } : {}), ...(related ? { relationship: related } : {}) };
 }

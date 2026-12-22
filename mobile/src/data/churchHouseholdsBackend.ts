@@ -28,11 +28,14 @@ export type ListedPerson = {
   id: string;
   first_name: string;
   last_name: string | null;
+  preferred_name: string | null;
   relationship: FamilyMemberRelationship;
   birth_month: number | null;
   birth_day: number | null;
   birth_year: number | null;
   claimed_profile_id: string | null;
+  /** Tied to a member without an account, whom the household already counts as a member. */
+  isMemberWithoutAccount?: boolean;
 };
 
 export type ChurchHouseholdDetail = { household: ChurchHousehold; people: ListedPerson[] };

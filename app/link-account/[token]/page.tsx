@@ -80,12 +80,20 @@ export default async function LinkAccountPage({ params }: PageProps) {
           <p className="text-lg text-muted-foreground">Member without an account</p>
           <p className="text-lg font-semibold">{request.member_name}</p>
           <p className="text-lg text-muted-foreground">{request.group_name}</p>
+          {request.household_id && (
+            <p className="text-lg text-muted-foreground">{request.household_name} household</p>
+          )}
         </div>
         <p className="text-lg text-muted-foreground">
-          If you link, that member&apos;s groups, teams and serving dates move to your account and the member
-          without an account is deleted. This can&apos;t be undone.
+          {request.household_id
+            ? `If you link, that member's groups, teams and serving dates move to your account, and you're added to the household named ${request.household_name}. The member without an account is deleted. This can't be undone.`
+            : "If you link, that member's groups, teams and serving dates move to your account and the member without an account is deleted. This can't be undone."}
         </p>
-        <LinkAccountButtons token={token} memberName={request.member_name} />
+        <LinkAccountButtons
+          token={token}
+          memberName={request.member_name}
+          householdId={request.household_id || null}
+        />
       </div>
     </AuthShell>
   );

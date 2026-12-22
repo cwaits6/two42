@@ -47,6 +47,11 @@ export function addressLine(h: Pick<ChurchHousehold, "address_line1" | "address_
   return [h.address_line1, h.address_line2, h.city, h.state].filter(Boolean).join(", ") + (h.postal_code ? ` ${h.postal_code}` : "");
 }
 
+/** The household's listings that stand for someone of their own: one tied to a member without an account is that member again. */
+export function listedPeople(people: ListedPerson[]): ListedPerson[] {
+  return people.filter((p) => !p.isMemberWithoutAccount);
+}
+
 /** The web's consequence sentence for deleting a household. */
 export function deleteHouseholdConsequence(memberCount: number, withoutAccountCount: number): string {
   const parts: string[] = [];

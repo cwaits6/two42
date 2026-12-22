@@ -5,7 +5,7 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { ProfileHouseholdTabs } from "@/components/profile/ProfileHouseholdTabs";
-import { canEditSpouseProfiles as computeCanEditSpouseProfiles, type HouseholdSummary } from "@/lib/household";
+import { canEditSpouseProfiles as computeCanEditSpouseProfiles, type HasLogin, type HouseholdSummary } from "@/lib/household";
 import type { Profile, FamilyUnit, FamilyMember } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { isMemberRole } from "@/lib/roles";
@@ -61,7 +61,7 @@ export default async function ProfilePage() {
   }
 
   let family: FamilyUnit | null = null;
-  let householdProfiles: (Profile | HouseholdSummary)[] = [];
+  let householdProfiles: ((Profile & HasLogin) | HouseholdSummary)[] = [];
   let familyMembers: FamilyMember[] = [];
 
   // Only primary/spouse can open the edit sheet for other household members,
@@ -75,20 +75,20 @@ export default async function ProfilePage() {
         .select("*")
         .eq("id", profile.family_id)
         .maybeSingle<FamilyUnit>(),
-      // Other enrolled household members. Full rows only for viewers who can
+      // Other household members with a profile. Full rows only for viewers who can
       // open the edit sheet, so it can populate the form without a second
       // fetch; everyone else gets the narrow field list the list actually renders.
       canEditSpouseProfiles
         ? supabase
             .from("profiles")
-            .select(PROFILE_COLUMNS)
+            .select(`${PROFILE_COLUMNS}, has_login`)
             .eq("family_id", profile.family_id)
             .neq("id", user.id)
             .order("first_name")
-            .returns<ProfileColumns[]>()
+            .returns<(ProfileColumns & HasLogin)[]>()
         : supabase
             .from("profiles")
-            .select("id, first_name, last_name, preferred_name, suffix, relationship, role, avatar_url, phone_mobile")
+            .select("id, first_name, last_name, preferred_name, suffix, relationship, role, avatar_url, phone_mobile, has_login")
             .eq("family_id", profile.family_id)
             .neq("id", user.id)
             .order("first_name")
@@ -117,7 +117,7 @@ export default async function ProfilePage() {
     // Nobody in a household reads another person's address; the edit sheet
     // leaves the field out.
     householdProfiles = canEditSpouseProfiles
-      ? ((othersRes.data ?? []) as ProfileColumns[]).map((p) => ({ ...p, email: null }))
+      ? ((othersRes.data ?? []) as (ProfileColumns & HasLogin)[]).map((p) => ({ ...p, email: null }))
       : ((othersRes.data ?? []) as HouseholdSummary[]);
     familyMembers = fmsRes.data ?? [];
   }

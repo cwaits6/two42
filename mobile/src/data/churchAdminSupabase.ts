@@ -27,6 +27,7 @@ import type {
   InviteSent,
   MemberSave,
   MemberSaved,
+  SamePerson,
 } from "./churchAdminBackend";
 import { deleteMember, memberDeletionReview } from "./churchAdminDeletion";
 import { addGroupLeader, readChurchGroup, readChurchGroups, readLeaderRoster, removeGroupLeader } from "./churchAdminGroups";
@@ -294,17 +295,37 @@ export async function setChurchRole(client: SupabaseClient, viewer: Viewer, memb
   return { ok: true };
 }
 
-export async function saveChurchMember(client: SupabaseClient, viewer: Viewer, memberId: string, save: MemberSave): Promise<MemberSaved> {
-  const { data, error } = await client
-    .from("profiles")
-    .update(save)
-    .eq("org_id", viewer.orgId)
-    .eq("id", memberId)
-    .select("id");
-  if (error?.code === EMAIL_IN_USE) return { ok: false, message: EMAIL_IN_USE_MESSAGE, field: "email" };
-  if (error || !data?.length) {
-    logError("Member save failed", error ?? { code: "no_rows" }, { route: MEMBER, step: "profiles" });
-    return { ok: false, message: failureMessage("save the profile") };
+export async function saveChurchMember(
+  client: SupabaseClient,
+  viewer: Viewer,
+  memberId: string,
+  save: MemberSave,
+  same?: SamePerson,
+): Promise<MemberSaved> {
+  // Putting someone in a household as a person it lists may be all there is to save.
+  if (Object.keys(save).length > 0 || !same) {
+    const { data, error } = await client
+      .from("profiles")
+      .update(save)
+      .eq("org_id", viewer.orgId)
+      .eq("id", memberId)
+      .select("id");
+    if (error?.code === EMAIL_IN_USE) return { ok: false, message: EMAIL_IN_USE_MESSAGE, field: "email" };
+    if (error || !data?.length) {
+      logError("Member save failed", error ?? { code: "no_rows" }, { route: MEMBER, step: "profiles" });
+      return { ok: false, message: failureMessage("save the profile") };
+    }
+  }
+  if (same) {
+    const { error } = await client.rpc("place_member_as_listing", {
+      _member_id: memberId,
+      _listing_id: same.listingId,
+      _relationship: same.relationship,
+    });
+    if (error) {
+      logError("Member household save failed", error, { route: MEMBER, step: "place_member_as_listing" });
+      return { ok: false, message: failureMessage("save the profile") };
+    }
   }
   return { ok: true };
 }
@@ -350,7 +371,7 @@ export function createSupabaseChurchAdmin(client: SupabaseClient): ChurchAdminBa
     churchMember: (viewer, memberId) => readChurchMember(client, viewer, memberId),
     churchHouseholds: (viewer) => readChurchHouseholds(client, viewer),
     setChurchRole: (viewer, memberId, role) => setChurchRole(client, viewer, memberId, role),
-    saveChurchMember: (viewer, memberId, save) => saveChurchMember(client, viewer, memberId, save),
+    saveChurchMember: (viewer, memberId, save, same) => saveChurchMember(client, viewer, memberId, save, same),
     invitePerson: (input) => invitePerson(client, input),
     churchGroups: (viewer) => readChurchGroups(client, viewer),
     churchGroup: (viewer, groupId) => readChurchGroup(client, viewer, groupId),

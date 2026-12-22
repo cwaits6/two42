@@ -216,7 +216,9 @@ How it works:
   **Join this household** and **Add household** (`create_own_household()`) in
   profile setup, a household being deleted (the foreign key sets its people's
   `family_id` to null), a household invite (`/api/family-invites/join`),
-  **Add a member** (`/api/household/link-member`), and confirming a household.
+  **Add a member** (`/api/household/link-member`), **Same person**
+  (`place_member_as_listing()`), **Link to my account**
+  (`member_without_account_link_confirm()`), and confirming a household.
   Someone not linked, or never copied, has nothing to reset. Nothing about the
   anniversary is undone first. Its source belongs to the household, so the
   person who moved brings none, `records_anniversary_unlinked()` drops the

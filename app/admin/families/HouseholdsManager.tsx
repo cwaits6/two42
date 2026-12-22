@@ -237,13 +237,23 @@ export function HouseholdsManager() {
       .select("*")
       .eq("family_id", familyId)
       .order("relationship");
+    const listed = (data || []) as FamilyMember[];
+    // A listing tied to a member without an account is that member, who shows
+    // among the household's members and may have left it since.
+    const claimedIds = listed.flatMap((fm) => fm.claimed_profile_id ?? []);
+    const { data: withoutAccount, error: withoutAccountError } =
+      error || claimedIds.length === 0
+        ? { data: [], error: null }
+        : await supabase.from("profiles").select("id").in("id", claimedIds).eq("has_login", false);
 
     if (membersRequestRef.current !== requestId) return;
-    if (error) {
+    if (error || withoutAccountError) {
+      logError("Failed to load the household's members", error ?? withoutAccountError, { route: "/admin/families" });
       toast.error(failureMessage("load the household's members"));
       return;
     }
-    setFamilyMembers((data || []) as FamilyMember[]);
+    const shownAsMembers = new Set(withoutAccount.map((p) => p.id));
+    setFamilyMembers(listed.filter((fm) => !fm.claimed_profile_id || !shownAsMembers.has(fm.claimed_profile_id)));
     setMembersFamilyId(familyId);
   }
 

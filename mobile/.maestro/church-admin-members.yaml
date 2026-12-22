@@ -1,6 +1,7 @@
 # Signs in to the demo build as EMAIL, the church admin, and walks the Members list of Church
 # admin: invites someone new, opens Import members and Files, exports the members to the share
-# sheet, and last opens the Delete account review for a member and cancels at the alert.
+# sheet, puts a member without an account in a household, and last opens the Delete account review
+# for a member and cancels at the alert.
 # church-admin.yaml walks Requests and one member's page; the two are separate flows because one
 # flow has to finish inside run-flow.sh's time limit. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -90,11 +91,58 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     notVisible: "Save to Files"
     timeout: 10000
+# A member without an account goes into a household, which asks how they are related.
+- scrollUntilVisible:
+    element:
+      id: "member-menu-9f000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "member-menu-9f000000-0000-0000-0000-000000000002"
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "household-choice"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-choice"
+- tapOn: "Dummyfield"
+- extendedWaitUntil:
+    visible: "Relationship, Choose a relationship"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-7-household-chosen
+- tapOn:
+    id: "relationship-choice"
+- tapOn: "Parent"
+- extendedWaitUntil:
+    visible: "Relationship, Parent"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-8-relationship-chosen
+- scrollUntilVisible:
+    element: "Save profile"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: "Profile saved."
+    timeout: 30000
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible:
+      id: "member-menu-9f000000-0000-0000-0000-000000000002"
+    timeout: 10000
+# The list is still at the member just saved, below this one.
 # The Delete account review reads what goes and stays; the flow stops at the system alert.
 - scrollUntilVisible:
     element:
       id: "member-menu-a0000000-0000-0000-0000-000000000111"
-    direction: DOWN
+    direction: UP
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true

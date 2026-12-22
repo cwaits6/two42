@@ -1,7 +1,7 @@
 import type { HouseholdPayload } from "@/data/churchHouseholdsBackend";
 
 import { createDemoBackend } from "./backend";
-import { DEMO_PENDING_PERSON } from "./churchAdmin";
+import { DEMO_NO_ACCOUNT_PERSON, DEMO_PENDING_PERSON } from "./churchAdmin";
 import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
 
 const ADMIN = "admin@local.dev";
@@ -137,6 +137,35 @@ describe("demo church admin households", () => {
     const mockingham = await backend.adminHousehold(viewer, MOCKINGHAM);
     expect(mockingham?.household.members.map((m) => m.id)).toEqual([CHLOE]);
     expect(mockingham?.people.map((p) => p.first_name)).toEqual(["Jack", "Sophie", "Ben"]);
+  });
+
+  it("puts a member without an account in a household, which then outlives its last account", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    expect(await backend.saveChurchMember(viewer, DEMO_NO_ACCOUNT_PERSON, { family_id: FAKEWORTH, relationship: "parent" })).toEqual({ ok: true });
+    expect((await backend.churchMember(viewer, DEMO_NO_ACCOUNT_PERSON))?.profile).toMatchObject({ family_id: FAKEWORTH, relationship: "parent" });
+    expect(await backend.deleteMember(MIA)).toEqual({ kind: "deleted", notice: null });
+    expect((await backend.adminHousehold(viewer, FAKEWORTH))?.household.members.map((m) => m.id)).toEqual([DEMO_NO_ACCOUNT_PERSON]);
+  });
+
+  it("shows a member tied to a listing once, and deletes the listing with them", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const lily = { first_name: "Lily", last_name: "Sampleton" };
+    expect(await backend.saveChurchMember(viewer, DEMO_NO_ACCOUNT_PERSON, lily, { listingId: LILY, relationship: "child" })).toEqual({ ok: true });
+    const detail = (await backend.adminHousehold(viewer, SAMPLETON))!;
+    expect(detail.people.find((p) => p.id === LILY)).toMatchObject({ claimed_profile_id: DEMO_NO_ACCOUNT_PERSON, isMemberWithoutAccount: true });
+    expect(await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, {}, { listingId: LILY, relationship: "child" })).toMatchObject({ ok: false });
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: AVA, password: SEED_PASSWORD });
+    const ava = (await backend.viewer())!;
+    const own = (await backend.ownProfile(ava))!;
+    const shown = (await backend.ownHousehold(ava, own.profile))!.people.filter((p) => p.first_name === "Lily");
+    expect(shown).toEqual([expect.objectContaining({ id: DEMO_NO_ACCOUNT_PERSON, noAccount: true, isMember: true, relationship: "child" })]);
+    expect(await backend.setMemberRelationship(ava, DEMO_NO_ACCOUNT_PERSON, "sibling")).toEqual({ ok: true });
+    expect((await backend.householdMemberProfile(ava, SAMPLETON, DEMO_NO_ACCOUNT_PERSON))?.relationship).toBe("sibling");
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: ADMIN, password: SEED_PASSWORD });
+    expect(await backend.deleteMember(DEMO_NO_ACCOUNT_PERSON)).toEqual({ kind: "deleted", notice: null });
+    expect((await backend.adminHousehold(viewer, SAMPLETON))?.people.some((p) => p.id === LILY)).toBe(false);
   });
 
   it("opens the profile of an approved account the demo holds itself from its household", async () => {

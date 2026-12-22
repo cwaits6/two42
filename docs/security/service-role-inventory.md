@@ -450,13 +450,14 @@ an armed, unused, unexpired `link` row whose `account_id` is `auth.uid()` and wh
 someone else's, so it says nothing about other people's links.
 
 **`member_without_account_link_preview(_token_hash)`**,
-**`member_without_account_link_confirm(_token_hash)`** and
+**`member_without_account_link_confirm(_token_hash, _household_id)`** and
 **`member_without_account_link_decline(_token_hash)`** — EXECUTE:
 `authenticated`. Each starts with `member_account_link_resolve()`, so only the
 account holder, signed in, in the request's org, gets past the first line: not
 the leader who asked and not a church admin. The request row is the tenant
 anchor and every statement after it is filtered by that row's `org_id`.
-Preview returns three names. Decline deletes the request. Confirm locks the
+Preview returns three names and, only when the account has no household and the
+member has one, that household's id and name. Decline deletes the request. Confirm locks the
 member's profile before the request, the order the request function takes
 them in, then re-checks, under row locks, that the member is still `has_login = false` and the account
 still a `has_login` profile in that org, then copies the member's
@@ -466,9 +467,23 @@ account with `on conflict do nothing`, so a group, team, date or event reply bot
 one row, the account's; repoints `serving_signups.created_by`, which would
 otherwise cascade; and deletes the member's `auth.users` row, which takes the
 profile, what is left on it and the request. `group_member_permissions`,
-reminder send logs, church records links and the household are not moved. It
+reminder send logs and church records links are not moved. The household and
+relationship move only when the account has none and `_household_id` is the
+member's own household at that moment; the id comes from the page and is only
+compared, so it can never choose a household, and a mismatch or null moves
+none while the rest completes. A `family_members` row tied to the member is
+retied to the account either way, before the delete would clear it. It
 returns the member's photo keys, which the route removes through
 `removeAvatarObjects()` under the caller's own org.
+
+**`place_member_as_listing(_member_id, _listing_id, _relationship)`** — EXECUTE:
+`authenticated`; `SECURITY INVOKER`, so the caller's own policies apply to every
+statement. Refuses unless the caller is a church admin (`42501`), then locks a
+`has_login = false` profile and an untied `family_members` row, both
+`where org_id = app_request_org_id()`, takes the household from the listing,
+and writes the member's household and relationship and the listing's tie
+together. If either row is missing or the listing is someone's, it raises
+`HP004` and neither changes.
 
 **Setting up from an invite: `member_account_invite_claim(_request_id,
 _org_id, _token_hash)`, `member_account_invite_complete(_request_id, _org_id,

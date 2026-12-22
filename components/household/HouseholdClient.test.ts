@@ -2,7 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FamilyUnit, Profile } from "@/lib/types";
+import type { HasLogin } from "@/lib/household";
+import type { FamilyMember, FamilyUnit, Profile } from "@/lib/types";
 import type { ProfileRecords } from "@/lib/integrations/records/labels";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,9 +34,10 @@ const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
 
 async function mount(
   family = FAMILY,
-  householdProfiles: Profile[] = [],
+  householdProfiles: (Profile & Partial<HasLogin>)[] = [],
   records: { householdRecords?: Record<string, ProfileRecords>; householdDetailRecords?: ProfileRecords | null } = {},
   me: Profile = ME,
+  initialFamilyMembers: FamilyMember[] = [],
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -45,8 +47,8 @@ async function mount(
       createElement(HouseholdClient, {
         currentProfile: me,
         family,
-        initialFamilyMembers: [],
-        householdProfiles,
+        initialFamilyMembers,
+        householdProfiles: householdProfiles.map((p) => ({ has_login: true, ...p })),
         today: "2026-11-26",
         onEditSelf: () => {},
         ...records,
@@ -346,5 +348,49 @@ describe("household details for someone who can't change them", () => {
 
     expect(document.querySelector("form")).not.toBeNull();
     expect(document.body.textContent).toContain("Save household");
+  });
+});
+
+describe("a member without an account in the household", () => {
+  const ELI = { id: "eli", first_name: "Eli", last_name: "Okafor", relationship: "child", has_login: false } as Profile & HasLogin;
+  const NIA = { id: "l1", first_name: "Nia", last_name: "Okafor", relationship: "child" } as FamilyMember;
+  const HELP = "Only a church admin can take a member marked No account out of the household.";
+  const card = (title: string) =>
+    [...document.querySelectorAll('[data-slot="card"]')].find((c) => c.querySelector("h2")?.textContent === title)!;
+  const labels = () => [...card("Others in your household").querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+
+  it.each(["primary", "spouse"])("shows once under Others, marked No account, with Edit and no Remove for the %s", async (relationship) => {
+    await mount(FAMILY, [ELI], {}, { ...ME, relationship } as Profile, [NIA]);
+    const others = card("Others in your household");
+    expect(others.textContent).toContain("Eli OkaforChildNo account");
+    expect(card("Members with an account").textContent).not.toContain("Eli");
+    expect(card("Members with an account").textContent).toContain("No one else in your household has an account yet.");
+    expect(others.textContent).toContain(HELP);
+    expect(labels()).toContain("Edit Eli Okafor");
+    expect(labels()).not.toContain("Remove Eli Okafor");
+    expect(labels()).toContain("Remove Nia Okafor");
+  });
+
+  it("opens the same edit sheet, with every relationship", async () => {
+    await mount(FAMILY, [ELI]);
+    await act(async () => (document.querySelector('[aria-label="Edit Eli Okafor"]') as HTMLElement).click());
+    await act(async () => field("relationship").click());
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([
+      "Primary", "Spouse", "Child", "Parent", "Sibling", "Other",
+    ]);
+  });
+
+  it("gives everyone else no action, no help text and no word about their own profile", async () => {
+    await mount(FAMILY, [ELI], {}, { ...ME, relationship: "sibling" } as Profile);
+    expect(card("Others in your household").textContent).toContain("Eli Okafor");
+    expect(labels()).toEqual([]);
+    expect(document.body.textContent).not.toContain(HELP);
+    expect(document.body.textContent).not.toContain("They edit their own profile");
+    expect(document.body.textContent).not.toContain("No one without an account yet.");
+  });
+
+  it("has no help text when nobody is marked No account", async () => {
+    await mount(FAMILY, [], {}, ME, [NIA]);
+    expect(document.body.textContent).not.toContain(HELP);
   });
 });

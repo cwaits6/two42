@@ -36,6 +36,7 @@ import { toast } from "sonner";
 import { failureMessage, NETWORK_ERROR } from "@/lib/errorCopy";
 import { Pencil, Plus, User, UserPlus, Users } from "lucide-react";
 import { DirectoryNotice } from "@/components/profile/DirectoryNotice";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { EmptyState } from "@/components/states/EmptyState";
 import { AnniversaryFields } from "@/components/profile/AnniversaryFields";
 import { RecordsNote } from "@/components/profile/RecordsNote";
@@ -61,6 +62,7 @@ import {
   canChangeHousehold,
   canEditSpouseProfiles as computeCanEditSpouseProfiles,
   HOUSEHOLD_CHANGED,
+  type HasLogin,
   type HouseholdSummary,
 } from "@/lib/household";
 import type { Profile, FamilyUnit, FamilyMember, FamilyMemberRelationship } from "@/lib/types";
@@ -104,7 +106,7 @@ interface HouseholdClientProps {
   currentProfile: Profile;
   family: FamilyUnit;
   initialFamilyMembers: FamilyMember[];
-  householdProfiles: (Profile | HouseholdSummary)[];
+  householdProfiles: ((Profile & HasLogin) | HouseholdSummary)[];
   /** The church's calendar date, YYYY-MM-DD. */
   today: string;
   /** Called when the user clicks "Edit" on their own row — the parent switches to the Me tab */
@@ -138,10 +140,12 @@ function fromFamily(f: FamilyUnit): HouseholdInfo {
 function MemberRow({
   profile,
   isYou,
+  badge,
   action,
 }: {
   profile: Pick<Profile, "avatar_url" | "relationship" | "first_name" | "last_name" | "preferred_name">;
   isYou?: boolean;
+  badge?: React.ReactNode;
   action: React.ReactNode;
 }) {
   return (
@@ -160,6 +164,7 @@ function MemberRow({
           <p className="text-base text-muted-foreground">
             {[relLabel(profile.relationship), isYou && "You"].filter(Boolean).join(" · ")}
           </p>
+          {badge}
         </div>
       </div>
       {action}
@@ -203,7 +208,7 @@ export function HouseholdClient({
   // "Add a member" dialog
   const [addDialogOpen, setAddDialogOpen] = useState(false);
 
-  // Edit sheets for another member with an account / someone without one
+  // Edit sheets for another member of the household / someone only listed in it
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [fmSheetState, setFmSheetState] = useState<
     { mode: "new" } | { mode: "edit"; member: FamilyMember } | null
@@ -221,6 +226,8 @@ export function HouseholdClient({
 
   const canEditSpouseProfiles = computeCanEditSpouseProfiles(currentProfile);
   const canSaveHousehold = canChangeHousehold(currentProfile);
+  const withAccount = householdProfiles.filter((p) => p.has_login);
+  const membersWithoutAccount = householdProfiles.filter((p) => !p.has_login);
 
   // Another spouse's number can only be kept or cleared here; the server lets
   // nobody else choose it.
@@ -634,7 +641,7 @@ export function HouseholdClient({
             }
           />
 
-          {householdProfiles.map((p) => (
+          {withAccount.map((p) => (
             <MemberRow
               key={p.id}
               profile={p}
@@ -657,7 +664,7 @@ export function HouseholdClient({
             />
           ))}
 
-          {householdProfiles.length === 0 && (
+          {withAccount.length === 0 && (
             <p className="text-base text-muted-foreground">
               No one else in your household has an account yet.
             </p>
@@ -688,6 +695,32 @@ export function HouseholdClient({
               <> If they already have one, use Add a member instead.</>
             )}
           </p>
+          {canEditSpouseProfiles && membersWithoutAccount.length > 0 && (
+            <p className="text-base text-muted-foreground">
+              Only a church admin can take a member marked No account out of the household.
+            </p>
+          )}
+
+          {membersWithoutAccount.map((p) => (
+            <div key={p.id} className="rounded-lg bg-muted/40 px-3 py-2">
+              <MemberRow
+                profile={p}
+                badge={<NoAccountBadge className="text-base" />}
+                action={
+                  canEditSpouseProfiles && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setEditingMemberId(p.id)}
+                      aria-label={`Edit ${displayName(p)}`}
+                    >
+                      <Pencil className="mr-2 h-5 w-5" aria-hidden="true" />
+                      Edit
+                    </Button>
+                  )
+                }
+              />
+            </div>
+          ))}
 
           {initialFamilyMembers.map((fm) => (
             <div
@@ -735,7 +768,7 @@ export function HouseholdClient({
             </div>
           ))}
 
-          {initialFamilyMembers.length === 0 && (
+          {initialFamilyMembers.length === 0 && membersWithoutAccount.length === 0 && (
             <EmptyState icon={Users} message="No one without an account yet." />
           )}
         </CardContent>

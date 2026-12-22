@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({
   families: [] as Record<string, unknown>[],
   profiles: [] as Record<string, unknown>[],
   invites: [] as { id: string }[],
+  /** The members without an account a listing may be tied to. */
+  withoutAccount: [] as { id: string }[],
+  accountsError: null as { code: string } | null,
 }));
 
 const FAMILY = {
@@ -33,6 +36,7 @@ const TABLES = { family_units: "families", family_members: "members", profiles: 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) => {
+      let byId: string[] | null = null;
       const chain = {
         select: () => chain,
         order: () => chain,
@@ -44,12 +48,20 @@ vi.mock("@/lib/supabase/client", () => ({
           return { eq: async () => ({ error: null }) };
         },
         is: () => chain,
+        in: (_column: string, ids: string[]) => {
+          byId = ids;
+          return chain;
+        },
         maybeSingle: async () => ({ data: null, error: null }),
         limit: async () => ({ data: state.invites, error: null }),
         then: (resolve: (value: unknown) => void) =>
           resolve({
-            data: table in TABLES ? state[TABLES[table as keyof typeof TABLES]] : [],
-            error: state.loadError,
+            data: byId
+              ? state.withoutAccount.filter((p) => byId!.includes(p.id))
+              : table in TABLES
+                ? state[TABLES[table as keyof typeof TABLES]]
+                : [],
+            error: state.loadError ?? (byId ? state.accountsError : null),
           }),
       };
       return chain;
@@ -104,6 +116,8 @@ beforeEach(() => {
   state.families = [FAMILY];
   state.profiles = [];
   state.invites = [];
+  state.withoutAccount = [];
+  state.accountsError = null;
   fetchMock.mockClear();
   householdUpdate.mockClear();
   vi.stubGlobal("fetch", fetchMock);
@@ -214,6 +228,38 @@ describe("HouseholdsManager", () => {
 
       expect(savedBody()).toMatchObject({ birth_month: null, birth_day: null, birth_year: null });
       expect(toast.success).toHaveBeenCalledWith("Liam saved.");
+    });
+  });
+
+  describe("a listing tied to a member without an account", () => {
+    beforeEach(() => {
+      state.profiles = [{ id: "eli", first_name: "Eli", last_name: "Test", preferred_name: null, family_id: "f1" }];
+      state.members = [
+        LIAM,
+        { ...LIAM, id: "m2", first_name: "Elijah", claimed_profile_id: "eli" },
+        { ...LIAM, id: "m3", first_name: "Nora", claimed_profile_id: "nora" },
+      ];
+      state.withoutAccount = [{ id: "eli" }];
+    });
+
+    it("names the member in the household, and isn't listed or counted a second time", async () => {
+      await mount();
+      expect(host.querySelector('a[href="/admin/members/eli"]')?.textContent).toBe("Eli Test");
+      await click("Edit Test");
+      expect(dialogTexts()).toContain("Liam Test");
+      expect(dialogTexts()).toContain("Nora Test");
+      expect(dialogTexts()).not.toContain("Elijah");
+      await click("Delete household");
+      expect(dialogTexts()).toContain("Its 1 member is left without a household. The 2 people listed without an account are deleted.");
+    });
+
+    it("keeps Delete disabled when who has an account can't be read", async () => {
+      state.accountsError = { code: "08006" };
+      await mount();
+      await click("Edit Test");
+      const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete household")!;
+      expect(button.disabled).toBe(true);
+      expect(toast.error).toHaveBeenCalledWith("Couldn't load the household's members. Try again.");
     });
   });
 

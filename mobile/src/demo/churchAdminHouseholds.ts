@@ -16,7 +16,7 @@ export type DemoHouseholdRow = Omit<ChurchHousehold, "members">;
 export type DemoChurchHouseholdHooks = {
   /** Every household in the church as a read returns it, edits included. */
   households: () => DemoHouseholdRow[];
-  accountsIn: (householdId: string) => HouseholdAccount[];
+  membersIn: (householdId: string) => HouseholdAccount[];
   listedIn: (householdId: string) => ListedPerson[];
   /** Adds a household and returns its id. */
   add: (payload: HouseholdPayload) => string;
@@ -43,14 +43,14 @@ export function createDemoChurchHouseholds(hooks: DemoChurchHouseholdHooks, isAd
       if (!admin(viewer)) return [];
       return hooks
         .households()
-        .map((h) => ({ ...h, members: hooks.accountsIn(h.id) }))
+        .map((h) => ({ ...h, members: hooks.membersIn(h.id) }))
         .sort(byName);
     },
 
     async adminHousehold(viewer, householdId) {
       const found = admin(viewer) ? hooks.households().find((h) => h.id === householdId) : undefined;
       if (!found) return null;
-      return { household: { ...found, members: hooks.accountsIn(found.id) }, people: hooks.listedIn(found.id) };
+      return { household: { ...found, members: hooks.membersIn(found.id) }, people: hooks.listedIn(found.id) };
     },
 
     async saveAdminHousehold(viewer, householdId, payload) {

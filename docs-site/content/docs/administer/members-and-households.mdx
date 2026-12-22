@@ -19,6 +19,11 @@ sources:
   - "mobile/src/screens/churchAdmin/EditMember.tsx"
   - "mobile/src/screens/churchAdmin/InvitePerson.tsx"
   - "mobile/src/screens/churchAdmin/HouseholdChoice.tsx"
+  - "mobile/src/screens/churchAdmin/RelationshipChoice.tsx"
+  - "mobile/src/screens/churchAdmin/SamePersonSheet.tsx"
+  - "mobile/src/screens/churchAdmin/useSamePerson.tsx"
+  - "components/profile/SamePersonDialog.tsx"
+  - "lib/households/samePerson.ts"
   - "mobile/src/screens/churchAdmin/Households.tsx"
   - "mobile/src/screens/churchAdmin/HouseholdDetail.tsx"
   - "mobile/src/screens/churchAdmin/HouseholdForm.tsx"
@@ -64,11 +69,29 @@ If the day's email limit has been reached, the invite goes out once it resets, t
 - **Household** puts them in a household, or **No household**. **Manage households** opens the Households page.
 - When your church copies details from its records, the form carries the same labels the person sees: **Managed by your church** on a locked detail, which no one can change here, **From your church's records**, and **Changed in two42** with **Use your church's value**. See [Church records](/docs/administer/church-records#what-two42-copies).
 
-For a member without an account, **Edit member** shows **No account** and "A leader added this member. They cannot sign in, so they have no church role or household here." in place of **Role**. The form below it holds their name, phone numbers and the rest; **Email** is optional, and **Hide email from the directory** and **Household** are left out.
+For a member without an account, **Edit member** shows **No account** and "A leader added this member. They cannot sign in, so they have no church role here." in place of **Role**. The form below it holds their name, phone numbers, household and the rest; **Email** is optional, and **Hide email from the directory** is left out. See [Put a member without an account in a household](#put-a-member-without-an-account-in-a-household).
 
-Under that note, **Invite to two42** and **Link to account** give the member a sign-in without making a second person. **Invite to two42** emails them a setup link; **Link to account** asks someone who already has an account in your church to confirm the member is them, and then moves the member's groups, teams and serving dates to that account. Both work as they do for a leader, and a church admin can use them for any group's member, including one in several groups. If the member's groups or your church's accounts can't be loaded, the message shows on this card only and the form below still works. See [Turn a member without an account into an account](/docs/administer/groups#turn-a-member-without-an-account-into-an-account). The email names one of the member's groups; when they are in more than one, choose it under **Group named in the email**. A member who is in no group shows "Add them to a group to invite them to two42 or link them to an account." instead.
+Under that note, **Invite to two42** and **Link to account** give the member a sign-in without making a second person. **Invite to two42** emails them a setup link; **Link to account** asks someone who already has an account in your church to confirm the member is them, and then moves the member's groups, teams and serving dates to that account, and their household when the account has none. Both work as they do for a leader, and a church admin can use them for any group's member, including one in several groups. If the member's groups or your church's accounts can't be loaded, the message shows on this card only and the form below still works. See [Turn a member without an account into an account](/docs/administer/groups#turn-a-member-without-an-account-into-an-account). The email names one of the member's groups; when they are in more than one, choose it under **Group named in the email**. A member who is in no group shows "Add them to a group to invite them to two42 or link them to an account." instead.
 
 You can't change your own role. A church needs at least one church admin, so the last one can't be changed to member; add another church admin first.
+
+### Put a member without an account in a household
+
+Someone who doesn't use two42, such as a child a leader added to their group, can be in a household like anyone else. Their household can then answer an event for them, when they're in the event's group.
+
+1. Open the member in **Members** and choose the household under **Household**.
+2. Choose how they are related under **Relationship**: **Child**, **Spouse**, **Parent**, **Sibling** or **Other**. It starts empty, and the form doesn't save without one: "Choose their relationship."
+3. Choose **Save changes**.
+
+If the household already lists someone with the same name without an account, two42 asks before it saves anything, for example "Is this the same Eli?":
+
+- **Same person** shows them once, with the details on this profile. Nothing is deleted, and nothing on the entry the household had is copied over. When more than one person has the name, choose which one first.
+- **Different person** keeps both.
+- **Cancel** saves nothing.
+
+To move them later, choose another household and relationship. **No household** takes them out, and they keep their groups, teams and serving dates. Only a church admin can put them in a household, move them or take them out. The household's **Primary** and **Spouse** can edit their profile and relationship.
+
+A member without an account doesn't keep a household in the directory: when everyone in it who has an account is hidden, the household leaves the directory, and the member stays on their group's member list without its address or phone. When they get an account from an invite, they stay in the household.
 
 ## Delete a person's account
 
@@ -90,7 +113,7 @@ A household is the people who live together and are listed together in the direc
 3. Add the address, **Home phone** and **Anniversary** if you have them. The anniversary shows on the household's directory card only when a spouse is listed.
 4. Choose **Add household**.
 
-To put a person with an account in a household, open them in **Members** and choose the household under **Household**.
+To put a person in a household, open them in **Members** and choose the household under **Household**. A member without an account also needs a **Relationship**; see [Put a member without an account in a household](#put-a-member-without-an-account-in-a-household).
 
 ### Edit a household
 
@@ -105,13 +128,13 @@ Choose **Save changes** when you're done. To take someone listed without an acco
 
 ### Delete a household
 
-Choose **Edit** beside the household, then **Delete household**, and confirm with **Delete household**. Its members with an account are left without a household. People listed in it without an account are deleted. This can't be undone.
+Choose **Edit** beside the household, then **Delete household**, and confirm with **Delete household**. Its members, with or without an account, are left without a household. People listed in it without an account are deleted. The message says how many of each; a member without an account who is also someone the household listed counts once, as a member. This can't be undone.
 
 A household's primary person and spouse can also edit their own household from their profile. See [Directory](/docs/use/directory).
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. A church admin opens **Members** from **Church admin** in the profile menu. It has the same search, tabs and role filter. A person's page has their email, **Role**, **Move to pending**, **Edit member**, which edits their profile, email and household, and **Delete account**, or **Delete member** for someone without an account. **+** has **Invite member**, with **Email**, **First name**, **Last name** and **Household**, which sends the same invite email, and **Import members**, which invites people from a CSV file in Files (see [Imports](/docs/administer/imports#in-the-iphone-app)). **Export members**, the share button beside **+**, opens the share sheet with the church's member file. **Invite to two42** and **Link to account** for someone without an account are on the web.
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin opens **Members** from **Church admin** in the profile menu. It has the same search, tabs and role filter. A person's page has their email, **Role**, **Move to pending**, **Edit member**, which edits their profile, email and household, with **Relationship** for someone without an account and the same question when the household already lists their name, and **Delete account**, or **Delete member** for someone without an account. **+** has **Invite member**, with **Email**, **First name**, **Last name** and **Household**, which sends the same invite email, and **Import members**, which invites people from a CSV file in Files (see [Imports](/docs/administer/imports#in-the-iphone-app)). **Export members**, the share button beside **+**, opens the share sheet with the church's member file. **Invite to two42** and **Link to account** for someone without an account are on the web.
 
 **Delete account**, on a person's page or in the **…** button beside them on **Members**, opens a page with the same title, **What goes** and **What stays** as the web's confirmation. **Delete account** at the end asks once more, then deletes them, and **Members** says "Account deleted." If it fails, the page says why and nothing is sent again on its own; tap **Delete account** and confirm again to retry. The last church admin and an operator show the reason and no button. See [iPhone app](/docs/run/iphone-app#church-admin).
 

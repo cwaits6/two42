@@ -53,12 +53,19 @@ import {
   type MoreDetailsErrors,
   type MoreDetailsState,
 } from "@/components/profile/moreDetailsForm";
+import { SamePersonDialog } from "@/components/profile/SamePersonDialog";
 import { useAvatarCrop } from "@/components/profile/useAvatarCrop";
 import {
   canManageAvatar,
   type AvatarEligibilityCaller,
 } from "@/lib/members/avatar-eligibility";
-import type { Profile, FamilyUnit, Gender } from "@/lib/types";
+import {
+  LISTING_COLUMNS,
+  matchingListings,
+  samePersonSaved,
+  type HouseholdListing,
+} from "@/lib/households/samePerson";
+import type { Profile, FamilyUnit, FamilyMemberRelationship, Gender } from "@/lib/types";
 import { logError } from "@/lib/log";
 import { isLocked, type ProfileRecords, recordsLabel } from "@/lib/integrations/records/labels";
 import { LockedValue, RecordsNote } from "@/components/profile/RecordsNote";
@@ -98,9 +105,9 @@ interface ProfileFormProps {
   /** Which details came from the church's records, for their labels and locks. */
   records?: ProfileRecords | null;
   /**
-   * The person has no sign-in: an email is not required, and the controls
-   * that only make sense for an account (hiding the email, the household)
-   * are left out.
+   * The person has no sign-in: an email is not required, hiding it is left
+   * out, and a church admin who puts them in a household says how they are
+   * related, since they can't say so themselves.
    */
   withoutAccount?: boolean;
 }
@@ -176,10 +183,30 @@ type FieldErrors = Partial<
     | "birth_day"
     | "birth_year"
     | "state"
-    | "postal_code",
+    | "postal_code"
+    | "relationship",
     string
   >
 >;
+
+/** Primary is left out: it is shown only where it is already saved. */
+const RELATIONSHIPS: { value: FamilyMemberRelationship; label: string }[] = [
+  { value: "child", label: "Child" },
+  { value: "spouse", label: "Spouse" },
+  { value: "parent", label: "Parent" },
+  { value: "sibling", label: "Sibling" },
+  { value: "other", label: "Other" },
+];
+
+/** A save waiting on whether the member is someone the household lists. */
+interface SamePersonQuestion {
+  /** Counts the questions asked, so each opens with nothing picked. */
+  asked: number;
+  member: { first_name: string | null; preferred_name: string | null };
+  householdName: string;
+  matches: HouseholdListing[];
+  save: (listingId?: string) => Promise<void>;
+}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 // Raised by the database when a member without an account is given an address
@@ -208,6 +235,16 @@ export function ProfileForm({
   const [savedFamilyId, setSavedFamilyId] = useState<string | null>(
     profile.family_id,
   );
+  // Every new member is stored as Primary, so the stored value means nothing
+  // until they are in a household.
+  const [savedRelationship, setSavedRelationship] = useState<FamilyMemberRelationship | "">(
+    profile.family_id ? profile.relationship : "",
+  );
+  const [relationship, setRelationship] = useState(savedRelationship);
+  const [question, setQuestion] = useState<SamePersonQuestion | null>(null);
+  const [asking, setAsking] = useState(false);
+  // Where focus goes when the question closes over a refused field.
+  const refusedField = useRef<string | null>(null);
 
   // Household defaults: last name falls back to the household surname and
   // address to the household's address unless the member marks theirs different.
@@ -449,6 +486,8 @@ export function ProfileForm({
     if (ownAddress && state.postal_code && !postal) {
       found.postal_code = "Enter a 5-digit ZIP code, or ZIP+4.";
     }
+    const placed = isAdmin && withoutAccount && !!state.family_id;
+    if (placed && !relationship) found.relationship = "Choose their relationship.";
 
     // Only the person adds these, so someone else's save leaves them as they are.
     const moreResult = someoneElse ? null : moreDetailsUpdates(more);
@@ -489,56 +528,120 @@ export function ProfileForm({
       ...birthdayColumns(birthday),
       occupation: trimText(state.occupation),
       employer: trimText(state.employer),
-      ...(isAdmin && !withoutAccount
-        ? { family_id: state.family_id || null }
-        : {}),
       hide_email: state.hide_email,
       is_unlisted: state.is_unlisted,
       ...(moreResult?.columns ?? {}),
     };
 
-    const claimed = removesBirthday(profile, updates) ? await clearClaimedBirthday(profile.id) : null;
-    if (claimed?.error) {
+    const household = isAdmin
+      ? {
+          family_id: state.family_id || null,
+          ...(placed && relationship ? { relationship } : {}),
+        }
+      : {};
+
+    const save = async (listingId?: string) => {
+      setSaving(true);
+      refusedField.current = null;
+      const claimed = removesBirthday(profile, updates) ? await clearClaimedBirthday(profile.id) : null;
+      if (claimed?.error) {
+        setSaving(false);
+        logError("Failed to clear the claimed birthday", claimed.error);
+        toast.error(failureMessage("save the profile"));
+        return;
+      }
+
+      // A write a policy filters out answers with no error and no row. The
+      // details go before a tie, so a refused one leaves the household as it was.
+      const { data: saved, error } = await supabase
+        .from("profiles")
+        .update(listingId ? updates : { ...updates, ...household })
+        .eq("id", profile.id)
+        .select("id");
+      const placing =
+        listingId && !error && saved.length > 0
+          ? await supabase.rpc("place_member_as_listing", {
+              _member_id: profile.id,
+              _listing_id: listingId,
+              _relationship: relationship,
+            })
+          : null;
+
       setSaving(false);
-      logError("Failed to clear the claimed birthday", claimed.error);
-      toast.error(failureMessage("save the profile"));
-      return;
-    }
 
-    // A write a policy filters out answers with no error and no row.
-    const { data: saved, error } = await supabase
-      .from("profiles")
-      .update(updates)
-      .eq("id", profile.id)
-      .select("id");
+      if (error?.code === EMAIL_IN_USE) {
+        setErrors({ email: "Someone in this church already uses that email." });
+        refusedField.current = "email";
+        setFocusTarget({ id: "email" });
+        return;
+      }
+      const refused = moreDetailsDatabaseError(error);
+      if (refused) {
+        setMoreErrors(refused);
+        setFocusTarget({ id: Object.keys(refused)[0] });
+        return;
+      }
+      if (error || saved.length === 0) {
+        if (error) logError("Failed to save the profile", error);
+        toast.error(failureMessage("save the profile"));
+        return;
+      }
+      if (placing?.error) {
+        logError("Failed to put the member in the household", placing.error);
+        toast.error(failureMessage("save the profile"));
+        return;
+      }
 
-    setSaving(false);
+      if (isAdmin) {
+        setSavedFamilyId(state.family_id || null);
+        setSavedRelationship(placed ? relationship : "");
+      }
+      // A detail saved blank was removed, so it goes back to its Add button; an edit
+      // made while the write was in flight is kept instead.
+      if (moreResult) setMore((current) => (current === more ? moreDetailsFromProfile(moreResult.columns) : current));
+      if (listingId) toast.success(samePersonSaved(updates.first_name ?? state.first_name));
+      else if (claimed?.kept) toast.info(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
+      else toast.success("Profile saved.");
+      router.refresh();
+      onSaved?.();
+    };
 
-    if (error?.code === EMAIL_IN_USE) {
-      setErrors({ email: "Someone in this church already uses that email." });
-      setFocusTarget({ id: "email" });
-      return;
+    if (placed && state.family_id !== savedFamilyId) {
+      const { data: listings, error } = await supabase
+        .from("family_members")
+        .select(LISTING_COLUMNS)
+        .eq("family_id", state.family_id)
+        .order("first_name")
+        .order("id")
+        .returns<HouseholdListing[]>();
+      if (error) {
+        setSaving(false);
+        logError("Failed to read who the household lists", error);
+        toast.error(failureMessage("save the profile"));
+        return;
+      }
+      const member = { id: profile.id, first_name: firstName, last_name: lastName, preferred_name: preferredName };
+      const matches = matchingListings(member, listings);
+      if (matches.length > 0) {
+        setSaving(false);
+        refusedField.current = null;
+        setQuestion((last) => ({
+          asked: (last?.asked ?? 0) + 1,
+          member,
+          householdName: families.find((f) => f.id === state.family_id)?.family_name ?? "",
+          matches,
+          save,
+        }));
+        setAsking(true);
+        return;
+      }
     }
-    const refused = moreDetailsDatabaseError(error);
-    if (refused) {
-      setMoreErrors(refused);
-      setFocusTarget({ id: Object.keys(refused)[0] });
-      return;
-    }
-    if (error || saved.length === 0) {
-      if (error) logError("Failed to save the profile", error);
-      toast.error(failureMessage("save the profile"));
-      return;
-    }
+    await save();
+  };
 
-    if (isAdmin) setSavedFamilyId(state.family_id || null);
-    // A detail saved blank was removed, so it goes back to its Add button; an edit
-    // made while the write was in flight is kept instead.
-    if (moreResult) setMore((current) => (current === more ? moreDetailsFromProfile(moreResult.columns) : current));
-    if (claimed?.kept) toast.info(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
-    else toast.success("Profile saved.");
-    router.refresh();
-    onSaved?.();
+  const answer = async (listingId?: string) => {
+    await question?.save(listingId);
+    setAsking(false);
   };
 
   // Recomputed per render so a saved family reassignment immediately
@@ -555,6 +658,10 @@ export function ProfileForm({
     { value: "none", label: "No household" },
     ...families.map((f) => ({ value: f.id, label: f.family_name })),
   ];
+  const relationshipItems =
+    savedRelationship === "primary" && state.family_id === savedFamilyId
+      ? [{ value: "primary" as const, label: "Primary" }, ...RELATIONSHIPS]
+      : RELATIONSHIPS;
 
   return (
     <form onSubmit={handleSubmit} noValidate>
@@ -1084,7 +1191,7 @@ export function ProfileForm({
           </div>
 
           {/* Household assignment (admin only) */}
-          {isAdmin && !withoutAccount && (
+          {isAdmin && (
             <>
               <Separator />
               <div className="space-y-2">
@@ -1094,9 +1201,13 @@ export function ProfileForm({
                 <Select
                   items={householdItems}
                   value={state.family_id || "none"}
-                  onValueChange={(v) =>
-                    update("family_id", !v || v === "none" ? "" : v)
-                  }
+                  onValueChange={(v) => {
+                    const next = !v || v === "none" ? "" : v;
+                    if (next === state.family_id) return;
+                    update("family_id", next);
+                    setRelationship(next && next === savedFamilyId ? savedRelationship : "");
+                    setErrors((prev) => ({ ...prev, relationship: undefined }));
+                  }}
                 >
                   <SelectTrigger id="family_id" className="py-5 text-base">
                     <SelectValue placeholder="No household" />
@@ -1116,6 +1227,39 @@ export function ProfileForm({
                   Manage households
                 </Link>
               </div>
+              {withoutAccount && state.family_id && (
+                <div className="space-y-2">
+                  <Label htmlFor="relationship" className="text-base" required>
+                    Relationship
+                  </Label>
+                  <Select
+                    items={relationshipItems}
+                    value={relationship || null}
+                    onValueChange={(v) => {
+                      if (!v) return;
+                      setRelationship(v);
+                      setErrors((prev) => ({ ...prev, relationship: undefined }));
+                    }}
+                  >
+                    <SelectTrigger
+                      id="relationship"
+                      className="w-full py-5 text-base"
+                      aria-required="true"
+                      {...invalidFieldProps("relationship", errors.relationship)}
+                    >
+                      <SelectValue placeholder="Choose a relationship" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {relationshipItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldError fieldId="relationship" message={errors.relationship} />
+                </div>
+              )}
             </>
           )}
 
@@ -1132,6 +1276,20 @@ export function ProfileForm({
           </div>
         </CardContent>
       </Card>
+      {question && (
+        <SamePersonDialog
+          key={question.asked}
+          open={asking}
+          member={question.member}
+          householdName={question.householdName}
+          matches={question.matches}
+          saving={saving}
+          onSame={(listingId) => void answer(listingId)}
+          onDifferent={() => void answer()}
+          onCancel={() => setAsking(false)}
+          finalFocus={() => (refusedField.current && document.getElementById(refusedField.current)) || true}
+        />
+      )}
     </form>
   );
 }

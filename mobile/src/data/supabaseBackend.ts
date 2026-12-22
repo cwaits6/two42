@@ -750,7 +750,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!household) return null;
       const { data: others, error: othersError } = await client
         .from("profiles")
-        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile, avatar_url")
+        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile, avatar_url, has_login")
         .eq("org_id", viewer.orgId)
         .eq("family_id", profile.family_id)
         .neq("id", viewer.userId)
@@ -767,10 +767,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .order("relationship");
       if (listedError) fail("Household people read failed", listedError, route, "family_members");
       const details = household as Omit<OwnHousehold, "people" | "canEdit" | "phoneOwner">;
+      const withoutAccount = new Set((others ?? []).filter((p) => !p.has_login).map((p) => p.id as string));
       return {
         ...details,
         phoneOwner: phoneOwner(details.phone_profile_id, viewer.userId, profile, others ?? []),
-        people: householdPeople(others, listed),
+        people: householdPeople(others, listed).map((p) => (withoutAccount.has(p.id) ? { ...p, noAccount: true, isMember: true } : p)),
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
     },

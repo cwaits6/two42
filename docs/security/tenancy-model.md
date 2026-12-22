@@ -451,7 +451,8 @@ so a pending account linked by a family-invite claim still reads neither table),
 or `is_member() and (org_directory_visible() or
 shares_group_with_household(<family id>))` for a household not in
 `unlisted_household_ids()`, the households whose members with an account have
-all left the directory (a pending account neither keeps nor hides one). That rule is stated once, in
+all left the directory (a pending account neither keeps nor hides one, and nor
+does a member without an account unless nobody in the household has one). That rule is stated once, in
 `household_visible(family_id, is_admin, is_member, own_family_id, directory_open, hidden_family_ids)`
 (`20261130000000_household_hidden_when_all_unlisted.sql`): the policy passes it the
 viewer's facts, each wrapped `(select ...)`, and so does
@@ -496,7 +497,8 @@ EXECUTE revoked from `anon` and granted to `authenticated`:
   whose `family_id` is the given household.
 - `unlisted_household_ids()` — the ids of the caller's org's households
   (`org_id = app_current_org_id()`) with at least one `member` or `admin`
-  profile, every one of them `is_unlisted`. Zero arguments and an array result,
+  profile, every one of them with an account `is_unlisted`; where none has an
+  account (`has_login = false`), every one of them at all. Zero arguments and an array result,
   so the `family_units` policy and `families_directory_full` each evaluate it
   once per statement as an InitPlan; `household_visible()` takes it as an
   argument and stays inlinable. `family_directory_people()` states the same

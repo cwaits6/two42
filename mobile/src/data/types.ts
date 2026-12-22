@@ -269,6 +269,8 @@ export interface HouseholdPerson {
   is_class_member?: boolean;
   /** True for a person listed without an account of their own. */
   noAccount: boolean;
+  /** Set with `noAccount` on the viewer's own household: a member of the church without an account, whose details are a profile. */
+  isMember?: boolean;
   avatar_url?: string | null;
 }
 

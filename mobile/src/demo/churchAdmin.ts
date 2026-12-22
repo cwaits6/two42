@@ -12,7 +12,7 @@ import type {
 } from "@/data/churchAdminBackend";
 import { invitedNotSignedUp } from "@/data/churchAdminRows";
 import type { JoinRequest, ReviewResult } from "@/data/peopleBackend";
-import type { OwnProfile, UserRole, Viewer } from "@/data/types";
+import type { FamilyMemberRelationship, OwnProfile, UserRole, Viewer } from "@/data/types";
 import { deletionCopy, type DeletionSummary, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
@@ -38,6 +38,8 @@ export type DemoChurchAdminHooks = {
   householdAddress: (id: string) => { address_line1: string | null; city: string | null } | null;
   /** Writes any account's profile changes, for the backend's other reads of it. */
   saveProfile: (id: string, save: MemberSave) => void;
+  /** Puts a member in the household that lists someone as the person it lists; false when no household lists them. */
+  placeAsListing: (id: string, listingId: string, relationship: FamilyMemberRelationship) => boolean;
   groups: () => { id: string; name: string }[];
   joinRequests: (groupId: string) => Promise<JoinRequest[]>;
   /** Requests for a new group that members sent, oldest first. */
@@ -104,6 +106,8 @@ export type DemoChurchAdmin = {
   roleOf: (id: string) => UserRole;
   /** The demo's own people who can sign in, pending ones included. */
   ownAccounts: () => string[];
+  /** The demo's own people, with and without an account. */
+  ownMembers: () => string[];
   /** One of the demo's own people with their email, or undefined for anyone else. */
   ownAccount: (id: string) => { profile: OwnProfile; email: string | null } | undefined;
 };
@@ -225,7 +229,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
       return { ok: true };
     },
 
-    async saveChurchMember(viewer, memberId, save) {
+    async saveChurchMember(viewer, memberId, save, same) {
       if (!isAdmin(viewer) || !exists(memberId)) return { ok: false, message: failureMessage("save the profile") };
       if (save.email !== undefined) {
         const next = normalizeEmail(save.email);
@@ -237,6 +241,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
       }
       const { email: _, ...profile } = save;
       hooks.saveProfile(memberId, profile);
+      if (same && !hooks.placeAsListing(memberId, same.listingId, same.relationship)) return { ok: false, message: failureMessage("save the profile") };
       return { ok: true };
     },
 
@@ -298,6 +303,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     backend,
     roleOf,
     ownAccounts: () => [...own.values()].filter(({ profile, hasLogin }) => hasLogin && !deleted.has(profile.id)).map(({ profile }) => profile.id),
+    ownMembers: () => [...own.keys()].filter((id) => !deleted.has(id)),
     ownAccount: (id) => {
       const held = deleted.has(id) ? undefined : own.get(id);
       return held && { profile: held.profile, email: emailOf(id) };

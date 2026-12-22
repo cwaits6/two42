@@ -1,14 +1,16 @@
 import { useRef, useState } from "react";
-import { Alert, StyleSheet, View, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, Alert, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
-import type { HouseholdChoice as Household, MemberSave, MemberSaved } from "@/data/churchAdminBackend";
+import type { HouseholdChoice as Household, MemberSave, MemberSaved, SamePerson } from "@/data/churchAdminBackend";
 import { photoLinks } from "@/data/photoLinks";
-import type { Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
+import type { FamilyMemberRelationship, Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { logError } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
 import { emailChange, householdChange } from "@/screens/churchAdmin/adminProfile";
 import { HouseholdChoice } from "@/screens/churchAdmin/HouseholdChoice";
+import { RelationshipChoice } from "@/screens/churchAdmin/RelationshipChoice";
+import { useSamePerson } from "@/screens/churchAdmin/useSamePerson";
 import { pickSquareJpeg } from "@/screens/pickPhoto";
 import {
   householdHasAddress,
@@ -34,6 +36,7 @@ import { initials } from "@/shared/names";
 import { FIELD_COLUMNS, type ValueField } from "@/shared/recordsCopy";
 import { recordsLabel } from "@/shared/recordsLabels";
 import type { ProfileRecords } from "@/shared/recordsTypes";
+import { matchingListings, samePersonSaved, type HouseholdListing } from "@/shared/samePerson";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
@@ -196,8 +199,12 @@ function PhotoCard({
 /** What a church admin's edit adds to the form: the person's email and household. */
 export type AdminEdit = {
   households: Household[];
-  /** Someone a leader added who can't sign in: no address is required, and they have no household here. */
+  /** Someone a leader added who can't sign in: no address is required, and going into a household they need a relationship. */
   withoutAccount: boolean;
+  /** Everyone the household lists without an account; throws when it can't be read. */
+  listings: (householdId: string) => Promise<HouseholdListing[]>;
+  /** Scrolls the screen to a part of the form that has no text field to focus. */
+  scrollTo: (y: number) => void;
 };
 
 /**
@@ -223,9 +230,9 @@ export function ProfileEditForm({
   records: ProfileRecords | null;
   editingOther?: boolean;
   admin?: AdminEdit;
-  save: (update: ProfileUpdate & Pick<MemberSave, "email" | "family_id">) => Promise<WriteResult | MemberSaved>;
-  /** The form is finished; `saved` is false when nothing had changed. */
-  onDone: (saved: boolean) => void;
+  save: (update: ProfileUpdate & Pick<MemberSave, "email" | "family_id" | "relationship">, same?: SamePerson) => Promise<WriteResult | MemberSaved>;
+  /** The form is finished; `saved` is false when nothing had changed, and `message` says more than "Profile saved.". */
+  onDone: (saved: boolean, message?: string) => void;
   /** Something was written outside a save, so what the screen read is stale. */
   onChanged: () => void;
 }) {
@@ -247,6 +254,12 @@ export function ProfileEditForm({
   const { inputRef, focusFirst } = useInvalidFocus<keyof ProfileForm>(FIELD_ORDER);
   const [emailDraft, setEmailDraft] = useState(base.email ?? "");
   const [familyId, setFamilyId] = useState(profile.family_id);
+  // Every new member is stored as Primary, so the stored value means nothing until they are in a household.
+  const savedRelationship = base.profile.family_id ? base.profile.relationship : null;
+  const [relationship, setRelationship] = useState<FamilyMemberRelationship | null>(savedRelationship);
+  const [relationshipError, setRelationshipError] = useState<string | null>(null);
+  const householdTop = useRef(0);
+  const { ask, sheet } = useSamePerson();
   const [emailError, setEmailError] = useState<string | null>(null);
   const emailInput = useRef<TextInputInstance>(null);
   const moreInputs = useRef<Record<string, TextInputInstance | null>>({});
@@ -308,6 +321,8 @@ export function ProfileEditForm({
     const result = profileUpdate(form, base.profile, base.household, locks);
     const emailPart = admin ? emailChange(emailDraft, base.email, admin.withoutAccount) : {};
     setEmailError("error" in emailPart ? emailPart.error : null);
+    const unrelated = !!admin?.withoutAccount && !!familyId && !relationship;
+    setRelationshipError(unrelated ? "Choose their relationship." : null);
     const moreResult = ownDetails ? moreDetailsUpdates(more) : null;
     setMoreErrors(moreResult?.errors ?? {});
     if ("errors" in result) {
@@ -325,8 +340,16 @@ export function ProfileEditForm({
       emailInput.current?.focus();
       return;
     }
-    const update = admin
-      ? { ...result.update, ...emailPart, ...householdChange(familyId, base.profile.family_id, admin.withoutAccount) }
+    if (unrelated) {
+      admin?.scrollTo(householdTop.current);
+      AccessibilityInfo.announceForAccessibility("Choose their relationship.");
+      return;
+    }
+    const place = admin
+      ? householdChange({ familyId, relationship }, { familyId: base.profile.family_id, relationship: savedRelationship }, admin.withoutAccount)
+      : {};
+    let update: Parameters<typeof write>[0] = admin
+      ? { ...result.update, ...emailPart, ...place }
       : { ...result.update, ...moreChanged };
     if (Object.keys(update).length === 0) {
       onDone(false);
@@ -334,8 +357,33 @@ export function ProfileEditForm({
     }
     setBusy(true);
     setFailure(null);
+    const named = { ...base.profile, ...result.update };
+    let same: SamePerson | undefined;
+    if (admin?.withoutAccount && relationship && place.family_id) {
+      const matches = await admin.listings(place.family_id).then(
+        (listings) => matchingListings(named, listings),
+        () => null,
+      );
+      if (!matches) {
+        setBusy(false);
+        setFailure(saveFailed);
+        return;
+      }
+      if (matches.length > 0) {
+        const householdName = admin.households.find((h) => h.id === place.family_id)?.family_name ?? "";
+        const answer = await ask({ member: named, householdName, matches });
+        if (!answer) {
+          setBusy(false);
+          return;
+        }
+        if (answer !== "different") {
+          same = { listingId: answer.listingId, relationship };
+          update = { ...result.update, ...emailPart };
+        }
+      }
+    }
     const claimed = "birth_month" in update ? await clearClaimed(update.birth_month) : null;
-    const saved = claimed && !claimed.ok ? { ok: false as const, message: saveFailed } : await write(update);
+    const saved = claimed && !claimed.ok ? { ok: false as const, message: saveFailed } : await (same ? write(update, same) : write(update));
     setBusy(false);
     if (!saved.ok && "field" in saved && saved.field === "email") {
       setEmailError(saved.message);
@@ -352,7 +400,8 @@ export function ProfileEditForm({
       return;
     }
     if (claimed?.ok && claimed.kept) Alert.alert(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
-    onDone(true);
+    if (same) onDone(true, samePersonSaved(named.first_name ?? ""));
+    else onDone(true);
   }
 
   const field = (key: keyof ProfileForm, label: string, extra: object = {}) => (
@@ -452,11 +501,35 @@ export function ProfileEditForm({
           />
         )}
       </Card>
-      {admin && !admin.withoutAccount ? (
-        <Card>
-          <Text variant="heading">Household</Text>
-          <HouseholdChoice households={admin.households} value={familyId} onChange={setFamilyId} disabled={busy} />
-        </Card>
+      {admin ? (
+        <View onLayout={(e) => (householdTop.current = e.nativeEvent.layout.y)}>
+          <Card>
+            <Text variant="heading">Household</Text>
+            <HouseholdChoice
+              households={admin.households}
+              value={familyId}
+              onChange={(id) => {
+                if (id === familyId) return;
+                setFamilyId(id);
+                setRelationship(id === base.profile.family_id ? savedRelationship : null);
+                setRelationshipError(null);
+              }}
+              disabled={busy}
+            />
+            {admin.withoutAccount && familyId ? (
+              <RelationshipChoice
+                value={relationship}
+                offerPrimary={savedRelationship === "primary" && familyId === base.profile.family_id}
+                error={relationshipError}
+                onChange={(next) => {
+                  setRelationship(next);
+                  setRelationshipError(null);
+                }}
+                disabled={busy}
+              />
+            ) : null}
+          </Card>
+        </View>
       ) : null}
       <Card>
         <Text variant="heading">Birthday</Text>
@@ -539,7 +612,8 @@ export function ProfileEditForm({
           {failure}
         </Text>
       ) : null}
-      <Button label="Save profile" busy={busy} disabled={restoring} onPress={save} />
+      <Button label="Save profile" busy={busy} disabled={restoring} onPress={() => void save()} />
+      {sheet}
     </>
   );
 }

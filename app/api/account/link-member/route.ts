@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
-import { groupPath } from "@/lib/groups/active";
+import { groupPath, isUuid } from "@/lib/groups/active";
 import { logError, logWarn } from "@/lib/log";
 import { hashToken, isAccountRequestToken } from "@/lib/members/accountRequests";
 import {
@@ -25,19 +25,26 @@ const json = (body: LinkMemberResponse, status: number) =>
 const invalid = () => json({ error: LINK_INVALID_TEXT }, 404);
 
 /**
- * POST /api/account/link-member — { token, action }
+ * POST /api/account/link-member — { token, action, householdId }
  *
  * The account holder's answer to a request to link a member without an
  * account to their account. Both answers run on the caller's own client, so
  * the session is the only identity the database function sees: it refuses
  * anyone but the account the request names. Confirming moves the member's
  * groups, teams and serving dates and deletes the member; declining deletes
- * the request. The token is never logged.
+ * the request. householdId is the household the page named: the database only
+ * compares it with the member's own, so it can't choose one. The token is
+ * never logged.
  */
 export async function POST(request: Request) {
-  const body = (await request.json().catch(() => null)) as { token?: unknown; action?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    token?: unknown;
+    action?: unknown;
+    householdId?: unknown;
+  } | null;
   const token = body?.token;
   const action = body?.action;
+  const householdId = body?.householdId;
   if (!isAccountRequestToken(token) || (action !== "confirm" && action !== "decline")) return invalid();
 
   const tokenHash = hashToken(token);
@@ -62,7 +69,10 @@ export async function POST(request: Request) {
     return json({ declined: true }, 200);
   }
 
-  const { data, error } = await supabase.rpc("member_without_account_link_confirm", { _token_hash: tokenHash });
+  const { data, error } = await supabase.rpc("member_without_account_link_confirm", {
+    _token_hash: tokenHash,
+    ...(typeof householdId === "string" && isUuid(householdId) ? { _household_id: householdId } : {}),
+  });
   if (error) {
     if (error.code === "ML001") return invalid();
     logError("Link member: confirming failed", error, { route: "/api/account/link-member", ids: { user: user.id } });

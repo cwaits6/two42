@@ -147,7 +147,7 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
         <div className="mb-8 rounded-2xl border border-border bg-card px-5 py-4">
           <NoAccountBadge className="text-base" />
           <p className="mt-2 text-base text-muted-foreground">
-            A leader added this member. They cannot sign in, so they have no church role or household here.
+            A leader added this member. They cannot sign in, so they have no church role here.
           </p>
           <MemberAccountActions
             member={{ id: profile.id, name: displayName(profile), email: profile.email ?? "" }}
