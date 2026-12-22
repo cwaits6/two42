@@ -53,11 +53,13 @@ export function comingLists(replies: ReplySummary, viewer: Viewer): Record<Atten
     ...(people ?? []).filter((person) => person.id !== viewer.userId),
     ...(own ? [self] : []),
   ];
+  // A host from outside the group is not one of the people a reply is awaited from.
+  const awaited = !!host?.noReplyNames.some((person) => person.id === viewer.userId);
   return {
     going: placed(replies.goingNames, mine === "yes"),
     maybe: placed(replies.maybeNames, mine === "maybe"),
     no: placed(host?.noNames, !!host && mine === "no"),
-    noReply: placed(host?.noReplyNames, !!host && mine === null),
+    noReply: placed(host?.noReplyNames, awaited && mine === null),
   };
 }
 

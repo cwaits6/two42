@@ -14,7 +14,7 @@
 --
 -- Run it on the stack that has this branch's migrations (never `supabase test db`):
 --
---   docker exec -i supabase_db_small-group-hub \
+--   docker exec -i supabase_db_<project_id> \
 --     psql -U postgres -d postgres -f - < supabase/tests/event_attendee_list_suite.sql
 
 begin;

@@ -246,7 +246,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         : { data: [], error: null },
       // The rows above are the viewer's own household's only, for a host too.
       asks && isHost
-        ? client.rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
+        ? fetchAll((from, to) =>
+            client
+              .rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
+              .order("family_id")
+              .order("profile_id")
+              .range(from, to),
+          )
         : { data: [], error: null },
     ]);
     if (replyRead.error) fail("Event replies read failed", replyRead.error, route, "rsvps");

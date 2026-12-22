@@ -239,7 +239,13 @@ export default async function EventDetailPage({
         : { data: [], error: null },
       // The rows above are the viewer's own household's only, for a host too.
       asks && view === "host"
-        ? supabase.rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
+        ? fetchAll((from, to) =>
+            supabase
+              .rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
+              .order("family_id")
+              .order("profile_id")
+              .range(from, to),
+          )
         : { data: [], error: null },
     ]);
     if (replyRead.error) logError("Failed to load the event's replies", replyRead.error, { ids: { event: id } });
@@ -292,7 +298,7 @@ export default async function EventDetailPage({
     }
 
     totals = totalsRead.data?.[0] ?? null;
-    householdCounts = hostSetsRead.data ?? [];
+    householdCounts = (hostSetsRead.data ?? []) as CountsRow[];
     kidIds = (kin ?? []).filter((p) => p.relationship === "child").map((p) => p.id);
     if (user) {
       const familyId = (kin ?? []).find((p) => p.id === user.id)?.family_id ?? null;

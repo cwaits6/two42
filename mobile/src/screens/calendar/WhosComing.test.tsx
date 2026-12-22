@@ -77,6 +77,11 @@ describe("Who's coming", () => {
     expect([...cleared.going, ...cleared.maybe].map((p) => p.id)).toEqual(["u2", "u4"]);
   });
 
+  it("leaves a host the group's people don't include out of No reply yet", () => {
+    const host = { no: 0, noReply: 1, noNames: [], noReplyNames: [person("u2", "Ada", "Stone")] };
+    expect(comingLists(replies({ host }), viewer).noReply.map((p) => p.id)).toEqual(["u2"]);
+  });
+
   it("reads a summary with no Maybe names as none", () => {
     expect(comingLists(replies({ going: 1, goingNames: [person("u2", "Ada", "Stone")] }), viewer).maybe).toEqual([]);
   });
