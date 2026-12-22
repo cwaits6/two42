@@ -1,5 +1,5 @@
 # Settings for the maintainer's `pipeline` Archon pack, which turns ideas into Linear
-# tickets. Archon reads this file for any run of that pack in this repo; a run's own
+# tickets and builds and merges the tickets released to Todo. Archon reads this file for any run of that pack in this repo; a run's own
 # --input still wins. Contributors who do not use the pack can ignore it.
 settings:
   linear_team: T42
@@ -9,3 +9,8 @@ settings:
   review_state: Design Review
   launch_labels: next-release
   migrations_dir: supabase/migrations
+  # Two open branches may add migrations at once (AGENTS.md); they merge one at a time.
+  migration_slots: "2"
+  # A change to the phone app passes the local simulator check on its head before it merges.
+  device_check: cd mobile && npm run ios:check
+  device_paths: mobile/
