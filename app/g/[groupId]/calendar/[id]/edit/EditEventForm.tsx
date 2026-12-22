@@ -23,6 +23,7 @@ import { EventTimeFields } from "@/components/events/EventTimeFields";
 import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
+import { HeadCountFields } from "@/components/events/HeadCountFields";
 import { ReminderField } from "@/components/events/ReminderField";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import {
@@ -37,6 +38,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
+import type { HeadCountSettings } from "@/lib/events/headCounts";
 import { countUpcomingOccurrences, occurrenceEndTime } from "@/lib/recurrence";
 import { formatEventDate, isoToLocalInput } from "@/lib/time/zone";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
@@ -109,6 +111,12 @@ export function EditEventForm({
 
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(event.is_rsvp_enabled ?? true);
   const [showAttendees, setShowAttendees] = useState(event.show_attendee_list);
+  const [headCounts, setHeadCounts] = useState<HeadCountSettings>({
+    ask_head_counts: event.ask_head_counts ?? false,
+    allow_others: event.allow_others ?? false,
+    others_limit: event.others_limit ?? 1,
+    ask_childcare: event.ask_childcare ?? false,
+  });
   const [location, setLocation] = useState(event.location ?? "");
   const [startTime, setStartTime] = useState(loaded.start);
   const [endTime, setEndTime] = useState(() =>
@@ -254,7 +262,7 @@ export function EditEventForm({
               meeting_lead_minutes: Number(meetingLeadMinutes),
             }),
         ...(event.series_id || !sharingTouched ? {} : sharingColumns(ownSharing)),
-        ...(event.series_id ? {} : { reminder_days_before: reminderDays }),
+        ...(event.series_id ? {} : { reminder_days_before: reminderDays, ...headCounts }),
       })
       .eq("id", eventId)
       .eq("group_id", groupId)
@@ -410,6 +418,7 @@ export function EditEventForm({
             ) : (
               <>
                 {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
+                {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
                 <CoHostsSection
                   groupId={groupId}
                   eventId={eventId}

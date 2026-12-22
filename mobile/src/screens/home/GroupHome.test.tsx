@@ -8,6 +8,7 @@ import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
 import { setBlocked } from "@/screens/messages/blocks";
 import { backend } from "@/services";
+import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import { openWeb } from "@/shared/openWeb";
 import { dayKey } from "@/shared/zone";
 
@@ -80,6 +81,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     meeting_show_on_dashboard: false,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ...NO_HEAD_COUNT_SETTINGS,
     is_cancelled: false,
     ...over,
   };

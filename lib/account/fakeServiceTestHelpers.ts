@@ -110,8 +110,8 @@ export function fakeService(tables: Tables) {
         return builder;
       },
       or: (expression: string) => {
-        const id = expression.split("claimed_profile_id.eq.")[1];
-        predicates.push((row) => row.claimed_profile_id === null || row.claimed_profile_id === id);
+        const arms = expression.split(",").map((arm) => arm.split("."));
+        predicates.push((row) => arms.some(([column, op, value]) => (op === "is" ? (row[column] ?? null) === null : row[column] === value)));
         return builder;
       },
       then(resolve: (value: { data: Row[] | null; error: { code: string } | null }) => void) {

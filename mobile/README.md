@@ -235,9 +235,14 @@ nightly run too:
   and their Home cards add areas; About and Find a group add groups;
   Settings, Notifications, Send feedback and Delete my account add account;
   first-time setup adds setup; the Directory and the Household page add
-  directory and roles; Home, Calendar, Give and Lessons add roles; Church
-  admin's pages add church-admin, which runs as the church admin on a pull
-  request too, since only a church admin sees them.
+  directory and roles; Calendar adds events and roles; Home, Give and
+  Lessons add roles; Church admin's pages add church-admin, which runs as the
+  church admin on a pull request too, since only a church admin sees them.
+- The event files outside `src/screens/calendar/`, such as the event page and
+  the reply, meeting and reminder rules, add events. Those that Home or the
+  event page uses also add roles, since Home opens the event page, and those
+  that Group settings uses also add group-settings. Their rows are in
+  `.maestro/paths/events.txt`.
 - A changed flow file adds the groups that run it, directly or through a
   flow that runs it: `prayer.yaml` adds prayer, `give.yaml` adds roles, and
   `open-tab.yaml`, which nearly every flow runs, adds nearly every group.
@@ -250,21 +255,31 @@ nightly run too:
   `src/demo/types.ts`, `.maestro/run-devices.sh`, `.maestro/groups/` and
   `.maestro/paths/` —
   add whatever the rest of the change calls for, and every group when it calls
-  for none. Type check, lint and the unit tests cover their other members on
-  every push, and the screens that use a new member change in the same pull
-  request. A change to one of their existing members that breaks another
-  area's screen is caught by the nightly run.
+  for none, such as when only web files change with them. Type check, lint and
+  the unit tests cover their other members on every push, and the screens that
+  use a new member change in the same pull request. A change to one of their
+  existing members that breaks another area's screen is caught by the nightly
+  run.
 - A file the pull request adds under `src/` but outside `src/app/` that the
   table doesn't name counts the same way: only what imports it can reach a
   screen, and that changes in the same pull request. The workflow passes the
   added paths with `--added`. A platform file (`.ios`, `.native`) is the
   exception: it replaces a module for importers that did not change.
-- Every other shared path runs every group but reduce-transparency: the
-  theme, any `_layout.tsx`, `src/ui/`, a changed copy in `src/shared/`, the
-  rest of `src/data/` and `src/demo/`, the rest of `.maestro/`,
-  `package.json`, `package-lock.json`, `app.config.ts` and the workflow file.
-  So does any path the table doesn't name.
-- Tests, Markdown files, `docs/`, `docs-site/` and `scripts/` add nothing.
+- Every other shared path under `mobile/` runs every group but
+  reduce-transparency: the theme, any `_layout.tsx`, `src/ui/`, a changed copy
+  in `src/shared/`, the rest of `src/data/` and `src/demo/`, the rest of
+  `.maestro/`, `package.json`, `package-lock.json` and `app.config.ts`. So does
+  any other path under `mobile/` that the table doesn't name, including one
+  with a character outside ASCII, and so does `.github/workflows/mobile.yml`.
+- Any other file outside `mobile/` adds nothing, since the app's build doesn't
+  read it: web pages, components, `lib/`, database files, tests and docs. The
+  exceptions are `LICENSE` and `LICENSE-EXCEPTION.md`, which the app shows on
+  its Open source licenses page and which add licenses.
+- Tests, Markdown files and `scripts/` under `mobile/` add nothing.
+
+The `ios-screenshots` label on a pull request that changes only web files
+therefore runs the tabs flow only, plus licenses when one of the two license
+files changes.
 
 The rows are `path_table` at the top of `.maestro/run-devices.sh`, then the
 files in `.maestro/paths/`, in name order; the first row that matches a path
@@ -289,7 +304,7 @@ rows in a file of your area's own under `.maestro/paths/`, one
 starting with `#` are skipped.
 
 **A pull request's flows in three jobs.** A change to shared controls, the
-theme or navigation selects every group: 16 flow runs today, more than an
+theme or navigation selects every group: 23 flow runs today, more than an
 hour one after another on one simulator. The workflow asks
 `run-devices.sh --parts 3` how many jobs the selection is worth: more than
 six flow runs are worth three, and six or fewer run as one job, since each

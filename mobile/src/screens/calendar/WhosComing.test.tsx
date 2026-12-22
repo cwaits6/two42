@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react-native";
 
 import type { ReplySummary, Viewer } from "@/data/types";
+import { NO_COUNTS } from "@/shared/headCounts";
 
 import { withHouseholdReply } from "./householdReplies";
 import { comingLists, WhosComing } from "./WhosComing";
@@ -78,6 +79,61 @@ describe("Who's coming", () => {
 
   it("reads a summary with no Maybe names as none", () => {
     expect(comingLists(replies({ going: 1, goingNames: [person("u2", "Ada", "Stone")] }), viewer).maybe).toEqual([]);
+  });
+
+  describe("with head counts", () => {
+    const inHousehold = (id: string, first: string) => ({ ...person(id, first, "Stone"), family_id: "f1" });
+    const read = (host: ReplySummary["host"]) =>
+      replies({
+        going: 3,
+        goingNames: [inHousehold("u2", "Ada"), person("u3", "Ben", "Hart"), inHousehold("u4", "Cy")],
+        host,
+        headCounts: {
+          totals: { adults: 3, kids: 1, others: 1, childcare_kids: host ? 1 : null },
+          own: NO_COUNTS,
+          sets: host ? [{ family_id: "f1", profile_id: null, others_adults: 1, others_kids: 0, childcare_kids: 1 }] : [],
+        },
+      });
+    const asHost = { no: 0, noReply: 0, noNames: [], noReplyNames: [] };
+
+    it("shows a member the totals, with one row for each person and nobody's counts", async () => {
+      await render(<WhosComing viewer={viewer} replies={read(null)} />);
+      expect(screen.getByTestId("head-count")).toHaveTextContent("Head count3 adults · 1 kidIncludes 1 other coming");
+      expect(names()).toEqual(["Ada Stone", "Ben Hart", "Cy Stone"]);
+      expect(screen.queryByTestId("household-entry")).toBeNull();
+      expect(screen.queryByText(/hildcare/)).toBeNull();
+    });
+
+    it("still shows the totals to a member the event keeps the names from", async () => {
+      await render(<WhosComing viewer={viewer} replies={{ ...read(null), namesHidden: true, goingNames: [] }} />);
+      expect(screen.getByTestId("head-count")).toHaveTextContent("Head count3 adults · 1 kidIncludes 1 other coming");
+      expect(screen.queryByText(/Stone|Hart/)).toBeNull();
+    });
+
+    it("shows a host each household together with its counts, and the childcare total", async () => {
+      await render(<WhosComing viewer={viewer} replies={read(asHost)} />);
+      expect(names()).toEqual(["Ben Hart", "Ada Stone", "Cy Stone"]);
+      expect(screen.getAllByTestId("household-entry")).toHaveLength(1);
+      expect(screen.getByTestId("household-entry")).toHaveTextContent(/Others coming: 1 adult · Childcare: 1 kid$/);
+      expect(screen.getByText("1 kid needs childcare")).toBeTruthy();
+    });
+
+    it("puts a hidden person's counts under them alone, and none under Maybe", async () => {
+      const hidden = read(asHost);
+      hidden.goingNames = [person("u3", "Ben", "Hart")];
+      hidden.maybe = 1;
+      hidden.maybeNames = [inHousehold("u2", "Ada")];
+      hidden.headCounts!.sets.push({ family_id: null, profile_id: "u3", others_adults: 0, others_kids: 2, childcare_kids: 0 });
+      await render(<WhosComing viewer={viewer} replies={hidden} />);
+      expect(screen.getByTestId("household-entry")).toHaveTextContent(/Ben Hart.*Others coming: 2 kids$/);
+      expect(within(screen.getByTestId("attendees-Maybe")).queryByText(/Others coming/)).toBeNull();
+    });
+
+    it("puts the member's own row in their household's entry", async () => {
+      const mine = { ...inHousehold("u1", "Maya"), status: "yes" as const };
+      await render(<WhosComing viewer={viewer} replies={{ ...read(asHost), mine: "yes", household: [mine] }} />);
+      expect(screen.getByTestId("household-entry")).toHaveTextContent(/Maya Lopez.*Ada Stone.*Cy Stone/);
+    });
   });
 });
 

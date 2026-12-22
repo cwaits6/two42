@@ -161,7 +161,9 @@ select is(
     where n.nspname = 'public' and p.prosrc ~ '''child'''
       and p.proname <> 'is_child_without_account'
       -- Writes a new household member as a child; it decides nothing about who is one.
-      and p.proname <> 'records_add_suggested_child'),
+      and p.proname <> 'records_add_suggested_child'
+      -- Counts a person with a profile as a kid at an event; it hides nobody.
+      and p.proname <> 'event_going_people'),
   0::bigint, 'no function but is_child_without_account() spells out the child rule');
 select is(
   (select count(*) from pg_policies

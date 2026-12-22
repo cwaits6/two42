@@ -1,4 +1,5 @@
 import { ReadError } from "@/data/backend";
+import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types";
 
 import {
@@ -54,6 +55,7 @@ function event(id: string, groupId: string, start: string): Event {
     meeting_show_on_dashboard: false,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ...NO_HEAD_COUNT_SETTINGS,
   };
 }
 

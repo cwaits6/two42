@@ -342,7 +342,14 @@ whoever `can_manage_event()`, and other people's Going and Maybe while
 `events.show_attendee_list` is on. Another household's Can't go reaches only a
 host. With the setting off a member gets numbers from `event_reply_counts()`
 (`20261231120000_event_attendee_list.sql`,
-`supabase/tests/event_attendee_list_suite.sql`). Likewise `serving_signups`,
+`supabase/tests/event_attendee_list_suite.sql`). Likewise
+`event_answer_counts` through the same `events` hop and, narrower than
+`rsvps`, only the caller's own household's set, or every set on an event
+the caller can manage (`can_manage_event()`): everyone else gets the date's
+totals from `event_head_count_totals()`, which gives the childcare number to
+those hosts alone. A host's list takes its sets from
+`event_attendee_counts()`, which names no household a hidden person is in;
+`serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`

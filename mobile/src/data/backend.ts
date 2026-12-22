@@ -2,6 +2,7 @@ import type { AuthPort } from "@/auth/session";
 import type { WebSignInBackend } from "@/auth/webSignIn";
 import type { AboutChanges } from "@/shared/aboutChanges";
 import type { EventHosts } from "@/shared/coHosts";
+import type { AnswerCounts } from "@/shared/headCounts";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
@@ -122,8 +123,17 @@ export type Backend = {
   /** One date of an event; `occurrence` picks a date of a repeating one. */
   event(viewer: Viewer, groupId: string, eventId: string, occurrence: string | null): Promise<EventDetail | null>;
   setReply(viewer: Viewer, event: Event, status: RsvpStatus | null): Promise<WriteResult>;
-  /** One answer for each of `profileIds`, all saved or none; refused for anyone not in the event's `household`. */
-  setHouseholdReply(viewer: Viewer, event: Event, profileIds: string[], status: RsvpStatus | null): Promise<WriteResult>;
+  /**
+   * One answer for each of `profileIds`, all saved or none; refused for anyone not in the event's `household`.
+   * `counts` goes with a Going answer: only what the event asks for is saved, and a refused count saves nothing.
+   */
+  setHouseholdReply(
+    viewer: Viewer,
+    event: Event,
+    profileIds: string[],
+    status: RsvpStatus | null,
+    counts?: AnswerCounts,
+  ): Promise<WriteResult>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
   /** `shareWith` is sent only when the group has a prayer team; a prayer team request is never anonymous. */

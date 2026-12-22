@@ -156,7 +156,9 @@ select col_is_unique('public', 'rsvps', array['event_id', 'user_id', 'occurrence
   'a person holds one reply per date of an event');
 select is((select count(*)::int from pg_constraint where conrelid = 'public.rsvps'::regclass and contype = 'u'), 1,
   'and no other unique key: none per event');
-select is((select count(*)::int from pg_trigger where tgrelid = 'public.rsvps'::regclass and not tgisinternal), 0,
+-- tgtype bit 2 is BEFORE: the only kind that can change the row being written.
+select is((select count(*)::int from pg_trigger
+            where tgrelid = 'public.rsvps'::regclass and not tgisinternal and tgtype & 2 = 2), 0,
   'no trigger fills in a date');
 select ok(to_regprocedure('public.event_reply_day(uuid, timestamptz)') is null, 'event_reply_day is gone');
 

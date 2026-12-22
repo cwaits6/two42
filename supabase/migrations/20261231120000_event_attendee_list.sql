@@ -59,10 +59,83 @@ $$;
 comment on function public.event_group_people(uuid) is
   'The name and photo of every non-pending member of an event''s group, people hidden from the directory included, for a non-pending member of that group; no rows for anyone else. family_id is null for a hidden person. Says nothing about who answered. Org resolved from auth.uid() only.';
 
+-- ── The counts under a host's entries ───────────────────────────────────────
+-- A host's list keeps a hidden person apart from their household, so a set
+-- can't be handed over by household alone: that would say whose it is. The
+-- childcare number is worked out here because a host can't read whether a
+-- hidden person is a child.
+create function public.event_attendee_counts(_event_id uuid, _occurrence_date date)
+  returns table (
+    family_id uuid,
+    profile_id uuid,
+    others_adults smallint,
+    others_kids smallint,
+    childcare_kids smallint
+  )
+  language sql stable security definer set search_path = ''
+as $$
+  with event as (
+    select e.org_id, e.group_id, e.allow_others, e.ask_childcare
+    from public.events e
+    where e.id = _event_id
+      and e.org_id = public.app_request_org_id()
+      and public.can_manage_event(e.id)
+      and e.series_id is null
+      and e.ask_head_counts
+  ),
+  going as (
+    select g.family_id, g.profile_id, g.is_child, p.is_unlisted, p.last_name, p.first_name,
+      -- Who has a row in the caller's list: the group's people, and whoever
+      -- else the profiles policy lets the caller read.
+      (p.role <> 'pending' and exists (
+        select 1 from public.group_members gm
+        where gm.group_id = event.group_id and gm.org_id = event.org_id and gm.profile_id = p.id
+      ))
+      or public.is_admin()
+      or p.family_id = public.current_family_id()
+      or (not p.is_unlisted and p.role in ('member', 'admin')
+          and (public.org_directory_visible() or public.shares_group_with(p.id))) as has_row
+    from event
+    cross join public.event_going_people(_event_id, _occurrence_date) g
+    join public.profiles p on p.id = g.profile_id and p.org_id = event.org_id
+  )
+  select
+    case when under.is_unlisted then null else c.family_id end,
+    case when under.is_unlisted then under.profile_id else c.profile_id end,
+    case when event.allow_others then c.others_adults else 0 end::smallint,
+    case when event.allow_others then c.others_kids else 0 end::smallint,
+    case when event.ask_childcare
+      then least(c.childcare_kids, behind.kids + case when event.allow_others then c.others_kids else 0 end)
+      else 0 end::smallint
+  from event
+  join public.event_answer_counts c
+    on c.org_id = event.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+  cross join lateral (
+    select count(*) filter (where g.is_child) as kids
+    from going g
+    where case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+               else g.family_id = c.family_id end
+  ) behind
+  cross join lateral (
+    select g.profile_id, g.is_unlisted
+    from going g
+    where g.has_row
+      and case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+               else g.family_id = c.family_id end
+    order by g.is_unlisted, g.last_name, g.first_name, g.profile_id
+    limit 1
+  ) under;
+$$;
+
+comment on function public.event_attendee_counts(uuid, date) is
+  'The others coming and childcare of each household Going to one date, as they count now, for someone who can manage the event; no rows for anyone else, for an event that does not ask for head counts or for a date edited on its own. Each set comes once: under its household when someone of it who is not hidden has a row in the caller''s list, else under one hidden person''s profile_id with no household, and not at all when nobody of it has a row. Org resolved from auth.uid() only.';
+
 revoke execute on function public.event_reply_counts(uuid, date) from public, anon;
 revoke execute on function public.event_group_people(uuid) from public, anon;
+revoke execute on function public.event_attendee_counts(uuid, date) from public, anon;
 grant execute on function public.event_reply_counts(uuid, date) to authenticated;
 grant execute on function public.event_group_people(uuid) to authenticated;
+grant execute on function public.event_attendee_counts(uuid, date) to authenticated;
 
 -- ── Who reads an answer ─────────────────────────────────────────────────────
 -- The cast makes any() read the household's ids as one array, not as a subquery

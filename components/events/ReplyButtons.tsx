@@ -56,7 +56,7 @@ export function ReplyButtons({ shown, onChoose, disabled, error, tone, described
               disabled={disabled}
               aria-pressed={chosen}
               className={cn(
-                "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-base font-semibold whitespace-nowrap transition-colors disabled:opacity-60",
+                "inline-flex min-h-12 items-center justify-center gap-1.5 rounded-lg border px-3 text-base font-semibold whitespace-nowrap transition-colors disabled:opacity-60",
                 chosen ? styles.chosen : styles.open,
               )}
             >

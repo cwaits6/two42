@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attendeeLists, countLine, householdEntries, type AttendeePerson } from "./attendees";
+import { attendeeLists, countLine, type AttendeePerson } from "./attendees";
 
 const person = (id: string, last_name: string, family_id: string | null = null): AttendeePerson => ({
   id,
@@ -44,12 +44,5 @@ describe("countLine", () => {
     expect(countLine({ going: 0, maybe: 2 })).toBe("2 maybe");
     expect(countLine({ going: 0, maybe: 0, noReply: 4 })).toBe("4 no reply yet");
     expect(countLine({ going: 0, maybe: 0 })).toBe("");
-  });
-});
-
-describe("householdEntries", () => {
-  it("keeps a household together where its first person comes, and anyone with none alone", () => {
-    const people = [person("a", "Adams"), person("b", "Baker", "f1"), person("c", "Cole"), person("d", "Dale", "f1")];
-    expect(householdEntries(people).map((entry) => ids(entry.people))).toEqual([["a"], ["b", "d"], ["c"]]);
   });
 });

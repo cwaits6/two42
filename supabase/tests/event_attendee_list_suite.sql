@@ -1,7 +1,9 @@
 -- Who reads an answer to an event, and whose name an event gives away: hosts
 -- read every answer; a member reads their own, their household's, and other
--- people's Going and Maybe only while the event lets the group see them; and
--- event_group_people() names hidden members of the group to the group alone.
+-- people's Going and Maybe only while the event lets the group see them;
+-- event_group_people() names hidden members of the group to the group alone; and
+-- event_attendee_counts() gives a host each household's head counts without
+-- saying whose household a hidden person is in.
 --
 -- Mel, Sam and Hal are a household; Hal is not in the group, and so is Penn,
 -- who is waiting for approval. Ida and Ned are another household, and Ida is
@@ -252,10 +254,79 @@ select isnt(pg_temp.read_as('mel', format('select family_id::text from public.ev
     current_setting('al.weekly'), current_setting('al.ned'))), null,
   'a listed member''s household comes with their name');
 
-select ok(not has_function_privilege('anon', f, 'execute'), 'anon cannot run ' || f)
-from unnest(array['public.event_reply_counts(uuid, date)', 'public.event_group_people(uuid)']) f;
-select ok(has_function_privilege('authenticated', f, 'execute'), 'a signed-in person can run ' || f)
-from unnest(array['public.event_reply_counts(uuid, date)', 'public.event_group_people(uuid)']) f;
+-- ── The counts under a host's entries ───────────────────────────────────────
+-- Ned and Ida are going, and Ida is their household's child. Mel, hidden here,
+-- is going with Hal, who is outside the group. Mo and Gil have no household.
+do $$
+declare
+  org uuid := (select org_id from public.events where id = current_setting('al.weekly')::uuid);
+  grp uuid := (select group_id from public.events where id = current_setting('al.weekly')::uuid);
+  picnic uuid;
+begin
+  update public.profiles set relationship = 'child' where id = current_setting('al.ida')::uuid;
+  update public.profiles set is_unlisted = true where id = current_setting('al.mel')::uuid;
+  insert into public.events (org_id, group_id, title, start_time, created_by, ask_head_counts, allow_others, others_limit, ask_childcare)
+    values (org, grp, 'Picnic', '2031-11-23 10:00-05', current_setting('al.mo')::uuid, true, true, 9, true)
+    returning id into picnic;
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+  select org, picnic, grp, current_setting('al.' || w)::uuid from unnest(array['cody', 'sam']) w;
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+  select org, picnic, current_setting('al.' || w)::uuid, 'yes', '2031-11-23'
+  from unnest(array['ned', 'ida', 'mel', 'hal', 'mo', 'gil']) w;
+  perform set_config('al.home_one', (select family_id::text from public.profiles where id = current_setting('al.sam')::uuid), true);
+  perform set_config('al.home_two', (select family_id::text from public.profiles where id = current_setting('al.ned')::uuid), true);
+  insert into public.event_answer_counts
+    (org_id, event_id, occurrence_date, family_id, profile_id, others_adults, others_kids, childcare_kids)
+  values
+    (org, picnic, '2031-11-23', current_setting('al.home_two')::uuid, null, 1, 1, 2),
+    (org, picnic, '2031-11-23', current_setting('al.home_one')::uuid, null, 2, 0, 0),
+    (org, picnic, '2031-11-23', null, current_setting('al.mo')::uuid, 0, 3, 1),
+    (org, picnic, '2031-11-23', null, current_setting('al.gil')::uuid, 4, 0, 0);
+  perform set_config('al.picnic', picnic::text, true);
+end $$;
+
+create function pg_temp.sets(_who text, _event text default 'picnic', _day text default '2031-11-23') returns text language sql as $$
+  select pg_temp.read_as(_who, format(
+    'select coalesce(string_agg(line, '' '' order by line), '''') from (
+       select concat_ws(''+'',
+           case family_id when %L::uuid then ''home one'' when %L::uuid then ''home two'' end,
+           pg_temp.who(profile_id))
+         || '':'' || others_adults || ''/'' || others_kids || ''/'' || childcare_kids as line
+       from public.event_attendee_counts(%L, %L)) s',
+    current_setting('al.home_one'), current_setting('al.home_two'), current_setting('al.' || _event), _day));
+$$;
+
+\set sets 'home two:1/1/2 mel:2/0/0 mo:0/3/1'
+select is(pg_temp.sets(w), :'sets',
+  w || ' gets a household''s counts while someone listed is going, a hidden child counted; one hidden person''s id and no household when the only other is not shown; and none for someone who left')
+from unnest(array['lead', 'mo', 'cody']) w;
+select is(pg_temp.sets('sam'), 'home one:2/0/0 home two:1/1/2 mo:0/3/1',
+  'a host who can read the person outside the group gets that household''s counts under them, once');
+select is(pg_temp.sets(w), '', w || ' gets none')
+from unnest(array['ned', 'mel', 'penn', 'otto', 'owner_b']) w;
+
+select is(pg_temp.wrote('ned', format('select public.rsvp_set_for(%L, ''2031-11-23'', array[%L]::uuid[], ''maybe'')',
+  current_setting('al.picnic'), current_setting('al.ned'))), '1', 'Ned changes to Maybe');
+select is(pg_temp.sets('lead'), 'ida:1/1/2 mel:2/0/0 mo:0/3/1',
+  'with only the hidden child going, the counts come under them and name no household');
+
+update public.profiles set role = 'admin' where id = current_setting('al.lead')::uuid;
+select is(pg_temp.sets('lead'), 'gil:4/0/0 home one:2/0/0 ida:1/1/2 mo:0/3/1',
+  'a host who is a church admin gets the counts under whoever they can read, a hidden person still with no household');
+update public.profiles set role = 'member' where id = current_setting('al.lead')::uuid;
+
+update public.events set allow_others = false where id = current_setting('al.picnic')::uuid;
+select is(pg_temp.sets('lead'), 'ida:0/0/1 mel:0/0/0 mo:0/0/0', 'others turned off count for nothing, in childcare too');
+update public.events set ask_childcare = false where id = current_setting('al.picnic')::uuid;
+select is(pg_temp.sets('lead'), 'ida:0/0/0 mel:0/0/0 mo:0/0/0', 'nor does childcare once it is turned off');
+update public.events set ask_head_counts = false where id = current_setting('al.picnic')::uuid;
+select is(pg_temp.sets('lead'), '', 'an event that asks for no head counts gives none');
+update public.events set ask_head_counts = true where id = current_setting('al.weekly')::uuid;
+select is(pg_temp.sets('lead', 'moved', '2031-11-09'), '', 'nor does a date edited on its own, whose counts are on the series');
+
+\set functions '{"public.event_reply_counts(uuid, date)","public.event_group_people(uuid)","public.event_attendee_counts(uuid, date)"}'
+select ok(not has_function_privilege('anon', f, 'execute'), 'anon cannot run ' || f) from unnest(:'functions'::text[]) f;
+select ok(has_function_privilege('authenticated', f, 'execute'), 'a signed-in person can run ' || f) from unnest(:'functions'::text[]) f;
 
 select * from finish();
 rollback;

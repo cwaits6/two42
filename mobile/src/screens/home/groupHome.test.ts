@@ -1,5 +1,6 @@
 // The web Home's own cases, run against the app's port of its rules.
 import type { AnsweredPrayerRow, GroupHomeReads, LessonRow, ServingSignupRow } from "@/data/homeReads";
+import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, Event, PrayerWallRow } from "@/data/types";
 import type { ReplyRow } from "@/shared/replies";
 
@@ -47,6 +48,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     meeting_show_on_dashboard: true,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ...NO_HEAD_COUNT_SETTINGS,
     is_cancelled: false,
     ...over,
   };

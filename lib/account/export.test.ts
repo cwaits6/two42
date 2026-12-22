@@ -57,6 +57,12 @@ function setup() {
       { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
       { org_id: ORG, user_id: "ben", status: "no", created_at: "t", events: { group_id: "g-grace", title: "Bens event", start_time: "s" } },
     ],
+    event_answer_counts: [
+      { id: "h2", org_id: ORG, family_id: null, profile_id: "ada", occurrence_date: "2026-11-15", others_adults: 2, others_kids: 0, childcare_kids: 0, events: { group_id: "g-left", title: "Old picnic" } },
+      { id: "h1", org_id: ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 1, others_kids: 0, childcare_kids: 1, events: { group_id: "g-grace", title: "Picnic" } },
+      { id: "h3", org_id: ORG, family_id: "f-ben", profile_id: null, occurrence_date: "2026-12-01", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-grace", title: "Bens event" } },
+      { id: "h4", org_id: OTHER_ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-far", title: "Other church" } },
+    ],
     serving_signup_attendees: [
       { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { group_id: "g-grace", name: "Set-up" } } },
       { org_id: ORG, profile_id: "ben", serving_signups: { service_date: "2026-12-01", teams: { group_id: "g-grace", name: "Set-up" } } },
@@ -181,6 +187,11 @@ describe("buildAccountExport", () => {
     expect(data?.rsvps.map((r) => [r.event, r.date, r.status])).toEqual([
       ["Picnic", "2026-11-08", "yes"],
       ["Picnic", "2026-11-15", "maybe"],
+    ]);
+    // The household's set and one of their own, without the title of an event in a group they left.
+    expect(data?.event_head_counts).toEqual([
+      { event: "Picnic", date: "2026-11-08", others_coming_adults: 1, others_coming_kids: 0, kids_needing_childcare: 1 },
+      { event: null, date: "2026-11-15", others_coming_adults: 2, others_coming_kids: 0, kids_needing_childcare: 0 },
     ]);
     expect(data?.serving_turns).toEqual([{ team: "Set-up", date: "2026-11-01" }]);
     for (const other of ["Ben", "Bens", "2026-12-01", "Other church"]) {
@@ -446,6 +457,7 @@ describe("buildAccountExport", () => {
       "announcement_reactions",
       "conversation_members",
       "devices",
+      "event_answer_counts",
       "family_members",
       "family_units",
       "feedback",
@@ -580,7 +592,7 @@ describe("buildAccountExport", () => {
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
+  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();

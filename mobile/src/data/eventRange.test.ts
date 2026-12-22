@@ -4,6 +4,7 @@ import { ReadError } from "./backend";
 import { currentAndUpcomingEvents } from "./currentEvents";
 import { occurrenceWindow, occurrencesBetween, readEventsBetween } from "./eventRange";
 import type { Event, Viewer } from "./types";
+import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 
 const ZONE = "America/New_York";
 
@@ -31,6 +32,7 @@ function row(fields: Partial<Event> & Pick<Event, "id" | "start_time">): Event {
     meeting_show_on_dashboard: false,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   };
 }

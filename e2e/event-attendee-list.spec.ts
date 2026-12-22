@@ -6,7 +6,8 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // Group B gets a weekly event Leo made, co-hosted by Isaac and the church
 // admin, with answers on its first two dates. Hannah, Leo's spouse, and Ruth
 // are hidden from the directory: Hannah answers the first date and Ruth only
-// the second. Henry has not answered; his spouse Chloe is Going. The leader
+// the second. Henry has not answered; his spouse Chloe is Going. Leo and
+// Hannah bring an adult and a kid to the first date. The leader
 // turns "Let the group see who's coming" off part way through.
 test.describe.configure({ mode: "serial" });
 
@@ -34,9 +35,10 @@ const SETUP_SQL = `
   ${CLEAR_SQL}
   ${HIDE_SQL(true)}
   insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time, created_by,
-                             recurrence_frequency, recurrence_end_mode)
+                             recurrence_frequency, recurrence_end_mode,
+                             ask_head_counts, allow_others, others_limit, ask_childcare)
     select '${EVENT}', e.org_id, e.group_id, e.calendar_id, 'Harvest supper', now() + interval '3 days',
-           now() + interval '3 days 1 hour', p.id, 'weekly', 'never'
+           now() + interval '3 days 1 hour', p.id, 'weekly', 'never', true, true, 3, true
     from public.events e join public.profiles p on p.email = '${leo.email}' and p.org_id = e.org_id
     where e.id = '${SUNDAY_CLASS}';
   insert into public.event_hosts (org_id, event_id, group_id, profile_id)
@@ -49,6 +51,11 @@ const SETUP_SQL = `
     join public.profiles p on p.email = a.email
     join public.events e on e.id = '${EVENT}' and e.org_id = p.org_id
     join public.organizations o on o.id = e.org_id;
+  insert into public.event_answer_counts (org_id, event_id, occurrence_date, family_id, others_adults, others_kids, childcare_kids)
+    select e.org_id, e.id, (e.start_time at time zone o.timezone)::date, p.family_id, 1, 1, 1
+    from public.events e join public.organizations o on o.id = e.org_id
+    join public.profiles p on p.email = '${leo.email}' and p.org_id = e.org_id
+    where e.id = '${EVENT}';
 `;
 
 function sql(statement: string): string {
@@ -78,6 +85,7 @@ const heading = (page: Page) => page.getByRole("heading", { name: "Who's coming"
 /** The heading's own card. */
 const card = (page: Page) => heading(page).locator("xpath=../..");
 const countLine = (page: Page) => heading(page).locator("xpath=following-sibling::span");
+const headCount = (page: Page) => page.getByTestId("head-count");
 const namesIn = (page: Page, list: string) =>
   page.getByRole("list", { name: list, exact: true }).locator("li > span:first-of-type").allTextContents();
 
@@ -88,10 +96,15 @@ async function expectHostLists(page: Page) {
   expect(await namesIn(page, "Maybe 1")).toEqual([admin.name]);
   expect(await namesIn(page, "Can't go 1")).toEqual([isaac.name]);
   expect(await namesIn(page, "No reply yet 2")).toEqual([RUTH.name, HENRY]);
-  // The Dummyfields sit together. Hannah is hidden, so she is apart from Leo.
+  // The Dummyfields sit together. Hannah is hidden, so she is apart from Leo, who alone holds what the two bring.
   const entries = page.getByTestId("household-entry");
-  await expect(entries).toHaveCount(1);
-  expect(await entries.locator("li > span:first-of-type").allTextContents()).toEqual([CALEB.name, zoe.name]);
+  await expect(entries).toHaveCount(2);
+  expect(await entries.nth(0).locator("li > span:first-of-type").allTextContents()).toEqual([CALEB.name, zoe.name]);
+  expect(await entries.nth(1).locator("li > span:first-of-type").allTextContents()).toEqual([leo.name]);
+  await expect(card(page).getByText(/^Others coming:/)).toHaveCount(1);
+  await expect(entries.nth(1).locator("p")).toHaveText("Others coming: 1 adult, 1 kid · Childcare: 1 kid");
+  await expect(headCount(page)).toContainText("6 adults · 1 kid");
+  await expect(headCount(page)).toContainText("1 kid needs childcare");
   await expect(card(page).getByRole("link")).toHaveCount(0);
   await expect(page.getByText(/not listed in the directory/)).toHaveCount(0);
 
@@ -103,6 +116,13 @@ async function expectHostLists(page: Page) {
   expect(waiting).toContain(HANNAH.name);
 }
 
+/** A member gets the date's adults and kids, and no household's own numbers. */
+async function expectTotalsOnly(page: Page) {
+  await expect(headCount(page)).toContainText("6 adults · 1 kid");
+  await expect(headCount(page)).not.toContainText("childcare");
+  await expect(card(page).getByText(/^Others coming:/)).toHaveCount(0);
+}
+
 async function expectMemberNames(page: Page) {
   await page.goto(dateUrl(0));
   await expect(countLine(page)).toHaveText("5 going · 1 maybe");
@@ -110,6 +130,7 @@ async function expectMemberNames(page: Page) {
     CALEB.name, zoe.name, HANNAH.name, leo.name, chloe.name, admin.name,
   ]);
   await expect(page.getByRole("heading", { name: /^(Can't go|No reply yet)/ })).toHaveCount(0);
+  await expectTotalsOnly(page);
   await expect(card(page).getByRole("link")).toHaveCount(0);
   await page.goto(dateUrl(1));
   await expect(countLine(page)).toHaveText("1 maybe");
@@ -187,6 +208,7 @@ for (const viewport of [PHONE, DESKTOP]) {
         await page.goto(dateUrl(0));
         await expect(countLine(page)).toHaveText("5 going · 1 maybe");
         await expect(card(page).getByRole("listitem")).toHaveCount(0);
+        await expectTotalsOnly(page);
         for (const { name } of [chloe, HANNAH, zoe, RUTH]) await expect(card(page)).not.toContainText(name);
         await expect(page.getByTestId("household-summary").locator("p")).toHaveText(["Going: Chloe"]);
       });
@@ -198,9 +220,11 @@ for (const viewport of [PHONE, DESKTOP]) {
         const no = page.getByRole("group", { name: "Your reply" }).getByRole("button", { name: "Can't go" });
         const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_set"));
         await no.click();
+        // The event asks for others coming, so an answer waits for Save.
+        await page.getByRole("button", { name: "Save", exact: true }).click();
         expect((await saved).ok()).toBe(true);
         await page.reload();
-        await expect(no).toHaveAttribute("aria-pressed", "true");
+        await expect(page.getByTestId("household-summary").locator("p")).toHaveText(["Can't go: You"]);
         await expect(heading(page)).toHaveCount(0);
         sql(`delete from public.rsvps where event_id = '${EVENT}' and status = 'no'
           and user_id = (select id from public.profiles where email = '${PERSONAS.householdPrimary.email}')`);

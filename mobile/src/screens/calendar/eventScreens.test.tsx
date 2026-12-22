@@ -91,6 +91,10 @@ const series = {
   meeting_show_on_dashboard: true,
   meeting_lead_minutes: 15,
   reminder_days_before: 1,
+  ask_head_counts: false,
+  allow_others: false,
+  others_limit: 1,
+  ask_childcare: false,
   calendar_meeting_details: null,
   calendar_event_notes: null,
   calendar_event_location: null,
@@ -166,6 +170,26 @@ describe("Add event", () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
+  it("asks for head counts, others and childcare, each shown only once it applies", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.queryByText("Co-hosts and other event settings are set on the whole event.")).toBeNull();
+    expect(screen.queryByLabelText("Allow others coming")).toBeNull();
+    await fireEvent(screen.getByLabelText("Ask for head counts"), "valueChange", true);
+    expect(screen.queryByTestId("event-others-limit")).toBeNull();
+    await fireEvent(screen.getByLabelText("Allow others coming"), "valueChange", true);
+    await fireEvent(screen.getByLabelText("Ask about childcare"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Increase Others per answer"));
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).toHaveBeenCalledWith(
+      viewer,
+      leader,
+      expect.objectContaining({ ask_head_counts: true, allow_others: true, others_limit: 2, ask_childcare: true }),
+    );
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
+    expect(screen.queryByLabelText("Ask for head counts")).toBeNull();
+  });
+
   it("shows what's missing and adds nothing", async () => {
     await open(leader, { groupId: "g1" });
     await fireEvent.press(screen.getByLabelText("Save"));
@@ -225,6 +249,25 @@ describe("Edit event", () => {
     expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, expect.objectContaining({ title: "Study at the park", series_id: "s1", start_time: occurrence }));
     expect(backend.saveEvent).not.toHaveBeenCalled();
     expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("keeps head counts out of a save for one date, and says they are saved only for every date", async () => {
+    const sheet = chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent(screen.getByLabelText("Ask for head counts"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0].message).toMatch(
+      / Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions or head counts are saved only for every date\.$/,
+    );
+    expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("ask_head_counts");
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+  });
+
+  it("shows the whole-event line once, and no settings, for a date moved on its own", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence });
+    await open(leader, { groupId: "g1", eventId: "e4" });
+    expect(screen.getAllByText("Co-hosts and other event settings are set on the whole event.")).toHaveLength(1);
+    expect(screen.queryByLabelText("Ask for head counts")).toBeNull();
   });
 
   it("saves every date of the series on the series row", async () => {

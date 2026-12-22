@@ -10,6 +10,7 @@ import {
   type RsvpClientStub,
   type WriteResult,
 } from "./rsvpControlTestHelpers";
+import type { AnswerCounts, HeadCountSettings } from "@/lib/events/headCounts";
 import type { RsvpStatus } from "@/lib/types";
 
 let stub: RsvpClientStub;
@@ -178,5 +179,163 @@ describe("EventAnswer with nobody else to choose", () => {
       { fn: "rsvp_set", args: { _event_id: "event-1", _occurrence_date: "2031-11-02", _status: "yes" } },
     ]);
     expect(view.summary()).toEqual(["Going: You"]);
+  });
+});
+
+const ASKS: HeadCountSettings = { ask_head_counts: true, allow_others: true, others_limit: 2, ask_childcare: true };
+const counts = (others_adults: number, others_kids: number, childcare_kids: number): AnswerCounts => ({
+  others_adults,
+  others_kids,
+  childcare_kids,
+});
+const NONE = counts(0, 0, 0);
+
+/** The block on an event that asks for something; Sam is Henry and Chloe's kid. */
+const asking = (statuses: Statuses, stored = NONE, settings = ASKS, people = [HENRY, CHLOE, SAM]) =>
+  createElement(EventAnswer, {
+    eventId: "event-1",
+    occurrenceDate: "2031-11-02",
+    userId: "me",
+    people,
+    statuses,
+    settings,
+    counts: stored,
+    kidIds: ["s"],
+  });
+const savedWith = (ids: string[], args: Record<string, number>) => {
+  const { fn, args: reply } = saved(ids, "yes");
+  return { fn, args: { ...reply, ...args } };
+};
+
+describe("EventAnswer on an event that asks for something", () => {
+  it("opens the fields on Going and saves only on Save, the answer and its counts together", async () => {
+    const view = await mountControl(asking({}));
+    expect(view.labels()).not.toContain("Save");
+    await view.click("Going");
+    expect(stub.writes).toEqual([]);
+    expect(view.pressed()).toContain("Going");
+    expect(view.text()).toContain("Others coming");
+    await view.click("Increase Adults");
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedWith(["me"], { _others_adults: 1, _others_kids: 0, _childcare_kids: 0 })]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("folds after Save, and Change answer opens it with what was saved", async () => {
+    const view = await mountControl(asking({}));
+    await view.click("Sam Mockingham");
+    await view.click("Going");
+    await view.click("Increase Adults");
+    await view.click("Yes");
+    await view.click("Save");
+    expect(view.labels()).toEqual(["Change answer"]);
+    expect(view.summary()).toEqual(["Going: You and Sam", "Others coming: 1 adult", "Childcare: 1 kid"]);
+    await view.click("Change answer");
+    expect(view.numbers()).toEqual([1, 0, 1]);
+    expect(view.labels()).toContain("Save");
+  });
+
+  it("opens folded for a member who has answered, and open for one who hasn't, with their household's counts", async () => {
+    const answered = await mountControl(asking({ me: "yes" }, counts(1, 0, 0)));
+    expect(answered.labels()).toEqual(["Change answer"]);
+    expect(answered.summary()).toEqual(["Going: You", "Others coming: 1 adult"]);
+    const unanswered = await mountControl(asking({ c: "yes" }, counts(1, 1, 0)));
+    await unanswered.click("Going");
+    expect(unanswered.numbers()).toEqual([1, 1]);
+  });
+
+  it("stops at the limit and says so, and stops saying so once a number goes down", async () => {
+    const view = await mountControl(asking({}));
+    await view.click("Going");
+    await view.click("Increase Adults");
+    await view.click("Increase Kids");
+    expect(view.alerts()).toEqual([]);
+    await view.click("Increase Kids");
+    expect(view.numbers()).toEqual([1, 1]);
+    expect(view.alerts()).toEqual(["You can bring up to 2 others."]);
+    await view.click("Decrease Kids");
+    expect(view.alerts()).toEqual([]);
+  });
+
+  it("does not save childcare for more kids than are coming, until it is lowered", async () => {
+    const view = await mountControl(asking({}));
+    await view.click("Sam Mockingham");
+    await view.click("Going");
+    await view.click("Yes");
+    await view.click("Increase How many kids?");
+    expect(view.alerts()).toEqual(["Enter no more kids than are coming."]);
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    await view.click("Decrease How many kids?");
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedWith(["me", "s"], { _others_adults: 0, _others_kids: 0, _childcare_kids: 1 })]);
+  });
+
+  it("clears the saved answer at once, and drops an unsaved one", async () => {
+    const view = await mountControl(asking({ me: "yes" }, counts(1, 0, 0)));
+    await view.click("Change answer");
+    await view.click("Maybe");
+    await view.click("Maybe");
+    expect(view.pressed()).toContain("Going");
+    expect(stub.writes).toEqual([]);
+    await view.click("Going");
+    expect(stub.writes).toEqual([{ fn: "rsvp_set_for", args: saved(["me"]).args }]);
+    expect(view.pressed()).toEqual([]);
+    expect(view.summary()).toEqual([]);
+    await view.click("Going");
+    expect(view.numbers()).toEqual([0, 0]);
+  });
+
+  it("saves Maybe with no counts, and forgets them when nobody is going", async () => {
+    const view = await mountControl(asking({ me: "yes" }, counts(1, 0, 0)));
+    await view.click("Change answer");
+    await view.click("Maybe");
+    expect(view.numbers()).toEqual([]);
+    await view.click("Save");
+    expect(stub.writes).toEqual([saved(["me"], "maybe")]);
+    expect(view.summary()).toEqual(["Maybe: You"]);
+  });
+
+  it("asks and sends only what the event asks for", async () => {
+    const view = await mountControl(asking({}, counts(2, 0, 0), { ...ASKS, allow_others: false }));
+    await view.click("Going");
+    expect(view.text()).not.toContain("Others coming");
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedWith(["me"], { _childcare_kids: 0 })]);
+  });
+
+  it("shows the refusal the database gives and keeps what was entered", async () => {
+    stub = stubRsvpClient(() => ({ data: null, error: { message: "refused", code: "HC001" } }));
+    const view = await mountControl(asking({}));
+    await view.click("Going");
+    await view.click("Increase Adults");
+    await view.click("Save");
+    expect(view.alerts()).toEqual(["You can bring up to 2 others."]);
+    expect(view.numbers()).toEqual([1, 0]);
+    expect(view.pressed()).toContain("Going");
+    expect(view.summary()).toEqual([]);
+  });
+
+  it("says any other failure as it always has", async () => {
+    stub = stubRsvpClient(writeFailed);
+    const view = await mountControl(asking({}));
+    await view.click("Going");
+    await view.click("Save");
+    expect(view.alerts()).toEqual([RSVP_SAVE_FAILED]);
+    expect(view.labels()).toContain("Save");
+  });
+
+  it("follows the counts a spouse saved", async () => {
+    const view = await mountControl(asking({ me: "yes", c: "yes" }, counts(1, 0, 0)));
+    await view.rerender(asking({ me: "yes", c: "yes" }, counts(2, 0, 0)));
+    expect(view.summary()).toEqual(["Going: You and Chloe", "Others coming: 2 adults"]);
+  });
+
+  it("stays one tap with head counts alone", async () => {
+    const view = await mountControl(asking({}, NONE, { ...ASKS, allow_others: false, ask_childcare: false }));
+    await view.click("Going");
+    expect(stub.writes).toEqual([saved(["me"], "yes")]);
+    expect(view.labels()).not.toContain("Save");
+    expect(view.labels()).not.toContain("Change answer");
   });
 });

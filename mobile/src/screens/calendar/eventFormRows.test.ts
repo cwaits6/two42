@@ -1,5 +1,6 @@
 import type { EditableEvent } from "@/data/eventColumns";
 import type { Event } from "@/data/types";
+import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 
 import {
   cancelledDateRow,
@@ -44,6 +45,7 @@ const series: EditableEvent = {
   meeting_show_on_dashboard: true,
   meeting_lead_minutes: 15,
   reminder_days_before: 1,
+  ...NO_HEAD_COUNT_SETTINGS,
   calendar_meeting_details: null,
   calendar_event_notes: null,
   calendar_event_location: null,
@@ -133,6 +135,10 @@ describe("the row Add event inserts", () => {
       meeting_show_on_dashboard: true,
       meeting_lead_minutes: 15,
       reminder_days_before: 2,
+      ask_head_counts: false,
+      allow_others: false,
+      others_limit: 1,
+      ask_childcare: false,
       calendar_meeting_details: null,
       calendar_event_notes: null,
       calendar_event_location: null,
@@ -185,6 +191,10 @@ describe("Edit event", () => {
       meeting_show_on_dashboard: true,
       meeting_lead_minutes: 15,
       reminder_days_before: 1,
+      ask_head_counts: false,
+      allow_others: false,
+      others_limit: 1,
+      ask_childcare: false,
     });
     const moved = eventUpdate(series, { ...values, start: "2027-03-03T18:00" }, loaded, ZONE, false);
     expect(moved.start_time).toBe("2027-03-04T00:00:00.000Z");
@@ -272,6 +282,28 @@ describe("Edit event", () => {
     expect(everyDateOnlyChanges(series, { ...initial, showAttendees: false }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, initial, initial, true)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, headCounts: { ...initial.headCounts, ask_head_counts: true } }, initial, false)).toBe(true);
+  });
+});
+
+describe("what a Going answer is asked for", () => {
+  const asked = { ask_head_counts: true, allow_others: true, others_limit: 3, ask_childcare: true };
+
+  it("starts off for a new event and from the stored row for one edited", () => {
+    expect(form().headCounts).toEqual(NO_HEAD_COUNT_SETTINGS);
+    expect(editEventValues({ ...series, ...asked }, loadedTimes(series, null, ZONE), null).headCounts).toEqual(asked);
+  });
+
+  it("is saved with a new event and with every date, never with one date", () => {
+    const values = form({ headCounts: asked });
+    const loaded = { start: values.start, end: values.end };
+    expect(newEventRow(values, "g1", ZONE)).toMatchObject(asked);
+    expect(eventUpdate(series, values, loaded, ZONE, false)).toMatchObject(asked);
+    const oneDate = [
+      eventUpdate({ series_id: "s1" }, values, loaded, ZONE, false),
+      dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1"),
+    ];
+    for (const row of oneDate) for (const column of Object.keys(asked)) expect(row).not.toHaveProperty(column);
   });
 });
 

@@ -15,8 +15,17 @@ let hosts: EventHosts | null;
 let people: Result;
 /** What the viewer's own profile read returns for someone outside it. */
 let profiles: Result;
-let counts: Result;
+let replyCounts: Result;
 let household: Result;
+let totals: Result;
+/** The sets row security returns to the viewer. */
+let ownSets: Result;
+/** Each household's set, as a host reads them. */
+let hostSets: Result;
+/** The household's own profiles. */
+let kin: Result;
+let countsKey: Record<string, string>;
+let permissions: string[];
 let rpcCalls: { fn: string; args: unknown }[];
 let namesAsked: string[] | null;
 
@@ -51,10 +60,15 @@ const page = (result: Result, from: number): Result => (from > 0 && !result.erro
 
 function from(table: string) {
   let id: string | null = null;
+  let columns = "";
   const chain = {
-    select: () => chain,
+    select: (asked: string) => {
+      columns = asked;
+      return chain;
+    },
     eq: (column: string, value: string) => {
       if (column === "id") id = value;
+      if (table === "event_answer_counts") countsKey[column] = value;
       return chain;
     },
     order: (column: string) => {
@@ -71,17 +85,24 @@ function from(table: string) {
     },
     range: (start: number) => Promise.resolve(page(rsvps, start)),
     in: (_column: string, ids: string[]) => {
+      if (columns === "id, family_id, relationship") return Promise.resolve(kin);
       namesAsked = ids;
       return Promise.resolve(profiles);
     },
-    then: (resolve: (r: Result) => unknown) => resolve(edited),
+    then: (resolve: (r: Result) => unknown) => resolve(table === "event_answer_counts" ? ownSets : edited),
   };
   return chain;
 }
 
 function rpc(fn: string, args: unknown) {
   rpcCalls.push({ fn, args });
-  const result = { my_household_profile_ids: household, event_group_people: people, event_reply_counts: counts }[fn];
+  const result = {
+    my_household_profile_ids: household,
+    event_group_people: people,
+    event_reply_counts: replyCounts,
+    event_head_count_totals: totals,
+    event_attendee_counts: hostSets,
+  }[fn];
   if (!result) throw new Error(`unexpected rpc ${fn}`);
   const chain = {
     order: () => chain,
@@ -102,7 +123,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from, rpc }) }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member", permissions: [] }),
+  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member", permissions }),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({
   getOptionalUser: async () => ({ id: "u1", email: undefined }),
@@ -192,8 +213,14 @@ beforeEach(() => {
   rsvps = { data: [GOING], error: null };
   people = { data: [PERSON], error: null };
   profiles = { data: [], error: null };
-  counts = { data: { going: 0, maybe: 0 }, error: null };
+  replyCounts = { data: { going: 0, maybe: 0 }, error: null };
   household = { data: ["u1"], error: null };
+  totals = { data: [{ adults: 2, kids: 1, others: 1, childcare_kids: null }], error: null };
+  ownSets = { data: [], error: null };
+  hostSets = { data: [], error: null };
+  kin = { data: [], error: null };
+  countsKey = {};
+  permissions = [];
   rpcCalls = [];
   namesAsked = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -328,7 +355,7 @@ describe("EventDetailPage who's coming", () => {
   it("gives a member the event's counts alone with the setting off, and keeps the household's answers", async () => {
     events.e1 = { ...EVENT, show_attendee_list: false };
     rsvps = { data: [answer("spouse", "yes"), answer("u1", "no")], error: null };
-    counts = { data: { going: 5, maybe: 2 }, error: null };
+    replyCounts = { data: { going: 5, maybe: 2 }, error: null };
     const elements = await render();
     const props = elements.find((e) => e.type === AttendeeStrip)!.props as { lists: AttendeeLists; view: string };
     expect(props.view).toBe("counts");
@@ -340,7 +367,7 @@ describe("EventDetailPage who's coming", () => {
   it("shows no Who's coming with the setting off and nobody coming, and an error when the counts fail", async () => {
     events.e1 = { ...EVENT, show_attendee_list: false };
     expect(await strip()).toBeUndefined();
-    counts = { data: null, error: FAILED };
+    replyCounts = { data: null, error: FAILED };
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
     expect(types).not.toContain(AttendeeStrip);
@@ -348,7 +375,7 @@ describe("EventDetailPage who's coming", () => {
 
   it("takes a moved date's setting from its series, and counts its answers there", async () => {
     events.s1 = { ...SERIES, show_attendee_list: false };
-    counts = { data: { going: 1, maybe: 0 }, error: null };
+    replyCounts = { data: { going: 1, maybe: 0 }, error: null };
     expect((await strip("x1"))!.view).toBe("counts");
     expect(rpcCalls).toContainEqual({ fn: "event_reply_counts", args: { _event_id: "s1", _date: SUNDAY_DAY } });
   });
@@ -444,5 +471,107 @@ describe("EventDetailPage reply date", () => {
     const types = (await render("s1", SUNDAY)).map((e) => e.type);
     expect(types).not.toContain(ErrorState);
     expect(types).not.toContain(EventAnswer);
+  });
+});
+
+describe("EventDetailPage head counts", () => {
+  const ASKS = { ask_head_counts: true, allow_others: true, others_limit: 3, ask_childcare: true };
+  const home = { family_id: "f1", profile_id: null, others_adults: 1, others_kids: 0, childcare_kids: 1 };
+  const other = { family_id: "f2", profile_id: null, others_adults: 0, others_kids: 2, childcare_kids: 0 };
+  const answer = (elements: ReactElement[]) => elements.find((e) => e.type === EventAnswer)?.props as Record<string, unknown>;
+  const strip = (elements: ReactElement[]) => elements.find((e) => e.type === AttendeeStrip)?.props as Record<string, unknown>;
+
+  beforeEach(() => {
+    events.e1 = { ...EVENT, ...ASKS };
+    household = { data: ["u1", "kit"], error: null };
+    people = {
+      data: [
+        { ...PERSON, id: "u1", first_name: "Henry", family_id: "f1" },
+        { ...PERSON, id: "kit", first_name: "Kit", family_id: "f1" },
+        { ...PERSON, family_id: "f2" },
+      ],
+      error: null,
+    };
+    kin = {
+      data: [
+        { id: "u1", family_id: "f1", relationship: "primary" },
+        { id: "kit", family_id: "f1", relationship: "child" },
+      ],
+      error: null,
+    };
+    rsvps = { data: [GOING, { ...GOING, user_id: "u1" }, { ...GOING, user_id: "kit" }], error: null };
+    ownSets = { data: [other, home], error: null };
+    hostSets = { data: [other, home], error: null };
+  });
+
+  it("hands the answer the event's settings, the household's own counts and who is a kid", async () => {
+    expect(answer(await render())).toMatchObject({ settings: ASKS, counts: home, kidIds: ["kit"] });
+  });
+
+  it("finds a hidden member's own counts, whose household the group's names leave out", async () => {
+    people = { data: (people.data as object[]).map((p) => ({ ...p, family_id: null })), error: null };
+    expect(answer(await render())).toMatchObject({ counts: home, kidIds: ["kit"] });
+  });
+
+  it("shows a member the totals and no household's counts", async () => {
+    expect(strip(await render())).toMatchObject({ totals: { adults: 2, kids: 1, others: 1 }, householdCounts: [] });
+    expect(rpcCalls.map((c) => c.fn)).not.toContain("event_attendee_counts");
+  });
+
+  it("still shows the totals to a member the event keeps the names from", async () => {
+    events.e1 = { ...EVENT, ...ASKS, show_attendee_list: false };
+    replyCounts = { data: { going: 3, maybe: 0 }, error: null };
+    expect(strip(await render())).toMatchObject({ view: "counts", totals: { adults: 2, kids: 1, others: 1 } });
+  });
+
+  it("shows a host of this event each household's counts as the database hands them over", async () => {
+    access = { canManage: true, canDelete: false };
+    hostSets = { data: [{ ...home, family_id: null, profile_id: "u1" }], error: null };
+    expect(strip(await render()).householdCounts).toEqual(hostSets.data);
+    expect(rpcCalls.find((c) => c.fn === "event_attendee_counts")!.args).toMatchObject({ _event_id: "e1" });
+  });
+
+  it("shows no household's counts when who can manage the event can't be checked", async () => {
+    access = "failed";
+    expect(strip(await render()).householdCounts).toEqual([]);
+  });
+
+  it("reads a moved date's settings from its series, and its counts by the series day", async () => {
+    events.s1 = { ...SERIES, ...ASKS };
+    expect(answer(await render("x1")).settings).toMatchObject(ASKS);
+    expect(countsKey).toEqual({ event_id: "s1", occurrence_date: SUNDAY_DAY });
+    expect(rpcCalls).toContainEqual({
+      fn: "event_head_count_totals",
+      args: { _event_id: "s1", _occurrence_date: SUNDAY_DAY },
+    });
+  });
+
+  it("reads no counts for an event that doesn't ask", async () => {
+    events.e1 = EVENT;
+    expect(strip(await render()).totals).toBeNull();
+    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["my_household_profile_ids", "event_group_people"]));
+    expect(countsKey).toEqual({});
+  });
+
+  it("shows the replies as unavailable when the counts, the totals or the series can't be read", async () => {
+    const failing = async (id = "e1") => {
+      const types = (await render(id)).map((e) => e.type);
+      expect(types).toContain(ErrorState);
+      expect(types).not.toContain(EventAnswer);
+    };
+    ownSets = { data: null, error: FAILED };
+    await failing();
+    ownSets = { data: [], error: null };
+    kin = { data: null, error: FAILED };
+    await failing();
+    kin = { data: [], error: null };
+    access = { canManage: true, canDelete: false };
+    hostSets = { data: null, error: FAILED };
+    await failing();
+    hostSets = { data: [], error: null };
+    totals = { data: null, error: FAILED };
+    await failing();
+    delete events.s1;
+    await failing("x1");
   });
 });

@@ -74,17 +74,3 @@ export function countParts(counts: { going: number; maybe: number; no?: number; 
 }
 
 export const countLine = (counts: Parameters<typeof countParts>[0]) => countParts(counts).join(" · ");
-
-/** People by household, in the order each one's first person comes; someone with none is an entry of their own. */
-export function householdEntries<P extends { id: string; family_id: string | null }>(
-  people: readonly P[],
-): { key: string; people: P[] }[] {
-  const entries = new Map<string, P[]>();
-  for (const person of people) {
-    const key = person.family_id ?? person.id;
-    const held = entries.get(key);
-    if (held) held.push(person);
-    else entries.set(key, [person]);
-  }
-  return [...entries].map(([key, together]) => ({ key, people: together }));
-}

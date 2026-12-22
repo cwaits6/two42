@@ -186,6 +186,87 @@ describe("an event's replies", () => {
   });
 });
 
+describe("an event that asks for head counts", () => {
+  const asking = { ...event, ask_head_counts: true, allow_others: true, others_limit: 3, ask_childcare: true } as Event;
+  const totals = { adults: 3, kids: 1, others: 2, childcare_kids: null };
+  const set = (family_id: string | null, profile_id: string | null) => ({ family_id, profile_id, others_adults: 1, others_kids: 1, childcare_kids: 1 });
+  const reads = () => ({
+    events: [ok(asking), ok(asking)],
+    groups: [ok({ name: "Tuesday group" })],
+    rsvps: [ok([reply("u1", "yes")])],
+    my_household_profile_ids: [ok(["u1"])],
+    event_head_count_totals: [ok([totals])],
+    event_answer_counts: [ok([set("f2", null), set("f1", null)])],
+    // A hidden member: the group's names leave out their household, and their own profile has it.
+    event_group_people: [ok([person("u1", "Maya")])],
+    profiles: [ok([{ id: "u1", family_id: "f1", relationship: "primary" }])],
+  });
+
+  it("reads the date's totals and picks out the household's own set, a hidden member's included", async () => {
+    const { client, calls } = recordingClient(reads());
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
+    expect(detail?.replies).toMatchObject({ headCounts: { totals, own: set("f1", null), sets: [] }, household: [{ id: "u1", family_id: null, relationship: "primary" }] });
+    expect(calls.some((call) => call.table === "event_attendee_counts")).toBe(false);
+    expect(calls).toContainEqual({ table: "event_head_count_totals", method: "rpc", args: [{ _event_id: "e1", _occurrence_date: "2099-02-28" }] });
+    for (const [column, value] of [["org_id", "o1"], ["event_id", "e1"], ["occurrence_date", "2099-02-28"]]) {
+      expect(calls).toContainEqual({ table: "event_answer_counts", method: "eq", args: [column, value] });
+    }
+  });
+
+  it("gives a host each household's set as the database hands it over", async () => {
+    const { client, calls } = recordingClient({
+      ...reads(),
+      can_manage_event: [ok(true)],
+      can_delete_event: [ok(false)],
+      event_attendee_counts: [ok([set("f2", null), set(null, "u1")])],
+    });
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
+    expect(detail?.replies).toMatchObject({ headCounts: { own: set("f1", null), sets: [set("f2", null), set(null, "u1")] } });
+    expect(calls).toContainEqual({ table: "event_attendee_counts", method: "rpc", args: [{ _event_id: "e1", _occurrence_date: "2099-02-28" }] });
+  });
+
+  it("picks out the household's set on a closed date for a viewer no reply names", async () => {
+    const past = { ...asking, start_time: "2020-02-28T18:00:00Z", end_time: "2020-02-28T19:00:00Z" } as Event;
+    const { client, calls } = recordingClient({ ...reads(), events: [ok(past), ok(past)], rsvps: [ok([])] });
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
+    expect(detail?.replies).toMatchObject({ household: [], headCounts: { own: set("f1", null) } });
+    expect(calls).toContainEqual({ table: "profiles", method: "in", args: ["id", ["u1"]] });
+  });
+
+  it.each(["event_head_count_totals", "event_answer_counts", "event_attendee_counts", "profiles"])("is unavailable when %s can't be read", async (failed) => {
+    const { client } = recordingClient({ ...reads(), can_manage_event: [ok(true)], can_delete_event: [ok(false)], [failed]: [{ data: null, error: { message: "boom" } }] });
+    expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");
+  });
+
+  it("asks a moved date for what its series asks, and reads the series day's counts", async () => {
+    const moved = { ...event, id: "e4", series_id: "s1", series_occurrence_date: "2099-02-22T00:00:00Z", ask_head_counts: false };
+    const { ask_head_counts, allow_others, others_limit, ask_childcare } = asking;
+    const { client, calls } = recordingClient({ ...reads(), events: [ok(moved), ok({ ask_head_counts, allow_others, others_limit, ask_childcare }), ok(event)] });
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e4", null);
+    expect(detail?.event).toMatchObject({ id: "e4", ask_head_counts: true, others_limit: 3 });
+    expect(calls).toContainEqual({ table: "event_head_count_totals", method: "rpc", args: [{ _event_id: "s1", _occurrence_date: "2099-02-21" }] });
+  });
+
+  it("sends only the counts the event asks for, and names a count the database refused", async () => {
+    const counts = { others_adults: 2, others_kids: 1, childcare_kids: 1 };
+    const { client, calls } = recordingClient({
+      rsvp_set_for: [ok(null), ok(null), { data: null, error: { code: "HC001" } }, { data: null, error: { code: "HC002" } }],
+    });
+    const backend = createSupabaseBackend(client);
+    const save = (row: Event) => backend.setHouseholdReply(viewer, row, ["u1"], "yes", counts);
+    await save(asking);
+    await save({ ...asking, ask_childcare: false });
+    const sent = calls.filter((call) => call.method === "rpc").map((call) => call.args[0]);
+    const date = { _event_id: "e1", _occurrence_date: "2099-02-28", _profile_ids: ["u1"], _status: "yes" };
+    expect(sent).toEqual([
+      { ...date, _others_adults: 2, _others_kids: 1, _childcare_kids: 1 },
+      { ...date, _others_adults: 2, _others_kids: 1 },
+    ]);
+    expect(await save(asking)).toEqual({ ok: false, message: "You can bring up to 3 others." });
+    expect(await save(asking)).toEqual({ ok: false, message: "Enter no more kids than are coming." });
+  });
+});
+
 describe("answering for the household", () => {
   it("saves one answer for the people named, on the date shown, and clears it with no status", async () => {
     const { client, calls } = recordingClient({});

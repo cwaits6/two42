@@ -1,8 +1,18 @@
 import { StyleSheet, View } from "react-native";
 
 import type { ReplySummary, Viewer } from "@/data/types";
-import { ATTENDEE_LISTS, countLine, householdEntries, type AttendeeListKey } from "@/shared/attendees";
+import { ATTENDEE_LISTS, countLine, type AttendeeListKey } from "@/shared/attendees";
 import { byLastName } from "@/shared/coHosts";
+import {
+  adultsLine,
+  childcareTotalLine,
+  countsLines,
+  householdEntries,
+  includesOthersLine,
+  kidsLine,
+  type CountsRow,
+  type HeadCountTotals,
+} from "@/shared/headCounts";
 import { displayName, initials } from "@/shared/names";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -68,7 +78,20 @@ function PersonRow({ person, isMaybe = false }: { person: Person; isMaybe?: bool
 }
 
 /** One of the host's lists, sorted again since the member's own row comes last. */
-function HostList({ heading, count, people, byHousehold }: { heading: string; count: number; people: Person[]; byHousehold: boolean }) {
+function HostList({
+  heading,
+  count,
+  people,
+  byHousehold,
+  sets,
+}: {
+  heading: string;
+  count: number;
+  people: Person[];
+  byHousehold: boolean;
+  /** What each household on this list brings, on one line under its people. */
+  sets: CountsRow[];
+}) {
   const placed = people
     .map((person, index) => ({ ...person, id: person.id ?? `unread-${index}`, family_id: byHousehold ? (person.family_id ?? null) : null }))
     .sort(byLastName);
@@ -82,17 +105,38 @@ function HostList({ heading, count, people, byHousehold }: { heading: string; co
           {String(count)}
         </Text>
       </AdaptiveRow>
-      {householdEntries(placed).map(({ key, people: together }) =>
-        together.length === 1 ? (
-          <PersonRow key={key} person={together[0]} />
-        ) : (
+      {householdEntries(placed, sets).map(({ key, people: together, counts }) => {
+        const line = counts ? countsLines(counts).join(" · ") : "";
+        if (together.length === 1 && !line) return <PersonRow key={key} person={together[0]} />;
+        return (
           <View key={key} style={styles.household} testID="household-entry">
             {together.map((person) => (
               <PersonRow key={person.id} person={person} />
             ))}
+            {line ? (
+              <Text variant="callout" color={colors.muted}>
+                {line}
+              </Text>
+            ) : null}
           </View>
-        ),
-      )}
+        );
+      })}
+    </View>
+  );
+}
+
+/** The date's adults and kids for everyone; the childcare total is read only for a host. */
+function HeadCount({ totals }: { totals: HeadCountTotals }) {
+  return (
+    <View style={styles.headCount} testID="head-count">
+      <Text variant="heading">Head count</Text>
+      <Text variant="bodyStrong">{`${adultsLine(totals.adults)} · ${kidsLine(totals.kids)}`}</Text>
+      {totals.others > 0 ? (
+        <Text variant="callout" color={colors.muted}>
+          {includesOthersLine(totals.others)}
+        </Text>
+      ) : null}
+      {totals.childcare_kids ? <Text variant="callout">{childcareTotalLine(totals.childcare_kids)}</Text> : null}
     </View>
   );
 }
@@ -107,6 +151,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
   const counts = { going: replies.going, maybe: replies.maybe, no: host?.no ?? 0, noReply: host?.noReply ?? 0 };
   const count = curly(countLine(counts));
   if (!count && lists.going.length + lists.maybe.length === 0) return null;
+  const totals = replies.headCounts?.totals;
   return (
     <View style={styles.stack} testID="whos-coming">
       <View style={styles.head}>
@@ -119,7 +164,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
       </View>
       {host ? (
         ATTENDEE_LISTS.filter(({ key }) => counts[key] > 0).map(({ key, heading, byHousehold }) => (
-          <HostList key={key} heading={curly(heading)} count={counts[key]} people={lists[key]} byHousehold={byHousehold} />
+          <HostList key={key} heading={curly(heading)} count={counts[key]} people={lists[key]} byHousehold={byHousehold} sets={key === "going" ? (replies.headCounts?.sets ?? []) : []} />
         ))
       ) : (
         <>
@@ -131,6 +176,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
           ))}
         </>
       )}
+      {totals && totals.adults + totals.kids > 0 ? <HeadCount totals={totals} /> : null}
     </View>
   );
 }
@@ -153,5 +199,11 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
   },
   person: { gap: space.md },
+  headCount: {
+    gap: space.xs,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
   name: adaptiveText,
 });

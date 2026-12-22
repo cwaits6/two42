@@ -1,16 +1,27 @@
 import type { ReplySummary, RsvpStatus } from "@/data/types";
+import { goingOnceSaved, settledCounts, type AnswerCounts } from "@/shared/headCounts";
 
 /** What each person the member can answer for has answered. The member's own is `mine`. */
 export function heldStatuses(replies: ReplySummary, viewerId: string): Record<string, RsvpStatus | null> {
   return { ...Object.fromEntries(replies.household.map((p) => [p.id, p.status])), [viewerId]: replies.mine };
 }
 
-/** The replies as they stand once each of `ids` holds `next`: their answers, the names under Who's coming and every count. */
+/** Who in the household counts as a kid. */
+export function kidsOf(replies: ReplySummary): string[] {
+  return replies.household.filter((p) => p.relationship === "child").map((p) => p.id);
+}
+
+/**
+ * The replies as they stand once each of `ids` holds `next`: their answers, the names under Who's coming,
+ * every count and the household's own head counts, `counts` when they were saved with it. The date's totals
+ * and the households' sets are only ever read.
+ */
 export function withHouseholdReply(
   replies: ReplySummary,
   viewerId: string,
   ids: readonly string[],
   next: RsvpStatus | null,
+  counts?: Partial<AnswerCounts>,
 ): ReplySummary {
   const held = heldStatuses(replies, viewerId);
   // A read of a closed date lists nobody else, and may already count the save: theirs is left as read.
@@ -24,6 +35,7 @@ export function withHouseholdReply(
     ...(next === status ? answered.map(({ status: _, ...person }) => person) : []),
   ];
   const { host, namesHidden } = replies;
+  const after = goingOnceSaved(held, kidsOf(replies), changed, next);
   return {
     host: host && {
       no: count("no", host.no),
@@ -38,5 +50,13 @@ export function withHouseholdReply(
     maybeNames: namesHidden ? [] : names("maybe", replies.maybeNames),
     mine: ids.includes(viewerId) ? next : replies.mine,
     household: replies.household.map((p) => (ids.includes(p.id) ? { ...p, status: next } : p)),
+    ...(replies.headCounts
+      ? {
+          headCounts: {
+            ...replies.headCounts,
+            own: settledCounts({ ...replies.headCounts.own, ...counts }, after.going, after.kids),
+          },
+        }
+      : {}),
   };
 }
