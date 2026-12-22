@@ -30,9 +30,9 @@ interface AttendeeStripProps {
 const ROW_HEIGHT_PX = 48;
 const MAX_VISIBLE_ROWS = 5;
 
-// Padding and border around an entry, and the line of counts under its people.
+// Padding and border around an entry, and the counts under its people, which wrap to two lines.
 const ENTRY_BOX_PX = 18;
-const COUNTS_LINE_PX = 30;
+const COUNTS_LINE_PX = 54;
 
 const LIST_CLASS = "-mr-1 space-y-1.5 overflow-y-auto pr-1";
 const LIST_STYLE = { maxHeight: ROW_HEIGHT_PX * MAX_VISIBLE_ROWS };
