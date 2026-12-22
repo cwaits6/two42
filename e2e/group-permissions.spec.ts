@@ -11,7 +11,7 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // afterAll removes all of it, prayer-team requests first. Tests run in order.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const TEAM_ID = "b0000000-0000-0000-0000-0000000000e6";
 const TEAM_NAME = "Care team";
 const BODY = "Prayer team check: please pray for my sister's new job.";

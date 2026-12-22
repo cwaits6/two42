@@ -56,7 +56,9 @@ const event = {
   recurrence_frequency: null,
   series_id: null,
   series_occurrence_date: null,
-} as Event;
+  created_by: null,
+  event_hosts: [],
+} as unknown as Event;
 
 const ok = (data: unknown): Result => ({ data, error: null });
 const reply = (user_id: string, status: string) => ({ event_id: "e1", user_id, status, occurrence_date: "2099-02-28" });
@@ -65,7 +67,7 @@ const person = (id: string, first_name: string) => ({ id, first_name, last_name:
 describe("an event's replies", () => {
   it("names the people going and the people who answered Maybe from one profiles read", async () => {
     const { client, calls } = recordingClient({
-      events: [ok(event)],
+      events: [ok(event), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
       rsvps: [ok([reply("u2", "yes"), reply("u3", "maybe"), reply("u4", "no"), reply("u1", "maybe")])],
       profiles: [ok([person("u3", "Cy"), person("u2", "Ada"), person("u1", "Maya")])],
@@ -91,7 +93,7 @@ describe("an event's replies", () => {
 
   it("reads no names when nobody is coming", async () => {
     const { client, calls } = recordingClient({
-      events: [ok(event)],
+      events: [ok(event), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
       rsvps: [ok([reply("u4", "no")])],
     });
@@ -102,7 +104,7 @@ describe("an event's replies", () => {
 
   it("lists who the member can answer for with each one's answer, Can't go included, from the same reads", async () => {
     const { client, calls } = recordingClient({
-      events: [ok(event)],
+      events: [ok(event), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
       rsvps: [ok([reply("u2", "yes"), reply("u3", "no")])],
       my_household_profile_ids: [ok(["u1", "u3"])],
@@ -124,7 +126,7 @@ describe("an event's replies", () => {
 
   it("are unavailable when the household can't be read, not a household of one", async () => {
     const { client } = recordingClient({
-      events: [ok(event)],
+      events: [ok(event), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
       my_household_profile_ids: [{ data: null, error: { message: "boom" } }],
     });
@@ -133,11 +135,11 @@ describe("an event's replies", () => {
 
   it("ask for no household once the event has ended", async () => {
     const { client, calls } = recordingClient({
-      events: [ok({ ...event, start_time: "2020-03-01T00:00:00Z", end_time: "2020-03-01T02:00:00Z" })],
+      events: [ok({ ...event, start_time: "2020-03-01T00:00:00Z", end_time: "2020-03-01T02:00:00Z" }), ok(event)],
       groups: [ok({ name: "Tuesday group" })],
     });
     expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toMatchObject({ household: [] });
-    expect(calls.some((call) => call.method === "rpc")).toBe(false);
+    expect(calls.some((call) => call.table === "my_household_profile_ids")).toBe(false);
   });
 });
 

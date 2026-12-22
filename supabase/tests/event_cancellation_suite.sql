@@ -12,7 +12,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(6);
+select plan(8);
 
 do $$
 declare
@@ -70,6 +70,42 @@ select is(
   1,
   'the cancelled date is stored as one exception row of the series'
 );
+
+-- Deleting a date is the maker's and a calendar manager's, not a co-host's.
+do $$
+declare
+  org uuid := current_setting('cancel_suite.org')::uuid;
+  grp uuid := current_setting('cancel_suite.group')::uuid;
+  series uuid := current_setting('cancel_suite.series')::uuid;
+  maker uuid := gen_random_uuid();
+  cohost uuid := gen_random_uuid();
+  who uuid;
+  result text;
+begin
+  insert into public.access_requests (org_id, name, email, status) values
+    (org, 'Maker', 'maker@cancel.example.test', 'approved'), (org, 'Co-host', 'cohost@cancel.example.test', 'approved');
+  insert into auth.users (id, email) values
+    (maker, 'maker@cancel.example.test'), (cohost, 'cohost@cancel.example.test');
+  insert into public.group_members (org_id, group_id, profile_id) values (org, grp, maker), (org, grp, cohost)
+    on conflict (group_id, profile_id) do nothing;
+  update public.events set created_by = maker where id = series;
+  insert into public.event_hosts (org_id, group_id, event_id, profile_id) values (org, grp, series, cohost);
+  foreach who in array array[cohost, maker] loop
+    perform set_config('request.jwt.claims', json_build_object('sub', who, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    begin
+      insert into public.events (org_id, group_id, title, start_time, series_id, series_occurrence_date, is_cancelled)
+        values (org, grp, 'Weekly', '2026-11-17 19:00+00', series, '2026-11-17 19:00+00', true);
+      result := 'ok';
+    exception when others then
+      result := sqlstate;
+    end;
+    set local role none;
+    perform set_config('cancel_suite.' || case when who = maker then 'maker' else 'cohost' end, result, true);
+  end loop;
+end $$;
+select is(current_setting('cancel_suite.cohost'), '42501', 'a co-host cannot delete one date');
+select is(current_setting('cancel_suite.maker'), 'ok', 'the person who made the event deletes one date');
 
 delete from public.events where id = current_setting('cancel_suite.series')::uuid;
 

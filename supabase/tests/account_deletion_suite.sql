@@ -242,6 +242,14 @@ insert into public.announcement_comments (org_id, announcement_id, author_id, bo
 select a.org_id, a.id, p.id, p.body from public.announcements a,
   (values (pg_temp.fx('spouse_a'), 'Theirs'), (pg_temp.fx('spouse_b'), 'Someone else''s')) p(id, body)
   where a.title = 'Kept';
+-- An event they made, and one they co-host.
+insert into public.events (org_id, group_id, title, start_time, created_by) values
+  (pg_temp.fx('org'), pg_temp.fx('group'), 'They made', '2090-02-01 19:00+00', pg_temp.fx('spouse_a')),
+  (pg_temp.fx('org'), pg_temp.fx('group'), 'They co-host', '2090-02-02 19:00+00', pg_temp.fx('spouse_b'));
+insert into public.event_hosts (org_id, group_id, event_id, profile_id)
+select e.org_id, e.group_id, e.id, p.id from public.events e,
+  (values ('They made', pg_temp.fx('leader')), ('They co-host', pg_temp.fx('spouse_a'))) p(title, id)
+  where e.title = p.title and e.org_id = pg_temp.fx('org');
 insert into public.feedback (org_id, profile_id, type, message)
 values (pg_temp.fx('org'), pg_temp.fx('spouse_a'), 'idea', 'Kept without a name');
 
@@ -567,6 +575,12 @@ select is((select phone_profile_id from public.family_units where id = pg_temp.f
 select is((select count(*) from public.family_members where id = pg_temp.e(2)), 1::bigint, 'a child''s entry stays');
 select is((select count(*) from public.family_members where id = pg_temp.e(1)), 0::bigint, 'their own entry goes');
 
+select results_eq(
+  $$ select e.title, e.created_by, (select array_agg(h.profile_id) from public.event_hosts h where h.event_id = e.id)
+       from public.events e where e.title in ('They made', 'They co-host') order by e.title $$,
+  $$ values ('They co-host'::text, pg_temp.fx('spouse_b'), null::uuid[]),
+            ('They made'::text, null::uuid, array[pg_temp.fx('leader')]) $$,
+  'an event they made stays with its co-hosts and no maker, and they are no longer a co-host');
 select is((select author_id from public.announcements where title = 'Kept'), null::uuid,
   'an announcement stays, with the author link cleared');
 select is((select array_agg(profile_id) from public.announcement_reactions r

@@ -1,2 +1,4 @@
 events roles|mobile/src/data/eventWrites*
 events roles|mobile/src/demo/eventWrites*
+events roles|mobile/src/data/eventHosts*
+events roles|mobile/src/demo/eventHosts*

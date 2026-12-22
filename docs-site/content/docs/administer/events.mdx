@@ -1,6 +1,6 @@
 ---
 title: Events
-description: How a leader, or a member with Manage calendar, adds, edits and deletes a group's events, including repeating events, online meetings and reminders.
+description: Who adds, edits and deletes a group's events, how to add co-hosts, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -11,17 +11,31 @@ sources:
   - "components/events/CalendarSharingFields.tsx"
   - "lib/recurrence.ts"
   - "lib/events/reminders.ts"
+  - "lib/events/hosts.ts"
+  - "lib/events/coHosts.ts"
   - "lib/calendar/sharing.ts"
   - "mobile/src/app/(member)/g/[groupId]/calendar/new.tsx"
   - "mobile/src/app/(member)/g/[groupId]/calendar/edit/**"
   - "mobile/src/screens/calendar/EventForm.tsx"
   - "mobile/src/screens/calendar/EventManage.tsx"
   - "mobile/src/screens/calendar/canManageCalendar.ts"
+  - "mobile/src/screens/calendar/CoHosts.tsx"
+  - "mobile/src/data/eventHosts.ts"
 ---
 
-## Who adds events
+## Who adds, edits and deletes events
 
-Only a group's leaders, and members a leader gives **Manage calendar**, add, edit and delete its events. See [Permissions](/docs/administer/roles#permissions). A church admin adds events only in a group they lead. Members see the events, answer RSVPs and subscribe to the calendar; see [Calendar](/docs/use/calendar).
+Only a group's leaders, and members a leader gives **Manage calendar**, add events. They can also edit and delete every event in the group. See [Permissions](/docs/administer/roles#permissions). A church admin adds events only in a group they lead.
+
+The person who makes an event is its host. Hosts work on their own event without **Manage calendar**:
+
+| | Edit the event | Delete it, or one of its dates | Add and remove co-hosts |
+|---|---|---|---|
+| A leader, or a member with **Manage calendar** | Yes, any event | Yes, any event | Yes, any event |
+| The person who made the event | Yes | Yes | Yes |
+| A [co-host](#co-hosts) | Yes | No | No |
+
+A host who leaves the group can no longer change the event. Members see the events, answer RSVPs and subscribe to the calendar; see [Calendar](/docs/use/calendar).
 
 Every event time is entered and shown in the church's time zone, set by a church admin in [Church settings](/docs/administer/church-admin#events).
 
@@ -70,7 +84,28 @@ Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-funct
 
 A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's.
 
+## Co-hosts
+
+A co-host is a member of the group who shares the work of one event. The event's page names its hosts under **Hosted by**.
+
+To add a co-host:
+
+1. Open the event and choose **Edit event**.
+2. Under **Co-hosts**, tap **Add co-host**.
+3. Find the person in the list, or type their name in **Search members**. The list starts with 7 members; a search shows every match.
+4. Tap their name.
+
+To remove a co-host, tap the **x** next to their name. They can't edit the event any more.
+
+- Adding or removing a co-host saves right away, without **Save changes**, and sends no email or notification.
+- Co-hosts belong to the whole event, so a co-host of a repeating event is a co-host of every date. The form doesn't show **Co-hosts** when you edit one date; choose **Every date** to change them.
+- **Co-hosts** isn't on the form for a new event. Save the event first, then edit it.
+- A co-host sees the list of co-hosts but can't change it.
+- A co-host who leaves the group stops being a co-host, and isn't one again if they come back.
+
 ## Delete an event
+
+A co-host doesn't see **Delete event**.
 
 1. Open the event, choose **Edit event**, then **Delete event**.
 2. For a repeating event opened from one of its dates, choose **This date only** or **Delete all dates**. Otherwise, confirm with **Delete event**.
@@ -79,9 +114,10 @@ Deleting a date saved for **This date only** deletes just that date. Deleting ca
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit and delete events there too:
+The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit and delete events there too, and hosts work on their own events:
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
-- An event's **…** button has **Edit event** and **Delete event**. For a repeating event they ask **This date only** or **Every date** (**All dates** when deleting), as on the web.
+- An event's **…** button has **Edit event** and **Delete event**. For a repeating event they ask **This date only** or **Every date** (**All dates** when deleting), as on the web. A co-host has only **Edit event**.
+- **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
 
 Members get the same reminders whichever one the change was made in. A leader also sets the group's **Event reminders** and **Calendar subscriptions** in the app, in **Group settings** › **Details**. See [iPhone app](/docs/run/iphone-app#add-edit-and-delete-events).
