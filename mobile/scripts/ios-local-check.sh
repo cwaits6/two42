@@ -131,16 +131,17 @@ xcrun simctl list devices -j |
 if [ -n "$groups" ]; then
   selection=(--groups "$groups")
 else
-  # Paths from the repository root, as a pull request lists them.
+  # Paths from the repository root, as a pull request lists them: quotePath is
+  # git's default, which this Mac's own settings may turn off.
   root=$(git rev-parse --show-toplevel)
   base=$(git -C "$root" merge-base origin/main HEAD)
   {
-    git -C "$root" diff --name-only --no-renames "$base"
-    git -C "$root" ls-files --others --exclude-standard
+    git -c core.quotePath=true -C "$root" diff --name-only --no-renames "$base"
+    git -c core.quotePath=true -C "$root" ls-files --others --exclude-standard
   } | sort -u >"$out/changed-paths"
   {
-    git -C "$root" diff --name-only --no-renames --diff-filter=A "$base"
-    git -C "$root" ls-files --others --exclude-standard
+    git -c core.quotePath=true -C "$root" diff --name-only --no-renames --diff-filter=A "$base"
+    git -c core.quotePath=true -C "$root" ls-files --others --exclude-standard
   } | sort -u >"$out/added-paths"
   echo "changed paths against origin/main:"
   sed 's/^/  /' "$out/changed-paths"

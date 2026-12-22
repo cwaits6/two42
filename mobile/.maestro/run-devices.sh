@@ -7,16 +7,19 @@
 # - With --changed FILE (a pull request), FILE lists the changed paths from
 #   the repository root, one per line. The tab flow always runs; each path adds
 #   the flow groups the path table below gives it, a flow file the groups that
-#   run it. The groups are the files in groups/, and setup. A path the table does not name, a path it marks "all", or an empty
-#   or missing FILE runs every flow group but reduce-transparency. A shared
-#   path it marks "with" adds the groups the other paths call for, and every
-#   group when they call for none. --added FILE lists the paths the change
-#   adds; an added file under mobile/src/ but outside mobile/src/app/ that the
-#   table does not name counts as "with", since only what imports it, changed
-#   in the same list, can reach a screen. All of it once, at the default text
-#   size, in light mode. A group that runs as several roles runs only as a leader; its member
-#   and church admin runs wait for the nightly --all run. The tabs, setup and
-#   directory flows still run as a member.
+#   run it. The groups are the files in groups/, and setup. A path under
+#   mobile/ the table does not name, a path it marks "all", or an empty or
+#   missing FILE runs every flow group but reduce-transparency. A path outside
+#   mobile/ the table does not name adds nothing: the app's build does not
+#   read it. A shared path it marks "with" adds the groups the other paths call
+#   for, and every group when they call for none. --added FILE lists the paths
+#   the change adds; an added file under mobile/src/ but outside
+#   mobile/src/app/ that the table does not name counts as "with", since only
+#   what imports it, changed in the same list, can reach a screen. All of it
+#   once, at the default text size, in light mode. A group that runs as several
+#   roles runs only as a leader; its member and church admin runs wait for the
+#   nightly --all run. The tabs, setup and directory flows still run as a
+#   member.
 # - With --groups "NAME ...", the tab flow and the named groups, by the same
 #   rules as a pull request; "all" names every group but reduce-transparency,
 #   which runs only when named, and "tabs" adds nothing. An unknown name is
@@ -158,21 +161,20 @@ fi
 # "all" runs every group, "none" adds nothing to the tab flow, "with" adds
 # what the rest of the change calls for, and "flow" the groups that run the
 # flow file. A pattern is a shell glob in which * also crosses folders; a
-# [groupId] folder is written as *. A path no line matches runs every group,
-# so only list a path here when no other flow can show what it changes.
+# [groupId] folder is written as *. A path under mobile/ that no line matches
+# runs every group, so only list one here when no other flow can show what it
+# changes. A path outside mobile/ that no line matches adds nothing, so a file
+# there that the app's build does read needs a line.
 # Rows in paths/*.txt, in the same form, are read after this table, so a file
 # of an area's own rows is the simplest place to add one.
 # "with" is for the files every feature adds a member to: type check, lint
 # and the unit tests cover their other members, and the screens that use a
 # new one change in the same pull request.
 path_table='
-none|*.test.ts
-none|*.test.tsx
-none|*.test.sh
-none|*.md
-none|*.mdx
-none|docs/*
-none|docs-site/*
+none|mobile/*.test.ts
+none|mobile/*.test.tsx
+none|mobile/*.test.sh
+none|mobile/*.md
 none|mobile/scripts/*
 none|mobile/ios-entitlements.json
 none|mobile/.maestro/test-changes/*
@@ -185,7 +187,7 @@ with|mobile/.maestro/run-devices.sh
 with|mobile/.maestro/paths/*
 with|mobile/.maestro/groups/*
 flow|mobile/.maestro/*.yaml
-all|*/_layout.tsx
+all|mobile/*/_layout.tsx
 all|mobile/src/theme/*
 all|mobile/src/ui/*
 all|mobile/package-lock.json
@@ -390,9 +392,13 @@ choose() {
       found=all
       case "$path" in
         mobile/src/app/*) ;;
+        # Git puts a path with a character outside ASCII in quotes.
+        '"mobile/'*) ;;
         # Metro picks an added platform file for importers that never changed.
-        *.ios.ts | *.ios.tsx | *.native.ts | *.native.tsx) ;;
+        mobile/*.ios.ts | mobile/*.ios.tsx | mobile/*.native.ts | mobile/*.native.tsx) ;;
         mobile/src/*) ! is_added "$path" || found=with ;;
+        mobile/*) ;;
+        *) found=none ;;
       esac
     fi
     case "$found" in
