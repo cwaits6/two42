@@ -65,6 +65,9 @@ begin
     where id in (select current_setting('al.' || w)::uuid from unnest(array['ida', 'ned']) w);
   update public.profiles set is_unlisted = true
     where id in (select current_setting('al.' || w)::uuid from unnest(array['ida', 'gil', 'pia']) w);
+  perform set_config('al.ida_photo', format('http://127.0.0.1:54321/storage/v1/object/public/avatars/%s/profiles/%s/a.jpg',
+    org_a, current_setting('al.ida')), true);
+  update public.profiles set avatar_url = current_setting('al.ida_photo') where id = current_setting('al.ida')::uuid;
 
   insert into public.events (org_id, group_id, title, start_time, recurrence_frequency, recurrence_end_mode, created_by)
     values (org_a, grp, 'Weekly', '2031-11-02 10:00-05', 'weekly', 'never', current_setting('al.mo')::uuid)
@@ -236,7 +239,7 @@ select is(pg_temp.people('owner_b'), '', 'nor another church');
 
 select is(pg_temp.read_as(w, format('select row_to_json(p)::text from public.event_group_people(%L) p where id = %L',
     current_setting('al.weekly'), current_setting('al.ida'))),
-  format('{"id":"%s","first_name":"ida","last_name":"Listed","preferred_name":null,"suffix":null,"avatar_url":null,"family_id":null}', current_setting('al.ida')),
+  format('{"id":"%s","first_name":"ida","last_name":"Listed","preferred_name":null,"suffix":null,"avatar_url":"%s","family_id":null}', current_setting('al.ida'), current_setting('al.ida_photo')),
   w || ' gets a hidden member''s name and photo, and no household')
 from unnest(array['lead', 'mel']) w;
 select is(pg_temp.read_as(w, format('select count(*)::text from public.profiles where id = %L', current_setting('al.ida'))), '0',

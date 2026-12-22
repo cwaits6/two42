@@ -65,6 +65,10 @@ const ok = (data: unknown): Result => ({ data, error: null });
 const reply = (user_id: string, status: string) => ({ event_id: "e1", user_id, status, occurrence_date: "2099-02-28" });
 const person = (id: string, first_name: string) => ({ id, first_name, last_name: "Stone", preferred_name: null, suffix: null, avatar_url: null, family_id: null });
 
+/** The columns each read of the events table asked for, in the order they ran. */
+const eventColumns = (calls: Call[]) =>
+  calls.filter((call) => call.table === "events" && call.method === "select").map((call) => String(call.args[0]).split(/,\s*/));
+
 describe("an event's replies", () => {
   const read = async (results: Record<string, Result[]>, shown: Event = event) => {
     const { client, calls } = recordingClient({ events: [ok(shown), ok(shown)], groups: [ok({ name: "Tuesday group" })], ...results });
@@ -87,6 +91,7 @@ describe("an event's replies", () => {
       mine: "maybe",
       household: [],
     });
+    expect(eventColumns(calls)[0]).toContain("show_attendee_list");
     expect(calls).toContainEqual({ table: "event_group_people", method: "rpc", args: [{ _event_id: "e1" }] });
     expect(calls.some((call) => call.table === "event_reply_counts" || call.table === "profiles")).toBe(false);
   });
@@ -136,6 +141,7 @@ describe("an event's replies", () => {
       event_reply_counts: [ok({ going: 1, maybe: 0 })],
     });
     const detail = await createSupabaseBackend(client).event(viewer, "g1", "x1", null);
+    expect(eventColumns(calls)[1]).toContain("show_attendee_list");
     expect(detail?.event.show_attendee_list).toBe(false);
     expect(detail?.replies).toMatchObject({ going: 1, namesHidden: true });
     expect(calls).toContainEqual({ table: "event_reply_counts", method: "rpc", args: [{ _event_id: "e1", _date: "2099-03-07" }] });

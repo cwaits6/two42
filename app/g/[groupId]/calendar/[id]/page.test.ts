@@ -109,7 +109,7 @@ vi.mock("@/lib/supabase/current-user", () => ({
 }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/lib/storage/read", () => ({
-  mintSignedUrls: async (urls: (string | null)[]) => urls,
+  mintSignedUrls: async (urls: (string | null)[]) => urls.map((url) => (url ? `signed:${url}` : null)),
 }));
 vi.mock("@/lib/events/hosts", () => ({
   getEventAccess: async () => access,
@@ -303,6 +303,26 @@ describe("EventDetailPage who's coming", () => {
     const { lists } = (await strip())!;
     expect(namesAsked).toEqual(["left"]);
     expect(lists.going.people.map((p) => [p.id, p.family_id])).toEqual([["left", null], ["spouse", null]]);
+  });
+
+  it("hands on a signed photo for each person named, a hidden member and someone who left included", async () => {
+    const pictured = (id: string) => ({ ...person(id), avatar_url: `o1/profiles/${id}/a.jpg` });
+    people = { data: [person("u1"), person("spouse"), pictured("hidden"), pictured("quiet")], error: null };
+    profiles = { data: [{ ...pictured("left"), is_unlisted: false }], error: null };
+    const photos = (lists: AttendeeLists) =>
+      Object.fromEntries(Object.values(lists).flatMap((l) => l.people.map((p) => [p.id, p.avatar_url])));
+    const named = { spouse: null, hidden: "signed:o1/profiles/hidden/a.jpg", left: "signed:o1/profiles/left/a.jpg" };
+    expect(photos((await strip())!.lists)).toEqual(named);
+    access = { canManage: true, canDelete: false };
+    expect(photos((await strip())!.lists)).toEqual({ ...named, u1: null, quiet: "signed:o1/profiles/quiet/a.jpg" });
+  });
+
+  it("shows the replies as unavailable, not a name short, when the people who left can't be read", async () => {
+    profiles = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(namesAsked).toEqual(["left"]);
+    expect(types).toContain(ErrorState);
+    expect(types).not.toContain(AttendeeStrip);
   });
 
   it("gives a member the event's counts alone with the setting off, and keeps the household's answers", async () => {

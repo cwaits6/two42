@@ -9,6 +9,8 @@ import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
 
+import { curly } from "./curly";
+
 type Person = ReplySummary["goingNames"][number];
 
 /**
@@ -103,7 +105,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
   const lists = comingLists(replies, viewer);
   const { host } = replies;
   const counts = { going: replies.going, maybe: replies.maybe, no: host?.no ?? 0, noReply: host?.noReply ?? 0 };
-  const count = countLine(counts);
+  const count = curly(countLine(counts));
   if (!count && lists.going.length + lists.maybe.length === 0) return null;
   return (
     <View style={styles.stack} testID="whos-coming">
@@ -117,7 +119,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
       </View>
       {host ? (
         ATTENDEE_LISTS.filter(({ key }) => counts[key] > 0).map(({ key, heading, byHousehold }) => (
-          <HostList key={key} heading={heading} count={counts[key]} people={lists[key]} byHousehold={byHousehold} />
+          <HostList key={key} heading={curly(heading)} count={counts[key]} people={lists[key]} byHousehold={byHousehold} />
         ))
       ) : (
         <>

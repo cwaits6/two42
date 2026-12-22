@@ -45,6 +45,25 @@ describe("AttendeeStrip", () => {
     expect(entries[0].textContent).toContain("Ben Stone");
   });
 
+  it("keeps a household together under Maybe too", () => {
+    const root = render("host", { ...lists, maybe: list(person("Di", "f3"), person("Hal", "f3")) });
+    const entries = [...root.querySelectorAll('[data-testid="household-entry"]')];
+    expect(entries.map((e) => [...e.querySelectorAll("li")].map((li) => li.querySelector("span")?.textContent))).toEqual([
+      ["Ada Stone", "Ben Stone"],
+      ["Di Stone", "Hal Stone"],
+    ]);
+  });
+
+  it("shows a person's photo to a host and to a member", () => {
+    const pictured = { ...lists, going: list({ ...person("Ada"), avatar_url: "https://photos.example.test/ada" }) };
+    for (const view of ["host", "names"] as const) {
+      const photos = [...render(view, pictured).querySelectorAll("img")];
+      expect(photos.map((img) => [img.getAttribute("src"), img.closest("li")?.textContent])).toEqual([
+        ["https://photos.example.test/ada", "Ada Stone"],
+      ]);
+    }
+  });
+
   it("leaves out a host's list with nobody on it, and opens no profile from a name", () => {
     const root = render("host", { ...lists, maybe: list(), no: list() });
     expect([...root.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Going 4", "No reply yet 1"]);

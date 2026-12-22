@@ -32,6 +32,7 @@ import { Text } from "@/ui/Text";
 
 import { canManageCalendar } from "./canManageCalendar";
 import { CoHosts } from "./CoHosts";
+import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
   dateOnlyRow,
@@ -387,7 +388,7 @@ function EventFormBody({
           {values.rsvp && !moved ? (
             <View style={styles.showAttendees}>
               <SwitchRow
-                label={SHOW_ATTENDEES_LABEL}
+                label={curly(SHOW_ATTENDEES_LABEL)}
                 detail={SHOW_ATTENDEES_HELP}
                 value={values.showAttendees}
                 onChange={(on) => set("showAttendees", on)}

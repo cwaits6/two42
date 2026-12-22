@@ -5,7 +5,7 @@ import type { ReplySummary, Viewer } from "@/data/types";
 import { withHouseholdReply } from "./householdReplies";
 import { comingLists, WhosComing } from "./WhosComing";
 
-jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: (stored?: string | null) => (stored ? `signed:${stored}` : null) }));
 
 const viewer = {
   userId: "u1",
@@ -26,6 +26,7 @@ const person = (id: string, first_name: string, last_name: string, suffix: strin
 const replies = (fields: Partial<ReplySummary>): ReplySummary => ({ going: 0, maybe: 0, goingNames: [], mine: null, household: [], ...fields });
 
 const names = () => screen.getAllByText(/^(Ada|Ben|Cy|Maya) /).map((node) => node.props.children as string);
+const photos = () => screen.queryAllByTestId("avatar-photo", { includeHiddenElements: true }).map((node) => [node.props.source].flat()[0].uri as string);
 
 describe("Who's coming", () => {
   it("lists the people going, then the people who answered Maybe, each marked", async () => {
@@ -44,6 +45,12 @@ describe("Who's coming", () => {
     expect(screen.getByText("2 going · 1 maybe")).toBeTruthy();
     expect(names()).toEqual(["Ada Stone", "Ben Hart Jr.", "Cy Moss"]);
     expect(screen.getAllByText("Maybe")).toHaveLength(1);
+  });
+
+  it("shows a person's photo beside their name", async () => {
+    const ada = { ...person("u2", "Ada", "Stone"), avatar_url: "o1/profiles/u2/a.jpg" };
+    await render(<WhosComing viewer={viewer} replies={replies({ going: 2, goingNames: [ada, person("u3", "Ben", "Hart")] })} />);
+    expect(photos()).toEqual(["signed:o1/profiles/u2/a.jpg"]);
   });
 
   it("shows nothing when nobody has answered Going or Maybe", async () => {
@@ -113,17 +120,35 @@ describe("Who's coming for a host", () => {
 
   it("lists every answer by last name, with a count that keeps an answer it can't name", async () => {
     await render(<WhosComing viewer={viewer} replies={hosted} />);
-    expect(screen.getByText("4 going · 1 can't go · 1 no reply yet")).toBeTruthy();
+    expect(screen.getByText("4 going · 1 can’t go · 1 no reply yet")).toBeTruthy();
     expect(inList("Going")).toEqual(["Ben Lopez", "Cy Lopez", "Ada Stone"]);
-    expect(inList("Can't go")).toEqual(["Ada Hart"]);
+    expect(inList("Can’t go")).toEqual(["Ada Hart"]);
     expect(inList("No reply yet")).toEqual(["Maya Lopez"]);
     expect(screen.queryByTestId("attendees-Maybe")).toBeNull();
     expect(screen.queryByTestId("household-entry")).toBeNull();
   });
 
+  it("keeps a household together under Maybe, and shows a photo in any list", async () => {
+    const cy = { ...home("u7", "Cy", null, "Hart"), avatar_url: "o1/profiles/u7/c.jpg" };
+    await render(
+      <WhosComing
+        viewer={viewer}
+        replies={replies({
+          maybe: 2,
+          maybeNames: [home("u5", "Ben", "f1"), home("u6", "Ada", "f1")],
+          mine: "no",
+          host: { no: 1, noReply: 1, noNames: [], noReplyNames: [cy] },
+        })}
+      />,
+    );
+    const entry = within(within(screen.getByTestId("attendees-Maybe")).getByTestId("household-entry"));
+    expect(entry.getAllByText(/Lopez$/).map((node) => node.props.children)).toEqual(["Ada Lopez", "Ben Lopez"]);
+    expect(photos()).toEqual(["signed:o1/profiles/u7/c.jpg"]);
+  });
+
   it("puts the host with their household once they answer the same, and leaves a hidden person apart", async () => {
     await render(<WhosComing viewer={viewer} replies={withHouseholdReply(hosted, "u1", ["u1"], "yes")} />);
-    expect(screen.getByText("5 going · 1 can't go")).toBeTruthy();
+    expect(screen.getByText("5 going · 1 can’t go")).toBeTruthy();
     const entry = within(screen.getByTestId("household-entry"));
     expect(entry.getAllByText(/Lopez$/).map((node) => node.props.children)).toEqual(["Ben Lopez", "Maya Lopez"]);
     expect(screen.queryByTestId("attendees-No reply yet")).toBeNull();

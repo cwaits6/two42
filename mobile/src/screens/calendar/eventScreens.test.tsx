@@ -5,7 +5,7 @@ import type { EditableEvent } from "@/data/eventColumns";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
+import { SHOW_ATTENDEES_HELP } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
 
 import { EventFormScreen } from "./EventForm";
@@ -252,7 +252,7 @@ describe("Edit event", () => {
 });
 
 describe("Let the group see who's coming", () => {
-  const field = () => screen.queryByLabelText(SHOW_ATTENDEES_LABEL);
+  const field = () => screen.queryByLabelText("Let the group see who’s coming");
 
   it("starts on for a new event, shows only while the event asks for RSVPs, and is saved", async () => {
     await open(leader, { groupId: "g1" });
