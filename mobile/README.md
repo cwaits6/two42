@@ -431,6 +431,9 @@ npm run ios:check -- all              # every group, as a pull request runs them
 npm run ios:check                     # the groups this branch's changes call for
 ```
 
+One check runs at a time on a Mac. While another is running, a second one stops at
+once; `IOS_CHECK_WAIT=3600 npm run ios:check` waits in line up to an hour for it.
+
 The group names are `setup`, `reduce-transparency` and the files in
 `.maestro/groups/` (see "Which flows run when"); an unknown name stops it
 before anything is built. With no name, it lists the paths this branch changes
