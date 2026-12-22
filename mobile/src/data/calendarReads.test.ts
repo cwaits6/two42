@@ -25,7 +25,12 @@ function recordingClient(results: Record<string, Result[]>) {
         },
       },
     );
-  return { client: { from: (table: string) => query(table) } as unknown as SupabaseClient, calls };
+  // A function's answer is queued under its name, like a table's.
+  const rpc = (fn: string, args: unknown) => {
+    calls.push({ table: fn, method: "rpc", args: [args] });
+    return query(fn);
+  };
+  return { client: { from: (table: string) => query(table), rpc } as unknown as SupabaseClient, calls };
 }
 
 const viewer: Viewer = {
@@ -72,6 +77,7 @@ describe("an event's replies", () => {
       goingNames: [person("u2", "Ada")],
       maybeNames: [person("u3", "Cy"), person("u1", "Maya")],
       mine: "maybe",
+      household: [],
     });
 
     const profiles = calls.filter((call) => call.table === "profiles");
@@ -90,8 +96,73 @@ describe("an event's replies", () => {
       rsvps: [ok([reply("u4", "no")])],
     });
     const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
-    expect(detail?.replies).toEqual({ going: 0, maybe: 0, goingNames: [], maybeNames: [], mine: null });
+    expect(detail?.replies).toEqual({ going: 0, maybe: 0, goingNames: [], maybeNames: [], mine: null, household: [] });
     expect(calls.some((call) => call.table === "profiles")).toBe(false);
+  });
+
+  it("lists who the member can answer for with each one's answer, Can't go included, from the same reads", async () => {
+    const { client, calls } = recordingClient({
+      events: [ok(event)],
+      groups: [ok({ name: "Tuesday group" })],
+      rsvps: [ok([reply("u2", "yes"), reply("u3", "no")])],
+      my_household_profile_ids: [ok(["u1", "u3"])],
+      profiles: [ok([person("u1", "Maya"), person("u2", "Ada"), person("u3", "Cy")])],
+    });
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
+    expect(detail?.replies).toMatchObject({
+      going: 1,
+      goingNames: [person("u2", "Ada")],
+      household: [
+        { ...person("u1", "Maya"), status: null },
+        { ...person("u3", "Cy"), status: "no" },
+      ],
+    });
+    expect(calls).toContainEqual({ table: "my_household_profile_ids", method: "rpc", args: [{ _group_id: "g1" }] });
+    expect(calls).toContainEqual({ table: "profiles", method: "in", args: ["id", ["u2", "u1", "u3"]] });
+    expect(calls.filter((call) => call.table === "rsvps" && call.method === "select")).toHaveLength(1);
+  });
+
+  it("are unavailable when the household can't be read, not a household of one", async () => {
+    const { client } = recordingClient({
+      events: [ok(event)],
+      groups: [ok({ name: "Tuesday group" })],
+      my_household_profile_ids: [{ data: null, error: { message: "boom" } }],
+    });
+    expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");
+  });
+
+  it("ask for no household once the event has ended", async () => {
+    const { client, calls } = recordingClient({
+      events: [ok({ ...event, start_time: "2020-03-01T00:00:00Z", end_time: "2020-03-01T02:00:00Z" })],
+      groups: [ok({ name: "Tuesday group" })],
+    });
+    expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toMatchObject({ household: [] });
+    expect(calls.some((call) => call.method === "rpc")).toBe(false);
+  });
+});
+
+describe("answering for the household", () => {
+  it("saves one answer for the people named, on the date shown, and clears it with no status", async () => {
+    const { client, calls } = recordingClient({});
+    const backend = createSupabaseBackend(client);
+    expect(await backend.setHouseholdReply(viewer, event, ["u1", "u3"], "yes")).toEqual({ ok: true });
+    await backend.setHouseholdReply(viewer, event, ["u3"], null);
+    expect(calls.filter((call) => call.method === "rpc")).toEqual([
+      {
+        table: "rsvp_set_for",
+        method: "rpc",
+        args: [{ _event_id: "e1", _occurrence_date: "2099-02-28", _profile_ids: ["u1", "u3"], _status: "yes" }],
+      },
+      { table: "rsvp_set_for", method: "rpc", args: [{ _event_id: "e1", _occurrence_date: "2099-02-28", _profile_ids: ["u3"] }] },
+    ]);
+  });
+
+  it("says a refused save wasn't saved", async () => {
+    const { client } = recordingClient({ rsvp_set_for: [{ data: null, error: { code: "42501", message: "refused" } }] });
+    expect(await createSupabaseBackend(client).setHouseholdReply(viewer, event, ["u9"], "yes")).toEqual({
+      ok: false,
+      message: "Couldn't save your reply. Try again.",
+    });
   });
 });
 

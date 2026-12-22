@@ -804,6 +804,65 @@ begin
       'anon cannot run rsvp_set');
 end $$;
 
+-- ── Replies for a household: rsvp_set_for() ─────────────────────────────────
+-- SECURITY DEFINER, so its own checks are the boundary: another church's
+-- event, and another church's person on an event of the caller's own.
+do $$
+declare
+  org_a uuid := current_setting('leak_suite.org_a')::uuid;
+  org_b uuid := current_setting('leak_suite.org_b')::uuid;
+  owner_a uuid := current_setting('leak_suite.owner_a')::uuid;
+  owner_b uuid := current_setting('leak_suite.owner_b')::uuid;
+  event_a uuid;
+  event_b uuid;
+  day_b date;
+  before_b text;
+  event_err text := null;
+  clear_err text := null;
+  person_err text := null;
+begin
+  -- An event owner_a can save on, so only the person named is at fault.
+  select e.id into event_a from public.events e
+  join public.group_members gm on gm.group_id = e.group_id and gm.profile_id = owner_a
+  where e.org_id = org_a and e.series_id is null limit 1;
+  select r.event_id, r.occurrence_date into event_b, day_b from public.rsvps r where r.org_id = org_b limit 1;
+  select string_agg(r.id || r.status, ',' order by r.id) into before_b from public.rsvps r where r.org_id = org_b;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_a)::text, true);
+  perform set_config('request.headers', '{}', true);
+  perform public.rsvp_set_for(event_a, '2031-11-02', array[owner_a], 'yes');
+  begin
+    perform public.rsvp_set_for(event_b, '2031-11-02', array[owner_a], 'no');
+  exception when others then
+    event_err := sqlstate;
+  end;
+  begin
+    perform public.rsvp_set_for(event_b, day_b, array[owner_b]);
+  exception when others then
+    clear_err := sqlstate;
+  end;
+  begin
+    perform public.rsvp_set_for(event_a, '2031-11-02', array[owner_a, owner_b], 'no');
+  exception when others then
+    person_err := sqlstate;
+  end;
+  reset role;
+
+  insert into tenancy_leak_results
+    select is(event_err, '42501', 'rsvp_set_for on an org B event is rejected (42501)');
+  insert into tenancy_leak_results
+    select is(clear_err, '42501', 'and so is a clear of an org B person''s reply (42501)');
+  insert into tenancy_leak_results
+    select is(person_err, '42501', 'rsvp_set_for naming an org B person on an org A event is rejected (42501)');
+  insert into tenancy_leak_results
+    select is((select status from public.rsvps where event_id = event_a and user_id = owner_a and occurrence_date = '2031-11-02'),
+      'yes', 'and the org A person named with them keeps their reply');
+  insert into tenancy_leak_results
+    select is((select string_agg(r.id || r.status, ',' order by r.id) from public.rsvps r where r.org_id = org_b), before_b,
+      'and org B''s replies are unchanged');
+end $$;
+
 -- ── Anon write isolation: no public write path remains ──────────────────────
 -- access_requests used to be the one table anon could INSERT into, through
 -- the slug join form. That policy is gone: a household invite files its

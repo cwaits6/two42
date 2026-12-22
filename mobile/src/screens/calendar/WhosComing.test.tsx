@@ -22,7 +22,7 @@ const person = (id: string, first_name: string, last_name: string, suffix: strin
   suffix,
   avatar_url: null,
 });
-const replies = (fields: Partial<ReplySummary>): ReplySummary => ({ going: 0, maybe: 0, goingNames: [], mine: null, ...fields });
+const replies = (fields: Partial<ReplySummary>): ReplySummary => ({ going: 0, maybe: 0, goingNames: [], mine: null, household: [], ...fields });
 
 const names = () => screen.getAllByText(/^(Ada|Ben|Cy|Maya) /).map((node) => node.props.children as string);
 

@@ -1,0 +1,47 @@
+import type { ReplySummary, RsvpStatus } from "@/data/types";
+
+import { heldStatuses, withHouseholdReply } from "./householdReplies";
+
+const named = (id: string) => ({ id, first_name: id, last_name: null, preferred_name: null, suffix: null, avatar_url: null });
+const person = (id: string, status: RsvpStatus | null) => ({ ...named(id), status });
+
+// Ada is outside the household; the member said Maybe and their spouse Going.
+const replies: ReplySummary = {
+  going: 2,
+  maybe: 1,
+  goingNames: [named("ada"), named("spouse")],
+  maybeNames: [named("me")],
+  mine: "maybe",
+  household: [person("me", "maybe"), person("spouse", "yes")],
+};
+
+describe("withHouseholdReply", () => {
+  it("moves each person from the answer they held, and leaves everyone else", () => {
+    const after = withHouseholdReply(replies, "me", ["me", "spouse"], "yes");
+    expect(after).toMatchObject({ going: 3, maybe: 0, mine: "yes" });
+    expect(after.goingNames.map((p) => p.id)).toEqual(["ada", "me", "spouse"]);
+    expect(after.maybeNames).toEqual([]);
+    expect(heldStatuses(after, "me")).toEqual({ me: "yes", spouse: "yes" });
+  });
+
+  it("keeps the member's own answer when the save is for others", () => {
+    const after = withHouseholdReply(replies, "me", ["spouse"], "no");
+    expect(after).toMatchObject({ going: 1, maybe: 1, mine: "maybe" });
+    expect(after.goingNames.map((p) => p.id)).toEqual(["ada"]);
+    expect(heldStatuses(after, "me")).toEqual({ me: "maybe", spouse: "no" });
+  });
+
+  it("clears both", () => {
+    expect(withHouseholdReply(replies, "me", ["me", "spouse"], null)).toMatchObject({ going: 1, maybe: 0, mine: null });
+  });
+
+  it("counts nobody twice when a refresh has already landed the saved answer", () => {
+    const after = withHouseholdReply(replies, "me", ["me", "spouse"], "yes");
+    expect(withHouseholdReply(after, "me", ["me", "spouse"], "yes")).toEqual(after);
+  });
+
+  it("follows the member's own answer when no household was read", () => {
+    const alone = { ...replies, household: [] };
+    expect(withHouseholdReply(alone, "me", ["me"], "yes")).toMatchObject({ going: 3, maybe: 0, mine: "yes" });
+  });
+});

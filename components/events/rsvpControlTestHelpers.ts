@@ -1,5 +1,5 @@
 // Mounts RSVP controls in jsdom and stands in for the Supabase client their
-// writes go through. Used by RsvpControl.test.ts; not production code.
+// writes go through. Used by RsvpControl.test.ts and EventAnswer.test.ts; not production code.
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -43,6 +43,7 @@ export async function mountControl(element: ReactElement) {
     root.render(element);
   });
   const buttons = () => Array.from(container.querySelectorAll("button"));
+  const rows = () => buttons().filter((b) => b.getAttribute("role") === "checkbox");
   return {
     /** Renders `next` in place, as a re-read of the page hands the control new props. */
     async rerender(next: ReactElement) {
@@ -50,6 +51,18 @@ export async function mountControl(element: ReactElement) {
         root.render(next);
       });
     },
+    /** The people offered, in order, and those of them who are chosen. */
+    people: () => rows().map((b) => b.textContent?.trim()),
+    chosen: () =>
+      rows()
+        .filter((b) => b.getAttribute("aria-checked") === "true")
+        .map((b) => b.textContent?.trim()),
+    summary: () => Array.from(container.querySelectorAll('[aria-live="polite"] p')).map((p) => p.textContent),
+    /** The replies that cannot be picked. */
+    off: () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>('[role="group"] button'))
+        .filter((b) => b.disabled)
+        .map((b) => b.textContent?.trim()),
     text: () => container.textContent ?? "",
     labels: () => buttons().map((b) => b.textContent?.trim()),
     checked: () =>

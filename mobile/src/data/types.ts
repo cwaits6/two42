@@ -178,6 +178,16 @@ export interface ReplySummary {
   mine: RsvpStatus | null;
   /** The people who answered Maybe, listed after those going. */
   maybeNames?: ReplySummary["goingNames"];
+  /** Everyone the member can answer this date for, themselves included, and what each has answered. Empty once replies close. */
+  household: {
+    id: string;
+    first_name: string | null;
+    last_name: string | null;
+    preferred_name: string | null;
+    suffix: string | null;
+    avatar_url: string | null;
+    status: RsvpStatus | null;
+  }[];
 }
 
 /** A team a person serves on, as profiles_directory lists them in `groups`. */

@@ -461,8 +461,8 @@ member's profile before the request, the order the request function takes
 them in, then re-checks, under row locks, that the member is still `has_login = false` and the account
 still a `has_login` profile in that org, then copies the member's
 `group_members` (with labels), `team_members`, `serving_signup_attendees`,
-`supper_party_members`, `supper_replies` and `class_teachers` rows onto the
-account with `on conflict do nothing`, so a group, team or date both hold keeps
+`supper_party_members`, `supper_replies`, `rsvps` and `class_teachers` rows onto the
+account with `on conflict do nothing`, so a group, team, date or event reply both hold keeps
 one row, the account's; repoints `serving_signups.created_by`, which would
 otherwise cascade; and deletes the member's `auth.users` row, which takes the
 profile, what is left on it and the request. `group_member_permissions`,
@@ -546,6 +546,39 @@ delete. EXECUTE: `service_role` only, `SECURITY INVOKER` for the same
 reason as the claim; every row it reads and deletes is filtered on
 `_org_id`, which the job takes from `listActiveOrgs()`. The same suite pins
 the grant, the bound and that another church's passes stay.
+
+## Household event answers — definer-function bypass surfaces
+
+`supabase/migrations/20261231090000_household_event_answers.sql`. A member
+answers a date of an event for the people of their household who are in the
+event's group. The `rsvps` write policies stay own-row only, so these two
+functions are the whole boundary. The org anchor of both is the caller's own
+`profiles` row, read through `auth.uid()`: no parameter names an org or a
+household.
+
+**`my_household_profile_ids(_group_id)`** — EXECUTE: `authenticated`. Read only.
+Returns the ids of the caller and of the profiles with the caller's
+`family_id`, in `app_current_org_id()`, that are non-pending members of the
+group. It returns none unless `is_group_member(_group_id)`, so it says nothing
+about a group the caller is not in, and a caller with no household gets only
+themselves. It returns ids, never names: those are read under the caller's own
+RLS. This is the one definition of who a member can answer for.
+
+**`rsvp_set_for(_event_id, _occurrence_date, _profile_ids, _status)`** —
+EXECUTE: `authenticated`. Writes or clears one `rsvps` row for each named
+person, all or none, and returns nothing. In order it refuses a caller with no
+profile (`42501`), no date or no people (`22023`), an event that is not in the
+caller's org and in a group they are an active member of, which is the `events`
+read policy (`42501`), a date edited on its own (`22023`), and a list that is
+not wholly inside `my_household_profile_ids()` of the event's own group
+(`42501`). That last check is what keeps out another church's people, pending
+people and people outside the group or the household. Every statement carries
+the resolved org.
+
+Pinned by `supabase/tests/event_household_answers_suite.sql`: every refusal by
+its SQLSTATE and by the replies it left untouched, and that a direct insert,
+update or delete of a household person's reply writes nothing; and by the
+`rsvp_set_for()` block of `supabase/tests/tenancy_leak_suite.sql`.
 
 ## Event reminder claim — service-key only, SECURITY INVOKER
 

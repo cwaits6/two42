@@ -37,6 +37,7 @@ import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import { replyOpen } from "@/shared/replies";
 import { dayKey } from "@/shared/zone";
 
 import {
@@ -591,8 +592,15 @@ export function createDemoBackend(): Backend {
   const prayer = seedPrayer();
   // Deleting must never hand a later add an id that is still in use.
   let prayerSerial = 100;
-  const replies = new Map<string, Map<string, RsvpStatus>>();
-  const repliesOf = (userId: string) => replies.get(userId) ?? new Map<string, RsvpStatus>();
+  /** Each person's saved replies by date; null is one that was cleared, which a seeded reply must not come back over. */
+  const replies = new Map<string, Map<string, RsvpStatus | null>>();
+  const saveReply = (userId: string, date: string, status: RsvpStatus | null) =>
+    replies.set(userId, new Map(replies.get(userId)).set(date, status));
+  const replyRows = (userId: string) =>
+    [...(replies.get(userId) ?? [])].flatMap(([key, status]) => {
+      const [event_id, occurrence_date] = key.split(":");
+      return status ? [{ event_id, user_id: userId, status, occurrence_date }] : [];
+    });
   const praying = new Map<string, Set<string>>();
   const profileEdits = new Map<string, Partial<OwnProfile>>();
   const householdEdits = new Map<string, Partial<OwnHousehold>>();
@@ -761,6 +769,15 @@ export function createDemoBackend(): Backend {
       ...(seeded.first_name === "Henry" && seeded.last_name === "Mockingham" ? HENRY_DETAILS : {}),
       ...profileEdits.get(id),
     };
+  };
+  /** Who a member can answer an event of the group for: themselves and their household's people in it, accounts or not. */
+  const householdIn = (groupId: string, userId: string) => {
+    const members = inGroup(groupId);
+    if (!members.some((p) => p.id === userId)) return [];
+    const home = profileOf(userId).family_id;
+    return members
+      .filter((p) => p.id === userId || (!!home && profileOf(p.id).family_id === home))
+      .map((p) => p.id);
   };
   /** What a household read shows of a member with an account: their name and birthday as their profile has them. */
   const shownOf = (id: string) => {
@@ -1293,22 +1310,25 @@ export function createDemoBackend(): Backend {
             meeting_lead_minutes: series.meeting_lead_minutes,
           }
         : shown;
-      const mine = repliesOf(viewer.userId).get(replyId(shown)) ?? null;
+      const mine = replies.get(viewer.userId)?.get(replyId(shown)) ?? null;
       // The seed's three going and two maybe, as its rsvps insert sets them.
       const seeded = anchor.id === "e0000000-0000-0000-0000-000000000003";
       // Replies other accounts saved on this phone count too; the member's own is counted from `mine`.
       const saved = [...replies]
-        .filter(([userId]) => userId !== viewer.userId)
+        .filter(([userId, held]) => userId !== viewer.userId && held.has(replyId(shown)))
         .map(([userId, held]) => ({ userId, status: held.get(replyId(shown)) }));
       const savedBy = (status: RsvpStatus) => saved.filter((r) => r.status === status).map((r) => r.userId);
-      const answered = new Set(saved.filter((r) => r.status).map((r) => r.userId));
-      // Seeded names never repeat the member or anyone whose saved reply already counts.
+      const answered = new Set(saved.map((r) => r.userId));
+      // Seeded names never repeat the member.
       const others = inGroup(groupId).filter(
-        (p) => p.relationship === "primary" && p.id !== state.session?.user.id && p.id !== viewer.userId && !answered.has(p.id),
+        (p) => p.relationship === "primary" && p.id !== state.session?.user.id && p.id !== viewer.userId,
       );
       const names = (ids: string[]) => ids.map((id) => ({ id, ...named(id), avatar_url: photoOf(id) }));
-      const seededGoing = seeded ? others.slice(0, 3).map((p) => p.id) : [];
-      const seededMaybe = seeded ? others.slice(3, 5).map((p) => p.id) : [];
+      // A reply saved since replaces the seeded one.
+      const seededIds = (from: number, to: number) =>
+        seeded ? others.slice(from, to).map((p) => p.id).filter((id) => !answered.has(id)) : [];
+      const seededGoing = seededIds(0, 3);
+      const seededMaybe = seededIds(3, 5);
       const going = [...seededGoing, ...savedBy("yes")];
       const maybe = [...seededMaybe, ...savedBy("maybe")];
       return {
@@ -1320,23 +1340,39 @@ export function createDemoBackend(): Backend {
           goingNames: names(going),
           maybeNames: names(maybe),
           mine,
+          household: (replyOpen(now, dated.start_time, dated.end_time) ? householdIn(groupId, viewer.userId) : []).map((id) => ({
+            id,
+            ...named(id),
+            avatar_url: photoOf(id),
+            status:
+              id === viewer.userId
+                ? mine
+                : going.includes(id)
+                  ? "yes"
+                  : maybe.includes(id)
+                    ? "maybe"
+                    : (replies.get(id)?.get(replyId(shown)) ?? null),
+          })),
         },
       };
     },
 
     async setReply(viewer, e, status) {
-      const mine = repliesOf(viewer.userId);
-      if (status) mine.set(replyId(e), status);
-      else mine.delete(replyId(e));
-      replies.set(viewer.userId, mine);
+      saveReply(viewer.userId, replyId(e), status);
+      return { ok: true };
+    },
+
+    async setHouseholdReply(viewer, e, profileIds, status) {
+      const offered = householdIn(e.group_id, viewer.userId);
+      if (profileIds.length === 0 || profileIds.some((id) => !offered.includes(id))) {
+        return { ok: false, message: "Couldn't save your reply. Try again." };
+      }
+      for (const id of profileIds) saveReply(id, replyId(e), status);
       return { ok: true };
     },
 
     async ownReplies(viewer) {
-      return [...(replies.get(viewer.userId) ?? [])].map(([id, status]) => {
-        const [event_id, occurrence_date] = id.split(":");
-        return { event_id, user_id: viewer.userId, status, occurrence_date };
-      });
+      return replyRows(viewer.userId);
     },
 
     async calendarLinkToken() {
@@ -1727,10 +1763,7 @@ export function createDemoBackend(): Backend {
       const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
       return {
         events: events.filter((e) => e.group_id === groupId),
-        rsvps: [...repliesOf(viewer.userId)].map(([key, status]) => {
-          const [event_id, occurrence_date] = key.split(":");
-          return { event_id, user_id: viewer.userId, status, occurrence_date };
-        }),
+        rsvps: replyRows(viewer.userId),
         lessonCount: fixtures ? 1 : 0,
         people: directory.people.map((p) =>
           p.id === fixtures?.birthday ? { ...p, birth_month: birthday.month, birth_day: birthday.day } : p,

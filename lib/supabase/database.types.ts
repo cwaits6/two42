@@ -4227,6 +4227,9 @@ isOneToOne: false
               "group_id": string,"permission": Database["public"]['Enums']["group_permission"]
             }[]
                            },
+"my_household_profile_ids":
+{ Args: { "_group_id": string }; Returns: (string)[]
+                           },
 "org_directory_visible":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -4400,6 +4403,9 @@ isOneToOne: false
                            },
 "rsvp_set":
 { Args: { "_event_id": string,"_occurrence_date": string,"_status"?: string }; Returns: string
+                           },
+"rsvp_set_for":
+{ Args: { "_event_id": string,"_occurrence_date": string,"_profile_ids": (string)[],"_status"?: string }; Returns: undefined
                            },
 "serving_reminder_claim":
 { Args: { "_org_id": string,"_send_date": string,"_service_date": string,"_team_ids": (string)[] }; Returns: {

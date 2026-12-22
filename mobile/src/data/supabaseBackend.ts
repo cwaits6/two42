@@ -5,7 +5,7 @@ import { logError, logWarn } from "@/log";
 import { colorOrDefault } from "@/shared/groups";
 import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
 import { expandOccurrences } from "@/shared/recurrence";
-import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
+import { repliesForDate, replyDateFilter, replyKey, replyOpen, type ReplyRow } from "@/shared/replies";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { aboutCandidates, groupAbout, saveAbout } from "./about";
@@ -206,26 +206,34 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     return (data ?? []).map((row) => row.profile_id as string);
   }
 
-  async function replySummary(viewer: Viewer, event: Event): Promise<ReplySummary> {
+  async function replySummary(viewer: Viewer, groupId: string, event: Event): Promise<ReplySummary> {
+    const route = "/g/[groupId]/calendar/[id]";
     const key = replyKey(event, viewer.timeZone);
-    const { data, error } = await client
-      .from("rsvps")
-      .select("event_id, user_id, status, occurrence_date")
-      .eq("org_id", viewer.orgId)
-      .or(replyDateFilter(key));
-    if (error) fail("Event replies read failed", error, "/g/[groupId]/calendar/[id]", "rsvps");
-    const replies = [...repliesForDate((data ?? []) as ReplyRow[], key).values()];
+    const open = replyOpen(new Date(), event.start_time, event.end_time);
+    const [{ data, error }, { data: offered, error: offeredError }] = await Promise.all([
+      client
+        .from("rsvps")
+        .select("event_id, user_id, status, occurrence_date")
+        .eq("org_id", viewer.orgId)
+        .or(replyDateFilter(key)),
+      open ? client.rpc("my_household_profile_ids", { _group_id: groupId }) : { data: [], error: null },
+    ]);
+    if (error) fail("Event replies read failed", error, route, "rsvps");
+    if (offeredError) fail("Household reply list read failed", offeredError, route, "my_household_profile_ids");
+    const forDate = repliesForDate((data ?? []) as ReplyRow[], key);
+    const replies = [...forDate.values()];
     const goingIds = replies.filter((r) => r.status === "yes").map((r) => r.user_id);
     const maybeIds = replies.filter((r) => r.status === "maybe").map((r) => r.user_id);
-    const comingIds = [...goingIds, ...maybeIds];
+    const householdIds = (offered ?? []) as string[];
+    const namedIds = [...new Set([...goingIds, ...maybeIds, ...householdIds])];
     let people: ReplySummary["goingNames"] = [];
-    if (comingIds.length > 0) {
+    if (namedIds.length > 0) {
       const { data, error: peopleError } = await client
         .from("profiles")
         .select("id, first_name, last_name, preferred_name, suffix, avatar_url")
         .eq("org_id", viewer.orgId)
-        .in("id", comingIds);
-      if (peopleError) fail("Event reply names read failed", peopleError, "/g/[groupId]/calendar/[id]", "profiles");
+        .in("id", namedIds);
+      if (peopleError) fail("Event reply names read failed", peopleError, route, "profiles");
       people = data ?? [];
     }
     const named = (ids: string[]) => people.filter((person) => person.id !== undefined && ids.includes(person.id));
@@ -234,15 +242,27 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       maybe: maybeIds.length,
       goingNames: named(goingIds),
       maybeNames: named(maybeIds),
-      mine: replies.find((r) => r.user_id === viewer.userId)?.status ?? null,
+      mine: forDate.get(viewer.userId)?.status ?? null,
+      household: householdIds.map((id) => {
+        const person = people.find((p) => p.id === id);
+        return {
+          id,
+          first_name: person?.first_name ?? null,
+          last_name: person?.last_name ?? null,
+          preferred_name: person?.preferred_name ?? null,
+          suffix: person?.suffix ?? null,
+          avatar_url: person?.avatar_url ?? null,
+          status: forDate.get(id)?.status ?? null,
+        };
+      }),
     };
   }
 
   // A failed reply read still shows the event, which a reminder tap opens.
-  async function repliesOrUnavailable(viewer: Viewer, event: Event): Promise<EventDetail["replies"]> {
+  async function repliesOrUnavailable(viewer: Viewer, groupId: string, event: Event): Promise<EventDetail["replies"]> {
     if (!event.is_rsvp_enabled) return null;
     try {
-      return await replySummary(viewer, event);
+      return await replySummary(viewer, groupId, event);
     } catch (error) {
       if (error instanceof ReadError) return "unavailable";
       throw error;
@@ -489,7 +509,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .maybeSingle();
       // The group name is only the event's label; the event still shows without it.
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
-      return { event, groupName: group?.name ?? "", replies: await repliesOrUnavailable(viewer, event) };
+      return { event, groupName: group?.name ?? "", replies: await repliesOrUnavailable(viewer, groupId, event) };
     },
 
     async setReply(viewer, event, status): Promise<WriteResult> {
@@ -501,6 +521,19 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       });
       if (!error) return { ok: true };
       logError("Event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
+      return { ok: false, message: "Couldn't save your reply. Try again." };
+    },
+
+    async setHouseholdReply(viewer, event, profileIds, status): Promise<WriteResult> {
+      const key = replyKey(event, viewer.timeZone);
+      const { error } = await client.rpc("rsvp_set_for", {
+        _event_id: key.eventId,
+        _occurrence_date: key.date,
+        _profile_ids: profileIds,
+        ...(status ? { _status: status } : {}),
+      });
+      if (!error) return { ok: true };
+      logError("Household event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
       return { ok: false, message: "Couldn't save your reply. Try again." };
     },
 

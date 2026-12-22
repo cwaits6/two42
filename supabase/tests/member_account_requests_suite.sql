@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(141);
+select plan(142);
 
 do $$
 declare
@@ -43,6 +43,7 @@ declare
   ned_g1 uuid;
   alone uuid;
   shared uuid;
+  weekly uuid;
 begin
   org_a := public.provision_organization('Member Account Org A', 'owner-a@macct.example.test');
   org_b := public.provision_organization('Member Account Org B', 'owner-b@macct.example.test');
@@ -108,6 +109,13 @@ begin
     values (org_a, greeters, date '2030-01-20', nora, lena);
   insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
     select org_a, s.id, nora from public.serving_signups s where s.created_by = nora;
+
+  -- Ned answered two dates of an event, and Pat the second of them too.
+  insert into public.events (org_id, group_id, title, start_time, recurrence_frequency, recurrence_end_mode)
+    values (org_a, g1, 'Weekly', '2030-01-06 10:00Z', 'weekly', 'never') returning id into weekly;
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values
+    (org_a, weekly, ned, 'yes', '2030-01-06'), (org_a, weekly, ned, 'yes', '2030-01-13'),
+    (org_a, weekly, pat, 'no', '2030-01-13');
 
   insert into public.group_labels (org_id, group_id, name) values (org_a, g1, 'Newcomer') returning id into label;
   select gm.id into ned_g1 from public.group_members gm where gm.group_id = g1 and gm.profile_id = ned;
@@ -700,6 +708,11 @@ select is(
   (select count(*) from public.serving_signups
     where id in (pg_temp.id('alone'), pg_temp.id('shared')) and created_by = pg_temp.id('pat')),
   2::bigint, 'and neither date was lost with the member');
+select is(
+  (select array_agg(r.occurrence_date || ':' || r.status order by r.occurrence_date) from public.rsvps r
+    where r.user_id = pg_temp.id('pat')),
+  array['2030-01-06:yes', '2030-01-13:no'],
+  'the member''s event reply moves, and on the date both answered the account''s own stays');
 select is(pg_temp.try('pat', pg_temp.confirm_sql('l-second')), 'ML001', 'a confirmed link cannot be used again');
 select is(
   (select count(*) from public.member_account_requests where kind = 'link'), 0::bigint,
