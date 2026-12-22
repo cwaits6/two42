@@ -5,6 +5,7 @@
 //                             clear ground, which Android masks, tints and lays over Clay
 //   ../app/apple-icon.png   the website's home-screen icon, 180×180, no alpha
 //   ../app/icon.svg         the website's tab icon, with rounded corners
+//   ../app/favicon.ico      the same tab icon at 16, 32 and 48 pixels, for browsers that ask for it
 //   ../public/brand/two42-mark.svg  the brand mark, the same file as the tab icon
 // The outlines are the Clay path of public/brand/two42-wordmark.svg, only scaled and moved.
 // Run from mobile/: node scripts/app-icon.js
@@ -114,6 +115,34 @@ async function writeClear(file, pixels, svg) {
   process.stdout.write(`${path.relative(process.cwd(), file)} ${pixels}×${pixels}\n`);
 }
 
+// An .ico file is a directory of images; each one here is a PNG, which every current browser reads.
+async function writeFavicon(file, svg, sizes) {
+  const images = await Promise.all(
+    sizes.map((pixels) =>
+      sharp(Buffer.from(svg), { density: (72 * pixels) / SIZE })
+        .resize(pixels, pixels)
+        .png()
+        .toBuffer(),
+    ),
+  );
+  const header = Buffer.alloc(6 + 16 * sizes.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+  let offset = header.length;
+  sizes.forEach((pixels, i) => {
+    const entry = 6 + 16 * i;
+    header.writeUInt8(pixels, entry);
+    header.writeUInt8(pixels, entry + 1);
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(images[i].length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += images[i].length;
+  });
+  fs.writeFileSync(file, Buffer.concat([header, ...images]));
+  process.stdout.write(`${path.relative(process.cwd(), file)} ${sizes.join(", ")}\n`);
+}
+
 async function main() {
   const svg = iconSvg();
   await write(path.join(ASSETS, "icon.png"), SIZE, svg);
@@ -126,9 +155,11 @@ async function main() {
   );
   // iOS and the home screen round the PNGs themselves; a browser tab shows the SVG as drawn.
   const tab = path.join(WEB_APP, "icon.svg");
-  fs.writeFileSync(tab, `${iconSvg({ corner: SIZE * 0.24, label: true })}\n`);
+  const tabSvg = iconSvg({ corner: SIZE * 0.24, label: true });
+  fs.writeFileSync(tab, `${tabSvg}\n`);
   fs.copyFileSync(tab, BRAND_MARK);
   process.stdout.write(`${path.relative(process.cwd(), tab)}\n`);
+  await writeFavicon(path.join(WEB_APP, "favicon.ico"), tabSvg, [16, 32, 48]);
 }
 
 main().catch((error) => {
