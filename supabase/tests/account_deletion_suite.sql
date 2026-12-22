@@ -424,7 +424,16 @@ insert into fx select 'reply_single', id from e;
 insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values
   (pg_temp.fx('org'), pg_temp.fx('reply_series'), pg_temp.fx('spouse_a'), 'yes', current_date + 8),
   (pg_temp.fx('org'), pg_temp.fx('reply_single'), pg_temp.fx('spouse_a'), 'maybe', current_date + 2),
-  (pg_temp.fx('org'), pg_temp.fx('reply_series'), pg_temp.fx('spouse_b'), 'no', current_date + 8);
+  (pg_temp.fx('org'), pg_temp.fx('reply_series'), pg_temp.fx('spouse_b'), 'no', current_date + 8),
+  (pg_temp.fx('org'), pg_temp.fx('reply_series'), pg_temp.fx('spouse_a'), 'yes', current_date + 15),
+  (pg_temp.fx('org'), pg_temp.fx('reply_series'), pg_temp.fx('spouse_b'), 'yes', current_date + 15);
+-- The household's others coming, on a date only the deleted spouse is going to
+-- and on one both are.
+update public.events set ask_head_counts = true, allow_others = true where id = pg_temp.fx('reply_series');
+insert into public.event_answer_counts (org_id, event_id, occurrence_date, family_id, others_adults)
+select p.org_id, pg_temp.fx('reply_series'), current_date + d, p.family_id, 1
+from public.profiles p, unnest(array[8, 15]) as d
+where p.id = pg_temp.fx('spouse_a');
 
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
@@ -432,8 +441,11 @@ select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
   'deleted', 'one spouse is deleted');
 select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_a')), 0::bigint,
   'their replies go, for every date');
-select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_b')), 1::bigint,
-  'and the other spouse''s reply stays');
+select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_b')), 2::bigint,
+  'and the other spouse''s replies stay');
+select is((select string_agg((occurrence_date - current_date)::text, ',') from public.event_answer_counts
+            where event_id = pg_temp.fx('reply_series')), '15',
+  'their household''s counts go for the date only they were going to, and stay where the spouse is going');
 
 select is((select count(*) from auth.users where id = pg_temp.fx('spouse_a')), 0::bigint, 'their login is gone');
 select is((select count(*) from auth.identities where user_id = pg_temp.fx('spouse_a')), 0::bigint, 'with its identity');

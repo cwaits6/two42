@@ -6,6 +6,7 @@ import type { Event, GroupMembership, ReplySummary, RsvpStatus, Viewer } from "@
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
+import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
 
 import { EventDetail } from "./EventDetail";
 
@@ -277,5 +278,109 @@ describe("answering for the household", () => {
     await waitFor(() => expect(screen.getByText("Going: You")).toBeTruthy());
     expect(setReply).toHaveBeenCalledWith(me, event, "yes");
     expect(setHouseholdReply).not.toHaveBeenCalled();
+  });
+});
+
+describe("an event that asks for others and childcare", () => {
+  const asking = { ...event, ask_head_counts: true, allow_others: true, others_limit: 2, ask_childcare: true } as Event;
+  const person = (id: string, first_name: string, relationship: "primary" | "child", status: RsvpStatus | null) => ({
+    id, first_name, last_name: "Mockingham", preferred_name: null, suffix: null, avatar_url: null, family_id: "f1", relationship, status,
+  });
+  const read = (mine: RsvpStatus | null, kid: RsvpStatus | null, own: AnswerCounts = NO_COUNTS, on: Event = asking): EventDetailRead => {
+    const people = [person("me", "Henry", "primary", mine), person("kid", "Jack", "child", kid)];
+    const going = people.filter((p) => p.status === "yes");
+    return {
+      event: on,
+      groupName: "Group A",
+      replies: {
+        going: going.length,
+        maybe: 0,
+        goingNames: going,
+        mine,
+        household: people,
+        headCounts: { totals: { adults: 1, kids: 1, others: 0, childcare_kids: null }, own, sets: [] },
+      },
+    };
+  };
+  const open = async (first: EventDetailRead, then: EventDetailRead = first) => {
+    readEvent.mockReset();
+    readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
+    setHouseholdReply.mockResolvedValue({ ok: true });
+    setReply.mockResolvedValue({ ok: true });
+    await show();
+  };
+  const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
+  const number = (testID: string) => screen.getByTestId(testID).props.accessibilityValue.text;
+
+  it("opens the fields on Going and saves only on Save, then folds with what was saved", async () => {
+    await open(read(null, null), read("yes", null, { others_adults: 1, others_kids: 1, childcare_kids: 1 }));
+    expect(screen.queryByTestId("answer-counts")).toBeNull();
+    await press("Going");
+    expect(screen.getByTestId("answer-counts")).toBeTruthy();
+    await press("Increase Adults");
+    await press("Increase Kids");
+    await press("Yes");
+    expect(setHouseholdReply).not.toHaveBeenCalled();
+    await press("Save");
+    expect(setHouseholdReply).toHaveBeenCalledWith(viewer, asking, ["me"], "yes", { others_adults: 1, others_kids: 1, childcare_kids: 1 });
+    await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
+    for (const line of ["Going", "Going: You", "Others coming: 1 adult, 1 kid", "Childcare: 1 kid"]) expect(screen.getByText(line)).toBeTruthy();
+    expect(readEvent).toHaveBeenCalledTimes(2);
+
+    await press("Change answer");
+    expect([number("others-adults"), number("others-kids"), number("childcare-kids")]).toEqual(["1", "1", "1"]);
+  });
+
+  it("stops at the limit and says so", async () => {
+    await open(read(null, null));
+    await press("Going");
+    await press("Increase Adults");
+    await press("Increase Adults");
+    expect(screen.queryByText("You can bring up to 2 others.")).toBeNull();
+    await press("Increase Adults");
+    expect(number("others-adults")).toBe("2");
+    expect(screen.getByText("You can bring up to 2 others.")).toBeTruthy();
+  });
+
+  it("does not save childcare for more kids than are coming", async () => {
+    await open(read(null, "yes"));
+    await press("Going");
+    await press("Yes");
+    await press("Increase How many kids?");
+    expect(screen.getByText("Enter no more kids than are coming.")).toBeTruthy();
+    await press("Save");
+    expect(setHouseholdReply).not.toHaveBeenCalled();
+    await press("Increase Kids");
+    await press("Save");
+    expect(setHouseholdReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the saved answer at once when it is tapped again", async () => {
+    await open(read("yes", null), read(null, null));
+    await press("Change answer");
+    await press("Going");
+    await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledWith(viewer, asking, ["me"], null));
+    expect(screen.queryByTestId("answer-folded")).toBeNull();
+  });
+
+  it("keeps the draft when the save is refused", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await open(read(null, null));
+    setHouseholdReply.mockResolvedValue({ ok: false, message: "You can bring up to 1 other." });
+    await press("Going");
+    await press("Increase Adults");
+    await press("Save");
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Not saved", "You can bring up to 1 other."));
+    expect(number("others-adults")).toBe("1");
+    expect(screen.queryByTestId("answer-folded")).toBeNull();
+  });
+
+  it("saves in one tap with head counts alone, and reads the totals again", async () => {
+    const alone = { ...asking, allow_others: false, ask_childcare: false };
+    await open(read(null, null, NO_COUNTS, alone));
+    await press("Going");
+    await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledWith(viewer, alone, ["me"], "yes"));
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
   });
 });

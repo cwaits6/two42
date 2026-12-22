@@ -463,6 +463,36 @@ describe("demo calendar", () => {
     expect((await read()).replies).toEqual(before.replies);
   });
 
+  it("counts others and childcare for the household once, shows a member only their own, and clears them with the last Going", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const read = async (as = viewer) => {
+      const detail = (await backend.event(as, group.groupId, POTLUCK, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { event: detail.event, counts: detail.replies.headCounts!, ids: detail.replies.household.map((p) => p.id) };
+    };
+    const { event, counts: before, ids } = await read();
+    const spouse = ids.filter((id) => id !== viewer.userId);
+    expect(before.totals).toMatchObject({ others: 3, childcare_kids: null });
+    expect(before.sets).toEqual([]);
+    expect(await backend.setHouseholdReply(viewer, event, ids, "yes", { others_adults: 4, others_kids: 0, childcare_kids: 0 })).toEqual({
+      ok: false,
+      message: "You can bring up to 3 others.",
+    });
+
+    const mine = { others_adults: 1, others_kids: 1, childcare_kids: 1 };
+    expect(await backend.setHouseholdReply(viewer, event, ids, "yes", mine)).toEqual({ ok: true });
+    const both = (await read()).counts;
+    expect(both.totals).toEqual({ adults: before.totals!.adults + 3, kids: before.totals!.kids + 1, others: 5, childcare_kids: null });
+    expect(both.sets).toEqual([both.own]);
+    expect(both.own).toMatchObject(mine);
+
+    await backend.setHouseholdReply(viewer, event, spouse, "no");
+    expect((await read()).counts.own).toMatchObject(mine);
+    await backend.setReply(viewer, event, null);
+    expect((await read()).counts).toEqual(before);
+  });
+
   it("refuses an answer for someone outside the household, or for nobody, and saves none of it", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
     const [group] = await backend.memberships(viewer);

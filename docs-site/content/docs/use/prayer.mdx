@@ -11,7 +11,6 @@ sources:
   - "lib/prayer/wallRow.ts"
   - "lib/prayer/**"
   - "lib/prayer/retention.ts"
-  - "lib/account/export.ts"
   - "mobile/src/app/(member)/g/[groupId]/group/prayer/**"
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
   - "mobile/src/screens/PrayerCard.tsx"
@@ -24,6 +23,9 @@ sources:
   - "mobile/src/screens/prayerRules.ts"
   - "mobile/src/screens/usePrayerActions.ts"
   - "mobile/src/data/prayerBoard.ts"
+contentSources:
+  - glob: "lib/account/export.ts"
+    contains: "prayer"
 ---
 
 ## Open the prayer page

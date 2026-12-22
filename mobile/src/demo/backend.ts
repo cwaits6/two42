@@ -26,6 +26,7 @@ import type {
   PrayerComment,
   PrayerTeam,
   PrayerWallRow,
+  ReplySummary,
   RsvpStatus,
   ManagedAnnouncement,
   Viewer,
@@ -37,6 +38,16 @@ import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import {
+  askedCounts,
+  countErrors,
+  NO_COUNTS,
+  NO_HEAD_COUNT_SETTINGS,
+  settledCounts,
+  shownCounts,
+  type AnswerCounts,
+  type HeadCountSettings,
+} from "@/shared/headCounts";
 import { replyOpen } from "@/shared/replies";
 import { dayKey } from "@/shared/zone";
 
@@ -118,6 +129,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     meeting_show_on_dashboard: false,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   };
 }
@@ -150,13 +162,17 @@ function seedEvents(): Event[] {
       recurrence_end_mode: "never",
     }),
     event({
-      id: "e0000000-0000-0000-0000-000000000003",
+      id: POTLUCK,
       group_id: GROUP_A,
       title: "Potluck Dinner",
       description: "Bring a dish to share. Drinks and plates provided.",
       location: "Fellowship Hall",
       start_time: daysFromToday(16, "18:00"),
       end_time: daysFromToday(16, "20:00"),
+      ask_head_counts: true,
+      allow_others: true,
+      others_limit: 3,
+      ask_childcare: true,
     }),
     event({
       id: "e0000000-0000-0000-0000-000000000004",
@@ -184,6 +200,7 @@ function seedEvents(): Event[] {
 }
 
 const MEETING = "e0000000-0000-0000-0000-000000000001";
+const POTLUCK = "e0000000-0000-0000-0000-000000000003";
 const BREAKFAST = "e0000000-0000-0000-0000-000000000006";
 
 /** The next date of a weekly event that starts on `first`, as the series itself would place it. */
@@ -601,6 +618,8 @@ export function createDemoBackend(): Backend {
       const [event_id, occurrence_date] = key.split(":");
       return status ? [{ event_id, user_id: userId, status, occurrence_date }] : [];
     });
+  /** Each household's head counts by date, under the date's reply id; a person with no household has their own. */
+  const headCounts = new Map<string, Map<string, AnswerCounts>>();
   const praying = new Map<string, Set<string>>();
   const profileEdits = new Map<string, Partial<OwnProfile>>();
   const householdEdits = new Map<string, Partial<OwnHousehold>>();
@@ -799,6 +818,59 @@ export function createDemoBackend(): Backend {
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
+  /** Who is Going or Maybe on a date: the potluck's three and two, as the seed's rsvps insert sets them, then what this phone saved. */
+  const repliesTo = (e: Event) => {
+    const saved = new Map([...replies].flatMap(([id, held]) => (held.has(replyId(e)) ? [[id, held.get(replyId(e)) ?? null] as const] : [])));
+    // Seeded names never repeat the member.
+    const others = inGroup(e.group_id).filter((p) => p.relationship === "primary" && p.id !== state.session?.user.id);
+    const seeded = (from: number, to: number) =>
+      e.id === POTLUCK ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
+    const savedBy = (status: RsvpStatus) => [...saved].filter(([, held]) => held === status).map(([id]) => id);
+    return { yes: [...seeded(0, 3), ...savedBy("yes")], maybe: [...seeded(3, 5), ...savedBy("maybe")] };
+  };
+  const isKid = (id: string) => profileOf(id).relationship === "child";
+  const setKey = (id: string) => profileOf(id).family_id ?? id;
+  /** One seeded household brings others, so a host sees an entry with counts before anyone answers. */
+  const setsFor = (e: Event) => {
+    const known = headCounts.get(replyId(e));
+    if (known) return known;
+    const [first] = e.id === POTLUCK ? repliesTo(e).yes : [];
+    const held = new Map<string, AnswerCounts>(first ? [[setKey(first), { others_adults: 1, others_kids: 2, childcare_kids: 1 }]] : []);
+    headCounts.set(replyId(e), held);
+    return held;
+  };
+  /** The date's head counts as the database gives them: totals for everyone, childcare and other households' sets for a host. */
+  const headCountsFor = (e: Event, settings: HeadCountSettings, viewerId: string): ReplySummary["headCounts"] => {
+    if (!settings.ask_head_counts) return undefined;
+    const { yes } = repliesTo(e);
+    const host = managesIn(e.group_id);
+    const sets = [...setsFor(e)].map(([key, counts]) => {
+      const own = yes.filter((id) => setKey(id) === key);
+      const family = key === viewerId || own.includes(key) ? null : key;
+      return { going: own.length, key, row: { ...counts, family_id: family, profile_id: family ? null : key }, shown: shownCounts(counts, settings, own.filter(isKid).length) };
+    }).filter((set) => set.going > 0);
+    const sum = (of: (counts: AnswerCounts) => number) => sets.reduce((total, set) => total + of(set.shown), 0);
+    const kids = yes.filter(isKid).length;
+    return {
+      totals: {
+        adults: yes.length - kids + sum((c) => c.others_adults),
+        kids: kids + sum((c) => c.others_kids),
+        others: sum((c) => c.others_adults + c.others_kids),
+        childcare_kids: host && settings.ask_childcare ? sum((c) => c.childcare_kids) : null,
+      },
+      own: sets.find((set) => set.key === setKey(viewerId))?.row ?? NO_COUNTS,
+      sets: sets.filter((set) => host || set.key === setKey(viewerId)).map((set) => set.row),
+    };
+  };
+  /** Clears or lowers a household's set once its answers have changed, as the database does. */
+  const settle = (e: Event, id: string) => {
+    const held = setsFor(e);
+    const counts = held.get(setKey(id));
+    if (!counts) return;
+    const going = repliesTo(e).yes.filter((other) => setKey(other) === setKey(id));
+    if (going.length === 0) held.delete(setKey(id));
+    else held.set(setKey(id), settledCounts(counts, going.length, going.filter(isKid).length));
+  };
 
   // What this file holds per account. Runs first, while the account's profile still names its household.
   deletions.onDelete((id) => {
@@ -806,6 +878,7 @@ export function createDemoBackend(): Backend {
     state.deletedAccounts.add(id);
     for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
     replies.delete(id);
+    for (const sets of headCounts.values()) sets.delete(id);
     for (const people of praying.values()) people.delete(id);
     const asked = new Set(prayer.filter((r) => r.authorId === id).map((r) => r.id));
     prayer.splice(0, prayer.length, ...prayer.filter((r) => !asked.has(r.id)));
@@ -1299,7 +1372,7 @@ export function createDemoBackend(): Backend {
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
         : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
       if (!shown) return null;
-      // A date edited on its own keeps its series' meeting details.
+      // A date edited on its own keeps its series' meeting details and what its answers are asked for.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;
       const dated: Event = series
         ? {
@@ -1309,35 +1382,24 @@ export function createDemoBackend(): Backend {
             meeting_passcode: series.meeting_passcode,
             meeting_show_on_dashboard: series.meeting_show_on_dashboard,
             meeting_lead_minutes: series.meeting_lead_minutes,
+            ask_head_counts: series.ask_head_counts,
+            allow_others: series.allow_others,
+            others_limit: series.others_limit,
+            ask_childcare: series.ask_childcare,
           }
         : shown;
       const mine = replies.get(viewer.userId)?.get(replyId(shown)) ?? null;
-      // The seed's three going and two maybe, as its rsvps insert sets them.
-      const seeded = anchor.id === "e0000000-0000-0000-0000-000000000003";
-      // Replies other accounts saved on this phone count too; the member's own is counted from `mine`.
-      const saved = [...replies]
-        .filter(([userId, held]) => userId !== viewer.userId && held.has(replyId(shown)))
-        .map(([userId, held]) => ({ userId, status: held.get(replyId(shown)) }));
-      const savedBy = (status: RsvpStatus) => saved.filter((r) => r.status === status).map((r) => r.userId);
-      const answered = new Set(saved.map((r) => r.userId));
-      // Seeded names never repeat the member.
-      const others = inGroup(groupId).filter(
-        (p) => p.relationship === "primary" && p.id !== state.session?.user.id && p.id !== viewer.userId,
-      );
-      const names = (ids: string[]) => ids.map((id) => ({ id, ...named(id), avatar_url: photoOf(id) }));
-      // A reply saved since replaces the seeded one.
-      const seededIds = (from: number, to: number) =>
-        seeded ? others.slice(from, to).map((p) => p.id).filter((id) => !answered.has(id)) : [];
-      const seededGoing = seededIds(0, 3);
-      const seededMaybe = seededIds(3, 5);
-      const going = [...seededGoing, ...savedBy("yes")];
-      const maybe = [...seededMaybe, ...savedBy("maybe")];
+      const { yes: going, maybe } = repliesTo(shown);
+      const household = (id: string) => ({ family_id: profileOf(id).family_id, relationship: profileOf(id).relationship });
+      const names = (ids: string[]) =>
+        ids.filter((id) => id !== viewer.userId).map((id) => ({ id, ...named(id), avatar_url: photoOf(id), ...household(id) }));
+      const counted = headCountsFor(shown, dated, viewer.userId);
       return {
         event: dated,
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
-          going: going.length + (mine === "yes" ? 1 : 0),
-          maybe: maybe.length + (mine === "maybe" ? 1 : 0),
+          going: going.length,
+          maybe: maybe.length,
           goingNames: names(going),
           maybeNames: names(maybe),
           mine,
@@ -1345,30 +1407,41 @@ export function createDemoBackend(): Backend {
             id,
             ...named(id),
             avatar_url: photoOf(id),
-            status:
-              id === viewer.userId
-                ? mine
-                : going.includes(id)
+            ...household(id),
+            status: going.includes(id)
                   ? "yes"
                   : maybe.includes(id)
                     ? "maybe"
                     : (replies.get(id)?.get(replyId(shown)) ?? null),
           })),
+          ...(counted ? { headCounts: counted } : {}),
         },
       };
     },
 
     async setReply(viewer, e, status) {
       saveReply(viewer.userId, replyId(e), status);
+      settle(e, viewer.userId);
       return { ok: true };
     },
 
-    async setHouseholdReply(viewer, e, profileIds, status) {
+    async setHouseholdReply(viewer, e, profileIds, status, counts) {
       const offered = householdIn(e.group_id, viewer.userId);
       if (profileIds.length === 0 || profileIds.some((id) => !offered.includes(id))) {
         return { ok: false, message: "Couldn't save your reply. Try again." };
       }
+      const settings = events.find((row) => row.id === (e.series_id ?? e.id)) ?? e;
+      if (status === "yes" && counts) {
+        const held = setsFor(e);
+        const stored = held.get(setKey(viewer.userId)) ?? NO_COUNTS;
+        const going = new Set([...repliesTo(e).yes.filter((id) => setKey(id) === setKey(viewer.userId)), ...profileIds]);
+        const refused = countErrors(counts, stored, settings, [...going].filter(isKid).length);
+        const message = refused.others ?? refused.childcare;
+        if (message) return { ok: false, message };
+        held.set(setKey(viewer.userId), { ...stored, ...askedCounts(counts, settings) });
+      }
       for (const id of profileIds) saveReply(id, replyId(e), status);
+      settle(e, viewer.userId);
       return { ok: true };
     },
 

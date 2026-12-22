@@ -3,7 +3,9 @@
 # button and no event actions. A leader and the church admin lead the group
 # the app opens on, so they add an event, edit its title from the event's
 # menu, and delete it again, with a screenshot of the form, the menu and the
-# delete confirmation. The member and the leader each have a spouse in the
+# delete confirmation. The leader then answers the potluck, which asks for
+# others coming and childcare: nothing saves until Save, the answer folds and
+# Change answer opens it with the saved counts. The member and the leader each have a spouse in the
 # group and answer the event for both of them; the church admin has no household
 # and gets no chooser. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -43,6 +45,32 @@ appId: app.two42.mobile
           visible: "Posting to .*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-add-event
+      - scrollUntilVisible:
+          element:
+            id: "event-ask-head-counts"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-ask-head-counts"
+      - tapOn:
+          id: "event-allow-others"
+      - assertVisible: "Ask about childcare"
+      - tapOn:
+          id: "event-others-limit-increase"
+      - takeScreenshot: ${SHOT}-2-add-event-head-counts
+      # Left off again, so the answer further down stays one tap.
+      - tapOn:
+          id: "event-ask-head-counts"
+      - assertNotVisible: "Allow others coming"
+      - scrollUntilVisible:
+          element:
+            id: "event-title"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
       - tapOn:
           id: "event-title"
       - inputText: "Practice supper"
@@ -184,3 +212,78 @@ appId: app.two42.mobile
             id: "calendar-subscribe"
           timeout: 30000
       - assertNotVisible: ".*Practice potluck.*"
+- runFlow:
+    when:
+      true: ${ROLE == 'leader'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*Potluck Dinner.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: ".*Potluck Dinner.*"
+      - scrollUntilVisible:
+          element:
+            id: "event-reply-yes"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertNotVisible:
+          id: "event-save-answer"
+      - tapOn:
+          id: "event-reply-yes"
+      - scrollUntilVisible:
+          element:
+            id: "event-save-answer"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "others-adults-increase"
+      - tapOn:
+          id: "others-kids-increase"
+      - tapOn:
+          id: "childcare-yes"
+      - takeScreenshot: ${SHOT}-counts-1-open
+      - scrollUntilVisible:
+          element:
+            id: "event-save-answer"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-save-answer"
+      - extendedWaitUntil:
+          visible:
+            id: "event-change-answer"
+          timeout: 10000
+      - assertVisible: "Others coming: 1 adult, 1 kid"
+      - assertVisible: "Childcare: 1 kid"
+      - takeScreenshot: ${SHOT}-counts-2-folded
+      - scrollUntilVisible:
+          element:
+            text: "2 kids need childcare"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - assertVisible: "Includes 5 others coming"
+      - takeScreenshot: ${SHOT}-counts-3-head-count
+      - scrollUntilVisible:
+          element:
+            id: "event-change-answer"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-change-answer"
+      - extendedWaitUntil:
+          visible:
+            id: "event-save-answer"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-counts-4-reopened

@@ -1,9 +1,12 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Check } from "lucide-react";
+import { AnswerCounts } from "@/components/events/AnswerCounts";
 import { ReplyButtons, RSVP_OPTIONS } from "@/components/events/ReplyButtons";
+import { useAnswerDraft } from "@/components/events/useAnswerDraft";
 import { useRsvp } from "@/components/events/useRsvp";
+import { countsLines, NO_COUNTS, NO_HEAD_COUNT_SETTINGS, type AnswerCounts as Counts, type HeadCountSettings } from "@/lib/events/headCounts";
 import { householdOrder, householdSummary, type HeldStatuses, type HouseholdPerson } from "@/lib/events/householdReply";
 import { displayName } from "@/lib/names";
 import { cn } from "@/lib/utils";
@@ -17,28 +20,66 @@ interface EventAnswerProps {
   people: HouseholdPerson[];
   /** Their answers to the date, by person. */
   statuses: HeldStatuses;
+  /** What the event asks for with Going; left out, a tap saves. */
+  settings?: HeadCountSettings;
+  /** The household's counts for the date. */
+  counts?: Counts;
+  /** Which of `people` count as kids. */
+  kidIds?: readonly string[];
 }
+
+const NO_KIDS: readonly string[] = [];
 
 /**
  * The answer block on an event's page, on its Clay card: who the reply is for,
  * the reply, and what each person of the household has answered. With nobody
- * else to choose, it is the member's own reply.
+ * else to choose, it is the member's own reply. When the event asks for
+ * anything with Going, an answer waits for Save and the block then folds.
  */
-export function EventAnswer({ eventId, occurrenceDate, userId, people, statuses: initialStatuses }: EventAnswerProps) {
-  const { statuses, chosenIds, shown, toggleChosen, saving, error, choose } = useRsvp({
+export function EventAnswer({
+  eventId,
+  occurrenceDate,
+  userId,
+  people,
+  statuses: initialStatuses,
+  settings = NO_HEAD_COUNT_SETTINGS,
+  counts = NO_COUNTS,
+  kidIds = NO_KIDS,
+}: EventAnswerProps) {
+  const rsvp = useRsvp({
     eventId,
     occurrenceDate,
     userId,
     initialStatuses,
     householdIds: people.map((p) => p.id),
   });
+  const { statuses, chosenIds, toggleChosen, saving, error } = rsvp;
+  const draft = useAnswerDraft({ rsvp, userId, settings, savedCounts: counts, kidIds });
   const hintId = useId();
   const nobody = chosenIds.length === 0;
   const summary = householdSummary(statuses, userId, people);
+  const own = statuses[userId];
+
+  // Folding and unfolding each remove the button that was pressed, so focus moves to what replaced it.
+  const block = useRef<HTMLDivElement>(null);
+  const reopenButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (draft.folded) reopenButton.current?.focus();
+    else block.current?.focus();
+  }, [draft.folded]);
 
   return (
-    <div>
-      {people.length > 1 && (
+    <div ref={block} tabIndex={-1} className="outline-none">
+      {draft.folded && own && (
+        <p className="inline-flex min-h-12 items-center gap-1.5 rounded-lg bg-brand-accent px-4 text-base font-semibold text-accent-foreground">
+          <Check className="size-5 shrink-0" aria-hidden="true" />
+          {RSVP_OPTIONS.find((o) => o.value === own)?.label}
+        </p>
+      )}
+      {!draft.folded && people.length > 1 && (
         <fieldset className="mb-4">
           <legend className="mb-2 text-base font-semibold text-white">Who is this reply for?</legend>
           <div className="space-y-2">
@@ -73,18 +114,42 @@ export function EventAnswer({ eventId, occurrenceDate, userId, people, statuses:
           </div>
         </fieldset>
       )}
-      <ReplyButtons
-        shown={shown}
-        onChoose={choose}
-        disabled={saving || nobody}
-        error={error}
-        tone="primary"
-        describedBy={nobody ? hintId : undefined}
-      />
-      {nobody && (
+      {!draft.folded && (
+        <ReplyButtons
+          shown={draft.status}
+          onChoose={draft.choose}
+          disabled={saving || nobody}
+          error={error}
+          tone="primary"
+          describedBy={nobody ? hintId : undefined}
+        />
+      )}
+      {!draft.folded && nobody && (
         <p id={hintId} className="mt-2 text-base font-semibold text-white">
           Choose who this reply is for.
         </p>
+      )}
+      {draft.on && !draft.folded && !nobody && draft.status === "yes" && (
+        <AnswerCounts
+          settings={settings}
+          counts={draft.counts}
+          errors={draft.errors}
+          onChange={draft.setCounts}
+          disabled={saving}
+        />
+      )}
+      {draft.on && !draft.folded && !nobody && draft.status && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={async () => {
+            moveFocus.current = true;
+            if (!(await draft.save())) moveFocus.current = false;
+          }}
+          className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-white px-4 text-base font-bold text-brand-clay-deep transition-opacity hover:opacity-85 disabled:opacity-60"
+        >
+          Save
+        </button>
       )}
       {/* Always present, so a change after a save is announced. */}
       <div aria-live="polite" data-testid="household-summary" className="text-base text-white">
@@ -93,7 +158,26 @@ export function EventAnswer({ eventId, occurrenceDate, userId, people, statuses:
             <span className="font-semibold">{RSVP_OPTIONS.find((o) => o.value === status)?.label}:</span> {names}
           </p>
         ))}
+        {draft.folded &&
+          countsLines(draft.saved).map((line) => (
+            <p key={line} className="mt-1 break-words">
+              {line}
+            </p>
+          ))}
       </div>
+      {draft.folded && (
+        <button
+          ref={reopenButton}
+          type="button"
+          onClick={() => {
+            moveFocus.current = true;
+            draft.reopen();
+          }}
+          className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-white/60 px-4 text-base font-semibold text-white transition-colors hover:bg-primary-foreground/15"
+        >
+          Change answer
+        </button>
+      )}
     </div>
   );
 }

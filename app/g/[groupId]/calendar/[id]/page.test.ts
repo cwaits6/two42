@@ -9,6 +9,10 @@ const UPCOMING = new Date(Date.now() + 7 * 86400000).toISOString();
 let rsvps: Result;
 let profiles: Result;
 let household: Result;
+let totals: Result;
+let counts: Result;
+let countsKey: Record<string, string>;
+let permissions: string[];
 let rpcCalls: { fn: string; args: unknown }[];
 let namesAsked: string[] | null;
 
@@ -44,6 +48,7 @@ function from(table: string) {
     select: () => chain,
     eq: (column: string, value: string) => {
       if (column === "id") id = value;
+      if (table === "event_answer_counts") countsKey[column] = value;
       return chain;
     },
     order: (column: string) => {
@@ -60,14 +65,14 @@ function from(table: string) {
       namesAsked = ids;
       return Promise.resolve(profiles);
     },
-    then: (resolve: (r: Result) => unknown) => resolve(edited),
+    then: (resolve: (r: Result) => unknown) => resolve(table === "event_answer_counts" ? counts : edited),
   };
   return chain;
 }
 
 function rpc(fn: string, args: unknown) {
   rpcCalls.push({ fn, args });
-  return Promise.resolve(household);
+  return Promise.resolve(fn === "event_head_count_totals" ? totals : household);
 }
 
 vi.mock("next/navigation", () => ({
@@ -80,7 +85,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from, rpc }) }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member", permissions: [] }),
+  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member", permissions }),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({
   getOptionalUser: async () => ({ id: "u1", email: undefined }),
@@ -162,6 +167,10 @@ beforeEach(() => {
   rsvps = { data: [GOING], error: null };
   profiles = { data: [PERSON], error: null };
   household = { data: ["u1"], error: null };
+  totals = { data: [{ adults: 2, kids: 1, others: 1, childcare_kids: null }], error: null };
+  counts = { data: [], error: null };
+  countsKey = {};
+  permissions = [];
   rpcCalls = [];
   namesAsked = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -289,5 +298,76 @@ describe("EventDetailPage reply date", () => {
     const types = (await render("s1", SUNDAY)).map((e) => e.type);
     expect(types).not.toContain(ErrorState);
     expect(types).not.toContain(EventAnswer);
+  });
+});
+
+describe("EventDetailPage head counts", () => {
+  const ASKS = { ask_head_counts: true, allow_others: true, others_limit: 3, ask_childcare: true };
+  const home = { family_id: "f1", profile_id: null, others_adults: 1, others_kids: 0, childcare_kids: 1 };
+  const other = { family_id: "f2", profile_id: null, others_adults: 0, others_kids: 2, childcare_kids: 0 };
+  const people = [
+    { ...PERSON, id: "u1", first_name: "Henry", family_id: "f1", relationship: "primary" },
+    { ...PERSON, id: "kit", first_name: "Kit", family_id: "f1", relationship: "child" },
+    { ...PERSON, family_id: "f2", relationship: "primary" },
+  ];
+  const answer = (elements: ReactElement[]) => elements.find((e) => e.type === EventAnswer)?.props as Record<string, unknown>;
+  const strip = (elements: ReactElement[]) => elements.find((e) => e.type === AttendeeStrip)?.props as Record<string, unknown>;
+
+  beforeEach(() => {
+    events.e1 = { ...EVENT, ...ASKS };
+    household = { data: ["u1", "kit"], error: null };
+    profiles = { data: people, error: null };
+    rsvps = { data: [GOING, { ...GOING, user_id: "u1" }, { ...GOING, user_id: "kit" }], error: null };
+    counts = { data: [other, home], error: null };
+  });
+
+  it("hands the answer the event's settings, the household's own counts and who is a kid", async () => {
+    expect(answer(await render())).toMatchObject({ settings: ASKS, counts: home, kidIds: ["kit"] });
+  });
+
+  it("shows a member the totals and no household's counts", async () => {
+    expect(strip(await render())).toMatchObject({ totals: { adults: 2, kids: 1, others: 1 }, householdCounts: null });
+  });
+
+  it("shows someone with Manage calendar each household's counts, without what is turned off", async () => {
+    permissions = ["calendar"];
+    expect(strip(await render()).householdCounts).toEqual([other, home]);
+    events.e1 = { ...EVENT, ...ASKS, allow_others: false };
+    expect(strip(await render()).householdCounts).toEqual([
+      { ...other, others_kids: 0 },
+      { ...home, others_adults: 0 },
+    ]);
+  });
+
+  it("reads a moved date's settings from its series, and its counts by the series day", async () => {
+    events.s1 = { ...SERIES, ...ASKS };
+    expect(answer(await render("x1")).settings).toMatchObject(ASKS);
+    expect(countsKey).toEqual({ event_id: "s1", occurrence_date: SUNDAY_DAY });
+    expect(rpcCalls).toContainEqual({
+      fn: "event_head_count_totals",
+      args: { _event_id: "s1", _occurrence_date: SUNDAY_DAY },
+    });
+  });
+
+  it("reads no counts for an event that doesn't ask", async () => {
+    events.e1 = EVENT;
+    expect(strip(await render()).totals).toBeNull();
+    expect(rpcCalls.map((c) => c.fn)).toEqual(["my_household_profile_ids"]);
+    expect(countsKey).toEqual({});
+  });
+
+  it("shows the replies as unavailable when the counts, the totals or the series can't be read", async () => {
+    const failing = async (id = "e1") => {
+      const types = (await render(id)).map((e) => e.type);
+      expect(types).toContain(ErrorState);
+      expect(types).not.toContain(EventAnswer);
+    };
+    counts = { data: null, error: FAILED };
+    await failing();
+    counts = { data: [], error: null };
+    totals = { data: null, error: FAILED };
+    await failing();
+    delete events.s1;
+    await failing("x1");
   });
 });

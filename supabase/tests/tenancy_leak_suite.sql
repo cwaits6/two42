@@ -132,6 +132,9 @@ begin
     returning id into _event;
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
     values (_org, _event, _owner, 'yes', current_date + 7);
+  insert into public.event_answer_counts (org_id, event_id, occurrence_date, family_id, profile_id)
+    select _org, _event, current_date + 7, p.family_id, case when p.family_id is null then p.id end
+    from public.profiles p where p.id = _owner;
   insert into public.calendar_subscription_tokens (org_id, user_id, token_hash, expires_at)
     values (_org, _owner, _tag || '-token-hash', now() + interval '30 days');
 
@@ -861,6 +864,48 @@ begin
   insert into tenancy_leak_results
     select is((select string_agg(r.id || r.status, ',' order by r.id) from public.rsvps r where r.org_id = org_b), before_b,
       'and org B''s replies are unchanged');
+end $$;
+
+-- ── Head counts: event_answer_counts and event_head_count_totals() ──────────
+-- The totals read bypasses row security, so its own org check is the boundary.
+do $$
+declare
+  org_b uuid := current_setting('leak_suite.org_b')::uuid;
+  owner_a uuid := current_setting('leak_suite.owner_a')::uuid;
+  owner_b uuid := current_setting('leak_suite.owner_b')::uuid;
+  event_b uuid;
+  day_b date;
+  seen_sets int;
+  seen_totals int;
+  own_totals int;
+  save_err text := null;
+begin
+  select c.event_id, c.occurrence_date into event_b, day_b
+  from public.event_answer_counts c where c.org_id = org_b limit 1;
+  update public.events set ask_head_counts = true where id = event_b;
+
+  set local role authenticated;
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_b)::text, true);
+  select count(*) into own_totals from public.event_head_count_totals(event_b, day_b);
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_a)::text, true);
+  select count(*) into seen_sets from public.event_answer_counts where org_id = org_b;
+  select count(*) into seen_totals from public.event_head_count_totals(event_b, day_b);
+  begin
+    perform public.rsvp_set_for(event_b, day_b, array[owner_a], 'yes', '0', '0', '0');
+  exception when others then
+    save_err := sqlstate;
+  end;
+  reset role;
+
+  insert into tenancy_leak_results
+    select is(own_totals, 1, 'positive control: org B''s owner reads the totals of an org B event');
+  insert into tenancy_leak_results
+    select is(seen_sets, 0, 'org A reads none of org B''s head counts');
+  insert into tenancy_leak_results
+    select is(seen_totals, 0, 'and gets no totals for an org B event');
+  insert into tenancy_leak_results
+    select is(save_err, '42501', 'and cannot save counts on one (42501)');
 end $$;
 
 -- ── Anon write isolation: no public write path remains ──────────────────────

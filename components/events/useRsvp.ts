@@ -4,8 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { nextStatus, shownStatus, type HeldStatuses } from "@/lib/events/householdReply";
+import type { countArgs } from "@/lib/events/headCounts";
 import type { RsvpStatus } from "@/lib/types";
 import { logError } from "@/lib/log";
+
+/** The counts `rsvp_set_for()` stores with a Going reply; one left out keeps its value. */
+export type CountArgs = ReturnType<typeof countArgs>;
 
 export const RSVP_SAVE_FAILED = "Couldn't save your reply. Try again.";
 
@@ -62,7 +66,8 @@ export function useRsvp({ eventId, occurrenceDate, userId, initialStatuses, hous
     setPicked((held) => (held.includes(id) ? held.filter((other) => other !== id) : [...held, id]));
   };
 
-  const writeReply = async (next: RsvpStatus | null): Promise<boolean> => {
+  /** The error's code when the write was refused, null when it saved. */
+  const writeReply = async (next: RsvpStatus | null, counts?: CountArgs): Promise<{ code?: string } | null> => {
     // Both functions raise when they refuse a save, and a clear names only the
     // people it is for, so no error is the proof that it saved.
     const reply = {
@@ -70,19 +75,21 @@ export function useRsvp({ eventId, occurrenceDate, userId, initialStatuses, hous
       _occurrence_date: occurrenceDate,
       ...(next === null ? {} : { _status: next }),
     };
-    const { error } = forHousehold
-      ? await supabase.rpc("rsvp_set_for", { ...reply, _profile_ids: chosenIds })
-      : await supabase.rpc("rsvp_set", reply);
-    if (error) {
-      logError("RSVP write failed", error, { ids: { event: eventId, member: userId } });
-      return false;
-    }
-    return true;
+    const { error } =
+      forHousehold || counts
+        ? await supabase.rpc("rsvp_set_for", { ...reply, _profile_ids: chosenIds, ...counts })
+        : await supabase.rpc("rsvp_set", reply);
+    if (error) logError("RSVP write failed", error, { ids: { event: eventId, member: userId } });
+    return error ? { code: error.code } : null;
   };
 
-  const choose = async (status: RsvpStatus) => {
-    if (saving || chosenIds.length === 0) return;
-    const next = nextStatus(shown, status);
+  /** Saves one answer for everyone chosen, with its counts when given; true once it is stored. */
+  const save = async (
+    next: RsvpStatus | null,
+    counts?: CountArgs,
+    refusal?: (code: string | undefined) => string | null,
+  ): Promise<boolean> => {
+    if (saving || chosenIds.length === 0) return false;
     const withChosen = (statusOf: (id: string) => RsvpStatus | null) => (held: HeldStatuses) => ({
       ...held,
       ...Object.fromEntries(chosenIds.map((id) => [id, statusOf(id)])),
@@ -91,18 +98,24 @@ export function useRsvp({ eventId, occurrenceDate, userId, initialStatuses, hous
     setError(null);
     setStatuses(withChosen(() => next));
     try {
-      if (await writeReply(next)) {
+      const refused = await writeReply(next, counts);
+      if (!refused) {
         // A save can move or clear the reply another date's control on this
         // page shows, and changes Who's coming.
         router.refresh();
-      } else {
-        setStatuses(withChosen((id) => statuses[id] ?? null));
-        setError(RSVP_SAVE_FAILED);
+        return true;
       }
+      setStatuses(withChosen((id) => statuses[id] ?? null));
+      setError(refusal?.(refused.code) ?? RSVP_SAVE_FAILED);
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  return { statuses, chosenIds, shown, toggleChosen, saving, error, choose };
+  const choose = async (status: RsvpStatus) => {
+    await save(nextStatus(shown, status));
+  };
+
+  return { statuses, chosenIds, shown, toggleChosen, saving, error, choose, save, clearError: () => setError(null) };
 }

@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 export type WriteResult = {
   data: string | null;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
 };
 
 export type RsvpWrite = { fn: string; args: Record<string, unknown> };
@@ -63,6 +63,9 @@ export async function mountControl(element: ReactElement) {
       Array.from(container.querySelectorAll<HTMLButtonElement>('[role="group"] button'))
         .filter((b) => b.disabled)
         .map((b) => b.textContent?.trim()),
+    /** The numbers the steppers show, in order. */
+    numbers: () => Array.from(container.querySelectorAll("output")).map((o) => Number(o.textContent)),
+    alerts: () => Array.from(container.querySelectorAll('[role="alert"]')).map((p) => p.textContent),
     text: () => container.textContent ?? "",
     labels: () => buttons().map((b) => b.textContent?.trim()),
     checked: () =>
@@ -74,7 +77,7 @@ export async function mountControl(element: ReactElement) {
         .filter((b) => b.getAttribute("aria-pressed") === "true")
         .map((b) => b.textContent?.trim()),
     async click(label: string) {
-      const button = buttons().find((b) => b.textContent?.trim() === label);
+      const button = buttons().find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
       if (!button) throw new Error(`No button labelled "${label}"`);
       await act(async () => {
         button.click();

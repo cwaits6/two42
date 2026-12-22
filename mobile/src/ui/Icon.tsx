@@ -74,6 +74,7 @@ export const ICONS = {
   menu: { ios: "line.3.horizontal", android: "menu" },
   message: { ios: "message", android: "chat_bubble" },
   messageFilled: { ios: "message.fill", android: "chat_bubble" },
+  minus: { ios: "minus", android: "remove" },
   more: { ios: "ellipsis", android: "more_horiz" },
   moreCircle: { ios: "ellipsis.circle", android: "pending" },
   music: { ios: "music.note", android: "music_note" },

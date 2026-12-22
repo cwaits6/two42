@@ -136,6 +136,34 @@ describe("NewEventForm", () => {
   });
 });
 
+describe("NewEventForm head counts", () => {
+  const OFF = { ask_head_counts: false, allow_others: false, others_limit: 1, ask_childcare: false };
+
+  it("saves them off unless the leader turns them on", async () => {
+    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject(OFF);
+  });
+
+  it("saves what the leader turned on", async () => {
+    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    const { input, type, submit } = await mount();
+    expect(input("allow_others")).toBeNull();
+    for (const id of ["ask_head_counts", "allow_others", "ask_childcare"]) await act(async () => input(id).click());
+    await act(async () => document.querySelector<HTMLElement>('button[aria-label="Increase Others per answer"]')!.click());
+    await type("title", "Supper");
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({
+      ask_head_counts: true,
+      allow_others: true,
+      others_limit: 2,
+      ask_childcare: true,
+    });
+  });
+});
+
 describe("NewEventForm required fields", () => {
   const pick = (label: string) =>
     act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
