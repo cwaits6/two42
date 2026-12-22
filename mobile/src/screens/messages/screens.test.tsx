@@ -819,13 +819,19 @@ describe("New message", () => {
 });
 
 describe("a conversation's details", () => {
-  it("lists the people, a deleted member as such, and says it is end-to-end encrypted", async () => {
+  it("lists the people, and a deleted member as such", async () => {
     const { conversation } = open(view({ kind: "chat", title: "Meal train", name: "Meal train", people: [ann, person("gone", "Deleted member", true)] }));
     await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={jest.fn()} />);
     expect(screen.getByText("Henry Mockingham (you)")).toBeTruthy();
     expect(screen.getByText("Ann Lee")).toBeTruthy();
     expect(screen.getByText("Deleted member")).toBeTruthy();
-    expect(screen.getByText(/^End-to-end encrypted with OpenMLS\. /)).toBeTruthy();
+  });
+
+  it.each(["direct", "chat", "group", "team"] as const)("says only that a %s conversation is end-to-end encrypted", async (kind) => {
+    const { conversation } = open(view({ kind }));
+    await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={jest.fn()} />);
+    expect(within(screen.getByTestId("details-encrypted")).getByText("End-to-end encrypted with OpenMLS")).toBeTruthy();
+    expect(screen.getAllByText(/encrypt|two42|can read|can see/i)).toHaveLength(1);
   });
 
   it("has no Leave chat in a direct message", async () => {
