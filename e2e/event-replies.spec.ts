@@ -476,8 +476,13 @@ test.describe("an event that asks for others coming and childcare", () => {
           const session = page.waitForRequest((r) => r.url().includes("/rpc/rsvp_set"));
           await page.setViewportSize(PHONE);
           await page.goto(CALENDAR);
-          await page.getByRole("link", { name: "Harvest picnic", exact: true }).first().waitFor();
-          await answer(page, page.getByRole("group", { name: "Your reply" }).first(), "Going");
+          // The innermost block holding both is the picnic's own row, whichever event is listed first.
+          const row = page
+            .locator("div")
+            .filter({ has: page.getByRole("link", { name: "Harvest picnic", exact: true }) })
+            .filter({ has: page.getByRole("group", { name: "Your reply" }) })
+            .last();
+          await answer(page, row.getByRole("group", { name: "Your reply" }), "Going");
           const request = await session;
           await page.setViewportSize(viewport);
 
@@ -524,6 +529,9 @@ test.describe("an event that asks for others coming and childcare", () => {
           await save(page);
           await expect(headCount(page)).toContainText("5 adults · 2 kids");
           await expect(headCount(page)).toContainText("Includes 3 others coming");
+          await expect(summary(page)).toHaveText(["Going: You", "Others coming: 1 adult"]);
+          await expect(entries(page)).toHaveCount(0);
+          await expect(page.getByText(/need(s)? childcare$/)).toHaveCount(0);
         });
       });
     });

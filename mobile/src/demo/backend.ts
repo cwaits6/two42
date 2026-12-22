@@ -844,10 +844,10 @@ export function createDemoBackend(): Backend {
   /** Whether the household saved an anniversary, a cleared one included, which replaces the one shown from the church's records. */
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
-  const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
+  const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.series_occurrence_date ?? e.start_time, ZONE)}`;
   /** Who is Going or Maybe on a date: three and two at the potluck, as the seed's rsvps insert sets them, and at the picnic, then what this phone saved. */
-  const repliesTo = (e: Event) => {
-    const saved = new Map([...replies].flatMap(([id, held]) => (held.has(replyId(e)) ? [[id, held.get(replyId(e)) ?? null] as const] : [])));
+  const repliesTo = (e: Event, date = replyId(e)) => {
+    const saved = new Map([...replies].flatMap(([id, held]) => (held.has(date) ? [[id, held.get(date) ?? null] as const] : [])));
     // Seeded names never repeat the member.
     const others = inGroup(e.group_id).filter((p) => p.relationship === "primary" && p.id !== state.session?.user.id);
     const seeded = (from: number, to: number) =>
@@ -889,13 +889,13 @@ export function createDemoBackend(): Backend {
     };
   };
   /** Clears or lowers a household's set once its answers have changed, as the database does. */
-  const settle = (e: Event, id: string) => {
-    const held = setsFor(e);
-    const counts = held.get(setKey(id));
-    if (!counts) return;
-    const going = repliesTo(e).yes.filter((other) => setKey(other) === setKey(id));
-    if (going.length === 0) held.delete(setKey(id));
-    else held.set(setKey(id), settledCounts(counts, going.length, going.filter(isKid).length));
+  const settle = (e: Event, holder: string, date = replyId(e)) => {
+    const held = date === replyId(e) ? setsFor(e) : headCounts.get(date);
+    const counts = held?.get(holder);
+    if (!held || !counts) return;
+    const going = repliesTo(e, date).yes.filter((other) => setKey(other) === holder);
+    if (going.length === 0) held.delete(holder);
+    else held.set(holder, settledCounts(counts, going.length, going.filter(isKid).length));
   };
 
   // What this file holds per account. Runs first, while the account's profile still names its household.
@@ -904,7 +904,11 @@ export function createDemoBackend(): Backend {
     state.deletedAccounts.add(id);
     for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
     replies.delete(id);
-    for (const sets of headCounts.values()) sets.delete(id);
+    for (const [date, sets] of headCounts) {
+      sets.delete(id);
+      const event = events.find((e) => e.id === date.split(":")[0]);
+      if (home && event) settle(event, home, date);
+    }
     for (const [eventId, maker] of eventMakers) if (maker === id) eventMakers.delete(eventId);
     for (const people of praying.values()) people.delete(id);
     const asked = new Set(prayer.filter((r) => r.authorId === id).map((r) => r.id));
@@ -1452,7 +1456,7 @@ export function createDemoBackend(): Backend {
 
     async setReply(viewer, e, status) {
       saveReply(viewer.userId, replyId(e), status);
-      settle(e, viewer.userId);
+      settle(e, setKey(viewer.userId));
       return { ok: true };
     },
 
@@ -1472,7 +1476,7 @@ export function createDemoBackend(): Backend {
         held.set(setKey(viewer.userId), { ...stored, ...askedCounts(counts, settings) });
       }
       for (const id of profileIds) saveReply(id, replyId(e), status);
-      settle(e, viewer.userId);
+      settle(e, setKey(viewer.userId));
       return { ok: true };
     },
 

@@ -339,6 +339,8 @@ declare
   _series uuid;
   _family uuid;
   _counted boolean := num_nonnulls(_others_adults, _others_kids, _childcare_kids) > 0;
+  _asks_others boolean;
+  _asks_childcare boolean;
 begin
   if _me is null or _org is null then
     raise exception 'a reply needs a signed-in person' using errcode = '42501';
@@ -353,7 +355,8 @@ begin
     raise exception 'only a Going answer has counts' using errcode = '22023';
   end if;
 
-  select e.group_id, e.series_id into _group, _series
+  select e.group_id, e.series_id, e.ask_head_counts and e.allow_others, e.ask_head_counts and e.ask_childcare
+    into _group, _series, _asks_others, _asks_childcare
   from public.events e
   where e.id = _event_id and e.org_id = _org and public.is_group_member(e.group_id);
   if not found then
@@ -400,6 +403,19 @@ begin
   -- After the replies, the order the settling triggers take the two in.
   perform public.event_answer_counts_lock(_event_id, _occurrence_date, coalesce(_family, _me));
 
+  -- Only here is a number known to have been sent: the trigger cannot tell a
+  -- lowered one from one it should lower itself, and would store fewer unasked.
+  if _asks_childcare and _childcare_kids > (
+    select count(*) from public.event_going_people(_event_id, _occurrence_date) g
+    where g.is_child and case when _family is null then g.profile_id = _me else g.family_id = _family end
+  ) + (case when _asks_others then coalesce(_others_kids, (
+    select c.others_kids from public.event_answer_counts c
+    where c.org_id = _org and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+      and case when _family is null then c.profile_id = _me else c.family_id = _family end
+  ), 0) else 0 end) then
+    raise exception 'more kids in childcare than are coming' using errcode = 'HC002';
+  end if;
+
   -- Not insert … on conflict: its insert check would read a lower or unchanged
   -- value as a rise from zero, and refuse it.
   update public.event_answer_counts c
@@ -424,7 +440,7 @@ grant execute on function public.rsvp_set_for(uuid, date, uuid[], text, smallint
   to authenticated;
 
 comment on function public.rsvp_set_for(uuid, date, uuid[], text, smallint, smallint, smallint) is
-  'Sets or clears (no _status) the reply of each named person to one date of an event, and on a Going reply the others coming and childcare of the caller''s own household, or of the caller when they have none; a count left out keeps its value. All of it is saved or none. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for no people, no date, counts on another answer or a date edited on its own, and what event_answer_counts_check() raises. The only path that writes another person''s rsvps row or any counts.';
+  'Sets or clears (no _status) the reply of each named person to one date of an event, and on a Going reply the others coming and childcare of the caller''s own household, or of the caller when they have none; a count left out keeps its value. All of it is saved or none. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for no people, no date, counts on another answer or a date edited on its own, HC002 for a sent childcare number above the kids coming, and what event_answer_counts_check() raises. The only path that writes another person''s rsvps row or any counts.';
 
 -- ── The totals ──────────────────────────────────────────────────────────────
 create function public.event_head_count_totals(_event_id uuid, _occurrence_date date)

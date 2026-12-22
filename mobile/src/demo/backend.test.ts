@@ -494,6 +494,26 @@ describe("demo calendar", () => {
     expect((await read()).counts).toEqual(before);
   });
 
+  it("clears a household's counts when its last Going account is deleted", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const read = async () => {
+      const as = (await backend.viewer())!;
+      const [, group] = await backend.memberships(as);
+      const detail = (await backend.event(as, group.groupId, PICNIC, null))!;
+      if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+      return { as, event: detail.event, household: detail.replies.household, counts: detail.replies.headCounts! };
+    };
+    const { event, household } = await read();
+    const spouse = household.find((p) => p.id !== viewer.userId && p.relationship !== "child")!;
+    await backend.setHouseholdReply(viewer, event, [viewer.userId], "yes", { others_adults: 1, others_kids: 1, childcare_kids: 1 });
+    expect(await backend.deleteOwnAccount()).toMatchObject({ kind: "deleted" });
+    await backend.auth.signInWithPassword({ email: "chloe.mockingham@example.test", password: SEED_PASSWORD });
+    const after = await read();
+    expect(after.as.userId).toBe(spouse.id);
+    await backend.setReply(after.as, after.event, "yes");
+    expect((await read()).counts.own).toEqual({ others_adults: 0, others_kids: 0, childcare_kids: 0 });
+  });
+
   it("shows a co-host every household's counts and the childcare number on that event only", async () => {
     const { backend, viewer: leader } = await signIn("zoe.dummyfield@example.test");
     const asHenry = async () => {

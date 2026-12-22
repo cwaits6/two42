@@ -264,6 +264,13 @@ select is(pg_temp.save('chloe', array['kim'], 'no'), '1', 'one kid changes to Ca
 select is(pg_temp.sets(), 'household:0/0/1, own:0/1/1', 'and childcare drops to 1');
 select is(pg_temp.save('henry', array['kim'], 'yes', array[null, null, 2]::int[]), '1', 'a count left out');
 select is(pg_temp.sets(), 'household:0/0/2, own:0/1/1', 'keeps its value');
+select is(pg_temp.save('henry', array['kim'], 'no'), '1', 'with one kid going again');
+select is(pg_temp.save('henry', array['henry'], 'yes', array[0, 2, 3]), '1', 'childcare can cover the other kids');
+select is(pg_temp.save('henry', array['henry'], 'yes', array[0, 0, 2]), 'HC002',
+  'lowering both numbers still refuses childcare above the kids left');
+select is(pg_temp.save('henry', array['henry'], 'yes', array[0, 0, null]::int[]), '1', 'childcare left out');
+select is(pg_temp.sets(), 'household:0/0/1, own:0/1/1', 'is lowered to the kids coming');
+select is(pg_temp.save('henry', array['kim'], 'yes'), '1', 'and both kids go again');
 
 -- ── Settings turned off ─────────────────────────────────────────────────────
 select is(pg_temp.save('henry', array['henry'], 'yes', array[1, 1, 2]), '1', 'a set with others and childcare');

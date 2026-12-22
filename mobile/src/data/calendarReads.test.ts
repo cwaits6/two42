@@ -167,6 +167,14 @@ describe("an event that asks for head counts", () => {
     }
   });
 
+  it("picks out the household's set on a closed date for a viewer no reply names", async () => {
+    const past = { ...asking, start_time: "2020-02-28T18:00:00Z", end_time: "2020-02-28T19:00:00Z" } as Event;
+    const { client, calls } = recordingClient({ ...reads(), events: [ok(past), ok(past)], rsvps: [ok([])] });
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
+    expect(detail?.replies).toMatchObject({ household: [], headCounts: { own: set("f1", null) } });
+    expect(calls).toContainEqual({ table: "profiles", method: "in", args: ["id", ["u1"]] });
+  });
+
   it.each(["event_head_count_totals", "event_answer_counts"])("is unavailable when %s can't be read", async (failed) => {
     const { client } = recordingClient({ ...reads(), [failed]: [{ data: null, error: { message: "boom" } }] });
     expect((await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");

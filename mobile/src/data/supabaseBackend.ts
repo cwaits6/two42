@@ -248,7 +248,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     const goingIds = replies.filter((r) => r.status === "yes").map((r) => r.user_id);
     const maybeIds = replies.filter((r) => r.status === "maybe").map((r) => r.user_id);
     const householdIds = (offered ?? []) as string[];
-    const namedIds = [...new Set([...goingIds, ...maybeIds, ...householdIds])];
+    // The viewer's household picks out their set, even when no list here names them.
+    const namedIds = [...new Set([...goingIds, ...maybeIds, ...householdIds, ...(asks ? [viewer.userId] : [])])];
     let people: ReplySummary["goingNames"] = [];
     if (namedIds.length > 0) {
       const { data, error: peopleError } = await client
