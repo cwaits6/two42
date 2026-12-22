@@ -190,6 +190,55 @@ COMMENT ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_
 
 
 
+CREATE OR REPLACE FUNCTION "public"."can_delete_event"("_event_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.events e
+    join public.events root on root.id = coalesce(e.series_id, e.id) and root.org_id = e.org_id
+    where e.id = _event_id
+      and e.org_id = public.app_current_org_id()
+      and (
+        public.has_group_permission(root.group_id, 'calendar')
+        or (root.created_by = auth.uid() and public.is_group_member(root.group_id))
+      )
+  );
+$$;
+
+
+ALTER FUNCTION "public"."can_delete_event"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_delete_event"("_event_id" "uuid") IS 'True when the caller (auth.uid()) can delete the event or one of its dates, and add or remove its co-hosts: Manage calendar in its group, or the person who made it while they are in the group. Caller and org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."can_manage_event"("_event_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.can_delete_event(_event_id)
+    or exists (
+      select 1
+      from public.events e
+      join public.event_hosts h on h.event_id = coalesce(e.series_id, e.id) and h.org_id = e.org_id
+      where e.id = _event_id
+        and e.org_id = public.app_current_org_id()
+        and h.profile_id = auth.uid()
+        and public.is_group_member(h.group_id)
+    );
+$$;
+
+
+ALTER FUNCTION "public"."can_manage_event"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_manage_event"("_event_id" "uuid") IS 'True when the caller (auth.uid()) can edit the event and use its host tools: everyone can_delete_event() allows, and its co-hosts. Every host tool asks this. Caller and org resolved from auth.uid() only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -1772,6 +1821,24 @@ COMMENT ON FUNCTION "public"."email_quota_consume"("_org_id" "uuid", "_n" intege
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_is_root"("_event_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.events
+    where id = _event_id and org_id = public.app_current_org_id() and series_id is null
+  );
+$$;
+
+
+ALTER FUNCTION "public"."event_is_root"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_is_root"("_event_id" "uuid") IS 'True when the event is in the caller''s church and is not one date of a repeating event. Org resolved from auth.uid() only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_reminder_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_reply_event_id" "uuid") RETURNS TABLE("profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text")
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -1873,6 +1940,47 @@ ALTER FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before
 
 
 COMMENT ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) IS 'Deletes at most _limit of one church''s event reminder passes with an occurrence_date before _before, oldest first, and returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_identity_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+
+  if (new.created_by is distinct from old.created_by
+      or new.group_id is distinct from old.group_id
+      or new.org_id is distinct from old.org_id
+      or new.series_id is distinct from old.series_id
+      or new.series_occurrence_date is distinct from old.series_occurrence_date)
+    and not (public.has_group_permission(old.group_id, 'calendar')
+      and public.has_group_permission(new.group_id, 'calendar')) then
+    raise exception 'only someone with the calendar permission can change whose event this is'
+      using errcode = '42501';
+  end if;
+
+  if (new.recurrence_frequency is distinct from old.recurrence_frequency
+      or new.recurrence_interval is distinct from old.recurrence_interval
+      or new.recurrence_end_mode is distinct from old.recurrence_end_mode
+      or new.recurrence_count is distinct from old.recurrence_count
+      or new.recurrence_until is distinct from old.recurrence_until)
+    and not public.can_delete_event(old.id) then
+    raise exception 'a co-host cannot change how an event repeats' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_identity_guard"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_identity_guard"() IS 'Trigger on events: keeps a host without the calendar permission from changing who made the event, its group or its series, and a co-host from changing how it repeats, which would delete dates. Runs as the caller.';
 
 
 
@@ -11705,6 +11813,22 @@ CREATE TABLE IF NOT EXISTS "public"."event_calendars" (
 ALTER TABLE "public"."event_calendars" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_hosts" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."event_hosts" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_hosts" IS 'The co-hosts of an event, on its root row, so they co-host every date of a repeating event. The person who made it is events.created_by and has no row here. Leaving the group removes the row. Decide access only through can_manage_event() and can_delete_event().';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_reminder_passes" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "event_id" "uuid" NOT NULL,
@@ -14085,6 +14209,11 @@ ALTER TABLE ONLY "public"."event_calendars"
 
 
 
+ALTER TABLE ONLY "public"."event_hosts"
+    ADD CONSTRAINT "event_hosts_pkey" PRIMARY KEY ("event_id", "profile_id");
+
+
+
 ALTER TABLE ONLY "public"."event_reminder_passes"
     ADD CONSTRAINT "event_reminder_passes_event_id_occurrence_date_org_id_key" UNIQUE ("event_id", "occurrence_date", "org_id");
 
@@ -15017,6 +15146,14 @@ CREATE INDEX "event_calendars_org_id_idx" ON "public"."event_calendars" USING "b
 
 
 
+CREATE INDEX "event_hosts_member_idx" ON "public"."event_hosts" USING "btree" ("group_id", "profile_id", "org_id");
+
+
+
+CREATE INDEX "event_hosts_profile_idx" ON "public"."event_hosts" USING "btree" ("profile_id", "org_id");
+
+
+
 CREATE INDEX "event_reminder_passes_org_occurrence_date_idx" ON "public"."event_reminder_passes" USING "btree" ("org_id", "occurrence_date");
 
 
@@ -15842,6 +15979,10 @@ CREATE OR REPLACE TRIGGER "devices_keep_send_count" BEFORE DELETE ON "public"."d
 
 
 
+CREATE OR REPLACE TRIGGER "events_identity_guard" BEFORE UPDATE ON "public"."events" FOR EACH ROW WHEN ((((((((((("old"."created_by" IS DISTINCT FROM "new"."created_by") OR ("old"."group_id" IS DISTINCT FROM "new"."group_id")) OR ("old"."org_id" IS DISTINCT FROM "new"."org_id")) OR ("old"."series_id" IS DISTINCT FROM "new"."series_id")) OR ("old"."series_occurrence_date" IS DISTINCT FROM "new"."series_occurrence_date")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until"))) EXECUTE FUNCTION "public"."events_identity_guard"();
+
+
+
 CREATE OR REPLACE TRIGGER "family_invites_member_without_account_email_lock" BEFORE INSERT OR UPDATE OF "invite_email" ON "public"."family_invites" FOR EACH ROW EXECUTE FUNCTION "public"."member_without_account_email_lock"();
 
 
@@ -16461,6 +16602,26 @@ ALTER TABLE ONLY "public"."event_calendars"
 
 ALTER TABLE ONLY "public"."event_calendars"
     ADD CONSTRAINT "event_calendars_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_hosts"
+    ADD CONSTRAINT "event_hosts_event_fkey" FOREIGN KEY ("event_id", "org_id", "group_id") REFERENCES "public"."events"("id", "org_id", "group_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_hosts"
+    ADD CONSTRAINT "event_hosts_member_fkey" FOREIGN KEY ("group_id", "profile_id", "org_id") REFERENCES "public"."group_members"("group_id", "profile_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_hosts"
+    ADD CONSTRAINT "event_hosts_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_hosts"
+    ADD CONSTRAINT "event_hosts_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -17868,7 +18029,15 @@ CREATE POLICY "Anon can read public settings" ON "public"."site_settings" FOR SE
 
 
 
-CREATE POLICY "Calendar managers can delete events" ON "public"."events" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
+CREATE POLICY "Calendar managers and hosts can insert events" ON "public"."events" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL) AND ("recurrence_frequency" IS NULL) AND "public"."event_is_root"("series_id") AND "public"."can_manage_event"("series_id") AND ((NOT "is_cancelled") OR "public"."can_delete_event"("series_id"))))));
+
+
+
+CREATE POLICY "Calendar managers and hosts can update events" ON "public"."events" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission") OR ("public"."can_manage_event"("id") AND ((NOT "is_cancelled") OR "public"."can_delete_event"("id")))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission") OR ("public"."can_manage_event"("id") AND ((NOT "is_cancelled") OR "public"."can_delete_event"("id"))))));
+
+
+
+CREATE POLICY "Calendar managers and makers can delete events" ON "public"."events" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_delete_event"("id")));
 
 
 
@@ -17876,15 +18045,7 @@ CREATE POLICY "Calendar managers can insert event calendars" ON "public"."event_
 
 
 
-CREATE POLICY "Calendar managers can insert events" ON "public"."events" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
-
-
-
 CREATE POLICY "Calendar managers can update event calendars" ON "public"."event_calendars" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
-
-
-
-CREATE POLICY "Calendar managers can update events" ON "public"."events" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
 
 
 
@@ -17899,6 +18060,16 @@ CREATE POLICY "Church admins can view role changes" ON "public"."role_changes" F
 CREATE POLICY "Contributions read with their supper" ON "public"."supper_contributions" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."suppers" "d"
   WHERE ("d"."id" = "supper_contributions"."supper_id")))));
+
+
+
+CREATE POLICY "Event owners can add co-hosts" ON "public"."event_hosts" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_delete_event"("event_id") AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "event_hosts"."event_id") AND ("e"."org_id" = "event_hosts"."org_id") AND ("e"."series_id" IS NULL) AND ("e"."created_by" IS DISTINCT FROM "event_hosts"."profile_id"))))));
+
+
+
+CREATE POLICY "Event owners can remove co-hosts" ON "public"."event_hosts" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_delete_event"("event_id")));
 
 
 
@@ -17995,6 +18166,10 @@ CREATE POLICY "Group members can read group settings" ON "public"."group_setting
 
 
 CREATE POLICY "Group members can view event calendars" ON "public"."event_calendars" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id")));
+
+
+
+CREATE POLICY "Group members can view event hosts" ON "public"."event_hosts" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id")));
 
 
 
@@ -18648,6 +18823,9 @@ ALTER TABLE "public"."devices" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_calendars" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_hosts" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_reminder_passes" ENABLE ROW LEVEL SECURITY;
 
 
@@ -18796,6 +18974,10 @@ CREATE POLICY "org isolation" ON "public"."devices" AS RESTRICTIVE TO "authentic
 
 
 CREATE POLICY "org isolation" ON "public"."event_calendars" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_hosts" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -19384,6 +19566,18 @@ GRANT ALL ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_ro
 
 
 
+REVOKE ALL ON FUNCTION "public"."can_delete_event"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_delete_event"("_event_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_delete_event"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."can_manage_event"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_manage_event"("_event_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_manage_event"("_event_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") TO "service_role";
@@ -19565,6 +19759,12 @@ GRANT ALL ON FUNCTION "public"."email_quota_consume"("_org_id" "uuid", "_n" inte
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_reminder_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_reply_event_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_reminder_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_reply_event_id" "uuid") TO "service_role";
 
@@ -19572,6 +19772,12 @@ GRANT ALL ON FUNCTION "public"."event_reminder_claim"("_org_id" "uuid", "_event_
 
 REVOKE ALL ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_identity_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_identity_guard"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."events_identity_guard"() TO "service_role";
 
 
 
@@ -20906,6 +21112,11 @@ GRANT SELECT ON TABLE "public"."devices" TO "authenticated";
 GRANT ALL ON TABLE "public"."event_calendars" TO "anon";
 GRANT ALL ON TABLE "public"."event_calendars" TO "authenticated";
 GRANT ALL ON TABLE "public"."event_calendars" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."event_hosts" TO "authenticated";
+GRANT ALL ON TABLE "public"."event_hosts" TO "service_role";
 
 
 
