@@ -14,8 +14,8 @@ const state = vi.hoisted(() => ({
   families: [] as Record<string, unknown>[],
   profiles: [] as Record<string, unknown>[],
   invites: [] as { id: string }[],
-  /** The members without an account a listing may be tied to. */
-  withoutAccount: [] as { id: string }[],
+  /** The people a listing may be tied to. */
+  claimants: [] as { id: string; has_login: boolean }[],
   accountsError: null as { code: string } | null,
 }));
 
@@ -37,10 +37,14 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) => {
       let byId: string[] | null = null;
+      const filters: [string, unknown][] = [];
       const chain = {
         select: () => chain,
         order: () => chain,
-        eq: () => chain,
+        eq: (column: string, value: unknown) => {
+          filters.push([column, value]);
+          return chain;
+        },
         not: () => chain,
         delete: () => ({ eq: async () => ({ error: null }) }),
         update: (values: unknown) => {
@@ -57,7 +61,9 @@ vi.mock("@/lib/supabase/client", () => ({
         then: (resolve: (value: unknown) => void) =>
           resolve({
             data: byId
-              ? state.withoutAccount.filter((p) => byId!.includes(p.id))
+              ? state.claimants.filter(
+                  (p) => byId!.includes(p.id) && filters.every(([column, value]) => p[column as keyof typeof p] === value),
+                )
               : table in TABLES
                 ? state[TABLES[table as keyof typeof TABLES]]
                 : [],
@@ -116,7 +122,7 @@ beforeEach(() => {
   state.families = [FAMILY];
   state.profiles = [];
   state.invites = [];
-  state.withoutAccount = [];
+  state.claimants = [];
   state.accountsError = null;
   fetchMock.mockClear();
   householdUpdate.mockClear();
@@ -239,7 +245,10 @@ describe("HouseholdsManager", () => {
         { ...LIAM, id: "m2", first_name: "Elijah", claimed_profile_id: "eli" },
         { ...LIAM, id: "m3", first_name: "Nora", claimed_profile_id: "nora" },
       ];
-      state.withoutAccount = [{ id: "eli" }];
+      state.claimants = [
+        { id: "eli", has_login: false },
+        { id: "nora", has_login: true },
+      ];
     });
 
     it("names the member in the household, and isn't listed or counted a second time", async () => {

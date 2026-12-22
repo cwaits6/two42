@@ -176,6 +176,22 @@ describe("the household of a member without an account", () => {
     expect(writes.mock.calls[0][1]).not.toHaveProperty("relationship");
   });
 
+  it("sends neither the household nor the relationship when an edit touches neither", async () => {
+    await mount({ family_id: "okafor", relationship: "child" });
+    await submit();
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(writes.mock.calls[0][1]).not.toHaveProperty("family_id");
+    expect(writes.mock.calls[0][1]).not.toHaveProperty("relationship");
+  });
+
+  it("sends only the relationship when only that changed", async () => {
+    await mount({ family_id: "okafor", relationship: "child" });
+    await choose("relationship", "Sibling");
+    await submit();
+    expect(writes.mock.calls[0][1]).toMatchObject({ relationship: "sibling" });
+    expect(writes.mock.calls[0][1]).not.toHaveProperty("family_id");
+  });
+
   it("asks no relationship of someone with an account", async () => {
     db.listings = [listing()];
     await mount({ email: "eli@example.com" }, false);

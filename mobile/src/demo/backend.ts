@@ -1985,7 +1985,7 @@ export function createDemoBackend(): Backend {
       const self = me();
       const id = `f1000000-0000-0000-0000-${String(addedHouseholds.size + 1).padStart(12, "0")}`;
       addedHouseholds.set(id, familyName);
-      profileEdits.set(self.id, { ...profileEdits.get(self.id), family_id: id });
+      profileEdits.set(self.id, { ...profileEdits.get(self.id), family_id: id, relationship: "primary" });
       return { ok: true, id };
     },
 

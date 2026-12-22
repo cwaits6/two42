@@ -324,3 +324,65 @@ grant execute on function public.member_without_account_link_confirm(text, uuid)
 
 comment on function public.member_without_account_link_confirm(text, uuid) is
   'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+
+-- ── Adding your own household ───────────────────────────────────────────────
+-- Someone taken out of a household keeps the relationship they had in it. As
+-- the only person in a household they add, a child could never change it.
+create or replace function public.create_own_household(_family_name text)
+  returns uuid
+  language plpgsql
+  security definer
+  set search_path = ''
+as $$
+declare
+  _uid uuid := auth.uid();
+  _org uuid;
+  _role text;
+  _current_family uuid;
+  _name text := btrim(_family_name);
+  _family_id uuid;
+begin
+  if _uid is null then
+    raise exception 'create_own_household: no signed-in principal'
+      using errcode = '42501';
+  end if;
+
+  -- FOR UPDATE: two concurrent calls from one person serialise here, and the
+  -- second sees the household the first set.
+  select p.org_id, p.role, p.family_id
+    into _org, _role, _current_family
+    from public.profiles p
+   where p.id = _uid
+     for update;
+
+  if _org is null or _role is null or _role not in ('member', 'admin') then
+    raise exception 'create_own_household: caller is not a member'
+      using errcode = '42501';
+  end if;
+
+  if _current_family is not null then
+    raise exception 'create_own_household: caller already belongs to a household'
+      using errcode = 'HH001';
+  end if;
+
+  if _name is null or _name = '' then
+    raise exception 'create_own_household: household name is blank'
+      using errcode = '22023';
+  end if;
+
+  insert into public.family_units (org_id, family_name)
+  values (_org, _name)
+  returning id into _family_id;
+
+  update public.profiles
+     set family_id = _family_id,
+         relationship = 'primary'
+   where id = _uid
+     and org_id = _org;
+
+  return _family_id;
+end;
+$$;
+
+comment on function public.create_own_household(text) is
+  'Creates a household for the signed-in member and puts their profile in it as its primary, returning its id. Tenant anchor: org from auth.uid()''s own profile. Refuses anyone who is not a member or church admin, and anyone already in a household.';

@@ -1612,12 +1612,14 @@ cascade with the church are pinned by `supabase/tests/usage_counts_suite.sql`.
 ## Own household RPC — a definer-function bypass surface
 
 `public.create_own_household(_family_name)`
-(`supabase/migrations/20261128000000_create_own_household.sql`) lets a member
+(`supabase/migrations/20261128000000_create_own_household.sql`, replaced in
+`20261231130000_household_members_without_account.sql`) lets a member
 with no household add one in profile setup. `family_units` has an admin-only
 INSERT policy and the `family_units` read policy hides a household from a member
 until their profile points at it, so the browser can neither insert the row nor
 read its id back. The function inserts the household and sets the caller's
-`profiles.family_id` to it in one transaction, and returns its id.
+`profiles.family_id` to it and `relationship` to `primary` in one transaction,
+and returns its id.
 
 Tenant anchor: the caller's own `profiles` row (`auth.uid()`, read `for update`),
 which resolves the org and the role; no parameter names an org, and the only

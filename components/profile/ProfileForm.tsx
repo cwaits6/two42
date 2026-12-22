@@ -533,12 +533,13 @@ export function ProfileForm({
       ...(moreResult?.columns ?? {}),
     };
 
-    const household = isAdmin
-      ? {
-          family_id: state.family_id || null,
-          ...(placed && relationship ? { relationship } : {}),
-        }
-      : {};
+    // Sent only when changed here, so a form left open can't undo a newer change.
+    const familyId = state.family_id || null;
+    const moved = isAdmin && familyId !== savedFamilyId;
+    const household = {
+      ...(moved ? { family_id: familyId } : {}),
+      ...(placed && relationship && (moved || relationship !== savedRelationship) ? { relationship } : {}),
+    };
 
     const save = async (listingId?: string) => {
       setSaving(true);
@@ -593,7 +594,7 @@ export function ProfileForm({
       }
 
       if (isAdmin) {
-        setSavedFamilyId(state.family_id || null);
+        setSavedFamilyId(familyId);
         setSavedRelationship(placed ? relationship : "");
       }
       // A detail saved blank was removed, so it goes back to its Add button; an edit
@@ -606,7 +607,7 @@ export function ProfileForm({
       onSaved?.();
     };
 
-    if (placed && state.family_id !== savedFamilyId) {
+    if (placed && moved) {
       const { data: listings, error } = await supabase
         .from("family_members")
         .select(LISTING_COLUMNS)

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ReadError } from "./backend";
 import { directoryOrgName } from "./directoryReads";
 import { createSupabaseBackend } from "./supabaseBackend";
-import type { Viewer } from "./types";
+import type { OwnProfile, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
 type Range = [from: number, to: number];
@@ -157,6 +157,28 @@ describe("the directory read", () => {
     const { client, selected } = stubClient(tables({ group_members: failed }));
     expect((await createSupabaseBackend(client).directory(viewer, [])).rosters).toEqual({});
     expect(selected.group_members).toBeUndefined();
+  });
+});
+
+describe("the member's own household", () => {
+  it("marks a member without an account, apart from account holders and people only listed", async () => {
+    const { client, selected } = stubClient({
+      family_units: ok({ id: "h1", family_name: "Miller", phone_profile_id: null }),
+      profiles: ok([
+        { id: "u2", first_name: "Ruth", relationship: "spouse", has_login: true },
+        { id: "u3", first_name: "Eli", relationship: "child", has_login: false },
+      ]),
+      family_members: ok([{ id: "f1", first_name: "Sam", relationship: "child" }]),
+    });
+    const own = await createSupabaseBackend(client).ownHousehold(viewer, { id: "u1", family_id: "h1", relationship: "primary" } as OwnProfile);
+    expect(selected.profiles.split(", ")).toContain("has_login");
+    const people = new Map(own!.people.map((p) => [p.id, p]));
+    expect([...people.keys()].sort()).toEqual(["f1", "u2", "u3"]);
+    expect(people.get("u3")).toMatchObject({ noAccount: true, isMember: true });
+    expect(people.get("u2")!.noAccount).toBe(false);
+    expect(people.get("u2")!.isMember).toBeFalsy();
+    expect(people.get("f1")!.noAccount).toBe(true);
+    expect(people.get("f1")!.isMember).toBeFalsy();
   });
 });
 
