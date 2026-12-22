@@ -231,6 +231,16 @@ for path in \
   mobile/src/screens/EventDetail.test.tsx \
   docs/design/IPHONE-APP.md \
   docs-site/content/docs/run/iphone-app.mdx \
+  "app/g/[groupId]/calendar/[id]/page.tsx" \
+  app/g/_layout.tsx \
+  components/events/RsvpControl.tsx \
+  lib/types.ts \
+  lib/x.native.ts \
+  supabase/migrations/20260803010000_serving_signup_rpc.sql \
+  supabase/seed.sql \
+  e2e/event-replies.spec.ts \
+  some/unknown/path.txt \
+  '"docs-site/public/caf\303\251.png"' \
   mobile/scripts/phone-dev.sh \
   mobile/ios-entitlements.json \
   mobile/.maestro/tabs.yaml \
@@ -258,11 +268,49 @@ for path in \
   .github/workflows/mobile.yml \
   mobile/src/screens/GroupChip.tsx \
   mobile/src/shared/names.ts \
-  "mobile/src/app/(member)/profile/my-profile.tsx" \
-  lib/types.ts \
-  supabase/seed.sql \
-  some/unknown/path.txt; do
+  mobile/src/shared/zone.ts \
+  mobile/src/data/calendarLink.ts \
+  mobile/src/shared/calendarSubscriptionRows.ts \
+  "mobile/src/app/(member)/subscribe-calendar.tsx" \
+  "mobile/src/app/(member)/g/[groupId]/calendar/_layout.tsx" \
+  '"mobile/assets/caf\303\251.png"' \
+  '"mobile/src/shared/caf\303\251.ts"' \
+  "mobile/src/app/(member)/profile/my-profile.tsx"; do
   expect "$path runs every flow but Reduce Transparency" "$pr_everything" "$path"
+done
+
+# Files outside mobile/ add nothing, alone or beside the app's own files.
+web_files=("app/g/[groupId]/calendar/page.tsx" components/events/RsvpControl.tsx lib/types.ts
+  supabase/migrations/20260803010000_serving_signup_rpc.sql supabase/seed.sql e2e/event-replies.spec.ts)
+expect "a list of only web files runs the tab flow only" "$tabs" "${web_files[@]}"
+expect "web files beside a prayer screen run the prayer flow" "$tabs
+$prayer" "${web_files[@]}" "mobile/src/screens/PrayerCard.tsx"
+expect "web files beside an app file the table does not name run every flow" "$pr_everything" \
+  "${web_files[@]}" "mobile/src/shared/names.ts"
+expect "web files beside a file every feature edits run every flow" "$pr_everything" \
+  "${web_files[@]}" "mobile/src/data/backend.ts"
+expect "web files beside this check's workflow run every flow" "$pr_everything" \
+  "${web_files[@]}" ".github/workflows/mobile.yml"
+expect "an app path git quotes runs every flow beside a prayer screen" "$pr_everything" \
+  '"mobile/assets/caf\303\251.png"' "mobile/src/screens/PrayerCard.tsx"
+
+# Event files outside screens/calendar/.
+for file in member/replyChanges.ts shared/replies.ts shared/householdReply.ts screens/EventDetail.tsx \
+  screens/EventRow.tsx screens/addToCalendar.ts data/currentEvents.ts data/eventRange.ts shared/meetings.ts \
+  shared/recurrence.ts shared/deleteEventCopy.ts; do
+  expect "$file runs the events flow and Home's" "$tabs
+$roles
+$events" "mobile/src/$file"
+done
+for file in data/eventColumns.ts shared/eventReminders.ts shared/eventReminderSchedule.ts; do
+  expect "$file runs the events and Group settings flows" "$tabs
+$events
+$group_settings" "mobile/src/$file"
+done
+for file in shared/calendarSharing.ts shared/eventTimes.ts shared/meetingFields.ts shared/datetimeLocal.ts \
+  shared/calendarViewState.ts shared/weekGrid.ts; do
+  expect "$file runs the events flow" "$tabs
+$events" "mobile/src/$file"
 done
 
 # A flow file runs the groups that run it, or that run a flow that runs it.
@@ -336,6 +384,14 @@ check "a new copy with a prayer screen runs the prayer flow" "$(leader_only "$ta
 $prayer")" "$(added_for "A mobile/src/shared/newCopy.ts" "M mobile/src/screens/PrayerCard.tsx")"
 check "a new platform file runs every flow" "$(leader_only "$pr_everything")" \
   "$(added_for "A mobile/src/shared/newCopy.ios.ts" "M mobile/src/screens/PrayerCard.tsx")"
+check "a new event file with no row runs what the rest of the change calls for" "$(leader_only "$tabs
+$prayer")" "$(added_for "A mobile/src/shared/eventExtras.ts" "M mobile/src/screens/PrayerCard.tsx")"
+check "a new event file with no row runs every flow beside only web files" "$(leader_only "$pr_everything")" \
+  "$(added_for "A mobile/src/shared/eventExtras.ts" "M lib/types.ts")"
+check "a new platform file of an event screen runs every flow" "$(leader_only "$pr_everything")" \
+  "$(added_for "A mobile/src/screens/EventDetail.ios.tsx" "M mobile/src/screens/EventDetail.tsx")"
+check "a new image runs every flow" "$(leader_only "$pr_everything")" \
+  "$(added_for "A mobile/assets/new.png" "M mobile/src/screens/PrayerCard.tsx")"
 check "a changed copy the table does not name still runs every flow" "$(leader_only "$pr_everything")" \
   "$(added_for "M mobile/src/shared/newCopy.ts" "M mobile/src/screens/PrayerCard.tsx")"
 expect "without --added a new file the table does not name runs every flow" "$pr_everything" \
@@ -353,6 +409,9 @@ change_list() {
 }
 check "a prayer feature runs the prayer flow alone" "$(leader_only "$tabs
 $prayer")" "$(change_list prayer-actions)"
+check "an events feature in both apps runs the events flow and Home's" "$(leader_only "$tabs
+$roles
+$events")" "$(change_list household-answers)"
 check "a serving teams feature that changes a layout and a shared control runs every flow" \
   "$(leader_only "$pr_everything")" "$(change_list serving-teams)"
 check "a serving teams feature's own files run Serving, Teams, Home and Group settings" "$(leader_only "$tabs
@@ -731,6 +790,25 @@ split_if_worth "this folder: every group" "$HERE" --groups all
 for group in setup $live_groups; do
   split_if_worth "this folder: --groups $group" "$HERE" --groups "$group"
 done
+for file in LICENSE LICENSE-EXCEPTION.md; do
+  [ -f "$HERE/../../$file" ] || fail "$file is at the repository root"
+  printf '%s\n' "$file" >"$tmp/paths"
+  check "this folder: $file runs the licenses flow" "$(live --groups licenses)" "$(live --changed "$tmp/paths")"
+done
+
+# The local check and the workflow choose alike only when both hand this
+# folder's script the changed and the added paths, listed the same way.
+# shellcheck disable=SC2016 # the variables are the text looked for
+{
+  local_check="$HERE/../scripts/ios-local-check.sh"
+  workflow="$HERE/../../.github/workflows/mobile.yml"
+  check "the local check passes both lists" 1 \
+    "$(grep -cF 'selection=(--changed "$out/changed-paths" --added "$out/added-paths")' "$local_check" || true)"
+  check "the local check quotes paths as GitHub's git does" "4 0" \
+    "$(grep -cF 'git -c core.quotePath=true -C "$root" ' "$local_check" || true) $(grep -cE 'git -C "\$root" (diff|ls-files)' "$local_check" || true)"
+  check "the workflow passes both lists each time it chooses flows" "2 2" \
+    "$(grep -cF -- '--changed "$RUNNER_TEMP/changed-paths"' "$workflow" || true) $(grep -F -A1 -- '--changed "$RUNNER_TEMP/changed-paths"' "$workflow" | grep -cF -- '--added "$RUNNER_TEMP/added-paths"' || true)"
+}
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

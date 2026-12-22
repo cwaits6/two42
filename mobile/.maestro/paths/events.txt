@@ -1,2 +1,25 @@
+# Event files outside screens/calendar/. The roles flow shows Home, which uses
+# some of them or opens the event page that does; Group settings uses others.
+# Exact names: a new .ios or .native file must still run every group.
+events roles|mobile/src/member/replyChanges.ts
+events roles|mobile/src/screens/EventDetail.tsx
+events roles|mobile/src/screens/EventRow.tsx
+events roles|mobile/src/screens/addToCalendar.ts
+events roles|mobile/src/data/currentEvents.ts
+events roles|mobile/src/data/eventRange.ts
+events roles|mobile/src/shared/replies.ts
+events roles|mobile/src/shared/householdReply.ts
+events roles|mobile/src/shared/meetings.ts
+events roles|mobile/src/shared/recurrence.ts
+events roles|mobile/src/shared/deleteEventCopy.ts
+events group-settings|mobile/src/data/eventColumns.ts
+events group-settings|mobile/src/shared/eventReminders.ts
+events group-settings|mobile/src/shared/eventReminderSchedule.ts
+events|mobile/src/shared/calendarSharing.ts
+events|mobile/src/shared/eventTimes.ts
+events|mobile/src/shared/meetingFields.ts
+events|mobile/src/shared/datetimeLocal.ts
+events|mobile/src/shared/calendarViewState.ts
+events|mobile/src/shared/weekGrid.ts
 events roles|mobile/src/data/eventWrites*
 events roles|mobile/src/demo/eventWrites*

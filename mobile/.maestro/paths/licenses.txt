@@ -3,3 +3,6 @@ licenses|mobile/src/licenses/*
 licenses|mobile/scripts/licenses/*
 licenses|mobile/src/app/(member)/profile/licenses*
 licenses|mobile/src/app/(member)/profile/index*
+# The page shows both, and the app's build reads them from the repository root.
+licenses|LICENSE
+licenses|LICENSE-EXCEPTION.md
