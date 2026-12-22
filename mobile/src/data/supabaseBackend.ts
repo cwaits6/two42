@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
+import { eventRootId } from "@/shared/coHosts";
 import { colorOrDefault } from "@/shared/groups";
 import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
 import { expandOccurrences } from "@/shared/recurrence";
@@ -75,6 +76,7 @@ import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingSta
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
+import { createSupabaseEventHosts, readEventAccess, readEventHosts, type EventAccess } from "./eventHosts";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
@@ -265,6 +267,25 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       return await replySummary(viewer, groupId, event);
     } catch (error) {
       if (error instanceof ReadError) return "unavailable";
+      throw error;
+    }
+  }
+
+  // Hosts that can't be read, or a check that fails, still show the event too.
+  async function hostsOrUnavailable(viewer: Viewer, groupId: string, event: Event): Promise<EventDetail["hosts"]> {
+    try {
+      return await readEventHosts(client, viewer, groupId, eventRootId(event));
+    } catch (error) {
+      if (error instanceof ReadError) return "unavailable";
+      throw error;
+    }
+  }
+
+  async function accessOrNone(event: Event): Promise<EventAccess> {
+    try {
+      return await readEventAccess(client, event.id);
+    } catch (error) {
+      if (error instanceof ReadError) return { canEdit: false, canDelete: false };
       throw error;
     }
   }
@@ -509,7 +530,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .maybeSingle();
       // The group name is only the event's label; the event still shows without it.
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
-      return { event, groupName: group?.name ?? "", replies: await repliesOrUnavailable(viewer, groupId, event) };
+      const [replies, hosts, access] = await Promise.all([
+        repliesOrUnavailable(viewer, groupId, event),
+        hostsOrUnavailable(viewer, groupId, event),
+        accessOrNone(event),
+      ]);
+      return { event, groupName: group?.name ?? "", replies, hosts, access };
     },
 
     async setReply(viewer, event, status): Promise<WriteResult> {
@@ -849,6 +875,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseSupper(client),
     ...createSupabaseSupperLeader(client),
     ...createSupabaseEventWrites(client),
+    ...createSupabaseEventHosts(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseGroupSettings(client),

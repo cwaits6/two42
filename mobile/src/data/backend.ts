@@ -1,6 +1,7 @@
 import type { AuthPort } from "@/auth/session";
 import type { WebSignInBackend } from "@/auth/webSignIn";
 import type { AboutChanges } from "@/shared/aboutChanges";
+import type { EventHosts } from "@/shared/coHosts";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
@@ -17,6 +18,7 @@ import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice
 import type { ChurchAdminBackend } from "./churchAdminBackend";
 import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
 import type { ChurchSettingsBackend } from "./churchSettingsBackend";
+import type { EventAccess, EventHostsBackend } from "./eventHosts";
 import type { EventWritesBackend } from "./eventWrites";
 import type { FundWritesBackend } from "./fundWrites";
 import type { LessonWritesBackend } from "./lessonWrites";
@@ -81,8 +83,17 @@ export type WriteResult =
 /** A posted comment's id and time, for the thread to show it without reading the wall again. */
 export type CommentPosted = ({ ok: true } & PostedPrayerComment) | { ok: false; message: string };
 
-/** `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read. */
-export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | "unavailable" | null };
+/**
+ * `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read;
+ * so are `hosts`. `access` allows nothing when it couldn't be checked.
+ */
+export type EventDetail = {
+  event: Event;
+  groupName: string;
+  replies: ReplySummary | "unavailable" | null;
+  hosts: EventHosts | "unavailable";
+  access: EventAccess;
+};
 
 /** The message is shown as is, so it is always copy, never server text. */
 export type CalendarLinkToken = { ok: true; token: string } | { ok: false; message: string };
@@ -236,4 +247,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventHostsBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

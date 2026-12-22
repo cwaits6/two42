@@ -919,6 +919,37 @@ lets its holder grant a permission or leadership. Pinned by
 `supabase/tests/group_permissions_suite.sql` and
 `supabase/tests/prayer_team_suite.sql`.
 
+## Event hosts — definer-function bypass surfaces
+
+`20261231100000_event_hosts.sql` adds `event_hosts`, an event's co-hosts, and
+three `SECURITY DEFINER` functions. Each is `stable`, sets `search_path = ''`,
+schema-qualifies everything, takes only an event id, resolves the org from
+`app_current_org_id()` and requires the event's own `org_id` to equal it, writes
+nothing, and is revoked from `public` and `anon` and granted to
+`authenticated`. The first two resolve the caller from `auth.uid()` and decide on
+the event's root row, `coalesce(series_id, id)`.
+
+- `can_delete_event(_event_id)`: the `calendar` permission in the event's
+  group, or the root's `created_by` while they are in the group. It decides
+  deleting an event, cancelling one of its dates and changing its co-hosts.
+- `can_manage_event(_event_id)`: everyone above, or a co-host in the root's
+  `event_hosts` rows. It decides editing an event, saving one of its dates and
+  writing its images, and every later host tool asks it.
+- `event_is_root(_event_id)`: the event is not one date of a series. The
+  `events` insert policy asks it because a policy on `events` that reads
+  `events` recurses.
+
+`events_identity_guard()` is a `BEFORE UPDATE` trigger on `events` that runs as
+the caller. A row policy can't compare the new row with the old one, so the
+trigger refuses (`42501`) a client without the `calendar` permission who changes
+`created_by`, the group, the org or the series, and a co-host who changes how the
+event repeats. Without it a co-host could name themselves the maker, or shorten
+the series, and so delete dates. It lets through any role but
+`authenticated`, which is how `delete_person()` and foreign-key actions clear
+`created_by`.
+
+Pinned by `supabase/tests/event_hosts_suite.sql`.
+
 ## Team permissions — definer-function bypass surfaces
 
 `20261228000000_team_permissions.sql` adds `team_permissions`: a permission a

@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WHOLE_EVENT_LINE } from "@/lib/events/coHosts";
 import type { Event } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -9,6 +10,10 @@ import type { Event } from "@/lib/types";
 const update = vi.fn();
 const remove = vi.fn();
 let search = new URLSearchParams();
+type SectionProps = { coHosts: { id: string }[] | null; canChange: boolean; onChange: (change: (held: { id: string }[]) => { id: string }[]) => void };
+let section: SectionProps | null = null;
+
+vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -25,6 +30,12 @@ vi.mock("@/components/events/ReminderField", () => ({
     createElement("button", { type: "button", id: "reminder", onClick: () => onChange(0) }),
 }));
 // The dialog's own choices are covered by its test; this stands in for confirming it.
+vi.mock("./CoHostsSection", () => ({
+  CoHostsSection: (props: SectionProps) => {
+    section = props;
+    return createElement("h2", null, "Co-hosts");
+  },
+}));
 vi.mock("./DeleteEventDialog", () => ({
   DeleteEventDialog: ({ onDeleteAll }: { onDeleteAll: () => Promise<void> }) =>
     createElement("button", { type: "button", id: "confirm-delete", onClick: () => onDeleteAll() }),
@@ -92,7 +103,7 @@ afterEach(() => {
   }
 });
 
-async function mount(shown: Event = event) {
+async function mount(shown: Event = event, canDelete = true) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -105,6 +116,8 @@ async function mount(shown: Event = event) {
         timeZone: "America/Chicago",
         groupSharing: { joinDetails: false, notes: true, location: true },
         groupRemindersOff: false,
+        coHosts: shown.series_id ? null : [],
+        canDelete,
       })
     )
   );
@@ -114,6 +127,9 @@ async function mount(shown: Event = event) {
     );
   return { container, submit };
 }
+
+const pickScope = (container: HTMLElement, scope: "This date only" | "Every date") =>
+  act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === scope)!.click());
 
 describe("EditEventForm calendar subscriptions", () => {
   it("leaves an event's choices alone when the section is not changed", async () => {
@@ -197,6 +213,12 @@ describe("EditEventForm on a moved date", () => {
     expect(Object.keys(row).filter((key) => key.startsWith("meeting_"))).toEqual([]);
   });
 
+  it("shows the whole-event line and no Co-hosts", async () => {
+    const { container } = await mount(moved);
+    expect(container.textContent).toContain(WHOLE_EVENT_LINE);
+    expect([...container.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("Co-hosts");
+  });
+
   it("deletes the date by cancelling it, so the series date it replaced stays gone", async () => {
     const { container } = await mount(moved);
     await act(async () => container.querySelector<HTMLElement>("#confirm-delete")!.click());
@@ -240,6 +262,22 @@ describe("EditEventForm on every date of a repeating event", () => {
     });
   });
 
+  it("shows Co-hosts for every date, and the whole-event line in its place for this date only", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container } = await mount(series);
+    expect(container.textContent).toContain("Co-hosts");
+    expect(container.textContent).not.toContain(WHOLE_EVENT_LINE);
+    await act(async () => section!.onChange((held) => [...held, { id: "u3" }]));
+
+    await pickScope(container, "This date only");
+    expect([...container.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("Co-hosts");
+    expect(container.textContent).toContain(WHOLE_EVENT_LINE);
+
+    // A co-host added before the switch is still listed after it.
+    await pickScope(container, "Every date");
+    expect(section!.coHosts).toEqual([{ id: "u3" }]);
+  });
+
   it("writes no time when only the title is changed", async () => {
     search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
     const { submit } = await mount(series);
@@ -247,5 +285,20 @@ describe("EditEventForm on every date of a repeating event", () => {
     const row = update.mock.calls[0][0] as Record<string, unknown>;
     expect(row).not.toHaveProperty("start_time");
     expect(row).not.toHaveProperty("end_time");
+  });
+});
+
+describe("EditEventForm for a co-host", () => {
+  it("has no Delete event, and co-hosts they can only read", async () => {
+    const { container } = await mount(event, false);
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Delete event");
+    expect(container.querySelector("#confirm-delete")).toBeNull();
+    expect(section!.canChange).toBe(false);
+  });
+
+  it("offers both to someone who can delete the event", async () => {
+    const { container } = await mount();
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toContain("Delete event");
+    expect(section!.canChange).toBe(true);
   });
 });

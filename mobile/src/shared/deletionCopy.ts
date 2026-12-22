@@ -71,7 +71,7 @@ export const DOWNLOAD_COVERS =
   "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.";
 
 export const DOWNLOAD_LEAVES_OUT =
-  "It doesn't include your photo, prayers you responded to, funds you're second on, requests to join a group, your teacher listing, your calendar links, anything you added for a group, like events and announcements, or what was said in Messages, which only your phone can open: export that in the iPhone app.";
+  "It doesn't include your photo, prayers you responded to, funds you're second on, events you co-host, requests to join a group, your teacher listing, your calendar links, anything you added for a group, like events and announcements, or what was said in Messages, which only your phone can open: export that in the iPhone app.";
 
 export interface DeletionCopy {
   title: string;

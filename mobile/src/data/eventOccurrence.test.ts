@@ -24,6 +24,7 @@ function stubClient(single: Event, list: Event[], other: Result): SupabaseClient
   return {
     from: (table: string) =>
       query(() => (table === "events" ? { data: list, error: null } : other)),
+    rpc: async () => ({ data: false, error: null }),
   } as unknown as SupabaseClient;
 }
 
@@ -61,6 +62,8 @@ const series = {
   series_id: null,
   series_occurrence_date: null,
   is_cancelled: false,
+  created_by: null,
+  event_hosts: [],
 } as unknown as Event;
 
 const cancelledSecondWeek = {
