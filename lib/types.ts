@@ -170,6 +170,8 @@ export interface Event {
   end_time: string | null;
   calendar_id: string | null;
   is_rsvp_enabled: boolean;
+  /** Whether the group sees who answered. A moved date follows its series: its own value is never read. */
+  show_attendee_list: boolean;
   created_by: string | null;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)

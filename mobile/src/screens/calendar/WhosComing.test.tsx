@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react-native";
+import { render, screen, within } from "@testing-library/react-native";
 
 import type { ReplySummary, Viewer } from "@/data/types";
 
-import { comingCount, comingLists, WhosComing } from "./WhosComing";
+import { withHouseholdReply } from "./householdReplies";
+import { comingLists, WhosComing } from "./WhosComing";
 
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 
@@ -50,12 +51,6 @@ describe("Who's coming", () => {
     expect(screen.queryByText("Who’s coming")).toBeNull();
   });
 
-  it("leaves out a count that is none", () => {
-    expect(comingCount(3, 0)).toBe("3 going");
-    expect(comingCount(0, 2)).toBe("2 maybe");
-    expect(comingCount(0, 0)).toBe("");
-  });
-
   it("places the member's own row from their answer, wherever the read had them", () => {
     const read = replies({
       going: 2,
@@ -76,5 +71,61 @@ describe("Who's coming", () => {
 
   it("reads a summary with no Maybe names as none", () => {
     expect(comingLists(replies({ going: 1, goingNames: [person("u2", "Ada", "Stone")] }), viewer).maybe).toEqual([]);
+  });
+});
+
+describe("Who's coming with the names kept back", () => {
+  it("shows the counts and no names, the member's and their household's included", async () => {
+    await render(
+      <WhosComing
+        viewer={viewer}
+        replies={replies({
+          going: 3,
+          maybe: 1,
+          mine: "yes",
+          namesHidden: true,
+          household: [{ ...person("u5", "Ben", "Lopez"), status: "yes" }],
+        })}
+      />,
+    );
+    expect(screen.getByText("Who’s coming")).toBeTruthy();
+    expect(screen.getByText("3 going · 1 maybe")).toBeTruthy();
+    expect(screen.queryByText(/Lopez/)).toBeNull();
+  });
+
+  it("shows nothing when nobody has answered Going or Maybe", async () => {
+    await render(<WhosComing viewer={viewer} replies={replies({ namesHidden: true })} />);
+    expect(screen.queryByText("Who’s coming")).toBeNull();
+  });
+});
+
+describe("Who's coming for a host", () => {
+  const home = (id: string, first: string, family_id: string | null, last = "Lopez") => ({ ...person(id, first, last), family_id });
+  const hosted = replies({
+    going: 4,
+    goingNames: [home("u2", "Ada", null, "Stone"), home("u5", "Ben", "f1"), home("u6", "Cy", null)],
+    mine: null,
+    household: [{ ...home("u1", "Maya", "f1"), status: null }, { ...home("u5", "Ben", "f1"), status: "yes" }],
+    host: { no: 1, noReply: 1, noNames: [home("u7", "Ada", null, "Hart")], noReplyNames: [home("u1", "Maya", "f1")] },
+  });
+  const inList = (heading: string) =>
+    within(screen.getByTestId(`attendees-${heading}`)).getAllByText(/^(Ada|Ben|Cy|Maya) /).map((node) => node.props.children);
+
+  it("lists every answer by last name, with a count that keeps an answer it can't name", async () => {
+    await render(<WhosComing viewer={viewer} replies={hosted} />);
+    expect(screen.getByText("4 going · 1 can't go · 1 no reply yet")).toBeTruthy();
+    expect(inList("Going")).toEqual(["Ben Lopez", "Cy Lopez", "Ada Stone"]);
+    expect(inList("Can't go")).toEqual(["Ada Hart"]);
+    expect(inList("No reply yet")).toEqual(["Maya Lopez"]);
+    expect(screen.queryByTestId("attendees-Maybe")).toBeNull();
+    expect(screen.queryByTestId("household-entry")).toBeNull();
+  });
+
+  it("puts the host with their household once they answer the same, and leaves a hidden person apart", async () => {
+    await render(<WhosComing viewer={viewer} replies={withHouseholdReply(hosted, "u1", ["u1"], "yes")} />);
+    expect(screen.getByText("5 going · 1 can't go")).toBeTruthy();
+    const entry = within(screen.getByTestId("household-entry"));
+    expect(entry.getAllByText(/Lopez$/).map((node) => node.props.children)).toEqual(["Ben Lopez", "Maya Lopez"]);
+    expect(screen.queryByTestId("attendees-No reply yet")).toBeNull();
   });
 });

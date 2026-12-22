@@ -2,7 +2,8 @@
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
 # button and no event actions. A leader and the church admin lead the group
 # the app opens on, so they add an event, edit its title from the event's
-# menu, add a co-host there and remove them, and delete the event again, with a
+# menu, add a co-host there and remove them, keep who's coming from the group,
+# which a host still sees in full, and delete the event again, with a
 # screenshot of the form, the menu, the co-hosts and the delete confirmation.
 # The member and the leader each have a spouse in the group and answer the event
 # for both of them; the church admin has no household and gets no chooser. SHOT
@@ -110,6 +111,16 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           notVisible: "Remove Henry Mockingham"
           timeout: 10000
+      - scrollUntilVisible:
+          element:
+            id: "event-show-attendees"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-show-attendees"
+      - takeScreenshot: ${SHOT}-5d-names-kept-back
       - tapOn: "Save"
       - extendedWaitUntil:
           visible: "Practice potluck"
@@ -154,11 +165,24 @@ appId: app.two42.mobile
           selected: true
       - scrollUntilVisible:
           element:
-            text: "2 going"
+            text: "2 going.*"
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
       - takeScreenshot: ${SHOT}-household-2-both-going
+      - runFlow:
+          when:
+            true: ${ROLE == 'leader'}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "attendees-No reply yet"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 10
+            - assertVisible:
+                id: "household-entry"
+            - takeScreenshot: ${SHOT}-household-2b-attendee-list
       - scrollUntilVisible:
           element:
             id: "reply-for-you"

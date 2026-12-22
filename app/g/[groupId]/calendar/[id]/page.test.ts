@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import type { AttendeeLists } from "@/lib/events/attendees";
 import type { EventHosts } from "@/lib/events/coHosts";
 
 type Result = { data: unknown; error: { code: string; message: string } | null };
@@ -10,7 +11,11 @@ const UPCOMING = new Date(Date.now() + 7 * 86400000).toISOString();
 let rsvps: Result;
 let access: { canManage: boolean; canDelete: boolean } | "failed";
 let hosts: EventHosts | null;
+/** The event's group, hidden members included. */
+let people: Result;
+/** What the viewer's own profile read returns for someone outside it. */
 let profiles: Result;
+let counts: Result;
 let household: Result;
 let rpcCalls: { fn: string; args: unknown }[];
 let namesAsked: string[] | null;
@@ -24,6 +29,7 @@ const EVENT = {
   start_time: UPCOMING,
   end_time: null,
   is_rsvp_enabled: true,
+  show_attendee_list: true,
   is_cancelled: false,
   recurrence_frequency: null,
   series_id: null,
@@ -41,6 +47,8 @@ let edited: Result;
 let replyFilter: string | null;
 let editedOrder: string[];
 
+const page = (result: Result, from: number): Result => (from > 0 && !result.error ? { data: [], error: null } : result);
+
 function from(table: string) {
   let id: string | null = null;
   const chain = {
@@ -50,15 +58,18 @@ function from(table: string) {
       return chain;
     },
     order: (column: string) => {
-      editedOrder.push(column);
+      if (table === "events") editedOrder.push(column);
       return chain;
     },
-    maybeSingle: () =>
-      Promise.resolve({ data: table === "events" && id ? (events[id] ?? null) : null, error: null }),
+    maybeSingle: () => {
+      const data = table === "events" && id ? (events[id] ?? null) : null;
+      return Promise.resolve({ data, error: null });
+    },
     or: (filter: string) => {
       replyFilter = filter;
-      return Promise.resolve(rsvps);
+      return chain;
     },
+    range: (start: number) => Promise.resolve(page(rsvps, start)),
     in: (_column: string, ids: string[]) => {
       namesAsked = ids;
       return Promise.resolve(profiles);
@@ -70,7 +81,15 @@ function from(table: string) {
 
 function rpc(fn: string, args: unknown) {
   rpcCalls.push({ fn, args });
-  return Promise.resolve(household);
+  const result = { my_household_profile_ids: household, event_group_people: people, event_reply_counts: counts }[fn];
+  if (!result) throw new Error(`unexpected rpc ${fn}`);
+  const chain = {
+    order: () => chain,
+    range: (start: number) => Promise.resolve(page(result, start)),
+    maybeSingle: () => Promise.resolve(result),
+    then: (resolve: (r: Result) => unknown) => resolve(result),
+  };
+  return chain;
 }
 
 vi.mock("next/navigation", () => ({
@@ -161,7 +180,7 @@ const EDITED = {
 const SUNDAY_DAY = dayKey(SUNDAY, "America/New_York");
 
 const GOING = { event_id: "e1", user_id: "u2", status: "yes", occurrence_date: null };
-const PERSON = { id: "u2", first_name: "Ruth", last_name: null, preferred_name: null, avatar_url: null };
+const PERSON = { id: "u2", first_name: "Ruth", last_name: null, preferred_name: null, suffix: null, avatar_url: null, family_id: null };
 
 beforeEach(() => {
   events = { e1: EVENT, s1: SERIES, x1: EDITED };
@@ -171,7 +190,9 @@ beforeEach(() => {
   access = { canManage: false, canDelete: false };
   hosts = { maker: null, coHosts: [] };
   rsvps = { data: [GOING], error: null };
-  profiles = { data: [PERSON], error: null };
+  people = { data: [PERSON], error: null };
+  profiles = { data: [], error: null };
+  counts = { data: { going: 0, maybe: 0 }, error: null };
   household = { data: ["u1"], error: null };
   rpcCalls = [];
   namesAsked = null;
@@ -195,7 +216,7 @@ describe("EventDetailPage replies", () => {
   });
 
   it("shows the replies as unavailable when the read of who's coming fails", async () => {
-    profiles = { data: null, error: FAILED };
+    people = { data: null, error: FAILED };
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
     expect(types).not.toContain(EventAnswer);
@@ -214,23 +235,15 @@ describe("EventDetailPage household", () => {
   it("hands the answer block who the member can answer for and what each answered, Can't go included", async () => {
     household = { data: ["u1", "u3"], error: null };
     rsvps = { data: [GOING, { ...GOING, user_id: "u3", status: "no" }], error: null };
-    profiles = {
+    people = {
       data: [PERSON, { ...PERSON, id: "u1", first_name: "Henry" }, { ...PERSON, id: "u3", first_name: "Chloe" }],
       error: null,
     };
     const props = await answerProps();
-    expect(rpcCalls).toEqual([{ fn: "my_household_profile_ids", args: { _group_id: "g1" } }]);
+    expect(rpcCalls).toContainEqual({ fn: "my_household_profile_ids", args: { _group_id: "g1" } });
     expect(props.userId).toBe("u1");
     expect(props.people.map((p) => [p.id, p.first_name])).toEqual([["u1", "Henry"], ["u3", "Chloe"]]);
     expect(props.statuses).toEqual({ u1: null, u3: "no" });
-  });
-
-  it("reads names once, and lists only the people coming under Who's coming", async () => {
-    household = { data: ["u1", "u2", "u3"], error: null };
-    const elements = await render();
-    expect(namesAsked).toEqual(["u2", "u1", "u3"]);
-    const strip = elements.find((e) => e.type === AttendeeStrip)?.props as { attendees: { id: string }[] };
-    expect(strip.attendees.map((a) => a.id)).toEqual(["u2"]);
   });
 
   it("shows the replies as unavailable, not as a household of one, when the household read fails", async () => {
@@ -244,9 +257,87 @@ describe("EventDetailPage household", () => {
     events.e1 = { ...EVENT, start_time: new Date(Date.now() - 7 * 86400000).toISOString() };
     household = { data: null, error: FAILED };
     const types = await renderedTypes();
-    expect(rpcCalls).toEqual([]);
+    expect(rpcCalls.map((call) => call.fn)).not.toContain("my_household_profile_ids");
     expect(types).not.toContain(EventAnswer);
     expect(types).toContain(AttendeeStrip);
+  });
+});
+
+describe("EventDetailPage who's coming", () => {
+  const person = (id: string, family_id: string | null = null) => ({ ...PERSON, id, first_name: id, last_name: id, family_id });
+  const answer = (user_id: string, status: string) => ({ ...GOING, user_id, status });
+  const strip = async (id?: string) =>
+    (await render(id)).find((e) => e.type === AttendeeStrip)?.props as { lists: AttendeeLists; view: string } | undefined;
+  const shown = (lists: AttendeeLists) =>
+    Object.fromEntries(Object.entries(lists).map(([key, l]) => [key, [l.count, l.people.map((p) => p.id)]]));
+
+  beforeEach(() => {
+    household = { data: ["u1", "spouse"], error: null };
+    people = { data: [person("u1"), person("spouse"), person("hidden"), person("quiet")], error: null };
+    rsvps = { data: [answer("spouse", "yes"), answer("hidden", "maybe"), answer("left", "yes"), answer("u1", "no")], error: null };
+  });
+
+  it("gives a host every answer and who hasn't answered, whatever the setting", async () => {
+    access = { canManage: true, canDelete: false };
+    events.e1 = { ...EVENT, show_attendee_list: false };
+    const props = (await strip())!;
+    expect(props.view).toBe("host");
+    expect(shown(props.lists)).toEqual({ going: [2, ["spouse"]], maybe: [1, ["hidden"]], no: [1, ["u1"]], noReply: [1, ["quiet"]] });
+    expect(rpcCalls.map((call) => call.fn)).not.toContain("event_reply_counts");
+  });
+
+  it("shows a host the list before anyone has answered", async () => {
+    access = { canManage: true, canDelete: false };
+    rsvps = { data: [], error: null };
+    expect((await strip())!.lists.noReply.count).toBe(4);
+  });
+
+  it("gives a member the names, and passes on no one who can't go or hasn't answered", async () => {
+    const props = (await strip())!;
+    expect(props.view).toBe("names");
+    expect(shown(props.lists)).toEqual({ going: [2, ["spouse"]], maybe: [1, ["hidden"]], no: [0, []], noReply: [0, []] });
+  });
+
+  it("names someone who left only when the viewer can read them, and drops a hidden person's household", async () => {
+    profiles = { data: [{ ...person("left", "f1"), is_unlisted: true }], error: null };
+    const { lists } = (await strip())!;
+    expect(namesAsked).toEqual(["left"]);
+    expect(lists.going.people.map((p) => [p.id, p.family_id])).toEqual([["left", null], ["spouse", null]]);
+  });
+
+  it("gives a member the event's counts alone with the setting off, and keeps the household's answers", async () => {
+    events.e1 = { ...EVENT, show_attendee_list: false };
+    rsvps = { data: [answer("spouse", "yes"), answer("u1", "no")], error: null };
+    counts = { data: { going: 5, maybe: 2 }, error: null };
+    const elements = await render();
+    const props = elements.find((e) => e.type === AttendeeStrip)!.props as { lists: AttendeeLists; view: string };
+    expect(props.view).toBe("counts");
+    expect(shown(props.lists)).toEqual({ going: [5, []], maybe: [2, []], no: [0, []], noReply: [0, []] });
+    const own = elements.find((e) => e.type === EventAnswer)!.props as { statuses: Record<string, string | null> };
+    expect(own.statuses).toEqual({ u1: "no", spouse: "yes" });
+  });
+
+  it("shows no Who's coming with the setting off and nobody coming, and an error when the counts fail", async () => {
+    events.e1 = { ...EVENT, show_attendee_list: false };
+    expect(await strip()).toBeUndefined();
+    counts = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(types).toContain(ErrorState);
+    expect(types).not.toContain(AttendeeStrip);
+  });
+
+  it("takes a moved date's setting from its series, and counts its answers there", async () => {
+    events.s1 = { ...SERIES, show_attendee_list: false };
+    counts = { data: { going: 1, maybe: 0 }, error: null };
+    expect((await strip("x1"))!.view).toBe("counts");
+    expect(rpcCalls).toContainEqual({ fn: "event_reply_counts", args: { _event_id: "s1", _date: SUNDAY_DAY } });
+  });
+
+  it("trusts no setting of a moved date whose series can't be read", async () => {
+    delete events.s1;
+    const types = (await render("x1")).map((e) => e.type);
+    expect(types).toContain(ErrorState);
+    expect(types).not.toContain(AttendeeStrip);
   });
 });
 

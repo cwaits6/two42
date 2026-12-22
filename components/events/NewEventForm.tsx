@@ -27,6 +27,7 @@ import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { ReminderField } from "@/components/events/ReminderField";
+import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
 import { nextWholeHour } from "@/components/events/eventTimes";
@@ -91,6 +92,7 @@ export function NewEventForm({
 }: NewEventFormProps) {
   const [loading, setLoading] = useState(false);
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
+  const [showAttendees, setShowAttendees] = useState(true);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<RecurrenceFrequency>("weekly");
   const [recurrenceEndMode, setRecurrenceEndMode] = useState<RecurrenceEndMode>("never");
@@ -191,6 +193,7 @@ export function NewEventForm({
       group_id: groupId,
       calendar_id: resolvedCalendarId,
       is_rsvp_enabled: isRsvpEnabled,
+      show_attendee_list: showAttendees,
       created_by: user?.id,
       recurrence_frequency: isRecurring ? recurrenceFrequency : null,
       recurrence_interval: 1,
@@ -283,6 +286,7 @@ export function NewEventForm({
               />
               <Label htmlFor="is_rsvp_enabled" className="text-lg">Ask for RSVPs</Label>
             </div>
+            {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
 
             <ReminderField
               value={reminderDays}

@@ -11,6 +11,7 @@ const REPO = new URL("../../", SRC);
 const COPIES: Record<string, string> = {
   "shared/address-case.ts": "supabase/functions/_shared/address-case.ts",
   "shared/announcementResponses.ts": "lib/announcementResponses.ts",
+  "shared/attendees.ts": "lib/events/attendees.ts",
   "shared/reactionUsage.ts": "lib/reactions/mostUsed.ts",
   "shared/coHosts.ts": "lib/events/coHosts.ts",
   "shared/directoryScope.ts": "components/directory/scope.ts",

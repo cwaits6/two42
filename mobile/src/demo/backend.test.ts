@@ -463,6 +463,30 @@ describe("demo calendar", () => {
     expect((await read()).replies).toEqual(before.replies);
   });
 
+  it("keeps the names from a member once the event does, and gives its host every answer and the hidden person apart", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const read = async (as: typeof viewer) => {
+      const { event, replies } = (await backend.event(as, group.groupId, POTLUCK, null))!;
+      if (!replies || replies === "unavailable") throw new Error("no replies");
+      return { event, replies };
+    };
+    const { event, replies: before } = await read(viewer);
+    await backend.setHouseholdReply(viewer, event, before.household.map((p) => p.id), "yes");
+    await backend.saveProfile(viewer, { is_unlisted: true });
+    await backend.saveEvent(viewer, group.groupId, POTLUCK, { show_attendee_list: false });
+    expect((await read(viewer)).replies).toMatchObject({ going: before.going + 2, maybe: before.maybe, goingNames: [], maybeNames: [], host: null });
+
+    await backend.auth.signInWithPassword({ email: "admin@local.dev", password: SEED_PASSWORD });
+    const { replies: hosted } = await read((await backend.viewer())!);
+    expect(hosted.namesHidden).toBe(false);
+    expect(hosted.goingNames).toHaveLength(hosted.going);
+    expect(hosted.goingNames.find((p) => p.first_name === "Henry")).toMatchObject({ family_id: null });
+    expect(hosted.goingNames.find((p) => p.first_name === "Chloe")!.family_id).toBeTruthy();
+    expect(hosted.host!.noReplyNames).toHaveLength(hosted.host!.noReply);
+    expect(hosted.host!.noReply).toBeGreaterThan(0);
+  });
+
   it("refuses an answer for someone outside the household, or for nobody, and saves none of it", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
     const [group] = await backend.memberships(viewer);

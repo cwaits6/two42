@@ -27,6 +27,8 @@ export interface Event {
   end_time: string | null;
   calendar_id: string | null;
   is_rsvp_enabled: boolean;
+  /** Whether the group sees who answered. A moved date's is its series'. */
+  show_attendee_list: boolean;
   recurrence_frequency: "daily" | "weekly" | "monthly" | "yearly" | null;
   recurrence_interval: number;
   recurrence_end_mode: "never" | "count" | "until" | null;
@@ -170,14 +172,25 @@ export interface ReplySummary {
   goingNames: {
     first_name: string | null;
     last_name: string | null;
-    preferred_name: string | null;
+    preferred_name?: string | null;
     id?: string;
     suffix?: string | null;
     avatar_url?: string | null;
+    /** Null for someone with no household, and for someone hidden from the directory. */
+    family_id?: string | null;
   }[];
   mine: RsvpStatus | null;
   /** The people who answered Maybe, listed after those going. */
   maybeNames?: ReplySummary["goingNames"];
+  /** The event keeps who's coming from the member: only the counts and their household's answers were read. */
+  namesHidden?: boolean;
+  /** The answers only the event's hosts see; null for anyone else. */
+  host?: {
+    no: number;
+    noReply: number;
+    noNames: ReplySummary["goingNames"];
+    noReplyNames: ReplySummary["goingNames"];
+  } | null;
   /** Everyone the member can answer this date for, themselves included, and what each has answered. Empty once replies close. */
   household: {
     id: string;
@@ -186,6 +199,7 @@ export interface ReplySummary {
     preferred_name: string | null;
     suffix: string | null;
     avatar_url: string | null;
+    family_id?: string | null;
     status: RsvpStatus | null;
   }[];
 }

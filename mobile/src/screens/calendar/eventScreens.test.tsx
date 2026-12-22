@@ -5,6 +5,7 @@ import type { EditableEvent } from "@/data/eventColumns";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
 
 import { EventFormScreen } from "./EventForm";
@@ -75,6 +76,7 @@ const series = {
   end_time: "2027-03-04T02:30:00.000Z",
   calendar_id: "cal1",
   is_rsvp_enabled: true,
+  show_attendee_list: true,
   recurrence_frequency: "weekly",
   recurrence_interval: 1,
   recurrence_end_mode: "count",
@@ -246,6 +248,41 @@ describe("Edit event", () => {
     jest.mocked(backend.eventForEdit).mockResolvedValue(null);
     await open(leader, { groupId: "g1", eventId: "e1" });
     expect(screen.getByText("This event isn’t on the calendar any more.")).toBeTruthy();
+  });
+});
+
+describe("Let the group see who's coming", () => {
+  const field = () => screen.queryByLabelText(SHOW_ATTENDEES_LABEL);
+
+  it("starts on for a new event, shows only while the event asks for RSVPs, and is saved", async () => {
+    await open(leader, { groupId: "g1" });
+    expect(field()!.props.value).toBe(true);
+    expect(screen.getByText(SHOW_ATTENDEES_HELP)).toBeTruthy();
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
+    expect(field()).toBeNull();
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", true);
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ show_attendee_list: false }));
+  });
+
+  it("gives way to one whole-event line on a moved date, which saves none", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence });
+    await open(leader, { groupId: "g1", eventId: "e4" });
+    expect(field()).toBeNull();
+    expect(screen.getAllByText(WHOLE_EVENT_LINE)).toHaveLength(1);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).not.toHaveProperty("show_attendee_list");
+  });
+
+  it("is said to be left out when a date is saved on its own", async () => {
+    const sheet = chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0].message).toContain("who can see who’s coming");
+    expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("show_attendee_list");
   });
 });
 

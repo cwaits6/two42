@@ -16,6 +16,7 @@ function row(fields: Partial<Event> & Pick<Event, "id" | "start_time">): Event {
     end_time: null,
     calendar_id: null,
     is_rsvp_enabled: true,
+    show_attendee_list: true,
     recurrence_frequency: null,
     recurrence_interval: 1,
     recurrence_end_mode: null,

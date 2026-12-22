@@ -24,6 +24,7 @@ import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { ReminderField } from "@/components/events/ReminderField";
+import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import {
   eventSharing,
   hasOwnSharing,
@@ -107,6 +108,7 @@ export function EditEventForm({
   const [loaded] = useState(() => loadedTimes(event, occurrenceISO, timeZone));
 
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(event.is_rsvp_enabled ?? true);
+  const [showAttendees, setShowAttendees] = useState(event.show_attendee_list);
   const [location, setLocation] = useState(event.location ?? "");
   const [startTime, setStartTime] = useState(loaded.start);
   const [endTime, setEndTime] = useState(() =>
@@ -244,6 +246,7 @@ export function EditEventForm({
         ...(event.series_id
           ? {}
           : {
+              show_attendee_list: showAttendees,
               meeting_url: trimmedMeetingUrl || null,
               meeting_id: meetingId.trim() || null,
               meeting_passcode: meetingPasscode.trim() || null,
@@ -406,6 +409,7 @@ export function EditEventForm({
               <p className="text-base text-muted-foreground">{WHOLE_EVENT_LINE}</p>
             ) : (
               <>
+                {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
                 <CoHostsSection
                   groupId={groupId}
                   eventId={eventId}

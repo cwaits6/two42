@@ -38,6 +38,7 @@ import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import { attendeeLists } from "@/shared/attendees";
 import { replyOpen } from "@/shared/replies";
 import { dayKey } from "@/shared/zone";
 
@@ -106,6 +107,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     end_time: null,
     calendar_id: null,
     is_rsvp_enabled: true,
+    show_attendee_list: true,
     recurrence_frequency: null,
     recurrence_interval: 1,
     recurrence_end_mode: null,
@@ -1317,7 +1319,7 @@ export function createDemoBackend(): Backend {
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
         : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
       if (!shown) return null;
-      // A date edited on its own keeps its series' meeting details.
+      // A date edited on its own keeps its series' meeting details, and whether the group sees who's coming.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;
       const dated: Event = series
         ? {
@@ -1327,6 +1329,7 @@ export function createDemoBackend(): Backend {
             meeting_passcode: series.meeting_passcode,
             meeting_show_on_dashboard: series.meeting_show_on_dashboard,
             meeting_lead_minutes: series.meeting_lead_minutes,
+            show_attendee_list: series.show_attendee_list,
           }
         : shown;
       const mine = replies.get(viewer.userId)?.get(replyId(shown)) ?? null;
@@ -1336,45 +1339,58 @@ export function createDemoBackend(): Backend {
       const saved = [...replies]
         .filter(([userId, held]) => userId !== viewer.userId && held.has(replyId(shown)))
         .map(([userId, held]) => ({ userId, status: held.get(replyId(shown)) }));
-      const savedBy = (status: RsvpStatus) => saved.filter((r) => r.status === status).map((r) => r.userId);
       const answered = new Set(saved.map((r) => r.userId));
       // Seeded names never repeat the member.
       const others = inGroup(groupId).filter(
         (p) => p.relationship === "primary" && p.id !== state.session?.user.id && p.id !== viewer.userId,
       );
-      const names = (ids: string[]) => ids.map((id) => ({ id, ...named(id), avatar_url: photoOf(id) }));
       // A reply saved since replaces the seeded one.
       const seededIds = (from: number, to: number) =>
         seeded ? others.slice(from, to).map((p) => p.id).filter((id) => !answered.has(id)) : [];
-      const seededGoing = seededIds(0, 3);
-      const seededMaybe = seededIds(3, 5);
-      const going = [...seededGoing, ...savedBy("yes")];
-      const maybe = [...seededMaybe, ...savedBy("maybe")];
+      const answers = new Map<string, { status: RsvpStatus }>([
+        ...seededIds(0, 3).map((id) => [id, { status: "yes" }] as const),
+        ...seededIds(3, 5).map((id) => [id, { status: "maybe" }] as const),
+        ...saved.flatMap(({ userId, status }) => (status ? [[userId, { status }] as const] : [])),
+        ...(mine ? [[viewer.userId, { status: mine }] as const] : []),
+      ]);
+      // As event_group_people() returns them: a hidden person's household is left out.
+      const people = inGroup(groupId)
+        .filter((p) => churchAdmin.roleOf(p.id) !== "pending")
+        .map((p) => {
+          const { family_id, is_unlisted } = profileOf(p.id);
+          return { id: p.id, ...named(p.id), avatar_url: photoOf(p.id), family_id: is_unlisted ? null : family_id };
+        });
+      const lists = attendeeLists(answers, people);
+      const access = await eventHosts.eventAccess(viewer, groupId, dated.id);
+      const namesHidden = !access.canEdit && !dated.show_attendee_list;
       return {
         event: dated,
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
-          going: going.length + (mine === "yes" ? 1 : 0),
-          maybe: maybe.length + (mine === "maybe" ? 1 : 0),
-          goingNames: names(going),
-          maybeNames: names(maybe),
+          going: lists.going.count,
+          maybe: lists.maybe.count,
+          goingNames: namesHidden ? [] : lists.going.people,
+          maybeNames: namesHidden ? [] : lists.maybe.people,
+          namesHidden,
+          host: access.canEdit
+            ? {
+                no: lists.no.count,
+                noReply: lists.noReply.count,
+                noNames: lists.no.people,
+                noReplyNames: lists.noReply.people,
+              }
+            : null,
           mine,
           household: (replyOpen(now, dated.start_time, dated.end_time) ? householdIn(groupId, viewer.userId) : []).map((id) => ({
             id,
             ...named(id),
             avatar_url: photoOf(id),
-            status:
-              id === viewer.userId
-                ? mine
-                : going.includes(id)
-                  ? "yes"
-                  : maybe.includes(id)
-                    ? "maybe"
-                    : (replies.get(id)?.get(replyId(shown)) ?? null),
+            family_id: people.find((p) => p.id === id)?.family_id ?? null,
+            status: answers.get(id)?.status ?? null,
           })),
         },
         hosts: await eventHosts.eventHosts(viewer, groupId, eventRootId(dated)),
-        access: await eventHosts.eventAccess(viewer, groupId, dated.id),
+        access,
       };
     },
 

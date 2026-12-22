@@ -2,12 +2,14 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SHOW_ATTENDEES_LABEL } from "@/lib/events/attendees";
 import { WHOLE_EVENT_LINE } from "@/lib/events/coHosts";
 import type { Event } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const update = vi.fn();
+const insert = vi.fn();
 const remove = vi.fn();
 let search = new URLSearchParams();
 type SectionProps = { coHosts: { id: string }[] | null; canChange: boolean; onChange: (change: (held: { id: string }[]) => { id: string }[]) => void };
@@ -48,7 +50,12 @@ vi.mock("@/lib/supabase/client", () => {
   };
   return {
     createClient: () => ({
+      auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
       from: () => ({
+        insert: async (row: unknown) => {
+          insert(row);
+          return { error: null };
+        },
         update: (row: unknown) => {
           update(row);
           return chain;
@@ -74,6 +81,7 @@ const event = {
   start_time: "2026-11-05T18:00:00.000Z",
   end_time: null,
   is_rsvp_enabled: false,
+  show_attendee_list: false,
   series_id: null,
   recurrence_frequency: null,
   meeting_url: null,
@@ -91,6 +99,7 @@ let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
   update.mockReset();
+  insert.mockReset();
   remove.mockReset();
   search = new URLSearchParams();
 });
@@ -287,6 +296,52 @@ describe("EditEventForm on every date of a repeating event", () => {
     const row = update.mock.calls[0][0] as Record<string, unknown>;
     expect(row).not.toHaveProperty("start_time");
     expect(row).not.toHaveProperty("end_time");
+  });
+});
+
+describe("EditEventForm Let the group see who's coming", () => {
+  const field = (container: HTMLElement) => container.querySelector<HTMLElement>('[aria-describedby="show_attendee_list-help"]');
+  const lines = (container: HTMLElement) => container.textContent!.split(WHOLE_EVENT_LINE).length - 1;
+  const asking = { ...event, is_rsvp_enabled: true } as Event;
+
+  it("shows only while the event asks for RSVPs", async () => {
+    const { container } = await mount();
+    expect(field(container)).toBeNull();
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    expect(container.textContent).toContain(SHOW_ATTENDEES_LABEL);
+  });
+
+  it("starts from the event's choice and saves the new one", async () => {
+    const { container, submit } = await mount(asking);
+    expect(field(container)!.getAttribute("aria-checked")).toBe("false");
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ show_attendee_list: true });
+  });
+
+  it("gives way to one whole-event line on a moved date, which saves none", async () => {
+    const { container, submit } = await mount({ ...moved, is_rsvp_enabled: true });
+    expect(field(container)).toBeNull();
+    expect(lines(container)).toBe(1);
+    await submit();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("show_attendee_list");
+  });
+
+  it("gives way to the same line for This date only, which saves none", async () => {
+    search = new URLSearchParams({ occurrence: "2026-11-12T18:00:00.000Z" });
+    const { container, submit } = await mount({
+      ...asking,
+      recurrence_frequency: "weekly",
+      recurrence_interval: 1,
+      recurrence_end_mode: "never",
+    });
+    expect(field(container)).not.toBeNull();
+    await pickScope(container, "This date only");
+    expect(field(container)).toBeNull();
+    expect(lines(container)).toBe(1);
+    await submit();
+    expect(insert).toHaveBeenCalledOnce();
+    expect(insert.mock.calls[0][0]).not.toHaveProperty("show_attendee_list");
   });
 });
 

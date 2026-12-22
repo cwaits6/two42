@@ -29,6 +29,7 @@ const series: EditableEvent = {
   end_time: "2027-03-04T02:30:00.000Z",
   calendar_id: "cal1",
   is_rsvp_enabled: true,
+  show_attendee_list: true,
   recurrence_frequency: "weekly",
   recurrence_interval: 1,
   recurrence_end_mode: "never",
@@ -120,6 +121,7 @@ describe("the row Add event inserts", () => {
       end_time: "2027-03-10T16:00:00.000Z",
       group_id: "g1",
       is_rsvp_enabled: true,
+      show_attendee_list: true,
       recurrence_frequency: null,
       recurrence_interval: 1,
       recurrence_end_mode: null,
@@ -176,6 +178,7 @@ describe("Edit event", () => {
       description: "Bring a Bible.",
       location: "The Sampleton home",
       is_rsvp_enabled: true,
+      show_attendee_list: true,
       meeting_url: "https://example.zoom.us/j/1",
       meeting_id: null,
       meeting_passcode: null,
@@ -211,6 +214,16 @@ describe("Edit event", () => {
       calendar_event_location: null,
     });
     expect("calendar_event_notes" in eventUpdate(series, values, loaded, ZONE, false)).toBe(false);
+  });
+
+  it("saves whether the group sees who's coming on the whole event, never on a date of it", () => {
+    expect(newEventRow(form({ showAttendees: false }), "g1", ZONE).show_attendee_list).toBe(false);
+    const loaded = loadedTimes(series, occurrence, ZONE);
+    const values = editEventValues({ ...series, show_attendee_list: false }, loaded, null);
+    expect(values.showAttendees).toBe(false);
+    expect(eventUpdate(series, values, loaded, ZONE, false).show_attendee_list).toBe(false);
+    expect("show_attendee_list" in dateOnlyRow(series, occurrence, values, "g1")).toBe(false);
+    expect("show_attendee_list" in eventUpdate({ series_id: "s0" }, values, loaded, ZONE, false)).toBe(false);
   });
 
   it("saves neither the calendar choice, the reminder nor the meeting on a date already moved on its own", () => {
@@ -256,6 +269,7 @@ describe("Edit event", () => {
     const initial = editEventValues(series, loaded, null);
     expect(everyDateOnlyChanges(series, { ...initial, title: "Other" }, initial, false)).toBe(false);
     expect(everyDateOnlyChanges(series, { ...initial, start: "2027-03-17T18:00" }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, showAttendees: false }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, initial, initial, true)).toBe(true);
   });

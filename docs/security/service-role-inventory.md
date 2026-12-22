@@ -950,6 +950,29 @@ the series, and so delete dates. It lets through any role but
 
 Pinned by `supabase/tests/event_hosts_suite.sql`.
 
+## Event attendee list — definer-function bypass surfaces
+
+`20261231120000_event_attendee_list.sql` adds two `SECURITY DEFINER` reads for the
+event page. Both are `stable`, set `search_path = ''`, write nothing, require
+the event's own `org_id` to equal `app_request_org_id()` and the caller to be a
+non-pending member of its group (`is_group_member()`), return no row to anyone
+else, and are revoked from `public` and `anon` and granted to `authenticated`.
+
+- `event_reply_counts(_event_id, _date)`: how many people answered Going and
+  Maybe to one date. A member needs it when `events.show_attendee_list` is off,
+  since the `rsvps` policy then keeps those rows from them. It never says how
+  many answered Can't go.
+- `event_group_people(_event_id)`: `id`, the name parts and `avatar_url` of the
+  group's non-pending members, `profiles.is_unlisted` ones included. **This is
+  the one release of a hidden person's name to their group**: the `profiles`
+  policy returns whole rows, so it stays as it is and still returns none of
+  theirs. `family_id` is null for a hidden person, so nothing ties them to a
+  household or says they are hidden. It says nothing about who answered; the
+  `rsvps` policy decides that. Someone who left the group or became pending is
+  not in it.
+
+Pinned by `supabase/tests/event_attendee_list_suite.sql`.
+
 ## Team permissions — definer-function bypass surfaces
 
 `20261228000000_team_permissions.sql` adds `team_permissions`: a permission a

@@ -116,6 +116,22 @@ describe("NewEventForm", () => {
     expect(insert.mock.calls[0][0]).toMatchObject({ reminder_days_before: 0 });
   });
 
+  it("lets the group see who's coming unless it is turned off, and asks only with RSVPs", async () => {
+    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="show_attendee_list-help"]');
+    expect(field()!.getAttribute("role")).toBe("switch");
+    expect(field()!.getAttribute("aria-checked")).toBe("true");
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ show_attendee_list: true });
+    await act(async () => field()!.click());
+    await submit();
+    expect(insert.mock.calls[1][0]).toMatchObject({ show_attendee_list: false });
+    await act(async () => input("is_rsvp_enabled").click());
+    expect(field()).toBeNull();
+  });
+
   it("stays on the form and says so when the insert fails", async () => {
     insert.mockResolvedValue({ data: null, error: { message: "denied" } });
     const { type, submit } = await mount();
