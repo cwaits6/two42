@@ -92,10 +92,11 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const self = useId();
   // A reply saved elsewhere on the phone, on Home or an event's page, shows on its row.
   useReplyChanges((change) => {
-    if (change.from === self) return;
+    const { status } = change;
+    if (change.from === self || status === undefined) return;
     updateData((loaded) => ({
       ...loaded,
-      replies: withReply(loaded.replies, { eventId: change.eventId, date: change.date, editedId: null }, viewer.userId, change.status),
+      replies: withReply(loaded.replies, { eventId: change.eventId, date: change.date, editedId: null }, viewer.userId, status),
     }));
     wrote();
   });

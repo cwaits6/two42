@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
 import type { Event, RsvpStatus } from "@/data/types";
@@ -61,6 +61,11 @@ export function EventDetail({
   const dateAsked = `${eventId}|${occurrence ?? ""}`;
   const [picked, setPicked] = useState({ dateAsked, ids: [viewer.userId] });
   const self = useId();
+  // The read as it is when a save returns, which may not be the one it was tapped on.
+  const latest = useRef(state);
+  useEffect(() => {
+    latest.current = state;
+  });
   // A reply to this date saved somewhere else on the phone, such as Home's row, is read again here.
   useReplyChanges((change) => {
     if (change.from === self) return;
@@ -120,10 +125,15 @@ export function EventDetail({
         ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next) }
         : held,
     );
-    // Home and List read this as the member's own answer, which a save for others alone leaves as it was.
-    const own = chosenIds.includes(viewer.userId) ? next : replies.mine;
+    // A read since the tap may list nobody else, and may not count this save, so it is read again.
+    const since = latest.current.status === "ready" ? latest.current.data?.replies : null;
+    if (since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id))) {
+      refresh();
+    }
+    // A save for others alone leaves the member's own answer, which this screen may hold out of date.
+    const own = chosenIds.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
-    onReplied?.(event, own);
+    if (own !== undefined) onReplied?.(event, own);
   }
 
   // The date as read, which a save on this phone may have moved from the one asked for.

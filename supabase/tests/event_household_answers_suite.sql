@@ -11,6 +11,9 @@
 --
 --   docker exec -i supabase_db_small-group-hub \
 --     psql -U postgres -d postgres -f - < supabase/tests/event_household_answers_suite.sql
+--
+-- On a branch that adds a migration, use that branch's own stack instead of
+-- the shared one: supabase_db_<project_id>.
 
 begin;
 create extension if not exists pgtap with schema extensions;

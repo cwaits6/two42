@@ -69,6 +69,16 @@ begin
     raise exception 'a reply names the series, not a date edited on its own' using errcode = '22023';
   end if;
 
+  -- Waits out a member_without_account_link_confirm() of anyone named, which
+  -- would otherwise delete a reply saved after it copied theirs. Members without
+  -- an account are locked first, the order that function locks in.
+  perform 1
+  from public.profiles p
+  where p.org_id = _org and p.id = any (_profile_ids)
+  order by p.has_login, p.id
+  for key share;
+
+  -- After the lock, so a member linked while it waited is no longer offered.
   if (_profile_ids operator(pg_catalog.<@) public.my_household_profile_ids(_group)) is not true then
     raise exception 'a reply is only for people of your household in the group' using errcode = '42501';
   end if;

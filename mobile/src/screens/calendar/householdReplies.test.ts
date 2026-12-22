@@ -44,4 +44,11 @@ describe("withHouseholdReply", () => {
     const alone = { ...replies, household: [] };
     expect(withHouseholdReply(alone, "me", ["me"], "yes")).toMatchObject({ going: 3, maybe: 0, mine: "yes" });
   });
+
+  it("leaves the others as read when the read lists nobody else", () => {
+    const closed = { ...replies, household: [] };
+    const after = withHouseholdReply(closed, "me", ["me", "spouse"], "yes");
+    expect(after).toMatchObject({ going: 3, maybe: 0, mine: "yes" });
+    expect(after.goingNames.map((p) => p.id)).toEqual(["ada", "spouse"]);
+  });
 });

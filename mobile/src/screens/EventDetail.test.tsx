@@ -215,7 +215,7 @@ describe("answering for the household", () => {
     expect(screen.queryByTestId("household-summary")).toBeNull();
   });
 
-  it("answers for the spouse alone, and tells Home and the List the member's own answer", async () => {
+  it("answers for the spouse alone, and tells Home and the List nothing about the member's own answer", async () => {
     await open(household("no", null));
     await fireEvent.press(row("You"));
     await fireEvent.press(row("Chloe Mockingham"));
@@ -224,8 +224,9 @@ describe("answering for the household", () => {
     expect(setHouseholdReply).toHaveBeenCalledWith(me, event, ["spouse"], "yes");
     expect(screen.getByText("Can’t go: You")).toBeTruthy();
     expect(coming()).not.toHaveTextContent(/Henry/);
-    expect(replyChanges.get()).toMatchObject({ eventId: "potluck", date, status: "no" });
-    expect(onReplied).toHaveBeenCalledWith(event, "no");
+    expect(replyChanges.get()).toMatchObject({ eventId: "potluck", date });
+    expect(replyChanges.get()?.status).toBeUndefined();
+    expect(onReplied).not.toHaveBeenCalled();
   });
 
   it("turns the answers off and says why when nobody is chosen", async () => {

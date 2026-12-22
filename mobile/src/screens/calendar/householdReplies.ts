@@ -13,12 +13,14 @@ export function withHouseholdReply(
   next: RsvpStatus | null,
 ): ReplySummary {
   const held = heldStatuses(replies, viewerId);
+  // A read of a closed date lists nobody else, and may already count the save: theirs is left as read.
+  const changed = ids.filter((id) => id in held);
   // Counted from what each person holds now: a refresh can land the saved answer first.
   const count = (status: RsvpStatus, n: number) =>
-    ids.reduce((total, id) => total + Number(next === status) - Number(held[id] === status), n);
-  const answered = replies.household.filter((p) => ids.includes(p.id));
+    changed.reduce((total, id) => total + Number(next === status) - Number(held[id] === status), n);
+  const answered = replies.household.filter((p) => changed.includes(p.id));
   const names = (status: RsvpStatus, people: ReplySummary["goingNames"] = []) => [
-    ...people.filter((p) => !p.id || !ids.includes(p.id)),
+    ...people.filter((p) => !p.id || !changed.includes(p.id)),
     ...(next === status ? answered.map(({ status: _, ...person }) => person) : []),
   ];
   return {

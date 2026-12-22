@@ -776,6 +776,7 @@ export function createDemoBackend(): Backend {
     if (!members.some((p) => p.id === userId)) return [];
     const home = profileOf(userId).family_id;
     return members
+      .filter((p) => churchAdmin.roleOf(p.id) !== "pending")
       .filter((p) => p.id === userId || (!!home && profileOf(p.id).family_id === home))
       .map((p) => p.id);
   };
