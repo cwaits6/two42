@@ -94,7 +94,8 @@ export function stillEmpty(shown: Readonly<Record<string, string>>, questions: r
 
 /**
  * The questions as `event_questions_save()` takes them. `stored` is what the form started from: one it no
- * longer holds is deleted, and the save is refused when another host has added or deleted one since.
+ * longer holds is deleted, and the save is refused when another host has added or deleted a question or
+ * choice since.
  */
 export function questionArgs(questions: readonly EventQuestion[], stored: readonly EventQuestion[]) {
   return {
@@ -106,6 +107,7 @@ export function questionArgs(questions: readonly EventQuestion[], stored: readon
       choices: q.choices.map((c) => ({ id: c.id, label: c.label.trim() })),
     })),
     _stored: stored.map((q) => q.id),
+    _stored_choices: stored.flatMap((q) => q.choices.map((c) => c.id)),
   };
 }
 

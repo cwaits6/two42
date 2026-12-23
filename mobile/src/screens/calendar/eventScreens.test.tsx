@@ -382,6 +382,35 @@ describe("Questions and food needs", () => {
     expect(backend.saveEvent).toHaveBeenCalledTimes(2);
   });
 
+  it("sends an undone question again after the questions saved and the event did not", async () => {
+    await editing([meal]);
+    jest.mocked(backend.saveEvent).mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
+    await press("Add question");
+    await fireEvent.changeText(screen.getByTestId("question-2-prompt"), "What can you bring?");
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId("question-2-delete"));
+    await press("Save");
+    const [, , sent, stored] = jest.mocked(backend.saveEventQuestions).mock.calls[1];
+    expect(sent).toEqual([meal]);
+    expect(stored).toEqual([meal, expect.objectContaining({ prompt: "What can you bring?" })]);
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the questions again after a save that failed, even put back as they were", async () => {
+    await editing([meal]);
+    jest.mocked(backend.saveEventQuestions).mockResolvedValueOnce({ ok: false, stale: false, message: "Couldn't save the event. Try again." });
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Your meal");
+    await press("Save");
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Meal");
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenLastCalledWith(viewer, "e1", [meal], [meal]);
+    expect(backend.saveEventQuestions).toHaveBeenCalledTimes(2);
+    expect(backend.saveEvent).toHaveBeenCalledTimes(1);
+  });
+
   it("lets an answered question have its words fixed only", async () => {
     await editing([meal], ["q1"]);
     expect(screen.getByText("People have answered. You can fix typos, but not delete choices or make it required.")).toBeTruthy();

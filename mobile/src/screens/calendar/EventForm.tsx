@@ -204,6 +204,8 @@ function EventFormBody({
   const [newId] = useState(randomUUID);
   // The questions as last read, which a save or an answer since may have changed.
   const [asked, setAsked] = useState(loadedQuestions);
+  // A failed save may still have landed, so the next one sends the questions even if they look unchanged.
+  const [unsure, setUnsure] = useState(false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [initial, setInitial] = useState<EventFormValues>(() =>
     event && loadedAt
@@ -245,6 +247,7 @@ function EventFormBody({
     const read = await readQuestions(viewer, event.id);
     setAsked(read);
     if (!("asked" in read)) return;
+    setUnsure(false);
     setInitial((held) => ({ ...held, questions: read.asked }));
     setValues((held) => ({ ...held, questions: read.asked }));
     setEmptyQuestions({});
@@ -278,9 +281,16 @@ function EventFormBody({
 
   /** Stores changed questions; null once done, or the refusal, and then nothing else saves. */
   async function saveQuestions(): Promise<{ ok: false; message: string } | null> {
-    if (!event || moved || !values.rsvp || !("asked" in asked) || !questionsChanged(values.questions, asked.asked)) return null;
-    const result = await backend.saveEventQuestions(viewer, event.id, values.questions, asked.asked);
-    if (result.ok) return null;
+    if (!event || moved || !values.rsvp || !("asked" in asked)) return null;
+    if (!unsure && !questionsChanged(values.questions, asked.asked)) return null;
+    const saved = values.questions;
+    const result = await backend.saveEventQuestions(viewer, event.id, saved, asked.asked);
+    setUnsure(!result.ok);
+    if (result.ok) {
+      setAsked({ ...asked, asked: saved });
+      setInitial((held) => ({ ...held, questions: saved }));
+      return null;
+    }
     if (result.stale) await rereadQuestions();
     return result;
   }

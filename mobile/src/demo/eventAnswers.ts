@@ -119,7 +119,7 @@ export function createDemoEventAnswers(seed: { questions: Record<string, EventQu
         const own = id === viewerId;
         const picked = Object.fromEntries(choices.map((c) => [c.question_id, c.choice_id]));
         said.choices.set(id, own ? picked : { ...said.choices.get(id), ...picked });
-        if (asksFoodNeeds && (own || food_needs)) said.foodNeeds.set(id, food_needs || null);
+        if (asksFoodNeeds && (food_needs || (own && food_needs !== undefined))) said.foodNeeds.set(id, food_needs || null);
       }
       if ("_others_choices" in details && details._others_choices) {
         said.others.set(holder, Object.fromEntries(details._others_choices.map((o) => [o.choice_id, o.people])));

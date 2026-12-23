@@ -138,7 +138,8 @@ export function detailsArgs(
       const { foodNeeds, choices } = draft.people[id] ?? NO_PERSON_DETAILS;
       return {
         profile_id: id,
-        food_needs: foodNeeds.trim(),
+        // Left out when not asked: sent empty, it would count as saved empty.
+        ...(asks.foodNeeds ? { food_needs: foodNeeds.trim() } : {}),
         choices: choiceQuestions.flatMap((q) => (choices[q.id] ? [{ question_id: q.id, choice_id: choices[q.id] }] : [])),
       };
     }),

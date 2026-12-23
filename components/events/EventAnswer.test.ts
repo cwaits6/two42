@@ -51,7 +51,7 @@ const savedFrom = (ids: string[], status: RsvpStatus, args: Record<string, unkno
     ...saved(ids, status).args,
     _note: "",
     _short_answers: [],
-    _people: ids.map((id) => ({ profile_id: id, food_needs: "", choices: [] })),
+    _people: ids.map((id) => ({ profile_id: id, choices: [] })),
     ...args,
   },
 });
@@ -385,9 +385,10 @@ const questioned = (over: Partial<Parameters<typeof EventAnswer>[0]> = {}) =>
     ...over,
   });
 const REQUIRED = "Answer every required question.";
-const named = (id: string, food_needs: string, choice_id?: string) => ({
+/** Null for an event that doesn't ask about food needs. */
+const named = (id: string, food_needs: string | null, choice_id?: string) => ({
   profile_id: id,
-  food_needs,
+  ...(food_needs === null ? {} : { food_needs }),
   choices: choice_id ? [{ question_id: "meal", choice_id }] : [],
 });
 
@@ -402,7 +403,7 @@ describe("EventAnswer on an event with questions", () => {
     await view.click("Maybe");
     expect(view.text()).not.toContain(REQUIRED);
     await view.click("Save");
-    expect(stub.writes).toEqual([savedFrom(["me"], "maybe")]);
+    expect(stub.writes).toEqual([savedFrom(["me"], "maybe", { _people: [named("me", "")] })]);
   });
 
   it("clears an optional choice on a second tap", async () => {
@@ -486,7 +487,7 @@ describe("EventAnswer on an event with questions", () => {
     await view.type("Favorite song · Required", "Amazing Grace");
     await view.click("Save");
     expect(stub.writes).toEqual([
-      savedFrom(["c"], "yes", { _short_answers: [{ question_id: "song", answer: "Amazing Grace" }] }),
+      savedFrom(["c"], "yes", { _short_answers: [{ question_id: "song", answer: "Amazing Grace" }], _people: [named("c", "")] }),
     ]);
     expect(view.summary()).toEqual(["Going: Chloe"]);
   });
@@ -513,7 +514,7 @@ describe("EventAnswer choices for others coming", () => {
         _others_adults: 1,
         _others_kids: 0,
         _childcare_kids: 0,
-        _people: [named("me", "", "chi")],
+        _people: [named("me", null, "chi")],
         _others_choices: [{ choice_id: "veg", people: 1 }],
       }),
     ]);
@@ -534,7 +535,7 @@ describe("EventAnswer choices for others coming", () => {
         _others_adults: 0,
         _others_kids: 1,
         _childcare_kids: 0,
-        _people: [named("me", "", "chi")],
+        _people: [named("me", null, "chi")],
         _others_choices: [{ choice_id: "veg", people: 1 }],
       }),
     ]);
@@ -569,6 +570,7 @@ describe("EventAnswer for someone with words but no answer", () => {
     expect(view.chosen()).toEqual(["You"]);
     expect(view.pressed()).toEqual([]);
     expect(view.fields()).toEqual({ "Note to the hosts": "Mine" });
+    expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Save")!.disabled).toBe(true);
     await view.click("Save");
     expect(stub.writes).toEqual([]);
   });

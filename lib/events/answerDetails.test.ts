@@ -79,6 +79,11 @@ describe("detailsArgs", () => {
     expect(detailsArgs(draft, asks, ["me"], 1)._others_choices).toEqual([{ choice_id: "chi", people: 1 }]);
     expect(detailsArgs(draft, asks, ["me"], null)._people).toEqual([{ profile_id: "me", food_needs: "No nuts", choices: [] }]);
   });
+
+  it("sends no food needs at all when the form didn't ask, so none count as saved empty", () => {
+    const draft = draftOf(NO_DETAILS, "me", null);
+    expect(detailsArgs(draft, { ...asks, foodNeeds: false }, ["me"], null)._people).toEqual([{ profile_id: "me", choices: [] }]);
+  });
 });
 
 describe("what is saved after a save", () => {

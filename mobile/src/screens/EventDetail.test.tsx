@@ -522,7 +522,7 @@ describe("an event with questions, food needs and a note", () => {
     expect(screen.queryByText("Answer every required question.")).toBeNull();
     await press("Save");
     expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.anything());
-    expect(sent().details._people).toEqual([{ profile_id: "me", food_needs: "", choices: [{ question_id: "meal", choice_id: "chi" }] }]);
+    expect(sent().details._people).toEqual([{ profile_id: "me", choices: [{ question_id: "meal", choice_id: "chi" }] }]);
     await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
   });
 
@@ -629,6 +629,20 @@ describe("an event with questions, food needs and a note", () => {
     expect(screen.queryAllByRole("button", { selected: true })).toEqual([]);
     expect(screen.getByTestId("answer-note").props.value).toBe("Chloe may be late");
     expect(screen.getByTestId("event-save-answer")).toBeDisabled();
+  });
+
+  it("goes back to only them under Change answer, after they answered for their spouse", async () => {
+    const after = read({ theirs: "yes", foodNeeds: true, own: { ...NO_DETAILS, note: "Chloe may be late" } });
+    await open(read({ foodNeeds: true }), { then: after });
+    await choose("You");
+    await choose("Chloe Mockingham");
+    await press("Going");
+    await fireEvent.changeText(screen.getByTestId("answer-note"), "Chloe may be late");
+    await press("Save");
+    expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["spouse"], "yes", expect.anything());
+    await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
+    await press("Change answer");
+    expect(screen.getAllByRole("checkbox", { checked: true }).map((box) => box.props.accessibilityLabel)).toEqual(["You"]);
   });
 
   it("opens a quick Going picked for the member alone, with no counts asked or sent, and saves nothing itself", async () => {

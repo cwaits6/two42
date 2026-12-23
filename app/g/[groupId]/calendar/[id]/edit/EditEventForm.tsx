@@ -162,6 +162,8 @@ export function EditEventForm({
   const [questions, setQuestions] = useState<EventQuestion[]>(storedQuestions?.asked ?? []);
   // What `questions` started from, which a later read of the page may have moved past.
   const [startedFrom, setStartedFrom] = useState<readonly EventQuestion[]>(storedQuestions?.asked ?? []);
+  // A failed save may still have landed, so the next one sends the questions even if they look unchanged.
+  const [unsure, setUnsure] = useState(false);
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(event.ask_food_needs ?? false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   // A refused save means the questions changed since they were read, so the
@@ -174,6 +176,7 @@ export function EditEventForm({
       setQuestions(storedQuestions.asked);
       setStartedFrom(storedQuestions.asked);
       setRefused(false);
+      setUnsure(false);
     }
   }
   const [loading, setLoading] = useState(false);
@@ -198,12 +201,16 @@ export function EditEventForm({
 
   /** Stores the questions when they changed; false when that failed, and then nothing else saves. */
   const saveQuestions = async (): Promise<boolean> => {
-    if (!isRsvpEnabled || !storedQuestions || !questionsChanged(questions, startedFrom)) return true;
+    if (!isRsvpEnabled || !storedQuestions || !(unsure || questionsChanged(questions, startedFrom))) return true;
     const { error } = await supabase.rpc("event_questions_save", {
       _event_id: eventId,
       ...questionArgs(questions, startedFrom),
     });
-    if (!error) return true;
+    setUnsure(!!error);
+    if (!error) {
+      setStartedFrom(questions);
+      return true;
+    }
     logError("Failed to save the event's questions", error, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
     if (questionsStale(error.code)) {
       setRefused(true);

@@ -369,8 +369,8 @@ comment on function public.event_answered_questions(uuid) is
 -- ── Saving the questions ────────────────────────────────────────────────────
 -- _questions: [{id, kind, prompt, is_required, choices: [{id, label}]}], in order.
 -- The form makes the ids, so saving the same form twice stores it once.
--- _stored: the ids the form read as stored. One left out of _questions is deleted.
-create function public.event_questions_save(_event_id uuid, _questions jsonb, _stored uuid[] default '{}')
+-- _stored and _stored_choices: the ids the form read as stored. One left out of _questions is deleted.
+create function public.event_questions_save(_event_id uuid, _questions jsonb, _stored uuid[], _stored_choices uuid[])
   returns void
   language plpgsql volatile security invoker set search_path = ''
 as $$
@@ -378,6 +378,10 @@ declare
   _asked int := pg_catalog.jsonb_array_length(_questions);
   _saved int;
   _kept uuid[] := array(select (q ->> 'id')::uuid from pg_catalog.jsonb_array_elements(_questions) q);
+  _kept_choices uuid[] := array(
+    select (c ->> 'id')::uuid
+    from pg_catalog.jsonb_array_elements(_questions) q
+    cross join pg_catalog.jsonb_array_elements(coalesce(q -> 'choices', '[]')) c);
   _removed uuid[] := array(select s from pg_catalog.unnest(_stored) s where s <> all (_kept));
 begin
   if not (public.event_is_root(_event_id) and public.can_manage_event(_event_id)) then
@@ -385,7 +389,7 @@ begin
   end if;
   perform 1 from public.event_questions q where q.event_id = _event_id order by q.id for update;
 
-  -- Another host added a question this form never showed, or deleted one it
+  -- Another host added a question or choice this form never showed, or deleted one it
   -- still holds, which the insert below would bring back without its answers.
   if exists (
     select 1 from public.event_questions q
@@ -394,6 +398,14 @@ begin
     select 1 from pg_catalog.unnest(_stored) s
     where s = any (_kept)
       and not exists (select 1 from public.event_questions q where q.id = s and q.event_id = _event_id)
+  ) or exists (
+    select 1 from public.event_question_choices c
+    join public.event_questions q on q.id = c.question_id
+    where q.event_id = _event_id and c.id <> all (_stored_choices) and c.id <> all (_kept_choices)
+  ) or exists (
+    select 1 from pg_catalog.unnest(_stored_choices) s
+    where s = any (_kept_choices)
+      and not exists (select 1 from public.event_question_choices c where c.id = s)
   ) then
     raise exception 'the questions changed since they were read' using errcode = 'EQ003';
   end if;
@@ -451,8 +463,8 @@ begin
 end;
 $$;
 
-comment on function public.event_questions_save(uuid, jsonb, uuid[]) is
-  'Stores an event''s questions and choices in the order given and deletes each of _stored left out of them, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when an answered one is left out (delete its row to confirm), EQ003 when a question was added or deleted since _stored was read, 22023 for a "Choose one" question with no choice, 23514 past a limit, 23505 when another host adds one at the same moment.';
+comment on function public.event_questions_save(uuid, jsonb, uuid[], uuid[]) is
+  'Stores an event''s questions and choices in the order given and deletes each of _stored and _stored_choices left out of them, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when an answered one is left out (delete its row to confirm), EQ003 when a question or choice was added or deleted since those were read, 22023 for a "Choose one" question with no choice, 23514 past a limit, 23505 when another host adds one at the same moment.';
 
 -- _event: the events columns to set, with the id the form made, so adding again
 -- after a lost reply changes the same event instead of adding a second.
@@ -474,7 +486,10 @@ begin
      on conflict (id) do update set %2$s', _columns, _changes) using _event;
 
   perform public.event_questions_save(
-    _id, _questions, array(select q.id from public.event_questions q where q.event_id = _id));
+    _id, _questions,
+    array(select q.id from public.event_questions q where q.event_id = _id),
+    array(select c.id from public.event_question_choices c
+          join public.event_questions q on q.id = c.question_id where q.event_id = _id));
 end;
 $$;
 
@@ -564,16 +579,17 @@ begin
   where pg_catalog.btrim(a ->> 'answer', E' \t\r\n') <> '';
 
   -- The caller's own food needs and choices as given; an empty one for anyone
-  -- else keeps what is stored, since the form never shows it.
+  -- else keeps what is stored, since the form never shows it. No food_needs at
+  -- all is a form that didn't ask, not a person who saved it empty.
   if _asks_food then
     insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
     select distinct on (given.person) _org, _event_id, _occurrence_date, given.person, given.food_needs
     from (
-      select (p ->> 'profile_id')::uuid as person,
+      select (p ->> 'profile_id')::uuid as person, p ? 'food_needs' as asked,
              nullif(pg_catalog.btrim(p ->> 'food_needs', E' \t\r\n'), '') as food_needs
       from pg_catalog.jsonb_array_elements(_people) p
     ) given
-    where given.person = _me or given.food_needs is not null
+    where (given.person = _me and given.asked) or given.food_needs is not null
     on conflict (event_id, occurrence_date, profile_id) do update set food_needs = excluded.food_needs;
   end if;
 
@@ -1142,7 +1158,7 @@ revoke execute on function
 
 revoke execute on function
   public.event_answered_questions(uuid),
-  public.event_questions_save(uuid, jsonb, uuid[]),
+  public.event_questions_save(uuid, jsonb, uuid[], uuid[]),
   public.event_add(jsonb, jsonb),
   public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb),
   public.event_choice_totals(uuid, date),
@@ -1153,7 +1169,7 @@ revoke execute on function
 
 grant execute on function
   public.event_answered_questions(uuid),
-  public.event_questions_save(uuid, jsonb, uuid[]),
+  public.event_questions_save(uuid, jsonb, uuid[], uuid[]),
   public.event_add(jsonb, jsonb),
   public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb),
   public.event_choice_totals(uuid, date),

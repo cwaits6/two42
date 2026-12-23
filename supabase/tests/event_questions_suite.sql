@@ -126,18 +126,20 @@ begin
 end $$;
 
 -- Saves questions as someone whose form read what is stored now, unless told what it read. _q: "name:kind:required:prompt:choice=Label,choice=Label;…"
-create function pg_temp.ask(_who text, _event text, _q text, _stored uuid[] default null) returns text language sql as $$
-  select pg_temp.wrote(_who, format('select public.event_questions_save(%L, %L, %L)', pg_temp.id(_event),
+create function pg_temp.ask(_who text, _event text, _q text, _stored uuid[] default null, _stored_choices uuid[] default null) returns text language sql as $$
+  select pg_temp.wrote(_who, format('select public.event_questions_save(%L, %L, %L, %L)', pg_temp.id(_event),
     (select coalesce(jsonb_agg(jsonb_build_object(
         'id', pg_temp.id(split_part(q, ':', 1)), 'kind', split_part(q, ':', 2),
         'is_required', split_part(q, ':', 3) = 'required', 'prompt', split_part(q, ':', 4),
         'choices', (select coalesce(jsonb_agg(jsonb_build_object('id', pg_temp.id(split_part(c, '=', 1)), 'label', split_part(c, '=', 2)) order by n), '[]')
                     from unnest(string_to_array(nullif(split_part(q, ':', 5), ''), ',')) with ordinality as x (c, n))
       ) order by o), '[]') from unnest(string_to_array(nullif(_q, ''), ';')) with ordinality as y (q, o)),
-    coalesce(_stored, array(select id from public.event_questions where event_id = pg_temp.id(_event)))));
+    coalesce(_stored, array(select id from public.event_questions where event_id = pg_temp.id(_event))),
+    coalesce(_stored_choices, array(select c.id from public.event_question_choices c
+      join public.event_questions q on q.id = c.question_id where q.event_id = pg_temp.id(_event)))));
 $$;
 
--- Saves an answer. _people: "henry/No nuts/meal=chicken,side=salad;kit//…"; a "-" name leaves food needs out.
+-- Saves an answer. _people: "henry/No nuts/meal=chicken,side=salad;kit//…"; a "-" for food needs sends none at all.
 create function pg_temp.answer(
   _who text, _event text, _day date, _named text, _status text,
   _note text default null, _song text default null, _people text default '',
@@ -149,9 +151,10 @@ create function pg_temp.answer(
     case when _song is null then '[]'::jsonb
          else jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('song'), 'answer', _song)) end,
     (select coalesce(jsonb_agg(jsonb_build_object(
-        'profile_id', pg_temp.id(split_part(p, '/', 1)), 'food_needs', split_part(p, '/', 2),
+        'profile_id', pg_temp.id(split_part(p, '/', 1)),
         'choices', (select coalesce(jsonb_agg(jsonb_build_object('question_id', pg_temp.id(split_part(c, '=', 1)), 'choice_id', pg_temp.id(split_part(c, '=', 2)))), '[]')
-                    from unnest(string_to_array(nullif(split_part(p, '/', 3), ''), ',')) c))), '[]')
+                    from unnest(string_to_array(nullif(split_part(p, '/', 3), ''), ',')) c))
+        || case split_part(p, '/', 2) when '-' then '{}' else jsonb_build_object('food_needs', split_part(p, '/', 2)) end), '[]')
      from unnest(string_to_array(nullif(_people, ''), ';')) p),
     _adults, case when _adults is null then null else _kids end,
     case when _others is null then null else
@@ -370,6 +373,13 @@ select is(pg_temp.held('sol', 'weekly', '2031-12-21'), 'answer yes|chose Vegetar
 select is(pg_temp.answer('sol', 'weekly', '2031-12-21', 'sol', 'yes', null, null, 'sol//meal=veg', null, 'veg=1'), '22023', 'and others'' choices are refused');
 update public.events set ask_food_needs = true, allow_others = true where id = pg_temp.id('weekly');
 
+-- A form opened before the host turned food needs on sends none.
+select is(pg_temp.answer('sol', 'weekly', '2031-12-28', 'sol', 'yes', null, null, 'sol/-/meal=veg'), '1', 'an answer from a form that never asked for food needs');
+select is(pg_temp.held('sol', 'weekly', '2031-12-28'), 'answer yes|chose Vegetarian', 'does not count as food needs saved empty');
+select is(pg_temp.answer('sol', 'weekly', '2031-12-28', 'sol', 'yes', null, null, 'sol/Nuts/meal=veg'), '1', 'once asked, Sol gives them');
+select is(pg_temp.answer('sol', 'weekly', '2031-12-28', 'sol', 'yes', null, null, 'sol/-/meal=veg'), '1', 'and the older form saves again');
+select is(pg_temp.held('sol', 'weekly', '2031-12-28'), 'answer yes|food Nuts|chose Vegetarian', 'which leaves them');
+
 -- ── A writer who is not named ───────────────────────────────────────────────
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-23', 'henry', 'yes', 'He is on the early shift', 'Be thou my vision', 'henry//meal=chicken'), '1',
   'Chloe answers for Henry alone');
@@ -465,6 +475,28 @@ select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:shor
   'a form that still holds it does not bring it back');
 select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', array[pg_temp.id('more'), pg_temp.id('late')]), '1', 'one that deletes it too is fine');
 select is(pg_temp.asked('counts'), 'Two', 'and only the other is left');
+
+-- The same for the choices of one question: both forms opened on X and Y.
+do $$ begin
+  perform set_config('eq.' || n, gen_random_uuid()::text, true) from unnest(array['pick', 'x', 'y', 'z']) n;
+end $$;
+create function pg_temp.picks() returns text language sql stable as $$
+  select (select prompt from public.event_questions where id = pg_temp.id('pick')) || ': '
+    || string_agg(label, ',' order by position) from public.event_question_choices where question_id = pg_temp.id('pick');
+$$;
+create function pg_temp.pick(_prompt text, _choices text, _read text) returns text language sql as $$
+  select pg_temp.ask('lee', 'counts', format('late:short_answer:optional:Two;pick:choice:optional:%s:%s', _prompt, _choices), null,
+    array(select pg_temp.id(c) from unnest(string_to_array(_read, ',')) c));
+$$;
+select is(pg_temp.pick('Pick', 'x=X,y=Y', ''), '1', 'a question with two choices');
+select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x,y'), '1', 'one host adds a third');
+select is(pg_temp.pick('Pick one', 'x=X,y=Y', 'x,y'), 'EQ003', 'the other''s older form is told to read again');
+select is(pg_temp.picks(), 'Pick: X,Y,Z', 'and the new choice stays');
+select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x,y'), '1', 'saving again after a lost reply is not a change by someone else');
+select is(pg_temp.pick('Pick', 'x=X,y=Y', 'x,y,z'), '1', 'a form that read all three deletes one');
+select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x,y,z'), 'EQ003', 'and one that still holds it does not bring it back');
+select is(pg_temp.picks(), 'Pick: X,Y', 'so two are left');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two'), '1', 'the question goes again');
 
 create function pg_temp.add_event(_who text, _title text, _questions jsonb default '[]') returns text language sql as $$
   select pg_temp.wrote(_who, format('select public.event_add(%L, %L)',

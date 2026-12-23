@@ -14,6 +14,8 @@ const insert = vi.fn();
 const remove = vi.fn();
 const rpc = vi.fn();
 const refresh = vi.fn();
+/** The rows an update lands on; none is a failed save. */
+let landed = [{ id: "e1" }];
 /** Each write in the order it was made. */
 let order: string[] = [];
 let search = new URLSearchParams();
@@ -52,7 +54,7 @@ vi.mock("@/lib/supabase/client", () => {
   const chain = {
     eq: () => chain,
     not: () => chain,
-    select: async () => ({ data: [{ id: "e1" }], error: null }),
+    select: async () => ({ data: landed, error: null }),
   };
   return {
     createClient: () => ({
@@ -503,6 +505,38 @@ describe("EditEventForm questions", () => {
     expect(refresh).toHaveBeenCalledOnce();
     await render([], { asked: [MEAL], answeredIds: ["q1"] });
     expect(document.body.textContent).toContain("People have answered.");
+  });
+
+  it("sends an undone question again after the questions saved and the event did not", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { submit } = await mount(asking, true, { asked: [], answeredIds: [] });
+    await press("Add question");
+    const id = document.querySelector<HTMLInputElement>('input[maxlength="100"]')!.id;
+    await type(id, "Meal");
+    landed = [];
+    await submit();
+    landed = [{ id: "e1" }];
+    expect(rpc).toHaveBeenCalledOnce();
+    await press("Delete question");
+    await submit();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.lastCall![1]).toMatchObject({ _questions: [], _stored: [id] });
+    await submit();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the questions again after a save that failed, even put back as they were", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockReturnValueOnce({ error: { code: "", message: "Failed to fetch" } });
+    const { submit } = await mount(asking, true, { asked: [MEAL], answeredIds: [] });
+    await type("q1", "Dinner");
+    await submit();
+    expect(update).not.toHaveBeenCalled();
+    await type("q1", "Meal");
+    await submit();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.lastCall![1]).toMatchObject({ _questions: [{ id: "q1", prompt: "Meal" }], _stored: ["q1"], _stored_choices: ["chi", "veg"] });
+    expect(update).toHaveBeenCalledOnce();
   });
 
   it("takes the newer questions when another host added or deleted one", async () => {
