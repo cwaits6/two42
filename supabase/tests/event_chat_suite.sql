@@ -216,6 +216,13 @@ select is(pg_temp.answer('goi', 'yes'), 'rows:1', 'goi answers Going');
 select is(pg_temp.answer('may', 'maybe'), 'rows:1', 'may answers Maybe');
 select is(pg_temp.answer('non', 'no'), 'rows:1', 'non answers Can''t go');
 select is(pg_temp.readers(), 'cal,coh,goi,lee,mak,may,tea', 'Going and Maybe are in, Can''t go is not');
+-- An answer is stored for the event's day at the church, not the UTC day, which is
+-- already 3 November here.
+savepoint evening;
+select pg_temp.put('start_time = ''2031-11-03 01:00+00'', end_time = ''2031-11-03 03:00+00''');
+select is(pg_temp.readers(), 'cal,coh,goi,lee,mak,may,tea', 'an event at 8 PM keeps everyone Going or Maybe');
+select is(pg_temp.sees('goi'), '1/0/1/7/1', 'and they still find it in the list');
+rollback to savepoint evening;
 select is(pg_temp.sees('goi'), '1/0/1/7/1', 'someone Going finds it in the list, with its people');
 select is(pg_temp.sees('non'), '0/0/0/0/0', 'someone who can''t go reads nothing of it through any path');
 select is(pg_temp.sees('wai'), '0/0/0/0/0', 'nor does someone who never answered');
