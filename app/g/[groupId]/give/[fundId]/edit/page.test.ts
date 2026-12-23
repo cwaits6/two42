@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const state = vi.hoisted(() => ({
   groupRole: "member" as "member" | "leader",
@@ -35,7 +37,8 @@ function query(table: string) {
   return chain;
 }
 
-vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
+let hidden: HiddenPerson[] = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);
@@ -63,7 +66,8 @@ vi.mock("@/lib/storage/read", () => ({
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/lib/pageTitle", () => ({ groupPageTitle: () => async () => ({}) }));
 vi.mock("@/components/giving/FundForm", () => ({
-  FundForm: ({ backHref }: { backHref: string }) => `fund form, back to ${backHref}`,
+  FundForm: ({ backHref, members }: { backHref: string; members: { name: string }[] }) =>
+    `fund form, back to ${backHref}, offering ${members.map((m) => m.name).join(", ")}`,
 }));
 
 const { default: EditFundPage } = await import("./page");
@@ -77,6 +81,7 @@ async function render() {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  hidden = [];
   state.groupRole = "member";
   state.profile = { role: "member", org_id: "o1" };
   state.fund = { id: "f1", steward_id: "someone-else" };
@@ -126,6 +131,13 @@ describe("EditFundPage role checks", () => {
 });
 
 describe("EditFundPage reads", () => {
+  it("offers a hidden member of the group as a recipient", async () => {
+    state.groupRole = "leader";
+    state.directory = [{ profile_id: "h1", profiles: null }];
+    hidden = [hiddenPerson("h1")];
+    expect(await render()).toContain("offering Hana Hidden");
+  });
+
   it("is not found when the fund doesn't exist", async () => {
     state.fund = null;
     await expect(render()).rejects.toThrow("notFound");

@@ -41,7 +41,7 @@ describe("loadGroupHomeReads", () => {
     for (const page of fake.readsOf("serving_signups")) expect(orderOf(page)).toEqual(["service_date", "id"]);
   });
 
-  it("names a hidden person on their open and their answered prayer request", async () => {
+  it("names a hidden person on their open and answered prayer requests, and hands them on for who joined", async () => {
     const serverKeys = testKeys();
     keys = serverKeys;
     const wall = (answered: boolean) => ({
@@ -73,6 +73,7 @@ describe("loadGroupHomeReads", () => {
       hiddenPeople: [hiddenPerson("hana")],
     });
     keys = null;
+    expect(reads.hiddenPeople).toEqual([hiddenPerson("hana")]);
     for (const rows of [reads.openPrayers, reads.answeredPrayers]) {
       expect(rows).toEqual([expect.objectContaining({ first_name: "Hana", last_name: "Hidden" })]);
     }
