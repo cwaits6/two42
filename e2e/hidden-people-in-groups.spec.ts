@@ -3,9 +3,11 @@ import type { Page } from "@playwright/test";
 import { expect, openAs, test } from "./fixtures/auth";
 import { GROUP_B, GROUP_C, ORG_NAME, PERSONAS } from "./fixtures/personas";
 
-// Chloe hides her details. She shares Group B with Isaac and with the church
-// admin, and no group with Amelia. The hooks list her again, close the directory
-// again, and delete Isaac's block and report of her.
+// Chloe hides her details. She shares Group B with Isaac, with Zoe, who leads it
+// and is not a church admin, and with the church admin, and no group with Amelia.
+// The hooks list her again, close the directory again, and delete Isaac's block
+// and report of her. Zoe's tests build two Group B teams, an invite link and
+// a permission for her, and a place in Leadership, and delete them.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
@@ -29,6 +31,40 @@ function runSql(sql: string) {
     { stdio: ["ignore", "ignore", "inherit"] },
   );
 }
+
+// Chloe leads Greeters and has served on it once; Ushers is empty.
+const GREETERS = "b0000000-0000-0000-0000-0000000593a1";
+const USHERS = "b0000000-0000-0000-0000-0000000593a2";
+const INVITE_TOKEN = "b0000000-0000-4000-8000-0000000593a3";
+const CLEAR_LEADER_SQL = `
+  delete from public.teams where id in ('${GREETERS}', '${USHERS}');
+  delete from public.group_invites where token = '${INVITE_TOKEN}';
+  delete from public.class_teachers where group_id = '${GROUP_B}' and profile_id = '${CHLOE}';
+  delete from public.group_member_permissions where group_id = '${GROUP_B}' and profile_id = '${CHLOE}';
+`;
+const LEADER_SQL = `
+  ${CLEAR_LEADER_SQL}
+  insert into public.teams (id, org_id, group_id, name, is_serving_role)
+    select t.id::uuid, g.org_id, g.id, t.name, true
+    from public.groups g, (values ('${GREETERS}', 'Greeters'), ('${USHERS}', 'Ushers')) t (id, name)
+    where g.id = '${GROUP_B}';
+  insert into public.serving_team_settings (org_id, team_id, enabled, window_weeks)
+    select org_id, id, true, 4 from public.teams where id = '${GREETERS}';
+  insert into public.team_members (org_id, team_id, profile_id, is_leader)
+    select org_id, id, '${CHLOE}', true from public.teams where id = '${GREETERS}';
+  with served as (
+    insert into public.serving_signups (org_id, team_id, service_date, created_by)
+      select org_id, id, (date_trunc('week', now()) - interval '8 days')::date, '${CHLOE}'
+      from public.teams where id = '${GREETERS}'
+      returning org_id, id
+  )
+  insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
+    select org_id, id, '${CHLOE}' from served;
+  insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
+    select org_id, id, '${CHLOE}', 'prayer' from public.groups where id = '${GROUP_B}';
+  insert into public.group_invites (org_id, group_id, token, created_by)
+    select org_id, id, '${INVITE_TOKEN}', '${CHLOE}' from public.groups where id = '${GROUP_B}';
+`;
 
 test.beforeAll(() => runSql(`${CLEAR_SQL} update public.profiles set is_unlisted = true where id = '${CHLOE}';`));
 test.afterAll(() => runSql(CLEAR_SQL));
@@ -139,6 +175,64 @@ test.describe("someone who shares no group with her", () => {
     } finally {
       runSql(`update public.organizations set directory_visibility = 'shared_groups' where id = ${ORG};`);
     }
+  });
+});
+
+test.describe("a leader who is not a church admin", () => {
+  test.use({ persona: "leadsB" });
+  test.beforeAll(() => runSql(LEADER_SQL));
+  test.afterAll(() => runSql(CLEAR_LEADER_SQL));
+
+  test("sees her by name wherever the group's people are listed", async ({ page }) => {
+    const main = page.getByRole("main");
+    await page.goto(`/g/${GROUP_B}/serving`);
+    await expect(main.getByRole("link", { name: /Greeters/ })).toContainText(chloe.name);
+
+    await page.goto(`/g/${GROUP_B}/serving/${GREETERS}`);
+    await expect(page.getByRole("region", { name: "Team members" }).getByText(chloe.name)).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/settings/teams`);
+    await expect(main.getByRole("table").getByRole("cell", { name: chloe.name })).toBeVisible();
+    await main.getByRole("button", { name: "Members of Greeters" }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: `Remove ${chloe.name} from Greeters` })).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/settings/permissions`);
+    await expect(main.getByRole("button", { name: `Edit permissions for ${chloe.name}` })).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/settings/invites`);
+    await expect(main.getByText(new RegExp(chloe.name))).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/settings/details`);
+    await main.getByRole("combobox", { name: "Team" }).click();
+    await page.getByRole("option", { name: "Greeters" }).click();
+    await main.getByRole("button", { name: "Turn on prayer team" }).click();
+    await expect(page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("listitem")).toHaveText([chloe.name]);
+  });
+
+  test("can choose her for a serving date, a team and Leadership, and then sees her there", async ({ page }) => {
+    await page.goto(`/g/${GROUP_B}/serving/${GREETERS}`);
+    await page.getByRole("button", { name: /^Add someone to / }).first().click();
+    await expect(page.getByRole("dialog").getByRole("radio", { name: chloe.name })).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/serving/${USHERS}`);
+    await page.getByRole("region", { name: "Team members" }).getByRole("button", { name: "Add person" }).click();
+    await expect(page.getByRole("button", { name: `Add ${chloe.name} to Ushers` })).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/settings/teams`);
+    await page.getByRole("button", { name: "Members of Ushers" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Add/ }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: `Add ${chloe.name} to Ushers` })).toBeVisible();
+
+    await page.goto(`/g/${GROUP_B}/about/edit`);
+    await page.getByRole("button", { name: "Add member" }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: `Add ${chloe.name}` })).toBeVisible();
+
+    runSql(`insert into public.class_teachers (org_id, group_id, profile_id)
+      select org_id, id, '${CHLOE}' from public.groups where id = '${GROUP_B}';`);
+    await page.reload();
+    await expect(page.getByRole("button", { name: `Remove ${chloe.name}` })).toBeVisible();
+    await page.goto(`/g/${GROUP_B}/about`);
+    await expect(page.getByRole("main").getByText(chloe.name)).toBeVisible();
   });
 });
 

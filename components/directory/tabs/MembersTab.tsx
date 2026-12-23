@@ -233,7 +233,7 @@ function MembersTabInner() {
     const membership = roster.membershipByProfile.get(editing.id);
     if (!membership) return null;
     if (changes.details) {
-      const refused = await roster.editWithoutAccount(editing.id, changes.details);
+      const refused = await roster.editWithoutAccount(editing.id, changes.details, { nameOnly: editing.hidden });
       if (refused) return refused;
       detailsSaved.current = true;
     }

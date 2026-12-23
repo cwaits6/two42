@@ -265,3 +265,60 @@ $$;
 
 comment on function public.group_member_without_account_update(uuid, uuid, text, text, text, text) is
   'Sets the name, email and mobile phone of a member without an account. A person hidden from the directory keeps the email and phone they have, whatever is sent. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
+
+-- A form that never showed the email and phone saves through this one, so a
+-- setting turned off since the form opened can't make its blanks a choice.
+create function public.group_member_without_account_rename(
+  _group_id   uuid,
+  _profile_id uuid,
+  _first_name text,
+  _last_name  text
+) returns void
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _org uuid;
+  _first text := nullif(btrim(_first_name), '');
+  _last text := nullif(btrim(_last_name), '');
+begin
+  if auth.uid() is null then
+    raise exception 'member rename rejected: no authenticated principal' using errcode = 'NA001';
+  end if;
+
+  select g.org_id into _org
+  from public.groups g
+  where g.id = _group_id;
+
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin() or public.has_group_permission(_group_id, 'members')) then
+    raise exception 'member rename rejected: caller may not manage members of group %', _group_id
+      using errcode = 'NA001';
+  end if;
+
+  if _first is null or _last is null or char_length(_first) > 100 or char_length(_last) > 100 then
+    raise exception 'member rename rejected: a first and last name are required' using errcode = 'NA004';
+  end if;
+
+  update public.profiles p
+     set first_name = _first,
+         last_name = _last
+    from public.group_members gm
+   where gm.group_id = _group_id
+     and gm.org_id = _org
+     and gm.profile_id = _profile_id
+     and p.id = gm.profile_id
+     and p.org_id = gm.org_id
+     and p.has_login = false;
+  if not found then
+    raise exception 'member rename rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'NA002';
+  end if;
+end;
+$$;
+
+comment on function public.group_member_without_account_rename(uuid, uuid, text, text) is
+  'Sets the name of a member without an account and nothing else, for a form that does not show their email and phone. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member) or NA004 (invalid values).';
+
+revoke execute on function public.group_member_without_account_rename(uuid, uuid, text, text) from public, anon;
+grant execute on function public.group_member_without_account_rename(uuid, uuid, text, text) to authenticated;

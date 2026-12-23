@@ -79,7 +79,7 @@ describe("demo people pages", () => {
     expect((await backend.groupRoster(viewer, GROUP_B)).labels.map((l) => l.name)).toContain("Prayer partners");
 
     const admin = await backend.memberAdmin(viewer, GROUP_B);
-    await backend.saveMemberWithoutAccount(GROUP_B, ann.id, { firstName: "Anne", lastName: "Lee", email: "", phone: "" });
+    await backend.saveMemberWithoutAccount(GROUP_B, ann.id, { firstName: "Anne", lastName: "Lee", email: "", phone: "" }, false);
     await backend.removeGroupMember(viewer, GROUP_B, admin.memberships.find((m) => m.profileId === rhea.id)!.id);
     directory = await backend.directory(viewer, [GROUP_B]);
     expect(directory.people.find((p) => p.id === ann.id)?.first_name).toBe("Anne");

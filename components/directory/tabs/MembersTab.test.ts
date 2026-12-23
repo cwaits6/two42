@@ -8,12 +8,14 @@ import type { DirectoryProfile } from "@/lib/types";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: async () => ({ data: [], error: null }) }) }));
 vi.mock("@/components/directory/PersonCard", () => ({ PersonCard: () => null }));
+const editWithoutAccount = vi.fn(async () => null);
 vi.mock("@/components/directory/useGroupRoster", () => ({
   useGroupRoster: () => ({
+    editWithoutAccount,
     memberships: [],
-    membershipByProfile: new Map(),
+    membershipByProfile: new Map([["hana", { id: "m1", profileId: "hana", role: "member" }]]),
     teams: [],
     labels: [],
     index: { labelsByProfile: new Map(), teamsByProfile: new Map(), roleByProfile: new Map() },
@@ -33,10 +35,11 @@ const ava = {
 } as unknown as DirectoryProfile;
 const hana = hiddenDirectoryRow(hiddenPerson("hana", { has_login: false }));
 const members = [ava, hana];
+const group = { id: "g1", name: "Grace", color: null, role: "member", permissions: [] as string[] };
 const directory = {
   members,
   profileMap: Object.fromEntries(members.map((m) => [m.id, m])),
-  memberships: [{ id: "g1", name: "Grace", color: null, role: "member", permissions: [] }],
+  memberships: [group],
   familyMap: {},
   groupsByProfile: {},
   groupRosters: {},
@@ -94,5 +97,34 @@ describe("MembersTab and hidden people", () => {
     await act(async () => control("Female (1)").click());
     expect(host.textContent).toContain("Ava Sampleton");
     expect(host.textContent).not.toContain("Hana Hidden");
+  });
+});
+
+describe("Edit member for someone hidden who has no account", () => {
+  beforeEach(async () => {
+    Object.assign(group, { role: "leader", permissions: ["members"] });
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(MembersTab)));
+  });
+  afterEach(() => {
+    Object.assign(group, { role: "member", permissions: [] });
+  });
+
+  it("shows no email or phone, and saves the name alone", async () => {
+    await act(async () => control("Edit members").click());
+    await act(async () => host.querySelector<HTMLElement>('[aria-label="Edit Hana Hidden"]')!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const labels = [...dialog.querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels.filter((l) => /name/i.test(l ?? ""))).toHaveLength(2);
+    expect(labels.filter((l) => /email|phone/i.test(l ?? ""))).toEqual([]);
+
+    const first = dialog.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(first, "Hanna");
+      first.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click());
+    expect(editWithoutAccount).toHaveBeenCalledWith("hana", expect.objectContaining({ firstName: "Hanna" }), { nameOnly: true });
   });
 });

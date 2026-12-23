@@ -117,7 +117,7 @@ function EditFields({
 }) {
   const { viewer } = useGroup();
   const router = useRouter();
-  // A hidden person's row carries no email or phone; the server keeps the stored ones whatever this sends.
+  // A hidden person's row carries no email or phone, so this form shows and saves the name alone.
   const initialDetails: WithoutAccountDraft | null = noAccount
     ? { firstName: person.first_name ?? "", lastName: person.last_name ?? "", email: person.email ?? "", phone: formatPhone(person.phone_mobile) }
     : null;
@@ -179,7 +179,7 @@ function EditFields({
     let changed = false;
     try {
       if (changes.details) {
-        const refused = await backend.saveMemberWithoutAccount(group.groupId, person.id, changes.details);
+        const refused = await backend.saveMemberWithoutAccount(group.groupId, person.id, changes.details, person.hidden === true);
         if (refused) {
           setErrors(refused);
           fields.current?.focusFirstError(refused);

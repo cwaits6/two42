@@ -189,7 +189,7 @@ describe("members", () => {
   it("saves a member without an account's details through the web's RPC", async () => {
     const { client, statements } = recordingClient(() => ok(null));
     await expect(
-      saveMemberWithoutAccount(client, "g1", "p1", { firstName: " Ann ", lastName: "Lee", email: "a@b.co ", phone: "(217) 555-0199" }),
+      saveMemberWithoutAccount(client, "g1", "p1", { firstName: " Ann ", lastName: "Lee", email: "a@b.co ", phone: "(217) 555-0199" }, false),
     ).resolves.toBeNull();
     expect(statements[0]).toMatchObject({
       op: "rpc",
@@ -205,7 +205,15 @@ describe("members", () => {
     ["XX000", { firstName: "Could not save this member." }],
   ])("words a %s refusal of the details as the web does", async (code, errors) => {
     const { client } = recordingClient(() => failed(code));
-    await expect(saveMemberWithoutAccount(client, "g1", "p1", { firstName: "A", lastName: "B", email: "", phone: "" })).resolves.toEqual(errors);
+    await expect(saveMemberWithoutAccount(client, "g1", "p1", { firstName: "A", lastName: "B", email: "", phone: "" }, false)).resolves.toEqual(errors);
+  });
+
+  it("sends the name alone from a form that didn't show the email and phone", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(saveMemberWithoutAccount(client, "g1", "p1", { firstName: " Ann ", lastName: "Lee", email: "", phone: "" }, true)).resolves.toBeNull();
+    expect(statements).toHaveLength(1);
+    expect(statements[0].table).toBe("group_member_without_account_rename");
+    expect(statements[0].values).toEqual({ _group_id: "g1", _profile_id: "p1", _first_name: "Ann", _last_name: "Lee" });
   });
 
   it("changes a role, and says a group needs a leader", async () => {

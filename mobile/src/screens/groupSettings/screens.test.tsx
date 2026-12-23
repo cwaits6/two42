@@ -327,7 +327,7 @@ describe("Edit member", () => {
     expect(screen.queryByText("Role")).toBeNull();
     await fireEvent.press(screen.getByText("Save"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
-    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Ann", phone: "(217) 555-0199" }));
+    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Ann", phone: "(217) 555-0199" }), false);
     expect(b.setMemberLabels).toHaveBeenCalledWith(viewer, "g1", "m2", ["l1"], []);
   });
 
@@ -348,7 +348,7 @@ describe("Edit member", () => {
     expect(screen.getByText("The name shows everywhere in Sample Organization. Labels are for Group A only.")).toBeTruthy();
     await fireEvent.press(screen.getByText("Save"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
-    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Anna" }));
+    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Anna" }), true);
   });
 
   it("retries only what did not land", async () => {

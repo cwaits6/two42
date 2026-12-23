@@ -2,10 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { hasEq, orderOf, pagedTestClient, rowsOf } from "@/lib/supabase/pagedTestClient";
+import { hiddenPerson } from "@/lib/people/testPeople";
+import { encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
+import { testKeys } from "@/lib/prayer/testKeys";
 import { loadGroupHomeReads } from "./groupHomeReads";
 
 vi.mock("@/lib/log", () => ({ logError: vi.fn(), stepOf: (what: string) => what }));
-vi.mock("@/lib/prayer/keys", () => ({ loadPrayerKeys: () => null }));
+let keys: PrayerKeys | null = null;
+vi.mock("@/lib/prayer/keys", () => ({ loadPrayerKeys: () => keys }));
 
 describe("loadGroupHomeReads", () => {
   it("reads the whole roster and every upcoming serving date past one page, each page for the caller's org", async () => {
@@ -35,5 +39,42 @@ describe("loadGroupHomeReads", () => {
     for (const page of pages) expect(hasEq(page, "org_id", "org")).toBe(true);
     for (const page of fake.readsOf("group_members")) expect(orderOf(page)).toEqual(["profile_id"]);
     for (const page of fake.readsOf("serving_signups")) expect(orderOf(page)).toEqual(["service_date", "id"]);
+  });
+
+  it("names a hidden person on their open and their answered prayer request", async () => {
+    const serverKeys = testKeys();
+    keys = serverKeys;
+    const wall = (answered: boolean) => ({
+      id: answered ? "answered" : "open",
+      org_id: "org",
+      group_id: "group",
+      body: null,
+      body_ciphertext: encryptBody(serverKeys, "org", answered ? "answered" : "open", "Pray with me."),
+      is_anonymous: false,
+      is_answered: answered,
+      created_at: "2026-05-31T12:00:00Z",
+      updated_at: "2026-05-31T12:00:00Z",
+      mine: false,
+      i_am_praying: false,
+      first_name: null,
+      last_name: null,
+      hidden_author_id: "hana",
+    });
+    const fake = pagedTestClient({
+      tables: { prayer_wall: (calls) => [wall(calls.some(([m, c, v]) => m === "eq" && c === "is_answered" && v === true))] },
+    });
+    const reads = await loadGroupHomeReads(fake.client as unknown as SupabaseClient<Database>, {
+      orgId: "org",
+      groupId: "group",
+      isLeader: false,
+      userId: "me",
+      timeZone: "America/New_York",
+      now: new Date("2026-06-01T12:00:00Z"),
+      hiddenPeople: [hiddenPerson("hana")],
+    });
+    keys = null;
+    for (const rows of [reads.openPrayers, reads.answeredPrayers]) {
+      expect(rows).toEqual([expect.objectContaining({ first_name: "Hana", last_name: "Hidden" })]);
+    }
   });
 });

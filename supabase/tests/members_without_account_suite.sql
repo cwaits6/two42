@@ -1,7 +1,8 @@
 -- Members without an account: a leader starts the add with a row only they
 -- may write; handle_new_user() makes the profile and the membership only for
 -- an auth user whose id is that row; and
--- group_member_without_account_update() is the one way a leader edits them.
+-- group_member_without_account_update(), or _rename() for the name alone, is
+-- the one way a leader edits them.
 -- Every refusal is proved by its SQLSTATE or by the rows it left untouched.
 -- The last section proves what member_without_account_link_confirm() moves to
 -- the account for Supper club and class teaching.
@@ -18,7 +19,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(93);
+select plan(103);
 
 do $$
 declare
@@ -166,6 +167,13 @@ create function pg_temp.edit_sql(_group text, _who text, _first text, _last text
   select format(
     'select public.group_member_without_account_update(%L, %L, %L, %L, %L, %L)',
     pg_temp.id(_group), pg_temp.id(_who), _first, _last, _email, _phone);
+$$;
+
+create function pg_temp.rename_sql(_group text, _who text, _first text, _last text)
+  returns text language sql stable as $$
+  select format(
+    'select public.group_member_without_account_rename(%L, %L, %L, %L)',
+    pg_temp.id(_group), pg_temp.id(_who), _first, _last);
 $$;
 
 -- ── The profile the trigger makes ───────────────────────────────────────────
@@ -382,6 +390,28 @@ select is(
   (select row(first_name, email, phone_mobile)::text from public.profiles where id = pg_temp.id('nora')),
   '(Norma,nora@noacct.example.test,555-0102)', 'the name changes, and the address and phone stay');
 update public.profiles set is_unlisted = false where id = pg_temp.id('nora');
+
+-- The form opened while she was hidden and saves after she is listed again.
+select is(pg_temp.try('lena', pg_temp.rename_sql('g1', 'nora', ' Nell ', 'Nolan'), true), 'rows:1',
+  'the leader changes the name alone');
+select is(
+  (select row(first_name, last_name, email, phone_mobile)::text from public.profiles where id = pg_temp.id('nora')),
+  '(Nell,Nolan,nora@noacct.example.test,555-0102)', 'and the address and phone of someone listed stay');
+select is_definer('public', 'group_member_without_account_rename', array['uuid', 'uuid', 'text', 'text'],
+  'group_member_without_account_rename is SECURITY DEFINER');
+select ok(
+  not has_function_privilege('anon', 'public.group_member_without_account_rename(uuid,uuid,text,text)', 'execute'),
+  'anon may not rename them');
+select is(pg_temp.try(who, pg_temp.rename_sql(grp, target, first, 'Y')), code, what)
+from (values
+  ('pat', 'g1', 'nora', 'X', 'NA001', 'a plain member cannot rename them'),
+  ('otto', 'g2', 'nora', 'X', 'NA002', 'nor another group''s leader, through their own group'),
+  ('owner_b', 'g1', 'nora', 'X', 'NA001', 'nor another church'),
+  ('lena', 'g1', 'pat', 'X', 'NA002', 'a member with an account cannot be renamed'),
+  ('lena', 'g1', 'nora', ' ', 'NA004', 'a blank first name is refused here too')
+) refused (who, grp, target, first, code, what);
+select is(
+  (select first_name from public.profiles where id = pg_temp.id('nora')), 'Nell', 'and no refusal changed the name');
 
 select is(
   pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan', null, null), true),

@@ -4445,6 +4445,9 @@ isOneToOne: false
               "access_request_id": string,"group_id": string,"group_name": string,"org_id": string,"outcome": string
             }[]
                            },
+"group_member_without_account_rename":
+{ Args: { "_first_name": string,"_group_id": string,"_last_name": string,"_profile_id": string }; Returns: undefined
+                           },
 "group_member_without_account_update":
 { Args: { "_email": string,"_first_name": string,"_group_id": string,"_last_name": string,"_phone": string,"_profile_id": string }; Returns: undefined
                            },

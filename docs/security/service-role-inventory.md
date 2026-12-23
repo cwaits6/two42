@@ -340,6 +340,13 @@ takes the lock, `search_path = ''`, EXECUTE revoked from `public`, `anon` and
 `authenticated`. An edit that runs while a request or invite is being written
 waits for it to commit, so it sees that address instead of missing it.
 
+**`group_member_without_account_rename(_group_id, _profile_id, _first_name,
+_last_name)`** sets the name alone, with the same EXECUTE grant, the same checks
+and the same `NA001`, `NA002` and `NA004`. Edit member saves through it for a
+person it showed as hidden: the form never showed the email and phone, so it must
+not be able to change them, even when a church admin has turned the setting off
+since it opened.
+
 `profiles.has_login` is kept by the `profiles_keep_has_login` trigger: no
 `anon` or `authenticated` update changes it, a church admin's included.
 
