@@ -44,7 +44,7 @@ interface EventListViewProps {
   timeZone: string;
   viewSwitch: ReactNode;
   /** Series anchors by id: a moved or edited date carries no meeting, spot limit or repeat of its own and uses its series'. */
-  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings & Pick<Event, "recurrence_frequency">>;
+  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings & Pick<Event, "recurrence_frequency" | "is_rsvp_enabled">>;
 }
 
 export function EventListView({
@@ -118,7 +118,7 @@ export function EventListView({
           const editHref = groupPath(event.group_id, `/calendar/${event.id}/edit${occurrenceParam}`);
           const series = event.series_id ? (seriesById.get(event.series_id) ?? event) : event;
           const everyDate =
-            key && series.recurrence_frequency && everyDateRead.answers
+            key && series.recurrence_frequency && series.is_rsvp_enabled && everyDateRead.answers
               ? everyDateStatuses(everyDateRead.answers, key.eventId)
               : null;
           const everyOwn = everyDate?.[userId];

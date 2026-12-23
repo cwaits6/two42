@@ -229,12 +229,13 @@ export default async function EventDetailPage({
   let spotSettings: SpotSettings & Pick<Event, "id" | "is_rsvp_enabled"> = event;
   let showNames = event.show_attendee_list;
   let asksFoodNeeds = event.ask_food_needs;
-  let repeats = !!event.recurrence_frequency;
+  // Every date is answered for the series, so the series must ask for RSVPs too.
+  let answersEveryDate = !!event.recurrence_frequency && event.is_rsvp_enabled;
   if (event.series_id) {
     const { data: series, error: seriesError } = await supabase
       .from("events")
       .select(
-        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency"
+        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency, is_rsvp_enabled"
       )
       .eq("id", event.series_id)
       .eq("group_id", group.id)
@@ -245,7 +246,7 @@ export default async function EventDetailPage({
       spotSettings = { ...series, id: event.series_id, is_rsvp_enabled: event.is_rsvp_enabled };
       showNames = series.show_attendee_list;
       asksFoodNeeds = series.ask_food_needs;
-      repeats = !!series.recurrence_frequency;
+      answersEveryDate = !!series.recurrence_frequency && series.is_rsvp_enabled;
     } else {
       logError("Failed to load the date's series", seriesError ?? { code: "no_rows" }, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
@@ -404,7 +405,7 @@ export default async function EventDetailPage({
       to: key.date,
       now,
       isHost: () => canManage,
-    }), takesReplies && repeats ? getEveryDateSaved(key.eventId, user.id) : undefined]);
+    }), takesReplies && answersEveryDate ? getEveryDateSaved(key.eventId, user.id) : undefined]);
     if (everyDateSaved === null) repliesFailed = true;
     const detailReads = [
       questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead, choiceTotalsRead, foodListRead, othersRead,

@@ -184,6 +184,13 @@ describe("a repeating event answered for every date", () => {
     expect(replies.everyDate?.statuses).toEqual({ me: "yes" });
   });
 
+  it("is left out on a date that asks for RSVPs while its series doesn't", async () => {
+    const edited = { ...event, id: "x1", series_id: "e1", series_occurrence_date: START_ISO };
+    const { event: shown, replies } = await open({ ...rows, events: [edited, { ...weekly, is_rsvp_enabled: false }] }, "x1");
+    expect(shown.is_rsvp_enabled).toBe(true);
+    expect(replies.everyDate).toBeUndefined();
+  });
+
   it("asks nothing for an event with one date", async () => {
     expect((await open({ ...rows, events: [event] })).replies.everyDate).toBeUndefined();
   });

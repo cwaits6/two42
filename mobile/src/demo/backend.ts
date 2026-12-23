@@ -1771,7 +1771,7 @@ export function createDemoBackend(): Backend {
           mine,
           spots: await spotsFor(viewer, [series ?? anchor]),
           fromSeriesIds: open ? householdIn(groupId, viewer.userId).filter((id) => everyDate.isFilled(id, replyId(shown))) : [],
-          ...(open && (series ?? anchor).recurrence_frequency
+          ...(open && (series ?? anchor).recurrence_frequency && (series ?? anchor).is_rsvp_enabled
             ? { everyDate: everyDate.saved(viewer, series ?? anchor, supperNote(viewer.userId)) }
             : {}),
           waitingIds: [...waiting.keys()].filter((id) => setKey(id) === setKey(viewer.userId)),

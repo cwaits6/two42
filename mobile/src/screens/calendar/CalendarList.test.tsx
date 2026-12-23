@@ -406,6 +406,17 @@ describe("the choice for every date on a List row", () => {
     expect(backend.setEveryDate).toHaveBeenCalledWith(viewer, study, ["u1"], "no");
   });
 
+  it("opens the event for a question added since the list loaded, instead of saving", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate());
+    await renderList();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValueOnce(everyDate({}, ["s1"]));
+    await fireEvent.press(every("yes"));
+    await act(async () => {});
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/s1?occurrence=${encodeURIComponent(study.start_time)}&answer=every`);
+    expect(backend.setEveryDate).not.toHaveBeenCalled();
+    expect(every("yes").props.accessibilityState).toMatchObject({ selected: false, disabled: false });
+  });
+
   it("says so when it isn't saved, and shows what it did before", async () => {
     jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "no" }));
     jest.mocked(backend.setEveryDate).mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });

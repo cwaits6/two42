@@ -215,7 +215,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     return (data ?? []).map((row) => row.profile_id as string);
   }
 
-  async function replySummary(viewer: Viewer, groupId: string, event: Event, isHost: boolean, repeats: boolean): Promise<ReplySummary> {
+  async function replySummary(viewer: Viewer, groupId: string, event: Event, isHost: boolean, answersEveryDate: boolean): Promise<ReplySummary> {
     const route = "/g/[groupId]/calendar/[id]";
     const key = replyKey(event, viewer.timeZone);
     const open = replyOpen(new Date(), event.start_time, event.end_time);
@@ -260,7 +260,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         : { data: [], error: null },
       readAnswerDetails(client, viewer, event, key, { isHost, open }),
       readSpots(client, [{ ...event, id: key.eventId }], route, { from: key.date, to: key.date, isHost }),
-      open && repeats ? readEveryDateSaved(client, viewer, event) : null,
+      open && answersEveryDate ? readEveryDateSaved(client, viewer, event) : null,
     ]);
     if (replyRead.error) fail("Event replies read failed", replyRead.error, route, "rsvps");
     if (offeredRead.error) fail("Household reply list read failed", offeredRead.error, route, "my_household_profile_ids");
@@ -387,11 +387,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     groupId: string,
     event: Event,
     access: Promise<EventAccess>,
-    repeats: boolean,
+    answersEveryDate: boolean,
   ): Promise<EventDetail["replies"]> {
     if (!event.is_rsvp_enabled) return null;
     try {
-      return await replySummary(viewer, groupId, event, (await access).canEdit, repeats);
+      return await replySummary(viewer, groupId, event, (await access).canEdit, answersEveryDate);
     } catch (error) {
       if (error instanceof ReadError) return "unavailable";
       throw error;
@@ -637,23 +637,24 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         event = replacement ?? shown;
       }
 
-      let repeats = !!event.recurrence_frequency;
+      // Every date is answered for the series, so the series must ask for RSVPs too.
+      let answersEveryDate = !!event.recurrence_frequency && event.is_rsvp_enabled;
       if (event.series_id && !event.recurrence_frequency) {
         // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
         // its answers are asked for.
         const { data: series, error: seriesError } = await client
           .from("events")
           .select(
-            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency",
+            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency, is_rsvp_enabled",
           )
           .eq("org_id", viewer.orgId)
           .eq("id", event.series_id)
           .maybeSingle();
         if (seriesError) fail("Event series read failed", seriesError, route, "events");
         if (series) {
-          // Left off the date itself, which doesn't repeat.
-          const { recurrence_frequency: frequency, ...shared } = series;
-          repeats = !!frequency;
+          // Left off the date itself, which doesn't repeat and says itself whether it asks for RSVPs.
+          const { recurrence_frequency: frequency, is_rsvp_enabled: seriesAsks, ...shared } = series;
+          answersEveryDate = !!frequency && seriesAsks;
           event = { ...event, ...shared };
         }
       }
@@ -668,7 +669,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
       const accessRead = accessOrNone(event);
       const [replies, hosts, access] = await Promise.all([
-        repliesOrUnavailable(viewer, groupId, event, accessRead, repeats),
+        repliesOrUnavailable(viewer, groupId, event, accessRead, answersEveryDate),
         hostsOrUnavailable(viewer, groupId, event),
         accessRead,
       ]);

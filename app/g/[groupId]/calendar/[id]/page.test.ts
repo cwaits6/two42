@@ -323,6 +323,12 @@ describe("EventDetailPage every date", () => {
     expect(saidKeys.event_series_notes).toEqual({ event_id: "s1", profile_id: "u1" });
   });
 
+  it("leaves it out on a date that asks for RSVPs while its series doesn't", async () => {
+    events.s1 = { ...SERIES, is_rsvp_enabled: false };
+    expect((await props("x1"))?.everyDate).toBeNull();
+    expect(rpcCalls.map((c) => c.fn)).not.toContain("my_household_every_date");
+  });
+
   it("leaves it out for an event with one date", async () => {
     expect((await props("e1"))?.everyDate).toBeNull();
     expect(rpcCalls.map((c) => c.fn)).not.toContain("my_household_every_date");
@@ -334,6 +340,14 @@ describe("EventDetailPage every date", () => {
     const day = dayKey(SERIES.start_time, "America/New_York");
     rsvps = { data: [{ event_id: "s1", user_id: "u3", status: "no", occurrence_date: day, waiting_order: null, from_series: false }], error: null };
     expect(await props("s1")).toMatchObject({ statuses: { u1: "yes", u3: "no" }, fromSeriesIds: ["u1"] });
+  });
+
+  it("doesn't say Going on a date with a spot limit until its own row says they have a spot", async () => {
+    events.s1 = { ...SERIES, spot_limit: 5 };
+    household = { data: ["u1"], error: null };
+    hostReads.my_household_every_date = answers(["u1", "yes"]);
+    rsvps = { data: [], error: null };
+    expect(await props("s1")).toMatchObject({ statuses: { u1: null }, fromSeriesIds: [], everyDate: { statuses: { u1: "yes" } } });
   });
 
   it("picks Going to every date from the address, through the redirect to a moved date", async () => {

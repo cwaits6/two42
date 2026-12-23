@@ -86,7 +86,7 @@ async function mount(
   replies: ReplyRow[] = [],
   events: Event[] = dates,
   createHref: string | null = null,
-  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings & Pick<Event, "recurrence_frequency">> = new Map(),
+  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings & Pick<Event, "recurrence_frequency" | "is_rsvp_enabled">> = new Map(),
   formEventIds: string[] | null = [],
   spotsRead: SpotsRead = NO_SPOTS_READ,
   everyDateRead: EveryDateRead = NO_EVERY_DATE_READ,
@@ -259,7 +259,7 @@ describe("EventListView", () => {
       meeting_passcode: null,
     } as Event;
     await mount([], [moved], null, new Map([
-      ["sunday-class", { meeting_url: "https://zoom.us/j/123", meeting_id: "123", meeting_passcode: "faith", spot_limit: null, reply_by: null, recurrence_frequency: "weekly" }],
+      ["sunday-class", { meeting_url: "https://zoom.us/j/123", meeting_id: "123", meeting_passcode: "faith", spot_limit: null, reply_by: null, recurrence_frequency: "weekly", is_rsvp_enabled: true }],
     ]));
     expect(notesAdded.at(-1)).toBe(
       "Moved to Monday\n\nOnline meeting\nJoin: https://zoom.us/j/123\nMeeting ID: 123\nPasscode: faith",
@@ -279,6 +279,10 @@ describe("EventListView every date", () => {
   it("offers it on each date of a repeating event, a moved one too, and never on an event with one date", async () => {
     const view = await show({ answers: [answer("c", "no")], askingIds: [] });
     expect(choices(view)).toEqual([[SUNDAYS.id, null, "c"], [SUNDAYS.id, null, "c"]]);
+  });
+
+  it("leaves it out on a date that asks for RSVPs while its series doesn't", async () => {
+    expect(choices(await show({ answers: [], askingIds: [] }, [moved], { is_rsvp_enabled: false }))).toEqual([]);
   });
 
   it("opens the date's page with it picked when the event asks for anything", async () => {
