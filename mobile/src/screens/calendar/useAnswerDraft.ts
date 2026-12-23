@@ -28,13 +28,15 @@ import {
 } from "@/shared/headCounts";
 import { nextStatus, shownStatus } from "@/shared/householdReply";
 
+import { replyRules, type DateSpots } from "@/shared/spots";
+
 import { heldStatuses, kidsOf } from "./householdReplies";
 
 /** An answer's form as it is saved, and what the member has saved once it is. */
 export type SavedForm = AnswerForm & { own: SavedDetails };
 
-/** Saves an answer for the people chosen, and says whether it was saved. */
-export type SaveAnswer = (next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm) => Promise<boolean>;
+/** Saves an answer for `ids`, the people chosen or the ones it may still be for, and says whether it was saved. */
+export type SaveAnswer = (ids: readonly string[], next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm) => Promise<boolean>;
 
 /**
  * An answer picked but not saved. When the event asks for something, or the
@@ -48,6 +50,7 @@ export function useAnswerDraft({
   chosenIds,
   saving,
   goingPicked,
+  spots,
   onSave,
   onChooseOnlySelf,
 }: {
@@ -58,6 +61,7 @@ export function useAnswerDraft({
   saving: boolean;
   /** Opened by a quick Going: it is picked for the member alone, and nothing is asked about others. */
   goingPicked: boolean;
+  spots: DateSpots;
   onSave: SaveAnswer;
   onChooseOnlySelf: () => void;
 }) {
@@ -77,7 +81,14 @@ export function useAnswerDraft({
   const statuses = heldStatuses(replies, viewerId);
   const kidIds = kidsOf(replies);
   const shown = shownStatus(statuses, chosenIds);
-  const status = picked ?? shown;
+  const rules = replyRules(spots, viewerId, chosenIds, shown);
+  // Choosing other people can turn off the answer picked for the ones before.
+  const status = picked && !rules.off.includes(picked) ? picked : shown;
+  /** Who an answer is stored for: past the reply-by date a host's covers only them. */
+  const idsFor = (next: RsvpStatus | null) => (rules.hostOnly && (next === "yes" || next === "maybe") ? [viewerId] : chosenIds);
+  const answering = idsFor(status);
+  // Past the reply-by date only the saver's own food needs and choices change.
+  const describing = spots.closed ? answering.filter((id) => id === viewerId) : answering;
   const answered = Object.values(statuses).some(Boolean);
   const ownSaved = !!replies.mine || hasOwnWords(own);
   // Not while a save is under way: it may be refused, and the fields hold what was typed.
@@ -86,9 +97,9 @@ export function useAnswerDraft({
   const counts = edited ?? saved;
   const details = editedDetails ?? draftOf(own, viewerId, prefill);
   const errors =
-    status === "yes" ? countErrors(counts, saved, asked, goingOnceSaved(statuses, kidIds, chosenIds, status).kids) : {};
+    status === "yes" ? countErrors(counts, saved, asked, goingOnceSaved(statuses, kidIds, answering, status).kids) : {};
   const othersComing = status === "yes" ? othersAsked(asked, counts) : null;
-  const wrong = status === "yes" ? detailsErrors(details, asks.questions, chosenIds, viewerId, othersComing) : NO_ERRORS;
+  const wrong = status === "yes" ? detailsErrors(details, asks.questions, describing, viewerId, othersComing) : NO_ERRORS;
 
   const settle = () => {
     setPicked(null);
@@ -100,7 +111,8 @@ export function useAnswerDraft({
   const choose = async (tapped: RsvpStatus) => {
     if (saving || chosenIds.length === 0) return;
     if (!on && tapped !== shown) {
-      if (!(await onSave(nextStatus(shown, tapped), tapped))) return;
+      const next = nextStatus(shown, tapped);
+      if (!(await onSave(idsFor(next), next, tapped))) return;
       settle();
       // Also after an answer only for others, so the note is one tap away.
       setOpen(false);
@@ -109,7 +121,7 @@ export function useAnswerDraft({
     setErrorsShown(false);
     if (tapped !== status) setPicked(tapped === shown ? null : tapped);
     else if (picked) setPicked(null);
-    else if (await onSave(null, tapped)) {
+    else if (await onSave(chosenIds, null, tapped)) {
       settle();
       setOpen(null);
     }
@@ -120,10 +132,10 @@ export function useAnswerDraft({
     if (hasErrors(wrong)) return setErrorsShown(true);
     const form: SavedForm = {
       ...(status === "yes" && !quick ? { counts } : {}),
-      details: detailsArgs(details, asks, chosenIds, othersComing),
-      own: savedOnce(own, details, asks, chosenIds, viewerId, othersComing),
+      details: detailsArgs(details, asks, describing, othersComing),
+      own: savedOnce(own, details, asks, describing, viewerId, othersComing),
     };
-    if (!(await onSave(status, status, form))) return;
+    if (!(await onSave(answering, status, status, form))) return;
     settle();
     setQuick(false);
     setOpen(false);
@@ -132,6 +144,9 @@ export function useAnswerDraft({
   return {
     /** The answer shown as chosen, saved or not. */
     status,
+    rules,
+    /** Whose food needs and choices the fields ask for. */
+    describing,
     folded,
     /** Whether the fields show: once an answer is picked, and for someone back for words they wrote without one. */
     fieldsOpen: on && !folded && chosenIds.length > 0 && (!!status || (open === true && hasOwnWords(own))),

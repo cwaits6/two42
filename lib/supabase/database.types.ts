@@ -1027,14 +1027,14 @@ isOneToOne: false
                   ]
                 },"event_spot_notices": {
                   Row: {
-                    "attempted_at": string | null,"claimed_at": string | null,"created_at": string,"event_id": string,"id": string,"occurrence_date": string,"org_id": string,"profile_id": string,"recipient_id": string
+                    "attempted_at": string | null,"claimed_at": string | null,"created_at": string,"emailed_at": string | null,"event_id": string,"id": string,"occurrence_date": string,"org_id": string,"profile_id": string,"recipient_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempted_at"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"event_id": string,"id"?: string,"occurrence_date": string,"org_id"?: string,"profile_id": string,"recipient_id": string
+                    "attempted_at"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"emailed_at"?: string | null,"event_id": string,"id"?: string,"occurrence_date": string,"org_id"?: string,"profile_id": string,"recipient_id": string
                   }
                   Update: {
-                    "attempted_at"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"event_id"?: string,"id"?: string,"occurrence_date"?: string,"org_id"?: string,"profile_id"?: string,"recipient_id"?: string
+                    "attempted_at"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"emailed_at"?: string | null,"event_id"?: string,"id"?: string,"occurrence_date"?: string,"org_id"?: string,"profile_id"?: string,"recipient_id"?: string
                   }
                   Relationships: [
                     {

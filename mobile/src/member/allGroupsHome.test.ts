@@ -56,6 +56,8 @@ function event(id: string, groupId: string, start: string): Event {
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
     ask_food_needs: false,
+    spot_limit: null,
+    reply_by: null,
     ...NO_HEAD_COUNT_SETTINGS,
   };
 }

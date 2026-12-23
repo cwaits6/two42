@@ -60,6 +60,7 @@ import {
 } from "./eventFormRows";
 import { HeadCountFields } from "./HeadCountFields";
 import { QuestionsSection } from "./QuestionsSection";
+import { SpotFields } from "./SpotFields";
 
 const NO_QUESTIONS: EventQuestionsRead = { asked: [], answeredIds: [] };
 
@@ -210,7 +211,7 @@ function EventFormBody({
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [initial, setInitial] = useState<EventFormValues>(() =>
     event && loadedAt
-      ? editEventValues(event, loadedAt, settings.sharing, "asked" in loadedQuestions ? loadedQuestions.asked : [])
+      ? editEventValues(event, loadedAt, settings.sharing, zone, "asked" in loadedQuestions ? loadedQuestions.asked : [])
       : newEventValues(zone, settings.reminders, date),
   );
   const [values, setValues] = useState(initial);
@@ -323,7 +324,7 @@ function EventFormBody({
   }
 
   async function add() {
-    const found = newEventErrors(values);
+    const found = newEventErrors(values, zone);
     setErrors(found);
     const emptyFields = checkQuestions();
     if (hasErrors(found) || emptyFields) return;
@@ -336,7 +337,8 @@ function EventFormBody({
 
   async function saveEvery() {
     if (!event || !loadedAt) return;
-    const found = editEventErrors(values, moved);
+    const seriesStart = occurrence ? isoToLocalInput(event.start_time, zone) : null;
+    const found = editEventErrors(values, moved ? null : { event, loaded: loadedAt, zone, seriesStart });
     setErrors(found);
     const emptyFields = checkQuestions();
     if (hasErrors(found) || emptyFields) return;
@@ -344,7 +346,6 @@ function EventFormBody({
     setFailure(null);
     const refusal = await saveQuestions();
     if (refusal) return void (await finish(refusal));
-    const seriesStart = occurrence ? isoToLocalInput(event.start_time, zone) : null;
     await finish(
       await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart)),
     );
@@ -361,11 +362,11 @@ function EventFormBody({
     if (pending) return;
     if (!event) return void add();
     if (!series || !occurrence) return void saveEvery();
-    const found = editEventErrors(values, true);
+    const found = editEventErrors(values, null);
     setErrors(found);
     if (hasErrors(found)) return;
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, questions or food needs are saved only for every date."
+      ? " Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date."
       : "";
     showActionSheet(
       {
@@ -495,6 +496,24 @@ function EventFormBody({
           ) : null}
           {values.rsvp && !moved ? (
             <HeadCountFields value={values.headCounts} onChange={(next) => set("headCounts", next)} disabled={saving} />
+          ) : null}
+          {values.rsvp && !moved ? (
+            <SpotFields
+              value={values.spots}
+              onChange={(next) => {
+                set("spots", next);
+                setErrors((held) => ({
+                  ...held,
+                  ...(next.limit !== values.spots.limit ? { spot_limit: undefined } : {}),
+                  ...(next.replyBy !== values.spots.replyBy ? { reply_by: undefined } : {}),
+                }));
+              }}
+              repeats={repeating}
+              start={values.start}
+              zone={zone}
+              errors={errors}
+              disabled={saving}
+            />
           ) : null}
         </Card>
 

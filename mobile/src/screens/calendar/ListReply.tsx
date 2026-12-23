@@ -16,10 +16,13 @@ const CHOICES: { status: RsvpStatus; label: string }[] = [
 export function ListReply({
   status,
   busy,
+  off,
   onChoose,
 }: {
   status: RsvpStatus | null;
   busy: boolean;
+  /** The answers that can't be picked now. */
+  off: readonly RsvpStatus[];
   onChoose: (status: RsvpStatus) => void;
 }) {
   const stacked = useStacked();
@@ -27,20 +30,21 @@ export function ListReply({
     <AdaptiveRow style={[styles.row, stacked && styles.stacked]}>
       {CHOICES.map((choice) => {
         const chosen = status === choice.status;
+        const disabled = busy || off.includes(choice.status);
         return (
           <Pressable
             key={choice.status}
             testID={`list-reply-${choice.status}`}
             accessibilityRole="button"
             accessibilityLabel={choice.label}
-            accessibilityState={{ selected: chosen, disabled: busy, busy }}
-            disabled={busy}
+            accessibilityState={{ selected: chosen, disabled, busy }}
+            disabled={disabled}
             onPress={() => onChoose(choice.status)}
             style={({ pressed }) => [
               styles.choice,
               !stacked && styles.shared,
               chosen && styles.chosen,
-              (pressed || busy) && { opacity: 0.7 },
+              (pressed || disabled) && { opacity: 0.7 },
             ]}
           >
             {chosen ? <Icon name="check" size={14} tintColor={colors.white} /> : null}

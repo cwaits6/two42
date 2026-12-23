@@ -21,6 +21,7 @@ import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
 import type { ChurchSettingsBackend } from "./churchSettingsBackend";
 import type { AnswerForm } from "./eventDetails";
 import type { EventAccess, EventHostsBackend } from "./eventHosts";
+import type { ListSpots } from "./eventSpots";
 import type { EventWritesBackend } from "./eventWrites";
 import type { FundWritesBackend } from "./fundWrites";
 import type { LessonWritesBackend } from "./lessonWrites";
@@ -142,6 +143,8 @@ export type Backend = {
   saveAnswer(viewer: Viewer, event: Event, profileIds: string[], status: RsvpStatus, form: AnswerForm): Promise<WriteResult>;
   /** The events of these groups whose quick Going opens their page, a moved date by its series; null when they couldn't be read. */
   formEventIds(viewer: Viewer, groupIds: string[]): Promise<string[] | null>;
+  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is left out, and never fails the list. */
+  listSpots(viewer: Viewer, dates: readonly Event[]): Promise<ListSpots>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
   /** `shareWith` is sent only when the group has a prayer team; a prayer team request is never anonymous. */

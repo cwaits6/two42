@@ -646,14 +646,14 @@ describe("demo calendar", () => {
     await backend.auth.signInWithPassword({ email: "zoe.dummyfield@example.test", password: SEED_PASSWORD });
     const alone = (await read()).replies;
     expect(alone.goingNames.find((p) => p.id === henry.userId)!.family_id).toBeNull();
-    expect(alone.headCounts!.sets).toContainEqual({ ...mine, family_id: null, profile_id: henry.userId });
+    expect(alone.headCounts!.sets).toContainEqual({ ...mine, family_id: null, profile_id: henry.userId, waiting_order: null });
 
     await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
     await backend.setHouseholdReply(henry, event, [spouse.id], "yes");
     await backend.auth.signInWithPassword({ email: "zoe.dummyfield@example.test", password: SEED_PASSWORD });
     const both = (await read()).replies;
     const family_id = both.goingNames.find((p) => p.id === spouse.id)!.family_id;
-    expect(both.headCounts!.sets).toContainEqual({ ...mine, family_id, profile_id: null });
+    expect(both.headCounts!.sets).toContainEqual({ ...mine, family_id, profile_id: null, waiting_order: null });
     expect(both.headCounts!.sets.some((set) => set.profile_id === henry.userId)).toBe(false);
   });
 

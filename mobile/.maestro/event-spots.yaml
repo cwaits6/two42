@@ -1,0 +1,79 @@
+# Signs in to the demo build as EMAIL, who leads the group the app opens on.
+# Canoe Trip has three spots and is full, with two answers waiting: the List
+# says so, and Going on its page saves with one tap and shows the third place
+# on the waiting list, never "You're going." The host sees the list, and Edit
+# event shows the limit and the reply-by date. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "list-reply-yes"
+      childOf:
+        id: "list-row-e0000000-0000-0000-0000-00000000000c.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Full"
+- takeScreenshot: ${SHOT}-1-list
+- tapOn: ".*Canoe Trip.*"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "event-reply-yes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Full"
+- assertVisible: "This date is full. Answer Going to join the waiting list."
+- takeScreenshot: ${SHOT}-2-full
+- tapOn:
+    id: "event-reply-yes"
+- extendedWaitUntil:
+    visible: "You.re number 3 on the waiting list."
+    timeout: 30000
+- assertNotVisible: "You.re going."
+- takeScreenshot: ${SHOT}-3-waiting
+- scrollUntilVisible:
+    element:
+      text: "3. Zoe Dummyfield"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Waiting list · 3"
+- takeScreenshot: ${SHOT}-4-waiting-list
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Edit event"
+    timeout: 10000
+- tapOn: "Edit event"
+- extendedWaitUntil:
+    visible:
+      id: "event-title"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "event-reply-by-date"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible:
+    id: "event-spot-limit"
+    text: "3"
+- takeScreenshot: ${SHOT}-5-edit-event

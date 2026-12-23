@@ -4,6 +4,8 @@
 import type { AnswerAsks, HostDetails, SavedDetails } from "@/shared/answerDetails";
 import type { GroupRosters } from "@/shared/directoryScope";
 import type { AnswerCounts, CountsRow, HeadCountTotals } from "@/shared/headCounts";
+import type { AttendeePerson } from "@/shared/attendees";
+import type { SpotsRead, WaitingList } from "@/shared/spots";
 import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/shared/socialProfiles";
 
 export type RsvpStatus = "yes" | "no" | "maybe";
@@ -51,6 +53,10 @@ export interface Event {
   others_limit: number;
   ask_childcare: boolean;
   ask_food_needs: boolean;
+  /** Most attendees one date takes; null for no limit. A date edited on its own follows its series'. */
+  spot_limit: number | null;
+  /** When replies close; null for none, and on a repeating event. */
+  reply_by: string | null;
 }
 
 export interface Rsvp {
@@ -60,6 +66,8 @@ export interface Rsvp {
   status: RsvpStatus;
   occurrence_date: string | null;
   created_at: string;
+  /** Set while a Going answer waits for a spot: people with the same number joined together. */
+  waiting_order: number | null;
 }
 
 export type PrayerAudience = "group" | "prayer_team";
@@ -211,6 +219,12 @@ export interface ReplySummary {
     relationship?: FamilyMemberRelationship;
     status: RsvpStatus | null;
   }[];
+  /** The date's spots and the household's places on its waiting list; left out where they weren't read. */
+  spots?: SpotsRead;
+  /** Which of the household, the member included, have their Going on the waiting list. */
+  waitingIds?: string[];
+  /** The answers with no spot yet, as far as the member can name them. */
+  waiting?: WaitingList<AttendeePerson>;
   /** Left out when the event doesn't ask for head counts. */
   headCounts?: {
     totals: HeadCountTotals | null;

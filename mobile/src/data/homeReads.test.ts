@@ -101,7 +101,7 @@ describe("readGroupHome", () => {
         ["limit", 3],
       ]),
     );
-    expect(calls("rsvps")).toContainEqual(["select", "event_id, user_id, status, occurrence_date"]);
+    expect(calls("rsvps")).toContainEqual(["select", "event_id, user_id, status, occurrence_date, waiting_order"]);
   });
 
   it("returns each list, the lesson count, and the directory it was handed", async () => {

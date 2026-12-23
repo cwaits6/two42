@@ -9,6 +9,7 @@ import { backend } from "@/services";
 import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { replyKey, replyOpen } from "@/shared/replies";
+import { dateSpots, NO_SPOTS_READ } from "@/shared/spots";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
@@ -107,6 +108,8 @@ export function EventDetail({
   // A read since can drop someone who left the group while they were chosen.
   const chosenIds = hasChooser ? pickedIds.filter((id) => replies.household.some((p) => p.id === id)) : [viewer.userId];
 
+  const spots = dateSpots(event, replyKey(event, zone), replies?.spots ?? NO_SPOTS_READ, { now, timeZone: zone });
+
   function toggleChosen(id: string) {
     setPicked({
       asked,
@@ -114,39 +117,51 @@ export function EventDetail({
     });
   }
 
-  async function saveAnswer(next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm): Promise<boolean> {
-    if (!replies || chosenIds.length === 0) return false;
+  async function saveAnswer(ids: readonly string[], next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm): Promise<boolean> {
+    if (!replies || ids.length === 0) return false;
     setSaving(tapped);
     const key = replyKey(event, zone);
     const result = await queueReplySave(key, () =>
       form && next
-        ? backend.saveAnswer(viewer, event, chosenIds, next, { counts: form.counts, details: form.details })
+        ? backend.saveAnswer(viewer, event, [...ids], next, { counts: form.counts, details: form.details })
         : hasChooser
-          ? backend.setHouseholdReply(viewer, event, chosenIds, next)
+          ? backend.setHouseholdReply(viewer, event, [...ids], next)
           : backend.setReply(viewer, event, next),
     );
-    setSaving(null);
     if (!result.ok) {
-      // A refusal may come from a question a host added or changed since this was read.
-      if (form) refresh();
+      setSaving(null);
+      // A refusal may come from a question, a limit or a reply-by date a host changed since this was read.
+      if (form || spots.limited || spots.replyBy) refresh();
       Alert.alert("Not saved", result.message);
       return false;
     }
-    updateData((held) =>
-      held?.replies && held.replies !== "unavailable"
-        ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next, form?.counts && askedCounts(form.counts, event), form?.own) }
-        : held,
-    );
+    if (spots.limited) {
+      // Only a new read tells a spot from the waiting list, so the answer shows as saving until it lands.
+      try {
+        const read = await backend.event(viewer, group.groupId, eventId, occurrence);
+        updateData(() => read);
+      } catch {
+        // The answer shown is out of date now, so the page loads afresh and says so if it can't.
+        reload();
+      }
+    } else {
+      updateData((held) =>
+        held?.replies && held.replies !== "unavailable"
+          ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, ids, next, form?.counts && askedCounts(form.counts, event), form?.own) }
+          : held,
+      );
+    }
+    setSaving(null);
     // A read since the tap may list nobody else, and may not count this save, so it is read again.
     const since = latest.current.status === "ready" ? latest.current.data?.replies : null;
     const missed =
-      since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
+      since && since !== "unavailable" && ids.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
     // The date's totals, what a host sees of everyone, and the Supper club note a cleared answer goes back to are only ever read.
     const refills = next === null && replies.details?.asks.foodNeeds;
-    if (missed || event.ask_head_counts || form || replies.details?.host || refills) refresh();
+    if (!spots.limited && (missed || event.ask_head_counts || form || replies.details?.host || refills)) refresh();
     setAnswered(asked);
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
-    const own = chosenIds.includes(viewer.userId) ? next : undefined;
+    const own = ids.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
     if (own !== undefined) onReplied?.(event, own);
     return true;
@@ -209,6 +224,7 @@ export function EventDetail({
               onToggle={toggleChosen}
               onChooseOnlySelf={() => setPicked({ asked, ids: [viewer.userId] })}
               settings={event}
+              spots={spots}
               onSave={saveAnswer}
             />
           ) : (

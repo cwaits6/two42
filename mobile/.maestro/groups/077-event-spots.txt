@@ -1,0 +1,4 @@
+# An event with a spot limit: Going on a full date joins its waiting list, and
+# its host sees the list and edits the limit. Only someone who leads the group
+# sees the form.
+pr|event-spots-leader|event-spots.yaml|leader

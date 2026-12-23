@@ -1,0 +1,10 @@
+# The spots left, the waiting list and the reply-by date, on the List, an
+# event's page and its form. The events flow answers events too, and Home
+# shows them on its rows.
+# Exact names: a new .ios or .native file must still run every group.
+events event-spots|mobile/src/screens/calendar/WaitingList.tsx
+events event-spots|mobile/src/screens/calendar/SpotFields.tsx
+events event-spots roles|mobile/src/screens/calendar/AnswerStatus.tsx
+events event-spots roles|mobile/src/shared/spots.ts
+events event-spots roles|mobile/src/data/eventSpots*
+events event-spots roles|mobile/src/demo/eventSpots*

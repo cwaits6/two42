@@ -8,6 +8,7 @@ import {
   type AnswerCounts as Counts,
   type HeadCountSettings,
 } from "@/shared/headCounts";
+import { LOWER_ONLY_HELP } from "@/shared/spots";
 import { colors, radius, space } from "@/theme/tokens";
 import { Icon } from "@/ui/Icon";
 import { Stepper } from "@/ui/Stepper";
@@ -20,12 +21,15 @@ export function AnswerCounts({
   errors,
   onChange,
   disabled,
+  ceiling = null,
 }: {
   settings: HeadCountSettings;
   counts: Counts;
   errors: { others?: string; childcare?: string };
   onChange: (counts: Counts) => void;
   disabled: boolean;
+  /** Set once replies have closed: no number goes above its own here. */
+  ceiling?: Counts | null;
 }) {
   const [limitPressed, setLimitPressed] = useState(false);
   const change = (next: Partial<Counts>) => {
@@ -33,6 +37,12 @@ export function AnswerCounts({
     onChange({ ...counts, ...next });
   };
   const othersError = errors.others ?? (limitPressed ? othersLimitLine(settings.others_limit) : undefined);
+  // At a closed date's number the line below already says why it stays.
+  const othersMax = (key: "others_adults" | "others_kids", other: number) => {
+    const most = settings.others_limit - other;
+    const isCapped = !!ceiling && ceiling[key] <= most;
+    return { max: isCapped ? ceiling[key] : most, onLimit: isCapped ? undefined : () => setLimitPressed(true) };
+  };
   const needsChildcare = counts.childcare_kids > 0;
   const error = (text: string) => (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -51,8 +61,7 @@ export function AnswerCounts({
             label="Adults"
             value={counts.others_adults}
             onChange={(others_adults) => change({ others_adults })}
-            max={settings.others_limit - counts.others_kids}
-            onLimit={() => setLimitPressed(true)}
+            {...othersMax("others_adults", counts.others_kids)}
             disabled={disabled}
             testID="others-adults"
           />
@@ -60,8 +69,7 @@ export function AnswerCounts({
             label="Kids"
             value={counts.others_kids}
             onChange={(others_kids) => change({ others_kids })}
-            max={settings.others_limit - counts.others_adults}
-            onLimit={() => setLimitPressed(true)}
+            {...othersMax("others_kids", counts.others_adults)}
             disabled={disabled}
             testID="others-kids"
           />
@@ -76,6 +84,7 @@ export function AnswerCounts({
           <View style={styles.choices}>
             {[true, false].map((need) => {
               const chosen = need === needsChildcare;
+              const off = disabled || (need && ceiling?.childcare_kids === 0);
               return (
                 <Pressable
                   key={String(need)}
@@ -83,12 +92,12 @@ export function AnswerCounts({
                   accessibilityRole="button"
                   accessibilityLabel={need ? "Yes" : "No"}
                   accessibilityHint="Need childcare?"
-                  accessibilityState={{ selected: chosen, disabled }}
-                  disabled={disabled}
+                  accessibilityState={{ selected: chosen, disabled: off }}
+                  disabled={off}
                   onPress={() => {
                     if (!chosen) change({ childcare_kids: need ? 1 : 0 });
                   }}
-                  style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || disabled) && styles.dim]}
+                  style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || off) && styles.dim]}
                 >
                   {chosen ? <Icon name="check" size={16} tintColor={colors.white} /> : null}
                   <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
@@ -104,12 +113,18 @@ export function AnswerCounts({
               value={counts.childcare_kids}
               onChange={(childcare_kids) => change({ childcare_kids })}
               min={1}
+              max={ceiling?.childcare_kids}
               disabled={disabled}
               testID="childcare-kids"
             />
           ) : null}
           {errors.childcare ? error(errors.childcare) : null}
         </View>
+      ) : null}
+      {ceiling ? (
+        <Text variant="callout" color={colors.muted}>
+          {LOWER_ONLY_HELP}
+        </Text>
       ) : null}
     </View>
   );

@@ -4,11 +4,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logError } from "@/log";
 import { fetchAll } from "@/shared/fetchAll";
 import { ENDED_GRACE_MS } from "@/shared/meetings";
-import type { ReplyRow } from "@/shared/replies";
+import { REPLY_COLUMNS, type ReplyRow } from "@/shared/replies";
+import { NO_SPOTS_READ, type SpotsRead } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
 import { readFormEventIds } from "./eventDetails";
+import { readSpots } from "./eventSpots";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, Event, PrayerBoard, PrayerWallRow, Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]";
@@ -60,6 +62,8 @@ export type GroupHomeReads = {
   rsvps: ReplyRow[] | null;
   /** The events whose quick Going opens their page; null when they couldn't be read, and then every one does. */
   formEventIds: string[] | null;
+  /** The spots and the household's waiting places of the week's events. */
+  spots: SpotsRead;
   /** Zero when the count failed, which drops the recording link and the ended panel. */
   lessonCount: number;
   people: DirectoryPerson[] | null;
@@ -190,13 +194,25 @@ export async function readGroupHome(
     }
   }
 
-  const [events, rsvps, formEventIds, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
-    readEvents(),
+  const eventsRead = readEvents();
+
+  const [events, spots, rsvps, formEventIds, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
+    eventsRead,
+    eventsRead.then((loaded) =>
+      loaded
+        ? readSpots(
+            client,
+            loaded.filter((e) => !e.series_id),
+            ROUTE,
+            { from: dayKey(eventsSince, zone), to: lastServingDate },
+          )
+        : NO_SPOTS_READ,
+    ),
     // A moved date keeps the replies of the day it stood on, however long ago, so no date bounds this read.
     paged<ReplyRow>("rsvps", (after) => {
       const query = client
         .from("rsvps")
-        .select("event_id, user_id, status, occurrence_date")
+        .select(REPLY_COLUMNS)
         .eq("org_id", viewer.orgId)
         .eq("user_id", viewer.userId);
       const next = !after
@@ -280,6 +296,7 @@ export async function readGroupHome(
     events,
     rsvps,
     formEventIds,
+    spots,
     lessonCount,
     people: directory?.people ?? null,
     households: directory?.households ?? null,

@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
+import { AnswerPlace, SpotFacts } from "@/screens/calendar/AnswerStatus";
 import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
@@ -62,12 +63,17 @@ function WeekRowCard({
         </View>
       </Pressable>
       {reply ? (
-        <ReplyButtons
-          status={reply.status}
-          saving={saving}
-          onChoose={(status) => onReply(reply, status)}
-          testID={`home-reply-${reply.eventId}`}
-        />
+        <>
+          <SpotFacts spots={reply.spots} />
+          <ReplyButtons
+            status={reply.status}
+            saving={saving}
+            off={reply.off}
+            onChoose={(status) => onReply(reply, status)}
+            testID={`home-reply-${reply.eventId}`}
+          />
+          <AnswerPlace lines={reply.place} />
+        </>
       ) : null}
     </Card>
   );

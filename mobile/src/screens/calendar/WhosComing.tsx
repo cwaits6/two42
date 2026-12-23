@@ -15,18 +15,21 @@ import {
   type HeadCountTotals,
 } from "@/shared/headCounts";
 import { displayName, initials } from "@/shared/names";
+import { NO_WAITING_LIST } from "@/shared/spots";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
 
 import { curly } from "./curly";
+import { WaitingList } from "./WaitingList";
 
 type Person = ReplySummary["goingNames"][number];
 
 /**
  * The lists as they stand after the member's own reply: their row follows
  * `mine`, so it moves the moment they answer, without reading the event again.
+ * On the waiting list they are in none of them.
  * No list holds a name while the event keeps who's coming from the member.
  */
 export function comingLists(replies: ReplySummary, viewer: Viewer): Record<AttendeeListKey, Person[]> {
@@ -57,7 +60,7 @@ export function comingLists(replies: ReplySummary, viewer: Viewer): Record<Atten
   // A host from outside the group is not one of the people a reply is awaited from.
   const awaited = !!host?.noReplyNames.some((person) => person.id === viewer.userId);
   return {
-    going: placed(replies.goingNames, mine === "yes"),
+    going: placed(replies.goingNames, mine === "yes" && !replies.waitingIds?.includes(viewer.userId)),
     maybe: placed(replies.maybeNames, mine === "maybe"),
     no: placed(host?.noNames, !!host && mine === "no"),
     noReply: placed(host?.noReplyNames, awaited && mine === null),
@@ -79,6 +82,12 @@ function PersonRow({ person, isMaybe = false }: { person: Person; isMaybe?: bool
     </AdaptiveRow>
   );
 }
+
+/** What a household brings, on one line; empty when it brings nothing. */
+const setLine = (counts: CountsRow | null, details: ReplySummary["details"]) =>
+  counts
+    ? [...countsLines(counts), ...othersChoiceLines(details?.asks.questions ?? [], details?.host?.others ?? [], counts)].join(" · ")
+    : "";
 
 /** One of the host's lists, sorted again since the member's own row comes last. */
 function HostList({
@@ -112,9 +121,7 @@ function HostList({
         </Text>
       </AdaptiveRow>
       {householdEntries(placed, sets).map(({ key, people: together, counts }) => {
-        const line = counts
-          ? [...countsLines(counts), ...othersChoiceLines(details?.asks.questions ?? [], details?.host?.others ?? [], counts)].join(" · ")
-          : "";
+        const line = setLine(counts, details);
         if (together.length === 1 && !line) return <PersonRow key={key} person={together[0]} />;
         return (
           <View key={key} style={styles.household} testID="household-entry">
@@ -158,7 +165,8 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
   const { host } = replies;
   const counts = { going: replies.going, maybe: replies.maybe, no: host?.no ?? 0, noReply: host?.noReply ?? 0 };
   const count = curly(countLine(counts));
-  if (!count && lists.going.length + lists.maybe.length === 0) return null;
+  const waiting = replies.waiting ?? NO_WAITING_LIST;
+  if (!count && lists.going.length + lists.maybe.length + waiting.size === 0) return null;
   const totals = replies.headCounts?.totals;
   return (
     <View style={styles.stack} testID="whos-coming">
@@ -178,7 +186,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
             count={counts[key]}
             people={lists[key]}
             byHousehold={byHousehold}
-            sets={key === "going" ? (replies.headCounts?.sets ?? []) : []}
+            sets={key === "going" ? (replies.headCounts?.sets ?? []).filter((set) => set.waiting_order == null) : []}
             details={replies.details}
           />
         ))
@@ -192,6 +200,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
           ))}
         </>
       )}
+      {waiting.size > 0 ? <WaitingList list={waiting} lineOf={(set) => (host ? setLine(set, replies.details) : "")} /> : null}
       {totals && totals.adults + totals.kids > 0 ? <HeadCount totals={totals} /> : null}
     </View>
   );

@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { NO_SPOTS_READ } from "@/shared/spots";
+
 import { createSupabaseBackend } from "./supabaseBackend";
 import type { Event, Viewer } from "./types";
 
@@ -91,6 +93,9 @@ describe("an event's replies", () => {
       mine: "maybe",
       household: [],
       details: expect.objectContaining({ host: null, prefill: null }),
+      spots: NO_SPOTS_READ,
+      waitingIds: [],
+      waiting: { size: 0, entries: [] },
     });
     expect(eventColumns(calls)[0]).toContain("show_attendee_list");
     expect(calls).toContainEqual({ table: "event_group_people", method: "rpc", args: [{ _event_id: "e1" }] });
@@ -309,8 +314,8 @@ describe("the member's own replies", () => {
     const rows = await createSupabaseBackend(client).ownReplies(viewer);
     expect(rows).toHaveLength(501);
     expect(calls.filter((call) => call.method === "select").map((call) => call.args[0])).toEqual([
-      "event_id, user_id, status, occurrence_date",
-      "event_id, user_id, status, occurrence_date",
+      "event_id, user_id, status, occurrence_date, waiting_order",
+      "event_id, user_id, status, occurrence_date, waiting_order",
     ]);
     expect(calls).toContainEqual({ table: "rsvps", method: "eq", args: ["org_id", "o1"] });
     expect(calls).toContainEqual({ table: "rsvps", method: "eq", args: ["user_id", "u1"] });

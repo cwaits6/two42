@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import { useRouter } from "expo-router";
 import { Alert } from "react-native";
 
+import { NO_LIST_SPOTS, type ListSpots } from "@/data/eventSpots";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
@@ -20,7 +21,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/services", () => ({
-  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), setReply: jest.fn() },
+  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), listSpots: jest.fn(), setReply: jest.fn() },
 }));
 jest.mock("@/screens/EventDetail", () => ({ EventDetail: () => null }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -82,13 +83,14 @@ beforeEach(() => {
   jest.mocked(useRouter).mockReturnValue({ push } as unknown as ReturnType<typeof useRouter>);
   jest.mocked(backend.setReply).mockResolvedValue({ ok: true });
   jest.mocked(backend.formEventIds).mockResolvedValue([]);
+  jest.mocked(backend.listSpots).mockResolvedValue(NO_LIST_SPOTS);
   mockFocus = null;
   replyChanges.set(null);
 });
 
 describe("the List for one group", () => {
   it("offers a reply on a date that takes replies, with the member's answer chosen", async () => {
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04" }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04", waiting_order: null }]);
     expect(selected(studyRow, "maybe")).toBe(true);
     expect(selected(studyRow, "yes")).toBe(false);
     expect(within(screen.getByTestId(`list-row-p1|${picnic.start_time}`)).queryByTestId("list-reply-yes")).toBeNull();
@@ -144,7 +146,7 @@ describe("the List for one group", () => {
 
   it("still saves Maybe, and clears Going, from the row of an event that opens its form", async () => {
     jest.mocked(backend.formEventIds).mockResolvedValue(["s1"]);
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
     await act(async () => {});
     expect(backend.setReply).toHaveBeenLastCalledWith(viewer, study, null);
@@ -155,7 +157,7 @@ describe("the List for one group", () => {
   });
 
   it("clears the answer when it is chosen again", async () => {
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
     await act(async () => {});
     expect(backend.setReply).toHaveBeenCalledWith(viewer, study, null);
@@ -165,7 +167,7 @@ describe("the List for one group", () => {
   it("goes back to the earlier answer and says so when the save fails", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     jest.mocked(backend.setReply).mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04" }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04", waiting_order: null }]);
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-no"));
     await act(async () => {});
     expect(alert).toHaveBeenCalledWith("Not saved", "Couldn't save your reply. Try again.");
@@ -183,7 +185,7 @@ describe("the List for one group", () => {
   it("reads the member's replies again when the screen comes back into view", async () => {
     await renderList();
     expect(selected(studyRow, "yes")).toBe(false);
-    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
     // The first focus is the screen opening, which its own read covers.
     await act(async () => mockFocus?.());
     expect(backend.ownReplies).toHaveBeenCalledTimes(1);
@@ -197,7 +199,7 @@ describe("the List for one group", () => {
     let land: (rows: ReplyRow[]) => void = () => {};
     jest.mocked(backend.ownReplies).mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
     await act(async () => mockFocus?.());
-    const saved: ReplyRow[] = [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }];
+    const saved: ReplyRow[] = [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }];
     jest.mocked(backend.ownReplies).mockResolvedValue(saved);
 
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
@@ -217,7 +219,7 @@ describe("the List for one group", () => {
     let land: (rows: ReplyRow[]) => void = () => {};
     jest.mocked(backend.ownReplies).mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
     await act(async () => mockFocus?.());
-    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
     await act(async () => mockFocus?.());
     expect(selected(studyRow, "yes")).toBe(true);
 
@@ -233,7 +235,7 @@ describe("the List for one group", () => {
     await act(async () => mockFocus?.());
     let save: (result: { ok: true }) => void = () => {};
     jest.mocked(backend.setReply).mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
-    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
 
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
     const reads = jest.mocked(backend.ownReplies).mock.calls.length;
@@ -291,5 +293,47 @@ describe("the List for all groups", () => {
   it("says so when every group is hidden", async () => {
     await renderList([a, b], [], new Set());
     expect(screen.getByText("No upcoming events.")).toBeTruthy();
+  });
+});
+
+describe("a date with a spot limit on the List", () => {
+  const key = { event_id: "s1", occurrence_date: "2099-03-04" };
+  const listSpots = (taken: number, waitingAt: number | null = null): ListSpots => ({
+    settings: { s1: { spot_limit: 3, reply_by: null } },
+    read: {
+      spots: [{ ...key, taken, waiting: 0 }],
+      positions: waitingAt === null ? [] : [{ ...key, profile_id: "u1", first_name: "Maya", position: waitingAt, from_series: false }],
+      hostedIds: [],
+    },
+  });
+  const row = () => within(screen.getByTestId(studyRow));
+  const busy = () => row().getByTestId("list-reply-yes").props.accessibilityState.busy as boolean;
+
+  it("shows a Going as saving until it is known to wait, then its place", async () => {
+    jest.mocked(backend.listSpots).mockResolvedValue(listSpots(3));
+    await renderList();
+    expect(row().getByText("Full")).toBeTruthy();
+    let land: (rows: ReplyRow[]) => void = () => {};
+    jest.mocked(backend.ownReplies).mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    jest.mocked(backend.listSpots).mockResolvedValue(listSpots(3, 1));
+    await fireEvent.press(row().getByTestId("list-reply-yes"));
+    await act(async () => {});
+    expect(backend.setReply).toHaveBeenCalledWith(viewer, study, "yes");
+    expect(busy()).toBe(true);
+    expect(screen.queryByText("You’re going.")).toBeNull();
+    await act(async () => land([{ ...key, user_id: "u1", status: "yes", waiting_order: 1 }]));
+    expect(busy()).toBe(false);
+    expect(row().getByText("You’re number 1 on the waiting list.")).toBeTruthy();
+    expect(screen.queryByText("You’re going.")).toBeNull();
+  });
+
+  it("loads the list again when the saved answer can't be read back", async () => {
+    jest.mocked(backend.listSpots).mockResolvedValue(listSpots(1));
+    await renderList();
+    const loads = jest.mocked(backend.upcomingEvents).mock.calls.length;
+    jest.mocked(backend.ownReplies).mockRejectedValueOnce(new Error("boom"));
+    await fireEvent.press(row().getByTestId("list-reply-yes"));
+    await act(async () => {});
+    expect(jest.mocked(backend.upcomingEvents).mock.calls.length).toBe(loads + 1);
   });
 });

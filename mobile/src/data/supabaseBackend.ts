@@ -3,13 +3,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { attendeeLists, type AttendeePerson } from "@/shared/attendees";
-import { eventRootId } from "@/shared/coHosts";
+import { byLastName, eventRootId } from "@/shared/coHosts";
 import { fetchAll } from "@/shared/fetchAll";
 import { colorOrDefault } from "@/shared/groups";
 import { countArgs, countRefusal, COUNTS_COLUMNS, countsFor, NO_COUNTS, type CountsRow, type HeadCountTotals } from "@/shared/headCounts";
 import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
 import { expandOccurrences } from "@/shared/recurrence";
-import { repliesForDate, replyDateFilter, replyKey, replyOpen, type ReplyRow } from "@/shared/replies";
+import { isWaiting, repliesForDate, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, type ReplyRow } from "@/shared/replies";
+import { spotsRefusal, waitingList } from "@/shared/spots";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { aboutCandidates, groupAbout, saveAbout } from "./about";
@@ -18,6 +19,7 @@ import { readAnswerDetails, readFormEventIds, saveAnswer } from "./eventDetails"
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
+import { readListSpots, readSpots } from "./eventSpots";
 import { createSupabaseChurchHouseholds } from "./churchAdminHouseholds";
 import { createSupabaseChurchAdmin } from "./churchAdminSupabase";
 import { createSupabaseChurchSettings } from "./churchSettingsSupabase";
@@ -111,7 +113,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_PAGE = 500;
 
 const EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by";
 
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
@@ -218,11 +220,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     const open = replyOpen(new Date(), event.start_time, event.end_time);
     const namesHidden = !isHost && !event.show_attendee_list;
     const asks = event.ask_head_counts;
-    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead, details] = await Promise.all([
+    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead, details, spots] = await Promise.all([
       fetchAll((from, to) =>
         client
           .from("rsvps")
-          .select("event_id, user_id, status, occurrence_date")
+          .select(REPLY_COLUMNS)
           .eq("org_id", viewer.orgId)
           .or(replyDateFilter(key))
           .order("id")
@@ -256,6 +258,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           )
         : { data: [], error: null },
       readAnswerDetails(client, viewer, event, key, { isHost, open }),
+      readSpots(client, [{ ...event, id: key.eventId }], route, { from: key.date, to: key.date, isHost }),
     ]);
     if (replyRead.error) fail("Event replies read failed", replyRead.error, route, "rsvps");
     if (offeredRead.error) fail("Household reply list read failed", offeredRead.error, route, "my_household_profile_ids");
@@ -300,6 +303,10 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     const kinOf = new Map(kin.map((person) => [person.id, person]));
 
     const lists = attendeeLists(forDate, members, left);
+    const sets = (hostSetsRead.data ?? []) as CountsRow[];
+    const waiting = namesHidden
+      ? { size: spots.spots?.[0]?.waiting ?? 0, entries: [] }
+      : waitingList(forDate, [...members, ...left].sort(byLastName), sets);
     const counts = countsRead.data as { going: number; maybe: number } | null;
     return {
       going: namesHidden ? (counts?.going ?? 0) : lists.going.count,
@@ -316,6 +323,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           }
         : null,
       mine: forDate.get(viewer.userId)?.status ?? null,
+      spots,
+      waitingIds: [...new Set([viewer.userId, ...householdIds])].filter((id) => isWaiting(forDate.get(id))),
+      waiting,
       household: householdIds.map((id) => {
         const person = byId.get(id);
         return {
@@ -338,7 +348,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             headCounts: {
               totals: ((totalsRead.data ?? []) as HeadCountTotals[])[0] ?? null,
               own: countsFor((ownSetsRead.data ?? []) as CountsRow[], viewer.userId, kinOf.get(viewer.userId)?.family_id ?? null) ?? NO_COUNTS,
-              sets: (hostSetsRead.data ?? []) as CountsRow[],
+              sets,
             },
           }
         : {}),
@@ -606,7 +616,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         const { data: series, error: seriesError } = await client
           .from("events")
           .select(
-            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs",
+            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by",
           )
           .eq("org_id", viewer.orgId)
           .eq("id", event.series_id)
@@ -641,7 +651,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       });
       if (!error) return { ok: true };
       logError("Event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
-      return { ok: false, message: "Couldn't save your reply. Try again." };
+      return { ok: false, message: spotsRefusal(error.code, error.details) ?? "Couldn't save your reply. Try again." };
     },
 
     async setHouseholdReply(viewer, event, profileIds, status, counts): Promise<WriteResult> {
@@ -655,12 +665,14 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       });
       if (!error) return { ok: true };
       logError("Household event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
-      return { ok: false, message: countRefusal(error.code, event) ?? "Couldn't save your reply. Try again." };
+      return { ok: false, message: countRefusal(error.code, event) ?? spotsRefusal(error.code, error.details) ?? "Couldn't save your reply. Try again." };
     },
 
     saveAnswer: (viewer, event, profileIds, status, form) => saveAnswer(client, viewer, event, profileIds, status, form),
 
     formEventIds: (_viewer, groupIds) => readFormEventIds(client, groupIds),
+
+    listSpots: (viewer, dates) => readListSpots(client, viewer, dates),
 
     async ownReplies(viewer) {
       const rows: ReplyRow[] = [];
@@ -670,7 +682,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       for (let from = 0; ; from += READ_PAGE) {
         const { data, error } = await client
           .from("rsvps")
-          .select("event_id, user_id, status, occurrence_date")
+          .select(REPLY_COLUMNS)
           .eq("org_id", viewer.orgId)
           .eq("user_id", viewer.userId)
           .gte("occurrence_date", since)

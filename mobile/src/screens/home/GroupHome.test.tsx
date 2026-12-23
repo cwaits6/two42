@@ -10,6 +10,7 @@ import { setBlocked } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import { openWeb } from "@/shared/openWeb";
+import { NO_SPOTS_READ } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
 
 const mockNavigate = jest.fn();
@@ -85,6 +86,8 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     reminder_days_before: 1,
     ...NO_HEAD_COUNT_SETTINGS,
     ask_food_needs: false,
+    spot_limit: null,
+    reply_by: null,
     is_cancelled: false,
     ...over,
   };
@@ -95,6 +98,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
     events: [],
     rsvps: [],
     formEventIds: [],
+    spots: NO_SPOTS_READ,
     lessonCount: 0,
     people: [],
     households: [],
@@ -162,7 +166,7 @@ describe("one group's Home", () => {
     await fireEvent.press(screen.getByLabelText("Going"));
     await waitFor(() => expect(selected("Going")).toBe(true));
     expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "yes");
-    expect(replyChanges.get()).toEqual({ eventId: "potluck", date: potluckDay, status: "yes" });
+    expect(replyChanges.get()).toMatchObject({ eventId: "potluck", date: potluckDay, status: "yes" });
   });
 
   it("opens the event with Going picked, and saves nothing, when its form has something to answer", async () => {
@@ -435,3 +439,36 @@ describe("Home's To do", () => {
   });
 });
 
+describe("a limited event on Home", () => {
+  const canoe = { ...potluck, id: "canoe", title: "Canoe Trip", spot_limit: 3 };
+  const key = { event_id: "canoe", occurrence_date: potluckDay };
+  const full = { spots: [{ ...key, taken: 3, waiting: 0 }], positions: [], hostedIds: [] };
+
+  it("reads Home again after a Going and shows its place on the waiting list", async () => {
+    setReply.mockResolvedValue({ ok: true });
+    await show(reads({ events: [canoe], spots: full }));
+    expect(screen.getByText("Full")).toBeTruthy();
+    groupHome.mockResolvedValue(
+      reads({
+        events: [canoe],
+        rsvps: [{ ...key, user_id: "me", status: "yes", waiting_order: 1 }],
+        spots: { ...full, positions: [{ ...key, profile_id: "me", first_name: "Henry", position: 1, from_series: false }] },
+      }),
+    );
+    await fireEvent.press(screen.getByLabelText("Going"));
+    await waitFor(() => expect(screen.getByText("You’re number 1 on the waiting list.")).toBeTruthy());
+    expect(screen.queryByText("You’re going.")).toBeNull();
+    expect(groupHome).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads Home again and says why when the reply is refused", async () => {
+    setReply.mockResolvedValue({ ok: false, message: "Replies are closed for this date. You can still change to Can't go." });
+    await show(reads({ events: [canoe], spots: full }));
+    await fireEvent.press(screen.getByLabelText("Going"));
+    await waitFor(() =>
+      expect(Alert.alert).toHaveBeenCalledWith("Not saved", "Replies are closed for this date. You can still change to Can't go."),
+    );
+    expect(groupHome).toHaveBeenCalledTimes(2);
+    expect(selected("Going")).toBe(false);
+  });
+});

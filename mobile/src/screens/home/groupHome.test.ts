@@ -3,11 +3,13 @@ import type { AnsweredPrayerRow, GroupHomeReads, LessonRow, ServingSignupRow } f
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, Event, PrayerWallRow } from "@/data/types";
 import type { ReplyRow } from "@/shared/replies";
+import { NO_SPOTS_READ } from "@/shared/spots";
 
 import {
   announcementText,
   buildGroupHome,
   dateNotices,
+  isLimited,
   joinedNames,
   namesLine,
   newTiles,
@@ -49,6 +51,8 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
     ask_food_needs: false,
+    spot_limit: null,
+    reply_by: null,
     ...NO_HEAD_COUNT_SETTINGS,
     is_cancelled: false,
     ...over,
@@ -94,6 +98,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
     events: [],
     rsvps: [],
     formEventIds: [],
+    spots: NO_SPOTS_READ,
     lessonCount: 0,
     people: [],
     households: [],
@@ -323,7 +328,7 @@ describe("This week", () => {
     const start = "2026-11-07T22:30:00Z";
     for (const frequency of [null, "monthly", "yearly"] as const) {
       const e = event({ id: "potluck", start_time: start, location: "The Okafors' home", recurrence_frequency: frequency });
-      const rsvps: ReplyRow[] = [{ event_id: "potluck", user_id: USER, status: "maybe", occurrence_date: "2026-11-07" }];
+      const rsvps: ReplyRow[] = [{ event_id: "potluck", user_id: USER, status: "maybe", occurrence_date: "2026-11-07", waiting_order: null }];
       const [row] = buildGroupHome(reads({ events: [e], rsvps }), ctx()).weekRows ?? [];
       expect(row).toMatchObject({
         weekday: "Sat",
@@ -340,7 +345,7 @@ describe("This week", () => {
 
   it("shows the reply for this date of a monthly event, not one for another date", () => {
     const monthly = event({ id: "supper", start_time: "2026-10-07T22:30:00Z", recurrence_frequency: "monthly" });
-    const reply = (occurrence_date: string | null, user_id = USER): ReplyRow => ({ event_id: "supper", user_id, status: "no", occurrence_date });
+    const reply = (occurrence_date: string | null, user_id = USER): ReplyRow => ({ event_id: "supper", user_id, status: "no", occurrence_date, waiting_order: null });
     const status = (rsvps: ReplyRow[]) => replyOf(buildGroupHome(reads({ events: [monthly], rsvps }), ctx()).weekRows?.[0]);
 
     expect(status([reply("2026-12-07")])).toEqual({ eventId: "supper", date: "2026-11-07", status: null });
@@ -358,7 +363,7 @@ describe("This week", () => {
       series_id: "supper",
       series_occurrence_date: "2026-11-07T23:30:00.000Z",
     });
-    const rsvps: ReplyRow[] = [{ event_id: "moved-supper", user_id: USER, status: "yes", occurrence_date: "2026-11-07" }];
+    const rsvps: ReplyRow[] = [{ event_id: "moved-supper", user_id: USER, status: "yes", occurrence_date: "2026-11-07", waiting_order: null }];
     const rows = buildGroupHome(reads({ events: [monthly, exception], rsvps }), ctx()).weekRows ?? [];
     expect(rows.map(replyOf)).toEqual([{ eventId: "supper", date: "2026-11-07", status: "yes" }]);
   });
@@ -462,12 +467,12 @@ describe("This week", () => {
 
   it("sets and clears the viewer's reply for one date, leaving other dates and other people", () => {
     const held: ReplyRow[] = [
-      { event_id: "e", user_id: USER, status: "yes", occurrence_date: "2026-11-07" },
-      { event_id: "e", user_id: USER, status: "no", occurrence_date: "2026-12-07" },
-      { event_id: "e", user_id: "other", status: "yes", occurrence_date: "2026-11-07" },
+      { event_id: "e", user_id: USER, status: "yes", occurrence_date: "2026-11-07", waiting_order: null },
+      { event_id: "e", user_id: USER, status: "no", occurrence_date: "2026-12-07", waiting_order: null },
+      { event_id: "e", user_id: "other", status: "yes", occurrence_date: "2026-11-07", waiting_order: null },
     ];
     const key = { eventId: "e", date: "2026-11-07" };
-    expect(withReply(held, key, USER, "maybe")).toEqual([held[1], held[2], { event_id: "e", user_id: USER, status: "maybe", occurrence_date: "2026-11-07" }]);
+    expect(withReply(held, key, USER, "maybe")).toEqual([held[1], held[2], { event_id: "e", user_id: USER, status: "maybe", occurrence_date: "2026-11-07", waiting_order: null }]);
     expect(withReply(held, key, USER, null)).toEqual([held[1], held[2]]);
   });
 });
@@ -766,5 +771,38 @@ describe("a quiet or failed page", () => {
     const home = buildGroupHome(reads({ hasOpenPrayer: null, openPrayers: [open] }), ctx());
     expect(home.prayerFailed).toBe(false);
     expect(home.prayer).toBe(open);
+  });
+});
+
+describe("a This week row's spots", () => {
+  const start = "2026-11-07T22:30:00Z";
+  const key = { event_id: "potluck", occurrence_date: "2026-11-07" };
+  const row = (over: Partial<Event>, more: Partial<GroupHomeReads> = {}) =>
+    buildGroupHome(reads({ events: [event({ id: "potluck", start_time: start, ...over })], ...more }), ctx()).weekRows?.[0].reply;
+
+  it("show a member's place on the waiting list, not a spot", () => {
+    const reply = row(
+      { spot_limit: 3 },
+      {
+        rsvps: [{ ...key, user_id: USER, status: "yes", waiting_order: 4 }],
+        spots: {
+          spots: [{ ...key, taken: 3, waiting: 1 }],
+          positions: [{ ...key, profile_id: USER, first_name: "Henry", position: 1, from_series: false }],
+          hostedIds: [],
+        },
+      },
+    );
+    expect(reply?.spots).toMatchObject({ limited: true, left: 0 });
+    expect(reply?.place).toEqual({ help: null, own: "You're number 1 on the waiting list.", household: [] });
+  });
+
+  it("leave only Can't go once replies are closed", () => {
+    expect(row({ reply_by: "2026-11-02T22:00:00Z" })?.off).toEqual(["yes", "maybe"]);
+    expect(row({ reply_by: "2026-11-05T22:00:00Z" })?.off).toEqual([]);
+  });
+
+  it("say which events a saved reply must be read back for", () => {
+    const events = [event({ id: "potluck", start_time: start, spot_limit: 3 }), event({ id: "open", start_time: start })];
+    expect([isLimited(events, "potluck"), isLimited(events, "open"), isLimited(null, "potluck")]).toEqual([true, false, false]);
   });
 });
