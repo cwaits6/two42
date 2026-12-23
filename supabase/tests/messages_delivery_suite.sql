@@ -154,7 +154,7 @@ select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
      from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'conversations'),
-  'created_at timestamp with time zone, created_by uuid, direct_key text, epoch bigint, group_id uuid, '
+  'created_at timestamp with time zone, created_by uuid, direct_key text, epoch bigint, event_id uuid, group_id uuid, '
   || 'id uuid, kind text, last_seq bigint, org_id uuid, team_id uuid',
   'conversations holds ids, a kind, an epoch and a sequence number: no name');
 select is(
@@ -223,15 +223,15 @@ select is(
      from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'reported_messages'),
   'conversation_id uuid, created_at timestamp with time zone, id uuid, message_id uuid, note text, org_id uuid, '
-  || 'photo_count smallint, reported_text text, reporter_id uuid, resolution text, resolved_at timestamp with time zone, '
-  || 'resolved_by uuid, sender_profile_id uuid',
+  || 'outlives_message boolean, photo_count smallint, reported_text text, reporter_id uuid, resolution text, resolved_at timestamp with time zone, '
+  || 'resolved_by uuid, sender_profile_id uuid, tied_message_id uuid',
   'reported_messages holds a reporter''s copy of the message and their note, and nothing else a person wrote');
 select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
      from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'reported_message_context'),
-  'body text, conversation_id uuid, has_photo boolean, id uuid, message_id uuid, org_id uuid, position smallint, '
-  || 'report_id uuid, sender_profile_id uuid',
+  'body text, conversation_id uuid, has_photo boolean, id uuid, message_id uuid, org_id uuid, outlives_message boolean, position smallint, '
+  || 'report_id uuid, sender_profile_id uuid, tied_message_id uuid',
   'reported_message_context holds a reporter''s copy of an earlier message, and nothing else a person wrote');
 -- Every text column in the other tables is held to a fixed list of values or
 -- built by the server, so none can carry what a person typed.

@@ -21,7 +21,7 @@ begin;
 -- even on a shared stack where another session is writing.
 set transaction isolation level repeatable read;
 create extension if not exists pgtap with schema extensions;
-select plan(92);
+select plan(101);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -539,6 +539,41 @@ select is(
 select is(
   (select count(*)::int from pg_temp.broadcasts()), 11, 'and broadcasts nothing');
 update public.organizations set messages_enabled = true where id = pg_temp.fx('org');
+
+-- ── An event's chat ─────────────────────────────────────────────────────────
+-- lee leads the group and mem and gil are Going, mem on the last spot and gil
+-- waiting for one, so gil is told of nothing until mem gives theirs up.
+insert into public.group_members (org_id, group_id, profile_id)
+select pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx(k) from unnest(array['gil', 'tim']) k on conflict do nothing;
+insert into fx values ('ev', gen_random_uuid());
+insert into public.events (id, org_id, group_id, title, start_time, is_rsvp_enabled, spot_limit, chat_enabled)
+values (pg_temp.fx('ev'), pg_temp.fx('org'), pg_temp.fx('g'), 'Picnic', '2031-05-03 16:00+00', true, 1, true);
+insert into public.rsvps (org_id, event_id, user_id, occurrence_date, status)
+values (pg_temp.fx('org'), pg_temp.fx('ev'), pg_temp.fx('mem'), '2031-05-03', 'yes');
+insert into public.rsvps (org_id, event_id, user_id, occurrence_date, status)
+values (pg_temp.fx('org'), pg_temp.fx('ev'), pg_temp.fx('gil'), '2031-05-03', 'yes');
+insert into fx select 'ec', id from public.conversations where event_id = pg_temp.fx('ev');
+create function pg_temp.told_event() returns text language sql stable as $$
+  select coalesce(string_agg(f.key || ':' || (m.payload ->> 'seq'), ',' order by f.key, m.payload ->> 'seq'), '')
+  from pg_temp.broadcasts() m join fx f on m.topic = 'messages:' || f.id
+  where m.payload ->> 'conversation_id' = pg_temp.fx('ec')::text;
+$$;
+create function pg_temp.says(_who text, _device text) returns text language sql as $$
+  select pg_temp.ask(_who, format('select public.mls_message_send(%L, %L, %L, 0, %L)',
+    pg_temp.fx('ec'), pg_temp.fx(_device), 'application', (select bytes from sent where key = 'm2')));
+$$;
+select is(pg_temp.says('mem', 'd_mem'), '1', 'someone Going posts in an event''s chat');
+select is(pg_temp.told_event(), 'lee:1,mem:1', 'it reaches the host and whoever is Going, not someone waiting for a spot');
+update public.rsvps set status = 'no' where event_id = pg_temp.fx('ev') and user_id = pg_temp.fx('mem');
+select is(pg_temp.says('mem', 'd_mem'), 'MS003', 'having changed to Can''t go, they are refused');
+select is(pg_temp.says('lee', 'd_lee1'), '2', 'the host posts the next row');
+select is(pg_temp.told_event(), 'gil:2,lee:1,lee:2,mem:1', 'it reaches the person who got the spot, and not the one who left it');
+update public.events set show_attendee_list = false where id = pg_temp.fx('ev');
+select is(pg_temp.says('lee', 'd_lee1'), 'MS003', 'with the names off, a send is refused');
+update public.events set show_attendee_list = true, start_time = '2020-05-03 16:00+00' where id = pg_temp.fx('ev');
+select is(pg_temp.says('lee', 'd_lee1'), 'MS003', 'and once the chat has closed');
+select is(pg_temp.told_event(), 'gil:2,lee:1,lee:2,mem:1', 'and neither broadcasts anything');
+select is(pg_temp.receives('mem', pg_temp.topic('mem'), pg_temp.topic('lee'), 'broadcast', 'rows'), '0', 'nobody is shown another person''s topic');
 
 -- ── Functions no client runs ────────────────────────────────────────────────
 select is(
