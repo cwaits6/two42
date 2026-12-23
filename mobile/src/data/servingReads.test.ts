@@ -3,8 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { teamServiceDates, todayIn } from "@/shared/servingDates";
 
 import { ReadError } from "./backend";
+import type { HiddenPerson } from "./hiddenPeople";
 import { has, ok as rows, pagingClient, type Statement } from "./recordingClient";
 import { findSpouse, isCoupleMember, readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
+import { hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
@@ -14,7 +16,7 @@ const ok = (data: unknown): Result => ({ data, error: null });
 const failed: Result = { data: null, error: { message: "boom" } };
 
 /** A client that answers each table's queries in the order given, recording what each one asked. */
-function stubClient(results: Record<string, Result[]>) {
+function stubClient(results: Record<string, Result[]>, hidden?: HiddenPerson[] | Result) {
   const calls: Call[] = [];
   const left: Record<string, Result[]> = Object.fromEntries(Object.entries(results).map(([t, r]) => [t, [...r]]));
   const query = (call: Call): unknown =>
@@ -39,6 +41,7 @@ function stubClient(results: Record<string, Result[]>) {
       calls.push(call);
       return query(call);
     },
+    rpc: () => hiddenRpc(hidden),
   } as unknown as SupabaseClient;
   return { client, calls };
 }
@@ -169,6 +172,20 @@ describe("readServingTeams", () => {
     expect(calls.map((c) => c.select).join(" ")).not.toMatch(/email|\*/);
   });
 
+  it("names a hidden person on a team", async () => {
+    const { client } = stubClient(
+      {
+        teams: [ok([TEAM])],
+        serving_team_settings: [ok([])],
+        team_members: [ok([{ team_id: "t1", profile_id: "h1", is_leader: false, profiles: null }]), ok([])],
+        serving_signups: [ok([])],
+      },
+      [hiddenPerson("h1", "Ruth", "Fixtureton")],
+    );
+    const read = await readServingTeams(client, viewer, group());
+    expect(read.rosters.t1).toMatchObject([{ id: "h1", first_name: "Ruth", avatar_url: "stored/h1.jpg", is_leader: false }]);
+  });
+
   it("stops at a group with no teams", async () => {
     const { client, calls } = stubClient({ teams: [ok([])] });
     expect((await readServingTeams(client, viewer, group())).teams).toEqual([]);
@@ -195,6 +212,23 @@ describe("readServingTeam", () => {
     serving_team_settings: [ok(settings)],
     team_members: [ok(membership), ok({ profiles: person("u2", "Chloe") })],
     serving_signups: [ok([signupRow]), ok([])],
+  });
+
+  it("names a hidden person on a date without a household, and counts someone it can't name", async () => {
+    const row = {
+      ...signupRow,
+      serving_signup_attendees: [
+        { profile_id: "h1", profiles: null },
+        { profile_id: "gone", profiles: null },
+      ],
+    };
+    const { client } = stubClient({ ...answers(SETTINGS, { is_leader: false }), serving_signups: [ok([row]), ok([]), ok([row]), ok([])] }, [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+    ]);
+    const read = await readServingTeam(client, viewer, group(), "t1");
+    const [shown] = read!.signups.concat(read!.past);
+    expect(shown.attendees).toMatchObject([{ id: "h1", first_name: "Ruth", family_id: null, relationship: null }]);
+    expect(shown.hidden).toBe(1);
   });
 
   it("reads the team's dates, who is on them and the viewer's spouse", async () => {

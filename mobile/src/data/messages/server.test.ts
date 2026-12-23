@@ -2,6 +2,9 @@ import { logWarn } from "@/log";
 
 import { failed, has, ok, pagingClient, recordingClient, type Result, type Statement } from "../recordingClient";
 
+import type { HiddenPerson } from "../hiddenPeople";
+import { hiddenPerson } from "../testing/hiddenPeopleRpc";
+
 import { createMessagesServer } from "./server";
 
 const ORG = "0f000000-0000-4000-8000-000000000001";
@@ -14,8 +17,8 @@ const GROUP = "90000000-0000-4000-8000-000000000001";
 const TEAM = "70000000-0000-4000-8000-000000000001";
 const OTHER = "b0000000-0000-4000-8000-000000000002";
 
-function server(answer: (statement: Statement) => Result) {
-  const { client, statements } = recordingClient(answer);
+function server(answer: (statement: Statement) => Result, hidden?: HiddenPerson[] | Result) {
+  const { client, statements } = recordingClient(answer, hidden);
   return { server: createMessagesServer(client), statements };
 }
 
@@ -277,6 +280,28 @@ describe("the Messages server calls", () => {
     expect(has(people, "in", "id", ["p2"])).toBe(true);
     expect(has(people, "eq", "has_login", true)).toBe(true);
     for (const statement of statements) expect(has(statement, "eq", "org_id", ORG)).toBe(true);
+  });
+
+  it("names hidden people in a conversation, and reads no names when theirs can't be read", async () => {
+    const found = await server(() => ok([]), [hiddenPerson("h1", "Ruth", "Fixtureton")]).server.profiles(ORG, ["h1", "gone"]);
+    expect([...found!.values()]).toEqual([{ id: "h1", name: "Ruth Fixtureton", firstName: "Ruth", photo: "stored/h1.jpg", deleted: false }]);
+    await expect(server(() => ok([]), failed()).server.profiles(ORG, ["h1"])).resolves.toBeNull();
+  });
+
+  it("offers hidden people with an account in last name order, never the viewer", async () => {
+    const answer = (statement: Statement) => {
+      if (statement.table === "group_members" && statement.columns === "group_id") return ok([{ group_id: "g1" }]);
+      if (statement.table === "group_members") return ok([ME, "p2", "h1", "h2"].map((profile_id) => ({ profile_id })));
+      return ok([{ id: "p2", first_name: "Ben", last_name: "Ortiz", preferred_name: null, suffix: null, avatar_url: null }]);
+    };
+    const hidden = [
+      hiddenPerson(ME, "Me", "Aaa"),
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+      hiddenPerson("h2", "Rita", "Quill", { has_login: false }),
+    ];
+    const offered = await server(answer, hidden).server.messageable(ORG, ME);
+    expect(offered?.map((p) => p.name)).toEqual(["Ruth Fixtureton", "Ben Ortiz"]);
+    await expect(server(answer, failed()).server.messageable(ORG, ME)).resolves.toBeNull();
   });
 
   it("logs a failure with its code and a fixed step, and nothing sent", async () => {

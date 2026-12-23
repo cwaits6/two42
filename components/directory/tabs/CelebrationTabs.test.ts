@@ -47,7 +47,9 @@ const couple = (id: string, family_name: string, anniversary: string) =>
 
 function provide(members: DirectoryProfile[], families: FamilyDirectoryFull[]) {
   directory.value = {
-    members,
+    // Someone hidden is in the group's list, and in no birthday.
+    members: [...members, { ...person("Hana", 11, 4), hidden: true }],
+    listedMembers: members,
     families,
     basePath: "/g/group/directory",
     today: calendarDate("2026-11-03"),

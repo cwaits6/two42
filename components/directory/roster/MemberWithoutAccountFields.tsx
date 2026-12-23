@@ -67,6 +67,8 @@ interface MemberWithoutAccountFieldsProps {
   draft: WithoutAccountDraft;
   errors: WithoutAccountErrors;
   disabled?: boolean;
+  /** Leaves out the email and phone. */
+  nameOnly?: boolean;
   onChange: (draft: WithoutAccountDraft, field: keyof WithoutAccountDraft) => void;
 }
 
@@ -76,6 +78,7 @@ export function MemberWithoutAccountFields({
   draft,
   errors,
   disabled,
+  nameOnly,
   onChange,
 }: MemberWithoutAccountFieldsProps) {
   const id = (field: keyof WithoutAccountDraft) => `${idPrefix}-${field}`;
@@ -118,33 +121,37 @@ export function MemberWithoutAccountFields({
           <FieldError fieldId={id("lastName")} message={errors.lastName} />
         </div>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor={id("email")}>Email</Label>
-        <Input
-          id={id("email")}
-          type="email"
-          value={draft.email}
-          onChange={(e) => set("email", e.target.value)}
-          autoComplete="off"
-          maxLength={254}
-          disabled={disabled}
-          {...invalidFieldProps(id("email"), errors.email)}
-        />
-        <FieldError fieldId={id("email")} message={errors.email} />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={id("phone")}>Phone</Label>
-        <Input
-          id={id("phone")}
-          type="tel"
-          value={draft.phone}
-          onChange={(e) => set("phone", formatPhoneAsYouType(e.target.value))}
-          autoComplete="off"
-          disabled={disabled}
-          {...invalidFieldProps(id("phone"), errors.phone)}
-        />
-        <FieldError fieldId={id("phone")} message={errors.phone} />
-      </div>
+      {!nameOnly && (
+        <>
+          <div className="space-y-2">
+            <Label htmlFor={id("email")}>Email</Label>
+            <Input
+              id={id("email")}
+              type="email"
+              value={draft.email}
+              onChange={(e) => set("email", e.target.value)}
+              autoComplete="off"
+              maxLength={254}
+              disabled={disabled}
+              {...invalidFieldProps(id("email"), errors.email)}
+            />
+            <FieldError fieldId={id("email")} message={errors.email} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={id("phone")}>Phone</Label>
+            <Input
+              id={id("phone")}
+              type="tel"
+              value={draft.phone}
+              onChange={(e) => set("phone", formatPhoneAsYouType(e.target.value))}
+              autoComplete="off"
+              disabled={disabled}
+              {...invalidFieldProps(id("phone"), errors.phone)}
+            />
+            <FieldError fieldId={id("phone")} message={errors.phone} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,8 +1,9 @@
 # Signs in to the demo build as EMAIL, a member. Reports another member's
 # prayer request through its Request actions menu and the report screen, opens
-# a comment's More actions on an announcement, then on Ava's page in the
-# Directory opens More, blocks her through the confirmation, sees the notice,
-# finds her announcement comment gone, and unblocks her from Settings.
+# a comment's More actions on an announcement, reports, blocks and unblocks
+# someone in the Directory who hides their details, then on Ava's page opens
+# More, blocks her through the confirmation, sees the notice, finds her
+# announcement comment gone, and unblocks her from Settings.
 # SHOT names the screenshots.
 appId: app.two42.mobile
 ---
@@ -89,6 +90,77 @@ appId: app.two42.mobile
     visible:
       id: "directory-filter"
     timeout: 60000
+# Ruth hides her details, and her page still has Report and Block.
+- tapOn:
+    id: "directory-scope"
+- tapOn: "Group B"
+- scrollUntilVisible:
+    element: "Ruth Fixtureton.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Ruth Fixtureton.*"
+- extendedWaitUntil:
+    visible: "More"
+    timeout: 30000
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Report profile"
+    timeout: 10000
+- tapOn: "Report profile"
+- extendedWaitUntil:
+    visible:
+      id: "report-content"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "report-send"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "report-send"
+- extendedWaitUntil:
+    visible: "Thanks\\. A church admin will look at this\\."
+    timeout: 30000
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "More"
+    timeout: 30000
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Block Ruth"
+    timeout: 10000
+- tapOn: "Block Ruth"
+- extendedWaitUntil:
+    visible: "Block Ruth\\?"
+    timeout: 10000
+- tapOn:
+    text: "Block"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "person-blocked"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4a-hidden-person-blocked
+- tapOn:
+    id: "person-unblock"
+- extendedWaitUntil:
+    notVisible:
+      id: "person-blocked"
+    timeout: 30000
+- tapOn:
+    id: "BackButton"
+- scrollUntilVisible:
+    element:
+      id: "directory-scope"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "directory-scope"
+- tapOn: "This group"
 - scrollUntilVisible:
     element: "Ava Sampleton.*"
     direction: DOWN

@@ -89,6 +89,17 @@ export interface PrayerWallRow {
   i_am_praying: boolean;
   audience: PrayerAudience;
   can_moderate: boolean;
+  /** Who posted it by name, when they are hidden from the directory; withHiddenAuthor() folds it into the name fields. */
+  hidden_author?: HiddenPosterName | null;
+}
+
+/** The name and photo of a hidden person who posted under their name. */
+export interface HiddenPosterName {
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
 }
 
 /** A comment as the web app sends it, text opened; a hidden-name comment carries no name. */
@@ -106,6 +117,8 @@ export interface PrayerComment {
   last_name: string | null;
   preferred_name: string | null;
   suffix: string | null;
+  /** Who wrote it by name, when they are hidden from the directory; withHiddenWriter() folds it into the name fields. */
+  hidden_writer?: Pick<PrayerComment, "first_name" | "last_name" | "preferred_name" | "suffix"> | null;
 }
 
 /** A group's prayer team, offered as an audience when posting a request. */
@@ -258,6 +271,8 @@ export interface GroupChip {
 /** One person from profiles_directory, which applies each person's hide settings. */
 export interface DirectoryPerson {
   id: string;
+  /** Hidden from the directory: only the name and photo are known, and only they show. */
+  hidden?: true;
   first_name: string | null;
   last_name: string | null;
   preferred_name: string | null;

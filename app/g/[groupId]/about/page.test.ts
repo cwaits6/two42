@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) =>

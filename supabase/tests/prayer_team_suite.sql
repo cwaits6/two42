@@ -180,6 +180,14 @@ select is(pg_temp.val(pg_temp.fx('zoe'), format(
 select is(pg_temp.val(pg_temp.fx('leo'), format(
   $q$select (first_name is not null)::text from public.prayer_wall where id = %L$q$, pg_temp.fx('team_request'))), 'true',
   'a team member sees the poster''s name');
+update public.profiles set is_unlisted = true where id = pg_temp.fx('chloe');
+select is(pg_temp.val(pg_temp.fx('leo'), format(
+  $q$select public.prayer_request_hidden_author(%L)::text$q$, pg_temp.fx('team_request'))), pg_temp.fx('chloe')::text,
+  'non-vacuity: a team member learns which hidden person posted it');
+select is(pg_temp.val(pg_temp.fx('zoe'), format(
+  $q$select public.prayer_request_hidden_author(%L)::text$q$, pg_temp.fx('team_request'))), null,
+  'a leader not on the team does not, though they share the group');
+update public.profiles set is_unlisted = false where id = pg_temp.fx('chloe');
 select is(pg_temp.val(pg_temp.fx('zoe'), format(
   $q$select count(*)::text from public.prayer_wall where group_id = %L$q$, pg_temp.fx('b'))),
   (select count(*)::text from public.prayer_requests where group_id = pg_temp.fx('b') and audience = 'group'),

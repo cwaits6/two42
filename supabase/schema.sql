@@ -347,7 +347,8 @@ begin
       raise exception 'nothing to report' using errcode = 'CR006';
     end if;
   elsif _kind = 'profile' then
-    -- Who the caller's directory lists, as prayer_request_visible_author() reads it.
+    -- Who the caller's directory lists: as prayer_request_visible_author() reads it,
+    -- and the hidden people who share a group with them.
     if not exists (
       select 1 from public.profiles p
       where p.id = _target_id and p.org_id = _org
@@ -355,7 +356,8 @@ begin
         and (p.id = _me
           or public.is_admin()
           or (p.family_id is not null and p.family_id = public.current_family_id())
-          or (not p.is_unlisted and (public.org_directory_visible() or public.shares_group_with(p.id))))
+          or (not p.is_unlisted and (public.org_directory_visible() or public.shares_group_with(p.id)))
+          or exists (select 1 from public.named_group_members(p.id)))
     ) then
       raise exception 'nothing to report' using errcode = 'CR006';
     end if;
@@ -2225,12 +2227,10 @@ CREATE OR REPLACE FUNCTION "public"."event_group_people"("_event_id" "uuid") RET
   select p.id, p.first_name, p.last_name, p.preferred_name, p.suffix, p.avatar_url,
     case when p.is_unlisted then null else p.family_id end
   from public.events e
-  join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id
-  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  cross join lateral public.named_group_members(null, e.group_id) n
+  join public.profiles p on p.id = n.profile_id and p.org_id = e.org_id
   where e.id = _event_id
-    and e.org_id = public.app_request_org_id()
-    and public.is_group_member(e.group_id)
-    and p.role <> 'pending';
+    and e.org_id = public.app_request_org_id();
 $$;
 
 
@@ -3797,6 +3797,59 @@ $$;
 ALTER FUNCTION "public"."group_member_removed_leaves_teams"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."group_member_without_account_rename"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid;
+  _first text := nullif(btrim(_first_name), '');
+  _last text := nullif(btrim(_last_name), '');
+begin
+  if auth.uid() is null then
+    raise exception 'member rename rejected: no authenticated principal' using errcode = 'NA001';
+  end if;
+
+  select g.org_id into _org
+  from public.groups g
+  where g.id = _group_id;
+
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin() or public.has_group_permission(_group_id, 'members')) then
+    raise exception 'member rename rejected: caller may not manage members of group %', _group_id
+      using errcode = 'NA001';
+  end if;
+
+  if _first is null or _last is null or char_length(_first) > 100 or char_length(_last) > 100 then
+    raise exception 'member rename rejected: a first and last name are required' using errcode = 'NA004';
+  end if;
+
+  update public.profiles p
+     set first_name = _first,
+         last_name = _last
+    from public.group_members gm
+   where gm.group_id = _group_id
+     and gm.org_id = _org
+     and gm.profile_id = _profile_id
+     and p.id = gm.profile_id
+     and p.org_id = gm.org_id
+     and p.has_login = false;
+  if not found then
+    raise exception 'member rename rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'NA002';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."group_member_without_account_rename"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."group_member_without_account_rename"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text") IS 'Sets the name of a member without an account and nothing else, for a form that does not show their email and phone. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member) or NA004 (invalid values).';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3807,6 +3860,7 @@ declare
   _last text := nullif(btrim(_last_name), '');
   _mail text := nullif(btrim(_email), '');
   _tel text := nullif(btrim(_phone), '');
+  _hidden boolean;
 begin
   if auth.uid() is null then
     raise exception 'member edit rejected: no authenticated principal' using errcode = 'NA001';
@@ -3825,17 +3879,23 @@ begin
       using errcode = 'NA001';
   end if;
 
-  if not exists (
-    select 1
-    from public.group_members gm
-    join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
-    where gm.group_id = _group_id
-      and gm.org_id = _org
-      and gm.profile_id = _profile_id
-      and p.has_login = false
-  ) then
+  select p.is_unlisted into _hidden
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.group_id = _group_id
+    and gm.org_id = _org
+    and gm.profile_id = _profile_id
+    and p.has_login = false;
+  if _hidden is null then
     raise exception 'member edit rejected: % is not a member without an account in group %', _profile_id, _group_id
       using errcode = 'NA002';
+  end if;
+
+  -- The caller can't see a hidden person's address or phone, so what they send
+  -- for either is not a choice: it changes nothing and answers nothing.
+  if _hidden then
+    _mail := null;
+    _tel := null;
   end if;
 
   if _first is null or _last is null
@@ -3850,8 +3910,8 @@ begin
   update public.profiles p
      set first_name = _first,
          last_name = _last,
-         email = _mail,
-         phone_mobile = _tel
+         email = case when _hidden then p.email else _mail end,
+         phone_mobile = case when _hidden then p.phone_mobile else _tel end
    where p.id = _profile_id
      and p.org_id = _org
      and p.has_login = false;
@@ -3862,7 +3922,7 @@ $_$;
 ALTER FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") IS 'Sets the name, email and mobile phone of a member without an account. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
+COMMENT ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") IS 'Sets the name, email and mobile phone of a member without an account. A person hidden from the directory keeps the email and phone they have, whatever is sent. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
 
 
 
@@ -4376,6 +4436,27 @@ ALTER FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") OW
 
 
 COMMENT ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") IS 'True when a profile report''s photo is still the profile''s photo: the same URL and, for the profile''s own object, the same storage version. Security invoker.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."hidden_group_people"() RETURNS TABLE("id" "uuid", "first_name" "text", "last_name" "text", "preferred_name" "text", "suffix" "text", "avatar_url" "text", "has_login" boolean, "group_ids" "uuid"[])
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select p.id, p.first_name, p.last_name, p.preferred_name, p.suffix, p.avatar_url, p.has_login,
+    array_agg(n.group_id order by n.group_id)
+  from public.named_group_members() n
+  join public.profiles p on p.id = n.profile_id
+  where p.org_id = public.app_request_org_id()
+    and p.is_unlisted
+  group by p.id;
+$$;
+
+
+ALTER FUNCTION "public"."hidden_group_people"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."hidden_group_people"() IS 'The name and photo of each person hidden from the directory who shares a group with the caller, the caller included when hidden, with the groups the two share. Never another group, a household or any other detail. has_login says whether they can be blocked, messaged or invited. Org resolved from auth.uid() only.';
 
 
 
@@ -6388,6 +6469,31 @@ COMMENT ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") IS '
 
 
 
+CREATE OR REPLACE FUNCTION "public"."named_group_members"("_profile_id" "uuid" DEFAULT NULL::"uuid", "_group_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("group_id" "uuid", "profile_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select theirs.group_id, theirs.profile_id
+  from public.group_members mine
+  join public.profiles me on me.id = mine.profile_id and me.org_id = mine.org_id
+  join public.group_members theirs on theirs.group_id = mine.group_id and theirs.org_id = mine.org_id
+  join public.profiles p on p.id = theirs.profile_id and p.org_id = theirs.org_id
+  where mine.profile_id = auth.uid()
+    and mine.org_id = public.app_request_org_id()
+    and me.role <> 'pending'
+    and p.role <> 'pending'
+    and (_group_id is null or mine.group_id = _group_id)
+    and (_profile_id is null or theirs.profile_id = _profile_id);
+$$;
+
+
+ALTER FUNCTION "public"."named_group_members"("_profile_id" "uuid", "_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."named_group_members"("_profile_id" "uuid", "_group_id" "uuid") IS 'Who the caller sees by name through a shared group, and in which of the groups they share, the caller included; no rows when the caller or the other person is pending. The one rule behind every release of a hidden person''s name and photo. The arguments only narrow the result. Org resolved from auth.uid() only. Not granted to any client role: other definer functions call it.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."org_directory_visible"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -6780,6 +6886,30 @@ ALTER FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_aud
 
 
 COMMENT ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") IS 'Whether the caller may read a prayer request with these columns (_viewer is the caller''s auth.uid(), so the author arm matches): a group member, and the request is whole-group, theirs, or for the group''s prayer team while they are on it. Leaders and church admins get no other arm. Security invoker; tenancy stays with the caller''s org predicate.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."prayer_request_hidden_author"("_request_id" "uuid") RETURNS "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select r.author_id
+  from public.prayer_requests r
+  join public.profiles p on p.id = r.author_id and p.org_id = r.org_id
+  where r.id = _request_id
+    and r.org_id = public.app_request_org_id()
+    and not r.is_anonymous
+    and p.is_unlisted
+    and public.prayer_request_admits_reader(r.group_id, r.audience, r.author_id, r.prayer_team_id,
+      auth.uid())
+    and exists (select 1 from public.named_group_members(p.id));
+$$;
+
+
+ALTER FUNCTION "public"."prayer_request_hidden_author"("_request_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."prayer_request_hidden_author"("_request_id" "uuid") IS 'The author of a prayer request posted by name, when they are hidden from the directory and share a group with the caller, who must be able to read the request; null otherwise, and always for an anonymous request. Org resolved from auth.uid() only.';
 
 
 
@@ -14340,7 +14470,11 @@ CREATE OR REPLACE VIEW "public"."prayer_wall" WITH ("security_invoker"='true') A
     "r"."audience",
     "r"."prayer_team_id",
     "r"."updated_at",
-    "public"."can_moderate_prayer_request"("r"."id") AS "can_moderate"
+    "public"."can_moderate_prayer_request"("r"."id") AS "can_moderate",
+        CASE
+            WHEN (("a"."author_id" IS NULL) AND (NOT "r"."is_anonymous")) THEN "public"."prayer_request_hidden_author"("r"."id")
+            ELSE NULL::"uuid"
+        END AS "hidden_author_id"
    FROM ((("public"."prayer_requests" "r"
      CROSS JOIN LATERAL ( SELECT "public"."prayer_request_visible_author"("r"."id") AS "author_id"
          OFFSET 0) "a")
@@ -14353,6 +14487,10 @@ CREATE OR REPLACE VIEW "public"."prayer_wall" WITH ("security_invoker"='true') A
 
 
 ALTER VIEW "public"."prayer_wall" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."prayer_wall"."hidden_author_id" IS 'Who posted this by name, when the name columns are empty because the author is hidden from the directory. Null unless they share a group with the reader. Their name comes from hidden_group_people().';
+
 
 
 CREATE OR REPLACE VIEW "public"."profiles_directory" AS
@@ -21943,6 +22081,12 @@ GRANT ALL ON FUNCTION "public"."group_member_removed_leaves_teams"() TO "service
 
 
 
+REVOKE ALL ON FUNCTION "public"."group_member_without_account_rename"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_member_without_account_rename"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."group_member_without_account_rename"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "service_role";
@@ -21995,6 +22139,12 @@ GRANT SELECT ON TABLE "public"."content_reports" TO "authenticated";
 REVOKE ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_reports") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."hidden_group_people"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."hidden_group_people"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."hidden_group_people"() TO "service_role";
 
 
 
@@ -22282,6 +22432,11 @@ GRANT ALL ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") TO
 
 
 
+REVOKE ALL ON FUNCTION "public"."named_group_members"("_profile_id" "uuid", "_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."named_group_members"("_profile_id" "uuid", "_group_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."org_directory_visible"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."org_directory_visible"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."org_directory_visible"() TO "service_role";
@@ -22351,6 +22506,11 @@ GRANT ALL ON FUNCTION "public"."prayer_content_report"("_reporter" "uuid", "_kin
 REVOKE ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."prayer_request_hidden_author"("_request_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."prayer_request_hidden_author"("_request_id" "uuid") TO "authenticated";
 
 
 

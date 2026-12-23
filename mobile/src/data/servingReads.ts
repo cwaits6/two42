@@ -7,6 +7,7 @@ import { DEFAULT_TEAM_DATES, SIGNUP_SETTINGS_SELECT, teamServiceDates, todayIn }
 import { spouseFirstName } from "@/shared/servingDisplay";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, fillPerson, hiddenById, type HiddenById } from "./hiddenPeople";
 import {
   managesTeams,
   type ServingIndexRead,
@@ -27,7 +28,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const TEAM_COLUMNS = "id, name, description, color, is_serving_role";
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, suffix";
-const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profiles(${PERSON_COLUMNS}, family_id, relationship))`;
+const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profile_id, profiles(${PERSON_COLUMNS}, family_id, relationship))`;
 
 /** The two household roles that make a couple, as the sign-up route checks them. */
 const COUPLE_RELATIONSHIPS = ["primary", "spouse"];
@@ -45,20 +46,27 @@ function fail(what: string, error: unknown, route: string, step: string): never 
 
 type RosterRow = {
   team_id: string;
+  profile_id: string;
   is_leader: boolean;
-  profiles: (ServingPerson & { role: string | null; avatar_url: string | null }) | null;
+  profiles: (ServingPerson & { role?: string | null; avatar_url: string | null }) | null;
 };
+
+/** A hidden person has no household role to read. */
+type AttendeeRow = Omit<ServingAttendee, "relationship"> & { relationship?: ServingAttendee["relationship"] };
 
 type SignupRow = {
   id: string;
   service_date: string;
   created_by: string | null;
-  serving_signup_attendees: { profiles: ServingAttendee | null }[] | null;
+  serving_signup_attendees: { profile_id: string; profiles: AttendeeRow | null }[] | null;
 };
 
-function signup(row: SignupRow): ServingSignup {
+function signup(row: SignupRow, hidden: HiddenById): ServingSignup {
   const rows = row.serving_signup_attendees ?? [];
-  const attendees = rows.flatMap((a) => (a.profiles ? [a.profiles] : []));
+  const attendees = rows.flatMap((a): ServingAttendee[] => {
+    const person = fillPerson(a.profiles, a.profile_id, hidden);
+    return person ? [{ ...person, relationship: person.relationship ?? null }] : [];
+  });
   return {
     id: row.id,
     service_date: row.service_date,
@@ -102,12 +110,12 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
   if (teams.length === 0) return empty;
   const teamIds = teams.map((t) => t.id);
 
-  const [settings, roster, memberships, signups] = await Promise.all([
+  const [settings, roster, memberships, signups, hiddenPeople] = await Promise.all([
     client.from("serving_team_settings").select(`team_id, ${SIGNUP_SETTINGS_SELECT}`).eq("org_id", viewer.orgId).in("team_id", teamIds),
     fetchAll((from, to) =>
       client
         .from("team_members")
-        .select(`team_id, is_leader, profiles(${PERSON_COLUMNS}, role, avatar_url)`)
+        .select(`team_id, profile_id, is_leader, profiles(${PERSON_COLUMNS}, role, avatar_url)`)
         .eq("org_id", viewer.orgId)
         .in("team_id", teamIds)
         .order("team_id")
@@ -131,11 +139,14 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
         .order("service_date")
         .range(from, to),
     ),
+    fetchHiddenPeople(client),
   ]);
   if (settings.error) fail("Serving settings read failed", settings.error, LIST_ROUTE, "serving_team_settings");
   if (roster.error) fail("Team rosters read failed", roster.error, LIST_ROUTE, "team_members");
   if (memberships.error) fail("Own teams read failed", memberships.error, LIST_ROUTE, "own_team_members");
   if (signups.error) fail("Serving dates read failed", signups.error, LIST_ROUTE, "serving_signups");
+  if (hiddenPeople.error) fail("Hidden people read failed", hiddenPeople.error, LIST_ROUTE, "hidden_group_people");
+  const hidden = hiddenById(hiddenPeople.data);
 
   const read = { ...empty };
   for (const row of (settings.data ?? []) as unknown as (ServingSettings & { team_id: string })[]) {
@@ -143,8 +154,9 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
   }
   for (const row of (roster.data ?? []) as unknown as RosterRow[]) {
     // A null embed is a profile the viewer may not read; a pending one never signed in.
-    if (!row.profiles || row.profiles.role === "pending") continue;
-    const { role: _role, ...person } = row.profiles;
+    const found = fillPerson(row.profiles, row.profile_id, hidden);
+    if (!found || found.role === "pending") continue;
+    const { role: _role, ...person } = found;
     const member: ServingRosterMember = { ...person, is_leader: row.is_leader };
     read.rosters[row.team_id] = [...(read.rosters[row.team_id] ?? []), member];
   }
@@ -235,7 +247,7 @@ export async function readServingTeam(
     family_id: self.data?.family_id ?? null,
     relationship: self.data?.relationship ?? null,
   };
-  const [signups, past, spouse] = await Promise.all([
+  const [signups, past, spouse, hiddenPeople] = await Promise.all([
     dates.length > 0
       ? fetchAll((from, to) =>
           client
@@ -261,9 +273,12 @@ export async function readServingTeam(
         .range(from, to),
     ),
     findSpouse(client, viewer, ownHousehold, teamId),
+    fetchHiddenPeople(client),
   ]);
   if (signups.error) fail("Serving schedule read failed", signups.error, TEAM_ROUTE, "serving_signups");
   if (past.error) fail("Past serving dates read failed", past.error, TEAM_ROUTE, "past_serving_signups");
+  if (hiddenPeople.error) fail("Hidden people read failed", hiddenPeople.error, TEAM_ROUTE, "hidden_group_people");
+  const hidden = hiddenById(hiddenPeople.data);
 
   return {
     today,
@@ -271,8 +286,8 @@ export async function readServingTeam(
     settings: teamSettings,
     membership: own,
     dates,
-    signups: ((signups.data ?? []) as unknown as SignupRow[]).map(signup),
-    past: ((past.data ?? []) as unknown as SignupRow[]).map(signup),
+    signups: ((signups.data ?? []) as unknown as SignupRow[]).map((row) => signup(row, hidden)),
+    past: ((past.data ?? []) as unknown as SignupRow[]).map((row) => signup(row, hidden)),
     self: ownHousehold,
     spouse,
   };

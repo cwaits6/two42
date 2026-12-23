@@ -253,21 +253,22 @@ export async function saveMemberWithoutAccount(
   groupId: string,
   profileId: string,
   draft: WithoutAccountDraft,
+  nameOnly: boolean,
 ): Promise<WithoutAccountErrors | null> {
-  const { error } = await client.rpc("group_member_without_account_update", {
+  const fn = nameOnly ? "group_member_without_account_rename" : "group_member_without_account_update";
+  const { error } = await client.rpc(fn, {
     _group_id: groupId,
     _profile_id: profileId,
     _first_name: draft.firstName.trim(),
     _last_name: draft.lastName.trim(),
-    _email: draft.email.trim(),
-    _phone: normalizePhone(draft.phone) ?? "",
+    ...(nameOnly ? {} : { _email: draft.email.trim(), _phone: normalizePhone(draft.phone) ?? "" }),
   });
   if (!error) return null;
   const code = error?.code;
   if (code === EMAIL_IN_USE) return { email: "Someone in this church already uses that email." };
   if (code === INVALID_VALUES) return { firstName: "Check the name and email, then try again." };
   if (code === SETTING_UP) return { email: "They're setting up their account right now. Try again in a few minutes." };
-  logError("Member without an account save failed", error, { route: "/g/[groupId]/directory", step: "group_member_without_account_update" });
+  logError("Member without an account save failed", error, { route: "/g/[groupId]/directory", step: fn });
   return { firstName: "Could not save this member." };
 }
 

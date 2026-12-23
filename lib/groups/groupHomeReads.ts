@@ -5,6 +5,8 @@ import { readList } from "@/lib/supabase/readList";
 import type { PrayerKeys } from "@/lib/prayer/crypto";
 import { loadPrayerKeys } from "@/lib/prayer/keys";
 import { openWallRows } from "@/lib/prayer/wall";
+import { withHiddenAuthor } from "@/lib/prayer/wallRow";
+import { hiddenById, type HiddenById, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import { todayIn } from "@/lib/serving/dates";
 import { dayKey } from "@/lib/time/zone";
 import {
@@ -28,7 +30,7 @@ import { logError } from "@/lib/log";
 const PRAYER_WALL_COLUMNS = "*";
 const OPEN_PRAYER_PAGE = 10;
 
-type PrayerReader = { client: SupabaseClient<Database>; orgId: string; groupId: string; userId: string; keys: PrayerKeys };
+type PrayerReader = { client: SupabaseClient<Database>; orgId: string; groupId: string; userId: string; keys: PrayerKeys; hidden: HiddenById };
 
 /** Null, logged, when the keys are missing or any text fails to open, which Home shows as its prayer failure. */
 async function withPrayerKeys<T>(
@@ -49,7 +51,7 @@ async function withPrayerKeys<T>(
  * Editing an answered request moves its time.
  */
 async function loadAnsweredPrayers(
-  { client, orgId, groupId, userId, keys }: PrayerReader,
+  { client, orgId, groupId, userId, keys, hidden }: PrayerReader,
   since: string,
 ): Promise<AnsweredPrayerRow[] | null> {
   const wall = readList(
@@ -66,8 +68,8 @@ async function loadAnsweredPrayers(
   );
   if (!wall) return null;
   const answeredAt = new Map(wall.map((row) => [row.id, row.updated_at]));
-  return openWallRows(wall, { viewerId: userId, keys }).map((row) => ({
-    ...row,
+  return openWallRows(wall, { viewerId: userId, keys, hidden }).map((row) => ({
+    ...withHiddenAuthor(row),
     answered_at: answeredAt.get(row.id) ?? "",
   }));
 }
@@ -77,7 +79,7 @@ async function loadAnsweredPrayers(
  * cannot tell the viewer's own anonymous requests, so they are dropped here; a
  * further page is read only when a whole page was the viewer's own.
  */
-async function loadOpenPrayer({ client, orgId, groupId, userId, keys }: PrayerReader): Promise<PrayerWallRow[] | null> {
+async function loadOpenPrayer({ client, orgId, groupId, userId, keys, hidden }: PrayerReader): Promise<PrayerWallRow[] | null> {
   for (let from = 0; ; from += OPEN_PRAYER_PAGE) {
     const page = readList(
       await client
@@ -94,8 +96,8 @@ async function loadOpenPrayer({ client, orgId, groupId, userId, keys }: PrayerRe
       "Home's prayer request",
     );
     if (!page) return null;
-    const other = openWallRows(page, { viewerId: userId, keys }).find((row) => !row.mine);
-    if (other) return [other];
+    const other = openWallRows(page, { viewerId: userId, keys, hidden }).find((row) => !row.mine);
+    if (other) return [withHiddenAuthor(other)];
     if (page.length < OPEN_PRAYER_PAGE) return [];
   }
 }
@@ -114,9 +116,12 @@ export async function loadGroupHomeReads(
     userId: string;
     timeZone: string;
     now: Date;
+    /** The viewer's hidden_group_people(); null when they couldn't be read. */
+    hiddenPeople: HiddenPerson[] | null;
   },
 ): Promise<Omit<GroupHomeReads, "formEventIds" | "spotsRead">> {
-  const { orgId, groupId, isLeader, userId, timeZone, now } = opts;
+  const { orgId, groupId, isLeader, userId, timeZone, now, hiddenPeople } = opts;
+  const hidden = hiddenById(hiddenPeople ?? []);
   const prayerKeys = loadPrayerKeys();
   if (!prayerKeys) logError("Prayer keys are not configured");
   const today = todayIn(timeZone, now);
@@ -270,7 +275,7 @@ export async function loadGroupHomeReads(
       .limit(3)
       .then((read) => readList<AnnouncementRow>(read, "new announcements")),
     withPrayerKeys(prayerKeys, (keys) =>
-      loadAnsweredPrayers({ client, orgId, groupId, userId, keys }, newSinceIso),
+      loadAnsweredPrayers({ client, orgId, groupId, userId, keys, hidden }, newSinceIso),
     ),
     client
       .from("prayer_wall")
@@ -283,7 +288,7 @@ export async function loadGroupHomeReads(
         const rows = readList(read, "whether the group has a prayer request");
         return rows && rows.length > 0;
       }),
-    withPrayerKeys(prayerKeys, (keys) => loadOpenPrayer({ client, orgId, groupId, userId, keys })),
+    withPrayerKeys(prayerKeys, (keys) => loadOpenPrayer({ client, orgId, groupId, userId, keys, hidden })),
   ]);
 
   return {
@@ -291,6 +296,7 @@ export async function loadGroupHomeReads(
     rsvps,
     lessonCount,
     members,
+    hiddenPeople,
     families,
     roster,
     servingTeams,

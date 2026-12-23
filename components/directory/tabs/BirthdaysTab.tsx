@@ -25,7 +25,7 @@ import {
 } from "@/components/directory/utils";
 
 function BirthdaysTabInner() {
-  const { members, families, basePath, today } = useDirectory();
+  const { listedMembers: members, families, basePath, today } = useDirectory();
   const live = useLiveControls()?.live ?? null;
   const searchParams = useSearchParams();
   const includeNonAttendees = parseIncludeNonAttendees(searchParams.get("household"));

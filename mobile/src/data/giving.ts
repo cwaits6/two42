@@ -7,6 +7,7 @@ import { displayName, initials } from "@/shared/names";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, fillPerson, hiddenById, type HiddenById } from "./hiddenPeople";
 import type { GroupMembership, Viewer } from "./types";
 
 export type PaymentMethodKey = "venmo" | "paypal" | "cashapp" | "zelle" | "wallet";
@@ -91,6 +92,7 @@ export type FundRow = {
   description: string | null;
   retire_on: string | null;
   steward_id: string | null;
+  co_steward_id?: string | null;
   steward_role: string | null;
   needs_review: boolean;
   steward: StewardRow | null;
@@ -106,7 +108,7 @@ export type FundMethodRow = {
 
 const ROUTE = "/g/[groupId]/group/give";
 
-const FUND_COLUMNS = `id, name, description, retire_on, steward_id, steward_role, needs_review,
+const FUND_COLUMNS = `id, name, description, retire_on, steward_id, co_steward_id, steward_role, needs_review,
   steward:profiles!giving_funds_steward_id_fkey(id, first_name, last_name, preferred_name, suffix, avatar_url),
   co_steward:profiles!giving_funds_co_steward_id_fkey(id, first_name, last_name, preferred_name, suffix, avatar_url)`;
 
@@ -199,7 +201,7 @@ export async function readGive(
   now: Date = new Date(),
 ): Promise<GiveRead> {
   const today = dayKey(now.toISOString(), viewer.timeZone);
-  const [fundRead, membersMayAdd] = await Promise.all([
+  const [fundRead, membersMayAdd, hiddenPeople] = await Promise.all([
     client
       .from("giving_funds")
       .select(FUND_COLUMNS)
@@ -210,11 +212,20 @@ export async function readGive(
       .order("display_order")
       .order("created_at"),
     readStewardsCanManage(client, viewer),
+    fetchHiddenPeople(client),
   ]);
   if (fundRead.error || !fundRead.data) {
     throw new ReadError(logError("Funds read failed", fundRead.error, { route: ROUTE, step: "giving_funds" }));
   }
-  const rows = fundRead.data as unknown as FundRow[];
+  if (hiddenPeople.error) {
+    throw new ReadError(logError("Funds read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" }));
+  }
+  const named = hiddenById(hiddenPeople.data);
+  const rows = (fundRead.data as unknown as FundRow[]).map((fund) => ({
+    ...fund,
+    steward: fillPerson(fund.steward, fund.steward_id, named),
+    co_steward: fillPerson(fund.co_steward, fund.co_steward_id, named),
+  }));
 
   let methods: FundMethodRow[] = [];
   if (rows.length > 0) {
@@ -237,7 +248,7 @@ export async function readGive(
   const funds = giveFunds(rows, methods, (fund) => canManageFund(fund, viewer.userId, canManageGiving, membersMayAdd));
   const canAdd = canManageGiving || membersMayAdd;
   const hidden = canAdd
-    ? await readHidden(client, viewer, group.groupId, new Set(funds.map((f) => f.id)), canManageGiving)
+    ? await readHidden(client, viewer, group.groupId, new Set(funds.map((f) => f.id)), canManageGiving, named)
     : { funds: [], reference: null };
   return {
     funds,
@@ -257,6 +268,7 @@ async function readHidden(
   groupId: string,
   shownIds: ReadonlySet<string>,
   canManageGiving: boolean,
+  named: HiddenById,
 ): Promise<{ funds: HiddenFund[] | null; reference: string | null }> {
   const [fundRead, methodRead] = await Promise.all([
     client
@@ -275,7 +287,10 @@ async function readHidden(
     return { funds: null, reference };
   }
   const funds = hiddenFunds(
-    (fundRead.data ?? []) as unknown as HiddenFundRow[],
+    ((fundRead.data ?? []) as unknown as HiddenFundRow[]).map((fund) => ({
+      ...fund,
+      steward: fillPerson(fund.steward, fund.steward_id, named),
+    })),
     (methodRead.data ?? []) as Pick<FundMethodRow, "fund_id" | "method">[],
     shownIds,
     viewer.userId,

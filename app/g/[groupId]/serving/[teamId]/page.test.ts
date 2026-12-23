@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { orderOf, pagedTestClient, rowsOf } from "@/lib/supabase/pagedTestClient";
+import { hiddenPerson } from "@/lib/people/testPeople";
+import { orderOf, pagedTestClient, rowsOf, type PagedTable } from "@/lib/supabase/pagedTestClient";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 
 const ZONE = "America/New_York";
@@ -72,7 +73,7 @@ const ROSTER = [
   { is_leader: false, profiles: null },
 ];
 
-async function render(tables: Record<string, unknown[]>) {
+async function render(tables: Record<string, PagedTable>) {
   const fake = pagedTestClient({ singles: SINGLES, rpcs: { serving_team_email_count: 3 }, tables });
   supabase.current = fake.client;
   const elements = elementsIn(await ServingSchedulePage({ params: Promise.resolve({ groupId: "group", teamId: "team" }) }));
@@ -98,6 +99,27 @@ describe("ServingSchedulePage for someone who fills the team's dates", () => {
     expect(schedule.teamMembers[1].spouse?.coupleName).toBe("Henry & Chloe Mockingham");
     expect(schedule.groupMembers).toMatchObject([{ id: "isaac", name: "Isaac Seedly" }]);
     expect(propsOf(TeamMemberList)).toBeUndefined();
+  });
+
+  it("names a hidden person on an upcoming and a past date, and among those who stay when the viewer cancels", async () => {
+    const dates = teamServiceDates({ schedule: "rolling", window_weeks: 8, date_from: null, date_to: null }, todayIn(ZONE));
+    const hana = { profile_id: "hana", profiles: null };
+    const mine = { profile_id: "me", profiles: named("me", "Mia", { family_id: null, relationship: null }) };
+    const { propsOf } = await render({
+      hidden_group_people: [hiddenPerson("hana")],
+      serving_signups: (calls) =>
+        calls.some(([method]) => method === "lt")
+          ? [{ ...signup("past", "2020-01-05"), serving_signup_attendees: [hana] }]
+          : [
+              { ...signup("alone", dates[0]), serving_signup_attendees: [hana] },
+              { ...signup("with-me", dates[1]), serving_signup_attendees: [mine, hana] },
+            ],
+    });
+    const { entries } = propsOf(ServingSchedule) as { entries: Record<string, { label: string; stays: string[] }> };
+    expect(entries[dates[0]].label).toBe("Hana Hidden");
+    expect(entries[dates[1]].stays).toEqual(["Hana Hidden"]);
+    const history = propsOf(ServingHistory) as { entries: { date: string; entry: { label: string } | null }[] };
+    expect(history.entries.at(-1)).toMatchObject({ date: "2020-01-05", entry: { label: "Hana Hidden" } });
   });
 });
 

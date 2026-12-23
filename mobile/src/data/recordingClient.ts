@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { HiddenPerson } from "./hiddenPeople";
+import { HIDDEN_RPC, hiddenRpc } from "./testing/hiddenPeopleRpc";
+
 // A stand-in Supabase client for unit tests: it records each statement as it is awaited, in order,
 // and answers it from the test's own function.
 
@@ -19,7 +22,8 @@ export type Statement = {
 export const ok = (data: unknown): Result => ({ data, error: null });
 export const failed = (code = "XX000"): Result => ({ data: null, error: { code, message: "boom" } });
 
-export function recordingClient(answer: (statement: Statement) => Result) {
+/** `hidden` answers hidden_group_people(), which is not recorded; nobody is hidden unless a test says so. */
+export function recordingClient(answer: (statement: Statement) => Result, hidden?: HiddenPerson[] | Result) {
   const statements: Statement[] = [];
   const builder = (statement: Statement): unknown =>
     new Proxy(
@@ -48,7 +52,8 @@ export function recordingClient(answer: (statement: Statement) => Result) {
     );
   const client = {
     from: (table: string) => builder({ table, op: "select", filters: [] }),
-    rpc: (name: string, values?: unknown) => builder({ table: name, op: "rpc", values, filters: [] }),
+    rpc: (name: string, values?: unknown) =>
+      name === HIDDEN_RPC ? hiddenRpc(hidden) : builder({ table: name, op: "rpc", values, filters: [] }),
   } as unknown as SupabaseClient;
   return { client, statements };
 }
@@ -57,13 +62,13 @@ export function recordingClient(answer: (statement: Statement) => Result) {
  * The same client for reads that page until an empty page: a list answered to a `.range(from, to)`
  * read is cut to that window, as the API would, so an answer need not page itself.
  */
-export function pagingClient(answer: (statement: Statement) => Result) {
+export function pagingClient(answer: (statement: Statement) => Result, hidden?: HiddenPerson[] | Result) {
   return recordingClient((statement) => {
     const result = answer(statement);
     const range = statement.filters.find(([method]) => method === "range");
     if (!range || !Array.isArray(result.data)) return result;
     return { ...result, data: result.data.slice(range[1] as number, (range[2] as number) + 1) };
-  });
+  }, hidden);
 }
 
 /** Whether a statement carries this filter, e.g. has(statement, "eq", "org_id", "o1"). */

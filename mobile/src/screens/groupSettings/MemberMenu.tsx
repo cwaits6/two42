@@ -98,7 +98,8 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
 
   return {
     available: choices.length > 0,
-    noAccount,
+    // A hidden person's page shows their name and photo alone.
+    noAccount: noAccount && !person.hidden,
     busy,
     notice,
     open() {

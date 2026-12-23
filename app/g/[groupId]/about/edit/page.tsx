@@ -8,6 +8,9 @@ import { requireGroupLeader } from "@/lib/groups/server";
 import { readList } from "@/lib/supabase/readList";
 import { AboutEditor } from "./AboutEditor";
 import type { AboutPage, ClassTeacherWithProfile } from "@/lib/types";
+import { hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
+import { withListedPeople } from "@/lib/groups/leadership";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { logError } from "@/lib/log";
 
@@ -22,7 +25,7 @@ export default async function EditAboutPage({
   const group = await requireGroupLeader(groupId);
   const supabase = await createClient();
 
-  const [aboutRead, teachersRead] = await Promise.all([
+  const [aboutRead, teachersRead, hiddenPeople] = await Promise.all([
     supabase.from("about_page").select("*").eq("group_id", group.id).maybeSingle(),
     supabase
       .from("class_teachers")
@@ -32,10 +35,12 @@ export default async function EditAboutPage({
       .eq("group_id", group.id)
       .order("sort_order")
       .order("created_at"),
+    readHiddenPeople(),
   ]);
 
   // Never open the editor on a failed read: its blanks would read as saved values.
-  const teacherRows = readList<ClassTeacherWithProfile>(teachersRead, "the group's leadership");
+  const teachers = readList<ClassTeacherWithProfile>(teachersRead, "the group's leadership");
+  const teacherRows = teachers && hiddenPeople && withListedPeople(teachers, hiddenById(hiddenPeople));
   if (aboutRead.error) {
     logError("Failed to load the group's summary", aboutRead.error, { route: "/g/[groupId]/about/edit" });
   }

@@ -5,6 +5,7 @@ class RedirectSentinel extends Error {
     super(`redirect:${target}`);
   }
 }
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectSentinel(target);
@@ -106,7 +107,7 @@ describe("SettingsPage", () => {
 
     const cards = elementsOf(await SettingsPage(), BlockedPeopleCard);
 
-    expect(listBlockedPeople).toHaveBeenCalledWith(expect.anything(), "org-1", "user-1");
+    expect(listBlockedPeople).toHaveBeenCalledWith(expect.anything(), "org-1", "user-1", []);
     expect(cards.map((c) => c.props.people)).toEqual([[{ id: "p-2", person: null }]]);
   });
 

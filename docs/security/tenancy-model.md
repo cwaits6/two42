@@ -294,7 +294,9 @@ The permissive arms compose on the org floor as:
   for the announcements permission; a whole-group prayer request is readable by
   every member of its group and a prayer-team one by its poster and the team,
   except `author_id`, which no client role can read: `prayer_wall` reaches it
-  only through `prayer_request_visible_author()`. Its text is stored sealed,
+  only through `prayer_request_visible_author()` and, for someone hidden from
+  the directory who posted by name, `prayer_request_hidden_author()`, which
+  fills `hidden_author_id` apart from the name columns. Its text is stored sealed,
   and an anonymous request stores no author, only a keyed hash, so the server
   opens the text and recognises the author
   ([`prayer-encryption.md`](prayer-encryption.md));
@@ -491,9 +493,21 @@ row; `supabase/tests/household_rules_suite.sql` proves the policy and the
 function agree for each kind of viewer, and
 `supabase/tests/household_unlisted_suite.sql` proves the hidden-household arm.
 A hidden person's `profiles` row stays closed to their group, but their name and
-photo do not: `event_group_people()` gives both, and nothing else, to the
-non-pending members of a group they are in, because hiding from the directory
-keeps a person's details private, not that they are in the group.
+photo do not, because hiding from the directory keeps a person's details
+private, not that they are in the group. One rule decides who sees them,
+`named_group_members()` (`20261231150000_hidden_people_in_groups.sql`): the two
+share a group in the caller's own org and neither is pending. No client role can
+call it. `hidden_group_people()` gives the caller those people's names, photos,
+whether they have an account, and only the groups the two share;
+`event_group_people()` gives the names on one event. `profiles`,
+`profiles_directory` and the name columns of `prayer_wall` still return nothing
+of a hidden person, so an installed app version, which would draw such a row as
+a full page, is never sent one. The app layer therefore fills in a person it
+could not read (`lib/people/hiddenPeople.ts`), and the directory adds hidden
+people as rows of a name and photo chosen by the setting, so a church admin or
+someone in the household, who can read the whole profile, gets the same page.
+`supabase/tests/hidden_group_people_suite.sql` proves who is and isn't released,
+and `e2e/hidden-people-in-groups.spec.ts` what a member then sees.
 The three directory views are `security_invoker` and narrow with the base
 tables. `families_directory_full` also leaves out every household in
 `unlisted_household_ids()` for every viewer, church admins and its own people
@@ -559,11 +573,10 @@ member by search (`app/api/household/search-members/route.ts`) finds only
 people the viewer may read, and is whole-org again under `'org'`. A fund's
 pickers (`loadFundFormData()` in `lib/giving/server.ts`) don't follow this
 setting: they read `group_members` for the fund's group and offer the people
-the viewer may read within it who aren't pending or unlisted, under every
-setting and for a church admin too. `giving_fund_recipients_guard()` holds the
-group and not-pending line against a direct write and accepts an unlisted
-member; leaving that person out is the pickers' alone, because Give drops a
-fund whose recipient members can't read. `family_invites` is readable by a
+who aren't pending and have an account, under every setting and for a church
+admin too, with hidden people named through `hidden_group_people()`.
+`giving_fund_recipients_guard()` holds the group and not-pending line against a
+direct write. `family_invites` is readable by a
 church admin and the invite's own household only
 (`20261112000000_children_directory.sql`): its row holds an email and a bearer
 token.

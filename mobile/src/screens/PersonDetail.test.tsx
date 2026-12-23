@@ -75,6 +75,30 @@ const live = (overrides: Partial<LiveDirectoryOn>): LiveDirectoryOn => ({
 const controls = (on: LiveDirectoryOn, hide = jest.fn()): LiveControls => ({ live: on, hide, busy: false });
 const texts = () => screen.queryAllByText(/./).map((node) => String(node.props.children));
 
+describe("someone hidden from the directory", () => {
+  // Details a hidden row never carries, so the page is seen to leave them out itself.
+  const hidden = { ...henry, preferred_name: "Hank", email: "henry@example.test", bio: "Hi", hidden: true } as DirectoryPerson;
+
+  it("shows the name and nothing else, with no way to message or save them", async () => {
+    await render(<PersonDetail person={hidden} household={household} viewerId="olivia" controls={null} onMessage={jest.fn()} onSaveContact={jest.fn()} />);
+    expect(texts()).toEqual(["Hank Mockingham"]);
+    expect(screen.queryByTestId("person-message")).toBeNull();
+    expect(screen.queryByTestId("save-contact")).toBeNull();
+  });
+
+  it("keeps Edit my details on the viewer's own page, and Unblock on someone blocked", async () => {
+    const onUnblock = jest.fn();
+    const { rerender } = await render(<PersonDetail person={hidden} household={null} viewerId="henry" controls={null} onEdit={jest.fn()} />);
+    expect(screen.getByTestId("edit-my-details")).toBeTruthy();
+    await rerender(
+      <PersonDetail person={hidden} household={null} viewerId="olivia" controls={null} onEdit={jest.fn()} blocked={{ firstName: "Hank", onUnblock }} />,
+    );
+    expect(screen.queryByTestId("edit-my-details")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Unblock Hank"));
+    expect(onUnblock).toHaveBeenCalled();
+  });
+});
+
 describe("a person's entry", () => {
   it("says when the viewer blocked the person, and unblocks from the notice", async () => {
     const onUnblock = jest.fn();

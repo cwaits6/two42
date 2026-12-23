@@ -12,17 +12,19 @@ type Fields = keyof WithoutAccountDraft;
 
 export type WithoutAccountFieldsHandle = { focusFirstError: (errors: WithoutAccountErrors) => void };
 
-/** Name, email and phone of a member who doesn't use two42. */
+/** Name, email and phone of a member who doesn't use two42; `nameOnly` leaves out the email and phone. */
 export function WithoutAccountFields({
   draft,
   errors,
   disabled,
+  nameOnly,
   onChange,
   ref,
 }: {
   draft: WithoutAccountDraft;
   errors: WithoutAccountErrors;
   disabled?: boolean;
+  nameOnly?: boolean;
   onChange: (draft: WithoutAccountDraft, field: Fields) => void;
   ref?: Ref<WithoutAccountFieldsHandle>;
 }) {
@@ -72,30 +74,34 @@ export function WithoutAccountFields({
           />
         </View>
       </AdaptiveRow>
-      <Field
-        ref={email}
-        label="Email"
-        value={draft.email}
-        onChangeText={(v) => set("email", v)}
-        autoComplete="off"
-        autoCapitalize="none"
-        keyboardType="email-address"
-        maxLength={254}
-        editable={!disabled}
-        error={errors.email}
-        testID="without-account-email"
-      />
-      <Field
-        ref={phone}
-        label="Phone"
-        value={draft.phone}
-        onChangeText={(v) => set("phone", formatPhoneAsYouType(v))}
-        autoComplete="off"
-        keyboardType="phone-pad"
-        editable={!disabled}
-        error={errors.phone}
-        testID="without-account-phone"
-      />
+      {nameOnly ? null : (
+        <>
+          <Field
+            ref={email}
+            label="Email"
+            value={draft.email}
+            onChangeText={(v) => set("email", v)}
+            autoComplete="off"
+            autoCapitalize="none"
+            keyboardType="email-address"
+            maxLength={254}
+            editable={!disabled}
+            error={errors.email}
+            testID="without-account-email"
+          />
+          <Field
+            ref={phone}
+            label="Phone"
+            value={draft.phone}
+            onChangeText={(v) => set("phone", formatPhoneAsYouType(v))}
+            autoComplete="off"
+            keyboardType="phone-pad"
+            editable={!disabled}
+            error={errors.phone}
+            testID="without-account-phone"
+          />
+        </>
+      )}
       <Text variant="caption" color={colors.muted}>
         * Required
       </Text>

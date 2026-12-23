@@ -5,6 +5,7 @@ import { failureMessage } from "@/shared/errorCopy";
 import { displayName, hasName, type NameParts } from "@/shared/names";
 
 import { ReadError, type WriteResult } from "./backend";
+import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
 import { callWeb, field, type WebAnswer } from "./householdWrites";
 import type { Viewer } from "./types";
 
@@ -66,13 +67,20 @@ export function createSupabaseContentReports(client: SupabaseClient): ContentRep
 
     async blockedNames(viewer, ids) {
       if (ids.length === 0) return [];
-      const { data, error } = await client
-        .from("profiles_directory")
-        .select("id, first_name, last_name, preferred_name, suffix")
-        .eq("org_id", viewer.orgId)
-        .in("id", [...ids]);
+      const [{ data, error }, hidden] = await Promise.all([
+        client
+          .from("profiles_directory")
+          .select("id, first_name, last_name, preferred_name, suffix")
+          .eq("org_id", viewer.orgId)
+          .in("id", [...ids]),
+        fetchHiddenPeople(client),
+      ]);
       if (error) throw new ReadError(logError("Blocked people names read failed", error, { route: ROUTE, step: "blocked_names" }));
-      const names = new Map(((data ?? []) as (NameParts & { id: string })[]).map((row) => [row.id, row]));
+      if (hidden.error) {
+        throw new ReadError(logError("Blocked people names read failed", hidden.error, { route: ROUTE, step: "hidden_group_people" }));
+      }
+      const people = fillPeople((data ?? []) as (NameParts & { id: string })[], ids, hiddenById(hidden.data));
+      const names = new Map(people.map((row) => [row.id, row]));
       return ids.map((id) => namedBlocked(id, names.get(id)));
     },
   };

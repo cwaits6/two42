@@ -12,6 +12,7 @@ import {
   setPrayerTeam,
 } from "./groupSettingsSupabase";
 import { failed, has, ok, pagingClient, recordingClient, type Result, type Statement } from "./recordingClient";
+import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1" } as Viewer;
@@ -197,6 +198,15 @@ describe("prayer team", () => {
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
   });
 
+  it("names a hidden person on a team instead of counting them", async () => {
+    const { client } = recordingClient((s) => (s.table === "teams" ? ok([team("t1", [null, null])]) : ok({ prayer_team_id: "t1" })), [
+      hiddenPerson("p0", "Ruth", "Fixtureton"),
+    ]);
+    expect((await readPrayerTeamSetting(client, viewer, "g1")).teams).toEqual([
+      { id: "t1", name: "Team t1", memberNames: ["Ruth Fixtureton"], hiddenCount: 1 },
+    ]);
+  });
+
   it("reads a prayer team that isn't one of the group's teams as off", async () => {
     const { client } = recordingClient((s) => (s.table === "teams" ? ok([]) : ok({ prayer_team_id: "elsewhere" })));
     await expect(readPrayerTeamSetting(client, viewer, "g1")).resolves.toEqual({ teams: [], currentId: null });
@@ -327,6 +337,17 @@ describe("permissions", () => {
     );
     for (const s of statements) expect(has(s, "eq", "org_id", "o1") && has(s, "eq", "group_id", "g1")).toBe(true);
     expect(statements.map((s) => s.table).sort()).toEqual(["group_member_permissions", "group_members", "team_permissions"]);
+  });
+
+  it("names a hidden person who can sign in, and leaves out one who can't", async () => {
+    const rows = ["h1", "h2"].map((profile_id) => ({ profile_id, role: "member", profiles: null }));
+    const { client } = recordingClient((s) => ok(s.table === "group_members" ? rows : []), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+      hiddenPerson("h2", "Rita", "Quill", { has_login: false }),
+    ]);
+    await expect(readGroupPermissions(client, viewer, "g1")).resolves.toEqual([
+      { id: "h1", name: "Ruth Fixtureton", permissions: [], teams: [] },
+    ]);
   });
 
   it("reads the teams that give permissions and who is on them, each scoped to the church", async () => {

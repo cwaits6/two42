@@ -174,10 +174,11 @@ export function DirectoryPreview() {
           {unlisted ? (
             <div className="px-4 py-8 text-center space-y-2">
               <EyeOff className="h-8 w-8 mx-auto text-muted-foreground" aria-hidden="true" />
-              <p className="font-medium">You&apos;re hidden from the directory.</p>
+              <p className="font-medium">Your details are hidden from the directory.</p>
               <p className="text-base text-muted-foreground">
-                To appear to other members, uncheck &ldquo;Hide me from the
-                directory&rdquo; on your profile and save.
+                People in your groups see only your name and photo. To show the
+                rest, uncheck &ldquo;Hide my details from the directory&rdquo; on
+                your profile and save.
               </p>
             </div>
           ) : (

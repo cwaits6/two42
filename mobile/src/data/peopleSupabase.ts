@@ -36,7 +36,8 @@ export function createSupabasePeople(client: SupabaseClient): PeopleBackend {
     memberAdmin: (viewer, groupId) => readMemberAdmin(client, viewer, groupId),
     addGroupMember: (viewer, groupId, profileId) => addGroupMember(client, viewer, groupId, profileId),
     addMemberWithoutAccount: (groupId, draft) => addMemberWithoutAccount(client, groupId, draft),
-    saveMemberWithoutAccount: (groupId, profileId, draft) => saveMemberWithoutAccount(client, groupId, profileId, draft),
+    saveMemberWithoutAccount: (groupId, profileId, draft, nameOnly) =>
+      saveMemberWithoutAccount(client, groupId, profileId, draft, nameOnly),
     setMemberRole: (viewer, groupId, membershipId, role) => setMemberRole(client, viewer, groupId, membershipId, role),
     setMemberLabels: (viewer, groupId, membershipId, add, remove) => setMemberLabels(client, viewer, groupId, membershipId, add, remove),
     removeGroupMember: (viewer, groupId, membershipId) => removeGroupMember(client, viewer, groupId, membershipId),

@@ -83,6 +83,8 @@ export interface FamilyUnit {
  */
 export interface DirectoryProfile {
   id: string;
+  /** Hidden from the directory: only the name and photo are known, and only they show. */
+  hidden?: true;
   first_name: string | null;
   last_name: string | null;
   preferred_name: string | null;
@@ -470,6 +472,21 @@ export interface PrayerWallRow {
   audience: PrayerAudience;
   /** The viewer may delete it and its comments without having posted it. */
   can_moderate: boolean;
+  /**
+   * Who posted it by name, when they are hidden from the directory. Apart from
+   * the name fields, which installed app versions read; withHiddenAuthor()
+   * folds it into them.
+   */
+  hidden_author?: HiddenPosterName | null;
+}
+
+/** The name and photo of a hidden person who posted under their name. */
+export interface HiddenPosterName {
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
 }
 
 export interface SiteSetting {

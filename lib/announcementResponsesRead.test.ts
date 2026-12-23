@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hiddenById, NO_HIDDEN_PEOPLE, type HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => null }));
+let hidden: HiddenPerson[] | null;
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client() }));
+vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
 
-const { readAnnouncementResponses } = await import("./announcementResponsesRead");
+const { loadAnnouncementResponses, readAnnouncementResponses } = await import("./announcementResponsesRead");
 
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
@@ -36,6 +40,7 @@ function client() {
         return chain;
       },
       returns: () => chain,
+      maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
       then: (resolve: (v: unknown) => unknown) =>
         resolve(
           failing === table
@@ -49,6 +54,7 @@ function client() {
 }
 
 beforeEach(() => {
+  hidden = [];
   failing = null;
   reads = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -75,7 +81,7 @@ beforeEach(() => {
 
 describe("readAnnouncementResponses", () => {
   it("answers for each announcement asked about, with names, You for the viewer and A member for someone unreadable", async () => {
-    expect(await readAnnouncementResponses(client(), "o", "me", ["a1", "a2"])).toEqual({
+    expect(await readAnnouncementResponses(client(), "o", "me", ["a1", "a2"], NO_HIDDEN_PEOPLE)).toEqual({
       a1: {
         reactions: [
           { emoji: "👍", count: 2, mine: true, names: ["Ann Able", "You"] },
@@ -91,7 +97,7 @@ describe("readAnnouncementResponses", () => {
   });
 
   it("filters every read on the org it was given", async () => {
-    await readAnnouncementResponses(client(), "o", "me", ["a1"]);
+    await readAnnouncementResponses(client(), "o", "me", ["a1"], NO_HIDDEN_PEOPLE);
     expect([...new Set(reads.map((r) => r.table))]).toEqual(["announcement_reactions", "announcement_comments", "profiles"]);
     expect(reads.every((r) => r.filters[0] === "org_id=o")).toBe(true);
   });
@@ -100,7 +106,30 @@ describe("readAnnouncementResponses", () => {
     "is null, never a partial answer, when %s can't be read",
     async (table) => {
       failing = table;
-      expect(await readAnnouncementResponses(client(), "o", "me", ["a1"])).toBeNull();
+      expect(await readAnnouncementResponses(client(), "o", "me", ["a1"], NO_HIDDEN_PEOPLE)).toBeNull();
     },
   );
+
+  it("names a hidden person's reaction", async () => {
+    const read = await readAnnouncementResponses(client(), "o", "me", ["a1"], hiddenById([hiddenPerson("hid")]));
+    expect(read?.a1.reactions[1].names).toEqual(["Hana Hidden"]);
+  });
+});
+
+describe("loadAnnouncementResponses", () => {
+  it("names a hidden person on their comment and their reaction", async () => {
+    hidden = [hiddenPerson("hid")];
+    tables.announcement_comments.push({
+      org_id: "o", id: "c4", announcement_id: "a1", author_id: "hid", body: "Count me in", created_at: "t4", edited_at: null,
+    });
+    const loaded = await loadAnnouncementResponses(["a1"]);
+    expect(loaded).toMatchObject({ viewerId: "me", viewerName: "Mia Me" });
+    expect(loaded?.byAnnouncement.a1.reactions[1].names).toEqual(["Hana Hidden"]);
+    expect(loaded?.byAnnouncement.a1.comments.at(-1)).toMatchObject({ body: "Count me in", writer: "Hana Hidden" });
+  });
+
+  it("is null when the hidden people can't be read", async () => {
+    hidden = null;
+    expect(await loadAnnouncementResponses(["a1"])).toBeNull();
+  });
 });

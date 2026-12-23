@@ -61,14 +61,14 @@ describe("PrayerTeamCard", () => {
   it("confirms a team whose only members aren't listed in the directory, and saves nothing yet", async () => {
     await renderAndTurnOn([], 2);
     expect(document.body.textContent).toContain("These people will see requests shared with the prayer team.");
-    expect(document.body.textContent).toContain("2 more people not listed in the directory");
+    expect(document.body.textContent).toContain("2 more people whose names you can't see");
     expect(upsert).not.toHaveBeenCalled();
   });
 
   it("lists the names it can see and counts the rest", async () => {
     await renderAndTurnOn(["Zoe Carter"], 1);
     expect(document.body.textContent).toContain("Zoe Carter");
-    expect(document.body.textContent).toContain("1 more person not listed in the directory");
+    expect(document.body.textContent).toContain("1 more person whose name you can't see");
     expect(upsert).not.toHaveBeenCalled();
   });
 

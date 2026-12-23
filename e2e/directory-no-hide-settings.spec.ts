@@ -84,7 +84,7 @@ test.describe("what a spouse and a church admin can set", () => {
       await expect(page.getByText(PROFILE_NOTICE)).toBeVisible();
       expect(await hideSettings(page)).toEqual([
         "Hide my email from the directory",
-        "Hide me from the directory",
+        "Hide my details from the directory",
       ]);
 
       await householdTab(page);
@@ -145,14 +145,21 @@ test.describe("what a member in the same group sees", () => {
     runSql(`update public.profiles set hide_email = false where id = '${CHLOE}';`);
   });
 
-  test("the listing setting takes that person out of the directory", async ({ page }) => {
+  test("the listing setting leaves that person's name and takes the rest of their entry away", async ({ page }) => {
+    const chloe = page.getByRole("button", { name: spouse.name });
     await page.goto("/directory");
-    await expect(page.getByRole("link", { name: /Chloe/ }).or(page.getByRole("button", { name: /Chloe/ })).first()).toBeVisible();
+    await chloe.click();
+    await expect(page.getByRole("link", { name: "(512) 555-0112" })).toBeVisible();
 
     runSql(`update public.profiles set is_unlisted = true where id = '${CHLOE}';`);
     await page.goto("/directory");
-    await expect(page.getByRole("button", { name: /Henry/ }).or(page.getByRole("link", { name: /Henry/ })).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: /Chloe/ }).or(page.getByRole("button", { name: /Chloe/ }))).toHaveCount(0);
+    await chloe.click();
+    await expect(page.getByRole("heading", { name: spouse.name })).toBeVisible();
+    await expect(page.getByRole("link", { name: "(512) 555-0112" })).toHaveCount(0);
+    await page.goto(HOUSEHOLD_CARD);
+    await expect(page.getByRole("heading", { name: "Mockingham" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Henry/ }).first()).toBeVisible();
+    await expect(page.getByText(/Chloe/)).toHaveCount(0);
     runSql(`update public.profiles set is_unlisted = false where id = '${CHLOE}';`);
   });
 

@@ -12,7 +12,7 @@ import { Text } from "@/ui/Text";
 /** The recipient line of a hidden fund, in the web's words. */
 export function hiddenRecipient(fund: HiddenFund): string {
   if (fund.stewardName) return fundRecipientLine(fund.stewardName, fund.steward_role);
-  return fund.steward_id ? "Goes to someone not listed in the directory" : "No one named to receive it";
+  return fund.steward_id ? "Goes to someone whose name you can't see" : "No one named to receive it";
 }
 
 /** The funds this person can edit that members do not see on Give. */

@@ -7,9 +7,13 @@
 // a date who is not the caller's spouse stays on it through a change or a
 // cancel.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const createClient = vi.fn();
 const createServiceClient = vi.fn();
+const readHiddenPeople = vi.fn(async (): Promise<HiddenPerson[]> => []);
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: () => readHiddenPeople() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: () => createClient(),
   createServiceClient: () => createServiceClient(),
@@ -500,6 +504,35 @@ describe("DELETE /api/serving/signups", () => {
       serviceDates: ["2026-11-08"],
       memberLabel: "David Reyes",
       excludeProfileId: "user-1",
+    });
+  });
+
+  describe("with a hidden person on the date", () => {
+    const hidden = { profile_id: "hana", profiles: null };
+    afterEach(() => {
+      readHiddenPeople.mockResolvedValue([]);
+    });
+
+    it.each([
+      ["named", [hiddenPerson("hana")], "Hana Hidden"],
+      ["unnamed", [], "Someone"],
+    ])("removes the date when a team lead cancels it, with them %s in the leaders' notice", async (_, people, label) => {
+      readHiddenPeople.mockResolvedValue(people);
+      const res = await cancelAs([{ id: "signup-1" }], { ...signupRow, serving_signup_attendees: [hidden] }, { lead: true });
+      expect(res.status).toBe(200);
+      expect(wholeDelete).toHaveBeenCalledTimes(1);
+      expect(notifyLeadersOfCancel.mock.calls[0][1].memberLabel).toBe(label);
+    });
+
+    it.each([
+      ["named", [hiddenPerson("hana")], "Hana Hidden"],
+      ["unnamed", [], "Someone"],
+    ])("keeps them on the date when the member cancels their own part, %s in the answer", async (_, people, label) => {
+      readHiddenPeople.mockResolvedValue(people);
+      ownPartClient();
+      const res = await cancelAs([], { ...signupRow, serving_signup_attendees: [mine, hidden] });
+      expect(await res.json()).toEqual({ success: true, stays: [label] });
+      expect(wholeDelete).not.toHaveBeenCalled();
     });
   });
 

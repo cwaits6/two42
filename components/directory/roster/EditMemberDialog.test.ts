@@ -86,6 +86,18 @@ describe("EditMemberDialog", () => {
     expectRequiredConvention();
   });
 
+  it("shows the name alone for a member who hides their details, and saves the email and phone as they were", async () => {
+    const onSave = vi.fn().mockResolvedValue(null);
+    await render(onSave, NORA, undefined, { detailsHidden: true });
+    expect(input("First name")?.value).toBe("Nora");
+    expect(input("Email")).toBeNull();
+    expect(input("Phone")).toBeNull();
+    expect(document.body.textContent).toContain("The name shows everywhere in Hillside. Labels are for Young Families only.");
+    await type("First name", "Norah");
+    await save();
+    expect(onSave.mock.calls[0][0].details).toEqual({ ...NORA, firstName: "Norah" });
+  });
+
   it("sends the details only when one changed", async () => {
     const onSave = vi.fn().mockResolvedValue(null);
     await render(onSave, NORA);

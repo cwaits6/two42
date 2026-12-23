@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import { testKeys } from "@/lib/prayer/testKeys";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 type Read = { data: unknown[] | null; error: { code: string; message: string } | null };
 let reads: Record<string, Read>;
@@ -33,6 +35,8 @@ function query(table: string) {
   return chain;
 }
 
+let hiddenPeople: HiddenPerson[];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hiddenPeople }));
 vi.mock("next/navigation", () => ({
   redirect: () => {
     throw new Error("redirected");
@@ -110,6 +114,7 @@ const goodRow = {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   calls = [];
+  hiddenPeople = [];
   role = "member";
   keys = serverKeys;
   prayerTeam = null;
@@ -211,6 +216,25 @@ describe("PrayerPage", () => {
       expect(html).toContain("Comment c3");
       expect(html).not.toContain("Comment c2");
       expect(html).not.toContain("u2");
+    });
+
+    it("names a hidden person on the request and the comment they posted by name, and nowhere else", async () => {
+      hiddenPeople = [hiddenPerson("h1"), hiddenPerson("h2", { first_name: "Hugo" })];
+      const nameless = { first_name: null, last_name: null };
+      reads.prayer_wall.data = [
+        { ...goodRow, ...nameless, id: "r4", hidden_author_id: "h1" },
+        { ...sealedRow, ...nameless, author_hash: authorHash(serverKeys, ORG, "r3", "h2"), hidden_author_id: null },
+      ];
+      const html = await render();
+      expect(html.match(/Hana Hidden/g)).toHaveLength(1);
+      expect(html).not.toContain("Hugo");
+
+      reads.prayer_wall.data = [goodRow];
+      reads.prayer_comments.data = [comment("c1", "r1", { writer: "h1" }), comment("c2", "r1", { writer: "h2", hidden: true })];
+      const withComments = await render();
+      expect(withComments).toContain("Comment c2");
+      expect(withComments.match(/Hana Hidden/g)).toHaveLength(1);
+      expect(withComments).not.toContain("Hugo");
     });
 
     it("reads private comments on the service key only on the requests the wall returned, in the viewer's church", async () => {

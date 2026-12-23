@@ -58,5 +58,5 @@ export function savedAfter(saved: DetailsDraft, sent: DetailsSave, landed: reado
 /** The confirm list's last line for team members the leader can't see. */
 export function hiddenLine(count: number): string | null {
   if (count <= 0) return null;
-  return `${count === 1 ? "1 more person" : `${count} more people`} not listed in the directory`;
+  return count === 1 ? "1 more person whose name you can't see" : `${count} more people whose names you can't see`;
 }

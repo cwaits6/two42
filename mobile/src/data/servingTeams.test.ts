@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
+import type { HiddenPerson } from "./hiddenPeople";
 import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
+import { HIDDEN_RPC, hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown; status?: number };
@@ -12,7 +14,7 @@ const ok = (data: unknown): Result => ({ data, error: null, status: 200 });
 const failed: Result = { data: null, error: { message: "boom" }, status: 500 };
 
 /** A client that answers each table's queries in the order given, recording what each one asked. */
-function stubClient(results: Record<string, Result[]>, rpc?: Result) {
+function stubClient(results: Record<string, Result[]>, rpc?: Result, hidden?: HiddenPerson[] | Result) {
   const calls: Call[] = [];
   const left: Record<string, Result[]> = Object.fromEntries(Object.entries(results).map(([t, r]) => [t, [...r]]));
   const query = (call: Call): unknown =>
@@ -37,7 +39,7 @@ function stubClient(results: Record<string, Result[]>, rpc?: Result) {
       calls.push(call);
       return query(call);
     },
-    rpc: jest.fn(async () => rpc ?? ok(null)),
+    rpc: jest.fn((name: string) => (name === HIDDEN_RPC ? hiddenRpc(hidden) : Promise.resolve(rpc ?? ok(null)))),
     auth: { getSession: async () => ({ data: { session: { access_token: "token" } }, error: null }) },
   } as unknown as SupabaseClient;
   return { client, calls };
@@ -98,9 +100,50 @@ describe("readTeamRoster", () => {
     }
   });
 
+  it("names the hidden people it can and counts only the rest, and offers one with no household", async () => {
+    const onTeam = hiddenPerson("h1", "Ruth", "Fixtureton");
+    const inGroup = hiddenPerson("h2", "Rita", "Quill", { has_login: false });
+    const { client } = stubClient(
+      {
+        team_members: [
+          ok([
+            { is_leader: false, profile_id: "h1", profiles: null },
+            { is_leader: false, profile_id: "gone", profiles: null },
+          ]),
+        ],
+        group_members: [
+          ok([
+            { profile_id: "h1", profiles: null },
+            { profile_id: "h2", profiles: null },
+          ]),
+        ],
+      },
+      undefined,
+      [onTeam, inGroup],
+    );
+    const read = await readTeamRoster(client, viewer, group, "t1");
+    expect(read.members.map((m) => m.id)).toEqual(["h1"]);
+    expect(read.hiddenCount).toBe(1);
+    expect(read.candidates).toEqual([
+      {
+        id: "h2",
+        first_name: "Rita",
+        last_name: "Quill",
+        preferred_name: null,
+        suffix: null,
+        avatar_url: "stored/h2.jpg",
+        family_id: null,
+        relationship: null,
+        has_login: false,
+      },
+    ]);
+  });
+
   it("fails the read rather than showing an empty roster", async () => {
     const { client } = stubClient({ team_members: [failed], group_members: [ok([])] });
     await expect(readTeamRoster(client, viewer, group, "t1")).rejects.toBeInstanceOf(ReadError);
+    const unnamed = stubClient({ team_members: [ok([])], group_members: [ok([])] }, undefined, failed);
+    await expect(readTeamRoster(unnamed.client, viewer, group, "t1")).rejects.toBeInstanceOf(ReadError);
   });
 });
 
@@ -189,6 +232,13 @@ describe("Who has served", () => {
     ]);
   });
 
+  it("counts a hidden person's turns under their name", () => {
+    const hidden = new Map([["h1", hiddenPerson("h1", "Ruth", "Fixtureton")]]);
+    expect(servingTally([{ team_id: "t1", serving_signup_attendees: [{ profile_id: "h1", profiles: null }] }], hidden)).toEqual([
+      { profileId: "h1", name: "Ruth Fixtureton", counts: { t1: 1 }, total: 1 },
+    ]);
+  });
+
   it("reads only the teams that let people sign up, within the range", async () => {
     const { client, calls } = stubClient({
       serving_team_settings: [ok([{ team_id: "t1", teams: { name: "Serving Team" } }])],
@@ -218,6 +268,19 @@ describe("Who has served", () => {
     expect(read.rows).toEqual([{ profileId: "p1", name: "Ava Sampleton", counts: { t1: 1001 }, total: 1001 }]);
     // Two pages of rows, then the empty page that ends the read.
     expect(calls.filter((c) => c.table === "serving_signups")).toHaveLength(3);
+  });
+
+  it("names the hidden people it read", async () => {
+    const { client } = stubClient(
+      {
+        serving_team_settings: [ok([{ team_id: "t1", teams: { name: "Greeters" } }])],
+        serving_signups: [ok([{ id: "s1", team_id: "t1", serving_signup_attendees: [{ profile_id: "h1", profiles: null }] }]), ok([])],
+      },
+      undefined,
+      [hiddenPerson("h1", "Ruth", "Fixtureton")],
+    );
+    const read = await readServingStats(client, viewer, group, null, null);
+    expect(read.rows).toEqual([{ profileId: "h1", name: "Ruth Fixtureton", counts: { t1: 1 }, total: 1 }]);
   });
 });
 

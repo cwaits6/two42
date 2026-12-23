@@ -93,6 +93,39 @@ describe("PersonCard", () => {
   });
 });
 
+describe("PersonCard for someone hidden from the directory", () => {
+  // More than the database releases, so what the card leaves out is its own doing.
+  const hana: Partial<DirectoryProfile> = {
+    hidden: true,
+    id: "hana",
+    first_name: "Hana",
+    preferred_name: "Han",
+    has_login: true,
+    avatar_url: "https://signed/hana.jpg",
+    phone_mobile: "5550100",
+    email: "hana@example.test",
+    occupation: "Teacher",
+    birth_month: 4,
+    birth_day: 2,
+  };
+
+  it("shows the name, the photo and the menu, and nothing else", async () => {
+    messagesOn = true;
+    await render("someone-else", hana);
+    expect(host.querySelector("h2")?.textContent).toBe("Han Mockingham");
+    expect(host.querySelector('button[aria-label="View photo of Han Mockingham"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label^="More"]')).not.toBeNull();
+    expect(host.querySelectorAll("a")).toHaveLength(0);
+    expect(host.textContent).not.toMatch(/555|example\.test|Teacher|April|Hana|No account|Save|Download/);
+  });
+
+  it("keeps Edit my details on their own page, with no Report or Block", async () => {
+    await render("hana", hana);
+    expect(editLink()?.getAttribute("href")).toBe("/profile");
+    expect(host.querySelector('button[aria-label^="More"]')).toBeNull();
+  });
+});
+
 describe("PersonCard Message", () => {
   beforeEach(() => {
     messagesOn = true;

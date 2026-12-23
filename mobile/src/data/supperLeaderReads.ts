@@ -5,6 +5,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { isRotationStatus, isSupperFormat } from "@/shared/supperLabels";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
 import { byIdChunks, loadPeople, loadRotationData, personOf } from "./supperReads";
 import {
   LEADER_ROTATION_COLUMNS,
@@ -88,16 +89,18 @@ async function loadGroupPeople(client: SupabaseClient, viewer: Viewer, groupId: 
     ),
     "group_members",
   );
-  const read = await byIdChunks<NameRow>(
-    members.map((m) => m.profile_id),
-    (chunk) =>
+  const ids = members.map((m) => m.profile_id);
+  const [read, hidden] = await Promise.all([
+    byIdChunks<NameRow>(ids, (chunk) =>
       client
         .from("profiles")
         .select("id, first_name, last_name, preferred_name, suffix, family_id, role, has_login")
         .eq("org_id", viewer.orgId)
         .in("id", chunk),
-  );
-  return read
+    ),
+    fetchHiddenPeople(client),
+  ]);
+  return fillPeople(read, ids, hiddenById(rows(hidden, "hidden_group_people")))
     .filter((p) => p.role !== "pending" && p.has_login !== false)
     .map(personOf)
     .sort((a, b) => a.name.localeCompare(b.name));

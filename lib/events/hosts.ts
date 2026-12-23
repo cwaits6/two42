@@ -3,6 +3,8 @@ import { mintSignedUrls } from "@/lib/storage/read";
 import { eventRootId, type CoHost, type EventHosts, type HostPerson } from "@/lib/events/coHosts";
 import type { ActiveGroup } from "@/lib/groups/active";
 import { can } from "@/lib/groups/permissions";
+import { fillPerson, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { logError } from "@/lib/log";
 
 const HOST_COLUMNS = "id, first_name, last_name, preferred_name, suffix, avatar_url";
@@ -39,7 +41,7 @@ export async function getEventHosts(
   event: { id: string; series_id: string | null },
 ): Promise<EventHosts | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const read = supabase
     .from("events")
     .select(
       `created_by, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
@@ -49,6 +51,8 @@ export async function getEventHosts(
     .order("created_at", { referencedTable: "event_hosts" })
     .order("profile_id", { referencedTable: "event_hosts" })
     .maybeSingle();
+  const [{ data, error }, hiddenPeople] = await Promise.all([read, readHiddenPeople()]);
+  if (!hiddenPeople) return null;
   if (error || !data) {
     logError("Failed to load the event's hosts", error ?? { code: "no_rows" }, { ids: { event: event.id } });
     return null;
@@ -59,9 +63,10 @@ export async function getEventHosts(
     maker: HostPerson | null;
     event_hosts: { profile_id: string; person: HostPerson | null }[];
   };
+  const hidden = hiddenById(hiddenPeople);
   const hosts: CoHost[] = [
-    ...(row.created_by ? [{ id: row.created_by, person: row.maker }] : []),
-    ...row.event_hosts.map((h) => ({ id: h.profile_id, person: h.person })),
+    ...(row.created_by ? [{ id: row.created_by, person: fillPerson(row.maker, row.created_by, hidden) }] : []),
+    ...row.event_hosts.map((h) => ({ id: h.profile_id, person: fillPerson(h.person, h.profile_id, hidden) })),
   ];
   const photos = await mintSignedUrls(hosts.map((h) => h.person?.avatar_url));
   const signed = hosts.map((h, i) => ({ ...h, person: h.person && { ...h.person, avatar_url: photos[i] } }));

@@ -1,5 +1,6 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { logError } from "@/lib/log";
+import { fillPerson, hiddenById, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import type { NameParts } from "@/lib/names";
 import type { Database } from "@/lib/supabase/database.types";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -28,15 +29,16 @@ export async function readBlockedIds(
 
 export interface BlockedPerson {
   id: string;
-  /** Null when the viewer can no longer see their profile. */
+  /** Null when the viewer can no longer see their name. */
   person: NameParts | null;
 }
 
-/** The people the viewer blocked, newest first, for Settings; null when they couldn't be read. */
+/** The people the viewer blocked, newest first, for Settings; null when they couldn't be read, or when `hidden`, the hidden people the viewer shares a group with, couldn't. */
 export async function listBlockedPeople(
   client: SupabaseClient<Database>,
   orgId: string,
   viewerId: string,
+  hidden: HiddenPerson[] | null,
 ): Promise<BlockedPerson[] | null> {
   const { data, error } = await fetchAll((from, to) =>
     client
@@ -53,5 +55,7 @@ export async function listBlockedPeople(
     logError("Reading blocked people failed", error);
     return null;
   }
-  return (data ?? []).map((row) => ({ id: row.blocked_id, person: row.person }));
+  if (!hidden) return null;
+  const byId = hiddenById(hidden);
+  return (data ?? []).map((row) => ({ id: row.blocked_id, person: fillPerson(row.person, row.blocked_id, byId) }));
 }

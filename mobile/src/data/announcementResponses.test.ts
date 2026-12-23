@@ -9,6 +9,7 @@ import {
 } from "./announcementResponses";
 import { ReadError } from "./backend";
 import { failed, has, ok, pagingClient, recordingClient, type Statement } from "./recordingClient";
+import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "me", orgId: "o1", firstName: "Henry", lastName: "Mockingham", preferredName: null, suffix: null } as Viewer;
@@ -46,6 +47,13 @@ describe("readAnnouncementResponses", () => {
         { id: "c1", writer: "Henry Mockingham", body: "See you there", created_at: ROW.created_at, edited: false, mine: true },
       ],
     });
+  });
+
+  it("names a hidden person who reacted or commented, and fails when hidden people can't be read", async () => {
+    const { client } = pagingClient(answer, [hiddenPerson("hidden", "Ruth", "Fixtureton")]);
+    const read = await readAnnouncementResponses(client, viewer, "a1");
+    expect(read.reactions[1].names).toEqual(["Ruth Fixtureton"]);
+    await expect(readAnnouncementResponses(pagingClient(answer, failed()).client, viewer, "a1")).rejects.toBeInstanceOf(ReadError);
   });
 
   it("scopes every read to the org and the announcement, oldest first, and reads only name columns", async () => {

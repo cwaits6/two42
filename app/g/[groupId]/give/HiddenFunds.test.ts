@@ -22,7 +22,7 @@ describe("HiddenFunds recipient line", () => {
   it("doesn't call a fund recipientless when the viewer just can't read who it is", () => {
     const html = render({ steward_id: "unlisted", steward: null });
     expect(html).toContain("Needs review");
-    expect(html).toContain("Goes to someone not listed in the directory");
+    expect(html).toContain("Goes to someone whose name you can&#x27;t see");
     expect(html).not.toContain("No one named");
   });
 

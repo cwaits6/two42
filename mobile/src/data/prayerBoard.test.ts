@@ -221,4 +221,26 @@ describe("readPrayerTeam", () => {
     const teamFailed = tables({ data: { prayer_team_id: "t1" }, error: null }, { data: null, error: { code: "500" } });
     await expect(readPrayerTeam(teamFailed.client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
   });
+
+  it("names a hidden author and writer from what the web app sent, and leaves an anonymous one unnamed", () => {
+    const [request] = wall.requests;
+    const [comment] = wall.comments.r1;
+    const name = { first_name: "Ruth", last_name: "Fixtureton", preferred_name: null, suffix: null };
+    const board = toPrayerBoard({
+      requests: [
+        { ...request, first_name: null, hidden_author: { ...name, avatar_url: "signed" } },
+        { ...request, id: "r2", first_name: null, is_anonymous: true, hidden_author: null },
+      ],
+      comments: {
+        r1: [
+          { ...comment, hide_name: false, hidden_writer: name },
+          { ...comment, id: "c2", hidden_writer: null },
+        ],
+      },
+    })!;
+    expect(board.requests[0]).toMatchObject({ ...name, avatar_url: "signed" });
+    expect(board.requests[1]).toMatchObject({ first_name: null, last_name: null });
+    expect(board.comments!.r1[0]).toMatchObject(name);
+    expect(board.comments!.r1[1]).toMatchObject({ first_name: null, last_name: null });
+  });
 });

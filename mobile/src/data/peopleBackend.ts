@@ -107,8 +107,16 @@ export type PeopleBackend = {
   memberAdmin(viewer: Viewer, groupId: string): Promise<MemberAdmin>;
   addGroupMember(viewer: Viewer, groupId: string, profileId: string): Promise<WriteResult>;
   addMemberWithoutAccount(groupId: string, draft: WithoutAccountDraft): Promise<WithoutAccountAdded>;
-  /** Saves the name, email and phone of a member without an account; null once saved. */
-  saveMemberWithoutAccount(groupId: string, profileId: string, draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null>;
+  /**
+   * Saves the name, email and phone of a member without an account; null once saved. `nameOnly` is for a
+   * form that did not show the email and phone: they are neither sent nor changed.
+   */
+  saveMemberWithoutAccount(
+    groupId: string,
+    profileId: string,
+    draft: WithoutAccountDraft,
+    nameOnly: boolean,
+  ): Promise<WithoutAccountErrors | null>;
   setMemberRole(viewer: Viewer, groupId: string, membershipId: string, role: MemberRole): Promise<WriteResult>;
   /** Applies and removes labels on one member; the first refusal is the message. */
   setMemberLabels(viewer: Viewer, groupId: string, membershipId: string, add: string[], remove: string[]): Promise<LabelsSet>;

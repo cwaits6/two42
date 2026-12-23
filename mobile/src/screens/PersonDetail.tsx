@@ -115,6 +115,33 @@ export function PersonDetail({
   ) : ownBirthday && birthdaySlot?.state === "hidden" ? (
     <Row label={`Birthday — ${NOT_SHOWN}`} trailing={hideButton(controls, "birthday", true)} />
   ) : null;
+  const blockedNotice = blocked ? (
+    <Card testID="person-blocked">
+      <Text variant="body">{`You blocked ${blocked.firstName}. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate.`}</Text>
+      <Button kind="secondary" label="Unblock" accessibilityLabel={`Unblock ${blocked.firstName}`} onPress={blocked.onUnblock} testID="person-unblock" />
+    </Card>
+  ) : null;
+  const editButton =
+    isOwnEntry(person, viewerId) && onEdit ? (
+      <Button label="Edit my details" onPress={onEdit} style={styles.action} testID="edit-my-details" />
+    ) : null;
+
+  // Someone hidden from the directory shows by name and photo alone.
+  if (person.hidden) {
+    return (
+      <View style={styles.stack}>
+        <View style={styles.head}>
+          <Avatar initials={initials(person)} size={72} photo={person.avatar_url} viewName={displayName(person)} />
+          <Text variant="title" style={styles.center}>
+            {displayName(person)}
+          </Text>
+        </View>
+        {blockedNotice}
+        {editButton ? <View style={styles.actions}>{editButton}</View> : null}
+      </View>
+    );
+  }
+
   const nothing =
     !mobile && !person.phone_home && !householdPhone && !person.phone_work && !person.email && !address && !addressUnavailable &&
     !birthdayRow && !person.occupation && !person.employer && !person.work_email && !website && socials.length === 0;
@@ -147,12 +174,7 @@ export function PersonDetail({
         ) : null}
       </View>
 
-      {blocked ? (
-        <Card testID="person-blocked">
-          <Text variant="body">{`You blocked ${blocked.firstName}. Their posts are hidden from you, except anonymous ones and posts in groups where you lead or moderate.`}</Text>
-          <Button kind="secondary" label="Unblock" accessibilityLabel={`Unblock ${blocked.firstName}`} onPress={blocked.onUnblock} testID="person-unblock" />
-        </Card>
-      ) : null}
+      {blockedNotice}
 
       {person.groups.length > 0 ? (
         <View style={styles.chips} accessibilityLabel={`Teams: ${person.groups.map((g) => g.name).join(", ")}`}>
@@ -229,9 +251,7 @@ export function PersonDetail({
       </RowGroup>
 
       <View style={styles.actions}>
-        {isOwnEntry(person, viewerId) && onEdit ? (
-          <Button label="Edit my details" onPress={onEdit} style={styles.action} testID="edit-my-details" />
-        ) : null}
+        {editButton}
         {onSaveContact ? (
           <Button
             kind="secondary"

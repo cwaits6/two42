@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { HiddenPerson } from "../hiddenPeople";
+import { HIDDEN_RPC, hiddenRpc } from "./hiddenPeopleRpc";
+
 export type Answer = { data: unknown; error: unknown };
 export type Call = [method: string, ...args: unknown[]];
 
@@ -9,11 +12,16 @@ export const refused: Answer = { data: null, error: { code: "42501" } };
 /**
  * A client for unit tests: every query on a table resolves to that table's
  * answer, or to the next of its answers when it has several, and each chained
- * call is recorded per query. `token` is the session's access token.
+ * call is recorded per query. `token` is the session's access token, and
+ * `hidden` answers hidden_group_people(), which is not recorded.
  */
 export function recordingClient(
   answers: Record<string, Answer | Answer[]>,
-  { rpc = {}, token = "token" }: { rpc?: Record<string, Answer>; token?: string | null } = {},
+  {
+    rpc = {},
+    token = "token",
+    hidden,
+  }: { rpc?: Record<string, Answer>; token?: string | null; hidden?: HiddenPerson[] | Answer } = {},
 ) {
   const queries: Record<string, Call[][]> = {};
   const rpcs: Call[] = [];
@@ -40,7 +48,8 @@ export function recordingClient(
       );
       return chain;
     },
-    rpc: async (name: string, args?: unknown) => (rpcs.push([name, args]), rpc[name] ?? ok(null)),
+    rpc: (name: string, args?: unknown) =>
+      name === HIDDEN_RPC ? hiddenRpc(hidden) : (rpcs.push([name, args]), Promise.resolve(rpc[name] ?? ok(null))),
   };
   return { client: client as unknown as SupabaseClient, queries, rpcs };
 }

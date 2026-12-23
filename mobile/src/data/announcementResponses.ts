@@ -15,6 +15,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { displayName, hasName, type NameParts } from "@/shared/names";
 
 import { ReadError, type WriteResult } from "./backend";
+import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
 import type { Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/announcements/[id]";
@@ -79,7 +80,7 @@ export async function readAnnouncementResponses(
   viewer: Viewer,
   announcementId: string,
 ): Promise<AnnouncementResponsesView> {
-  const [reactions, comments] = await Promise.all([
+  const [reactions, comments, hiddenPeople] = await Promise.all([
     fetchAll((from, to) =>
       client
         .from("announcement_reactions")
@@ -100,8 +101,9 @@ export async function readAnnouncementResponses(
         .order("id")
         .range(from, to),
     ),
+    fetchHiddenPeople(client),
   ]);
-  const failure = reactions.error ?? comments.error;
+  const failure = reactions.error ?? comments.error ?? hiddenPeople.error;
   if (failure) {
     throw new ReadError(logError("Announcement responses read failed", failure, { route: ROUTE, step: "announcement_responses" }));
   }
@@ -109,17 +111,19 @@ export async function readAnnouncementResponses(
   const commentRows = (comments.data ?? []) as CommentRow[];
 
   const people = [...new Set([...reactionRows.map((r) => r.profile_id), ...commentRows.map((c) => c.author_id)])];
+  const hidden = hiddenById(hiddenPeople.data);
   const names = new Map<string, string>();
   for (let at = 0; at < people.length; at += IN_CHUNK) {
+    const ids = people.slice(at, at + IN_CHUNK);
     const { data, error } = await client
       .from("profiles")
       .select("id, first_name, last_name, preferred_name, suffix")
       .eq("org_id", viewer.orgId)
-      .in("id", people.slice(at, at + IN_CHUNK));
+      .in("id", ids);
     if (error) {
       throw new ReadError(logError("Announcement responses read failed", error, { route: ROUTE, step: "profiles" }));
     }
-    for (const person of (data ?? []) as (NameParts & { id: string })[]) {
+    for (const person of fillPeople((data ?? []) as (NameParts & { id: string })[], ids, hidden)) {
       if (hasName(person)) names.set(person.id, displayName(person));
     }
   }

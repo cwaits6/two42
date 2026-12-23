@@ -258,7 +258,7 @@ describe("Give", () => {
     expect(screen.getByText("Goes to Henry Park")).toBeTruthy();
     expect(screen.getAllByText("PayPal").length).toBe(2);
     expect(screen.getByText("Retired")).toBeTruthy();
-    expect(screen.getByText("Goes to someone not listed in the directory")).toBeTruthy();
+    expect(screen.getByText("Goes to someone whose name you can't see")).toBeTruthy();
     expect(screen.getByText("No payment methods")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Review Retreat"));
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/give/fund", params: { id: "h1" } });

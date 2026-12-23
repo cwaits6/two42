@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const state = vi.hoisted(() => ({
   manageMode: "stewards",
   role: "member",
   funds: [] as unknown[],
+  methods: [] as unknown[],
   failedRead: null as "funds" | "fund methods" | "hidden funds" | "hidden fund methods" | null,
   settingFilters: [] as [string, unknown][],
 }));
@@ -34,12 +37,14 @@ function query(table: string) {
       const read = `${memberRead ? "" : "hidden "}${table === "giving_funds" ? "funds" : "fund methods"}`;
       const failed = read === state.failedRead;
       if (failed) return Promise.resolve(resolve({ data: null, error: { code: "57014", message: "x" } }));
-      return Promise.resolve(resolve({ data: table === "giving_funds" ? state.funds : [], error: null }));
+      return Promise.resolve(resolve({ data: table === "giving_funds" ? state.funds : state.methods, error: null }));
     },
   };
   return chain;
 }
 
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);
@@ -72,9 +77,11 @@ async function render() {
 }
 
 beforeEach(() => {
+  hidden = [];
   state.manageMode = "stewards";
   state.role = "member";
   state.funds = [];
+  state.methods = [];
   state.failedRead = null;
   state.settingFilters = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -134,6 +141,36 @@ describe("GivePage", () => {
     co_steward: null,
     steward_role: null,
   };
+
+  const PAYABLE = [{ fund_id: "f2", group_id: "g1", method: "venmo", custom_handle: "@roof", display_order: 0 }];
+
+  it("shows a member a fund whose recipient is hidden, with their name", async () => {
+    state.funds = [{ ...LIVE, steward_id: "h1", steward: null }];
+    state.methods = PAYABLE;
+    expect(await render()).not.toContain("New roof");
+    hidden = [hiddenPerson("h1")];
+    const html = await render();
+    expect(html).toContain("New roof");
+    expect(html).toContain("Hana Hidden");
+    expect(html).not.toContain("Hidden from members");
+  });
+
+  it("names a hidden second recipient to a member", async () => {
+    state.funds = [{ ...LIVE, co_steward_id: "h1" }];
+    state.methods = PAYABLE;
+    hidden = [hiddenPerson("h1")];
+    expect(await render()).toContain("Ann &amp; Hana Hidden");
+  });
+
+  it("names a paused fund's hidden recipient to a leader", async () => {
+    state.role = "leader";
+    state.funds = [{ ...LIVE, needs_review: true, steward_id: "h1", steward: null }];
+    expect(await render()).toContain("Goes to someone whose name you can&#x27;t see");
+    hidden = [hiddenPerson("h1")];
+    const html = await render();
+    expect(html).toContain("Hidden from members");
+    expect(html).toContain("Hana Hidden");
+  });
 
   it("keeps one Add fund, in the header, beside the funds", async () => {
     state.role = "leader";

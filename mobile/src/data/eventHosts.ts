@@ -6,6 +6,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { STORED_MEMBER_ROLES } from "@/shared/roles";
 
 import { ReadError, type WriteResult } from "./backend";
+import { fetchHiddenPeople, fillPeople, fillPerson, hiddenById, inGroup } from "./hiddenPeople";
 import type { Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/calendar/[id]";
@@ -29,28 +30,35 @@ export type EventHostsBackend = {
 };
 
 export async function readEventHosts(client: SupabaseClient, viewer: Viewer, groupId: string, eventId: string): Promise<EventHosts> {
-  const { data, error } = await client
-    .from("events")
-    .select(
-      `created_by, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
-    )
-    .eq("org_id", viewer.orgId)
-    .eq("group_id", groupId)
-    .eq("id", eventId)
-    .order("created_at", { referencedTable: "event_hosts" })
-    .order("profile_id", { referencedTable: "event_hosts" })
-    .maybeSingle();
+  const [{ data, error }, hiddenPeople] = await Promise.all([
+    client
+      .from("events")
+      .select(
+        `created_by, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
+      )
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .eq("id", eventId)
+      .order("created_at", { referencedTable: "event_hosts" })
+      .order("profile_id", { referencedTable: "event_hosts" })
+      .maybeSingle(),
+    fetchHiddenPeople(client),
+  ]);
   if (error || !data) {
     throw new ReadError(logError("Event hosts read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "event_hosts" }));
   }
+  if (hiddenPeople.error) {
+    throw new ReadError(logError("Event hosts read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" }));
+  }
+  const hidden = hiddenById(hiddenPeople.data);
   const row = data as unknown as {
     created_by: string | null;
     maker: HostPerson | null;
     event_hosts: { profile_id: string; person: HostPerson | null }[];
   };
   return {
-    maker: row.created_by ? { id: row.created_by, person: row.maker } : null,
-    coHosts: row.event_hosts.map((h): CoHost => ({ id: h.profile_id, person: h.person })),
+    maker: row.created_by ? { id: row.created_by, person: fillPerson(row.maker, row.created_by, hidden) } : null,
+    coHosts: row.event_hosts.map((h): CoHost => ({ id: h.profile_id, person: fillPerson(h.person, h.profile_id, hidden) })),
   };
 }
 
@@ -65,20 +73,30 @@ export async function readEventAccess(client: SupabaseClient, eventId: string): 
 }
 
 export async function coHostCandidates(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<HostPerson[]> {
-  const { data, error } = await fetchAll((from, to) =>
-    client
-      .from("group_members")
-      .select(`profiles!inner(${HOST_COLUMNS}, role)`)
-      .eq("org_id", viewer.orgId)
-      .eq("group_id", groupId)
-      .in("profiles.role", STORED_MEMBER_ROLES)
-      .order("profile_id")
-      .range(from, to),
-  );
+  const [{ data, error }, hidden] = await Promise.all([
+    fetchAll((from, to) =>
+      client
+        .from("group_members")
+        .select(`profiles!inner(${HOST_COLUMNS}, role)`)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .in("profiles.role", STORED_MEMBER_ROLES)
+        .order("profile_id")
+        .range(from, to),
+    ),
+    fetchHiddenPeople(client),
+  ]);
   if (error) throw new ReadError(logError("Group members read failed", error, { route: EDIT_ROUTE, step: "group_members" }));
-  return ((data ?? []) as unknown as { profiles: HostPerson & { role?: string } }[])
-    .map(({ profiles: { role: _role, ...person } }) => person)
-    .sort(byLastName);
+  if (hidden.error) throw new ReadError(logError("Group members read failed", hidden.error, { route: EDIT_ROUTE, step: "hidden_group_people" }));
+  const read = ((data ?? []) as unknown as { profiles: HostPerson & { role?: string } }[]).map(
+    ({ profiles: { role: _role, ...person } }) => person,
+  );
+  const here = inGroup(hidden.data, groupId);
+  return fillPeople(
+    read,
+    here.map((p) => p.id),
+    hiddenById(here),
+  ).sort(byLastName);
 }
 
 export async function addCoHost(

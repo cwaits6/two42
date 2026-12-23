@@ -31,6 +31,18 @@ export interface PrayerCommentView {
   last_name: string | null;
   preferred_name: string | null;
   suffix: string | null;
+  /**
+   * Who wrote it by name, when they are hidden from the directory. Apart from
+   * the name fields, which installed app versions read; withHiddenWriter()
+   * folds it into them.
+   */
+  hidden_writer?: Pick<PrayerCommentView, "first_name" | "last_name" | "preferred_name" | "suffix"> | null;
+}
+
+/** The comment under the name of its hidden writer, for a page that shows it. */
+export function withHiddenWriter(comment: PrayerCommentView): PrayerCommentView {
+  const { hidden_writer: hidden, ...rest } = comment;
+  return hidden && !comment.hide_name ? { ...rest, ...hidden } : rest;
 }
 
 /** 1 to COMMENT_TEXT_MAX characters after trimming, counted as the person sees them. */

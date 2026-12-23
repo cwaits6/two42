@@ -2,11 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
 import { createSupabaseContentReports, REPORT_GONE, REPORT_OWN, REPORT_SIGNED_OUT, UNNAMED_BLOCKED } from "./contentReports";
+import type { HiddenPerson } from "./hiddenPeople";
+import { hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "me", orgId: "org1" } as Viewer;
 
-function setUp({ token = "t1" as string | null, rows = [] as object[], readError = null as object | null } = {}) {
+function setUp({ token = "t1" as string | null, rows = [] as object[], readError = null as object | null, hidden = [] as HiddenPerson[] } = {}) {
   type Query = { select: jest.Mock; eq: jest.Mock; in: jest.Mock };
   const query: Query = {
     select: jest.fn((): Query => query),
@@ -17,6 +19,7 @@ function setUp({ token = "t1" as string | null, rows = [] as object[], readError
   const client = {
     auth: { getSession: async () => ({ data: { session: token ? { access_token: token } : null }, error: null }) },
     from,
+    rpc: () => hiddenRpc(hidden),
   } as unknown as SupabaseClient;
   return { reports: createSupabaseContentReports(client), from, query };
 }
@@ -91,6 +94,11 @@ describe("blockedNames", () => {
     ]);
     expect(from).toHaveBeenCalledWith("profiles_directory");
     expect(query.eq).toHaveBeenCalledWith("org_id", "org1");
+  });
+
+  it("names a hidden person", async () => {
+    const { reports } = setUp({ hidden: [hiddenPerson("h1", "Ruth", "Fixtureton")] });
+    await expect(reports.blockedNames(viewer, ["h1"])).resolves.toEqual([{ id: "h1", name: "Ruth Fixtureton", firstName: "Ruth" }]);
   });
 
   it("reads nothing for nobody", async () => {

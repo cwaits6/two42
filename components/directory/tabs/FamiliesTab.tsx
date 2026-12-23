@@ -53,10 +53,11 @@ function panelHref(basePath: string, next: Panel | null, keep: URLSearchParams |
 
 function FamiliesTabInner() {
   const {
-    members,
+    listedMembers: members,
     families,
     memberships,
     profileMap,
+    listedProfileMap,
     familyMap,
     basePath,
     currentUserId,
@@ -248,7 +249,7 @@ function FamiliesTabInner() {
               </BackLink>
               <FamilyCard
                 family={panel.family}
-                profileMap={profileMap}
+                profileMap={listedProfileMap}
                 viewerFamilyId={currentFamilyId}
                 today={today}
                 onOpenPerson={(profile) =>

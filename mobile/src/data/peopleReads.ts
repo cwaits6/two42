@@ -18,6 +18,7 @@ import {
 import { todayIn } from "@/shared/servingDates";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
 import type {
   GroupLabel,
   GroupLabelCount,
@@ -154,13 +155,17 @@ export async function readInviteLinks(client: SupabaseClient, viewer: Viewer, gr
   const creators = new Map<string, NameRow>();
   if (creatorIds.length > 0) {
     // A creator the viewer can't read falls back to "a leader"; the name is a courtesy, not a gate.
-    const { data, error } = await client
-      .from("profiles_directory")
-      .select("id, first_name, last_name, preferred_name, suffix")
-      .eq("org_id", viewer.orgId)
-      .in("id", creatorIds);
+    const [{ data, error }, hidden] = await Promise.all([
+      client
+        .from("profiles_directory")
+        .select("id, first_name, last_name, preferred_name, suffix")
+        .eq("org_id", viewer.orgId)
+        .in("id", creatorIds),
+      fetchHiddenPeople(client),
+    ]);
     if (error) logWarn("Invite link creators read failed", error, { route, step: "profiles_directory" });
-    for (const row of (data ?? []) as NameRow[]) creators.set(row.id, row);
+    if (hidden.error) logWarn("Invite link creators read failed", hidden.error, { route, step: "hidden_group_people" });
+    for (const row of fillPeople((data ?? []) as NameRow[], creatorIds, hiddenById(hidden.data))) creators.set(row.id, row);
   }
   return rows.map(({ created_by, ...row }) => {
     const found = created_by ? creators.get(created_by) : undefined;
@@ -198,11 +203,11 @@ export async function readGroupLabels(client: SupabaseClient, viewer: Viewer, gr
   return ((labels.data ?? []) as GroupLabel[]).map((label) => ({ ...label, members: counts[label.id] ?? 0 }));
 }
 
-/** Who is in the group with which role and labels, and who among the people the viewer can read has no account. */
+/** Who is in the group with which role and labels, and who among the people the viewer can read or see by name has no account. */
 export async function readMemberAdmin(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<MemberAdmin> {
   const route = "/g/[groupId]/directory";
   const page = (read: (from: number, to: number) => PromiseLike<unknown>) => fetchAll(read as (from: number, to: number) => PromiseLike<Page>);
-  const [members, labels, applied, noAccount] = await Promise.all([
+  const [members, labels, applied, noAccount, hidden] = await Promise.all([
     page((from, to) =>
       client.from("group_members").select("id, profile_id, role").eq("org_id", viewer.orgId).eq("group_id", groupId).order("id").range(from, to),
     ),
@@ -220,11 +225,13 @@ export async function readMemberAdmin(client: SupabaseClient, viewer: Viewer, gr
     page((from, to) =>
       client.from("profiles_directory").select("id").eq("org_id", viewer.orgId).eq("has_login", false).order("id").range(from, to),
     ),
+    fetchHiddenPeople(client),
   ]);
   if (members.error) fail("Group members read failed", members.error, route, "group_members");
   if (labels.error) fail("Group labels read failed", labels.error, route, "group_labels");
   if (applied.error) fail("Member labels read failed", applied.error, route, "group_member_labels");
   if (noAccount.error) fail("Members without an account read failed", noAccount.error, route, "profiles_directory");
+  if (hidden.error) fail("Members without an account read failed", hidden.error, route, "hidden_group_people");
   const memberships = ((members.data ?? []) as { id: string; profile_id: string; role: string }[]).map((m) => ({
     id: m.id,
     profileId: m.profile_id,
@@ -240,6 +247,9 @@ export async function readMemberAdmin(client: SupabaseClient, viewer: Viewer, gr
     memberships,
     labels: (labels.data ?? []) as GroupLabel[],
     applied: byProfile,
-    noAccount: ((noAccount.data ?? []) as { id: string }[]).map((p) => p.id),
+    noAccount: [
+      ...((noAccount.data ?? []) as { id: string }[]).map((p) => p.id),
+      ...(hidden.data ?? []).filter((p) => !p.has_login).map((p) => p.id),
+    ],
   };
 }

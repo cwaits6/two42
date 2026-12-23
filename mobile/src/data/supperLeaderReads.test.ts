@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
+import type { HiddenPerson } from "./hiddenPeople";
 import { has, ok, pagingClient } from "./recordingClient";
 import { readRotationForm, readSupperRotation, readSupperTables } from "./supperLeaderReads";
+import { hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -32,7 +34,7 @@ const rotation = {
 type Read = { table: string; columns: string; filters: [string, string, unknown][] };
 
 /** A read-only client answering each table from `tables`, recording what was asked. */
-function fake(tables: Record<string, unknown[] | Error>) {
+function fake(tables: Record<string, unknown[] | Error>, hidden: HiddenPerson[] = []) {
   const reads: Read[] = [];
   const client = {
     from(table: string) {
@@ -61,6 +63,7 @@ function fake(tables: Record<string, unknown[] | Error>) {
       };
       return builder;
     },
+    rpc: () => hiddenRpc(hidden),
   };
   return { client: client as unknown as SupabaseClient, reads };
 }
@@ -93,6 +96,20 @@ describe("the leader's rotation reads", () => {
     for (const r of reads.filter((x) => x.table === "profiles")) {
       expect(r.columns).not.toMatch(/email|\*/);
     }
+  });
+
+  it("offers a hidden person who can sign in, alone, and names one in a party either way", async () => {
+    const { client } = fake(
+      {
+        supper_rotations: [rotation],
+        group_members: [{ profile_id: "h1" }, { profile_id: "h2" }],
+        supper_party_members: [{ party_id: "p1", profile_id: "h2" }],
+      },
+      [hiddenPerson("h1", "Ruth", "Fixtureton"), hiddenPerson("h2", "Rita", "Quill", { has_login: false })],
+    );
+    const read = await readSupperRotation(client, viewer, group, "r1");
+    expect(read.groupPeople).toEqual([{ id: "h1", name: "Ruth Fixtureton", firstName: "Ruth", familyId: null }]);
+    expect(read.partyPeople.map((p) => p.name)).toEqual(["Rita Quill"]);
   });
 
   it("answers a rotation the group has no longer with nothing, and a failed read with a ReadError", async () => {

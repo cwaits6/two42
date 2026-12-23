@@ -1,5 +1,7 @@
 // The web Home's own cases, run against the app's port of its rules.
 import type { AnsweredPrayerRow, GroupHomeReads, LessonRow, ServingSignupRow } from "@/data/homeReads";
+import { hiddenDirectoryRow } from "@/data/hiddenPeople";
+import { hiddenPerson } from "@/data/testing/hiddenPeopleRpc";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, Event, PrayerWallRow } from "@/data/types";
 import type { ReplyRow } from "@/shared/replies";
@@ -646,6 +648,21 @@ describe("New in the group", () => {
     });
     expect(result.map((t) => t.kind === "joined" && t.names)).toEqual(["Sam & Priya Alvarez", "Solo Chen"]);
     expect(result[0].open).toEqual({ app: "/g/g1/directory" });
+  });
+
+  it("says a hidden person joined on a tile of their own", () => {
+    const at = "2026-10-28T15:00:00Z";
+    const result = tiles({
+      people: [
+        person({ id: "sam", first_name: "Sam", last_name: "Alvarez", family_id: "h1" }),
+        hiddenDirectoryRow(hiddenPerson("ruth", "Ruth", "Alvarez")),
+      ],
+      roster: [
+        { profile_id: "sam", joined_at: at },
+        { profile_id: "ruth", joined_at: at },
+      ],
+    });
+    expect(result.map((t) => t.kind === "joined" && t.names).sort()).toEqual(["Ruth Alvarez", "Sam Alvarez"]);
   });
 
   it("keeps household members who joined on different days apart", () => {

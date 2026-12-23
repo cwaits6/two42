@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import { newKey, testKeys } from "@/lib/prayer/testKeys";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const OTHER_ORG = "33333333-3333-4333-8333-333333333333";
@@ -74,7 +76,7 @@ function fakeRequestClient() {
       if (table === "profiles") {
         const rows = () =>
           Object.entries(people)
-            .filter(([, p]) => p.org_id === viewerOrg())
+            .filter(([id, p]) => p.org_id === viewerOrg() && !hidden?.some((h) => h.id === id))
             .map(([id, p]) => ({ id, ...p, preferred_name: null, suffix: null }));
         return query(rows, (found) => found[0]);
       }
@@ -84,10 +86,12 @@ function fakeRequestClient() {
             .filter((r) => r.org_id === viewerOrg() && people[viewer!].groups.includes(r.group_id as string))
             .map((r) => {
               const author = people[r.author_id as string];
-              const shown = r.author_id === viewer || !r.is_anonymous;
+              const unlisted = !!hidden?.some((h) => h.id === r.author_id);
+              const shown = !unlisted && (r.author_id === viewer || !r.is_anonymous);
               return {
                 ...r,
                 mine: r.author_id === viewer,
+                hidden_author_id: unlisted && !r.is_anonymous ? r.author_id : null,
                 first_name: shown ? author.first_name : null,
                 last_name: shown ? author.last_name : null,
                 avatar_url: shown ? `https://x.supabase.co/storage/v1/object/public/avatars/${r.author_id}.jpg` : null,
@@ -118,6 +122,8 @@ function fakeService() {
   };
 }
 
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => fakeRequestClient(),
   createServiceClient: async () => fakeService(),
@@ -289,5 +295,42 @@ describe("GET the prayer wall", () => {
     const res = await read();
     expect(res.status).toBe(500);
     expect(await res.text()).not.toContain("v1.");
+  });
+
+  it("sends a hidden person's name beside the empty name fields, and only on what they posted by name", async () => {
+    viewer = BEN;
+    hidden = [hiddenPerson(ADA, { avatar_url: "https://x.supabase.co/storage/v1/object/public/avatars/ada.jpg" })];
+    try {
+      const body = await (await read()).json();
+      const named = body.requests.find((r: Row) => r.id === R_NAMED);
+      expect(named).toMatchObject({ first_name: null, last_name: null, avatar_url: null });
+      expect(named.hidden_author).toEqual({
+        first_name: "Hana",
+        last_name: "Hidden",
+        preferred_name: null,
+        suffix: null,
+        avatar_url: "https://x.supabase.co/storage/v1/object/public/avatars/ada.jpg?token=signed",
+      });
+      expect(body.requests.find((r: Row) => r.id === R_ANON)).not.toHaveProperty("hidden_author");
+      expect(JSON.stringify(body)).not.toContain("hidden_author_id");
+    } finally {
+      hidden = [];
+    }
+  });
+
+  it("sends a hidden comment writer's name beside the empty name fields", async () => {
+    viewer = ADA;
+    hidden = [hiddenPerson(BEN)];
+    try {
+      const body = await (await read()).json();
+      expect(body.comments[R_NAMED]).toEqual([
+        expect.objectContaining({
+          first_name: null,
+          hidden_writer: { first_name: "Hana", last_name: "Hidden", preferred_name: null, suffix: null },
+        }),
+      ]);
+    } finally {
+      hidden = [];
+    }
   });
 });

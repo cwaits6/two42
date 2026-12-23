@@ -10,6 +10,8 @@ import {
   readHashOnlyPrivateComments,
 } from "@/lib/prayer/commentThread";
 import type { PrayerKeys } from "@/lib/prayer/crypto";
+import { hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { openWallRows } from "@/lib/prayer/wall";
 import { readList } from "@/lib/supabase/readList";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -21,7 +23,9 @@ export type PrayerThreads = Record<string, PrayerCommentView[]>;
  * The group's wall as the viewer may read it, opened. "failed" when the wall
  * can't be read or any text can't be opened: callers show a failed state, never
  * ciphertext or a partial wall. `comments` is null when they couldn't be read:
- * the wall still shows, with no comments and no way to add one.
+ * the wall still shows, with no comments and no way to add one. A hidden
+ * person's name comes in hidden_author and hidden_writer, for the caller to
+ * fold in or to pass on.
  */
 export type PrayerBoardRead =
   | "failed"
@@ -40,24 +44,27 @@ export async function readPrayerBoard(opts: {
   keys: PrayerKeys;
 }): Promise<PrayerBoardRead> {
   const supabase = await createClient();
-  const raws = await supabase
-    .from("prayer_wall")
-    .select("*")
-    .eq("org_id", opts.orgId)
-    .eq("group_id", opts.groupId)
-    .order("created_at", { ascending: false })
-    .then((read) => readList(read, "prayer requests"));
+  const [raws, hiddenPeople] = await Promise.all([
+    supabase
+      .from("prayer_wall")
+      .select("*")
+      .eq("org_id", opts.orgId)
+      .eq("group_id", opts.groupId)
+      .order("created_at", { ascending: false })
+      .then((read) => readList(read, "prayer requests")),
+    readHiddenPeople(),
+  ]);
   if (!raws) return "failed";
 
   let requests: PrayerWallRow[];
   try {
-    requests = openWallRows(raws, opts);
+    requests = openWallRows(raws, { ...opts, hidden: hiddenPeople ? hiddenById(hiddenPeople) : NO_HIDDEN_PEOPLE });
   } catch (err) {
     logError("Prayer requests could not be opened", err, { route: "/g/[groupId]/prayer" });
     return "failed";
   }
 
-  const comments = await readThreads({ ...opts, wall: requests });
+  const comments = await readThreads({ ...opts, wall: requests, hidden: hiddenPeople && hiddenById(hiddenPeople) });
   if (comments === "failed") return "failed";
   return { requests, comments: comments === "unavailable" ? null : comments };
 }
@@ -75,6 +82,7 @@ async function readThreads(opts: {
   viewerId: string;
   keys: PrayerKeys;
   wall: PrayerWallRow[];
+  hidden: HiddenById | null;
 }): Promise<PrayerThreads | "unavailable" | "failed"> {
   const supabase = await createClient();
   const [readable, hashOnly, blocked] = await Promise.all([
@@ -115,12 +123,21 @@ async function readThreads(opts: {
   const threads: PrayerThreads = {};
   for (const { view, writerId } of opened) {
     const name = writerId ? byId.get(writerId) : undefined;
+    const hidden = writerId && !name ? opts.hidden?.get(writerId) : undefined;
     (threads[view.request_id] ??= []).push({
       ...view,
       first_name: name?.first_name ?? null,
       last_name: name?.last_name ?? null,
       preferred_name: name?.preferred_name ?? null,
       suffix: name?.suffix ?? null,
+      ...(hidden && {
+        hidden_writer: {
+          first_name: hidden.first_name,
+          last_name: hidden.last_name,
+          preferred_name: hidden.preferred_name,
+          suffix: hidden.suffix,
+        },
+      }),
     });
   }
   return threads;

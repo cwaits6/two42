@@ -54,7 +54,12 @@ export interface GroupRoster {
     draft: WithoutAccountDraft,
   ) => Promise<{ added: boolean; id: string | null; errors: WithoutAccountErrors | null }>;
   /** Saves the name, email and phone of a member without an account. */
-  editWithoutAccount: (profileId: string, draft: WithoutAccountDraft) => Promise<WithoutAccountErrors | null>;
+  editWithoutAccount: (
+    profileId: string,
+    draft: WithoutAccountDraft,
+    /** `nameOnly` for a form that did not show the email and phone: they are neither sent nor changed. */
+    opts?: { nameOnly?: boolean },
+  ) => Promise<WithoutAccountErrors | null>;
   setRole: (membershipId: string, role: GroupRole) => Promise<string | null>;
   removeMember: (membershipId: string) => Promise<string | null>;
   applyLabel: (membershipIds: string[], labelId: string) => Promise<string | null>;
@@ -272,16 +277,25 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
   );
 
   const editWithoutAccount = useCallback(
-    async (profileId: string, draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null> => {
+    async (
+      profileId: string,
+      draft: WithoutAccountDraft,
+      { nameOnly = false }: { nameOnly?: boolean } = {},
+    ): Promise<WithoutAccountErrors | null> => {
       if (!groupId) return { firstName: "No group is selected." };
-      const { error } = await supabase.rpc("group_member_without_account_update", {
+      const name = {
         _group_id: groupId,
         _profile_id: profileId,
         _first_name: draft.firstName.trim(),
         _last_name: draft.lastName.trim(),
-        _email: draft.email.trim(),
-        _phone: normalizePhone(draft.phone) ?? "",
-      });
+      };
+      const { error } = nameOnly
+        ? await supabase.rpc("group_member_without_account_rename", name)
+        : await supabase.rpc("group_member_without_account_update", {
+            ...name,
+            _email: draft.email.trim(),
+            _phone: normalizePhone(draft.phone) ?? "",
+          });
       if (!error) return null;
       if (error.code === EMAIL_IN_USE) return { email: "Someone in this church already uses that email." };
       if (error.code === INVALID_VALUES) return { firstName: "Check the name and email, then try again." };
