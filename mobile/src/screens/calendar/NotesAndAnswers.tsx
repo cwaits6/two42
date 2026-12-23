@@ -47,8 +47,8 @@ export function NotesAndAnswers({ replies, viewer }: { replies: ReplySummary; vi
           ))}
           {entries.map(({ key, notes, answers }) => (
             <View key={key} style={styles.entry} testID="said-entry">
-              {notes.map((note) => (
-                <Text key={note} variant="body" selectable>
+              {notes.map((note, i) => (
+                <Text key={`${i}-${note}`} variant="body" selectable>
                   {note}
                 </Text>
               ))}
@@ -57,8 +57,8 @@ export function NotesAndAnswers({ replies, viewer }: { replies: ReplySummary; vi
                   <Text variant="callout" color={colors.muted}>
                     {prompt}
                   </Text>
-                  {lines.map((line) => (
-                    <Text key={line} variant="body">
+                  {lines.map((line, i) => (
+                    <Text key={`${i}-${line}`} variant="body">
                       {line}
                     </Text>
                   ))}
@@ -76,8 +76,8 @@ export function NotesAndAnswers({ replies, viewer }: { replies: ReplySummary; vi
               {NO_FOOD_NEEDS}
             </Text>
           ) : (
-            foodNeeds.map((line) => (
-              <Text key={line} variant="body" selectable>
+            foodNeeds.map((line, i) => (
+              <Text key={`${i}-${line}`} variant="body" selectable>
                 {line}
               </Text>
             ))

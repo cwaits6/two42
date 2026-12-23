@@ -25,6 +25,7 @@ jest.mock("@/services", () => ({
   backend: {
     groupHome: jest.fn(),
     setReply: jest.fn(),
+    formEventIds: jest.fn(async () => []),
     setPraying: jest.fn(),
     nextSupper: jest.fn(),
     servingHome: jest.fn(),
@@ -183,6 +184,15 @@ describe("one group's Home", () => {
     await fireEvent.press(screen.getByLabelText("Maybe"));
     await waitFor(() => expect(selected("Maybe")).toBe(true));
     expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "maybe");
+  });
+
+  it("opens the event when it has come to need its form since Home loaded", async () => {
+    await show(reads({ events: [potluck] }));
+    jest.mocked(backend.formEventIds).mockResolvedValueOnce(["potluck"]);
+    await fireEvent.press(screen.getByLabelText("Going"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringMatching(/potluck.*answer=yes&tap=\d+$/)));
+    expect(setReply).not.toHaveBeenCalled();
+    expect(selected("Going")).toBe(false);
   });
 
   it("clears the reply when the chosen answer is tapped again", async () => {

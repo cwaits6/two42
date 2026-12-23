@@ -4389,7 +4389,7 @@ isOneToOne: false
 { Args: { "_question_id": string }; Returns: boolean
                            },
 "event_questions_save":
-{ Args: { "_event_id": string,"_questions": Json,"_stored": (string)[],"_stored_choices": (string)[] }; Returns: undefined
+{ Args: { "_event_id": string,"_questions": Json,"_read": Json }; Returns: undefined
                            },
 "event_reminder_claim":
 { Args: { "_event_id": string,"_occurrence_date": string,"_org_id": string,"_reply_event_id": string }; Returns: {

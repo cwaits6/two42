@@ -507,6 +507,7 @@ describe("EventAnswer choices for others coming", () => {
     await view.click("Save");
     expect(stub.writes).toEqual([]);
     expect(view.alerts()).toEqual([TOO_FEW]);
+    expect(document.activeElement?.closest('[role="group"]')?.textContent).toContain("Chicken");
     await view.click("Increase Vegetarian");
     await view.click("Save");
     expect(stub.writes).toEqual([

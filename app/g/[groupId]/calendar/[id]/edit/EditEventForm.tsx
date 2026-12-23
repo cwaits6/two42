@@ -169,10 +169,13 @@ export function EditEventForm({
   // A refused save means the questions changed since they were read, so the
   // next read replaces what is on the form; any other read leaves it alone.
   const [readQuestions, setReadQuestions] = useState(storedQuestions);
+  // Whether any read has filled the form, so one that fails and recovers keeps the edits.
+  const [seeded, setSeeded] = useState(!!storedQuestions);
   const [refused, setRefused] = useState(false);
   if (storedQuestions !== readQuestions) {
     setReadQuestions(storedQuestions);
-    if (storedQuestions && (refused || !readQuestions)) {
+    if (storedQuestions && (refused || !seeded)) {
+      setSeeded(true);
       setQuestions(storedQuestions.asked);
       setStartedFrom(storedQuestions.asked);
       setRefused(false);
@@ -201,7 +204,7 @@ export function EditEventForm({
 
   /** Stores the questions when they changed; false when that failed, and then nothing else saves. */
   const saveQuestions = async (): Promise<boolean> => {
-    if (!isRsvpEnabled || !storedQuestions || !(unsure || questionsChanged(questions, startedFrom))) return true;
+    if (!isRsvpEnabled || !(unsure || questionsChanged(questions, startedFrom))) return true;
     const { error } = await supabase.rpc("event_questions_save", {
       _event_id: eventId,
       ...questionArgs(questions, startedFrom),

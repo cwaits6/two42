@@ -125,18 +125,31 @@ begin
   return out;
 end $$;
 
--- Saves questions as someone whose form read what is stored now, unless told what it read. _q: "name:kind:required:prompt:choice=Label,choice=Label;…"
-create function pg_temp.ask(_who text, _event text, _q text, _stored uuid[] default null, _stored_choices uuid[] default null) returns text language sql as $$
-  select pg_temp.wrote(_who, format('select public.event_questions_save(%L, %L, %L, %L)', pg_temp.id(_event),
-    (select coalesce(jsonb_agg(jsonb_build_object(
-        'id', pg_temp.id(split_part(q, ':', 1)), 'kind', split_part(q, ':', 2),
-        'is_required', split_part(q, ':', 3) = 'required', 'prompt', split_part(q, ':', 4),
-        'choices', (select coalesce(jsonb_agg(jsonb_build_object('id', pg_temp.id(split_part(c, '=', 1)), 'label', split_part(c, '=', 2)) order by n), '[]')
-                    from unnest(string_to_array(nullif(split_part(q, ':', 5), ''), ',')) with ordinality as x (c, n))
-      ) order by o), '[]') from unnest(string_to_array(nullif(_q, ''), ';')) with ordinality as y (q, o)),
-    coalesce(_stored, array(select id from public.event_questions where event_id = pg_temp.id(_event))),
-    coalesce(_stored_choices, array(select c.id from public.event_question_choices c
-      join public.event_questions q on q.id = c.question_id where q.event_id = pg_temp.id(_event)))));
+-- What is stored for an event, as a form reads it.
+create function pg_temp.stored(_event text) returns jsonb language sql stable as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', q.id, 'kind', q.kind, 'prompt', q.prompt, 'is_required', q.is_required,
+      'choices', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'label', c.label) order by c.position), '[]')
+                  from public.event_question_choices c where c.question_id = q.id)
+    ) order by q.position), '[]')
+  from public.event_questions q where q.event_id = pg_temp.id(_event);
+$$;
+
+-- Questions as a form holds them. _q: "name:kind:required:prompt:choice=Label,choice=Label;…"
+create function pg_temp.form(_q text) returns jsonb language sql as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', pg_temp.id(split_part(q, ':', 1)), 'kind', split_part(q, ':', 2),
+      'is_required', split_part(q, ':', 3) = 'required', 'prompt', split_part(q, ':', 4),
+      'choices', (select coalesce(jsonb_agg(jsonb_build_object('id', pg_temp.id(split_part(c, '=', 1)), 'label', split_part(c, '=', 2)) order by n), '[]')
+                  from unnest(string_to_array(nullif(split_part(q, ':', 5), ''), ',')) with ordinality as x (c, n))
+    ) order by o), '[]')
+  from unnest(string_to_array(nullif(_q, ''), ';')) with ordinality as y (q, o);
+$$;
+
+-- Saves questions as someone whose form read what is stored now, unless told what it read.
+create function pg_temp.ask(_who text, _event text, _q text, _read jsonb default null) returns text language sql as $$
+  select pg_temp.wrote(_who, format('select public.event_questions_save(%L, %L, %L)', pg_temp.id(_event),
+    pg_temp.form(_q), coalesce(_read, pg_temp.stored(_event))));
 $$;
 
 -- Saves an answer. _people: "henry/No nuts/meal=chicken,side=;kit//…", where "side=" is a question shown and left empty;
@@ -513,37 +526,60 @@ end $$;
 create function pg_temp.asked(_event text) returns text language sql stable as $$
   select coalesce(string_agg(prompt, ',' order by position), '') from public.event_questions where event_id = pg_temp.id(_event);
 $$;
-select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One', '{}'), '1', 'one host adds the first question');
-select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', '{}'), 'EQ003', 'a form that read none is told to read again');
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One', '[]'), '1', 'one host adds the first question');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', '[]'), 'EQ003', 'a form that read none is told to read again');
 select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two'), '1', 'and then adds its own');
-select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two', array[pg_temp.id('more')]), '1',
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two', pg_temp.form('more:short_answer:optional:One')), '1',
   'saving again after a lost reply is not a change by someone else');
-select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', array[pg_temp.id('more'), pg_temp.id('late')]), '1', 'another host deletes the first');
-select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two, fixed', array[pg_temp.id('more'), pg_temp.id('late')]), 'EQ003',
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', pg_temp.form('more:short_answer:optional:One;late:short_answer:optional:Two')), '1', 'another host deletes the first');
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two, fixed', pg_temp.form('more:short_answer:optional:One;late:short_answer:optional:Two')), 'EQ003',
   'a form that still holds it does not bring it back');
-select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', array[pg_temp.id('more'), pg_temp.id('late')]), '1', 'one that deletes it too is fine');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', pg_temp.form('more:short_answer:optional:One;late:short_answer:optional:Two')), '1', 'one that deletes it too is fine');
 select is(pg_temp.asked('counts'), 'Two', 'and only the other is left');
 
 -- The same for the choices of one question: both forms opened on X and Y.
 do $$ begin
-  perform set_config('eq.' || n, gen_random_uuid()::text, true) from unnest(array['pick', 'x', 'y', 'z']) n;
+  perform set_config('eq.' || n, gen_random_uuid()::text, true) from unnest(array['pick', 'x', 'y', 'z', 'new', 'l']) n;
 end $$;
 create function pg_temp.picks() returns text language sql stable as $$
   select (select prompt from public.event_questions where id = pg_temp.id('pick')) || ': '
     || string_agg(label, ',' order by position) from public.event_question_choices where question_id = pg_temp.id('pick');
 $$;
+-- _read: the choices as that form read them, such as "x=X,y=Y"; empty when it read no such question.
 create function pg_temp.pick(_prompt text, _choices text, _read text) returns text language sql as $$
-  select pg_temp.ask('lee', 'counts', format('late:short_answer:optional:Two;pick:choice:optional:%s:%s', _prompt, _choices), null,
-    array(select pg_temp.id(c) from unnest(string_to_array(_read, ',')) c));
+  select pg_temp.ask('lee', 'counts', format('late:short_answer:optional:Two;pick:choice:optional:%s:%s', _prompt, _choices),
+    pg_temp.form('late:short_answer:optional:Two' || case when _read = '' then '' else ';pick:choice:optional:Pick:' || _read end));
 $$;
 select is(pg_temp.pick('Pick', 'x=X,y=Y', ''), '1', 'a question with two choices');
-select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x,y'), '1', 'one host adds a third');
-select is(pg_temp.pick('Pick one', 'x=X,y=Y', 'x,y'), 'EQ003', 'the other''s older form is told to read again');
+select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x=X,y=Y'), '1', 'one host adds a third');
+select is(pg_temp.pick('Pick one', 'x=X,y=Y', 'x=X,y=Y'), 'EQ003', 'the other''s older form is told to read again');
 select is(pg_temp.picks(), 'Pick: X,Y,Z', 'and the new choice stays');
-select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x,y'), '1', 'saving again after a lost reply is not a change by someone else');
-select is(pg_temp.pick('Pick', 'x=X,y=Y', 'x,y,z'), '1', 'a form that read all three deletes one');
-select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x,y,z'), 'EQ003', 'and one that still holds it does not bring it back');
+select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x=X,y=Y'), '1', 'saving again after a lost reply is not a change by someone else');
+select is(pg_temp.pick('Pick', 'x=X,y=Y', 'x=X,y=Y,z=Z'), '1', 'a form that read all three deletes one');
+select is(pg_temp.pick('Pick', 'x=X,y=Y,z=Z', 'x=X,y=Y,z=Z'), 'EQ003', 'and one that still holds it does not bring it back');
 select is(pg_temp.picks(), 'Pick: X,Y', 'so two are left');
+
+-- Both forms read the same ids; the other host has since changed what one of them says.
+create function pg_temp.stale(_late text, _pick text) returns text language sql as $$
+  select pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two;pick:choice:optional:Pick:x=X,y=Y',
+    pg_temp.form(_late || ';' || _pick));
+$$;
+select is(pg_temp.stale('late:short_answer:optional:Too', 'pick:choice:optional:Pick:x=X,y=Y'), '1',
+  'what the form sends is what is stored, so nothing is put back');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two;pick:choice:optional:Pick:x=Ex,y=Y'), '1', 'one host rewords a choice');
+select is(pg_temp.stale('late:short_answer:optional:Two', 'pick:choice:optional:Pick:x=X,y=Y'), 'EQ003', 'a stale label is refused');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Twice;pick:choice:optional:Pick:x=X,y=Y'), '1', 'one host rewords a question');
+select is(pg_temp.stale('late:short_answer:optional:Two', 'pick:choice:optional:Pick:x=X,y=Y'), 'EQ003', 'a stale prompt is refused');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:required:Two;pick:choice:optional:Pick:x=X,y=Y'), '1', 'one host makes it required');
+select is(pg_temp.stale('late:short_answer:optional:Two', 'pick:choice:optional:Pick:x=X,y=Y'), 'EQ003', 'and so is a stale Required');
+select is(pg_temp.ask('lee', 'counts', 'late:choice:optional:Two:l=L;pick:choice:optional:Pick:x=X,y=Y'), '1', 'one host changes a kind');
+select is(pg_temp.stale('late:short_answer:optional:Two', 'pick:choice:optional:Pick:x=X,y=Y'), 'EQ003', 'and a stale kind');
+select is(pg_temp.ask('lee', 'counts', 'pick:choice:optional:Pick:x=X,y=Y;late:short_answer:optional:Two'), '1', 'one host swaps the questions');
+select is(pg_temp.stale('late:short_answer:optional:Two', 'pick:choice:optional:Pick:x=X,y=Y'), 'EQ003', 'and a stale question order');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two;pick:choice:optional:Pick:y=Y,x=X'), '1', 'one host swaps the choices');
+select is(pg_temp.stale('late:short_answer:optional:Two', 'pick:choice:optional:Pick:x=X,y=Y'), 'EQ003', 'and a stale choice order');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two;pick:choice:optional:Pick:y=Y,x=X;new:short_answer:optional:More'), '1',
+  'an unchanged form still adds a question');
 select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two'), '1', 'the question goes again');
 
 create function pg_temp.add_event(_who text, _title text, _questions jsonb default '[]') returns text language sql as $$

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { AnswerCounts } from "@/components/events/AnswerCounts";
-import { AnswerDetails, questionFieldId } from "@/components/events/AnswerDetails";
+import { AnswerDetails, othersFieldId, questionFieldId } from "@/components/events/AnswerDetails";
 import { ReplyButtons, RSVP_OPTIONS } from "@/components/events/ReplyButtons";
 import { useAnswerDraft } from "@/components/events/useAnswerDraft";
 import { useRsvp } from "@/components/events/useRsvp";
@@ -125,11 +125,16 @@ export function EventAnswer({
     }
   };
 
-  // Save pressed with a required question empty: focus goes to the first one.
+  // A refused Save: focus goes to the first required question left empty, else the first wrong count of others.
   const [saveTries, setSaveTries] = useState(0);
   const firstMissing = draft.missing[0];
+  const firstWrongOthers = asks.questions.find((q) => draft.othersErrors[q.id])?.id;
   useEffect(() => {
-    if (saveTries > 0 && firstMissing) document.getElementById(questionFieldId(firstMissing))?.focus();
+    if (saveTries === 0) return;
+    if (firstMissing) document.getElementById(questionFieldId(firstMissing))?.focus();
+    else if (firstWrongOthers) {
+      document.getElementById(othersFieldId(firstWrongOthers))?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    }
     // Only a press moves focus, never an answer cleared since.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saveTries]);

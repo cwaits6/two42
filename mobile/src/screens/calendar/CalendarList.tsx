@@ -124,16 +124,24 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     }
     const name = replyKeyName(key);
     const next = nextStatus(current, picked);
+    const settle = () =>
+      setSaving((held) => {
+        const rest = new Map(held);
+        rest.delete(name);
+        return rest;
+      });
     setSaving((held) => new Map(held).set(name, next));
+    // Asked at the tap: a host may have added a required question since the list loaded.
+    if (next === "yes" && opensForm(await backend.formEventIds(viewer, [event.group_id]), key.eventId)) {
+      settle();
+      selection.open(event, { answerGoing: true });
+      return;
+    }
     writes.current += 1;
     rowsSaving.current += 1;
     const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
     rowsSaving.current -= 1;
-    setSaving((held) => {
-      const rest = new Map(held);
-      rest.delete(name);
-      return rest;
-    });
+    settle();
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
       wrote();

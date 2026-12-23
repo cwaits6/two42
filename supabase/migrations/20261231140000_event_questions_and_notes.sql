@@ -369,8 +369,8 @@ comment on function public.event_answered_questions(uuid) is
 -- ── Saving the questions ────────────────────────────────────────────────────
 -- _questions: [{id, kind, prompt, is_required, choices: [{id, label}]}], in order.
 -- The form makes the ids, so saving the same form twice stores it once.
--- _stored and _stored_choices: the ids the form read as stored. One left out of _questions is deleted.
-create function public.event_questions_save(_event_id uuid, _questions jsonb, _stored uuid[], _stored_choices uuid[])
+-- _read: what the form read as stored, in the same shape. One left out of _questions is deleted.
+create function public.event_questions_save(_event_id uuid, _questions jsonb, _read jsonb)
   returns void
   language plpgsql volatile security invoker set search_path = ''
 as $$
@@ -381,6 +381,11 @@ declare
   _kept_choices uuid[] := array(
     select (c ->> 'id')::uuid
     from pg_catalog.jsonb_array_elements(_questions) q
+    cross join pg_catalog.jsonb_array_elements(coalesce(q -> 'choices', '[]')) c);
+  _stored uuid[] := array(select (q ->> 'id')::uuid from pg_catalog.jsonb_array_elements(_read) q);
+  _stored_choices uuid[] := array(
+    select (c ->> 'id')::uuid
+    from pg_catalog.jsonb_array_elements(_read) q
     cross join pg_catalog.jsonb_array_elements(coalesce(q -> 'choices', '[]')) c);
   _removed uuid[] := array(select s from pg_catalog.unnest(_stored) s where s <> all (_kept));
 begin
@@ -406,6 +411,58 @@ begin
     select 1 from pg_catalog.unnest(_stored_choices) s
     where s = any (_kept_choices)
       and not exists (select 1 from public.event_question_choices c where c.id = s)
+  ) then
+    raise exception 'the questions changed since they were read' using errcode = 'EQ003';
+  end if;
+
+  -- Another host reworded or reordered something this form read, which the upsert below
+  -- would put back. What this save sends passes too: a save whose reply was lost has landed.
+  -- Order is compared, not position: a question deleted on its own leaves a gap.
+  if exists (
+    select 1
+    from public.event_questions q
+    join pg_catalog.jsonb_array_elements(_read) r on (r ->> 'id')::uuid = q.id
+    where q.event_id = _event_id and not exists (
+      select 1 from pg_catalog.jsonb_array_elements(_read || _questions) v
+      where (v ->> 'id')::uuid = q.id and v ->> 'kind' = q.kind
+        and pg_catalog.btrim(v ->> 'prompt') = q.prompt
+        and coalesce((v ->> 'is_required')::boolean, false) = q.is_required)
+  ) or exists (
+    select 1
+    from public.event_question_choices c
+    join public.event_questions q on q.id = c.question_id
+    where q.event_id = _event_id and c.id = any (_stored_choices) and not exists (
+      select 1
+      from pg_catalog.jsonb_array_elements(_read || _questions) v
+      cross join pg_catalog.jsonb_array_elements(coalesce(v -> 'choices', '[]')) x
+      where (x ->> 'id')::uuid = c.id and pg_catalog.btrim(x ->> 'label') = c.label)
+  ) or exists (
+    select 1 from public.event_questions held
+    where held.event_id = _event_id and held.id = any (_stored)
+    having pg_catalog.count(*) > 0 and pg_catalog.array_agg(held.id order by held.position) is distinct from
+             array(select s from pg_catalog.unnest(_stored) with ordinality u (s, n)
+                   where exists (select 1 from public.event_questions q where q.id = s and q.event_id = _event_id)
+                   order by n)
+       and pg_catalog.array_agg(held.id order by held.position) is distinct from
+             array(select k from pg_catalog.unnest(_kept) with ordinality u (k, n)
+                   where k = any (_stored)
+                     and exists (select 1 from public.event_questions q where q.id = k and q.event_id = _event_id)
+                   order by n)
+  ) or exists (
+    select 1
+    from public.event_question_choices c
+    join public.event_questions q on q.id = c.question_id
+    where q.event_id = _event_id and c.id = any (_stored_choices)
+    group by c.question_id
+    having pg_catalog.array_agg(c.id order by c.position) is distinct from
+             array(select s from pg_catalog.unnest(_stored_choices) with ordinality u (s, n)
+                   where exists (select 1 from public.event_question_choices x where x.id = s and x.question_id = c.question_id)
+                   order by n)
+       and pg_catalog.array_agg(c.id order by c.position) is distinct from
+             array(select k from pg_catalog.unnest(_kept_choices) with ordinality u (k, n)
+                   where k = any (_stored_choices)
+                     and exists (select 1 from public.event_question_choices x where x.id = k and x.question_id = c.question_id)
+                   order by n)
   ) then
     raise exception 'the questions changed since they were read' using errcode = 'EQ003';
   end if;
@@ -463,8 +520,8 @@ begin
 end;
 $$;
 
-comment on function public.event_questions_save(uuid, jsonb, uuid[], uuid[]) is
-  'Stores an event''s questions and choices in the order given and deletes each of _stored and _stored_choices left out of them, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when an answered one is left out (delete its row to confirm), EQ003 when a question or choice was added or deleted since those were read, 22023 for a "Choose one" question with no choice, 23514 past a limit, 23505 when another host adds one at the same moment.';
+comment on function public.event_questions_save(uuid, jsonb, jsonb) is
+  'Stores an event''s questions and choices in the order given and deletes each question and choice of _read left out of them, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when an answered one is left out (delete its row to confirm), EQ003 when a question or choice was added, deleted, reworded or reordered since _read, 22023 for a "Choose one" question with no choice, 23514 past a limit, 23505 when another host adds one at the same moment.';
 
 -- _event: the events columns to set, with the id the form made, so adding again
 -- after a lost reply changes the same event instead of adding a second.
@@ -485,11 +542,15 @@ begin
     'insert into public.events (%1$s) select %1$s from pg_catalog.jsonb_populate_record(null::public.events, $1)
      on conflict (id) do update set %2$s', _columns, _changes) using _event;
 
-  perform public.event_questions_save(
-    _id, _questions,
-    array(select q.id from public.event_questions q where q.event_id = _id),
-    array(select c.id from public.event_question_choices c
-          join public.event_questions q on q.id = c.question_id where q.event_id = _id));
+  -- What is stored stands as what was read: this form is the only one that has the event.
+  perform public.event_questions_save(_id, _questions, (
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'id', q.id, 'kind', q.kind, 'prompt', q.prompt, 'is_required', q.is_required,
+        'choices', (select coalesce(pg_catalog.jsonb_agg(
+                        pg_catalog.jsonb_build_object('id', c.id, 'label', c.label) order by c.position), '[]')
+                    from public.event_question_choices c where c.question_id = q.id)
+      ) order by q.position), '[]')
+    from public.event_questions q where q.event_id = _id));
 end;
 $$;
 
@@ -1169,7 +1230,7 @@ revoke execute on function
 
 revoke execute on function
   public.event_answered_questions(uuid),
-  public.event_questions_save(uuid, jsonb, uuid[], uuid[]),
+  public.event_questions_save(uuid, jsonb, jsonb),
   public.event_add(jsonb, jsonb),
   public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb),
   public.event_choice_totals(uuid, date),
@@ -1180,7 +1241,7 @@ revoke execute on function
 
 grant execute on function
   public.event_answered_questions(uuid),
-  public.event_questions_save(uuid, jsonb, uuid[], uuid[]),
+  public.event_questions_save(uuid, jsonb, jsonb),
   public.event_add(jsonb, jsonb),
   public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb),
   public.event_choice_totals(uuid, date),

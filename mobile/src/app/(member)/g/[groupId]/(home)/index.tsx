@@ -26,6 +26,7 @@ import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
 import { msUntilNextJoinTransition } from "@/shared/meetings";
 import { openWeb } from "@/shared/openWeb";
+import { opensForm } from "@/shared/questions";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
@@ -136,6 +137,11 @@ function GroupHome() {
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
     setSaving(replyId(row), true);
+    // Asked at the tap: a host may have added a required question since Home loaded.
+    if (next === "yes" && opensForm(await backend.formEventIds(viewer, [group.groupId]), row.eventId)) {
+      setSaving(replyId(row), false);
+      return open({ app: withTap(row.page, Date.now()) });
+    }
     const result = await queueReplySave(row, () => backend.setReply(viewer, row.event, next));
     setSaving(replyId(row), false);
     if (!result.ok) {

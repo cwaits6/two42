@@ -13,6 +13,7 @@ import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
+import { failureMessage } from "@/shared/errorCopy";
 import { REMINDER_DAYS, reminderLabel } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
@@ -281,7 +282,12 @@ function EventFormBody({
 
   /** Stores changed questions; null once done, or the refusal, and then nothing else saves. */
   async function saveQuestions(): Promise<{ ok: false; message: string } | null> {
-    if (!event || moved || !values.rsvp || !("asked" in asked)) return null;
+    if (!event || moved || !values.rsvp) return null;
+    // Changes that can't be checked against what is stored stay on the form.
+    if (!("asked" in asked)) {
+      const changed = unsure || questionsChanged(values.questions, initial.questions);
+      return changed ? { ok: false, message: failureMessage("save the event") } : null;
+    }
     if (!unsure && !questionsChanged(values.questions, asked.asked)) return null;
     const saved = values.questions;
     const result = await backend.saveEventQuestions(viewer, event.id, saved, asked.asked);

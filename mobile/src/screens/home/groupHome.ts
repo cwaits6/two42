@@ -61,6 +61,8 @@ export type WeekReply = {
   status: RsvpStatus | null;
   /** Where Going goes instead of saving, when the event needs its page first. */
   form: string | null;
+  /** The same page, for an event found to need it only when Going is tapped. */
+  page: string;
 };
 
 export type WeekRow = {
@@ -304,12 +306,14 @@ function repeatsOften(event: Event, anchors: Map<string, Event>): boolean {
 
 function dateReply(o: Event, rsvps: readonly ReplyRow[], formEventIds: readonly string[] | null, { groupId, userId, timeZone }: HomeContext): WeekReply {
   const key = replyKey(o, timeZone);
+  const page = withGoingPicked(occurrencePath(groupId, o));
   return {
     event: o,
     eventId: key.eventId,
     date: key.date,
     status: replyFor(rsvps, key, userId)?.status ?? null,
-    form: opensForm(formEventIds, key.eventId) ? withGoingPicked(occurrencePath(groupId, o)) : null,
+    form: opensForm(formEventIds, key.eventId) ? page : null,
+    page,
   };
 }
 

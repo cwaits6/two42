@@ -63,8 +63,8 @@ describe("questionArgs", () => {
   it("trims, and names every question and choice the form started from", () => {
     const args = questionArgs([{ ...MEAL, prompt: " Meal ", choices: [] }], [MEAL, { ...MEAL, id: "gone", choices: [{ id: "old", label: "Old" }] }]);
     expect(args._questions[0].prompt).toBe("Meal");
-    expect(args._stored).toEqual(["q1", "gone"]);
-    expect(args._stored_choices).toEqual([...MEAL.choices.map((c) => c.id), "old"]);
+    expect(args._read.map((q) => q.id)).toEqual(["q1", "gone"]);
+    expect(args._read.flatMap((q) => q.choices.map((c) => c.id))).toEqual([...MEAL.choices.map((c) => c.id), "old"]);
   });
 
   it("counts a change of order, and not spaces around a word", () => {

@@ -93,23 +93,21 @@ export function stillEmpty(shown: Readonly<Record<string, string>>, questions: r
   return Object.fromEntries(Object.entries(shown).filter(([id]) => empty[id]));
 }
 
+const sent = (questions: readonly EventQuestion[]) =>
+  questions.map((q) => ({
+    id: q.id,
+    kind: q.kind,
+    prompt: q.prompt.trim(),
+    is_required: q.is_required,
+    choices: q.choices.map((c) => ({ id: c.id, label: c.label.trim() })),
+  }));
+
 /**
  * The questions as `event_questions_save()` takes them. `stored` is what the form started from: one it no
- * longer holds is deleted, and the save is refused when another host has added or deleted a question or
- * choice since.
+ * longer holds is deleted, and the save is refused when another host has changed any of it since.
  */
 export function questionArgs(questions: readonly EventQuestion[], stored: readonly EventQuestion[]) {
-  return {
-    _questions: questions.map((q) => ({
-      id: q.id,
-      kind: q.kind,
-      prompt: q.prompt.trim(),
-      is_required: q.is_required,
-      choices: q.choices.map((c) => ({ id: c.id, label: c.label.trim() })),
-    })),
-    _stored: stored.map((q) => q.id),
-    _stored_choices: stored.flatMap((q) => q.choices.map((c) => c.id)),
-  };
+  return { _questions: sent(questions), _read: sent(stored) };
 }
 
 const STALE_CODES = ["EQ001", "EQ002", "EQ003", "23505"];
@@ -118,7 +116,7 @@ const STALE_CODES = ["EQ001", "EQ002", "EQ003", "23505"];
 export const questionsStale = (code: string | undefined) => !!code && STALE_CODES.includes(code);
 
 export function questionsChanged(questions: readonly EventQuestion[], stored: readonly EventQuestion[]): boolean {
-  return JSON.stringify(questionArgs(questions, stored)) !== JSON.stringify(questionArgs(stored, stored));
+  return JSON.stringify(sent(questions)) !== JSON.stringify(sent(stored));
 }
 
 /** `answer=yes` on an event's address: Going is picked and its fields are open, and nothing is saved. */

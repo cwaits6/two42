@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 
 /** The field an unanswered required question points focus at. */
 export const questionFieldId = (questionId: string) => `answer-${questionId}`;
+export const othersFieldId = (questionId: string) => `${questionFieldId(questionId)}-others`;
 
 interface AnswerDetailsProps {
   asks: AnswerAsks;
@@ -265,7 +266,7 @@ function OthersChoices({ question, others, coming, error, disabled, onChange }: 
   const shown = error ?? (limitPressed && left <= 0 ? OTHERS_TOO_MANY : undefined);
   const errorId = shown ? `${id}-error` : undefined;
   return (
-    <div role="group" aria-labelledby={`${id}-title`} className="space-y-2">
+    <div id={othersFieldId(question.id)} role="group" aria-labelledby={`${id}-title`} className="space-y-2">
       <p id={`${id}-title`} className="text-base">
         {OTHERS_COMING}
       </p>

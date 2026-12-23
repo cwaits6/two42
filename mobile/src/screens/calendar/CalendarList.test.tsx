@@ -132,6 +132,16 @@ describe("the List for one group", () => {
     expect(selected(studyRow, "yes")).toBe(false);
   });
 
+  it("opens the event when it has come to need its form since the list loaded", async () => {
+    await renderList();
+    jest.mocked(backend.formEventIds).mockResolvedValue(["s1"]);
+    await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
+    await act(async () => {});
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/s1?occurrence=${encodeURIComponent(study.start_time)}&answer=yes`);
+    expect(backend.setReply).not.toHaveBeenCalled();
+    expect(selected(studyRow, "yes")).toBe(false);
+  });
+
   it("still saves Maybe, and clears Going, from the row of an event that opens its form", async () => {
     jest.mocked(backend.formEventIds).mockResolvedValue(["s1"]);
     await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);

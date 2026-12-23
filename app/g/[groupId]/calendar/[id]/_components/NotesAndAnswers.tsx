@@ -49,16 +49,16 @@ export function NotesAndAnswers({ asks, details, lists, everyone }: NotesAndAnsw
             <ul className="mt-3 divide-y divide-border">
               {entries.map(({ key, notes, answers }) => (
                 <li key={key} className="space-y-2 py-3" data-testid="said-entry">
-                  {notes.map((note) => (
-                    <p key={note} className="whitespace-pre-line break-words text-base text-foreground">
+                  {notes.map((note, i) => (
+                    <p key={`${i}-${note}`} className="whitespace-pre-line break-words text-base text-foreground">
                       {note}
                     </p>
                   ))}
                   {answers.map(({ questionId, prompt, lines }) => (
                     <div key={questionId}>
                       <p className="break-words text-base text-muted-foreground">{prompt}</p>
-                      {lines.map((line) => (
-                        <p key={line} className="break-words text-base text-foreground">
+                      {lines.map((line, i) => (
+                        <p key={`${i}-${line}`} className="break-words text-base text-foreground">
                           {line}
                         </p>
                       ))}
@@ -79,8 +79,8 @@ export function NotesAndAnswers({ asks, details, lists, everyone }: NotesAndAnsw
             <p className="mt-1 text-base text-muted-foreground">{NO_FOOD_NEEDS}</p>
           ) : (
             <ul className="mt-1 space-y-1">
-              {foodNeeds.map((line) => (
-                <li key={line} className="whitespace-pre-line break-words text-base text-foreground">
+              {foodNeeds.map((line, i) => (
+                <li key={`${i}-${line}`} className="whitespace-pre-line break-words text-base text-foreground">
                   {line}
                 </li>
               ))}

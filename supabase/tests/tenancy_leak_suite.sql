@@ -972,7 +972,7 @@ begin
     save_err := sqlstate;
   end;
   begin
-    perform public.event_questions_save(event_b, '[]', '{}', '{}');
+    perform public.event_questions_save(event_b, '[]', '[]');
   exception when others then
     ask_err := sqlstate;
   end;
