@@ -17,6 +17,8 @@ import {
   type ServingSignupRow,
   type ServingTeamRow,
 } from "@/lib/groups/groupHome";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 import type { DirectoryProfile, Event, FamilyDirectoryFull, PrayerWallRow, Rsvp } from "@/lib/types";
 
 const ZONE = "America/New_York";
@@ -101,6 +103,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
     formEventIds: [],
     lessonCount: 0,
     members: [],
+    hiddenPeople: [],
     families: [],
     roster: [],
     servingTeams: [],
@@ -863,6 +866,27 @@ describe("New in the group", () => {
       "Sam & Priya Alvarez",
       "Solo Chen",
     ]);
+  });
+
+  it("says a hidden person joined on a tile of their own, and shows no joins when hidden people couldn't be read", () => {
+    const at = "2026-10-28T15:00:00Z";
+    const home = (hiddenPeople: HiddenPerson[] | null) =>
+      buildGroupHome(
+        reads({
+          roster: [
+            { profile_id: "sam", joined_at: at },
+            { profile_id: "hana", joined_at: at },
+          ],
+          members: [person({ id: "sam", first_name: "Sam", family_id: "f" })],
+          hiddenPeople,
+        }),
+        ctx(),
+      );
+    expect(home([hiddenPerson("hana")]).newTiles?.map((t) => t.kind === "joined" && t.names).sort()).toEqual([
+      "Hana Hidden",
+      "Sam Alvarez",
+    ]);
+    expect(home(null).newTiles).toBeNull();
   });
 
   it("keeps household members who joined on different days apart", () => {

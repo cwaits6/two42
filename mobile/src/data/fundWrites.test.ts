@@ -4,6 +4,7 @@ import type { FundMethodInput } from "@/shared/givingFunds";
 import { ReadError } from "./backend";
 import { deleteFund, fundMembers, readFundForm, saveFund, setFundLive, type FundPayload } from "./fundWrites";
 import { failed, has, ok, recordingClient, type Result, type Statement } from "./recordingClient";
+import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -38,23 +39,29 @@ const profile = (id: string, over: object = {}) => ({
   suffix: null,
   avatar_url: null,
   role: "member",
-  is_unlisted: false,
   has_login: true,
   ...over,
 });
 
 describe("fundMembers", () => {
-  it("offers the group's listed members with an account, by last then first name", () => {
+  it("offers the group's members with an account, by last then first name", () => {
     const rows = [
-      { profiles: profile("Ray") },
-      { profiles: { ...profile("Ann"), last_name: "Adams" } },
-      { profiles: profile("Lin") },
-      { profiles: null },
-      { profiles: profile("Pending", { role: "pending" }) },
-      { profiles: profile("Hidden", { is_unlisted: true }) },
-      { profiles: profile("NoLogin", { has_login: false }) },
-    ];
-    expect(fundMembers(rows).map((m) => m.id)).toEqual(["Ann", "Lin", "Ray"]);
+      profile("Ray"),
+      { ...profile("Ann"), last_name: "Adams" },
+      profile("Lin"),
+      profile("Pending", { role: "pending" }),
+      profile("NoLogin", { has_login: false }),
+    ].map((person) => ({ profile_id: person.id, profiles: person }));
+    expect(fundMembers([...rows, { profile_id: "gone", profiles: null }]).map((m) => m.id)).toEqual(["Ann", "Lin", "Ray"]);
+  });
+
+  it("offers a hidden person with an account, by name and photo", () => {
+    const hidden = new Map([
+      ["h1", hiddenPerson("h1", "Ruth", "Fixtureton")],
+      ["h2", hiddenPerson("h2", "Rita", "Quill", { has_login: false })],
+    ]);
+    const rows = [...hidden.keys()].map((profile_id) => ({ profile_id, profiles: null }));
+    expect(fundMembers(rows, hidden)).toEqual([{ id: "h1", name: "Ruth Fixtureton", initials: "RF", photo: "stored/h1.jpg" }]);
   });
 });
 
@@ -86,6 +93,13 @@ describe("readFundForm", () => {
   it.each(["giving_funds", "giving_fund_methods", "group_members"])("fails the whole read when %s fails", async (table) => {
     const { client } = recordingClient(answers({ [table]: failed() }));
     await expect(readFundForm(client, viewer, "g1", "f1", NOW)).rejects.toBeInstanceOf(ReadError);
+  });
+
+  it("offers the hidden people it read", async () => {
+    const { client } = recordingClient(answers({ group_members: ok([{ profile_id: "h1", profiles: null }]) }), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+    ]);
+    expect((await readFundForm(client, viewer, "g1", null, NOW)).members.map((m) => m.name)).toEqual(["Ruth Fixtureton"]);
   });
 
   it("reads no fund when adding", async () => {

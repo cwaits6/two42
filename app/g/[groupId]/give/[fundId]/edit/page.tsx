@@ -13,6 +13,7 @@ import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
 import type { GivingFund, GivingFundMethod } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { readList } from "@/lib/supabase/readList";
 import { todayIn } from "@/lib/serving/dates";
@@ -68,7 +69,7 @@ export default async function EditFundPage({
   if (fund && !canManage) redirect(giveHref);
 
   const { members, failed: membersFailed } = fund
-    ? await loadFundFormData(supabase, profile.org_id, group.id)
+    ? await loadFundFormData(supabase, profile.org_id, group.id, await readHiddenPeople())
     : { members: [], failed: false };
 
   return (

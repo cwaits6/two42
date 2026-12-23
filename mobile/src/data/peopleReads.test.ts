@@ -1,5 +1,6 @@
 import { readGroupLabels, readGroupToDo, readInviteLinks, readJoinRequests, readMemberAdmin } from "./peopleReads";
 import { failed, has, ok, pagingClient, type Statement } from "./recordingClient";
+import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/New_York" } as Viewer;
@@ -111,6 +112,15 @@ describe("readInviteLinks", () => {
     ]);
     expect(statements.map((s) => s.table)).not.toContain("profiles");
   });
+
+  it("names a hidden person who made a link, and keeps the links when hidden people can't be read", async () => {
+    const invite = { id: "i1", token: "t1", created_by: "h1", created_at: "x", expires_at: null, max_uses: null, revoked_at: null };
+    const answer = (s: Statement) => ok(s.table === "group_invites" ? [invite] : []);
+    const named = await readInviteLinks(pagingClient(answer, [hiddenPerson("h1", "Ruth", "Fixtureton")]).client, viewer, "g1");
+    expect(named[0].creator).toEqual({ first_name: "Ruth", last_name: "Fixtureton", preferred_name: null, suffix: null });
+    const unread = await readInviteLinks(pagingClient(answer, failed()).client, viewer, "g1");
+    expect(unread.map((l) => l.creator)).toEqual([null]);
+  });
 });
 
 describe("readGroupLabels", () => {
@@ -139,5 +149,13 @@ describe("readMemberAdmin", () => {
       applied: { p2: ["l1"] },
       noAccount: ["p2"],
     });
+  });
+
+  it("counts a hidden person without an account, so a leader keeps their controls", async () => {
+    const { client } = pagingClient(() => ok([]), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+      hiddenPerson("h2", "Rita", "Quill", { has_login: false }),
+    ]);
+    expect((await readMemberAdmin(client, viewer, "g1")).noAccount).toEqual(["h2"]);
   });
 });

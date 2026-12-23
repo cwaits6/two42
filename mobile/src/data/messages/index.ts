@@ -64,6 +64,9 @@ const ROLE_REREAD_MS = 30_000;
 /** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
 export const SYNC_AT_ONCE = 4;
 
+/** Names read again in one request, whose address holds every id. */
+const NAMES_AT_ONCE = 100;
+
 const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
 const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
 const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
@@ -189,6 +192,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   const watchers = new Set<() => void>();
   const open = new Map<string, Set<() => void>>();
   const names = new Map<string, ChatPerson>();
+  /** Which name refresh each held name came from, so a slow older one can't put a name back. */
+  const namedBy = new Map<string, number>();
+  let nameRefreshes = 0;
   const peopleOf = new Map<string, People>();
   const listed = new Map<string, Listed>();
   // A group's name, or "<team> · <group>", by conversation.
@@ -208,6 +214,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     stopLive?.();
     stopLive = null;
     names.clear();
+    namedBy.clear();
     peopleOf.clear();
     listed.clear();
     titles.clear();
@@ -550,6 +557,34 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   }
 
   /**
+   * Reads names held from earlier in the session again: leaving a shared group takes a hidden person's
+   * name away, and joining one gives it, with nothing in a conversation to say so. A read that fails keeps
+   * the names held. Says whether any changed.
+   */
+  async function refreshNames(s: Session, ids: string[]): Promise<boolean> {
+    let changed = false;
+    const refresh = ++nameRefreshes;
+    const read = async (some: string[]) => {
+      const found = await server.profiles(s.orgId, some).catch(() => null);
+      if (!found || session !== s) return;
+      for (const id of some) {
+        if ((namedBy.get(id) ?? 0) > refresh) continue;
+        namedBy.set(id, refresh);
+        const [was, now] = [names.get(id), found.get(id) ?? gone(id)];
+        if (was && was.name === now.name && was.photo === now.photo && was.deleted === now.deleted) continue;
+        names.set(id, now);
+        changed = true;
+      }
+    };
+    const batches = Array.from({ length: Math.ceil(ids.length / NAMES_AT_ONCE) }, (_, n) =>
+      ids.slice(n * NAMES_AT_ONCE, (n + 1) * NAMES_AT_ONCE),
+    );
+    await Promise.all(batches.map(read));
+    if (changed) for (const listeners of open.values()) for (const listener of listeners) listener();
+    return changed;
+  }
+
+  /**
    * Catches up every conversation with something to do: rows this phone
    * hasn't read, messages it hasn't sent, a commit still staged, or changes
    * the server queued for a commit, such as another phone to let in.
@@ -631,6 +666,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         () => void catchUpAll(s).catch(() => undefined),
       );
       void catchUpAll(s).catch(() => undefined);
+      void refreshNames(s, [...names.keys()]).then((changed) => {
+        if (changed) for (const watcher of watchers) watcher();
+      });
     };
     const stop = () => {
       stopTopic?.();
@@ -733,7 +771,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async conversations(viewer) {
       const s = await need(viewer, "conversations");
-      const rows = await list(s, "conversations");
+      const [rows] = await Promise.all([list(s, "conversations"), refreshNames(s, [...names.keys()])]);
       const built: ConversationRow[] = [];
       const pushed: SharedConversation[] = [];
       for (const row of rows) {
@@ -818,6 +856,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         await Promise.race([syncing, new Promise<void>((done) => (stop = later(done, OPEN_CATCH_UP_MS)))]);
         stop();
       }
+      const held = new Set(names.keys());
       let people = await others(s, row.id, [...new Set(file.messages.map((m) => m.sender))]);
       // Wide enough to reach the first unread message, so the conversation opens there.
       // Measured again on each rebuild, since a catch-up that outlasted the wait brings the first unread one later.
@@ -833,6 +872,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const store = createStore(buildView(s, row, file, people, shown, canRemove));
       const rebuild = () => {
         shown = Math.max(shown, reach());
+        people = people.map((p) => names.get(p.id) ?? p);
         store.set(buildView(s, row, file, people, shown, canRemove));
       };
       const readRole = () => {
@@ -883,6 +923,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       listeners.add(onChange);
       // A catch-up that ended before the listener was added still shows.
       void syncing.then(onChange);
+      // Not waited for: with no connection the conversation still opens at once, under the names held.
+      const inIt = new Set([...people.map((p) => p.id), ...file.messages.map((m) => m.sender)]);
+      void refreshNames(s, [...inIt].filter((id) => held.has(id)));
 
       const post = async (body: Body): Promise<WriteResult> =>
         (await s.engine.post(row.id, row.kind, body)) ? { ok: true } : refused(NOT_SAVED);

@@ -52,7 +52,7 @@ export function MyProfileView({ profile, family, records = null }: MyProfileView
             <p className="font-bold">{displayName(profile)}</p>
             <p className="text-base text-muted-foreground">
               {profile.is_unlisted
-                ? "You're hidden from the directory."
+                ? "Your details are hidden from the directory. People in your groups see only your name and photo."
                 : summary || "No contact info shared yet."}
             </p>
           </div>

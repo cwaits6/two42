@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fillPeople, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { withAddresses } from "@/lib/serving/addresses";
 import { attendeeIdsFrom, isCoupleOnTeam, newlyAssigned } from "@/lib/serving/assign";
 import { personName } from "@/lib/serving/display";
@@ -75,9 +77,11 @@ async function tellAssigned(
 ): Promise<void> {
   if (opts.profileIds.length === 0) return;
   try {
-    const [{ data: team, error: teamError }, { data: people, error: peopleError }] = await Promise.all([
+    const wanted = [...opts.profileIds, opts.actorId];
+    const [{ data: team, error: teamError }, { data: people, error: peopleError }, hiddenPeople] = await Promise.all([
       supabase.from("teams").select("id, name, group_id").eq("id", opts.teamId).maybeSingle(),
-      supabase.from("profiles").select(NAME_COLUMNS).in("id", [...opts.profileIds, opts.actorId]),
+      supabase.from("profiles").select(NAME_COLUMNS).in("id", wanted),
+      readHiddenPeople(),
     ]);
     if (teamError || peopleError || !team) {
       logError("Serving assigned email skipped: lookup failed", teamError ?? peopleError, {
@@ -86,7 +90,7 @@ async function tellAssigned(
       });
       return;
     }
-    const named = (people ?? []) as NamedProfile[];
+    const named = fillPeople((people ?? []) as NamedProfile[], wanted, hiddenById(hiddenPeople ?? []));
     const assigned = opts.profileIds
       .map((id) => named.find((p) => p.id === id))
       .filter((p): p is NamedProfile => p !== undefined);

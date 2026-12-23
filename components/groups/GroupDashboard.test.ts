@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
@@ -62,6 +64,8 @@ function rpc(fn: string) {
   return read;
 }
 
+let hidden: HiddenPerson[];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query, rpc }) }));
 // The church's switch is read from the caller's own organizations row, which has no org_id to filter on.
@@ -198,6 +202,7 @@ beforeEach(() => {
   zone = "America/New_York";
   prayerKeys = KEYS;
   messagesOn = true;
+  hidden = [];
   filtersByTable = {};
   reads = {
     profiles: { data: { org_id: ORG, preferred_name: null, first_name: "Ann" }, error: null },
@@ -555,6 +560,36 @@ describe("GroupDashboard", () => {
       "eq:mine": false,
       "eq:i_am_praying": false,
     });
+  });
+
+  it("names a hidden person who joined, asked for prayer or hosts the next supper", async () => {
+    hidden = [hiddenPerson("hana")];
+    reads.group_members = { data: [{ profile_id: "hana", joined_at: "2026-11-02T14:00:00Z" }], error: null };
+    reads.prayer_wall = (filters) =>
+      filters["eq:is_answered"] === false
+        ? { data: [{ ...openPrayer, is_anonymous: false, hidden_author_id: "hana" }], error: null }
+        : { data: [], error: null };
+    reads.group_settings = { data: { supper_club_enabled: true, chat_enabled: false }, error: null };
+    reads.supper_rotations = { data: [{ id: "r1", title: "Fall suppers", bring_list_enabled: false }], error: null };
+    reads.supper_party_members = (filters) => ({
+      data: filters["eq:profile_id"] === "user-1" ? [{ party_id: "mine" }] : [{ profile_id: "hana" }],
+      error: null,
+    });
+    reads.supper_seats = { data: [{ table_id: "t1" }], error: null };
+    reads.suppers = { data: [{ id: "s1", starts_at: "2026-11-20T23:00:00Z", host_party_id: "theirs" }], error: null };
+    // The page's own read is the viewer's row; the supper's host lookup finds nobody.
+    reads.profiles = (filters) =>
+      "eq:id" in filters
+        ? { data: { org_id: ORG, preferred_name: null, first_name: "Ann" }, error: null }
+        : { data: [], error: null };
+
+    const tree = await render();
+    const text = texts(tree).join("|");
+
+    expect(text).toContain("Hana Hidden");
+    expect(text).toContain("Host|Hana|");
+    const [card] = propsOf<{ request: { first_name: string; last_name: string } }>(tree, HomePrayerCard);
+    expect(card.request).toMatchObject({ first_name: "Hana", last_name: "Hidden" });
   });
 
   it("skips your own anonymous request, which only the server can recognise", async () => {

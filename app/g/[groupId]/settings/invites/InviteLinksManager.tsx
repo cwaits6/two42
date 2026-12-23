@@ -55,6 +55,8 @@ import {
   type ExpiryPreset,
   type UsePreset,
 } from "@/lib/groups/invites";
+import { fillPeople, hiddenById } from "@/lib/people/hiddenPeople";
+import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { displayName } from "@/lib/names";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -91,7 +93,7 @@ function AskFirstTag() {
   );
 }
 
-type Creator = { id: string; first_name: string | null; last_name: string | null; preferred_name: string | null };
+type Creator = { id: string; first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null };
 
 export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinksManagerProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -154,11 +156,11 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
     if (creatorIds.length > 0) {
       // A creator outside the leader's groups reads as no row and falls back
       // to "a leader"; the name is a courtesy, not a gate.
-      const { data } = await supabase
-        .from("profiles")
-        .select("id, first_name, last_name, preferred_name, suffix")
-        .in("id", creatorIds);
-      creatorRows = (data ?? []) as Creator[];
+      const [{ data }, hidden] = await Promise.all([
+        supabase.from("profiles").select("id, first_name, last_name, preferred_name, suffix").in("id", creatorIds),
+        fetchHiddenPeople(),
+      ]);
+      creatorRows = fillPeople((data ?? []) as Creator[], creatorIds, hiddenById(hidden.data ?? []));
     }
     if (seq !== loadSeq.current) return;
     loadSettled.current = seq;

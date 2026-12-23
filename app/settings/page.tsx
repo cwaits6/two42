@@ -8,6 +8,7 @@ import { NotificationsCard } from "./NotificationsCard";
 import { FeedbackCard } from "./FeedbackCard";
 import { YourDataCard } from "./YourDataCard";
 import { BlockedPeopleCard } from "./BlockedPeopleCard";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { listBlockedPeople } from "@/lib/moderation/blockedPeople";
 import { resolveRequestOrgId } from "@/lib/org";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -41,7 +42,7 @@ export default async function SettingsPage() {
   }
 
   const orgId = member ? await resolveRequestOrgId(supabase, { label: "Settings blocked people" }) : null;
-  const blocked = orgId ? await listBlockedPeople(supabase, orgId, user.id) : null;
+  const blocked = orgId ? await listBlockedPeople(supabase, orgId, user.id, await readHiddenPeople()) : null;
 
   return (
     <PageContainer>

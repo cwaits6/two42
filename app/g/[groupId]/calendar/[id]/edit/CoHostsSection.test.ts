@@ -3,6 +3,8 @@ import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoHost, HostPerson } from "@/lib/events/coHosts";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,6 +15,8 @@ const toastError = vi.fn();
 const refresh = vi.fn();
 let members: Answer;
 
+let hidden: HiddenPerson[] = [];
+vi.mock("@/lib/people/hiddenPeopleClient", () => ({ fetchHiddenPeople: async () => ({ data: hidden, error: null }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("sonner", () => ({ toast: { error: (message: string) => toastError(message) } }));
 vi.mock("@/lib/analytics/recordUsage", () => ({ recordUsage: async () => {} }));
@@ -111,6 +115,7 @@ const search = (container: HTMLElement, value: string) =>
   });
 
 beforeEach(() => {
+  hidden = [];
   members = { data: people.map((profiles) => ({ profiles })), error: null };
   insert.mockReset().mockReturnValue({ error: null });
   remove.mockReset().mockReturnValue({ data: [{ profile_id: "p1" }], error: null });
@@ -228,5 +233,14 @@ describe("CoHostsSection", () => {
     const container = await mount([]);
     await press(container, "Add co-host");
     expect(container.textContent).toContain("No other members to add.");
+  });
+
+  it("offers a hidden member of this group by name, and nobody from another group", async () => {
+    members = { data: [{ profiles: person(2) }], error: null };
+    hidden = [hiddenPerson("h1"), hiddenPerson("h2", { first_name: "Otto", group_ids: ["g2"] })];
+    const container = await mount([]);
+    await press(container, "Add co-host");
+    expect(buttons(container)).toContain("Add Hana Hidden");
+    expect(container.textContent).not.toContain("Otto");
   });
 });

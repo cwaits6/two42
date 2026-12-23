@@ -3,8 +3,12 @@
 // someone already on it and never the leader themselves, with the address
 // read scoped to the org the function or the signup row named.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const createClient = vi.fn();
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => createClient() }));
 
 const withAddresses = vi.fn();
@@ -81,6 +85,7 @@ const SIGNUP = {
 };
 
 beforeEach(() => {
+  hidden = [];
   createClient.mockReset();
   withAddresses.mockReset();
   notifyAssigned.mockReset();
@@ -149,6 +154,18 @@ describe("POST /api/serving/assignments", () => {
         assignedByName: "Leo Sampleton",
         recipient: expect.objectContaining({ id: "henry", email: "henry@example.test" }),
       }),
+    );
+  });
+
+  it("emails a hidden person put on a date", async () => {
+    hidden = [hiddenPerson("hana", { suffix: "Jr." })];
+    createClient.mockResolvedValue(
+      client({ rpc: { data: { signup_id: "signup-1", signup_org_id: "org-1" }, error: null } }),
+    );
+    expect((await post({ ...ASSIGN, profileId: "hana" })).status).toBe(200);
+    expect(notifyAssigned).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ recipient: expect.objectContaining({ id: "hana", first_name: "Hana" }) }),
     );
   });
 

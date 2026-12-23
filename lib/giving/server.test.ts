@@ -8,6 +8,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hiddenPerson } from "@/lib/people/testPeople";
 import { loggedLines } from "@/lib/log/testing";
 
 vi.mock("@/lib/storage/read", () => ({
@@ -123,7 +124,8 @@ describe("readStewardsCanManage", () => {
 
 describe("loadFundFormData", () => {
   const profile = (id: string, first: string, last: string, extra: object = {}) => ({
-    profiles: { id, first_name: first, last_name: last, preferred_name: null, avatar_url: null, role: "member", is_unlisted: false, ...extra },
+    profile_id: id,
+    profiles: { id, first_name: first, last_name: last, preferred_name: null, avatar_url: null, role: "member", ...extra },
   });
 
   it("reads this group's members scoped on the org, sorted, and signs each avatar", async () => {
@@ -133,7 +135,7 @@ describe("loadFundFormData", () => {
         profile("p1", "Ada", "L", { avatar_url: "a.jpg" }),
       ],
     });
-    const { members } = await loadFundFormData(client, ORG, "g1");
+    const { members } = await loadFundFormData(client, ORG, "g1", []);
     expect(calls[0].table).toBe("group_members");
     expect(calls[0].filters).toEqual([
       ["eq", "org_id", ORG],
@@ -147,18 +149,26 @@ describe("loadFundFormData", () => {
 
   it("leaves out a profile RLS hides and a pending person", async () => {
     const { client } = fakeClient({
-      group_members: [{ profiles: null }, profile("p1", "Ada", "L"), profile("p2", "Bo", "M", { role: "pending" })],
+      group_members: [{ profile_id: "p3", profiles: null }, profile("p1", "Ada", "L"), profile("p2", "Bo", "M", { role: "pending" })],
     });
-    const { members } = await loadFundFormData(client, ORG, "g1");
+    const { members } = await loadFundFormData(client, ORG, "g1", []);
     expect(members.map((m) => m.id)).toEqual(["p1"]);
   });
 
-  it("leaves out an unlisted person, whom members can't read on Give", async () => {
+  it("offers a hidden member by name, but not one without an account", async () => {
     const { client } = fakeClient({
-      group_members: [profile("p1", "Ada", "L"), profile("p2", "Bo", "M", { is_unlisted: true })],
+      group_members: [profile("p1", "Ada", "L"), { profile_id: "h1", profiles: null }, { profile_id: "h2", profiles: null }],
     });
-    const { members } = await loadFundFormData(client, ORG, "g1");
-    expect(members.map((m) => m.id)).toEqual(["p1"]);
+    const { members } = await loadFundFormData(client, ORG, "g1", [
+      hiddenPerson("h1"),
+      hiddenPerson("h2", { has_login: false }),
+    ]);
+    expect(members.map((m) => [m.id, m.name])).toEqual([["h1", "Hana Hidden"], ["p1", "Ada L"]]);
+  });
+
+  it("reports the hidden people it couldn't read, rather than leaving them out", async () => {
+    const { client } = fakeClient({ group_members: [profile("p1", "Ada", "L")] });
+    expect(await loadFundFormData(client, ORG, "g1", null)).toEqual({ members: [], failed: true });
   });
 
   it("reports a failed read, so an empty picker is never taken for no members", async () => {
@@ -176,7 +186,7 @@ describe("loadFundFormData", () => {
         return chain;
       },
     } as unknown as SupabaseClient;
-    expect(await loadFundFormData(failing, ORG, "g1")).toEqual({ members: [], failed: true });
+    expect(await loadFundFormData(failing, ORG, "g1", [])).toEqual({ members: [], failed: true });
     consoleError.mockRestore();
   });
 });

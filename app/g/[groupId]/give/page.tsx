@@ -18,6 +18,8 @@ import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
 import type { GivingFund, GivingFundMethod } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { fillPerson, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { todayIn } from "@/lib/serving/dates";
 import { readList } from "@/lib/supabase/readList";
@@ -64,7 +66,7 @@ export default async function GivePage({
 
   const today = todayIn(await getOrgTimeZone());
 
-  const [fundRows, stewardsCanManage] = await Promise.all([
+  const [fundRead, stewardsCanManage, hiddenPeople] = await Promise.all([
     supabase
       .from("giving_funds")
       .select(
@@ -79,7 +81,17 @@ export default async function GivePage({
       .order("created_at")
       .then((read) => readList<FundWithStewards>(read, "funds")),
     givingStewardsCanManage(supabase, profile.org_id),
+    readHiddenPeople(),
   ]);
+  const hidden = hiddenById(hiddenPeople ?? []);
+  const fundRows =
+    hiddenPeople &&
+    (fundRead?.map((f) => ({
+      ...f,
+      steward: fillPerson(f.steward, f.steward_id, hidden),
+      co_steward: fillPerson(f.co_steward, f.co_steward_id, hidden),
+    })) ??
+      null);
 
   // Private buckets: exchange steward avatar URLs for signed URLs
   // before they reach GiveList's renders.
@@ -160,9 +172,9 @@ export default async function GivePage({
           ),
       ])
     : [[], []];
-  const hiddenFunds = allFunds?.filter(
-    (f) => !shownIds.has(f.id) && (canManageGiving || f.steward_id === user.id)
-  );
+  const hiddenFunds = allFunds
+    ?.filter((f) => !shownIds.has(f.id) && (canManageGiving || f.steward_id === user.id))
+    .map((f) => ({ ...f, steward: fillPerson(f.steward, f.steward_id, hidden) }));
 
   const addFund = canCreate && (
     <Button nativeButton={false} render={<Link href={newFundHref} />}>

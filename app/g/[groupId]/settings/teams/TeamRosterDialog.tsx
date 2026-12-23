@@ -18,6 +18,8 @@ import { failureMessage } from "@/lib/errorCopy";
 import { ArrowLeft, Plus, Search, Star, X } from "lucide-react";
 import { setGroupMembership } from "@/lib/groups/memberGroups";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { displayName, initials } from "@/lib/names";
 import type { MemberGroup, Profile } from "@/lib/types";
 import { logError } from "@/lib/log";
@@ -68,6 +70,8 @@ export function TeamRosterDialog({
   // stale data from a previously opened team and must render as loading.
   const [loadedTeamId, setLoadedTeamId] = useState<string | null>(null);
   const [mode, setMode] = useState<"roster" | "add">("roster");
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const supabase = useMemo(() => createClient(), []);
@@ -80,8 +84,9 @@ export function TeamRosterDialog({
     async function load(teamId: string) {
       setMode("roster");
       setQuery("");
+      setLoadError(false);
       try {
-        const [{ data: members, error: mErr }, { data: rows, error: rErr }] =
+        const [{ data: members, error: mErr }, { data: rows, error: rErr }, { data: hidden, error: hErr }] =
           await Promise.all([
             fetchAll((from, to) =>
               supabase
@@ -101,16 +106,18 @@ export function TeamRosterDialog({
                 .order("profile_id")
                 .range(from, to),
             ),
+            fetchHiddenPeople(),
           ]);
 
         if (cancelled) return;
-        if (mErr || rErr) {
+        if (mErr || rErr || hErr) {
           toast.error(failureMessage("load the roster"));
+          setLoadError(true);
           return;
         }
         const memberRows = (rows || []) as { profile_id: string; is_leader: boolean }[];
-        // A null embed is a profile RLS hides from the viewer; skip it.
-        const profileRows = (members || [])
+        // A null embed is someone the viewer can't be told of; skip it.
+        const profileRows = fillProfiles(members ?? [], hiddenById(hidden ?? []))
           .map((m) => m.profiles)
           .filter((p): p is RosterProfile => p !== null)
           .sort((a, b) =>
@@ -132,6 +139,7 @@ export function TeamRosterDialog({
         if (cancelled) return;
         logError("TeamRosterDialog load failed", err, { route: "/g/[groupId]/settings/teams" });
         toast.error(failureMessage("load the roster"));
+        setLoadError(true);
       }
     }
 
@@ -139,7 +147,7 @@ export function TeamRosterDialog({
     return () => {
       cancelled = true;
     };
-  }, [teamId, groupId, supabase]);
+  }, [teamId, groupId, supabase, attempt]);
 
   const loading = !team || loadedTeamId !== team.id;
 
@@ -147,7 +155,7 @@ export function TeamRosterDialog({
     () => profiles.filter((p) => assigned.has(p.id)),
     [profiles, assigned],
   );
-  // Team rows whose profile RLS hides from the viewer: counted on the team,
+  // Team rows for someone the viewer can't be told of: counted on the team,
   // but there is no one to list.
   const hiddenCount = useMemo(() => {
     const listed = new Set(profiles.map((p) => p.id));
@@ -318,7 +326,14 @@ export function TeamRosterDialog({
         )}
 
         <div className="overflow-y-auto flex-1 -mx-1 px-1">
-          {loading ? (
+          {loading && loadError ? (
+            <div className="py-6 text-center">
+              <p className="text-base text-muted-foreground">{failureMessage("load the roster")}</p>
+              <Button variant="outline" className="mt-3" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </Button>
+            </div>
+          ) : loading ? (
             <p className="text-base text-muted-foreground py-4 text-center">
               Loading members…
             </p>

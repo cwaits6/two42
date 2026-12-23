@@ -29,6 +29,8 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Search, Users, X } from "lucide-react
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { failureMessage } from "@/lib/errorCopy";
+import { fillPeople, hiddenById, inGroup } from "@/lib/people/hiddenPeople";
+import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { displayName, initials } from "@/lib/names";
 import { groupPath } from "@/lib/groups/active";
 import type { ClassTeacherWithProfile } from "@/lib/types";
@@ -111,19 +113,24 @@ export function AboutEditor({
 
   const loadCandidates = async () => {
     setCandidatesFailed(false);
-    const { data, error } = await supabase
-      .from("group_members")
-      .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
-      .eq("group_id", groupId)
-      .in("profiles.role", STORED_MEMBER_ROLES);
+    const [{ data, error: membersError }, hidden] = await Promise.all([
+      supabase
+        .from("group_members")
+        .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
+        .eq("group_id", groupId)
+        .in("profiles.role", STORED_MEMBER_ROLES),
+      fetchHiddenPeople(),
+    ]);
+    const error = membersError ?? hidden.error;
     if (error) {
       logError("Failed to load the group's members", error, { route: "/g/[groupId]/about/edit" });
       setCandidatesFailed(true);
       return;
     }
     // The to-one embed reads as an array in the inferred type.
-    const rows = ((data ?? []) as unknown as { profiles: Person }[])
-      .map((row) => row.profiles)
+    const readable = ((data ?? []) as unknown as { profiles: Person }[]).map((row) => row.profiles);
+    const hiddenHere = inGroup(hidden.data ?? [], groupId);
+    const rows = fillPeople(readable, hiddenHere.map((p) => p.id), hiddenById(hiddenHere))
       .sort(
         (a, b) =>
           (a.last_name ?? "").localeCompare(b.last_name ?? "") ||

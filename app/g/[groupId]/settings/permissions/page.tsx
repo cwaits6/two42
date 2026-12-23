@@ -5,6 +5,8 @@ import type { GroupPermission } from "@/lib/groups/permissions";
 import type { PermissionTeam } from "@/lib/groups/permissionSources";
 import { requireGroupSettingsAccess } from "@/lib/groups/server";
 import { displayName } from "@/lib/names";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
@@ -36,7 +38,7 @@ export default async function GroupPermissionsSettingsPage({
 
   // The permission rows, a person's and a team's, are read only to show them;
   // who may do what is decided by has_group_permission() in the database.
-  const [members, permissions, teamPermissions] = await Promise.all([
+  const [members, permissions, teamPermissions, hiddenPeople] = await Promise.all([
     supabase
       .from("group_members")
       .select("profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)")
@@ -51,6 +53,7 @@ export default async function GroupPermissionsSettingsPage({
         .order("permission")
         .range(from, to),
     ),
+    readHiddenPeople(),
   ]);
   const teamIds = [...new Set((teamPermissions.data ?? []).map((row) => row.team_id))];
   const [teams, seats] =
@@ -76,10 +79,12 @@ export default async function GroupPermissionsSettingsPage({
     <PageHeader title="Permissions" subtitle={`Give members parts of a leader's job in ${group.name}. Leaders have every permission, and a team can give its members some.`} />
   );
   const failure = members.error ?? permissions.error ?? teamPermissions.error ?? teams.error ?? seats.error;
-  if (failure) {
-    logError("Failed to load permissions", failure, {
-      route: "/g/[groupId]/settings/permissions",
-    });
+  if (failure || !hiddenPeople) {
+    if (failure) {
+      logError("Failed to load permissions", failure, {
+        route: "/g/[groupId]/settings/permissions",
+      });
+    }
     return (
       <PageContainer>
         {header}
@@ -104,7 +109,10 @@ export default async function GroupPermissionsSettingsPage({
 
   // Leaders hold every permission already, and a permission is no use to a
   // member who cannot sign in, so neither is listed.
-  const people: PermissionPerson[] = ((members.data ?? []) as unknown as MemberRow[])
+  const people: PermissionPerson[] = fillProfiles(
+    (members.data ?? []) as unknown as MemberRow[],
+    hiddenById(hiddenPeople),
+  )
     .filter((m) => m.role !== "leader" && m.profiles?.has_login !== false)
     .map((m) => ({
       id: m.profile_id,

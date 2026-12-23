@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { lessonPage, library, recording } from "@/screens/lessonLibrary";
 
 import { createDemoBackend } from "./backend";
-import { DEMO_UNAVAILABLE_GRADE } from "./directoryExtras";
+import { DEMO_HIDDEN_PERSON, DEMO_UNAVAILABLE_GRADE } from "./directoryExtras";
 import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 
@@ -40,11 +40,12 @@ describe("demo household phone owner", () => {
 
 describe("the demo directory's extras", () => {
   const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
+const GROUP_B = "c0000000-0000-0000-0000-00000000000b";
   const HOUSEHOLD = "f0000000-0000-0000-0000-000000000005";
 
-  async function signedIn() {
+  async function signedIn(email = "henry.mockingham@example.test") {
     const backend = createDemoBackend();
-    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
     return { backend, viewer: (await backend.viewer())! };
   }
 
@@ -161,11 +162,23 @@ describe("the demo directory's extras", () => {
     expect((await birthday()).state).toBe("cleared");
   });
 
-  it("leaves a member who hid themselves out of the directory", async () => {
+  it("lists a hidden person by name and photo, only to the groups they are in", async () => {
+    const { backend, viewer } = await signedIn();
+    const row = (await backend.directory(viewer, [GROUP_A, GROUP_B])).people.find((p) => p.id === DEMO_HIDDEN_PERSON)!;
+    expect(row).toMatchObject({ first_name: "Ruth", hidden: true, email: null, phone_mobile: null, family_id: null });
+    expect(row.avatar_url).toBeTruthy();
+
+    const ava = await signedIn("ava.sampleton@example.test");
+    expect((await ava.backend.directory(ava.viewer, [GROUP_A])).people.some((p) => p.id === DEMO_HIDDEN_PERSON)).toBe(false);
+  });
+
+  it("keeps only the name and photo of a member who hid themselves, and no household", async () => {
     const { backend, viewer } = await signedIn();
     await backend.saveProfile(viewer, { is_unlisted: true });
-    const directory = await backend.directory(viewer, []);
-    expect(directory.people.some((person) => person.id === viewer.userId)).toBe(false);
+    const directory = await backend.directory(viewer, [GROUP_A]);
+    expect(directory.people.filter((person) => person.id === viewer.userId)).toEqual([
+      expect.objectContaining({ hidden: true, email: null, phone_mobile: null, birth_month: null, family_id: null }),
+    ]);
     expect(directory.households.flatMap((h) => h.members).some((member) => member.id === viewer.userId)).toBe(false);
     expect(directory.viewerFamilyId).toBe(HOUSEHOLD);
     expect(await backend.ownDirectoryEntry(viewer)).toEqual({ unlisted: true });

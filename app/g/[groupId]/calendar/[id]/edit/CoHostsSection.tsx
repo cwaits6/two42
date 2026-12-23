@@ -26,6 +26,8 @@ import {
   type HostPerson,
 } from "@/lib/events/coHosts";
 import { logError } from "@/lib/log";
+import { fillPeople, hiddenById, inGroup } from "@/lib/people/hiddenPeople";
+import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { displayName } from "@/lib/names";
 import { STORED_MEMBER_ROLES } from "@/lib/roles";
 import { mintSignedUrls } from "@/lib/storage/upload";
@@ -60,22 +62,32 @@ export function CoHostsSection({ groupId, eventId, makerId, coHosts, onChange, c
 
   const loadPeople = async () => {
     setPeopleFailed(false);
-    const { data, error } = await fetchAll((from, to) =>
-      supabase
-        .from("group_members")
-        .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
-        .eq("group_id", groupId)
-        .in("profiles.role", STORED_MEMBER_ROLES)
-        .order("profile_id")
-        .range(from, to),
-    );
+    const [{ data, error: membersError }, hidden] = await Promise.all([
+      fetchAll((from, to) =>
+        supabase
+          .from("group_members")
+          .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
+          .eq("group_id", groupId)
+          .in("profiles.role", STORED_MEMBER_ROLES)
+          .order("profile_id")
+          .range(from, to),
+      ),
+      fetchHiddenPeople(),
+    ]);
+    const error = membersError ?? hidden.error;
     if (error) {
       logError("Failed to load the group's members", error, { route: "/g/[groupId]/calendar/[id]/edit" });
       setPeopleFailed(true);
       return;
     }
     // The to-one embed reads as an array in the inferred type.
-    const rows = ((data ?? []) as unknown as { profiles: HostPerson }[]).map((row) => row.profiles).sort(byLastName);
+    const readable = ((data ?? []) as unknown as { profiles: HostPerson }[]).map((row) => row.profiles);
+    const hiddenHere = inGroup(hidden.data ?? [], groupId);
+    const rows = fillPeople(
+      readable,
+      hiddenHere.map((p) => p.id),
+      hiddenById(hiddenHere),
+    ).sort(byLastName);
     const signed = await mintSignedUrls(rows.map((r) => r.avatar_url));
     setPeople(rows.map((r, i) => ({ ...r, avatar_url: signed[i] })));
   };

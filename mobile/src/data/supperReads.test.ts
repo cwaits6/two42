@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
+import type { HiddenPerson } from "./hiddenPeople";
 import { has, ok, pagingClient } from "./recordingClient";
 import { currentRotation, loadRotationData, managesSupperClub, readNextSupper, readSupperClub, supperClubEnabled } from "./supperReads";
 import type { RotationRow } from "./supperTypes";
+import { hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1" } as Viewer;
@@ -57,7 +59,7 @@ type Answer = { data: unknown; error: unknown };
 type Call = { table: string; select: string; filters: [method: string, ...args: unknown[]][] };
 
 /** A client that answers each table's queries in the order given, recording what each one asked. */
-function stubClient(results: Record<string, Answer[]>) {
+function stubClient(results: Record<string, Answer[]>, hidden?: HiddenPerson[] | Answer) {
   const calls: Call[] = [];
   const left = Object.fromEntries(Object.entries(results).map(([table, answers]) => [table, [...answers]]));
   const query = (call: Call): unknown =>
@@ -82,6 +84,7 @@ function stubClient(results: Record<string, Answer[]>) {
       calls.push(call);
       return query(call);
     },
+    rpc: () => hiddenRpc(hidden),
   } as unknown as SupabaseClient;
   return { client, calls };
 }
@@ -122,6 +125,13 @@ describe("readNextSupper", () => {
     expect(everyCallInOrg(calls)).toBe(true);
     expect(calls.map((c) => c.select).join(" ")).not.toMatch(/email|\*/);
     expect(calls.find((c) => c.table === "suppers")!.filters).toContainEqual(["gt", "starts_at", NOW.toISOString()]);
+  });
+
+  it("names a hidden host", async () => {
+    const { client } = stubClient({ ...published, profiles: [rowsOf({ id: "u7", first_name: "Ava", last_name: "Lee", preferred_name: null })] }, [
+      hiddenPerson("u8", "Ruth", "Fixtureton"),
+    ]);
+    expect((await readNextSupper(client, member, "g1", NOW))?.hostNames).toBe("Ava and Ruth");
   });
 
   it("asks only for a published rotation and a seat the member still holds", async () => {
@@ -185,6 +195,21 @@ describe("readSupperClub", () => {
     const feed = calls.find((c) => c.table === "supper_feed_tokens")!;
     expect(feed.select).toBe("profile_id");
     expect(feed.filters).toContainEqual(["eq", "profile_id", "u1"]);
+  });
+
+  it("names a hidden person at a table, with no household to offer them by", async () => {
+    const { client } = stubClient(
+      {
+        supper_rotations: [rowsOf(rotationRow("published"))],
+        supper_party_members: [rowsOf({ party_id: "p1", profile_id: "u1" }, { party_id: "p2", profile_id: "h1" })],
+        profiles: [rowsOf({ id: "u1", first_name: "Henry", last_name: "Mockingham", preferred_name: null, suffix: null, family_id: "f1", role: "member" })],
+      },
+      [hiddenPerson("h1", "Ruth", "Fixtureton")],
+    );
+    expect((await readSupperClub(client, member, group, NOW)).tablePeople).toEqual([
+      { id: "u1", name: "Henry Mockingham", firstName: "Henry", familyId: "f1" },
+      { id: "h1", name: "Ruth Fixtureton", firstName: "Ruth", familyId: null },
+    ]);
   });
 
   it("leaves out a rotation whose status the app does not know", async () => {

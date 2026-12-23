@@ -143,7 +143,7 @@ export function wroteComment(
 }
 
 export interface OpenedComment {
-  view: Omit<PrayerCommentView, "first_name" | "last_name" | "preferred_name" | "suffix">;
+  view: Omit<PrayerCommentView, "first_name" | "last_name" | "preferred_name" | "suffix" | "hidden_writer">;
   /** For the name lookup only; never sent to the browser. Null on a hidden-name comment. */
   writerId: string | null;
 }

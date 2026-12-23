@@ -3,7 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { orderOf, pagedTestClient, rowsOf } from "@/lib/supabase/pagedTestClient";
 import { loadGroupPeople, loadPastTables, loadPeople, loadRotationData, loadRotationTitles, type RotationRow } from "./load";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("@/lib/log", () => ({ logError: vi.fn(), stepOf: (what: string) => what }));
 
 type Row = Record<string, string | null>;
@@ -196,5 +200,20 @@ describe("long lists", () => {
     });
 
     expect(await loadPeople(asClient(client), rowsOf(250, (i) => `p${i}`))).toBeNull();
+  });
+
+  it("names a hidden person, and returns null when hidden people couldn't be read", async () => {
+    const { client } = pagedTestClient({
+      tables: { profiles: (calls) => idsIn(calls).filter((id) => id !== "h1").map(profile) },
+    });
+    hidden = [hiddenPerson("h1"), hiddenPerson("not-asked-for")];
+    try {
+      const people = await loadPeople(asClient(client), ["p1", "h1"]);
+      expect(people?.map((p) => [p.id, p.firstName, p.familyId])).toEqual([["h1", "Hana", null], ["p1", "Sam", null]]);
+      hidden = null;
+      expect(await loadPeople(asClient(client), ["p1"])).toBeNull();
+    } finally {
+      hidden = [];
+    }
   });
 });

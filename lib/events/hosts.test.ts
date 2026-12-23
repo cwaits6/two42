@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 type Answer = { data: unknown; error: { code: string } | null };
 let rpc: Record<string, Answer>;
@@ -6,6 +8,8 @@ let row: Answer;
 const asked: string[] = [];
 const filters: [string, string][] = [];
 
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const chain = {
@@ -37,6 +41,7 @@ const no: Answer = { data: false, error: null };
 const failed: Answer = { data: null, error: { code: "57014" } };
 
 beforeEach(() => {
+  hidden = [];
   asked.length = 0;
   filters.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -83,6 +88,24 @@ describe("getEventHosts", () => {
 
   it("is null when the read fails", async () => {
     row = failed;
+    expect(await getEventHosts({ id: "g1" }, { id: "e1", series_id: null })).toBeNull();
+  });
+
+  it("names a hidden maker and co-host, and is null when hidden people couldn't be read", async () => {
+    row = {
+      data: { created_by: "u1", maker: null, event_hosts: [{ profile_id: "u2", person: null }] },
+      error: null,
+    };
+    hidden = [hiddenPerson("u1", { avatar_url: "m.jpg" }), hiddenPerson("u2", { avatar_url: "h.jpg" })];
+    const hosts = await getEventHosts({ id: "g1" }, { id: "e1", series_id: null });
+    expect(hosts?.maker).toEqual({
+      id: "u1",
+      person: expect.objectContaining({ first_name: "Hana", avatar_url: "signed:m.jpg" }),
+    });
+    expect(hosts?.coHosts).toEqual([
+      { id: "u2", person: expect.objectContaining({ first_name: "Hana", avatar_url: "signed:h.jpg" }) },
+    ]);
+    hidden = null;
     expect(await getEventHosts({ id: "g1" }, { id: "e1", series_id: null })).toBeNull();
   });
 });

@@ -300,6 +300,13 @@ describe("a person's member actions", () => {
     await withGroup(<PersonMemberActions person={person} groupId="g1" orgName="Sample Organization" />);
     expect(await screen.findByText("No account")).toBeTruthy();
   });
+
+  it("doesn't mark someone hidden, but keeps the leader's actions", async () => {
+    b.memberAdmin.mockResolvedValue(admin("member", true));
+    await withGroup(<PersonMemberActions person={{ ...(person as object), hidden: true } as never} groupId="g1" orgName="Sample Organization" />);
+    expect(await screen.findByLabelText("Member actions")).toBeTruthy();
+    expect(screen.queryByText("No account")).toBeNull();
+  });
 });
 
 describe("Edit member", () => {
@@ -320,8 +327,28 @@ describe("Edit member", () => {
     expect(screen.queryByText("Role")).toBeNull();
     await fireEvent.press(screen.getByText("Save"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
-    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Ann", phone: "(217) 555-0199" }));
+    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Ann", phone: "(217) 555-0199" }), false);
     expect(b.setMemberLabels).toHaveBeenCalledWith(viewer, "g1", "m2", ["l1"], []);
+  });
+
+  it("shows only the name of someone hidden who has no account", async () => {
+    mockParams = { personId: "p2", group: "g1" };
+    b.memberAdmin.mockResolvedValue({
+      memberships: [{ id: "m2", profileId: "p2", role: "member" }],
+      labels: [{ id: "l1", name: "Men", color: null }],
+      applied: {},
+      noAccount: ["p2"],
+    });
+    b.directory.mockResolvedValue({ people: [{ ...(person as object), hidden: true, email: null, phone_mobile: null }], orgName: "Sample Organization" } as never);
+    b.saveMemberWithoutAccount.mockResolvedValue(null);
+    await withGroup(<EditMember />);
+    await fireEvent.changeText(await screen.findByLabelText("First name *"), "Anna");
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.queryByLabelText("Phone")).toBeNull();
+    expect(screen.getByText("The name shows everywhere in Sample Organization. Labels are for Group A only.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Anna" }), true);
   });
 
   it("retries only what did not land", async () => {
@@ -526,7 +553,7 @@ describe("Details", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Turn on prayer team" }));
     const [title, message] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
     expect(title).toBe("Turn on Care Team?");
-    expect(message).toContain("Ann Lee\n2 more people not listed in the directory");
+    expect(message).toContain("Ann Lee\n2 more people whose names you can't see");
     await confirm("Turn on prayer team");
     expect(b.setPrayerTeam).toHaveBeenCalledWith(viewer, "g1", "t1");
     expect(await screen.findByText("Prayer team turned on.")).toBeTruthy();

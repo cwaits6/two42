@@ -6,6 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSupperFormat, isRotationStatus, type RotationStatus } from "@/lib/supperClub/labels";
 import type { SupperFormat, ShuffleParty } from "@/lib/supperClub/shuffle";
 import { logError } from "@/lib/log";
+import { fillPeople, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { displayName } from "@/lib/names";
 import type { Database, Tables } from "@/lib/supabase/database.types";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -236,12 +238,15 @@ type PersonRow = Pick<
   "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "family_id" | "role" | "has_login"
 >;
 
+/** These people by name. Someone hidden comes with no household, so pickers offer them alone. */
 export async function loadPeople(
   supabase: Client,
   ids: string[],
   { withSignInOnly = false }: { withSignInOnly?: boolean } = {}
 ): Promise<Person[] | null> {
   const unique = [...new Set(ids)];
+  const hidden = await readHiddenPeople();
+  if (!hidden) return null;
   const rows: PersonRow[] = [];
   for (let i = 0; i < unique.length; i += IDS_PER_READ) {
     const chunk = readList(
@@ -254,7 +259,7 @@ export async function loadPeople(
     if (!chunk) return null;
     rows.push(...chunk);
   }
-  return rows
+  return fillPeople(rows, unique, hiddenById(hidden))
     .filter((p) => p.role !== "pending" && (!withSignInOnly || p.has_login !== false))
     .map((p) => ({
       id: p.id,

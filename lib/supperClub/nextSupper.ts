@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getGroupSettings } from "@/lib/groups/settings";
 import { logError } from "@/lib/log";
+import { fillPeople, hiddenById, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import type { Database } from "@/lib/supabase/database.types";
 import { readList } from "@/lib/supabase/readList";
 import { formatAddress } from "@/lib/supperClub/ics";
@@ -30,7 +31,20 @@ export interface NextSupper {
  */
 export async function loadNextSupper(
   supabase: SupabaseClient<Database>,
-  { orgId, groupId, userId, now }: { orgId: string; groupId: string; userId: string; now: Date },
+  {
+    orgId,
+    groupId,
+    userId,
+    now,
+    hiddenPeople,
+  }: {
+    orgId: string;
+    groupId: string;
+    userId: string;
+    now: Date;
+    /** The viewer's hidden_group_people(); null when they couldn't be read. */
+    hiddenPeople: HiddenPerson[] | null;
+  },
 ): Promise<{ supper: NextSupper | null } | null> {
   const none = { supper: null };
   try {
@@ -137,7 +151,7 @@ export async function loadNextSupper(
   if (!isHost && read.hostMembers.length > 0) {
     const { data: hosts, error } = await supabase
       .from("profiles")
-      .select("id, first_name, preferred_name")
+      .select("id, first_name, last_name, preferred_name")
       .eq("org_id", orgId)
       .in(
         "id",
@@ -147,8 +161,14 @@ export async function loadNextSupper(
       logError("Failed to load the next supper's host names", error);
       return null;
     }
+    if (!hiddenPeople) return null;
+    const named = fillPeople(
+      hosts ?? [],
+      read.hostMembers.map((m) => m.profile_id),
+      hiddenById(hiddenPeople),
+    );
     hostNames =
-      partyName((hosts ?? []).map((p) => p.preferred_name?.trim() || p.first_name?.trim() || "").filter(Boolean)) ||
+      partyName(named.map((p) => p.preferred_name?.trim() || p.first_name?.trim() || "").filter(Boolean)) ||
       null;
   }
 

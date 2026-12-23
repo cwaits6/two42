@@ -174,8 +174,9 @@ select is(
 select columns_are('public', 'prayer_wall', array[
   'id', 'body', 'is_anonymous', 'is_answered', 'created_at', 'mine', 'first_name', 'last_name',
   'preferred_name', 'avatar_url', 'praying_count', 'i_am_praying', 'org_id', 'group_id',
-  'body_ciphertext', 'author_hash', 'suffix', 'audience', 'prayer_team_id', 'updated_at', 'can_moderate'
-], 'prayer_wall keeps its columns and has no author column');
+  'body_ciphertext', 'author_hash', 'suffix', 'audience', 'prayer_team_id', 'updated_at', 'can_moderate',
+  'hidden_author_id'
+], 'prayer_wall keeps its columns and names an author only by hidden_author_id');
 select is(
   (select count(*)::int
      from pg_depend d
@@ -342,6 +343,22 @@ select is(
   pg_temp.val('caleb.dummyfield@example.test',
     $q$select concat_ws('|', mine::text, first_name) from public.prayer_wall where id = 'aaaa0000-0000-0000-0000-0000000000b1'$q$),
   'false|Isaac', 'the household sees the name of an unlisted by-name author');
+-- Who posted by name reaches the group through a column of its own, which an
+-- installed app doesn't read.
+create function pg_temp.hidden_author(_reader text, _row text) returns text language sql as $$
+  select pg_temp.val(_reader, format(
+    'select hidden_author_id::text from public.prayer_wall where id = ''aaaa0000-0000-0000-0000-0000000000%s''', _row));
+$$;
+select is(pg_temp.hidden_author('leo.loremsworth@example.test', 'b1'), pg_temp.uid('isaac.seedly@example.test')::text,
+  'someone in the group learns which hidden person posted by name');
+select is(pg_temp.hidden_author('leo.loremsworth@example.test', row_key), '<null>',
+  'and never who posted anonymous request ' || row_key)
+from unnest(array['a1', 'a2', 'e1', 'f1']) row_key;
+select is(pg_temp.val('leo.loremsworth@example.test', format(
+    'select public.prayer_request_hidden_author(''aaaa0000-0000-0000-0000-0000000000%s'')', row_key)), '<null>',
+  'nor from the helper behind it, on ' || row_key)
+from unnest(array['a1', 'a2', 'e1', 'f1']) row_key;
+select is(pg_temp.hidden_author('admin@local.dev', 'b1'), '<null>', 'a church admin has the name already');
 update public.profiles set is_unlisted = false where email = 'isaac.seedly@example.test';
 
 -- An author who left the group: the directory rule hides their name from the
@@ -363,6 +380,10 @@ select is(
   pg_temp.val('caleb.dummyfield@example.test',
     $q$select concat_ws('|', mine::text, first_name) from public.prayer_wall where id = 'aaaa0000-0000-0000-0000-0000000000b1'$q$),
   'false', 'a member sees no name for a by-name author they share no group with');
+update public.profiles set is_unlisted = true where email = 'isaac.seedly@example.test';
+select is(pg_temp.hidden_author('caleb.dummyfield@example.test', 'b1'), '<null>',
+  'nor the id of a hidden one who left their last shared group');
+update public.profiles set is_unlisted = false where email = 'isaac.seedly@example.test';
 insert into public.group_members (org_id, group_id, profile_id, role)
 select org_id, 'c0000000-0000-0000-0000-00000000000b', id, 'member'
   from public.profiles where email = 'isaac.seedly@example.test';
@@ -575,8 +596,9 @@ select is(
       and has_function_privilege('authenticated', p.oid, 'execute')),
   -- can_moderate_prayer_request answers true only on a request the caller can already read;
   -- content_report_delete returns nothing of the row and refuses anyone but a church admin.
-  array['can_moderate_prayer_request', 'content_report_delete', 'prayer_request_visible_author'],
-  'the author helper, the moderation check and the church admin''s report delete are the only definer functions a member can call that read prayer rows');
+  array['can_moderate_prayer_request', 'content_report_delete', 'prayer_request_hidden_author',
+    'prayer_request_visible_author'],
+  'the author helpers, the moderation check and the church admin''s report delete are the only definer functions a member can call that read prayer rows');
 
 -- Home dates an answered prayer by this column, which prayer_wall does not carry.
 select matches(

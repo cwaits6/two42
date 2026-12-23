@@ -110,7 +110,7 @@ test("a leader of two groups is offered only the current group's members in both
   }
 });
 
-test("a church admin is offered only the current group's listed members, not everyone they can read", async ({ browser }) => {
+test("a church admin is offered only the current group's members, a hidden one included, not everyone they can read", async ({ browser }) => {
   const baseURL = test.info().project.use.baseURL!;
   const admin = await openAs(browser, baseURL, "admin");
   try {
@@ -126,7 +126,7 @@ test("a church admin is offered only the current group's listed members, not eve
     for (const label of [RECIPIENT, SECOND_PERSON]) {
       const names = await optionsIn(admin.page, label);
       expect(names).toContain("Mia Fakeworth");
-      expect(names).not.toContain(UNLISTED_PERSON.name);
+      expect(names).toContain(UNLISTED_PERSON.name);
       expect(names).not.toContain(PERSONAS.oneGroup.name);
       expect(names).not.toContain(PERSONAS.leadsC.name);
       expect(names).not.toContain(OTHER_PERSON.name);

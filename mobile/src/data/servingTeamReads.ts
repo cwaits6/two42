@@ -5,6 +5,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { personName } from "@/shared/servingDisplay";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
 import type {
   ServingStatsRead,
   ServingTeamRow,
@@ -29,7 +30,12 @@ function fail(what: string, error: unknown, route: string, step: string): never 
   throw new ReadError(logError(what, error, { route, step }));
 }
 
-type RosterProfile = Omit<TeamRosterPerson, "has_login"> & { role: string | null; has_login: boolean | null };
+/** A hidden person has no role or household role to read. */
+type RosterProfile = Omit<TeamRosterPerson, "has_login" | "relationship"> & {
+  role?: string | null;
+  relationship?: string | null;
+  has_login: boolean | null;
+};
 
 const byName = (a: TeamRosterPerson, b: TeamRosterPerson) => personName(a).localeCompare(personName(b));
 
@@ -42,7 +48,7 @@ function person(p: RosterProfile): TeamRosterPerson {
     suffix: p.suffix,
     avatar_url: p.avatar_url,
     family_id: p.family_id,
-    relationship: p.relationship,
+    relationship: p.relationship ?? null,
     has_login: p.has_login !== false,
   };
 }
@@ -82,7 +88,8 @@ export async function readPermissionTeamIds(client: SupabaseClient, viewer: View
 /**
  * Who is on the team and who in the group could be added, as the team page's
  * roster lists them. Pending profiles never signed in and are left out; a
- * null embed is a profile the viewer may not read, counted as hidden.
+ * null embed is a profile the viewer may not read, named when they share a
+ * group with the viewer and otherwise counted as hidden.
  */
 export async function readTeamRoster(
   client: SupabaseClient,
@@ -90,11 +97,11 @@ export async function readTeamRoster(
   group: GroupMembership,
   teamId: string,
 ): Promise<TeamRosterRead> {
-  const [members, groupRows] = await Promise.all([
+  const [members, groupRows, hiddenPeople] = await Promise.all([
     fetchAll((from, to) =>
       client
         .from("team_members")
-        .select(`is_leader, ${ROSTER_PROFILE}`)
+        .select(`is_leader, profile_id, ${ROSTER_PROFILE}`)
         .eq("org_id", viewer.orgId)
         .eq("team_id", teamId)
         .order("profile_id")
@@ -103,31 +110,35 @@ export async function readTeamRoster(
     fetchAll((from, to) =>
       client
         .from("group_members")
-        .select(ROSTER_PROFILE)
+        .select(`profile_id, ${ROSTER_PROFILE}`)
         .eq("org_id", viewer.orgId)
         .eq("group_id", group.groupId)
         .order("profile_id")
         .range(from, to),
     ),
+    fetchHiddenPeople(client),
   ]);
   if (members.error) fail("Team roster read failed", members.error, TEAM_ROUTE, "team_members");
   if (groupRows.error) fail("Team roster group read failed", groupRows.error, TEAM_ROUTE, "group_members");
+  if (hiddenPeople.error) fail("Team roster read failed", hiddenPeople.error, TEAM_ROUTE, "hidden_group_people");
+  const hidden = hiddenById(hiddenPeople.data);
 
   const onTeam = new Set<string>();
   const rosterMembers: TeamRosterMember[] = [];
   let hiddenCount = 0;
-  for (const row of (members.data ?? []) as unknown as { is_leader: boolean; profiles: RosterProfile | null }[]) {
-    if (!row.profiles) {
+  for (const row of (members.data ?? []) as unknown as { is_leader: boolean; profile_id: string; profiles: RosterProfile | null }[]) {
+    const p = fillPerson(row.profiles, row.profile_id, hidden);
+    if (!p) {
       hiddenCount += 1;
       continue;
     }
-    onTeam.add(row.profiles.id);
-    if (row.profiles.role === "pending") continue;
-    rosterMembers.push({ ...person(row.profiles), is_leader: row.is_leader === true });
+    onTeam.add(p.id);
+    if (p.role === "pending") continue;
+    rosterMembers.push({ ...person(p), is_leader: row.is_leader === true });
   }
   const candidates: TeamRosterPerson[] = [];
-  for (const row of (groupRows.data ?? []) as unknown as { profiles: RosterProfile | null }[]) {
-    const p = row.profiles;
+  for (const row of (groupRows.data ?? []) as unknown as { profile_id: string; profiles: RosterProfile | null }[]) {
+    const p = fillPerson(row.profiles, row.profile_id, hidden);
     if (!p || p.role === "pending" || onTeam.has(p.id)) continue;
     candidates.push(person(p));
   }
@@ -264,31 +275,36 @@ export async function readServingStats(
   }));
   if (teams.length === 0) return { teams, rows: [] };
 
-  const signups = await fetchAll((from, to) => {
-    let query = client
-      .from("serving_signups")
-      .select("id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))")
-      .eq("org_id", viewer.orgId)
-      .in(
-        "team_id",
-        teams.map((t) => t.team_id),
-      );
-    if (start) query = query.gte("service_date", start);
-    if (end) query = query.lte("service_date", end);
-    return query.order("service_date", { ascending: false }).order("id").range(from, to);
-  });
+  const [signups, hiddenPeople] = await Promise.all([
+    fetchAll((from, to) => {
+      let query = client
+        .from("serving_signups")
+        .select("id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))")
+        .eq("org_id", viewer.orgId)
+        .in(
+          "team_id",
+          teams.map((t) => t.team_id),
+        );
+      if (start) query = query.gte("service_date", start);
+      if (end) query = query.lte("service_date", end);
+      return query.order("service_date", { ascending: false }).order("id").range(from, to);
+    }),
+    fetchHiddenPeople(client),
+  ]);
   if (signups.error) fail("Serving history read failed", signups.error, TEAMS_ROUTE, "stats_signups");
-  return { teams, rows: servingTally((signups.data ?? []) as unknown as StatsSignup[]) };
+  if (hiddenPeople.error) fail("Serving history read failed", hiddenPeople.error, TEAMS_ROUTE, "hidden_group_people");
+  return { teams, rows: servingTally((signups.data ?? []) as unknown as StatsSignup[], hiddenById(hiddenPeople.data)) };
 }
 
 /** Each attendee's turns by team, most first, then by name. */
-export function servingTally(signups: StatsSignup[]): ServingStatsRead["rows"] {
+export function servingTally(signups: StatsSignup[], hidden: HiddenById = NO_HIDDEN_PEOPLE): ServingStatsRead["rows"] {
   const counts = new Map<string, Map<string, number>>();
   const names = new Map<string, string>();
   for (const signup of signups) {
     for (const a of signup.serving_signup_attendees ?? []) {
-      if (!a.profiles) continue;
-      if (!names.has(a.profile_id)) names.set(a.profile_id, personName(a.profiles));
+      const person = fillPerson(a.profiles, a.profile_id, hidden);
+      if (!person) continue;
+      if (!names.has(a.profile_id)) names.set(a.profile_id, personName(person));
       const byTeam = counts.get(a.profile_id) ?? new Map<string, number>();
       byTeam.set(signup.team_id, (byTeam.get(signup.team_id) ?? 0) + 1);
       counts.set(a.profile_id, byTeam);

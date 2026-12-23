@@ -582,6 +582,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       async profiles(_org, wanted) {
         if (!online.value) return null;
+        calls.push("profiles");
         const found = new Map<string, ChatPerson>();
         for (const id of wanted) {
           const p = people[id];
@@ -660,6 +661,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     storageFor,
     churchRemoves,
     deleteAccount: (id: string) => delete people[id],
+    /** Gives someone a name the readers can see, as a hidden person joining a shared group does. */
+    setName: (id: string, first: string, last: string) => (people[id] = { first, last }),
   };
 }
 

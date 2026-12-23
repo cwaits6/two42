@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { siteConfig } from "@/lib/config";
 import { inviteUrl } from "@/lib/groups/invites";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -11,7 +12,7 @@ const INVITE = {
   id: "44444444-4444-4444-8444-444444444444",
   group_id: "group-1",
   token: "55555555-5555-4555-8555-555555555555",
-  created_by: null,
+  created_by: null as string | null,
   created_at: "2026-11-01T00:00:00Z",
   expires_at: null,
   max_uses: null,
@@ -53,10 +54,18 @@ function chain(result: () => unknown) {
   return builder;
 }
 const supabase = {
-  from: () => chain(() => ({ data: [{ ...stored.invite }, ...stored.others.map((o) => ({ ...o }))], error: null })),
+  from: (table: string) =>
+    chain(() =>
+      table === "profiles"
+        ? { data: [], error: null }
+        : { data: [{ ...stored.invite }, ...stored.others.map((o) => ({ ...o }))], error: null },
+    ),
   auth: { getUser: vi.fn() },
 };
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => supabase }));
+vi.mock("@/lib/people/hiddenPeopleClient", () => ({
+  fetchHiddenPeople: async () => ({ data: [hiddenPerson("hana")], error: null }),
+}));
 vi.mock("@/lib/supabase/fetchAll", () => ({ fetchAll: async () => ({ data: stored.uses, error: null }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
@@ -108,6 +117,14 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+});
+
+describe("InviteLinksManager — who made a link", () => {
+  it("names a hidden person", async () => {
+    stored.invite = { ...INVITE, created_by: "hana" };
+    await mount();
+    expect(document.body.textContent).toContain("Hana Hidden");
+  });
 });
 
 describe("InviteLinksManager — revoking", () => {

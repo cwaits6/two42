@@ -18,6 +18,9 @@ import { requireActiveGroup } from "@/lib/groups/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { readList } from "@/lib/supabase/readList";
 import { groupPath } from "@/lib/groups/active";
+import { hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
+import { withListedPeople } from "@/lib/groups/leadership";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { logError } from "@/lib/log";
 
@@ -41,7 +44,7 @@ export default async function AboutGroupPage({
     .single();
   if (!profile || profile.role === "pending") redirect("/dashboard");
 
-  const [aboutRead, teachersRead] = await Promise.all([
+  const [aboutRead, teachersRead, hiddenPeople] = await Promise.all([
     supabase.from("about_page").select("*").eq("group_id", group.id).maybeSingle(),
     supabase
       .from("class_teachers")
@@ -51,6 +54,7 @@ export default async function AboutGroupPage({
       .eq("group_id", group.id)
       .order("sort_order")
       .order("created_at"),
+    readHiddenPeople(),
   ]);
 
   const isLeader = group.role === "leader";
@@ -64,7 +68,8 @@ export default async function AboutGroupPage({
     </Button>
   ) : undefined;
 
-  const teacherRows = readList<ClassTeacherWithProfile>(teachersRead, "the group's leadership");
+  const teachers = readList<ClassTeacherWithProfile>(teachersRead, "the group's leadership");
+  const teacherRows = teachers && hiddenPeople && withListedPeople(teachers, hiddenById(hiddenPeople));
   if (aboutRead.error) {
     logError("Failed to load the group's summary", aboutRead.error, { route: "/g/[groupId]/about" });
   }

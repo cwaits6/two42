@@ -5,10 +5,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError } from "@/log";
 import { failureMessage } from "@/shared/errorCopy";
-import { toWallRow } from "@/shared/prayer";
+import { toWallRow, withHiddenAuthor } from "@/shared/prayer";
+import { withHiddenWriter } from "@/shared/prayerComments";
 
 import { ReadError, type CommentPosted, type WriteResult } from "./backend";
-import type { NewPrayerComment, PrayerBoard, PrayerComment, PrayerTeam, Viewer } from "./types";
+import type { NewPrayerComment, PrayerBoard, PrayerComment, PrayerTeam, PrayerWallRow, Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/prayer/requests";
 
@@ -18,8 +19,23 @@ const isObject = (value: unknown): value is Json => !!value && typeof value === 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
+const nameOf = (raw: Json) => ({
+  first_name: textOrNull(raw.first_name),
+  last_name: textOrNull(raw.last_name),
+  preferred_name: textOrNull(raw.preferred_name),
+  suffix: textOrNull(raw.suffix),
+});
+
+function toRequest(raw: Json): PrayerWallRow {
+  const hidden = raw.hidden_author;
+  return withHiddenAuthor({
+    ...toWallRow(raw),
+    hidden_author: isObject(hidden) ? { ...nameOf(hidden), avatar_url: textOrNull(hidden.avatar_url) } : null,
+  });
+}
+
 function toComment(raw: Json): PrayerComment {
-  return {
+  return withHiddenWriter({
     id: text(raw.id),
     request_id: text(raw.request_id),
     body: text(raw.body),
@@ -28,11 +44,9 @@ function toComment(raw: Json): PrayerComment {
     created_at: text(raw.created_at),
     mine: raw.mine === true,
     can_delete: raw.can_delete === true,
-    first_name: textOrNull(raw.first_name),
-    last_name: textOrNull(raw.last_name),
-    preferred_name: textOrNull(raw.preferred_name),
-    suffix: textOrNull(raw.suffix),
-  };
+    ...nameOf(raw),
+    hidden_writer: isObject(raw.hidden_writer) ? nameOf(raw.hidden_writer) : null,
+  });
 }
 
 /**
@@ -50,7 +64,7 @@ export function toPrayerBoard(body: unknown): PrayerBoard | null {
         ]),
       )
     : null;
-  return { requests: body.requests.filter(isObject).map(toWallRow), comments };
+  return { requests: body.requests.filter(isObject).map(toRequest), comments };
 }
 
 async function accessToken(client: SupabaseClient): Promise<string | null> {

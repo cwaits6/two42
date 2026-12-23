@@ -14,6 +14,8 @@ import { TeamDot } from "@/components/serving/TeamDot";
 import { formatServingDate, teamServiceDates, todayIn } from "@/lib/serving/dates";
 import { personName } from "@/lib/serving/display";
 import { groupPath } from "@/lib/groups/active";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
 import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
@@ -28,6 +30,7 @@ export const generateMetadata = groupPageTitle("Serving");
 // PostgREST embeds the joined profile as a to-one object.
 type RosterRow = {
   team_id: string;
+  profile_id: string;
   is_leader: boolean;
   profiles: Omit<RosterMember, "is_leader"> & { role: string | null } | null;
 };
@@ -76,13 +79,13 @@ export default async function ServingPage({
   );
   const teamIds = (teams ?? []).map((t) => t.id);
 
-  const [settingsRead, rosterRead, membershipRead, signupRead] = await Promise.all([
+  const [settingsRead, rosterRead, membershipRead, signupRead, hiddenPeople] = await Promise.all([
     supabase.from("serving_team_settings").select("*").in("team_id", teamIds),
     fetchAll((from, to) =>
       supabase
         .from("team_members")
         .select(
-          "team_id, is_leader, profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url)"
+          "team_id, profile_id, is_leader, profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url)"
         )
         .in("team_id", teamIds)
         .order("team_id")
@@ -104,9 +107,11 @@ export default async function ServingPage({
         .order("service_date")
         .range(from, to)
     ),
+    readHiddenPeople(),
   ]);
   const settingsRows = readList(settingsRead, "serving team settings") as ServingTeamSettings[] | null;
-  const rosterList = readList(rosterRead, "team rosters") as unknown as RosterRow[] | null;
+  const rosterRows = readList(rosterRead, "team rosters") as unknown as RosterRow[] | null;
+  const rosterList = rosterRows && hiddenPeople && fillProfiles(rosterRows, hiddenById(hiddenPeople));
   const memberships = readList(membershipRead, "own team memberships");
   const signups = readList(signupRead, "upcoming serving signups");
 
@@ -138,7 +143,7 @@ export default async function ServingPage({
     if (r.profiles) r.profiles.avatar_url = signedAvatars[i];
   });
 
-  // Roster per team (RLS already hides unlisted / non-member profiles).
+  // Roster per team (RLS already hides everyone else the viewer can't be told of).
   // Team leads float to the top, then alphabetical by name.
   const rosters = new Map<string, RosterMember[]>();
   for (const row of rosterList) {

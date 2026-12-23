@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
 import { canManageFund, giveFunds, hiddenFunds, managesGiving, readGive, type FundMethodRow, type FundRow, type HiddenFundRow } from "./giving";
+import type { HiddenPerson } from "./hiddenPeople";
+import { hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -41,7 +43,7 @@ const method = (fields: Partial<FundMethodRow> = {}): FundMethodRow => ({
 
 type Result = { data: unknown; error: unknown };
 
-function stubClient(results: Record<string, Result>) {
+function stubClient(results: Record<string, Result>, hidden?: HiddenPerson[] | Result) {
   const calls: unknown[][] = [];
   const client = {
     from(table: string) {
@@ -60,6 +62,7 @@ function stubClient(results: Record<string, Result>) {
       };
       return query;
     },
+    rpc: () => hiddenRpc(hidden),
   } as unknown as SupabaseClient;
   /** The calls made on one table's query, in order. */
   const on = (table: string) => {
@@ -152,6 +155,30 @@ describe("readGive", () => {
       ["eq", "group_id", "g1"],
       ["in", "fund_id", ["f1"]],
     ]);
+  });
+
+  it("shows a fund that goes to hidden people, with their names and photos", async () => {
+    const row = fund({ steward_id: "h1", steward: null, co_steward_id: "h2", co_steward: null });
+    const { client } = stubClient(results({ giving_funds: ok([row]) }), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+      hiddenPerson("h2", "Rita", "Quill"),
+    ]);
+    const { funds } = await readGive(client, viewer, group(), NOW);
+    expect(funds[0].stewardNames).toBe("Ruth & Rita Quill");
+    expect(funds[0].stewards.map((s) => s.photo)).toEqual(["stored/h1.jpg", "stored/h2.jpg"]);
+  });
+
+  it("names the hidden person a paused fund goes to", async () => {
+    const row = fund({ steward_id: "h1", steward: null, needs_review: true });
+    const { client } = stubClient(results({ giving_funds: ok([row]) }), [hiddenPerson("h1", "Ruth", "Fixtureton")]);
+    const read = await readGive(client, viewer, group(["giving"]), NOW);
+    expect(read.funds).toEqual([]);
+    expect(read.hidden?.map((f) => f.stewardName)).toEqual(["Ruth Fixtureton"]);
+  });
+
+  it("fails when the hidden people can't be read, rather than leave their funds out", async () => {
+    const { client } = stubClient(results(), { data: null, error: { message: "boom" } });
+    await expect(readGive(client, viewer, group(), NOW)).rejects.toBeInstanceOf(ReadError);
   });
 
   it("doesn't read methods when the group has no funds", async () => {

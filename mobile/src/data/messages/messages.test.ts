@@ -751,6 +751,55 @@ describe("what the phone keeps", () => {
   });
 });
 
+describe("a name the viewer can no longer see", () => {
+  const hideBen = (c: ReturnType<typeof church>) => c.deleteAccount(BEN);
+
+  it("goes from the list and the open conversation when the list is read again, and comes back", async () => {
+    const { c, a, ann, annSide } = await talking();
+    expect((await a.conversations(ann.viewer))[0].title).toBe("Ben Ortiz");
+    hideBen(c);
+    expect((await a.conversations(ann.viewer))[0].title).toBe(DELETED_MEMBER);
+    expect(annSide.get().title).toBe(DELETED_MEMBER);
+    c.setName(BEN, "Ben", "Ortiz");
+    expect((await a.conversations(ann.viewer))[0].title).toBe("Ben Ortiz");
+    expect(annSide.get().people.map((p) => p.name)).toEqual(["Ben Ortiz"]);
+  });
+
+  it("goes when the conversation is opened again, without the list", async () => {
+    const { c, a, ann, id, annSide } = await talking();
+    annSide.close();
+    hideBen(c);
+    const again = await a.openConversation(ann.viewer, id);
+    await settled();
+    expect(again.get().title).toBe(DELETED_MEMBER);
+  });
+
+  it("goes when the app comes back to the front, and the list is told", async () => {
+    const { c, a, ann, annSide } = await talking();
+    const changes = jest.fn();
+    const stop = a.watchMessages(ann.viewer, changes);
+    await settled();
+    ann.setActive(false);
+    hideBen(c);
+    changes.mockClear();
+    ann.setActive(true);
+    await settled();
+    expect(annSide.get().title).toBe(DELETED_MEMBER);
+    expect(changes).toHaveBeenCalled();
+    stop();
+  });
+
+  it("stays while names can't be read", async () => {
+    const { c, a, ann, id, annSide } = await talking();
+    annSide.close();
+    hideBen(c);
+    ann.online.value = false;
+    const again = await a.openConversation(ann.viewer, id);
+    await settled();
+    expect(again.get().title).toBe("Ben Ortiz");
+  });
+});
+
 describe("live delivery", () => {
   it("listens only while the app is in front, and catches up on return", async () => {
     const { c, a, ann, annSide, benSide } = await talking();

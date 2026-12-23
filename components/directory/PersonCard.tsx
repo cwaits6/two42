@@ -84,7 +84,8 @@ interface PersonCardProps {
 
 /**
  * Person detail: contact info plus a save-to-contacts action. Rendered in
- * the directory detail panels and the profile page's directory preview.
+ * the directory detail panels and the profile page's directory preview. For
+ * someone who hides their details it holds the name, the photo and the menu.
  */
 export function PersonCard({ profile, family, viewerId, groupId }: PersonCardProps) {
   const address = resolveAddress(profile, family);
@@ -96,12 +97,13 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
   // Anyone else listed can be reported; only someone who can sign in posts, has the app to be messaged in, or can be blocked.
   const otherPerson = viewerId !== undefined && profile.id !== viewerId && profile.role !== "pending";
   const otherAccount = otherPerson && profile.has_login !== false;
-  const canMessage = messagesOn && otherAccount;
+  const canMessage = messagesOn && otherAccount && !profile.hidden;
   const { blocked, failed: blockReadFailed, retry, block, unblock } = useBlocked(otherAccount ? profile.id : null);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const menuButton = useRef<HTMLElement | null>(null);
   const [confirmingBlock, setConfirmingBlock] = useState(false);
   const name = firstName(profile);
+  const ownEntry = isOwnEntry(profile, viewerId);
   const menu: ContentMenuItem[] = otherPerson
     ? [
         {
@@ -145,7 +147,8 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
           <h2 className="font-serif text-2xl md:text-3xl font-medium leading-tight text-foreground">
             {displayName(profile)}
           </h2>
-          {profile.preferred_name &&
+          {!profile.hidden &&
+            profile.preferred_name &&
             profile.first_name &&
             profile.preferred_name !== profile.first_name && (
               <p className="text-base text-muted-foreground">
@@ -165,7 +168,7 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
               {relLabel(profile.relationship)}
             </Badge>
           )}
-          {profile.has_login === false && (
+          {profile.has_login === false && !profile.hidden && (
             <div className="mt-1">
               <NoAccountBadge className="text-base" />
             </div>
@@ -198,163 +201,171 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
         </div>
       )}
 
-      {/* Groups */}
-      {profile.groups && profile.groups.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {profile.groups.map((g) => (
-            <GroupBadge key={g.id} group={g} />
-          ))}
-        </div>
+      {!profile.hidden && (
+        <>
+          {/* Groups */}
+          {profile.groups && profile.groups.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {profile.groups.map((g) => (
+                <GroupBadge key={g.id} group={g} />
+              ))}
+            </div>
+          )}
+
+          <div>
+            {/* Phones */}
+            {profile.phone_mobile && (
+              <div className="flex items-center gap-3 py-1.5">
+                <Phone className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <a href={`tel:${profile.phone_mobile}`} className={telLink}>
+                  {formatPhone(profile.phone_mobile)}
+                </a>
+                <span className="text-base text-muted-foreground">mobile</span>
+                <a
+                  href={`sms:${profile.phone_mobile}`}
+                  className="ml-auto flex min-h-11 items-center gap-1.5 text-brand-primary-text hover:text-foreground"
+                >
+                  <MessageSquare className="h-5 w-5" aria-hidden="true" />
+                  <span className="text-base font-medium">Text</span>
+                </a>
+              </div>
+            )}
+            {profile.phone_home && (
+              <ContactLine icon={Home} kind="home">
+                <a href={`tel:${profile.phone_home}`} className={telLink}>
+                  {formatPhone(profile.phone_home)}
+                </a>
+              </ContactLine>
+            )}
+            {family?.phone_home && showsHouseholdPhone(profile, family) && (
+              <ContactLine icon={Home} kind={householdPhoneLabel(family)}>
+                <a href={`tel:${family.phone_home}`} className={telLink}>
+                  {formatPhone(family.phone_home)}
+                </a>
+              </ContactLine>
+            )}
+            {profile.phone_work && (
+              <ContactLine icon={Briefcase} kind="work">
+                <a href={`tel:${profile.phone_work}`} className={telLink}>
+                  {formatPhone(profile.phone_work)}
+                </a>
+              </ContactLine>
+            )}
+
+            {/* Email */}
+            {profile.email && (
+              <ContactLine icon={Mail}>
+                <a href={mailtoHref(profile.email)} className={`${contactLink} break-all`}>
+                  {profile.email}
+                </a>
+              </ContactLine>
+            )}
+
+            {profile.work_email && (
+              <ContactLine icon={Mail} kind="Work email">
+                <a href={mailtoHref(profile.work_email)} className={`${contactLink} break-all`}>
+                  {profile.work_email}
+                </a>
+              </ContactLine>
+            )}
+
+            {website && (
+              <ContactLine icon={Globe} kind={websiteLabel(profile.website_kind)}>
+                <a href={website} target="_blank" rel="noopener noreferrer" className={`${contactLink} break-all`}>
+                  {websiteDomain(website)}
+                </a>
+              </ContactLine>
+            )}
+
+            {/* Built on the server from the username, so the link is always on the service's own domain. */}
+            {profile.social_profiles?.map((social) => (
+              <ContactLine key={social.service} icon={Link2} kind={social.name}>
+                <a href={social.url} target="_blank" rel="noopener noreferrer" className={`${contactLink} break-all`}>
+                  {social.username}
+                </a>
+              </ContactLine>
+            ))}
+
+            <LiveUnavailableNote />
+
+            {/* Address */}
+            {addressUnavailable && <ContactLine icon={MapPin}>Address — {NOT_AVAILABLE}</ContactLine>}
+            {address && (
+              <ContactLine icon={MapPin} alignTop>
+                <span>
+                  {address.line1}
+                  {address.line2 && (
+                    <>
+                      <br />
+                      {address.line2}
+                    </>
+                  )}
+                  <br />
+                  {address.city}
+                  {address.state && `, ${address.state}`}
+                  {address.postal && ` ${address.postal}`}
+                </span>
+              </ContactLine>
+            )}
+
+            {/* Birthday */}
+            {hasBirthday ? (
+              <ContactLine icon={Cake}>
+                Birthday — {formatBirthdayShort(profile.birth_month!, profile.birth_day!)}
+                {ownBirthday && birthdaySlot?.state === "shown" && <LiveHideButton field="birthday" hidden={false} />}
+              </ContactLine>
+            ) : birthdaySlot?.state === "unavailable" ? (
+              <ContactLine icon={Cake}>Birthday — {NOT_AVAILABLE}</ContactLine>
+            ) : ownBirthday && birthdaySlot?.state === "hidden" ? (
+              <ContactLine icon={Cake}>
+                Birthday — not shown in the directory
+                <LiveHideButton field="birthday" hidden />
+              </ContactLine>
+            ) : null}
+
+            {/* Occupation */}
+            {(profile.occupation || profile.employer) && (
+              <ContactLine icon={Briefcase} alignTop>
+                <span>
+                  {profile.occupation}
+                  {profile.employer && (
+                    <span className="block text-base text-muted-foreground">
+                      {profile.employer}
+                    </span>
+                  )}
+                </span>
+              </ContactLine>
+            )}
+          </div>
+        </>
       )}
 
-      <div>
-        {/* Phones */}
-        {profile.phone_mobile && (
-          <div className="flex items-center gap-3 py-1.5">
-            <Phone className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <a href={`tel:${profile.phone_mobile}`} className={telLink}>
-              {formatPhone(profile.phone_mobile)}
-            </a>
-            <span className="text-base text-muted-foreground">mobile</span>
-            <a
-              href={`sms:${profile.phone_mobile}`}
-              className="ml-auto flex min-h-11 items-center gap-1.5 text-brand-primary-text hover:text-foreground"
+      {(ownEntry || !profile.hidden) && (
+        <div className="flex flex-wrap gap-3 pt-3 border-t border-border">
+          {ownEntry && (
+            <Link href={EDIT_MY_DETAILS_HREF} className={buttonVariants()}>
+              <Pencil aria-hidden="true" />
+              Edit my details
+            </Link>
+          )}
+          {canMessage && (
+            <Link href={messagesHref({ with: profile.id })} className={buttonVariants({ variant: "outline" })}>
+              <MessageCircle aria-hidden="true" />
+              Message
+            </Link>
+          )}
+          {!profile.hidden && (
+            <Button
+              variant="outline"
+              onClick={() => downloadVCard(profile.id, groupId)}
+              className="gap-2 text-brand-primary-text"
             >
-              <MessageSquare className="h-5 w-5" aria-hidden="true" />
-              <span className="text-base font-medium">Text</span>
-            </a>
-          </div>
-        )}
-        {profile.phone_home && (
-          <ContactLine icon={Home} kind="home">
-            <a href={`tel:${profile.phone_home}`} className={telLink}>
-              {formatPhone(profile.phone_home)}
-            </a>
-          </ContactLine>
-        )}
-        {family?.phone_home && showsHouseholdPhone(profile, family) && (
-          <ContactLine icon={Home} kind={householdPhoneLabel(family)}>
-            <a href={`tel:${family.phone_home}`} className={telLink}>
-              {formatPhone(family.phone_home)}
-            </a>
-          </ContactLine>
-        )}
-        {profile.phone_work && (
-          <ContactLine icon={Briefcase} kind="work">
-            <a href={`tel:${profile.phone_work}`} className={telLink}>
-              {formatPhone(profile.phone_work)}
-            </a>
-          </ContactLine>
-        )}
-
-        {/* Email */}
-        {profile.email && (
-          <ContactLine icon={Mail}>
-            <a href={mailtoHref(profile.email)} className={`${contactLink} break-all`}>
-              {profile.email}
-            </a>
-          </ContactLine>
-        )}
-
-        {profile.work_email && (
-          <ContactLine icon={Mail} kind="Work email">
-            <a href={mailtoHref(profile.work_email)} className={`${contactLink} break-all`}>
-              {profile.work_email}
-            </a>
-          </ContactLine>
-        )}
-
-        {website && (
-          <ContactLine icon={Globe} kind={websiteLabel(profile.website_kind)}>
-            <a href={website} target="_blank" rel="noopener noreferrer" className={`${contactLink} break-all`}>
-              {websiteDomain(website)}
-            </a>
-          </ContactLine>
-        )}
-
-        {/* Built on the server from the username, so the link is always on the service's own domain. */}
-        {profile.social_profiles?.map((social) => (
-          <ContactLine key={social.service} icon={Link2} kind={social.name}>
-            <a href={social.url} target="_blank" rel="noopener noreferrer" className={`${contactLink} break-all`}>
-              {social.username}
-            </a>
-          </ContactLine>
-        ))}
-
-        <LiveUnavailableNote />
-
-        {/* Address */}
-        {addressUnavailable && <ContactLine icon={MapPin}>Address — {NOT_AVAILABLE}</ContactLine>}
-        {address && (
-          <ContactLine icon={MapPin} alignTop>
-            <span>
-              {address.line1}
-              {address.line2 && (
-                <>
-                  <br />
-                  {address.line2}
-                </>
-              )}
-              <br />
-              {address.city}
-              {address.state && `, ${address.state}`}
-              {address.postal && ` ${address.postal}`}
-            </span>
-          </ContactLine>
-        )}
-
-        {/* Birthday */}
-        {hasBirthday ? (
-          <ContactLine icon={Cake}>
-            Birthday — {formatBirthdayShort(profile.birth_month!, profile.birth_day!)}
-            {ownBirthday && birthdaySlot?.state === "shown" && <LiveHideButton field="birthday" hidden={false} />}
-          </ContactLine>
-        ) : birthdaySlot?.state === "unavailable" ? (
-          <ContactLine icon={Cake}>Birthday — {NOT_AVAILABLE}</ContactLine>
-        ) : ownBirthday && birthdaySlot?.state === "hidden" ? (
-          <ContactLine icon={Cake}>
-            Birthday — not shown in the directory
-            <LiveHideButton field="birthday" hidden />
-          </ContactLine>
-        ) : null}
-
-        {/* Occupation */}
-        {(profile.occupation || profile.employer) && (
-          <ContactLine icon={Briefcase} alignTop>
-            <span>
-              {profile.occupation}
-              {profile.employer && (
-                <span className="block text-base text-muted-foreground">
-                  {profile.employer}
-                </span>
-              )}
-            </span>
-          </ContactLine>
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-3 pt-3 border-t border-border">
-        {isOwnEntry(profile, viewerId) && (
-          <Link href={EDIT_MY_DETAILS_HREF} className={buttonVariants()}>
-            <Pencil aria-hidden="true" />
-            Edit my details
-          </Link>
-        )}
-        {canMessage && (
-          <Link href={messagesHref({ with: profile.id })} className={buttonVariants({ variant: "outline" })}>
-            <MessageCircle aria-hidden="true" />
-            Message
-          </Link>
-        )}
-        <Button
-          variant="outline"
-          onClick={() => downloadVCard(profile.id, groupId)}
-          className="gap-2 text-brand-primary-text"
-        >
-          <Download className="h-4 w-4" />
-          Save to my phone contacts
-        </Button>
-      </div>
+              <Download className="h-4 w-4" />
+              Save to my phone contacts
+            </Button>
+          )}
+        </div>
+      )}
 
       <ReportDialog target={reporting} onClose={() => setReporting(null)} finalFocus={menuButton} />
       <BlockDialog

@@ -7,7 +7,7 @@ import type { PrayerWallRow } from "@/data/types";
 /**
  * The name shown on a wall row. Anonymous rows show no name to anyone (the
  * poster still sees their own "You" badge); a null name on a by-name row
- * means the author is unlisted in the directory.
+ * means the viewer can't be told who they are.
  */
 export function prayerAuthorLabel(
   row: Pick<PrayerWallRow, "is_anonymous" | "first_name" | "last_name" | "preferred_name" | "suffix">
@@ -15,6 +15,12 @@ export function prayerAuthorLabel(
   if (row.is_anonymous) return "Anonymous";
   const hasName = row.first_name || row.last_name || row.preferred_name;
   return hasName ? displayName(row) : "A member";
+}
+
+/** The row under the name of its hidden author, for a page that shows it; an anonymous row never has one. */
+export function withHiddenAuthor<Row extends PrayerWallRow>(row: Row): Row {
+  const { hidden_author: hidden, ...rest } = row;
+  return (hidden && !row.is_anonymous ? { ...rest, ...hidden } : rest) as Row;
 }
 
 /** "Just now", "2 hours ago", "Yesterday", then a plain date in `zone`; nothing for a date that won't parse */

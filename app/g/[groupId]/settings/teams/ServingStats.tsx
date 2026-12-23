@@ -11,6 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
 import { statsRange, type StatsRange } from "@/lib/serving/dates";
 import { personName } from "@/lib/serving/display";
+import type { NameParts } from "@/lib/names";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { logError } from "@/lib/log";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -93,20 +96,24 @@ export function ServingStats({
       const { start, end } = statsRange(range, today);
       const teamIds = resolvedTeams.map((t) => t.team_id);
 
-      const { data: signups, error: signupsError } = await fetchAll((from, to) => {
-        let query = supabase
-          .from("serving_signups")
-          .select(
-            "id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))"
-          )
-          .in("team_id", teamIds)
-          .order("service_date", { ascending: false })
-          .order("id");
+      const [{ data: signups, error: readError }, hidden] = await Promise.all([
+        fetchAll((from, to) => {
+          let query = supabase
+            .from("serving_signups")
+            .select(
+              "id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))"
+            )
+            .in("team_id", teamIds)
+            .order("service_date", { ascending: false })
+            .order("id");
 
-        if (start) query = query.gte("service_date", start);
-        if (end) query = query.lte("service_date", end);
-        return query.range(from, to);
-      });
+          if (start) query = query.gte("service_date", start);
+          if (end) query = query.lte("service_date", end);
+          return query.range(from, to);
+        }),
+        fetchHiddenPeople(),
+      ]);
+      const signupsError = readError ?? hidden.error;
       if (cancelled) return;
       if (signupsError) {
         logError("Failed to load serving history", signupsError, { route: "/g/[groupId]/settings/teams" });
@@ -118,18 +125,17 @@ export function ServingStats({
       // Aggregate: profileId → teamId → count
       const countMap = new Map<string, Map<string, number>>();
       const nameMap = new Map<string, string>();
+      const hiddenHere = hiddenById(hidden.data ?? []);
 
       for (const signup of signups ?? []) {
         const teamId = signup.team_id as string;
-        const attendees = (signup.serving_signup_attendees ?? []) as unknown as Array<{
-          profile_id: string;
-          profiles: {
-            id: string;
-            first_name: string | null;
-            last_name: string | null;
-            preferred_name: string | null;
-          } | null;
-        }>;
+        const attendees = fillProfiles(
+          (signup.serving_signup_attendees ?? []) as unknown as {
+            profile_id: string;
+            profiles: (NameParts & { id: string }) | null;
+          }[],
+          hiddenHere,
+        );
 
         for (const a of attendees) {
           if (!a.profiles) continue;

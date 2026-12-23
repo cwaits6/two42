@@ -6,6 +6,7 @@ import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend } from "@/data/backend";
 import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
+import { hiddenDirectoryRow } from "@/data/hiddenPeople";
 import { NEW_WINDOW_MS, type GroupHomeReads } from "@/data/homeReads";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
 import type { HouseholdMatch } from "@/data/setupWrites";
@@ -56,6 +57,7 @@ import { dayKey } from "@/shared/zone";
 
 import {
   DEMO_GRADUATION_YEARS,
+  DEMO_HIDDEN_PERSON,
   DEMO_RECORDS_HOUSEHOLD,
   DEMO_RECORDS_MEMBER,
   DEMO_SUGGESTED_CHILD,
@@ -837,7 +839,7 @@ export function createDemoBackend(): Backend {
       family_id: household ? seeded.family_id : null,
       relationship: relationshipEdits.get(id) ?? seeded.relationship,
       hide_email: false,
-      is_unlisted: false,
+      is_unlisted: seeded.id === DEMO_HIDDEN_PERSON,
       title: null,
       suffix: null,
       gender: demoGender(seeded.first_name),
@@ -1274,6 +1276,12 @@ export function createDemoBackend(): Backend {
       leave: (profileId, groupId) => left.add(`${profileId}:${groupId}`),
       setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
       savePerson(profileId, { first_name, last_name, email, phone, hasLogin }) {
+        const hidden = newMembers.find((p) => p.id === profileId && profileOf(p.id).is_unlisted);
+        // A hidden person keeps the email and phone they have, whatever the form sends.
+        if (hidden) {
+          Object.assign(hidden, { first_name, last_name });
+          return;
+        }
         if (hasLogin) newAccounts.add(profileId);
         // The address saved last wins over an earlier church admin edit.
         emailEdits.delete(profileId);
@@ -1911,13 +1919,28 @@ export function createDemoBackend(): Backend {
           };
         },
       );
+      // As hidden_group_people() returns them: by name and photo, and only through a group the two share.
+      const hidden = everyone()
+        .filter((p) => profileOf(p.id).is_unlisted && shares(p) && churchAdmin.roleOf(p.id) !== "pending")
+        .map((p) =>
+          hiddenDirectoryRow({
+            id: p.id,
+            ...named(p.id),
+            avatar_url: photoOf(p.id),
+            has_login: signsIn(p),
+            group_ids: groupsOf(p).flatMap((g) => (mine.has(g.id) ? [g.id] : [])),
+          }),
+        );
       return {
-        people: visible
-          .map(listed)
-          .sort(
-            (a, b) =>
-              (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
-          ),
+        people: [
+          ...visible
+            .map(listed)
+            .sort(
+              (a, b) =>
+                (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
+            ),
+          ...hidden,
+        ],
         households,
         rosters: Object.fromEntries(groupIds.map((id) => [id, new Set(inGroup(id).map((p) => p.id))])),
         orgVisible: settings.directoryOrgWide === true,

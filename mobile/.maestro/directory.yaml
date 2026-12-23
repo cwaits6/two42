@@ -1,6 +1,7 @@
 # Signs in to the demo build as a seeded member and walks the Directory's
-# filters and entries, then the household and profile pages that edit them,
-# taking a screenshot of each. SHOT names the screenshots.
+# filters and entries, the page of someone who hides their details, then the
+# household and profile pages that edit them, taking a screenshot of each.
+# SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -80,6 +81,39 @@ appId: app.two42.mobile
 - tapOn:
     id: "BackButton"
 - tapOn: "Clear filters"
+# Ruth is in Group B and hides her details: her page has her name and photo alone.
+- tapOn:
+    id: "directory-scope"
+- tapOn: "Group B"
+- scrollUntilVisible:
+    element: "Ruth Fixtureton.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-5c-hidden-row
+- tapOn: "Ruth Fixtureton.*"
+- extendedWaitUntil:
+    visible: "View photo of Ruth Fixtureton"
+    timeout: 30000
+- assertVisible: "Ruth Fixtureton"
+- assertNotVisible: "No contact details shared\\."
+- assertNotVisible:
+    id: "save-contact"
+- assertNotVisible:
+    id: "person-message"
+- takeScreenshot: ${SHOT}-5d-hidden-person
+- tapOn:
+    id: "BackButton"
+- scrollUntilVisible:
+    element:
+      id: "directory-scope"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "directory-scope"
+- tapOn: "This group"
 - tapOn:
     id: "directory-view-households"
 - scrollUntilVisible:
@@ -176,8 +210,61 @@ appId: app.two42.mobile
     visibilityPercentage: 100
     centerElement: true
 - takeScreenshot: ${SHOT}-9b-more-details-adds
+- scrollUntilVisible:
+    element: "People in your groups still see your name and photo.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9c-hide-details
+# Hidden, the preview says so; then the details show again for the steps below.
+- tapOn:
+    id: "hide-details"
+- scrollUntilVisible:
+    element: "Save profile"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "preview-entry"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "preview-entry"
+- extendedWaitUntil:
+    visible: "Your details are hidden from the directory\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9d-preview-hidden
 - tapOn:
     id: "BackButton"
+- scrollUntilVisible:
+    element: "Edit"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "hide-details"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "hide-details"
+- scrollUntilVisible:
+    element: "Save profile"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Save profile"
 - extendedWaitUntil:
     visible: "Edit"
     timeout: 30000

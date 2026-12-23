@@ -61,6 +61,8 @@ interface EditMemberDialogProps {
    * edits. Their role is not offered: a leader needs a sign-in.
    */
   withoutAccount?: WithoutAccountDraft;
+  /** The member hides their details, so the form shows the name alone; a save leaves the email and phone as they are. */
+  detailsHidden?: boolean;
   /**
    * Opens the invite for a member without an account, with the details as
    * saved; absent when the viewer may not send one.
@@ -86,6 +88,7 @@ export function EditMemberDialog({
   isSelf,
   canChangeRole,
   withoutAccount,
+  detailsHidden = false,
   onInvite,
   onLink,
   accountActionsBlocked,
@@ -173,6 +176,7 @@ export function EditMemberDialog({
               draft={details}
               errors={errors}
               disabled={saving}
+              nameOnly={detailsHidden}
               onChange={(next, field) => {
                 setDetails(next);
                 setErrors((prev) => withoutFieldError(prev, field));
@@ -275,7 +279,7 @@ export function EditMemberDialog({
 
           <p className="text-base text-muted-foreground">
             {details
-              ? `The name, email and phone show everywhere in ${orgName}. Labels are for ${groupName} only.`
+              ? `The ${detailsHidden ? "name shows" : "name, email and phone show"} everywhere in ${orgName}. Labels are for ${groupName} only.`
               : `In ${groupName} only. Their ${orgName} profile does not change.`}
           </p>
         </div>

@@ -16,6 +16,7 @@ import {
 import { lessonThumbnail } from "@/lib/lessons";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/lib/meetings";
 import { displayName } from "@/lib/names";
+import { hiddenDirectoryRow, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import { expandUpcomingEvents } from "@/lib/recurrence";
 import { opensForm, withGoingPicked } from "@/lib/events/questions";
@@ -74,6 +75,8 @@ export type GroupHomeReads = {
   formEventIds: string[] | null;
   lessonCount: number;
   members: DirectoryProfile[] | null;
+  /** People hidden from the directory who share a group with the viewer: named when they join, never on a birthday. */
+  hiddenPeople: HiddenPerson[] | null;
   families: FamilyDirectoryFull[] | null;
   roster: RosterRow[] | null;
   servingTeams: ServingTeamRow[] | null;
@@ -646,7 +649,7 @@ export function joinedNames(people: readonly DirectoryProfile[]): string {
 
 /**
  * Who joined, excluding the viewer. A roster row with no directory row is
- * someone unlisted, who stays out. People from one household who joined on the
+ * someone who can't be named, who stays out. People from one household who joined on the
  * same day in the church's zone share a tile.
  */
 function joinedTiles(
@@ -825,8 +828,15 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
   // Answered requests fail with the prayer keys, which is the prayer section's
   // failure; the rest of the feed does not depend on them.
   const tiles =
-    reads.lessons && reads.announcements && roster && members
-      ? newTiles(reads.lessons, reads.announcements, reads.answeredPrayers ?? [], roster, members, ctx)
+    reads.lessons && reads.announcements && roster && members && reads.hiddenPeople
+      ? newTiles(
+          reads.lessons,
+          reads.announcements,
+          reads.answeredPrayers ?? [],
+          roster,
+          [...members, ...reads.hiddenPeople.map(hiddenDirectoryRow)],
+          ctx,
+        )
       : null;
 
   const prayer = reads.openPrayers?.[0] ?? null;

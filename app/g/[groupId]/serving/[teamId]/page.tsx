@@ -4,6 +4,8 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can, isGroupLeader, PERMISSION_COPY, teamRosterAccess } from "@/lib/groups/permissions";
 import { teamGivenPermissions } from "@/lib/groups/permissionSources";
@@ -143,12 +145,12 @@ export default async function ServingSchedulePage({
   // team leads, and people who manage teams can actually claim a date.
   const canSignUp = isMember || isTeamLead || managesTeams;
 
-  const [{ data: memberRows, error: memberError }, { data: groupRows, error: groupError }] =
+  const [{ data: memberRead, error: memberError }, { data: groupRead, error: groupError }, hiddenPeople] =
     await Promise.all([
       fetchAll((from, to) =>
         supabase
           .from("team_members")
-          .select(`is_leader, ${ROSTER_PROFILE}`)
+          .select(`profile_id, is_leader, ${ROSTER_PROFILE}`)
           .eq("team_id", teamId)
           .order("profile_id")
           .range(from, to)
@@ -157,16 +159,27 @@ export default async function ServingSchedulePage({
         ? fetchAll((from, to) =>
             supabase
               .from("group_members")
-              .select(ROSTER_PROFILE)
+              .select(`profile_id, ${ROSTER_PROFILE}`)
               .eq("group_id", group.id)
               .order("profile_id")
               .range(from, to)
           )
         : Promise.resolve({ data: [], error: null }),
+      readHiddenPeople(),
     ]);
+  const hidden = hiddenById(hiddenPeople ?? []);
+  // The to-one embeds read as arrays in the inferred type.
+  const memberRows = fillProfiles(
+    (memberRead ?? []) as unknown as { profile_id: string; is_leader: boolean; profiles: RosterProfile | null }[],
+    hidden,
+  );
+  const groupRows = fillProfiles(
+    (groupRead ?? []) as unknown as { profile_id: string; profiles: RosterProfile | null }[],
+    hidden,
+  );
   // A failed read would otherwise render as an empty roster or an empty
   // group, and the add mode's empty-state copy would state that as fact.
-  const rosterUnavailable = !!(memberError || groupError);
+  const rosterUnavailable = !!(memberError || groupError) || !hiddenPeople;
   if (memberError) logError("team roster read failed", memberError, { route: "/g/[groupId]/serving/[teamId]" });
   if (groupError) logError("team roster group read failed", groupError, { route: "/g/[groupId]/serving/[teamId]" });
 
@@ -183,7 +196,8 @@ export default async function ServingSchedulePage({
   }
 
   // Pending profiles are household peers who never signed in, not people to
-  // put on a team. A null embed is a profile RLS hides from the viewer.
+  // put on a team. A null embed is
+  // someone the viewer can't be told of.
   let rosterMembers: TeamRosterMember[] = [];
   let rosterCandidates: TeamRosterPerson[] = [];
   let rosterHiddenCount = 0;
@@ -200,8 +214,8 @@ export default async function ServingSchedulePage({
       has_login: p.has_login,
     });
     const onTeam = new Set<string>();
-    for (const row of memberRows ?? []) {
-      const p = row.profiles as unknown as RosterProfile | null;
+    for (const row of memberRows) {
+      const p = row.profiles;
       if (!p) {
         rosterHiddenCount += 1;
         continue;
@@ -210,8 +224,8 @@ export default async function ServingSchedulePage({
       if (p.role === "pending") continue;
       rosterMembers.push({ ...person(p), is_leader: row.is_leader });
     }
-    for (const row of groupRows ?? []) {
-      const p = row.profiles as unknown as RosterProfile | null;
+    for (const row of groupRows) {
+      const p = row.profiles;
       if (!p || p.role === "pending" || onTeam.has(p.id)) continue;
       rosterCandidates.push(person(p));
     }
@@ -233,9 +247,9 @@ export default async function ServingSchedulePage({
 
   // Everyone else reads the team's people, as the Serving page's card shows them.
   let readOnlyMembers: RosterMember[] = [];
-  if (!canManageRoster && !memberError) {
-    for (const row of memberRows ?? []) {
-      const p = row.profiles as unknown as RosterProfile | null;
+  if (!canManageRoster && !memberError && hiddenPeople) {
+    for (const row of memberRows) {
+      const p = row.profiles;
       if (!p || p.role === "pending") continue;
       readOnlyMembers.push({
         id: p.id,
@@ -304,11 +318,14 @@ export default async function ServingSchedulePage({
   ]);
   const signups = readList(signupRead, "upcoming serving signups");
   const pastSignupRows = readList(pastSignupRead, "past serving signups");
-  const scheduleUnavailable = !signups || !pastSignupRows;
+  const scheduleUnavailable = !signups || !pastSignupRows || !hiddenPeople;
 
   const toEntry = (s: NonNullable<typeof signups>[number]): ScheduleEntry => {
-    const rows = s.serving_signup_attendees as unknown as AttendeeRow<AttendeeProfile>[] | null;
-    const attendees = (rows ?? [])
+    const rows = fillProfiles(
+      (s.serving_signup_attendees ?? []) as unknown as AttendeeRow<AttendeeProfile>[],
+      hidden,
+    );
+    const attendees = rows
       .map((a) => a.profiles)
       .filter((a): a is AttendeeProfile => a !== null)
       // Whoever tapped Sign up comes first in a couple's name.
@@ -462,7 +479,7 @@ export default async function ServingSchedulePage({
         </p>
       )}
 
-      {(canManageRoster ? rosterUnavailable : !!memberError) && (
+      {(canManageRoster ? rosterUnavailable : !!memberError || !hiddenPeople) && (
         <ErrorState thing="the team roster" className="mt-10" />
       )}
 

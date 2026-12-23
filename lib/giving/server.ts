@@ -10,6 +10,7 @@
  * RLS-scoped profile row, never a request body.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fillProfiles, hiddenById, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import { displayName, initials } from "@/lib/names";
 import { mintSignedUrls } from "@/lib/storage/read";
 import { readList } from "@/lib/supabase/readList";
@@ -84,7 +85,6 @@ type PickerProfile = {
   preferred_name: string | null;
   avatar_url: string | null;
   role: string;
-  is_unlisted: boolean;
   has_login?: boolean;
 };
 
@@ -99,33 +99,33 @@ function byLastThenFirstName(a: PickerProfile, b: PickerProfile): number {
  * Picker options for a fund: the group's current members, whoever is asking, so
  * a church admin or an open directory doesn't widen them. `failed` tells an empty
  * list from a failed read. A null embed is a profile RLS hides from the viewer,
- * and a pending person can't be named on anything. An unlisted person stays out
- * even for a viewer who can read them: Give drops a fund whose recipient members
- * can't read.
+ * and a pending person can't be named on anything. `hidden` are the people of the
+ * viewer's groups who hid their details, offered like anyone else in the group.
  */
 export async function loadFundFormData(
   supabase: SupabaseClient,
   orgId: string,
-  groupId: string
+  groupId: string,
+  hidden: HiddenPerson[] | null
 ): Promise<{
   members: MemberOption[];
   failed: boolean;
 }> {
-  const memberships = readList<{ profiles: PickerProfile | null }>(
+  const memberships = readList<{ profile_id: string; profiles: PickerProfile | null }>(
     await supabase
       .from("group_members")
-      .select("profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, role, is_unlisted, has_login)")
+      .select("profile_id, profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, role, has_login)")
       .eq("org_id", orgId)
       .eq("group_id", groupId)
-      .returns<{ profiles: PickerProfile | null }[]>(),
+      .returns<{ profile_id: string; profiles: PickerProfile | null }[]>(),
     "fund form members"
   );
-  if (memberships === null) return { members: [], failed: true };
+  if (memberships === null || hidden === null) return { members: [], failed: true };
 
-  const rows = memberships
+  const rows = fillProfiles(memberships, hiddenById(hidden))
     .flatMap((m) =>
       // A recipient sets up how they are paid, which takes a sign-in.
-      m.profiles && m.profiles.role !== "pending" && !m.profiles.is_unlisted && m.profiles.has_login !== false
+      m.profiles && m.profiles.role !== "pending" && m.profiles.has_login !== false
         ? [m.profiles]
         : []
     )
@@ -138,7 +138,7 @@ export async function loadFundFormData(
 // the pickers. Signing goes through lib/storage/read's own cookie-bound client,
 // never the caller's `supabase` parameter: a passed-in client is untyped as to
 // privilege (Tier C).
-async function toMemberOptions(rows: Omit<PickerProfile, "role" | "is_unlisted" | "has_login">[]): Promise<MemberOption[]> {
+async function toMemberOptions(rows: Omit<PickerProfile, "role" | "has_login">[]): Promise<MemberOption[]> {
   const signedAvatars = await mintSignedUrls(rows.map((p) => p.avatar_url));
   return rows.map((p, i) => ({
     id: p.id,

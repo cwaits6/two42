@@ -6,6 +6,7 @@ import { failureMessage } from "@/shared/errorCopy";
 import { STORED_MEMBER_ROLES } from "@/shared/roles";
 
 import { ReadError, type WriteResult } from "./backend";
+import { fetchHiddenPeople, fillPeople, fillPerson, hiddenById, inGroup } from "./hiddenPeople";
 import type { Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/about";
@@ -44,7 +45,7 @@ function fail(what: string, error: unknown, step: string): never {
 }
 
 export async function groupAbout(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<GroupAbout> {
-  const [about, group, leaders] = await Promise.all([
+  const [about, group, leaders, hiddenPeople] = await Promise.all([
     client.from("about_page").select("body").eq("org_id", viewer.orgId).eq("group_id", groupId).maybeSingle(),
     client.from("groups").select("description").eq("org_id", viewer.orgId).eq("id", groupId).maybeSingle(),
     client
@@ -54,11 +55,20 @@ export async function groupAbout(client: SupabaseClient, viewer: Viewer, groupId
       .eq("group_id", groupId)
       .order("sort_order")
       .order("created_at"),
+    fetchHiddenPeople(client),
   ]);
   if (about.error) fail("Group summary read failed", about.error, "about_page");
   if (leaders.error) fail("Group leadership read failed", leaders.error, "class_teachers");
+  if (hiddenPeople.error) fail("Group leadership read failed", hiddenPeople.error, "hidden_group_people");
   // The page's own content is the summary and the list; it still shows without this line.
   if (group.error) logWarn("Group meeting details read failed", group.error, { route: ROUTE, step: "groups" });
+
+  const hidden = hiddenById(hiddenPeople.data);
+  // The profile's title is a private detail of a hidden person, for whoever can read it too.
+  const leader = (id: string, person: AboutPerson | null): AboutPerson | null => {
+    const found = fillPerson(person, id, hidden);
+    return found && hidden.has(id) ? { ...found, title: null } : found;
+  };
 
   const rows = (leaders.data ?? []) as unknown as {
     profile_id: string;
@@ -75,26 +85,36 @@ export async function groupAbout(client: SupabaseClient, viewer: Viewer, groupId
       profile_id: row.profile_id,
       title: row.title ?? "",
       bio: row.bio ?? "",
-      person: row.profiles,
+      person: leader(row.profile_id, row.profiles),
     })),
   };
 }
 
 /** The group's approved members, by last name: the people a leader may list. */
 export async function aboutCandidates(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<AboutPerson[]> {
-  const { data, error } = await client
-    .from("group_members")
-    .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
-    .eq("org_id", viewer.orgId)
-    .eq("group_id", groupId)
-    .in("profiles.role", STORED_MEMBER_ROLES);
+  const [{ data, error }, hidden] = await Promise.all([
+    client
+      .from("group_members")
+      .select("profiles!inner(id, first_name, last_name, preferred_name, suffix, avatar_url, role)")
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .in("profiles.role", STORED_MEMBER_ROLES),
+    fetchHiddenPeople(client),
+  ]);
   if (error) fail("Group members read failed", error, "group_members");
-  return ((data ?? []) as unknown as { profiles: Omit<AboutPerson, "title"> & { role?: string } }[])
-    .map(({ profiles: { role: _role, ...person } }) => ({ ...person, title: null }))
-    .sort(
-      (a, b) =>
-        (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
-    );
+  if (hidden.error) fail("Group members read failed", hidden.error, "hidden_group_people");
+  const read = ((data ?? []) as unknown as { profiles: Omit<AboutPerson, "title"> & { role?: string } }[]).map(
+    ({ profiles: { role: _role, ...person } }): AboutPerson => ({ ...person, title: null }),
+  );
+  const here = inGroup(hidden.data, groupId);
+  return fillPeople(
+    read,
+    here.map((p) => p.id),
+    hiddenById(here),
+  ).sort(
+    (a, b) =>
+      (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
+  );
 }
 
 type Scope = { client: SupabaseClient; orgId: string; groupId: string };
@@ -116,18 +136,25 @@ async function listedLeaders({ client, orgId, groupId }: Scope): Promise<Set<str
   return new Set(((data ?? []) as { profile_id: string }[]).map((row) => row.profile_id));
 }
 
-/** Null when the read failed. */
+/** Null when the read failed. A hidden member has no profile to read a role from, so they are counted from their own read. */
 async function allAreMembers({ client, orgId, groupId }: Scope, profileIds: string[]): Promise<boolean | null> {
   if (profileIds.length === 0) return true;
-  const { data, error } = await client
-    .from("group_members")
-    .select("profile_id, profiles!inner(role)")
-    .eq("org_id", orgId)
-    .eq("group_id", groupId)
-    .in("profile_id", profileIds)
-    .in("profiles.role", STORED_MEMBER_ROLES);
-  if (error) return null;
-  return (data ?? []).length === profileIds.length;
+  const [{ data, error }, hidden] = await Promise.all([
+    client
+      .from("group_members")
+      .select("profile_id, profiles!inner(role)")
+      .eq("org_id", orgId)
+      .eq("group_id", groupId)
+      .in("profile_id", profileIds)
+      .in("profiles.role", STORED_MEMBER_ROLES),
+    fetchHiddenPeople(client),
+  ]);
+  if (error || hidden.error) return null;
+  const members = new Set([
+    ...((data ?? []) as { profile_id: string }[]).map((m) => m.profile_id),
+    ...inGroup(hidden.data, groupId).map((p) => p.id),
+  ]);
+  return profileIds.every((id) => members.has(id));
 }
 
 /** A blank field on an addition means "nothing entered", not "clear what is saved". */

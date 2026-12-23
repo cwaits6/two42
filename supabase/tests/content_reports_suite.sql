@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(66);
+select plan(75);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -176,6 +176,39 @@ delete from public.content_reports where reporter_id = pg_temp.fx('lead');
 delete from public.blocked_people where blocked_id = pg_temp.fx('ben');
 select is(pg_temp.reports('ann', 'profile', 'ben') ~ '^[0-9a-f-]{36}$', true, 'a member reports another person''s profile');
 select is(pg_temp.reports('ann', 'profile', 'ann'), 'CR004', 'nobody reports their own page');
+
+-- A hidden person: reportable by whoever sees their name, and nobody else. Dee
+-- is in no group; the savepoint takes these reports back.
+savepoint hidden;
+do $$
+declare dee uuid := gen_random_uuid();
+begin
+  insert into public.access_requests (org_id, name, email, status)
+    values (pg_temp.fx('org_a'), 'dee', 'dee@content-reports.example.test', 'approved');
+  insert into auth.users (id, email) values (dee, 'dee@content-reports.example.test');
+  insert into fx values ('dee', dee);
+  delete from public.group_members where profile_id = dee;
+  delete from public.content_reports where target_id = pg_temp.fx('ben') and kind = 'profile';
+  update public.profiles set is_unlisted = true where id = pg_temp.fx('ben');
+end $$;
+select is(pg_temp.reports('ann', 'profile', 'ben') ~ '^[0-9a-f-]{36}$', true,
+  'someone in the group reports a hidden person''s page');
+select is(pg_temp.reports('dee', 'profile', 'ben'), 'CR006', 'a member who shares no group can''t');
+update public.organizations set directory_visibility = 'org' where id = pg_temp.fx('org_a');
+select is(pg_temp.reports('dee', 'profile', 'ben'), 'CR006', 'nor when the church''s directory is open to everyone');
+select is(pg_temp.reports('bea', 'profile', 'ben'), 'CR006', 'nor can another church');
+select is(pg_temp.reports('ben', 'profile', 'ben'), 'CR004', 'nor the hidden person themselves');
+select is(pg_temp.reports('admin', 'profile', 'ben') ~ '^[0-9a-f-]{36}$', true, 'a church admin still reports them');
+insert into public.family_units (id, org_id, family_name) values ('00000000-0000-4000-8000-0000000000f1', pg_temp.fx('org_a'), 'Baker');
+update public.profiles set family_id = '00000000-0000-4000-8000-0000000000f1' where id in (pg_temp.fx('ben'), pg_temp.fx('dee'));
+select is(pg_temp.reports('dee', 'profile', 'ben') ~ '^[0-9a-f-]{36}$', true, 'so does someone in their household');
+update public.profiles set role = 'pending' where id = pg_temp.fx('cal');
+select is(pg_temp.reports('cal', 'profile', 'ben'), 'CR006', 'a pending person in the group can''t');
+delete from public.group_members where profile_id = pg_temp.fx('ben');
+delete from public.content_reports where target_id = pg_temp.fx('ben') and kind = 'profile';
+select is(pg_temp.reports('ann', 'profile', 'ben'), 'CR006', 'nor someone whose last shared group they left');
+rollback to savepoint hidden;
+
 select is(pg_temp.reports('ann', 'prayer_request', 'r_named'), 'CR005',
   'prayer kinds go only through the server''s entry point');
 select is(pg_temp.reports('ann', 'profile', 'cal', repeat('x', 1001)), 'CR005', 'a note over 1000 characters is refused');

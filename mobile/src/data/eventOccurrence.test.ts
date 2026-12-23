@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createSupabaseBackend } from "./supabaseBackend";
+import { HIDDEN_RPC, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { Event, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
@@ -24,7 +25,7 @@ function stubClient(single: Event, list: Event[], other: Result): SupabaseClient
   return {
     from: (table: string) =>
       query(() => (table === "events" ? { data: list, error: null } : other)),
-    rpc: async () => ({ data: false, error: null }),
+    rpc: (name: string) => (name === HIDDEN_RPC ? hiddenRpc() : Promise.resolve({ data: false, error: null })),
   } as unknown as SupabaseClient;
 }
 

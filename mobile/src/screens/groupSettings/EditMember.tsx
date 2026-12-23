@@ -117,6 +117,7 @@ function EditFields({
 }) {
   const { viewer } = useGroup();
   const router = useRouter();
+  // A hidden person's row carries no email or phone, so this form shows and saves the name alone.
   const initialDetails: WithoutAccountDraft | null = noAccount
     ? { firstName: person.first_name ?? "", lastName: person.last_name ?? "", email: person.email ?? "", phone: formatPhone(person.phone_mobile) }
     : null;
@@ -178,7 +179,7 @@ function EditFields({
     let changed = false;
     try {
       if (changes.details) {
-        const refused = await backend.saveMemberWithoutAccount(group.groupId, person.id, changes.details);
+        const refused = await backend.saveMemberWithoutAccount(group.groupId, person.id, changes.details, person.hidden === true);
         if (refused) {
           setErrors(refused);
           fields.current?.focusFirstError(refused);
@@ -253,6 +254,7 @@ function EditFields({
             draft={details}
             errors={errors}
             disabled={busy}
+            nameOnly={person.hidden}
             onChange={(next, field) => {
               setDetails(next);
               setErrors((held) => withoutFieldError(held, field));
@@ -301,7 +303,7 @@ function EditFields({
         ) : null}
         <Text variant="callout" color={colors.muted}>
           {details
-            ? `The name, email and phone show everywhere in ${orgName}. Labels are for ${group.name} only.`
+            ? `The ${person.hidden ? "name shows" : "name, email and phone show"} everywhere in ${orgName}. Labels are for ${group.name} only.`
             : `In ${group.name} only. Their ${orgName} profile does not change.`}
         </Text>
       </Screen>

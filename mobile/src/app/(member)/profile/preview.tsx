@@ -28,9 +28,9 @@ export default function PreviewEntry() {
         {state.status === "failed" ? <Failed what="your directory entry" reference={state.reference} onRetry={reload} /> : null}
         {entry?.unlisted ? (
           <Card testID="preview-hidden">
-            <Text variant="bodyStrong">You&apos;re hidden from the directory.</Text>
+            <Text variant="bodyStrong">Your details are hidden from the directory.</Text>
             <Text variant="callout" color={colors.muted}>
-              To appear to other members, turn off “Hide me from the directory” on your profile and save.
+              People in your groups see only your name and photo. To show the rest, turn off “Hide my details from the directory” on your profile and save.
             </Text>
           </Card>
         ) : null}
