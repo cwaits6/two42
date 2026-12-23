@@ -1,6 +1,7 @@
 import { DELETED_MEMBER } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 
+import { createDemoBackend } from "./backend";
 import {
   createDemoMessages,
   DEMO_CHAT_NAME,
@@ -14,7 +15,7 @@ import {
   demoMessages,
   demoSharedChatId,
 } from "./messages";
-import { DEMO_PEOPLE } from "./seedPeople";
+import { DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 
 const ME = "a0000000-0000-0000-0000-000000000001";
 const AVA = "a0000000-0000-0000-0000-000000000101";
@@ -515,6 +516,58 @@ describe("the demo's group chat and team chat", () => {
   it("can't be left", async () => {
     const { backend } = shared();
     await expect(backend.leaveChat(viewer, demoSharedChatId("group", GROUP))).resolves.toEqual({ ok: false, message: "Only a chat can be left." });
+  });
+});
+
+describe("the demo's event chats", () => {
+  const POTLUCK = "e0000000-0000-0000-0000-000000000003";
+  const PICNIC = "e0000000-0000-0000-0000-00000000000a";
+  const CLEANUP = "e0000000-0000-0000-0000-00000000000e";
+  const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
+  const GROUP_B = "c0000000-0000-0000-0000-00000000000b";
+
+  async function signedIn(email: string) {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  }
+
+  it("take in a member with their Maybe, with nothing from before, and let them out with Can't go", async () => {
+    const { backend, viewer: henry } = await signedIn("henry.mockingham@example.test");
+    await expect(backend.eventChat(henry, POTLUCK)).resolves.toBeNull();
+    const { event } = (await backend.event(henry, GROUP_A, POTLUCK, null))!;
+    await backend.setReply(henry, event, "maybe");
+    const id = await backend.eventChat(henry, POTLUCK);
+    expect(id).toBe(demoSharedChatId("event", POTLUCK));
+    const opened = (await backend.openConversation(henry, id!)).get();
+    expect(opened).toMatchObject({ kind: "event", joinedLate: true, messages: [], canRemoveOthers: false, closed: false });
+    expect(opened.title).toMatch(/^Potluck Dinner · /);
+    await backend.setReply(henry, event, "no");
+    await expect(backend.eventChat(henry, POTLUCK)).resolves.toBeNull();
+    expect((await backend.conversations(henry)).some((r) => r.id === id)).toBe(false);
+  });
+
+  it("hold a host with no answer, who removes a message, until the switch or the names go off", async () => {
+    const { backend, viewer: zoe } = await signedIn("zoe.dummyfield@example.test");
+    const open = await backend.openConversation(zoe, (await backend.eventChat(zoe, PICNIC))!);
+    const theirs = open.get().messages.find((m) => !m.mine && !m.deleted)!;
+    await expect(open.remove(theirs.id)).resolves.toEqual({ ok: true });
+    expect(open.get().messages.find((m) => m.id === theirs.id)).toMatchObject({ deleted: true, removedBy: "host" });
+    await backend.saveEvent(zoe, GROUP_B, PICNIC, { show_attendee_list: false });
+    await expect(backend.eventChat(zoe, PICNIC)).resolves.toBeNull();
+    await backend.saveEvent(zoe, GROUP_B, PICNIC, { show_attendee_list: true });
+    await expect(backend.eventChat(zoe, PICNIC)).resolves.not.toBeNull();
+  });
+
+  it("can only be read a week after the event", async () => {
+    const { backend, viewer: zoe } = await signedIn("zoe.dummyfield@example.test");
+    const open = await backend.openConversation(zoe, (await backend.eventChat(zoe, CLEANUP))!);
+    const before = open.get();
+    expect(before).toMatchObject({ closed: true, canRemoveOthers: false });
+    expect(before.messages.length).toBeGreaterThan(0);
+    open.send("Too late", []);
+    await expect(open.react(before.messages[0].id, "👍")).resolves.toMatchObject({ ok: false });
+    expect(open.get().messages).toEqual(before.messages);
   });
 });
 

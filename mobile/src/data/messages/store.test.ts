@@ -274,7 +274,7 @@ describe("the files", () => {
 describe("a group's or team's chat on the phone", () => {
   const CAT = "c0000000-0000-4000-8000-000000000009";
 
-  function chat(kind: "group" | "team" = "group") {
+  function chat(kind: "group" | "team" | "event" = "group") {
     const file = emptyConversation(kind, at(0));
     applyBody(file, { id: id(1), sender: BEN, at: at(1), seq: 3 }, { k: "text", text: "One", mentions: [] });
     applyBody(file, { id: id(2), sender: ME, at: at(2), seq: 4 }, { k: "text", text: "Two", mentions: [] });
@@ -301,7 +301,7 @@ describe("a group's or team's chat on the phone", () => {
     }
   });
 
-  it("applies a confirmed removal as the leader's or the team lead's, and drops a refused one untouched", () => {
+  it("applies a confirmed removal as the leader's, the team lead's or the host's, and drops a refused one untouched", () => {
     const group = chat();
     applyBody(group, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
     expect(applyRemoval(group, group.removals[0], true)).toBe(true);
@@ -313,6 +313,11 @@ describe("a group's or team's chat on the phone", () => {
     applyBody(team, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
     applyRemoval(team, team.removals[0], true);
     expect(team.messages[0].removedBy).toBe("teamLead");
+
+    const event = chat("event");
+    applyBody(event, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    applyRemoval(event, event.removals[0], true);
+    expect(event.messages[0].removedBy).toBe("host");
 
     const refused = chat();
     applyBody(refused, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });

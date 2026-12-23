@@ -10,7 +10,7 @@ import { DEFAULT_REACTIONS } from "@/shared/reactionUsage";
 import { createStore } from "@/shared/store";
 
 import { ChatDetails } from "./ChatDetails";
-import { Conversation, typingLine } from "./Conversation";
+import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
 import { NewMessage } from "./NewMessage";
@@ -138,6 +138,7 @@ const view = (more: Partial<ConversationView> = {}): ConversationView => ({
   former: [],
   seenBy: [],
   canRemoveOthers: false,
+  closed: false,
   messages: [],
   hasOlder: false,
   firstUnreadId: null,
@@ -490,6 +491,68 @@ describe("a group's chat and a team's chat", () => {
     await render(<ChatDetails viewer={viewer} conversation={team.conversation} onLeft={jest.fn()} />);
     expect(screen.getByText("TEAM MEMBERS")).toBeTruthy();
     expect(screen.queryByTestId("details-leave")).toBeNull();
+  });
+});
+
+describe("an event's chat", () => {
+  const mine = message("m2", { mine: true, senderId: "me", text: "I can bring fruit." });
+  const closed = (more: Partial<ConversationView> = {}) => open(view({ kind: "event", people: [ann, bo], closed: true, messages: [message("m1"), mine], ...more }));
+
+  it("says in place of the composer that it closed, over any other line about it", async () => {
+    await render(<Conversation viewer={viewer} conversation={closed({ messages: [] }).conversation} />);
+    expect(screen.getByText("This chat closed 7 days after the event. You can still read it.")).toBeTruthy();
+    expect(screen.queryByTestId("composer-input")).toBeNull();
+    expect(screen.queryByText(/Messages will appear/)).toBeNull();
+  });
+
+  it("leaves only Report and Block once it has closed, for a host too", async () => {
+    const { conversation } = closed({
+      messages: [message("m1", { reactions: [{ emoji: "👍", count: 1, mine: false, names: ["Bo"] }] }), mine, message("m3", { mine: true, senderId: "me", status: "failed" })],
+    });
+    await render(
+      <Conversation
+        viewer={viewer}
+        conversation={conversation}
+        safety={{ blocked: new Set(), onReport: jest.fn(), onToggleBlock: jest.fn() }}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId("message-reaction-m1-👍"));
+    expect(conversation.react).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("message-retry-m3")).toBeNull();
+    expect(screen.getByText("Not sent")).toBeTruthy();
+    // The viewer's own message has nothing left to do, so its menu doesn't open.
+    await fireEvent(screen.getByTestId("message-bubble-m2"), "longPress");
+    expect(screen.queryByTestId("message-actions")).toBeNull();
+
+    await fireEvent(screen.getByTestId("message-bubble-m1"), "longPress");
+    expect(screen.getByTestId("message-report")).toBeTruthy();
+    expect(screen.getByTestId("message-block")).toBeTruthy();
+    for (const id of ["message-reply", "message-edit", "message-delete", "message-remove"]) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
+  it("says so in a reply's conversation too, with no composer", async () => {
+    await render(<Conversation viewer={viewer} conversation={closed({ messages: [message("m1"), { ...mine, replyTo: "m1" }] }).conversation} />);
+    await fireEvent.press(screen.getByTestId("message-replies"));
+    expect(screen.getByTestId("reply-notice")).toBeTruthy();
+    expect(screen.queryByTestId("reply-composer-input")).toBeNull();
+  });
+
+  it("shows a host's removal, and the lines at the top that a group's chat has", async () => {
+    const gone = message("m1", { deleted: true, text: "", removedBy: "host" });
+    const early = await render(<Conversation viewer={viewer} conversation={open(view({ kind: "event", people: [ann], messages: [gone] })).conversation} />);
+    expect(screen.getByText("Removed by a host")).toBeTruthy();
+    expect(screen.getByText("Messages are end-to-end encrypted")).toBeTruthy();
+    await act(async () => early.unmount());
+    await render(<Conversation viewer={viewer} conversation={open(view({ kind: "event", people: [ann], joinedLate: true, messages: [message("m1")] })).conversation} />);
+    expect(screen.getByText(JOINED_LATE_LINE)).toBeTruthy();
+    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
+  });
+
+  it("titles its people People in this chat, and has no Leave chat", async () => {
+    await render(<ChatDetails viewer={viewer} conversation={open(view({ kind: "event", people: [ann, bo] })).conversation} onLeft={jest.fn()} />);
+    expect(screen.getByText("PEOPLE IN THIS CHAT")).toBeTruthy();
+    expect(screen.queryByTestId("details-leave")).toBeNull();
+    expect(await screen.findByTestId("details-mute")).toBeTruthy();
   });
 });
 

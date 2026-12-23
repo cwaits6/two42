@@ -8,7 +8,7 @@ import type { Mls, Processed } from "./device";
 import { memoryFolder } from "./files";
 import { createMessages, type Foreground } from "./index";
 import type { PhotoCrypto, PhotoDisk, PhotoStorage } from "./photos";
-import type { ChatTitles, Claimed, Listed, MessagesServer, PendingChange, ServerRow, Stored } from "./server";
+import type { ChatEvent, ChatTitles, Claimed, Listed, MessagesServer, PendingChange, ServerRow, Stored } from "./server";
 import type { ChatPerson, ConversationKind } from "./types";
 
 // A server and an MLS module for unit tests. The server keeps the rules of the
@@ -221,10 +221,11 @@ type Conversation = {
   id: string;
   kind: ConversationKind;
   createdBy: string | null;
-  /** A direct message's or chat's people. A group's or team's chat has none of its own: `readers` works them out. */
+  /** A direct message's or chat's people. A shared chat has none of its own: `readers` works them out. */
   members: Set<string>;
   groupId?: string;
   teamId?: string;
+  eventId?: string;
   epoch: number;
   /** `notify`: the sender's phone marked the row worth a push. */
   rows: (ServerRow & { recipient: string | null; notify?: boolean })[];
@@ -244,6 +245,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   /** Each group and team, its chat switch, and who is in it: a leader or a team lead is `true`. */
   const groups = new Map<string, { name: string; chat: boolean; members: Map<string, boolean> }>();
   const teams = new Map<string, { name: string; groupId: string; chat: boolean; members: Map<string, boolean> }>();
+  /** Each event with a chat, whether it is on, and who is in it: a host is `true`, anyone Going or Maybe `false`. */
+  const events = new Map<string, { title: string; groupId: string; chat: boolean; closesAt: string; members: Map<string, boolean> }>();
 
   /** Who can read the conversation now, as the server works it out on every call. */
   function readers(c: Conversation): Set<string> {
@@ -255,16 +258,27 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       const t = teams.get(c.teamId!);
       return new Set(t?.chat ? t.members.keys() : []);
     }
+    if (c.kind === "event") {
+      const e = events.get(c.eventId!);
+      return new Set(e?.chat ? e.members.keys() : []);
+    }
     return c.members;
   }
 
-  const chatOf = (kind: "group" | "team", id: string) =>
-    [...conversations.values()].find((c) => c.kind === kind && (kind === "group" ? c.groupId : c.teamId) === id)!;
+  /** An event's chat past its close takes no row, by the server's own clock. */
+  const closed = (c: Conversation) => c.kind === "event" && serverClock.now.getTime() >= Date.parse(events.get(c.eventId!)!.closesAt);
+
+  const chatOf = (kind: "group" | "team" | "event", id: string) =>
+    [...conversations.values()].find((c) => c.kind === kind && { group: c.groupId, team: c.teamId, event: c.eventId }[kind] === id)!;
 
   /** A membership row added or deleted: queued for a commit once the chat has had its first. */
-  function moved(kind: "group" | "team", id: string, change: "add" | "remove", profileId: string) {
+  function moved(kind: "group" | "team" | "event", id: string, change: "add" | "remove", profileId: string) {
     const c = chatOf(kind, id);
-    if (c.epoch > 0) c.pending.push({ id: newId(), change, profileId, deviceId: null });
+    if (c.epoch === 0) return;
+    // As an event's list is reconciled: an add nobody has acted on yet is taken back when the person leaves.
+    const waiting = kind === "event" && change === "remove" ? c.pending.findIndex((p) => p.change === "add" && p.profileId === profileId && !p.deviceId) : -1;
+    if (waiting >= 0) c.pending.splice(waiting, 1);
+    else c.pending.push({ id: newId(), change, profileId, deviceId: null });
   }
 
   /** Makes a group with its chat; `members` maps each person to whether they lead it. Returns the chat's id. */
@@ -302,6 +316,30 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     if (teams.get(id)!.members.delete(profileId)) moved("team", id, "remove", profileId);
   }
 
+  /** Makes an event with its chat on; `members` maps each person in it to whether they host it. Returns the chat's id. */
+  function addEvent(id: string, title: string, groupId: string, members: Record<string, boolean>, closesAt: string): string {
+    events.set(id, { title, groupId, chat: true, closesAt, members: new Map(Object.entries(members)) });
+    const conversation = newId();
+    conversations.set(conversation, { id: conversation, kind: "event", createdBy: null, members: new Set(), eventId: id, epoch: 0, rows: [], pending: [], removed: [] });
+    return conversation;
+  }
+
+  function joinEvent(id: string, profileId: string, hosts = false) {
+    const had = events.get(id)!.members.has(profileId);
+    events.get(id)!.members.set(profileId, hosts);
+    if (!had) moved("event", id, "add", profileId);
+  }
+
+  function leaveEvent(id: string, profileId: string) {
+    if (events.get(id)!.members.delete(profileId)) moved("event", id, "remove", profileId);
+  }
+
+  /** Deletes the event, and its chat with it. */
+  function deleteEvent(id: string) {
+    conversations.delete(chatOf("event", id).id);
+    events.delete(id);
+  }
+
   function tell(c: Conversation) {
     for (const member of readers(c)) for (const listener of topics.get(member) ?? []) listener(c.id);
   }
@@ -337,6 +375,12 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     /** While set, the read of who leads a group or team fails. */
     const rolesUnreadable = { value: false };
     const mine = (c: Conversation | undefined): c is Conversation => !!c && readers(c).has(profileId);
+    /** While set, the read of the event chats' names and closing times fails. */
+    const eventsUnreadable = { value: false };
+    const eventOf = (c: Conversation): ChatEvent | null => {
+      const e = eventsUnreadable.value ? undefined : events.get(c.eventId ?? "");
+      return e ? { id: c.eventId!, title: e.title, group: groups.get(e.groupId)?.name ?? "", closesAt: e.closesAt } : null;
+    };
     const server: MessagesServer = {
       async backupStored(_orgId, owner) {
         if (!online.value || owner !== profileId) return null;
@@ -388,6 +432,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
             createdBy: c.createdBy,
             groupId: c.groupId ?? null,
             teamId: c.teamId ?? null,
+            event: eventOf(c),
           }),
         );
       },
@@ -398,7 +443,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         if (kind === "group") return [...(groups.get(groupId!)?.members.keys() ?? [])];
         if (kind === "team") return [...(teams.get(teamId!)?.members.keys() ?? [])];
         const c = conversations.get(id);
-        return mine(c) ? [...c.members] : null;
+        return mine(c) ? [...readers(c)] : null;
       },
       async titles(_org, groupIds, teamIds) {
         if (!online.value) return null;
@@ -413,14 +458,19 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         }
         return found;
       },
-      async removers(_org, { kind, groupId, teamId }, profileIds) {
+      async removers(_org, { id, kind, groupId, teamId }, profileIds) {
         if (!online.value || rolesUnreadable.value) return null;
         calls.push("removers");
+        if (kind === "event") {
+          const c = conversations.get(id);
+          return mine(c) ? new Set(profileIds.filter((p) => events.get(c.eventId!)!.members.get(p) === true)) : null;
+        }
         const members = kind === "group" ? groups.get(groupId!)?.members : kind === "team" ? teams.get(teamId!)?.members : undefined;
         return new Set(profileIds.filter((id) => members?.get(id) === true));
       },
-      async member(_org, { kind, groupId, teamId }, person) {
+      async member(_org, { id, kind, groupId, teamId }, person) {
         if (!online.value) return null;
+        if (kind === "event") return events.get(conversations.get(id)?.eventId ?? "")?.members.has(profileId) ?? false;
         const members = kind === "group" ? groups.get(groupId!)?.members : kind === "team" ? teams.get(teamId!)?.members : undefined;
         return members?.has(person) ?? false;
       },
@@ -491,7 +541,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       async claim(id, person, deviceId) {
         const c = conversations.get(id);
-        if (!online.value || !mine(c) || !readers(c).has(person)) return null;
+        if (!online.value || !mine(c) || closed(c) || !readers(c).has(person)) return null;
         calls.push("key_packages_claim");
         const out: Claimed[] = [];
         for (const [dId, d] of devices) {
@@ -505,7 +555,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         if (hold.value) await hold.value;
         const c = conversations.get(id);
         if (!online.value) return { ok: false, why: "failed" };
-        if (!mine(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
+        if (!mine(c) || closed(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
         const existing = rowId ? c.rows.find((r) => r.id === rowId) : undefined;
         if (existing) return { ok: true, seq: existing.seq };
         if (epoch !== c.epoch) return { ok: false, why: "epoch" };
@@ -520,7 +570,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       async commit(id, deviceId, epoch, commit, welcomeDeviceIds, welcome, settles): Promise<Stored> {
         const c = conversations.get(id);
         if (!online.value) return { ok: false, why: "failed" };
-        if (!mine(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
+        if (!mine(c) || closed(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
         if (epoch !== c.epoch) return { ok: false, why: "epoch" };
         const seq = store(c, { id: newId(), senderDeviceId: deviceId, type: "commit", epoch, bytes: commit, recipient: null });
         for (const to of welcomeDeviceIds) {
@@ -604,7 +654,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return () => listeners.delete(onRows);
       },
     };
-    return { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable };
+    return { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable };
   }
 
   /** What the server does when a church admin removes a message: lists it, and tells each reader. */
@@ -624,7 +674,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     };
     return {
       async upload(key, sealed) {
-        if (!online.value || !inConversation(key)) return "failed";
+        if (!online.value || !inConversation(key) || closed(conversations.get(key.split("/")[2])!)) return "failed";
         if (bucket.has(key)) return "exists";
         bucket.set(key, { bytes: sealed.slice(), owner: profileId });
         return "ok";
@@ -649,12 +699,17 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     bucket,
     groups,
     teams,
+    events,
     addGroup,
     addTeam,
     joinGroup,
     leaveGroup,
     joinTeam,
     leaveTeam,
+    addEvent,
+    joinEvent,
+    leaveEvent,
+    deleteEvent,
     backups,
     serverClock,
     serverFor,
@@ -733,7 +788,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     await removeFiles(path);
     for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
   };
-  const { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable } = church.serverFor(profileId);
+  const { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable } = church.serverFor(profileId);
   const disk = memoryDisk(folder);
   // An app restart drops the old process's live subscriptions, retries and foreground listeners.
   const subscriptions = new Set<() => void>();
@@ -797,6 +852,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     failNext,
     lastHandle,
     rolesUnreadable,
+    eventsUnreadable,
     server,
     keychain,
     stores,

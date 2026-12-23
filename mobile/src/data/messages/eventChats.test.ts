@@ -1,0 +1,294 @@
+import { encodeBody, type Body } from "./content";
+import { fromBytea } from "./identity";
+import { fakeChurch, phone, settled } from "./testWorld";
+
+const ANN = "a0000000-0000-4000-8000-000000000001";
+const BEN = "b0000000-0000-4000-8000-000000000002";
+const CAT = "c0000000-0000-4000-8000-000000000003";
+const DAN = "d0000000-0000-4000-8000-000000000004";
+const GROUP = "90000000-0000-4000-8000-000000000001";
+const SUPPER = "e0000000-0000-4000-8000-000000000001";
+
+const HOUR = 60 * 60 * 1000;
+/** The clock every phone and the server start at. */
+const START = Date.UTC(2026, 11, 16, 12, 0, 0);
+const CLOSES = new Date(START + 168 * HOUR).toISOString();
+const PICKED = { uri: "file:///picked/one.jpg", w: 400, h: 300 };
+
+type Church = ReturnType<typeof fakeChurch>;
+type Phone = ReturnType<typeof phone>;
+
+const rowsOf = (c: Church, id: string) => c.conversations.get(id)!.rows;
+const pathOf = (p: Phone, id: string) => `${p.viewer.userId}/${id}.json`;
+const fileOf = (p: Phone, id: string) => JSON.parse(p.folder.files.get(pathOf(p, id))!);
+const textsOf = (side: { get(): { messages: { text: string }[] } }) => side.get().messages.map((m) => m.text);
+
+async function reopened(p: Phone) {
+  p.setActive(false);
+  p.setActive(true);
+  await settled();
+}
+
+/** Moves every phone's clock and the server's to `at`. */
+async function clocksTo(c: Church, at: number, ...phones: Phone[]) {
+  c.serverClock.now = new Date(at);
+  for (const p of phones) p.advance(at - p.clock.now.getTime());
+  await settled();
+}
+
+/** Stores a body the screens would never send, as a changed app could. */
+async function sendUnchecked(p: Phone, id: string, body: Body) {
+  const file = fileOf(p, id);
+  const { deviceId } = JSON.parse(p.folder.files.get(`${p.viewer.userId}/device.json`)!);
+  const bytes = await p.mls.encrypt(p.lastHandle(), fromBytea(file.group.groupId)!, encodeBody(body));
+  const stored = await p.server.send(id, deviceId, file.group.epoch, bytes, null, false);
+  if (!stored.ok) throw new Error("not stored");
+  await settled();
+}
+
+/** An event in the group that Ann hosts and Ben and Cat are going to, each on a phone in front, and its chat's first message. */
+async function gathered() {
+  const c = fakeChurch({
+    [ANN]: { first: "Ann", last: "Lee" },
+    [BEN]: { first: "Ben", last: "Ortiz" },
+    [CAT]: { first: "Cat", last: "Moss" },
+    [DAN]: { first: "Dan", last: "Park" },
+  });
+  // The group's own chat is off, which is nothing to the event's.
+  c.addGroup(GROUP, "Thursday Group", { [ANN]: true, [BEN]: false, [CAT]: false, [DAN]: false });
+  c.groups.get(GROUP)!.chat = false;
+  const chat = c.addEvent(SUPPER, "Harvest Supper", GROUP, { [ANN]: true, [BEN]: false, [CAT]: false }, CLOSES);
+  const [ann, ben, cat, dan] = [ANN, BEN, CAT, DAN].map((id, i) => phone(c, id, i + 1));
+  const [a, b, k, d] = [ann, ben, cat, dan].map((p) => p.start());
+  for (const [messages, p] of [[a, ann], [b, ben], [k, cat], [d, dan]] as const) {
+    await messages.setUpMessages(p.viewer);
+    messages.watchMessages(p.viewer, () => undefined);
+  }
+  await settled();
+  const annSide = await a.openConversation(ann.viewer, chat);
+  annSide.send("Doors open at 6", []);
+  await settled();
+  const benSide = await b.openConversation(ben.viewer, chat);
+  const catSide = await k.openConversation(cat.viewer, chat);
+  await settled();
+  return { c, chat, ann, ben, cat, dan, a, b, k, d, annSide, benSide, catSide };
+}
+
+describe("an event's chat", () => {
+  it("is found from the event and named after it and its group, for the people in it alone", async () => {
+    const { chat, b, d, ben, dan, benSide } = await gathered();
+    expect(textsOf(benSide)).toEqual(["Doors open at 6"]);
+    expect(benSide.get()).toMatchObject({ kind: "event", title: "Harvest Supper · Thursday Group", closed: false, joinedLate: false });
+    expect(benSide.get().people.map((p) => p.name).sort()).toEqual(["Ann Lee", "Cat Moss"]);
+    await expect(b.eventChat(ben.viewer, SUPPER)).resolves.toBe(chat);
+    await expect(d.eventChat(dan.viewer, SUPPER)).resolves.toBeNull();
+    await expect(d.conversations(dan.viewer)).resolves.toEqual([]);
+    await expect(b.leaveChat(ben.viewer, chat)).resolves.toEqual({ ok: false, message: "Only a chat can be left." });
+  });
+
+  it("follows the event's title", async () => {
+    const { c, b, ben } = await gathered();
+    c.events.get(SUPPER)!.title = "Harvest Dinner";
+    expect((await b.conversations(ben.viewer))[0].title).toBe("Harvest Dinner · Thursday Group");
+  });
+
+  it("is still listed when the events couldn't be read, as Event chat until they can", async () => {
+    const { chat, b, ben } = await gathered();
+    ben.eventsUnreadable.value = true;
+    await expect(ben.restart().conversations(ben.viewer)).resolves.toEqual([expect.objectContaining({ id: chat, title: "Event chat" })]);
+    ben.eventsUnreadable.value = false;
+    expect((await b.conversations(ben.viewer))[0].title).toBe("Harvest Supper · Thursday Group");
+  });
+});
+
+describe("leaving and joining an event's chat", () => {
+  it("hands someone who can't go nothing more at once, and deletes the chat from their phone when it next checks", async () => {
+    const { c, chat, cat, k, annSide, benSide, catSide } = await gathered();
+    c.leaveEvent(SUPPER, CAT);
+    annSide.send("After Cat left", []);
+    await settled();
+    expect(textsOf(benSide)).toEqual(["Doors open at 6", "After Cat left"]);
+    expect(textsOf(catSide)).toEqual(["Doors open at 6"]);
+    await reopened(cat);
+    await expect(k.conversations(cat.viewer)).resolves.toEqual([]);
+    expect(cat.folder.files.has(pathOf(cat, chat))).toBe(false);
+    expect(textsOf(catSide)).toEqual([]);
+  });
+
+  it("shows someone who joins later only what is sent from then on", async () => {
+    const { c, chat, ben, d, dan, annSide } = await gathered();
+    c.joinEvent(SUPPER, DAN);
+    await reopened(ben);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    annSide.send("Good, Dan", []);
+    await settled();
+    const danSide = await d.openConversation(dan.viewer, chat);
+    await settled();
+    expect(textsOf(danSide)).toEqual(["Good, Dan"]);
+    expect(danSide.get()).toMatchObject({ joinedLate: true, notJoinedFor: null });
+  });
+
+  it("lets someone who left and came back before any phone acted stay, with nothing from before", async () => {
+    const { c, chat, ann, ben, cat, annSide, benSide, catSide } = await gathered();
+    for (const p of [ann, ben, cat]) p.setActive(false);
+    c.leaveEvent(SUPPER, CAT);
+    c.joinEvent(SUPPER, CAT);
+    // Cat's own phone is first in front: it can't take itself out, so both changes wait for another's.
+    await reopened(cat);
+    expect(c.conversations.get(chat)!.pending.map((p) => p.change)).toEqual(["remove", "add"]);
+    await reopened(ben);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    benSide.send("Welcome back", []);
+    await settled();
+    await reopened(cat);
+    expect(textsOf(catSide)).toEqual(["Welcome back"]);
+    expect(catSide.get().joinedLate).toBe(true);
+    expect(fileOf(cat, chat).messages.map((m: { text: string }) => m.text)).toEqual(["Welcome back"]);
+    await reopened(ann);
+    expect(textsOf(annSide)).toEqual(["Doors open at 6", "Welcome back"]);
+  });
+
+  it("goes while a setting hides it and is back with its messages, and deletes nothing from the phone", async () => {
+    const { c, chat, b, ben } = await gathered();
+    c.events.get(SUPPER)!.chat = false;
+    await reopened(ben);
+    await expect(b.conversations(ben.viewer)).resolves.toEqual([]);
+    await expect(b.eventChat(ben.viewer, SUPPER)).resolves.toBeNull();
+    expect(ben.folder.files.has(pathOf(ben, chat))).toBe(true);
+    c.events.get(SUPPER)!.chat = true;
+    await reopened(ben);
+    await expect(b.conversations(ben.viewer)).resolves.toEqual([expect.objectContaining({ id: chat, preview: "Doors open at 6" })]);
+  });
+
+  it("keeps the chat on the phone when whether they are still in it can't be read", async () => {
+    const { c, chat, cat } = await gathered();
+    c.leaveEvent(SUPPER, CAT);
+    const { member } = cat.server;
+    cat.server.member = async () => null;
+    await reopened(cat);
+    expect(cat.folder.files.has(pathOf(cat, chat))).toBe(true);
+    cat.server.member = member;
+    await reopened(cat);
+    expect(cat.folder.files.has(pathOf(cat, chat))).toBe(false);
+  });
+
+  it("is deleted from every phone with the event", async () => {
+    const { c, chat, ann, ben, b } = await gathered();
+    c.deleteEvent(SUPPER);
+    for (const p of [ann, ben]) {
+      await reopened(p);
+      expect(p.folder.files.has(pathOf(p, chat))).toBe(false);
+    }
+    await expect(b.conversations(ben.viewer)).resolves.toEqual([]);
+  });
+});
+
+describe("removing a message from an event's chat", () => {
+  it("shows as Removed by a host on every phone", async () => {
+    const { b, ben, annSide, benSide, catSide } = await gathered();
+    benSide.send("Off topic", []);
+    await settled();
+    const target = annSide.get().messages[1].id;
+    expect(annSide.get().canRemoveOthers).toBe(true);
+    expect(benSide.get().canRemoveOthers).toBe(false);
+    await expect(annSide.remove(target)).resolves.toEqual({ ok: true });
+    await settled();
+    for (const side of [annSide, benSide, catSide]) {
+      expect(side.get().messages[1]).toMatchObject({ id: target, deleted: true, removedBy: "host", text: "" });
+    }
+    expect((await b.conversations(ben.viewer))[0].preview).toBe("Removed by a host");
+  });
+
+  it("is refused for someone who doesn't host, and ignored when their phone sends it anyway", async () => {
+    const { chat, ben, annSide, benSide, catSide } = await gathered();
+    const target = annSide.get().messages[0].id;
+    await expect(benSide.remove(target)).resolves.toMatchObject({ ok: false });
+    await sendUnchecked(ben, chat, { k: "delete", target });
+    for (const side of [annSide, benSide, catSide]) expect(side.get().messages[0]).toMatchObject({ deleted: false, text: "Doors open at 6" });
+  });
+
+  it("waits while the hosts can't be read, and is settled at a later check even once the chat has closed", async () => {
+    const { c, ann, ben, annSide, benSide } = await gathered();
+    benSide.send("Off topic", []);
+    await settled();
+    const target = annSide.get().messages[1].id;
+    ben.rolesUnreadable.value = true;
+    await annSide.remove(target);
+    await settled();
+    expect(benSide.get().messages[1].deleted).toBe(false);
+    await clocksTo(c, START + 168 * HOUR, ann, ben);
+    ben.rolesUnreadable.value = false;
+    await reopened(ben);
+    expect(benSide.get().messages[1]).toMatchObject({ deleted: true, removedBy: "host" });
+  });
+});
+
+describe("an event's chat after 7 days", () => {
+  it("turns read-only at the close on the screen that is open, with what was read still there", async () => {
+    const { c, ann, ben, annSide } = await gathered();
+    await clocksTo(c, START + 168 * HOUR - 1, ann, ben);
+    expect(annSide.get()).toMatchObject({ closed: false, canRemoveOthers: true });
+    await clocksTo(c, START + 168 * HOUR, ann, ben);
+    expect(annSide.get()).toMatchObject({ closed: true, canRemoveOthers: false });
+    expect(textsOf(annSide)).toEqual(["Doors open at 6"]);
+  });
+
+  it("stores no text, photo, reaction, edit, delete, removal, Seen or typing, and makes no commit", async () => {
+    const { c, chat, ann, ben, dan, annSide, benSide } = await gathered();
+    benSide.send("See you there", []);
+    await settled();
+    const [host, bens] = benSide.get().messages;
+    await clocksTo(c, START + 168 * HOUR, ann, ben, dan);
+    c.joinEvent(SUPPER, DAN);
+    const before = rowsOf(c, chat).length;
+
+    ben.disk.outside.set(PICKED.uri, new Uint8Array([1, 2, 3]));
+    benSide.send("Too late", []);
+    benSide.send("", [], { photos: [PICKED] });
+    await settled();
+    expect(benSide.get().messages.slice(2).map((m) => m.status)).toEqual(["failed", "failed"]);
+    benSide.retry(benSide.get().messages[2].id);
+    await expect(benSide.react(host.id, "👍")).resolves.toMatchObject({ ok: false });
+    await expect(benSide.edit(bens.id, "Changed", [])).resolves.toMatchObject({ ok: false });
+    await expect(benSide.remove(bens.id)).resolves.toMatchObject({ ok: false });
+    await expect(annSide.remove(bens.id)).resolves.toMatchObject({ ok: false });
+    benSide.typing();
+    annSide.markRead();
+    for (const p of [ann, ben, dan]) await reopened(p);
+
+    expect(rowsOf(c, chat)).toHaveLength(before);
+    expect(c.bucket.size).toBe(0);
+    expect(c.conversations.get(chat)!.pending).toHaveLength(1);
+    expect(annSide.get().messages[1]).toMatchObject({ text: "See you there", deleted: false });
+  });
+
+  it("leaves a message Not sent when the server closed the chat before this phone's clock did", async () => {
+    const { c, benSide } = await gathered();
+    c.serverClock.now = new Date(START + 168 * HOUR);
+    benSide.send("Just too late", []);
+    await settled();
+    expect(benSide.get().messages[1]).toMatchObject({ text: "Just too late", status: "failed" });
+  });
+
+  it("shows a host added after the close a closed chat, not one that waits for someone", async () => {
+    const { c, chat, ann, dan, d } = await gathered();
+    await clocksTo(c, START + 169 * HOUR, ann, dan);
+    c.joinEvent(SUPPER, DAN, true);
+    const danSide = await d.openConversation(dan.viewer, chat);
+    await settled();
+    expect(danSide.get()).toMatchObject({ closed: true, notJoinedFor: null, messages: [] });
+    expect((await d.conversations(dan.viewer))[0].notJoinedFor).toBeNull();
+  });
+
+  it("knows it is closed with no connection, and opens again when the event moves", async () => {
+    const { c, chat, ann, ben, annSide } = await gathered();
+    await clocksTo(c, START + 168 * HOUR, ann, ben);
+    expect(fileOf(ann, chat).closesAt).toBe(CLOSES);
+    c.events.get(SUPPER)!.closesAt = new Date(START + 400 * HOUR).toISOString();
+    await reopened(ann);
+    expect(annSide.get().closed).toBe(false);
+    annSide.send("New date!", []);
+    await settled();
+    expect(annSide.get().messages[1]).toMatchObject({ text: "New date!", status: "sent" });
+  });
+});

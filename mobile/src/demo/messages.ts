@@ -3,6 +3,7 @@ import {
   DELETED_MEMBER,
   REMOVED_BY_CHURCH,
   deletedLine,
+  isShared,
   type ChatMessage,
   type ChatPerson,
   type ChatPhoto,
@@ -12,6 +13,7 @@ import {
   type MessageStatus,
   type MessagesBackend,
   type OpenConversation,
+  type Remover,
 } from "@/data/messages/types";
 import { backupPrompt, readKey, type BackupRecord, NO_BACKUP_RECORD } from "@/data/messages/backup";
 import { messagesExport } from "@/data/messages/export";
@@ -70,24 +72,32 @@ const PARTNERS = [
   "a0000000-0000-0000-0000-000000000110",
 ];
 
-/** A group's or a team's chat as the group and team fixtures have it now. */
+type SharedKind = "group" | "team" | "event";
+
+/** A group's, a team's or an event's chat as the fixtures have it now. */
 export type DemoSharedChat = {
-  kind: "group" | "team";
-  /** The group's id, or the team's. */
+  kind: SharedKind;
+  /** The group's id, the team's or the event's. */
   id: string;
-  /** The group's name, or "<team> · <group>". */
+  /** The group's name, "<team> · <group>" or "<event> · <group>". */
   title: string;
-  /** The group's or team's chat switch. */
+  /** Whether the chat is on, by every setting that decides it. */
   on: boolean;
   members: string[];
-  /** The group's leaders, or the team's leads. */
+  /** The group's leaders, the team's leads or the event's hosts. */
   leads: string[];
+  /** When an event's chat turns read-only. */
+  closesAt?: number;
+  /** Nobody has written in it: an event added on this phone. */
+  empty?: boolean;
 };
 
-/** The conversation a demo group's or team's chat is. */
-export function demoSharedChatId(kind: "group" | "team", id: string): string {
+const REMOVED_BY: Record<SharedKind, Remover> = { group: "leader", team: "teamLead", event: "host" };
+
+/** The conversation a demo group's, team's or event's chat is. */
+export function demoSharedChatId(kind: SharedKind, id: string): string {
   // The source id's first and last parts both go in: fixture groups differ in either.
-  return `ce${kind === "group" ? "6" : "7"}00000-${id.slice(0, 4)}-${id.slice(4, 8)}-0000-${id.slice(-12)}`;
+  return `ce${{ group: "6", team: "7", event: "9" }[kind]}00000-${id.slice(0, 4)}-${id.slice(4, 8)}-0000-${id.slice(-12)}`;
 }
 
 export type DemoMessagesWorld = {
@@ -99,7 +109,7 @@ export type DemoMessagesWorld = {
   /** Whether the person's account was deleted. */
   gone(profileId: string): boolean;
   now?: () => number;
-  /** Every group's and team's chat; absent where the fixtures have no groups. */
+  /** Every group's, team's and event's chat; absent where the fixtures have no groups. */
   sharedChats?: () => DemoSharedChat[];
   /** A bundled picture the demo chat shows as a sent photo. */
   samplePhoto?: () => { uri: string; w: number; h: number } | null;
@@ -124,19 +134,19 @@ type Message = {
   reactions: { emoji: string; by: string[] }[];
   replyTo?: string;
   photos?: (ChatPhoto & { uri: string })[];
-  removedBy?: "leader" | "teamLead";
+  removedBy?: Remover;
 };
 
 type Conversation = {
   id: string;
   kind: ConversationKind;
   name: string | null;
-  /** Everyone in it but the viewer; for a group's or team's chat, read from the fixtures instead. */
+  /** Everyone in it but the viewer; for a shared chat, read from the fixtures instead. */
   people: string[];
-  /** The group or team whose chat this is. */
+  /** The group, team or event whose chat this is. */
   of?: string;
   joinedLate?: boolean;
-  /** Who has seen the message `seenId` names, in a group's or team's chat. */
+  /** Who has seen the message `seenId` names, in a shared chat. */
   seenBy?: string[];
   messages: Message[];
   createdAt: string;
@@ -155,7 +165,13 @@ type Conversation = {
 
 type Handle = { store: Store<ConversationView>; shown: number; timers: Set<Timer> };
 type Timer = { cancel: () => void; run: () => void; settles: boolean };
-type World = { conversations: Conversation[]; watchers: Set<() => void>; serial: number };
+type World = {
+  conversations: Conversation[];
+  watchers: Set<() => void>;
+  serial: number;
+  /** The event chats the viewer was seen not to be in: joining one later shows nothing from before. */
+  outside: Set<string>;
+};
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -242,6 +258,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     return {
       watchers: new Set(),
       serial: 0,
+      outside: new Set(),
       conversations: [
         {
           ...base,
@@ -302,12 +319,12 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
   }
 
   const sharedOf = (c: Conversation): DemoSharedChat | null =>
-    c.kind === "group" || c.kind === "team" ? (world.sharedChats?.().find((chat) => chat.kind === c.kind && chat.id === c.of) ?? null) : null;
+    isShared(c.kind) ? (world.sharedChats?.().find((chat) => chat.kind === c.kind && chat.id === c.of) ?? null) : null;
 
   /** Everyone in the conversation but the viewer. */
   const peopleIn = (c: Conversation, me: string): string[] => (c.of ? (sharedOf(c)?.members ?? []).filter((id) => id !== me) : c.people);
 
-  /** Whether the viewer has the conversation now: a group's or team's chat only while it is on and they are in it. */
+  /** Whether the viewer has the conversation now: a shared chat only while it is on and they are in it. */
   const readable = (c: Conversation, me: string): boolean => {
     if (!c.of) return true;
     const chat = sharedOf(c);
@@ -316,16 +333,29 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
 
   const leads = (c: Conversation, me: string): boolean => sharedOf(c)?.leads.includes(me) ?? false;
 
-  /** A group's or team's chat the viewer has not opened yet gets its fixture messages. */
+  /** Past an event's close the chat can only be read. */
+  const isClosed = (c: Conversation): boolean => {
+    const closesAt = sharedOf(c)?.closesAt;
+    return closesAt !== undefined && now() >= closesAt;
+  };
+
+  /** A shared chat the viewer has not opened yet gets its fixture messages. */
   function seedShared(w: World, me: string): void {
     for (const chat of world.sharedChats?.() ?? []) {
       const id = demoSharedChatId(chat.kind, chat.id);
-      if (!chat.members.includes(me) || w.conversations.some((c) => c.id === id)) continue;
+      if (!chat.members.includes(me)) {
+        if (chat.kind === "event") {
+          w.outside.add(id);
+          w.conversations = w.conversations.filter((c) => c.id !== id);
+        }
+        continue;
+      }
+      if (w.conversations.some((c) => c.id === id)) continue;
       const [a, b] = chat.members.filter((m) => m !== me);
       const ago = (ms: number) => new Date(now() - ms).toISOString();
       let n = 0;
       const message = (senderId: string, text: string, msAgo: number, more: Partial<Message> = {}): Message => ({
-        id: `ce8${chat.kind === "group" ? "0" : "1"}0000-${chat.id.slice(0, 4)}-${chat.id.slice(4, 8)}-${String(++n).padStart(4, "0")}-${chat.id.slice(-12)}`,
+        id: `ce8${{ group: "0", team: "1", event: "2" }[chat.kind]}0000-${chat.id.slice(0, 4)}-${chat.id.slice(4, 8)}-${String(++n).padStart(4, "0")}-${chat.id.slice(-12)}`,
         senderId,
         text,
         mentions: [],
@@ -337,12 +367,22 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         ...more,
       });
       const group = chat.kind === "group";
+      const event = chat.kind === "event";
       const messages: Message[] = [];
-      if (a) messages.push(message(a, group ? "Who is bringing snacks on Thursday?" : "Thanks for serving this week.", 26 * 60 * MINUTE));
-      if (group && b) messages.push(message(b, "", 25 * 60 * MINUTE, { deleted: true, removedBy: "leader" }));
-      if (group && b) messages.push(message(b, "We can bring drinks.", 24 * 60 * MINUTE));
-      const mine = message(me, group ? "I can bring fruit." : "Glad to help.", 23 * 60 * MINUTE);
-      messages.push(mine);
+      let mine: Message | null = null;
+      if (event) {
+        if (!chat.empty && !w.outside.has(id)) {
+          if (a) messages.push(message(a, "What time should we be there to set up?", 26 * 60 * MINUTE));
+          if (b) messages.push(message(b, "", 25 * 60 * MINUTE, { deleted: true, removedBy: "host" }));
+          if (b) messages.push(message(b, "We can bring a cooler.", 24 * 60 * MINUTE));
+        }
+      } else {
+        if (a) messages.push(message(a, group ? "Who is bringing snacks on Thursday?" : "Thanks for serving this week.", 26 * 60 * MINUTE));
+        if (group && b) messages.push(message(b, "", 25 * 60 * MINUTE, { deleted: true, removedBy: "leader" }));
+        if (group && b) messages.push(message(b, "We can bring drinks.", 24 * 60 * MINUTE));
+        mine = message(me, group ? "I can bring fruit." : "Glad to help.", 23 * 60 * MINUTE);
+        messages.push(mine);
+      }
       w.conversations.push({
         id,
         kind: chat.kind,
@@ -353,9 +393,9 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         createdAt: ago(5 * DAY),
         unread: 0,
         firstUnreadId: null,
-        seenId: group && a ? mine.id : null,
+        seenId: group && a && mine ? mine.id : null,
         seenBy: group ? [a, b].filter((p): p is string => !!p) : [],
-        joinedLate: group,
+        joinedLate: group || (event && w.outside.has(id)),
         waiting: false,
         notJoined: false,
         replies: false,
@@ -380,7 +420,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
   }
 
   const titleOf = (c: Conversation, me: string) => {
-    if (c.of) return sharedOf(c)?.title ?? (c.kind === "group" ? "Group chat" : "Team chat");
+    if (c.of) return sharedOf(c)?.title ?? { group: "Group chat", team: "Team chat", event: "Event chat" }[c.kind as SharedKind];
     const people = peopleIn(c, me).map(person);
     if (c.kind === "direct") return people[0]?.name ?? DELETED_MEMBER;
     return c.name ?? people.map((p) => p.firstName).join(", ");
@@ -432,7 +472,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       notJoinedFor: c.notJoined ? (people[0]?.firstName ?? null) : null,
       seenId: c.seenId,
       seenBy: c.seenId ? (c.seenBy ?? []).map(person) : [],
-      canRemoveOthers: leads(c, me),
+      canRemoveOthers: leads(c, me) && !isClosed(c),
+      closed: isClosed(c),
       typing: c.typing,
     };
   }
@@ -502,8 +543,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       handle.timers.add(timer);
     };
     const find = (id: string) => c.messages.find((m) => m.id === id);
-    // A group's or team's chat turned off, or left, takes every change too, as openConversation does.
-    const shut = () => !readable(c, me);
+    // A shared chat turned off, left or closed takes no change.
+    const shut = () => !readable(c, me) || isClosed(c);
     const SHUT: WriteResult = { ok: false, message: "You're no longer in this chat." };
     const mine = (id: string): Message | WriteResult => {
       if (shut()) return SHUT;
@@ -584,7 +625,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         else deliver(message, trimmed === DEMO_FAILING_TEXT);
       },
       async photo(photoId) {
-        if (shut()) return null;
+        if (!readable(c, me)) return null;
         return c.messages.flatMap((m) => (m.deleted ? [] : (m.photos ?? []))).find((p) => p.id === photoId)?.uri ?? null;
       },
       retry(messageId) {
@@ -605,7 +646,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         const theirs = find(messageId);
         if (theirs && !theirs.deleted && theirs.senderId !== me && leads(c, me)) {
           Object.assign(theirs, { text: "", mentions: [], deleted: true, reactions: [], photos: [] });
-          theirs.removedBy = c.kind === "team" ? "teamLead" : "leader";
+          theirs.removedBy = REMOVED_BY[c.kind as SharedKind];
           changed(w, c, me);
           return { ok: true };
         }
@@ -700,6 +741,11 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     async teamChat(viewer, teamId) {
       const me = viewer.userId;
       const found = worldOf(me).conversations.find((c) => c.kind === "team" && c.of === teamId);
+      return found && readable(found, me) ? found.id : null;
+    },
+    async eventChat(viewer, eventId) {
+      const me = viewer.userId;
+      const found = worldOf(me).conversations.find((c) => c.kind === "event" && c.of === eventId);
       return found && readable(found, me) ? found.id : null;
     },
     async openConversation(viewer, conversationId) {

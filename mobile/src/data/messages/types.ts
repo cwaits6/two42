@@ -21,23 +21,33 @@ export const DELETED_MEMBER = "Deleted member";
 /** Shown in place of a message a church admin removed. */
 export const REMOVED_BY_CHURCH = "Removed by the church";
 
-/** What stands where a deleted message was: its sender's own delete, or a leader's or team lead's removal. */
-export function deletedLine(removedBy: "leader" | "teamLead" | null | undefined): string {
+/** Whoever may remove anyone's message in a shared chat: the group's leader, the team's lead or the event's host. */
+export type Remover = "leader" | "teamLead" | "host";
+
+/** What stands where a deleted message was: its sender's own delete, or a removal by a leader, team lead or host. */
+export function deletedLine(removedBy: Remover | null | undefined): string {
   if (removedBy === "leader") return "Removed by a leader";
   if (removedBy === "teamLead") return "Removed by a team lead";
+  if (removedBy === "host") return "Removed by a host";
   return "Message deleted";
 }
 /** Someone whose name couldn't be read just now, which says nothing about whether they are still a member. */
 export const NAME_UNAVAILABLE = "Name unavailable";
 
-/** One row of the Messages tab. */
-/** `group` and `team`: the one chat a group or a serving team has, whose people are its members. */
-export type ConversationKind = "direct" | "chat" | "group" | "team";
+/**
+ * `group`, `team` and `event`: the one chat a group, a serving team or an event has, whose people the
+ * server works out: the members, or the event's hosts and everyone Going or Maybe.
+ */
+export type ConversationKind = "direct" | "chat" | "group" | "team" | "event";
 
+/** A chat nobody adds people to or leaves by hand. */
+export const isShared = (kind: ConversationKind): boolean => kind === "group" || kind === "team" || kind === "event";
+
+/** One row of the Messages tab. */
 export type ConversationRow = {
   id: string;
   kind: ConversationKind;
-  /** The other person's name, the chat's name, its people's first names, the group's name, or "<team> · <group>". */
+  /** The other person's name, the chat's name, its people's first names, the group's name, "<team> · <group>" or "<event> · <group>". */
   title: string;
   /** Everyone in it but the viewer. */
   people: ChatPerson[];
@@ -49,12 +59,12 @@ export type ConversationRow = {
   /**
    * The first name of the person whose phone has to let this one in, while
    * this phone is listed in the conversation and holds no keys for it yet.
-   * In a group's or a team's chat, where no one person does, `SOMEONE`.
+   * In a shared chat, where no one person does, `SOMEONE`.
    */
   notJoinedFor: string | null;
 };
 
-/** Stands for whoever in a group's or team's chat is next in the app. */
+/** Stands for whoever in a shared chat is next in the app. */
 export const SOMEONE = "someone in this chat";
 
 /**
@@ -86,8 +96,8 @@ export type ChatMessage = {
   /** The message this one answers. */
   replyTo: string | null;
   photos: ChatPhoto[];
-  /** Deleted by the group's leader or the team's lead rather than by its sender. */
-  removedBy: "leader" | "teamLead" | null;
+  /** Deleted by the group's leader, the team's lead or the event's host rather than by its sender. */
+  removedBy: Remover | null;
 };
 
 export type ConversationView = {
@@ -113,13 +123,15 @@ export type ConversationView = {
   notJoinedFor: string | null;
   /**
    * The viewer's message that shows Seen: in a direct message the newest one the other person has
-   * seen; in a group's or team's chat their latest, once someone else has read it.
+   * seen; in a shared chat their latest, once someone else has read it.
    */
   seenId: string | null;
-  /** In a group's or team's chat, who has read the message `seenId` names. */
+  /** In a shared chat, who has read the message `seenId` names. */
   seenBy: ChatPerson[];
-  /** The viewer leads the group, or the team, whose chat this is, so may remove anyone's message. */
+  /** The viewer leads the group or the team, or hosts the event, whose chat this is, so may remove anyone's message. */
   canRemoveOthers: boolean;
+  /** An event's chat 7 days after the event: it can still be read, and nothing more goes in it. */
+  closed: boolean;
   /** First names of the people typing now. */
   typing: string[];
 };
@@ -158,7 +170,7 @@ export type MessagesBackend = {
    * key packages on the first call, a top-up after. Safe to call on every open.
    */
   setUpMessages(viewer: Viewer): Promise<WriteResult>;
-  /** Every direct message and chat the viewer is in, and their groups' and teams' chats, newest first. Throws ReadError. */
+  /** Every direct message and chat the viewer is in, and their groups', teams' and events' chats, newest first. Throws ReadError. */
   conversations(viewer: Viewer): Promise<ConversationRow[]>;
   /** The people the viewer may message: those with an account who share a group with them. Throws ReadError. */
   messageablePeople(viewer: Viewer): Promise<ChatPerson[]>;
@@ -172,6 +184,8 @@ export type MessagesBackend = {
   groupChat(viewer: Viewer, groupId: string): Promise<string | null>;
   /** As `groupChat`, for a serving team the viewer is on. */
   teamChat(viewer: Viewer, teamId: string): Promise<string | null>;
+  /** As `groupChat`, for an event the viewer hosts or answered Going or Maybe to. Still there once it has closed. */
+  eventChat(viewer: Viewer, eventId: string): Promise<string | null>;
   /** Opens a conversation from what this phone holds, then catches up. Throws ReadError. */
   openConversation(viewer: Viewer, conversationId: string): Promise<OpenConversation>;
   /** Leaves a chat and deletes its messages from this phone. */

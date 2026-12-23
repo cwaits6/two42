@@ -14,10 +14,12 @@ import { messageLine } from "./MessageBubble";
  * What press and hold on a message opens: the quick reactions with + for any
  * emoji, Reply and, on the viewer's own message, Edit and Delete. On someone
  * else's, Report message, and Block or Unblock its sender; a leader in their
- * group's chat, or a team lead in their team's, also gets Remove message.
+ * group's chat, a team lead in their team's or a host in their event's also
+ * gets Remove message. Once the chat has closed, only Report and Block are left.
  */
 export function MessageActions({
   message,
+  readOnly = false,
   viewerId,
   busy,
   onReact,
@@ -31,6 +33,8 @@ export function MessageActions({
 }: {
   /** The message held; null keeps the sheet closed. */
   message: ChatMessage | null;
+  /** The chat has closed. */
+  readOnly?: boolean;
   viewerId: string;
   busy: boolean;
   onReact: (emoji: string) => Promise<WriteResult>;
@@ -51,7 +55,7 @@ export function MessageActions({
     onToggleBlock: () => void;
   };
 }) {
-  const own = !!message && message.mine && !message.deleted && !message.removedByChurch;
+  const own = !readOnly && !!message && message.mine && !message.deleted && !message.removedByChurch;
   // An edit or a delete names a row the server has; one still on its way has none yet.
   const settled = message?.status === "sent";
   return (
@@ -63,14 +67,18 @@ export function MessageActions({
             <Text variant="callout" color={colors.subtle} numberOfLines={2}>
               {messageLine(message)}
             </Text>
-            <ReactionRow tallies={message.reactions} personId={viewerId} busy={busy} onToggle={onReact} />
-            <Button
-              kind="secondary"
-              label="Reply"
-              disabled={!settled || message.deleted || message.removedByChurch}
-              onPress={onReply}
-              testID="message-reply"
-            />
+            {readOnly ? null : (
+              <>
+                <ReactionRow tallies={message.reactions} personId={viewerId} busy={busy} onToggle={onReact} />
+                <Button
+                  kind="secondary"
+                  label="Reply"
+                  disabled={!settled || message.deleted || message.removedByChurch}
+                  onPress={onReply}
+                  testID="message-reply"
+                />
+              </>
+            )}
             {own ? (
               <View style={styles.buttons}>
                 <Button kind="secondary" label="Edit" disabled={!settled} onPress={onEdit} style={styles.button} testID="message-edit" />
@@ -104,7 +112,7 @@ export function MessageActions({
                 ) : null}
               </View>
             ) : null}
-            {!own && !message.deleted && onRemove ? (
+            {!readOnly && !own && !message.deleted && onRemove ? (
               <Button
                 kind="danger"
                 label="Remove message"

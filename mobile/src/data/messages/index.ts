@@ -27,6 +27,7 @@ import { createPhotos, type PhotoDeps, type Photos } from "./photos";
 import { MESSAGES_ROUTE, type Listed, type MessagesServer, type Scope } from "./server";
 import {
   firstUnreadId,
+  isClosed,
   newest,
   reactorsOf,
   removeUnsent,
@@ -44,6 +45,7 @@ import {
   deletedLine,
   NAME_UNAVAILABLE,
   SOMEONE,
+  isShared,
   type ChatPerson,
   type ConversationKind,
   type ConversationRow,
@@ -58,7 +60,7 @@ import {
 export const WINDOW = 50;
 /** How long opening a conversation waits for rows the phone hasn't read; after it, they arrive as they open. */
 const OPEN_CATCH_UP_MS = 3000;
-/** How often a group's or team's open chat reads again whether the viewer leads it. */
+/** How often an open shared chat reads again whether the viewer may remove others' messages. */
 const ROLE_REREAD_MS = 30_000;
 
 /** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
@@ -134,18 +136,17 @@ function unnamed(id: string): ChatPerson {
   return { id, name: NAME_UNAVAILABLE, firstName: NAME_UNAVAILABLE, photo: null, deleted: false };
 }
 
-const shared = (kind: ConversationKind) => kind === "group" || kind === "team";
-
-/** The group or team whose chat a listed conversation is. */
-const ofListed = (row: Listed) => (row.kind === "group" ? row.groupId : row.kind === "team" ? row.teamId : null);
+/** The group, team or event whose chat a listed conversation is. */
+const ofListed = (row: Listed) => (row.kind === "group" ? row.groupId : row.kind === "team" ? row.teamId : (row.event?.id ?? null));
 
 /**
  * A conversation's title: the other person, the chat's name, or its people's first names.
- * `named` is a group's name or "<team> · <group>", for their chats.
+ * `named` is a group's name, "<team> · <group>" or "<event> · <group>", for their chats.
  */
 export function titleOf(kind: ConversationKind, name: string | null, people: ChatPerson[], named: string | null = null): string {
   if (kind === "group") return named ?? "Group chat";
   if (kind === "team") return named ?? "Team chat";
+  if (kind === "event") return named ?? "Event chat";
   if (kind === "direct") return people[0]?.name ?? DELETED_MEMBER;
   return name ?? (people.map((p) => p.firstName).join(", ") || "Chat");
 }
@@ -165,10 +166,12 @@ export function previewOf(file: ConversationFile, selfId: string): string | null
  * Who has to let this phone in, when it is listed in a conversation someone
  * else started and holds no keys for it.
  */
-function notJoinedFor(file: ConversationFile, listed: Listed, selfId: string, people: ChatPerson[]): string | null {
+function notJoinedFor(file: ConversationFile, listed: Listed, selfId: string, people: ChatPerson[], now: Date): string | null {
+  // Nobody can be let into a closed chat, so there is nobody to wait for.
+  if (isClosed(file, now)) return null;
   if (file.group.groupId || file.messages.length > 0 || listed.createdBy === selfId) return null;
-  // Nobody started a group's or team's chat: until its first commit anyone's phone can, and after it any member's lets this one in.
-  if (shared(listed.kind)) return Math.max(listed.epoch, file.serverEpoch) > 0 ? SOMEONE : null;
+  // Nobody started a shared chat: until its first commit anyone's phone can, and after it any member's lets this one in.
+  if (isShared(listed.kind)) return Math.max(listed.epoch, file.serverEpoch) > 0 ? SOMEONE : null;
   return (people.find((p) => p.id === listed.createdBy) ?? people[0])?.firstName ?? null;
 }
 
@@ -197,7 +200,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   let nameRefreshes = 0;
   const peopleOf = new Map<string, People>();
   const listed = new Map<string, Listed>();
-  // A group's name, or "<team> · <group>", by conversation.
+  // A group's name, "<team> · <group>" or "<event> · <group>", by conversation.
   const titles = new Map<string, string>();
   let stopLive: (() => void) | null = null;
 
@@ -481,8 +484,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     return rows;
   }
 
-  /** Reads what each group's and team's chat is called; one that can't be read keeps the title it had. */
+  /** Reads what each shared chat is called; one that can't be read keeps the title it had. */
   async function readTitles(s: Session, rows: Listed[]): Promise<void> {
+    for (const row of rows) noteEvent(row);
     const groupIds = rows.flatMap((r) => (r.kind === "group" && r.groupId ? [r.groupId] : []));
     const teamIds = rows.flatMap((r) => (r.kind === "team" && r.teamId ? [r.teamId] : []));
     if (groupIds.length === 0 && teamIds.length === 0) return;
@@ -500,11 +504,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     }
   }
 
+  function noteEvent({ id, event }: Listed): void {
+    if (event) titles.set(id, `${event.title} · ${event.group}`);
+  }
+
   const titled = (row: Listed, file: ConversationFile, people: ChatPerson[]) => titleOf(row.kind, file.name, people, titles.get(row.id) ?? null);
 
   /**
-   * A group's or team's chat this phone holds and the list no longer names: deleted from the phone
-   * once the person's own membership row is gone. With the row still there the chat is only switched
+   * A shared chat this phone holds and the list no longer names: deleted from the phone once the
+   * person has no place in it. While they still have one the chat is only switched
    * off, and what was read stays for when it is back on. A failed read deletes nothing.
    */
   async function forgetLeft(s: Session, rows: Listed[]): Promise<void> {
@@ -514,7 +522,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       if (here.has(id)) continue;
       const file = await s.files.conversation(id).catch(() => null);
       if (session !== s) return;
-      if (!file || !shared(file.kind) || !file.of) continue;
+      if (!file || !isShared(file.kind) || !(file.of || file.kind === "event")) continue;
       const scope: Scope = { id, kind: file.kind, groupId: file.kind === "group" ? file.of : null, teamId: file.kind === "team" ? file.of : null };
       const member = await server.member(s.orgId, scope, s.profileId);
       if (session !== s) return;
@@ -599,7 +607,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       // Another person's session may have opened meanwhile; their list is theirs alone.
       if (session !== s) return;
       listed.set(row.id, row);
-      s.engine.noteEpoch(row.id, row.epoch, ofListed(row));
+      noteEvent(row);
+      const wasClosed = isClosed(file, now());
+      s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event?.closesAt);
+      // Moving the event moves the close, and nothing in the chat says so.
+      if (isClosed(file, now()) !== wasClosed) changed(row.id);
       const busy =
         row.lastSeq > file.cursor ||
         unsent(file).length > 0 ||
@@ -691,7 +703,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     canRemoveOthers: boolean,
   ): ConversationView {
     const nameOf = (id: string) => (id === s.profileId ? "You" : (names.get(id)?.name ?? DELETED_MEMBER));
-    const first = shared(row.kind) ? "someone else" : (people[0]?.firstName ?? null);
+    const closed = isClosed(file, now());
+    const first = isShared(row.kind) ? "someone else" : (people[0]?.firstName ?? null);
     const waiting = file.messages.some((m) => m.status === "waiting");
     const current = new Set(people.map((p) => p.id));
     const former = [...new Set(file.messages.map((m) => m.sender))]
@@ -709,10 +722,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       firstUnreadId: firstUnreadId(file, s.profileId),
       joinedLate: file.joinedLate && file.group.groupId !== null,
       waitingFor: waiting ? first : null,
-      notJoinedFor: notJoinedFor(file, row, s.profileId, people),
+      notJoinedFor: notJoinedFor(file, row, s.profileId, people, now()),
       seenId: seenId(file, s.profileId),
       seenBy: seenBy(file, s.profileId).map((id) => names.get(id) ?? people.find((p) => p.id === id) ?? gone(id)),
-      canRemoveOthers: canRemoveOthers && shared(row.kind),
+      canRemoveOthers: canRemoveOthers && isShared(row.kind) && !closed,
+      closed,
       typing: s.engine.typingIn(row.id).map((id) => names.get(id)?.firstName ?? DELETED_MEMBER),
     };
   }
@@ -776,7 +790,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const pushed: SharedConversation[] = [];
       for (const row of rows) {
         let file = await s.engine.file(row.id, row.kind);
-        s.engine.noteEpoch(row.id, row.epoch, ofListed(row));
+        s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event?.closesAt);
         if (row.lastSeq > file.cursor || unsent(file).length > 0 || file.nameToSend) {
           await s.engine.sync(row.id, row.kind);
           file = await s.engine.file(row.id, row.kind);
@@ -784,7 +798,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const people = await others(s, row.id);
         // A conversation the viewer opened and never wrote in is not listed.
         if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
-        // A push names its conversation and its sender for everything but a direct message, a group's or team's chat included.
+        // A push names its conversation and its sender for everything but a direct message, a shared chat included.
         if (file.group.groupId) {
           pushed.push({ id: row.id, kind: row.kind === "direct" ? "direct" : "chat", group: file.group.groupId, title: titled(row, file, people) });
         }
@@ -796,7 +810,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           preview: previewOf(file, s.profileId),
           at: newest(file)?.at ?? file.firstSeenAt,
           unread: unreadCount(file, s.profileId),
-          notJoinedFor: notJoinedFor(file, row, s.profileId, people),
+          notJoinedFor: notJoinedFor(file, row, s.profileId, people, now()),
         });
       }
       if (deps.share && session === s) {
@@ -838,17 +852,22 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       return rows?.find((r) => r.kind === "team" && r.teamId === teamId)?.id ?? null;
     },
 
+    async eventChat(viewer, eventId) {
+      const rows = await server.list(viewer.orgId);
+      return rows?.find((r) => r.kind === "event" && r.event?.id === eventId)?.id ?? null;
+    },
+
     async openConversation(viewer, conversationId) {
       const s = await need(viewer, "conversation");
       const row = listed.get(conversationId) ?? (await list(s, "conversation")).find((r) => r.id === conversationId);
       if (!row) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
       // A catch-up can have listed the chat without reading what it is called.
-      if (shared(row.kind) && !titles.has(row.id)) {
+      if (isShared(row.kind) && !titles.has(row.id)) {
         await readTitles(s, [row]);
         if (session !== s) throw new ReadError(logError("Messages session changed", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
       }
       const file = await s.engine.file(row.id, row.kind);
-      s.engine.noteEpoch(row.id, row.epoch, ofListed(row));
+      s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event?.closesAt);
       const syncing = s.engine.sync(row.id, row.kind).catch(() => undefined);
       // Rows the phone hasn't read yet are waited for a moment, so the conversation opens at the first new one.
       if (row.lastSeq > file.cursor) {
@@ -865,7 +884,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         return unreadAt < 0 ? WINDOW : Math.max(WINDOW, file.messages.length - unreadAt + 1);
       };
       let shown = reach();
-      // Whether the viewer leads the group or team now; a failed read keeps what was last known.
+      // Whether the viewer may remove others' messages now; a failed read keeps what was last known.
       let canRemove = false;
       let roleRead = false;
       let roleReading = false;
@@ -876,7 +895,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         store.set(buildView(s, row, file, people, shown, canRemove));
       };
       const readRole = () => {
-        if (!shared(row.kind) || roleReading) return;
+        if (!isShared(row.kind) || roleReading) return;
         roleReading = true;
         void server
           .removers(s.orgId, row, [s.profileId])
@@ -894,12 +913,18 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       };
       readRole();
       // A role change writes nothing to the conversation, so an open chat reads the role again on a timer.
+      // It also comes round at the moment an event's chat closes, so the open chat turns read-only then.
       let stopRoleTimer = () => {};
+      const wait = () => {
+        const left = file.closesAt ? Date.parse(file.closesAt) - now().getTime() : 0;
+        stopRoleTimer = later(reread, left > 0 ? Math.min(left, ROLE_REREAD_MS) : ROLE_REREAD_MS);
+      };
       const reread = () => {
         readRole();
-        stopRoleTimer = later(reread, ROLE_REREAD_MS);
+        if (store.get().closed !== isClosed(file, now())) rebuild();
+        wait();
       };
-      if (shared(row.kind)) stopRoleTimer = later(reread, ROLE_REREAD_MS);
+      if (isShared(row.kind)) wait();
       const listeners = open.get(row.id) ?? new Set<() => void>();
       open.set(row.id, listeners);
       let peopleAt = file.group.epoch;
@@ -996,7 +1021,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         async remove(messageId) {
           if (!own(messageId)) {
             const theirs = file.messages.find((m) => m.id === messageId && !m.deleted && !m.removedByChurch && m.seq !== null);
-            if (!shared(row.kind) || !canRemove || !theirs) return refused("You can only delete your own messages.");
+            if (!isShared(row.kind) || !canRemove || !theirs) return refused("You can only delete your own messages.");
             // The role is read again first: one lost since it was last read hides the button and refuses.
             const leads = await server.removers(s.orgId, row, [s.profileId]).catch(() => null);
             if (leads && !leads.has(s.profileId)) {
@@ -1059,7 +1084,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async muteConversation(viewer, conversationId, muted) {
       const kind = listed.get(conversationId)?.kind;
-      return (await server.setMuted(conversationId, viewer.userId, muted, kind === "group" || kind === "team"))
+      return (await server.setMuted(conversationId, viewer.userId, muted, !!kind && isShared(kind)))
         ? { ok: true }
         : refused(muted ? "Couldn’t mute this conversation. Try again." : "Couldn’t unmute this conversation. Try again.");
     },

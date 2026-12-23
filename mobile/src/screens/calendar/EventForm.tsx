@@ -14,6 +14,7 @@ import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
+import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
 import { REMINDER_DAYS, reminderLabel } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
@@ -39,6 +40,7 @@ import { CoHosts } from "./CoHosts";
 import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
+  chatForm,
   dateOnlyRow,
   editEventErrors,
   editEventValues,
@@ -129,12 +131,14 @@ export function EventFormScreen({
           ? await backend.eventAccess(viewer, groupId, eventId)
           : { canEdit: false, canDelete: false };
       if (!access.canEdit) return null;
-      const [settings, event, questions] = await Promise.all([
+      const [settings, event, questions, messagesOn] = await Promise.all([
         backend.eventFormSettings(viewer, groupId),
         eventId ? backend.eventForEdit(viewer, groupId, eventId) : Promise.resolve(null),
         eventId ? readQuestions(viewer, eventId) : NO_QUESTIONS,
+        // A failed read hides the chat setting, and the save leaves the stored choice as it is.
+        backend.messagesEnabled(viewer).catch(() => false),
       ]);
-      return { settings, event, questions, canDelete: access.canDelete };
+      return { settings, event, questions, messagesOn, canDelete: access.canDelete };
     },
     [groupId, eventId ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
@@ -170,6 +174,7 @@ export function EventFormScreen({
       event={loaded.event}
       questions={loaded.questions}
       canDelete={loaded.canDelete}
+      messagesOn={loaded.messagesOn}
       occurrence={forDate}
       date={date ?? null}
     />
@@ -183,6 +188,7 @@ function EventFormBody({
   event,
   questions: loadedQuestions,
   canDelete,
+  messagesOn,
   occurrence,
   date,
 }: {
@@ -193,6 +199,7 @@ function EventFormBody({
   questions: EventQuestionsRead | { reference: string };
   /** Whether the viewer changes the event's co-hosts; a co-host doesn't. */
   canDelete: boolean;
+  messagesOn: boolean;
   occurrence: string | null;
   date: string | null;
 }) {
@@ -232,6 +239,8 @@ function EventFormBody({
   const series = !!event && isSeries(event);
   const moved = !!event?.series_id;
   const repeating = editing ? series : values.repeats;
+  const chatOffered = chatShown(chatForm(values, { messagesOn, repeats: repeating, oneDate: moved }));
+  const chatOn = values.chat && values.showAttendees;
   const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => {
     setValues((held) => ({ ...held, [key]: value }));
     const errorKey = ERROR_KEYS[key];
@@ -331,7 +340,7 @@ function EventFormBody({
     setSaving(true);
     setFailure(null);
     await finish(
-      await backend.addEvent(viewer, group, { ...newEventRow(values, group.groupId, zone), id: newId }, values.rsvp ? values.questions : []),
+      await backend.addEvent(viewer, group, { ...newEventRow(values, group.groupId, zone, messagesOn), id: newId }, values.rsvp ? values.questions : []),
     );
   }
 
@@ -347,7 +356,7 @@ function EventFormBody({
     const refusal = await saveQuestions();
     if (refusal) return void (await finish(refusal));
     await finish(
-      await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart)),
+      await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn)),
     );
   }
 
@@ -492,6 +501,23 @@ function EventFormBody({
                 disabled={saving}
                 testID="event-show-attendees"
               />
+            </View>
+          ) : null}
+          {chatOffered ? (
+            <View style={styles.showAttendees}>
+              <SwitchRow
+                label={EVENT_CHAT_LABEL}
+                detail={chatOn ? `${EVENT_CHAT_HELP} ${EVENT_CHAT_OFF_HELP}` : EVENT_CHAT_HELP}
+                value={chatOn}
+                onChange={(on) => set("chat", on)}
+                disabled={saving || !values.showAttendees}
+                testID="event-chat-switch"
+              />
+              {values.showAttendees ? null : (
+                <Text variant="caption" testID="event-chat-needs-names">
+                  {curly(EVENT_CHAT_NEEDS_NAMES)}
+                </Text>
+              )}
             </View>
           ) : null}
           {values.rsvp && !moved ? (

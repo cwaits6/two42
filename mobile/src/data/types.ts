@@ -54,6 +54,8 @@ export interface Event {
   others_limit: number;
   ask_childcare: boolean;
   ask_food_needs: boolean;
+  /** The host chose a chat for the event. It has one only while it asks for RSVPs, shows who's coming and doesn't repeat. */
+  chat_enabled: boolean;
   /** Most attendees one date takes; null for no limit. A date edited on its own follows its series'. */
   spot_limit: number | null;
   /** When replies close; null for none, and on a repeating event. */

@@ -4,6 +4,7 @@ import type { EditableEvent, SharingColumns } from "@/data/eventColumns";
 import type { Event } from "@/data/types";
 import { eventSharing, hasOwnSharing, SHARE_ALL, sharingColumns, type CalendarSharing } from "@/shared/calendarSharing";
 import { addHour, isValidEndTime } from "@/shared/datetimeLocal";
+import { chatColumn, type EventChatForm } from "@/shared/eventChat";
 import type { GroupReminders } from "@/shared/eventReminders";
 import { nextWholeHour } from "@/shared/eventTimes";
 import { NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/shared/headCounts";
@@ -53,6 +54,7 @@ export type EventFormValues = {
   reminderDays: number;
   headCounts: HeadCountSettings;
   foodNeeds: boolean;
+  chat: boolean;
   spots: SpotDraft;
   questions: EventQuestion[];
 };
@@ -94,6 +96,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     reminderDays: reminders.defaultDays,
     headCounts: NO_HEAD_COUNT_SETTINGS,
     foodNeeds: false,
+    chat: false,
     spots: NO_SPOT_DRAFT,
     questions: [],
   };
@@ -151,6 +154,7 @@ export function editEventValues(
     reminderDays: event.reminder_days_before,
     headCounts: headCountSettings(event),
     foodNeeds: event.ask_food_needs,
+    chat: event.chat_enabled,
     spots: spotDraftOf(event, zone),
     questions,
   };
@@ -261,6 +265,7 @@ export type EventInsert = {
   meeting_lead_minutes: number;
   reminder_days_before: number;
   ask_food_needs: boolean;
+  chat_enabled?: boolean;
 } & HeadCountSettings &
   SpotSettings &
   SharingColumns;
@@ -271,7 +276,13 @@ export type EventInsert = {
  */
 export type NewEvent = Omit<EventInsert, "calendar_id" | "created_by"> & { id: string };
 
-export function newEventRow(values: EventFormValues, groupId: string, zone: string): Omit<NewEvent, "id"> {
+/** What decides, on the form as it stands, whether the event can have a chat. */
+export const chatForm = (
+  values: Pick<EventFormValues, "rsvp" | "showAttendees">,
+  { messagesOn, repeats, oneDate }: Pick<EventChatForm, "messagesOn" | "repeats" | "oneDate">,
+): EventChatForm => ({ messagesOn, asks: values.rsvp, repeats, oneDate, showsNames: values.showAttendees });
+
+export function newEventRow(values: EventFormValues, groupId: string, zone: string, messagesOn = false): Omit<NewEvent, "id"> {
   const repeats = values.repeats;
   return {
     title: values.title,
@@ -295,6 +306,7 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
     reminder_days_before: values.reminderDays,
     ...values.headCounts,
     ask_food_needs: values.foodNeeds,
+    ...chatColumn(values.chat, chatForm(values, { messagesOn, repeats, oneDate: false })),
     ...spotColumns(values.spots, newSpotForm(values, zone)),
     ...sharingColumns(values.ownSharing),
   };
@@ -323,6 +335,7 @@ export function eventUpdate(
   zone: string,
   sharingTouched: boolean,
   seriesStart: string | null = null,
+  messagesOn = false,
 ): EventUpdate {
   const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
   return {
@@ -344,6 +357,7 @@ export function eventUpdate(
           reminder_days_before: values.reminderDays,
           ...values.headCounts,
           ask_food_needs: values.foodNeeds,
+          ...chatColumn(values.chat, chatForm(values, { messagesOn, repeats: isSeries(event), oneDate: false })),
           ...spotColumns(values.spots, editSpotForm(values, { event, loaded, zone, seriesStart })),
           ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
         }),

@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
@@ -17,6 +17,7 @@ import { formatEventDate, formatEventRange } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
@@ -68,6 +69,9 @@ export function EventDetail({
     [group.groupId, eventId, occurrence],
     "/g/[groupId]/calendar/[id]",
   );
+  // The id of the event's chat; a failed read shows no row, as an answer of none does.
+  const chat = useLoad(() => backend.eventChat(viewer, eventId).catch(() => null), [eventId], "/g/[groupId]/calendar/[id]");
+  const refreshChat = chat.refresh;
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
   const [savingEvery, setSavingEvery] = useState<EveryDateStatus | null>(null);
   // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was
@@ -84,6 +88,7 @@ export function EventDetail({
   // A reply to this date saved somewhere else on the phone, such as Home's row, is read again here.
   useReplyChanges((change) => {
     if (change.from === self) return;
+    refreshChat();
     // A first read still in flight may have started before the save, and which date it shows isn't known yet.
     if (state.status === "loading") return refresh();
     const shown = state.status === "ready" ? state.data : null;
@@ -94,7 +99,10 @@ export function EventDetail({
     if (key.eventId === change.eventId && (change.date === null || key.date === change.date)) refresh();
   });
   // An add, edit or delete saved on this phone may have changed or removed this date.
-  useEventChanges(() => refresh());
+  useEventChanges(() => {
+    refresh();
+    refreshChat();
+  });
   const router = useRouter();
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
@@ -103,6 +111,7 @@ export function EventDetail({
 
   const detail = state.data;
   const { event } = detail;
+  const chatId = chat.state.status === "ready" ? chat.state.data : null;
   const replies = detail.replies === "unavailable" ? null : detail.replies;
   const zone = viewer.timeZone;
   const now = new Date();
@@ -174,6 +183,8 @@ export function EventDetail({
     const refills = next === null && replies.details?.asks.foodNeeds;
     if (!reads && (missed || event.ask_head_counts || form || replies.details?.host || refills)) refresh();
     setAnswered(asked);
+    // An answer puts someone in the chat, or takes them out.
+    refreshChat();
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = ids.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: fallsBack ? null : key.date, status: own, from: self });
@@ -242,6 +253,18 @@ export function EventDetail({
           {event.meeting_id ? <Text variant="callout" selectable>{`Meeting ID ${event.meeting_id}`}</Text> : null}
           {event.meeting_passcode ? <Text variant="callout" selectable>{`Passcode ${event.meeting_passcode}`}</Text> : null}
         </Card>
+      ) : null}
+
+      {chatId ? (
+        <RowGroup>
+          <Row
+            icon="message"
+            label="Event chat"
+            // The Messages list goes beneath the chat, so Back from it lands there.
+            onPress={() => router.push(`/g/${group.groupId}/messages/${chatId}` as Href, { withAnchor: true })}
+            testID="event-chat"
+          />
+        </RowGroup>
       ) : null}
 
       <HostedBy hosts={detail.hosts} />

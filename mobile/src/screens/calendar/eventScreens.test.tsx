@@ -63,6 +63,7 @@ jest.mock("@/services", () => ({
     coHostCandidates: jest.fn(),
     addCoHost: jest.fn(),
     removeCoHost: jest.fn(),
+    messagesEnabled: jest.fn(),
   },
 }));
 
@@ -101,6 +102,7 @@ const series = {
   others_limit: 1,
   ask_childcare: false,
   ask_food_needs: false,
+  chat_enabled: false,
   spot_limit: null,
   reply_by: null,
   calendar_meeting_details: null,
@@ -143,6 +145,7 @@ beforeEach(() => {
   jest.restoreAllMocks();
   jest.mocked(backend.eventFormSettings).mockResolvedValue({ sharing: { joinDetails: true, notes: true, location: false }, reminders: { enabled: true, defaultDays: 2 } });
   jest.mocked(backend.eventForEdit).mockResolvedValue(series);
+  jest.mocked(backend.messagesEnabled).mockResolvedValue(true);
   jest.mocked(backend.eventQuestions).mockResolvedValue({ asked: [], answeredIds: [] });
   jest.mocked(backend.saveEventQuestions).mockResolvedValue({ ok: true });
   jest.mocked(backend.deleteEventQuestion).mockResolvedValue({ ok: true });
@@ -550,6 +553,66 @@ describe("Let the group see who's coming", () => {
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toContain("who can see who’s coming");
     expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("show_attendee_list");
+  });
+});
+
+describe("Chat for this event", () => {
+  const toggle = () => screen.queryByTestId("event-chat-switch");
+
+  it("starts off for a new event, and is saved once it is on", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(toggle()!.props.value).toBe(false);
+    expect(screen.queryByText(/Turning it off hides the chat/)).toBeNull();
+    await fireEvent(toggle()!, "valueChange", true);
+    expect(screen.getByText(/It closes 7 days after the event\. Turning it off hides the chat/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ chat_enabled: true }), []);
+  });
+
+  it("goes with Ask for RSVPs or Repeats, and with Messages off for the church", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(toggle()!, "valueChange", true);
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
+    expect(toggle()).toBeNull();
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", true);
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(toggle()).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).not.toHaveProperty("chat_enabled");
+  });
+
+  it("isn't offered while Messages is off, nor on a repeating event or a date moved on its own", async () => {
+    jest.mocked(backend.messagesEnabled).mockResolvedValue(false);
+    await open(leader, { groupId: "g1" });
+    expect(toggle()).toBeNull();
+    jest.mocked(backend.messagesEnabled).mockResolvedValue(true);
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    expect(toggle()).toBeNull();
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, id: "d1", series_id: "s1" });
+    await open(leader, { groupId: "g1", eventId: "d1" });
+    expect(toggle()).toBeNull();
+  });
+
+  it("shows as off and says why while names are kept back, and leaves the saved choice alone", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, chat_enabled: true });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    expect(toggle()!.props.value).toBe(true);
+    await fireEvent(screen.getByTestId("event-show-attendees"), "valueChange", false);
+    expect(toggle()!.props).toMatchObject({ value: false, disabled: true });
+    expect(screen.getByText("Turn on “Let the group see who’s coming” to use the chat.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).not.toHaveProperty("chat_enabled");
+  });
+
+  it("is turned off by a co-host", async () => {
+    jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: true, canDelete: false });
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, chat_enabled: true });
+    await open(member, { groupId: "g1", eventId: "e1" });
+    await fireEvent(toggle()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalledWith(viewer, "g1", "e1", expect.objectContaining({ chat_enabled: false }));
   });
 });
 

@@ -52,6 +52,7 @@ import {
   type HeadCountSettings,
 } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
+import { meetingEndMs } from "@/shared/meetings";
 import { replyOpen } from "@/shared/replies";
 import { repliesClosed, waitingList, type SpotsRead } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
@@ -141,6 +142,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
     ask_food_needs: false,
+    chat_enabled: false,
     spot_limit: null,
     reply_by: null,
     ...NO_HEAD_COUNT_SETTINGS,
@@ -183,6 +185,7 @@ function seedEvents(): Event[] {
       location: "Fellowship Hall",
       start_time: daysFromToday(16, "18:00"),
       end_time: daysFromToday(16, "20:00"),
+      chat_enabled: true,
     }),
     event({
       id: "e0000000-0000-0000-0000-000000000004",
@@ -208,6 +211,18 @@ function seedEvents(): Event[] {
       allow_others: true,
       others_limit: 3,
       ask_childcare: true,
+      chat_enabled: true,
+    }),
+    // Ended more than a week ago, so its chat can only be read.
+    event({
+      id: CLEANUP,
+      group_id: GROUP_B,
+      title: "Park Cleanup",
+      description: "Gloves and bags provided.",
+      location: "Sample Park",
+      start_time: daysFromToday(-12, "09:00"),
+      end_time: daysFromToday(-12, "11:00"),
+      chat_enabled: true,
     }),
     // Asks a required question and about food needs, which the seed has no event for either.
     event({
@@ -281,6 +296,9 @@ const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 const DINNER = "e0000000-0000-0000-0000-00000000000b";
 const CANOE = "e0000000-0000-0000-0000-00000000000c";
 const CRAFTS = "e0000000-0000-0000-0000-00000000000d";
+const CLEANUP = "e0000000-0000-0000-0000-00000000000f";
+/** The events above with a chat, which someone has written in. */
+const CHATS = [POTLUCK, PICNIC, CLEANUP];
 const LUNCH = "e0000000-0000-0000-0000-00000000000e";
 const MEAL: EventQuestion = {
   id: "90000000-0000-0000-0000-000000000001",
@@ -804,9 +822,11 @@ export function createDemoBackend(): Backend {
     const edited = profileEdits.get(id)?.avatar_url;
     return edited !== undefined ? edited : demoStoredPhoto(id);
   };
+  const eventCoHosts = new Map<string, string[]>();
   const eventHosts = createDemoEventHosts({
     events,
     makers: eventMakers,
+    coHosts: eventCoHosts,
     me: () => me().id,
     manages: (groupId) => managesWith(groupId, "calendar"),
     person: (id) => ({ id, ...named(id), avatar_url: photoOf(id) }),
@@ -929,13 +949,13 @@ export function createDemoBackend(): Backend {
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.series_occurrence_date ?? e.start_time, ZONE)}`;
-  /** Who said Going or Maybe to a date: three and two at the potluck, as the seed's rsvps insert sets them, and at the picnic, then what this phone saved. */
+  /** Who said Going or Maybe to a date: three and two at the potluck, as the seed's rsvps insert sets them, and at the other events listed here, then what this phone saved. */
   const saidTo = (e: Event, date = replyId(e)) => {
     const saved = new Map([...replies].flatMap(([id, held]) => (held.has(date) ? [[id, held.get(date) ?? null] as const] : [])));
     // Seeded names never repeat the member.
     const others = inGroup(e.group_id).filter((p) => p.relationship === "primary" && p.id !== state.session?.user.id);
     const seeded = (from: number, to: number) =>
-      [POTLUCK, PICNIC, DINNER, CANOE].includes(e.id) ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
+      [POTLUCK, PICNIC, DINNER, CANOE, CLEANUP].includes(e.id) ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
     const savedBy = (status: RsvpStatus) => [...saved].filter(([, held]) => held === status).map(([id]) => id);
     // Five at the canoe trip, two of them past its three spots.
     const going = e.id === CANOE ? 5 : 3;
@@ -987,6 +1007,37 @@ export function createDemoBackend(): Backend {
       }),
       hostedIds: closing.filter((_, i) => access[i].canEdit).map((e) => e.id),
     };
+  };
+  /** Each event of the group with a chat: its hosts and everyone with an account who is Going, with a spot, or Maybe. */
+  const eventChatsIn = (groupId: string, groupName: string) => {
+    const members = inGroup(groupId).filter(
+      (p) => signsIn(p) && !state.deletedAccounts.has(p.id) && churchAdmin.roleOf(p.id) !== "pending",
+    );
+    return events
+      .filter((e) => e.group_id === groupId && e.chat_enabled && !e.recurrence_frequency && !e.series_id)
+      .map((e) => {
+        const hosts = members
+          .filter(
+            (p) =>
+              groupsOf(p).some((own) => own.id === groupId && own.leader) ||
+              (savedGrants.get(`${groupId}:${p.id}`) ?? []).includes("calendar") ||
+              eventMakers.get(e.id) === p.id ||
+              (eventCoHosts.get(e.id) ?? []).includes(p.id),
+          )
+          .map((p) => p.id);
+        const { yes, maybe } = repliesTo(e);
+        const answered = new Set([...yes, ...maybe]);
+        return {
+          kind: "event" as const,
+          id: e.id,
+          title: `${e.title} · ${groupName}`,
+          on: e.is_rsvp_enabled && e.show_attendee_list,
+          members: members.map((p) => p.id).filter((id) => hosts.includes(id) || answered.has(id)),
+          leads: hosts,
+          closesAt: meetingEndMs(e.start_time, e.end_time) + 168 * 60 * 60 * 1000,
+          empty: !CHATS.includes(e.id),
+        };
+      });
   };
   /**
    * What two of the people going to the dinner said, so a host sees it before anyone answers. Neither is
@@ -1378,6 +1429,7 @@ export function createDemoBackend(): Backend {
               members: t.memberIds.filter((id) => !state.deletedAccounts.has(id)),
               leads: t.leadIds,
             })),
+            ...eventChatsIn(g.id, groupName),
           ];
         }),
     }),

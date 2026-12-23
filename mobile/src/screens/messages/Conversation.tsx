@@ -4,8 +4,9 @@ import { Alert, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View, type
 import { useReducedMotion, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { reportable } from "@/data/messages/reportRequest";
 import type { ChatMessage, ChatPerson, ConversationView, OpenConversation, PickedPhoto } from "@/data/messages/types";
-import { DELETED_MEMBER } from "@/data/messages/types";
+import { DELETED_MEMBER, isShared } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { useStore } from "@/shared/store";
 import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
@@ -35,19 +36,17 @@ export function typingLine(view: Pick<ConversationView, "kind" | "typing">): str
   return `${view.typing.slice(0, -1).join(", ")} and ${view.typing[view.typing.length - 1]} are typing…`;
 }
 
-const shared = (view: Pick<ConversationView, "kind">) => view.kind === "group" || view.kind === "team";
-
 function senderName(view: Pick<ConversationView, "people" | "former">, message: ChatMessage): string {
   if (message.mine) return "You";
   return (personById(view.people, message.senderId) ?? personById(view.former, message.senderId))?.name ?? DELETED_MEMBER;
 }
 
-/** What a group's or team's chat says at its top to someone who joined after it had messages. */
+/** What a shared chat says at its top to someone who joined after it had messages. */
 export const JOINED_LATE_LINE = "Messages before you joined aren’t shown. Chats are end-to-end encrypted.";
 
 /** The lines at the very top of a conversation, shown once everything older is on screen. */
 function TopLines({ view }: { view: ConversationView }) {
-  if (shared(view) && view.joinedLate) {
+  if (isShared(view.kind) && view.joinedLate) {
     return (
       <View style={styles.topLines}>
         <View style={styles.system} testID="conversation-joined-late">
@@ -86,6 +85,9 @@ export type ConversationSafety = {
 
 /** What a direct message shows in place of the composer once the viewer blocked the other person. */
 export const blockedLine = (firstName: string) => `You blocked ${firstName}. Unblock them to send messages here.`;
+
+/** What an event's chat shows in place of the composer once it is read-only. */
+export const CLOSED_LINE = "This chat closed 7 days after the event. You can still read it.";
 
 export function Conversation({
   viewer,
@@ -133,7 +135,9 @@ export function Conversation({
     () => buildTimeline(view.messages, { zone, now, firstUnreadId: openedUnread }).reverse(),
     [view.messages, zone, now, openedUnread],
   );
-  const held = heldId ? (view.messages.find((m) => m.id === heldId) ?? null) : null;
+  const pressed = heldId ? (view.messages.find((m) => m.id === heldId) ?? null) : null;
+  // A menu open when the chat closes goes with it unless the message can still be reported.
+  const held = pressed && (!view.closed || reportable(pressed)) ? pressed : null;
   const threadId = useMemo(() => (openedId ? rootOf(view.messages, openedId) : null), [view.messages, openedId]);
   const thread = useMemo(() => (threadId ? threadOf(view.messages, threadId) : []), [view.messages, threadId]);
   const nameOf = (message: ChatMessage) => senderName(view, message);
@@ -149,6 +153,7 @@ export function Conversation({
   const heldSender = held && !held.mine ? (personById(view.people, held.senderId) ?? null) : null;
   const other = view.kind === "direct" ? (view.people[0] ?? null) : null;
   const blockedOther = !!other && !other.deleted && !!safety?.blocked?.has(other.id);
+  const notice = view.closed ? CLOSED_LINE : blockedOther && other ? blockedLine(other.firstName) : null;
   const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
 
   // A reply's conversation or a photo over the chat hides its end: nothing new is read under them, and
@@ -231,13 +236,13 @@ export function Conversation({
     if (!result.ok) Alert.alert("Message not removed", result.message);
   }
 
-  const typing = typingLine(view);
+  const typing = view.closed ? null : typingLine(view);
 
   function replyInThread(text: string, mentions: string[], photos: PickedPhoto[]) {
     // The original may be older than the loaded page; then the reply answers the first one shown.
     const target = thread[0];
     // Removed or deleted while the thread was open: the composer is gone, and nothing answers it.
-    if (target && !target.removedByChurch && !target.deleted && !blockedOther) conversation.send(text, mentions, { replyTo: target.id, photos });
+    if (target && !target.removedByChurch && !target.deleted && !notice) conversation.send(text, mentions, { replyTo: target.id, photos });
   }
 
   // iOS shows one modal from a screen at a time, so over the thread these open from inside its modal.
@@ -245,6 +250,7 @@ export function Conversation({
     <>
       <MessageActions
         message={held}
+        readOnly={view.closed}
         viewerId={viewer.userId}
         busy={reacting}
         onReact={async (emoji) => {
@@ -406,18 +412,19 @@ export function Conversation({
                   time={timeLabel(message.at, zone)}
                   still={still}
                   timeShown={timeShownId === message.id}
-                  canReply={!message.deleted && !message.removedByChurch && message.status === "sent"}
+                  canReply={!message.deleted && !message.removedByChurch && message.status === "sent" && !view.closed}
                   onReply={() => openThread(message.id)}
                 >
                   <MessageBubble
                     message={message}
+                    readOnly={view.closed}
                     senderName={nameOf(message)}
                     showSender={view.kind !== "direct" && item.startsRun}
                     time={timeLabel(message.at, zone)}
                     mentionable={view.people}
                     waitingFor={view.waitingFor}
                     seen={view.kind !== "chat" && view.seenId === message.id}
-                    onSeen={shared(view) && view.seenBy.length > 0 ? () => setSeenOpen(true) : undefined}
+                    onSeen={isShared(view.kind) && view.seenBy.length > 0 ? () => setSeenOpen(true) : undefined}
                     replyToName={original ? nameOf(original) : null}
                     loadPhoto={loadPhoto}
                     onOpenPhoto={setPhotoUri}
@@ -449,7 +456,11 @@ export function Conversation({
       ) : null}
       <View style={{ paddingBottom: Math.max(insets.bottom, space.sm) }}>
         <View style={styles.readable}>
-          {blockedOther && other ? (
+          {view.closed ? (
+            <Text variant="callout" color={colors.subtle} style={styles.closed} testID="conversation-closed">
+              {CLOSED_LINE}
+            </Text>
+          ) : blockedOther && other ? (
             <View style={styles.blocked} testID="conversation-blocked">
               <Text variant="callout" color={colors.muted} style={styles.center}>
                 {blockedLine(other.firstName)}
@@ -477,7 +488,8 @@ export function Conversation({
         loadPhoto={loadPhoto}
         onOpenPhoto={setPhotoUri}
         onSend={replyInThread}
-        blockedNotice={blockedOther && other ? blockedLine(other.firstName) : null}
+        readOnly={view.closed}
+        notice={notice}
         onTyping={() => conversation.typing()}
         onRetry={retry}
         onLongPress={(message) => setHeldId(message.id)}
@@ -508,6 +520,7 @@ const styles = StyleSheet.create({
   time: { textAlign: "center", paddingTop: space.sm, paddingBottom: space.xs },
   typing: { paddingHorizontal: space.xl, paddingTop: space.xs },
   blocked: { gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.sm },
+  closed: { textAlign: "center", paddingHorizontal: space.lg, paddingVertical: space.md },
   empty: { paddingVertical: space.xxl, paddingHorizontal: space.lg },
   left: { alignSelf: "flex-start" },
   right: { alignSelf: "flex-end" },
