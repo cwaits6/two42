@@ -62,6 +62,9 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const [shown, setShown] = useState(PAGE);
   const [saving, setSaving] = useState<ReadonlyMap<string, RsvpStatus | null>>(new Map());
   const data = state.status === "ready" ? state.data : null;
+  // The focus callback keeps the first render's readReplies, so it reads the loaded events from here.
+  const loadedEvents = useRef(data?.events ?? []);
+  loadedEvents.current = data?.events ?? [];
   const events = data ? visibleEvents(data.events, visibleGroupIds) : [];
   const selection = useEventSelection(routeGroup.groupId, events, groups, data);
   const zone = viewer.timeZone;
@@ -91,7 +94,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   function readReplies() {
     const began = writes.current;
     const read = ++reads.current;
-    Promise.all([backend.ownReplies(viewer), backend.listSpots(viewer, data?.events ?? [])]).then(
+    Promise.all([backend.ownReplies(viewer), backend.listSpots(viewer, loadedEvents.current)]).then(
       ([replies, spots]) => {
         if (reads.current !== read) return;
         if (writes.current === began) {
@@ -137,7 +140,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
         return;
       }
       readReplies();
-      // Runs on each return to the screen, with whatever the latest render holds.
+      // Runs on each return to the screen.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [viewer.userId]),
   );

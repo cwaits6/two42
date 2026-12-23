@@ -191,6 +191,8 @@ describe("the List for one group", () => {
     expect(backend.ownReplies).toHaveBeenCalledTimes(1);
     await act(async () => mockFocus?.());
     expect(selected(studyRow, "yes")).toBe(true);
+    // Spot limits are read for the events on screen, not for the empty list of the first render.
+    expect(backend.listSpots).toHaveBeenLastCalledWith(viewer, expect.arrayContaining([study]));
   });
 
   it("keeps a reply saved while an earlier read of the replies was still on its way", async () => {

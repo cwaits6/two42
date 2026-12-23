@@ -210,7 +210,7 @@ as $$
 $$;
 
 comment on function public.event_date_facts(uuid, date) is
-  'Internal: what one date of an event is held to. The limit, whether it asks for others and the reply-by time are the event''s own; whether it asks for RSVPs, its start and whether it is held at all are the date''s, when that date was edited on its own. A day the event no longer falls on is not held and takes no replies. No row for a date edited on its own named directly.';
+  'Internal: what one date of an event is held to. The limit, whether it asks for others and the reply-by time are the event''s own; whether it asks for RSVPs, its start and whether it is held at all are the date''s, when that date was edited on its own. A day the event no longer falls on is not held, and with a limit takes no new replies. No row for a date edited on its own named directly.';
 
 -- ── Who counts ──────────────────────────────────────────────────────────────
 create function public.event_yes_people(_event_id uuid, _occurrence_date date)
@@ -471,6 +471,10 @@ begin
     raise exception 'replies are closed for this date' using errcode = 'RC001';
   end if;
 
+  if _date.spot_limit is not null and not _date.is_held and new.status in ('yes', 'maybe') and _was is distinct from new.status then
+    raise exception 'the event does not fall on this date' using errcode = 'RC003';
+  end if;
+
   new.waiting_order := case
     when new.status <> 'yes' then null
     when _date.spot_limit is null or not _date.rsvps_on then null
@@ -482,7 +486,7 @@ end;
 $$;
 
 comment on function public.rsvps_admit() is
-  'Every answer passes here, on every write path. Overwrites waiting_order and from_series whatever the writer sent. An answer that stays Going keeps its spot or number; a new Going on a date with a limit gets 0, for event_place_answers(). Past the event''s reply_by raises RC001 for a new Going or Maybe, except a host''s own. Reads app.event_series_write: series and convert mark an answer for every date, and keep, honoured only for an insert made inside a trigger, also skips the fit check. app.event_answer_copy skips both checks only when a member_account_requests row of the same org ties the two people. SECURITY DEFINER because it reads other people''s answers; everything is read for the row''s own event.';
+  'Every answer passes here, on every write path. Overwrites waiting_order and from_series whatever the writer sent. An answer that stays Going keeps its spot or number; a new Going on a date with a limit gets 0, for event_place_answers(). Past the event''s reply_by raises RC001 for a new Going or Maybe, except a host''s own, and RC003 for a new or changed Going or Maybe on an event with a limit, for a date that is cancelled or the event no longer falls on. Reads app.event_series_write: series and convert mark an answer for every date, and keep, honoured only for an insert made inside a trigger, also skips the fit check. app.event_answer_copy skips both checks only when a member_account_requests row of the same org ties the two people. SECURITY DEFINER because it reads other people''s answers; everything is read for the row''s own event.';
 
 create trigger rsvps_admit
   before insert or update on public.rsvps
