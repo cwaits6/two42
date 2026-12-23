@@ -280,6 +280,38 @@ describe("leaving and joining an event's chat", () => {
     expect(textsOf(benSide)).toEqual(["Doors open at 6", "Back already", "Good"]);
   });
 
+  it.each([
+    ["whose phone started the chat", "ann"],
+    ["who was let in to it", "ben"],
+  ] as const)("sends for someone %s, back before any other phone acted, after others had joined", async (_who, name) => {
+    const { c, chat, ...rest } = await gathered();
+    const { ann, ben, cat } = rest;
+    const [back, side, other] = name === "ann" ? [ann, rest.annSide, ben] : [ben, rest.benSide, ann];
+    c.joinEvent(SUPPER, DAN);
+    await reopened(other);
+    expect(c.conversations.get(chat)!.epoch).toBe(2);
+    await reopened(back);
+    for (const p of [ann, ben, cat, rest.dan]) p.setActive(false);
+    c.leaveEvent(SUPPER, back.viewer.userId);
+    await reopened(back);
+    expect(back.folder.files.has(pathOf(back, chat))).toBe(false);
+    c.joinEvent(SUPPER, back.viewer.userId);
+    await reopened(back);
+    side.send("Back already", []);
+    await settled();
+    expect(side.get().messages.at(-1)).toMatchObject({ text: "Back already", status: "sent" });
+    expect(fileOf(back, chat)).toMatchObject({ group: { epoch: 2 }, unopened: 0 });
+
+    await reopened(other);
+    await reopened(back);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    side.send("Still here", []);
+    await settled();
+    await reopened(cat);
+    expect(textsOf(side)).toEqual(["Back already", "Still here"]);
+    expect(textsOf(rest.catSide)).toEqual(["Doors open at 6", "Back already", "Still here"]);
+  });
+
   it("finds the group again when the phone that started the chat stopped between rejoining and saving", async () => {
     const { c, chat, ann, ben, benSide } = await gathered();
     ann.setActive(false);

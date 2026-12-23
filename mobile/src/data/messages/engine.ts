@@ -328,10 +328,26 @@ export function createEngine(deps: EngineDeps) {
     return listed ? tryEach(listed.keys()) : null;
   }
 
+  /**
+   * The epoch the module holds a group at, read by sealing an empty message nobody is sent and handing
+   * it back: the module has no call that only reads it. Null while a commit is staged.
+   */
+  async function epochNow(id: string, gid: Uint8Array): Promise<number | null> {
+    try {
+      const own = await mls.processMessage(handle, gid, await mls.encrypt(handle, gid, new Uint8Array()));
+      keep(id, toBytea(gid));
+      return Number(own.epoch);
+    } catch (error) {
+      if (mlsCode(error) === "storage") throw error;
+      return null;
+    }
+  }
+
   async function join(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     // A commit staged here lost to the one this welcome came with.
     await dropStaged(file);
     let gid: Uint8Array | null = null;
+    let epoch = row.epoch;
     try {
       gid = await mls.joinFromWelcome(handle, row.bytes);
     } catch (error) {
@@ -344,16 +360,22 @@ export function createEngine(deps: EngineDeps) {
         warn("Welcome would not open", error, "join_from_welcome", id);
         return false;
       }
+      // It may have applied commits after this welcome already, for a conversation since deleted from the phone.
+      try {
+        epoch = (await epochNow(id, gid)) ?? row.epoch;
+      } catch {
+        return "retry";
+      }
     }
-    file.group = { groupId: toBytea(gid), epoch: row.epoch, staged: false, unanswered: null };
+    file.group = { groupId: toBytea(gid), epoch, staged: false, unanswered: null };
     file.devicesStale = true;
     return true;
   }
 
   /**
    * Finds the group this phone made again from its own stored first commit, for a conversation deleted
-   * from the phone and joined again: a maker has no welcome to find it by. The commits after it then
-   * bring the group on, to the one that took this phone out. A group that lost the first commit has no such row.
+   * from the phone and joined again: a maker has no welcome to find it by. The commits it has not applied
+   * then bring the group on, to the one that took this phone out. A group that lost the first commit has no such row.
    */
   async function findMade(id: string, file: ConversationFile): Promise<void> {
     const named = groupIdOf(id, device.deviceId);
@@ -363,8 +385,10 @@ export function createEngine(deps: EngineDeps) {
       if (mlsCode(error) !== "unknown_group") throw error;
       return;
     }
-    // Staged, as if its answer was never read: applying the row merges the commit, or finds it merged already.
-    file.group = { groupId: toBytea(named), epoch: 0, staged: true, unanswered: null };
+    const epoch = (await epochNow(id, named)) ?? 0;
+    // At its first epoch it is staged, as if its answer was never read: applying the row merges the commit.
+    file.group = { groupId: toBytea(named), epoch, staged: epoch === 0, unanswered: null };
+    file.devicesStale = true;
   }
 
   async function applyCommit(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
@@ -379,8 +403,8 @@ export function createEngine(deps: EngineDeps) {
     }
     const gid = group(file);
     if (!gid) return false;
-    // This phone's own commit, merged when the server answered.
-    if (mine && !file.group.staged && row.epoch < file.group.epoch) return false;
+    // Applied already: this phone's own when the server answered, or any from before the conversation was deleted here.
+    if (!file.group.staged && row.epoch < file.group.epoch) return false;
     if (!mine && file.group.epoch === 0) {
       // The group made here lost the first commit; the winner's welcome follows.
       await dropStaged(file);
