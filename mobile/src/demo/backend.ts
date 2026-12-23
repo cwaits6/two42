@@ -39,6 +39,7 @@ import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import { attendeeLists } from "@/shared/attendees";
 import {
   askedCounts,
   countErrors,
@@ -117,6 +118,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     end_time: null,
     calendar_id: null,
     is_rsvp_enabled: true,
+    show_attendee_list: true,
     recurrence_frequency: null,
     recurrence_interval: 1,
     recurrence_end_mode: null,
@@ -866,15 +868,20 @@ export function createDemoBackend(): Backend {
     headCounts.set(replyId(e), held);
     return held;
   };
-  /** The date's head counts as the database gives them: totals for everyone, childcare and other households' sets for a host. */
+  /** The person a host's list shows a set under, as event_attendee_counts() picks them: someone listed, else one hidden person. */
+  const shownUnder = (groupId: string, ids: string[]) => {
+    const rows = inGroup(groupId).filter((p) => ids.includes(p.id) && churchAdmin.roleOf(p.id) !== "pending");
+    return rows.find((p) => !profileOf(p.id).is_unlisted) ?? rows[0];
+  };
+  /** The date's head counts as the database gives them: totals for everyone, childcare and each household's set for a host. */
   const headCountsFor = (e: Event, settings: HeadCountSettings, viewerId: string, host: boolean): ReplySummary["headCounts"] => {
     if (!settings.ask_head_counts) return undefined;
     const { yes } = repliesTo(e);
     const sets = [...setsFor(e)].map(([key, counts]) => {
       const own = yes.filter((id) => setKey(id) === key);
       const family = key === viewerId || own.includes(key) ? null : key;
-      return { going: own.length, key, row: { ...counts, family_id: family, profile_id: family ? null : key }, shown: shownCounts(counts, settings, own.filter(isKid).length) };
-    }).filter((set) => set.going > 0);
+      return { going: own, key, row: { ...counts, family_id: family, profile_id: family ? null : key }, shown: shownCounts(counts, settings, own.filter(isKid).length) };
+    }).filter((set) => set.going.length > 0);
     const sum = (of: (counts: AnswerCounts) => number) => sets.reduce((total, set) => total + of(set.shown), 0);
     const kids = yes.filter(isKid).length;
     return {
@@ -885,7 +892,13 @@ export function createDemoBackend(): Backend {
         childcare_kids: host && settings.ask_childcare ? sum((c) => c.childcare_kids) : null,
       },
       own: sets.find((set) => set.key === setKey(viewerId))?.row ?? NO_COUNTS,
-      sets: sets.filter((set) => host || set.key === setKey(viewerId)).map((set) => set.row),
+      sets: host
+        ? sets.flatMap(({ going, row, shown }) => {
+            const under = shownUnder(e.group_id, going);
+            if (!under) return [];
+            return [{ ...(profileOf(under.id).is_unlisted ? { family_id: null, profile_id: under.id } : row), ...shown }];
+          })
+        : [],
     };
   };
   /** Clears or lowers a household's set once its answers have changed, as the database does. */
@@ -1404,7 +1417,8 @@ export function createDemoBackend(): Backend {
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
         : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
       if (!shown) return null;
-      // A date edited on its own keeps its series' meeting details and what its answers are asked for.
+      // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
+      // its answers are asked for.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;
       const dated: Event = series
         ? {
@@ -1414,6 +1428,7 @@ export function createDemoBackend(): Backend {
             meeting_passcode: series.meeting_passcode,
             meeting_show_on_dashboard: series.meeting_show_on_dashboard,
             meeting_lead_minutes: series.meeting_lead_minutes,
+            show_attendee_list: series.show_attendee_list,
             ask_head_counts: series.ask_head_counts,
             allow_others: series.allow_others,
             others_limit: series.others_limit,
@@ -1421,31 +1436,48 @@ export function createDemoBackend(): Backend {
           }
         : shown;
       const mine = replies.get(viewer.userId)?.get(replyId(shown)) ?? null;
-      const { yes: going, maybe } = repliesTo(shown);
-      const household = (id: string) => ({ family_id: profileOf(id).family_id, relationship: profileOf(id).relationship });
-      const names = (ids: string[]) =>
-        ids.filter((id) => id !== viewer.userId).map((id) => ({ id, ...named(id), avatar_url: photoOf(id), ...household(id) }));
+      const { yes, maybe } = repliesTo(shown);
+      const answers = new Map<string, { status: RsvpStatus }>([
+        ...[...replies].flatMap(([id, held]) => (held.get(replyId(shown)) === "no" ? [[id, { status: "no" }] as const] : [])),
+        ...yes.map((id) => [id, { status: "yes" }] as const),
+        ...maybe.map((id) => [id, { status: "maybe" }] as const),
+      ]);
+      // As event_group_people() returns them: a hidden person's household is left out.
+      const people = inGroup(groupId)
+        .filter((p) => churchAdmin.roleOf(p.id) !== "pending")
+        .map((p) => {
+          const { family_id, is_unlisted } = profileOf(p.id);
+          return { id: p.id, ...named(p.id), avatar_url: photoOf(p.id), family_id: is_unlisted ? null : family_id };
+        });
+      const lists = attendeeLists(answers, people);
       const access = await eventHosts.eventAccess(viewer, groupId, dated.id);
+      const namesHidden = !access.canEdit && !dated.show_attendee_list;
       const counted = headCountsFor(shown, dated, viewer.userId, access.canEdit);
       return {
         event: dated,
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
-          going: going.length,
-          maybe: maybe.length,
-          goingNames: names(going),
-          maybeNames: names(maybe),
+          going: lists.going.count,
+          maybe: lists.maybe.count,
+          goingNames: namesHidden ? [] : lists.going.people,
+          maybeNames: namesHidden ? [] : lists.maybe.people,
+          namesHidden,
+          host: access.canEdit
+            ? {
+                no: lists.no.count,
+                noReply: lists.noReply.count,
+                noNames: lists.no.people,
+                noReplyNames: lists.noReply.people,
+              }
+            : null,
           mine,
           household: (replyOpen(now, dated.start_time, dated.end_time) ? householdIn(groupId, viewer.userId) : []).map((id) => ({
             id,
             ...named(id),
             avatar_url: photoOf(id),
-            ...household(id),
-            status: going.includes(id)
-                  ? "yes"
-                  : maybe.includes(id)
-                    ? "maybe"
-                    : (replies.get(id)?.get(replyId(shown)) ?? null),
+            family_id: people.find((p) => p.id === id)?.family_id ?? null,
+            relationship: profileOf(id).relationship,
+            status: answers.get(id)?.status ?? null,
           })),
           ...(counted ? { headCounts: counted } : {}),
         },

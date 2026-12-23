@@ -148,7 +148,7 @@ export function countsFor(rows: readonly CountsRow[], personId: string, familyId
   return rows.find((row) => (familyId ? row.family_id === familyId : row.profile_id === personId)) ?? null;
 }
 
-/** One entry of the host's list: a household's Going people, or one person with none. */
+/** One entry of a host's list: a household's people, or one person with none. `counts` is null where it has none to show. */
 export interface HouseholdEntry<P> {
   key: string;
   people: P[];
@@ -157,10 +157,10 @@ export interface HouseholdEntry<P> {
 
 type Placed = { id: string; family_id: string | null };
 
-/** Going people grouped by household, in the order their first person comes, each with its set. */
-export function householdEntries<P extends Placed>(going: readonly P[], sets: readonly CountsRow[]): HouseholdEntry<P>[] {
+/** People grouped by household, in the order their first person comes, each with its set. */
+export function householdEntries<P extends Placed>(people: readonly P[], sets: readonly CountsRow[]): HouseholdEntry<P>[] {
   const entries = new Map<string, HouseholdEntry<P>>();
-  for (const person of going) {
+  for (const person of people) {
     const key = person.family_id ?? person.id;
     const held = entries.get(key);
     if (held) held.people.push(person);

@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
+import { attendeeLists, type AttendeePerson } from "@/shared/attendees";
 import { eventRootId } from "@/shared/coHosts";
+import { fetchAll } from "@/shared/fetchAll";
 import { colorOrDefault } from "@/shared/groups";
 import { countArgs, countRefusal, COUNTS_COLUMNS, countsFor, NO_COUNTS, type CountsRow, type HeadCountTotals } from "@/shared/headCounts";
 import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
@@ -108,7 +110,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_PAGE = 500;
 
 const EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare";
 
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
@@ -209,27 +211,31 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     return (data ?? []).map((row) => row.profile_id as string);
   }
 
-  async function replySummary(viewer: Viewer, groupId: string, event: Event): Promise<ReplySummary> {
+  async function replySummary(viewer: Viewer, groupId: string, event: Event, isHost: boolean): Promise<ReplySummary> {
     const route = "/g/[groupId]/calendar/[id]";
     const key = replyKey(event, viewer.timeZone);
     const open = replyOpen(new Date(), event.start_time, event.end_time);
+    const namesHidden = !isHost && !event.show_attendee_list;
     const asks = event.ask_head_counts;
-    const [
-      { data, error },
-      { data: offered, error: offeredError },
-      { data: totals, error: totalsError },
-      { data: sets, error: setsError },
-    ] = await Promise.all([
-      client
-        .from("rsvps")
-        .select("event_id, user_id, status, occurrence_date")
-        .eq("org_id", viewer.orgId)
-        .or(replyDateFilter(key)),
+    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead] = await Promise.all([
+      fetchAll((from, to) =>
+        client
+          .from("rsvps")
+          .select("event_id, user_id, status, occurrence_date")
+          .eq("org_id", viewer.orgId)
+          .or(replyDateFilter(key))
+          .order("id")
+          .range(from, to),
+      ),
       open ? client.rpc("my_household_profile_ids", { _group_id: groupId }) : { data: [], error: null },
+      // Names hidden members too, which their profiles don't to the rest of the group.
+      fetchAll((from, to) => client.rpc("event_group_people", { _event_id: event.id }).order("id").range(from, to)),
+      namesHidden
+        ? client.rpc("event_reply_counts", { _event_id: key.eventId, _date: key.date }).maybeSingle()
+        : { data: null, error: null },
       asks
         ? client.rpc("event_head_count_totals", { _event_id: key.eventId, _occurrence_date: key.date })
         : { data: [], error: null },
-      // Row security returns a member's own household's set, and every set to a host.
       asks
         ? client
             .from("event_answer_counts")
@@ -238,39 +244,77 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             .eq("event_id", key.eventId)
             .eq("occurrence_date", key.date)
         : { data: [], error: null },
+      // The rows above are the viewer's own household's only, for a host too.
+      asks && isHost
+        ? fetchAll((from, to) =>
+            client
+              .rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
+              .order("family_id")
+              .order("profile_id")
+              .range(from, to),
+          )
+        : { data: [], error: null },
     ]);
-    if (error) fail("Event replies read failed", error, route, "rsvps");
-    if (offeredError) fail("Household reply list read failed", offeredError, route, "my_household_profile_ids");
-    if (totalsError) fail("Event head count read failed", totalsError, route, "event_head_count_totals");
-    if (setsError) fail("Event answer counts read failed", setsError, route, "event_answer_counts");
-    const forDate = repliesForDate((data ?? []) as ReplyRow[], key);
-    const replies = [...forDate.values()];
-    const goingIds = replies.filter((r) => r.status === "yes").map((r) => r.user_id);
-    const maybeIds = replies.filter((r) => r.status === "maybe").map((r) => r.user_id);
-    const householdIds = (offered ?? []) as string[];
-    // The viewer's household picks out their set, even when no list here names them.
-    const namedIds = [...new Set([...goingIds, ...maybeIds, ...householdIds, ...(asks ? [viewer.userId] : [])])];
-    let people: ReplySummary["goingNames"] = [];
-    if (namedIds.length > 0) {
-      const { data, error: peopleError } = await client
+    if (replyRead.error) fail("Event replies read failed", replyRead.error, route, "rsvps");
+    if (offeredRead.error) fail("Household reply list read failed", offeredRead.error, route, "my_household_profile_ids");
+    if (membersRead.error) fail("Event reply names read failed", membersRead.error, route, "event_group_people");
+    if (countsRead.error) fail("Event reply counts read failed", countsRead.error, route, "event_reply_counts");
+    if (totalsRead.error) fail("Event head count read failed", totalsRead.error, route, "event_head_count_totals");
+    if (ownSetsRead.error) fail("Event answer counts read failed", ownSetsRead.error, route, "event_answer_counts");
+    if (hostSetsRead.error) fail("Event attendee counts read failed", hostSetsRead.error, route, "event_attendee_counts");
+    const forDate = repliesForDate((replyRead.data ?? []) as ReplyRow[], key);
+    const members = (membersRead.data ?? []) as AttendeePerson[];
+    const byId = new Map(members.map((person) => [person.id, person]));
+
+    // Someone who answered and has left the group since is named only to a viewer who can read their profile.
+    const leftIds = namesHidden ? [] : [...forDate.keys()].filter((id) => !byId.has(id));
+    let left: AttendeePerson[] = [];
+    if (leftIds.length > 0) {
+      const { data, error } = await client
         .from("profiles")
-        .select("id, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship")
+        .select("id, first_name, last_name, preferred_name, suffix, avatar_url, family_id, is_unlisted")
         .eq("org_id", viewer.orgId)
-        .in("id", namedIds);
-      if (peopleError) fail("Event reply names read failed", peopleError, route, "profiles");
-      people = data ?? [];
+        .in("id", leftIds);
+      if (error) fail("Event reply names read failed", error, route, "profiles");
+      left = ((data ?? []) as (AttendeePerson & { is_unlisted: boolean })[]).map(({ is_unlisted, ...person }) => ({
+        ...person,
+        family_id: is_unlisted ? null : person.family_id,
+      }));
     }
-    const named = (ids: string[]) => people.filter((person) => person.id !== undefined && ids.includes(person.id));
-    const countRows = (sets ?? []) as CountsRow[];
-    const familyId = people.find((p) => p.id === viewer.userId)?.family_id ?? null;
+
+    // From their own profiles: event_group_people() leaves out a hidden person's household, the viewer's own included.
+    const householdIds = (offeredRead.data ?? []) as string[];
+    let kin: { id: string; family_id: string | null; relationship: ReplySummary["household"][number]["relationship"] }[] = [];
+    if (asks) {
+      const { data, error } = await client
+        .from("profiles")
+        .select("id, family_id, relationship")
+        .eq("org_id", viewer.orgId)
+        .in("id", [...new Set([viewer.userId, ...householdIds])]);
+      if (error) fail("Household read failed", error, route, "profiles");
+      kin = data ?? [];
+    }
+    const kinOf = new Map(kin.map((person) => [person.id, person]));
+
+    const lists = attendeeLists(forDate, members, left);
+    const counts = countsRead.data as { going: number; maybe: number } | null;
     return {
-      going: goingIds.length,
-      maybe: maybeIds.length,
-      goingNames: named(goingIds),
-      maybeNames: named(maybeIds),
+      going: namesHidden ? (counts?.going ?? 0) : lists.going.count,
+      maybe: namesHidden ? (counts?.maybe ?? 0) : lists.maybe.count,
+      goingNames: namesHidden ? [] : lists.going.people,
+      maybeNames: namesHidden ? [] : lists.maybe.people,
+      namesHidden,
+      host: isHost
+        ? {
+            no: lists.no.count,
+            noReply: lists.noReply.count,
+            noNames: lists.no.people,
+            noReplyNames: lists.noReply.people,
+          }
+        : null,
       mine: forDate.get(viewer.userId)?.status ?? null,
       household: householdIds.map((id) => {
-        const person = people.find((p) => p.id === id);
+        const person = byId.get(id);
         return {
           id,
           first_name: person?.first_name ?? null,
@@ -279,16 +323,16 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           suffix: person?.suffix ?? null,
           avatar_url: person?.avatar_url ?? null,
           family_id: person?.family_id ?? null,
-          relationship: person?.relationship,
+          ...(asks ? { relationship: kinOf.get(id)?.relationship } : {}),
           status: forDate.get(id)?.status ?? null,
         };
       }),
       ...(asks
         ? {
             headCounts: {
-              totals: ((totals ?? []) as HeadCountTotals[])[0] ?? null,
-              own: countsFor(countRows, viewer.userId, familyId) ?? NO_COUNTS,
-              sets: countRows,
+              totals: ((totalsRead.data ?? []) as HeadCountTotals[])[0] ?? null,
+              own: countsFor((ownSetsRead.data ?? []) as CountsRow[], viewer.userId, kinOf.get(viewer.userId)?.family_id ?? null) ?? NO_COUNTS,
+              sets: (hostSetsRead.data ?? []) as CountsRow[],
             },
           }
         : {}),
@@ -296,10 +340,15 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
   }
 
   // A failed reply read still shows the event, which a reminder tap opens.
-  async function repliesOrUnavailable(viewer: Viewer, groupId: string, event: Event): Promise<EventDetail["replies"]> {
+  async function repliesOrUnavailable(
+    viewer: Viewer,
+    groupId: string,
+    event: Event,
+    access: Promise<EventAccess>,
+  ): Promise<EventDetail["replies"]> {
     if (!event.is_rsvp_enabled) return null;
     try {
-      return await replySummary(viewer, groupId, event);
+      return await replySummary(viewer, groupId, event, (await access).canEdit);
     } catch (error) {
       if (error instanceof ReadError) return "unavailable";
       throw error;
@@ -546,11 +595,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       }
 
       if (event.series_id && !event.recurrence_frequency) {
-        // A date edited on its own keeps its series' meeting details and what its answers are asked for.
+        // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
+        // its answers are asked for.
         const { data: series, error: seriesError } = await client
           .from("events")
           .select(
-            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, ask_head_counts, allow_others, others_limit, ask_childcare",
+            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare",
           )
           .eq("org_id", viewer.orgId)
           .eq("id", event.series_id)
@@ -567,10 +617,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .maybeSingle();
       // The group name is only the event's label; the event still shows without it.
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
+      const accessRead = accessOrNone(event);
       const [replies, hosts, access] = await Promise.all([
-        repliesOrUnavailable(viewer, groupId, event),
+        repliesOrUnavailable(viewer, groupId, event, accessRead),
         hostsOrUnavailable(viewer, groupId, event),
-        accessOrNone(event),
+        accessRead,
       ]);
       return { event, groupName: group?.name ?? "", replies, hosts, access };
     },

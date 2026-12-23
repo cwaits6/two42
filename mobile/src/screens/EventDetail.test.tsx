@@ -429,7 +429,8 @@ describe("an event that asks for others and childcare", () => {
     await open(counted);
     const held = screen.queryAllByTestId("household-entry").length;
     await screen.unmount();
-    await open({ ...counted, access: { canEdit: true, canDelete: false } });
+    const host = { no: 0, noReply: 0, noNames: [], noReplyNames: [] };
+    await open({ ...counted, replies: { ...counted.replies, host }, access: { canEdit: true, canDelete: false } });
     expect([held, screen.getAllByTestId("household-entry").length]).toEqual([0, 1]);
   });
 

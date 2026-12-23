@@ -51,4 +51,19 @@ describe("withHouseholdReply", () => {
     expect(after).toMatchObject({ going: 3, maybe: 0, mine: "yes" });
     expect(after.goingNames.map((p) => p.id)).toEqual(["ada", "spouse"]);
   });
+
+  it("moves a host's household between every list, and back to No reply yet when cleared", () => {
+    const hosted: ReplySummary = { ...replies, host: { no: 1, noReply: 1, noNames: [named("bo")], noReplyNames: [named("cy")] } };
+    const no = withHouseholdReply(hosted, "me", ["spouse"], "no");
+    expect(no.host).toMatchObject({ no: 2, noReply: 1 });
+    expect(no.host!.noNames.map((p) => p.id)).toEqual(["bo", "spouse"]);
+    const cleared = withHouseholdReply(no, "me", ["me", "spouse"], null);
+    expect(cleared).toMatchObject({ going: 1, maybe: 0, host: { no: 1, noReply: 3 } });
+    expect(cleared.host!.noReplyNames.map((p) => p.id)).toEqual(["cy", "me", "spouse"]);
+  });
+
+  it("moves the counts and adds no name while the names are kept back", () => {
+    const hidden: ReplySummary = { ...replies, namesHidden: true, goingNames: [], maybeNames: [] };
+    expect(withHouseholdReply(hidden, "me", ["me", "spouse"], "yes")).toMatchObject({ going: 3, maybe: 0, goingNames: [], maybeNames: [], namesHidden: true });
+  });
 });

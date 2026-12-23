@@ -18,7 +18,6 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
-import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
@@ -204,7 +203,7 @@ export function EventDetail({
               Replies are closed for this date.
             </Text>
           )}
-          <WhosComing replies={replies} viewer={viewer} settings={event} host={canManageCalendar(group) || detail.access.canEdit} />
+          <WhosComing replies={replies} viewer={viewer} />
         </Card>
       ) : detail.replies === "unavailable" ? (
         <Card>

@@ -8,6 +8,7 @@ import type { GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
+import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { REMINDER_DAYS, reminderLabel } from "@/shared/eventReminders";
@@ -31,6 +32,7 @@ import { Text } from "@/ui/Text";
 
 import { canManageCalendar } from "./canManageCalendar";
 import { CoHosts } from "./CoHosts";
+import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
   dateOnlyRow,
@@ -268,7 +270,7 @@ function EventFormBody({
     setErrors(found);
     if (hasErrors(found)) return;
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to the time, online meeting, reminder, calendar subscriptions or head counts are saved only for every date."
+      ? " Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions or head counts are saved only for every date."
       : "";
     showActionSheet(
       {
@@ -384,6 +386,18 @@ function EventFormBody({
 
         <Card>
           <SwitchRow label="Ask for RSVPs" value={values.rsvp} onChange={(on) => set("rsvp", on)} disabled={saving} />
+          {values.rsvp && !moved ? (
+            <View style={styles.showAttendees}>
+              <SwitchRow
+                label={curly(SHOW_ATTENDEES_LABEL)}
+                detail={SHOW_ATTENDEES_HELP}
+                value={values.showAttendees}
+                onChange={(on) => set("showAttendees", on)}
+                disabled={saving}
+                testID="event-show-attendees"
+              />
+            </View>
+          ) : null}
           {values.rsvp && !moved ? (
             <HeadCountFields value={values.headCounts} onChange={(next) => set("headCounts", next)} disabled={saving} />
           ) : null}
@@ -591,5 +605,6 @@ function EventFormBody({
 
 const styles = StyleSheet.create({
   picker: { gap: space.sm, justifyContent: "space-between" },
+  showAttendees: { minHeight: 48, justifyContent: "center" },
   end: { height: space.lg },
 });

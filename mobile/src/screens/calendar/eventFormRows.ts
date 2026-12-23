@@ -35,6 +35,8 @@ export type EventFormValues = {
   start: string;
   end: string;
   rsvp: boolean;
+  /** The group sees who's coming, not only how many. */
+  showAttendees: boolean;
   repeats: boolean;
   frequency: RecurrenceFrequency;
   endMode: RecurrenceEndMode;
@@ -68,6 +70,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     start,
     end: addHour(start),
     rsvp: true,
+    showAttendees: true,
     repeats: false,
     frequency: "weekly",
     endMode: "never",
@@ -119,6 +122,7 @@ export function editEventValues(
     start: loaded.start,
     end: isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start),
     rsvp: event.is_rsvp_enabled ?? true,
+    showAttendees: event.show_attendee_list,
     repeats: !!event.recurrence_frequency,
     frequency: event.recurrence_frequency ?? "weekly",
     endMode: event.recurrence_end_mode ?? "never",
@@ -182,6 +186,7 @@ export type EventInsert = {
   group_id: string;
   calendar_id: string;
   is_rsvp_enabled: boolean;
+  show_attendee_list: boolean;
   created_by: string;
   recurrence_frequency: RecurrenceFrequency | null;
   recurrence_interval: 1;
@@ -213,6 +218,7 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
     end_time: values.end ? localToUTCISO(values.end, zone) : null,
     group_id: groupId,
     is_rsvp_enabled: values.rsvp,
+    show_attendee_list: values.showAttendees,
     recurrence_frequency: repeats ? values.frequency : null,
     recurrence_interval: 1,
     recurrence_end_mode: repeats ? values.endMode : null,
@@ -242,7 +248,8 @@ function rebase(local: string, from: string, onto: string): string {
  * alone keeps its stored instant: read back, an autumn hour that repeats is its first occurrence.
  * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
  * its first date and its length. What calendar apps get is saved only once the leader changed it,
- * and a moved date follows its series for that, the reminder, the online meeting and the head counts.
+ * and a moved date follows its series for that, who sees who's coming, the reminder, the online
+ * meeting and the head counts.
  */
 export function eventUpdate(
   event: Pick<Event, "series_id">,
@@ -263,6 +270,7 @@ export function eventUpdate(
     ...(event.series_id
       ? {}
       : {
+          show_attendee_list: values.showAttendees,
           meeting_url: orNull(values.meetingUrl),
           meeting_id: orNull(values.meetingId),
           meeting_passcode: orNull(values.passcode),
@@ -350,8 +358,8 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
   !!event.recurrence_frequency && !event.series_id;
 
 /**
- * What changes for this date only would leave behind: its times, online meeting, reminder,
- * calendar subscriptions and head counts are saved only for every date.
+ * What changes for this date only would leave behind: its times, who sees who's coming, online
+ * meeting, reminder, calendar subscriptions and head counts are saved only for every date.
  */
 export function everyDateOnlyChanges(
   event: EditableEvent,
@@ -368,6 +376,7 @@ export function everyDateOnlyChanges(
     values.showOnHome !== initial.showOnHome ||
     values.leadMinutes !== initial.leadMinutes ||
     values.reminderDays !== initial.reminderDays ||
+    values.showAttendees !== initial.showAttendees ||
     JSON.stringify(values.headCounts) !== JSON.stringify(initial.headCounts) ||
     sharingTouched
   );

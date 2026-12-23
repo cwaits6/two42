@@ -6,7 +6,7 @@ import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
 import { EventAnswer } from "@/components/events/EventAnswer";
 import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
-import { AttendeeStrip, type Attendee } from "./_components/AttendeeStrip";
+import { AttendeeStrip } from "./_components/AttendeeStrip";
 import { HostedBy } from "./_components/HostedBy";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -18,13 +18,12 @@ import { Pencil } from "lucide-react";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import type { Event, RsvpStatus } from "@/lib/types";
+import { attendeeLists, type AttendeeList, type AttendeeLists, type AttendeePerson } from "@/lib/events/attendees";
 import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import {
   COUNTS_COLUMNS,
   countsFor,
-  householdEntries,
   NO_COUNTS,
-  shownCounts,
   type AnswerCounts,
   type CountsRow,
   type HeadCountSettings,
@@ -34,6 +33,7 @@ import { replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/even
 import { orderedHosts } from "@/lib/events/coHosts";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { logError } from "@/lib/log";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { dayKey, formatEventTime, formatInZone } from "@/lib/time/zone";
@@ -165,31 +165,33 @@ export default async function EventDetailPage({
     }
   }
 
-  // Meeting fields and what a Going answer is asked for live on the series
-  // anchor; exception rows inherit them.
+  const [access, hosts] = await Promise.all([getEventAccess(group, event.id), getEventHosts(group, event)]);
+  const canManage = access !== "failed" && access.canManage;
+
+  // The meeting, whether the group sees who's coming and what a Going answer is
+  // asked for live on the series; a moved date's own row holds none of them.
   let meetingSource: MeetingFields = event;
   let settings: HeadCountSettings = event;
+  let showNames = event.show_attendee_list;
   if (event.series_id) {
-    const { data: anchor, error: anchorError } = await supabase
+    const { data: series, error: seriesError } = await supabase
       .from("events")
       .select(
-        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, ask_head_counts, allow_others, others_limit, ask_childcare"
+        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare"
       )
       .eq("id", event.series_id)
       .eq("group_id", group.id)
       .maybeSingle();
-    if (anchorError) logError("Failed to load the date's series", anchorError, { ids: { event: id } });
-    if (anchor) {
-      meetingSource = anchor;
-      settings = anchor;
+    if (series) {
+      meetingSource = series;
+      settings = series;
+      showNames = series.show_attendee_list;
     } else {
-      // Unknown, not off: an answer would save without what the event asks.
+      logError("Failed to load the date's series", seriesError ?? { code: "no_rows" }, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
     }
   }
-
-  const [access, hosts] = await Promise.all([getEventAccess(group, event.id), getEventHosts(group, event)]);
-  const canManage = access !== "failed" && access.canManage;
+  const meeting: MeetingFields | null = hasMeeting(meetingSource) ? meetingSource : null;
 
   // Replies and Who's coming are for the date shown. One read holds every
   // row that can answer it; repliesForDate() keeps one per person.
@@ -198,52 +200,111 @@ export default async function EventDetailPage({
   // Who the member can answer for, themselves included, and what each has answered.
   let household: HouseholdPerson[] = [];
   let householdStatuses: HeldStatuses = {};
-  let attendees: Attendee[] = [];
+  let lists: AttendeeLists | null = null;
+  const view = canManage ? "host" : showNames ? "names" : "counts";
   let ownCounts: AnswerCounts = NO_COUNTS;
   let kidIds: string[] = [];
   let totals: HeadCountTotals | null = null;
-  let countRows: CountsRow[] = [];
+  let householdCounts: CountsRow[] = [];
   if (event.is_rsvp_enabled) {
-    const [
-      { data: rsvpsRaw, error: rsvpsError },
-      { data: householdRead, error: householdError },
-      { data: totalsRead, error: totalsError },
-      { data: countsRead, error: countsError },
-    ] = await Promise.all([
-      supabase.from("rsvps").select("event_id, user_id, status, occurrence_date").or(replyDateFilter(key)),
+    const asks = settings.ask_head_counts;
+    const [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead] = await Promise.all([
+      fetchAll((from, to) =>
+        supabase
+          .from("rsvps")
+          .select("event_id, user_id, status, occurrence_date")
+          .or(replyDateFilter(key))
+          .order("id")
+          .range(from, to),
+      ),
       takesReplies
         ? supabase.rpc("my_household_profile_ids", { _group_id: group.id })
         : { data: [], error: null },
-      settings.ask_head_counts
+      // Names hidden members too, which their profiles don't to the rest of the group.
+      fetchAll((from, to) =>
+        supabase.rpc("event_group_people", { _event_id: event.id }).order("id").range(from, to),
+      ),
+      view === "counts"
+        ? supabase.rpc("event_reply_counts", { _event_id: key.eventId, _date: key.date }).maybeSingle()
+        : { data: null, error: null },
+      asks
         ? supabase.rpc("event_head_count_totals", { _event_id: key.eventId, _occurrence_date: key.date })
         : { data: [], error: null },
-      // Row security returns a member's own household's set, and every set to a host.
-      settings.ask_head_counts
+      asks && takesReplies
         ? supabase
             .from("event_answer_counts")
             .select(COUNTS_COLUMNS)
             .eq("event_id", key.eventId)
             .eq("occurrence_date", key.date)
         : { data: [], error: null },
+      // The rows above are the viewer's own household's only, for a host too.
+      asks && view === "host"
+        ? fetchAll((from, to) =>
+            supabase
+              .rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
+              .order("family_id")
+              .order("profile_id")
+              .range(from, to),
+          )
+        : { data: [], error: null },
     ]);
-    const householdIds: string[] = householdRead ?? [];
-    if (rsvpsError) logError("Failed to load the event's replies", rsvpsError, { ids: { event: id } });
-    if (householdError) logError("Failed to load who a reply can be for", householdError, { ids: { event: id } });
-    if (totalsError) logError("Failed to load the event's head count", totalsError, { ids: { event: id } });
-    if (countsError) logError("Failed to load the event's answer counts", countsError, { ids: { event: id } });
+    if (replyRead.error) logError("Failed to load the event's replies", replyRead.error, { ids: { event: id } });
+    if (householdRead.error) {
+      logError("Failed to load who a reply can be for", householdRead.error, { ids: { event: id } });
+    }
+    if (membersRead.error) {
+      logError("Failed to load the names on the event's replies", membersRead.error, { ids: { event: id } });
+    }
+    if (countsRead.error) logError("Failed to load the event's reply counts", countsRead.error, { ids: { event: id } });
+    if (totalsRead.error) logError("Failed to load the event's head count", totalsRead.error, { ids: { event: id } });
+    if (ownSetsRead.error) {
+      logError("Failed to load the household's own counts", ownSetsRead.error, { ids: { event: id } });
+    }
+    if (hostSetsRead.error) {
+      logError("Failed to load the households' counts", hostSetsRead.error, { ids: { event: id } });
+    }
 
-    const forDate = repliesForDate(rsvpsRaw ?? [], key);
-    const coming = [...forDate.values()].filter((r) => r.status === "yes" || r.status === "maybe");
-    const named = [...new Set([...coming.map((r) => r.user_id), ...householdIds])];
-    const { data: people, error: peopleError } = named.length
+    const members = (membersRead.data ?? []) as AttendeePerson[];
+    const counts = countsRead.data as { going: number; maybe: number } | null;
+    const byId = new Map(members.map((p) => [p.id, p]));
+    const forDate = repliesForDate(replyRead.data ?? [], key);
+
+    // Someone who answered and has left the group since is named only to a
+    // viewer who can read their profile.
+    const leftIds = membersRead.error || view === "counts" ? [] : [...forDate.keys()].filter((p) => !byId.has(p));
+    const { data: left, error: leftError } = leftIds.length
       ? await supabase
           .from("profiles")
-          .select("id, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship")
-          .in("id", named)
+          .select("id, first_name, last_name, preferred_name, suffix, avatar_url, family_id, is_unlisted")
+          .in("id", leftIds)
       : { data: [], error: null };
-    if (peopleError) logError("Failed to load the names on the event's replies", peopleError, { ids: { event: id } });
-    if (rsvpsError || householdError || totalsError || countsError || peopleError) repliesFailed = true;
-    const byId = new Map((people ?? []).map((p) => [p.id, p]));
+    if (leftError) logError("Failed to load the names of people who left", leftError, { ids: { event: id } });
+
+    const householdIds: string[] = householdRead.data ?? [];
+    // From their own profiles: event_group_people() leaves out a hidden
+    // person's household, the viewer's own included.
+    const { data: kin, error: kinError } =
+      asks && householdIds.length
+        ? await supabase.from("profiles").select("id, family_id, relationship").in("id", householdIds)
+        : { data: [], error: null };
+    if (kinError) logError("Failed to load the household's people", kinError, { ids: { event: id } });
+
+    if (
+      [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead].some((read) => read.error) ||
+      leftError ||
+      kinError
+    ) {
+      repliesFailed = true;
+    }
+
+    totals = totalsRead.data?.[0] ?? null;
+    householdCounts = (hostSetsRead.data ?? []) as CountsRow[];
+    kidIds = (kin ?? []).filter((p) => p.relationship === "child").map((p) => p.id);
+    if (user) {
+      const familyId = (kin ?? []).find((p) => p.id === user.id)?.family_id ?? null;
+      ownCounts = countsFor(ownSetsRead.data ?? [], user.id, familyId) ?? NO_COUNTS;
+    }
+
     household = householdIds.map((personId) => {
       const p = byId.get(personId);
       return {
@@ -257,36 +318,36 @@ export default async function EventDetailPage({
     householdStatuses = Object.fromEntries(
       householdIds.map((personId) => [personId, (forDate.get(personId)?.status as RsvpStatus | undefined) ?? null]),
     );
-    attendees = coming.map((r) => {
-      const p = byId.get(r.user_id);
-      return {
-        id: r.user_id,
-        first_name: p?.first_name ?? null,
-        last_name: p?.last_name ?? null,
-        preferred_name: p?.preferred_name ?? null,
-        suffix: p?.suffix ?? null,
-        avatar_url: p?.avatar_url ?? null,
-        family_id: p?.family_id ?? null,
-        status: r.status as Attendee["status"],
+
+    if (view === "counts") {
+      const none = { count: 0, people: [] };
+      lists = {
+        going: { count: counts?.going ?? 0, people: [] },
+        maybe: { count: counts?.maybe ?? 0, people: [] },
+        no: none,
+        noReply: none,
       };
-    });
-
-    totals = totalsRead?.[0] ?? null;
-    const isKid = (personId: string) => byId.get(personId)?.relationship === "child";
-    kidIds = householdIds.filter(isKid);
-    ownCounts = (user && countsFor(countsRead ?? [], user.id, byId.get(user.id)?.family_id ?? null)) ?? NO_COUNTS;
-    countRows = householdEntries(attendees.filter((a) => a.status === "yes"), countsRead ?? []).flatMap(({ people, counts }) =>
-      counts ? [{ ...counts, ...shownCounts(counts, settings, people.filter((p) => isKid(p.id)).length) }] : [],
-    );
-
-    // Private buckets: exchange stored avatar URLs for signed URLs
-    // before they reach AttendeeStrip's renders.
-    const signedAvatars = await mintSignedUrls(attendees.map((a) => a.avatar_url));
-    attendees = attendees.map((a, i) => ({ ...a, avatar_url: signedAvatars[i] }));
+    } else {
+      const others = (left ?? []).map(({ is_unlisted, ...p }) => ({ ...p, family_id: is_unlisted ? null : p.family_id }));
+      const all = attendeeLists(forDate, members, others);
+      const shown = view === "host" ? all : { ...all, no: { count: 0, people: [] }, noReply: { count: 0, people: [] } };
+      // Private buckets: exchange stored avatar URLs for signed URLs before
+      // they reach AttendeeStrip's renders.
+      const people = Object.values(shown).flatMap((list) => list.people);
+      const photos = await mintSignedUrls(people.map((p) => p.avatar_url));
+      const photoOf = new Map(people.map((p, i) => [p.id, photos[i]]));
+      const signed = (list: AttendeeList): AttendeeList => ({
+        count: list.count,
+        people: list.people.map((p) => ({ ...p, avatar_url: photoOf.get(p.id) ?? null })),
+      });
+      lists = {
+        going: signed(shown.going),
+        maybe: signed(shown.maybe),
+        no: signed(shown.no),
+        noReply: signed(shown.noReply),
+      };
+    }
   }
-
-  let meeting: MeetingFields | null = null;
-  if (hasMeeting(meetingSource)) meeting = meetingSource;
 
   // Recordings link for the ended state — only when there's a library to point to
   let hasLectures = false;
@@ -435,9 +496,9 @@ export default async function EventDetailPage({
 
           {repliesFailed && <ErrorState thing="the replies" className="py-8" />}
 
-          {event.is_rsvp_enabled && !repliesFailed && attendees.length > 0 && (
+          {lists && !repliesFailed && (view === "host" || lists.going.count + lists.maybe.count > 0) && (
             <div className="rounded-2xl border border-border bg-card p-6">
-              <AttendeeStrip attendees={attendees} householdCounts={canManage ? countRows : null} totals={totals} />
+              <AttendeeStrip lists={lists} view={view} householdCounts={householdCounts} totals={totals} />
             </div>
           )}
 

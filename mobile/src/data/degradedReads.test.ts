@@ -7,7 +7,7 @@ import type { Event, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
 
-/** A client whose every query on a table, however it is filtered, resolves to that table's result. */
+/** A client whose every query on a table, however it is filtered, resolves to that table's result; a page past the first is empty. */
 function stubClient(results: Record<string, Result>): SupabaseClient {
   const query = (result: Result): unknown =>
     new Proxy(
@@ -16,7 +16,7 @@ function stubClient(results: Record<string, Result>): SupabaseClient {
         get: (_, key) =>
           key === "then"
             ? (resolve: (r: Result) => void) => resolve(result)
-            : () => query(result),
+            : (from: unknown) => query(key === "range" && from !== 0 ? { data: [], error: null } : result),
       },
     );
   return {
@@ -45,6 +45,7 @@ const event = {
   start_time: "2099-03-01T00:00:00Z",
   end_time: "2099-03-01T02:00:00Z",
   is_rsvp_enabled: true,
+  show_attendee_list: true,
   recurrence_frequency: null,
   series_id: null,
   series_occurrence_date: null,
@@ -86,7 +87,19 @@ describe("an event whose replies can't be read", () => {
         events: ok(event),
         groups: ok({ name: "Tuesday group" }),
         rsvps: ok([{ event_id: "e1", user_id: "u2", status: "yes", occurrence_date: null }]),
-        profiles: failed,
+        event_group_people: failed,
+      }),
+    );
+    expect((await backend.event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");
+  });
+
+  it("marks them unavailable, not as nobody coming, when a member's counts can't be read", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({
+        events: ok({ ...event, show_attendee_list: false }),
+        groups: ok({ name: "Tuesday group" }),
+        rsvps: ok([]),
+        event_reply_counts: failed,
       }),
     );
     expect((await backend.event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");

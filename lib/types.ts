@@ -170,6 +170,8 @@ export interface Event {
   end_time: string | null;
   calendar_id: string | null;
   is_rsvp_enabled: boolean;
+  /** Whether the group sees who answered. A moved date follows its series: its own value is never read. */
+  show_attendee_list: boolean;
   // What a Going answer is asked for; a date edited on its own follows its series.
   ask_head_counts: boolean;
   allow_others: boolean;

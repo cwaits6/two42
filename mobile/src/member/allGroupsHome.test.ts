@@ -40,6 +40,7 @@ function event(id: string, groupId: string, start: string): Event {
     end_time: null,
     calendar_id: null,
     is_rsvp_enabled: false,
+    show_attendee_list: true,
     recurrence_frequency: null,
     recurrence_interval: 1,
     recurrence_end_mode: null,
