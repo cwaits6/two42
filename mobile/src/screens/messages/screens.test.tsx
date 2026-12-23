@@ -235,23 +235,29 @@ describe("the Messages list", () => {
 });
 
 describe("a conversation", () => {
-  it("says once, at the top, that messages are end-to-end encrypted", async () => {
-    const { conversation } = open(view({ messages: [message("m1"), message("m2")] }));
+  it.each(["direct", "chat", "group", "team"] as const)("says once, at the top of a %s conversation, that messages are end-to-end encrypted", async (kind) => {
+    const { conversation } = open(view({ kind, messages: [message("m1"), message("m2")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getAllByText("Messages are end-to-end encrypted with OpenMLS")).toHaveLength(1);
+    expect(screen.getAllByText("Messages are end-to-end encrypted")).toHaveLength(1);
+    expect(within(screen.getByTestId("conversation-encrypted")).getByText("Messages are end-to-end encrypted")).toBeTruthy();
+    expect(screen.queryByText(/OpenMLS/)).toBeNull();
     expect(screen.queryByText("Messages before you joined aren’t shown")).toBeNull();
   });
 
   it("keeps the encrypted line back until the oldest messages are on screen", async () => {
     const { conversation } = open(view({ messages: [message("m1")], hasOlder: true }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.queryByText("Messages are end-to-end encrypted with OpenMLS")).toBeNull();
+    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
   });
 
-  it("says earlier messages aren't shown on a phone that joined late", async () => {
-    const { conversation } = open(view({ messages: [message("m1")], joinedLate: true }));
+  it.each(["direct", "chat"] as const)("says under the encrypted line of a %s conversation joined late that earlier messages aren't shown", async (kind) => {
+    const { conversation } = open(view({ kind, messages: [message("m1")], joinedLate: true }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getByText("Messages before you joined aren’t shown")).toBeTruthy();
+    const lines = screen.getAllByText(/end-to-end encrypted|before you joined/);
+    expect(lines.map((line) => line.props.children)).toEqual([
+      "Messages are end-to-end encrypted",
+      "Messages before you joined aren’t shown",
+    ]);
   });
 
   it("says whose phone it waits on while this phone isn't in the conversation", async () => {
@@ -386,11 +392,12 @@ describe("a group's chat and a team's chat", () => {
     expect(screen.getByText("Hospitality · Thursday Group")).toBeTruthy();
   });
 
-  it("says in one line, to someone who joined late, that earlier messages aren't shown and chats are encrypted", async () => {
-    const { conversation } = open(view({ kind: "group", title: "Thursday Group", people: [ann, bo], joinedLate: true, messages: [message("m1")] }));
+  it.each(["group", "team"] as const)("says in one line, to someone who joined a %s's chat late, that earlier messages aren't shown and chats are encrypted", async (kind) => {
+    const { conversation } = open(view({ kind, title: "Thursday Group", people: [ann, bo], joinedLate: true, messages: [message("m1")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS.")).toBeTruthy();
-    expect(screen.queryByText("Messages are end-to-end encrypted with OpenMLS")).toBeNull();
+    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted.")).toBeTruthy();
+    expect(screen.queryByText(/OpenMLS/)).toBeNull();
+    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
   });
 
   it("names each sender, a former member included", async () => {
@@ -830,7 +837,8 @@ describe("a conversation's details", () => {
   it.each(["direct", "chat", "group", "team"] as const)("says only that a %s conversation is end-to-end encrypted", async (kind) => {
     const { conversation } = open(view({ kind }));
     await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={jest.fn()} />);
-    expect(within(screen.getByTestId("details-encrypted")).getByText("End-to-end encrypted with OpenMLS")).toBeTruthy();
+    expect(within(screen.getByTestId("details-encrypted")).getByText("End-to-end encrypted")).toBeTruthy();
+    expect(screen.queryByText(/OpenMLS/)).toBeNull();
     expect(screen.getAllByText(/encrypt|two42|can read|can see/i)).toHaveLength(1);
   });
 

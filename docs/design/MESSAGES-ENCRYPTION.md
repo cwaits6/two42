@@ -791,7 +791,7 @@ from the epoch it joins and none before. A person added to a chat later, or a
 second phone, sees one line at the top of the conversation, "Messages before
 you joined aren't shown", and nothing earlier. In a group's or team's chat
 that line and the encryption line are one: "Messages before you joined aren’t
-shown. Chats are end-to-end encrypted with OpenMLS."
+shown. Chats are end-to-end encrypted."
 
 **Reinstall.** A reinstalled app on iOS finds the store's key in the keychain
 and no file for it to open. The first time Messages opens, it deletes the key

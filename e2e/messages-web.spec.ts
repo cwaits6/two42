@@ -84,7 +84,7 @@ const DETAILS_B = `/g/${GROUP_B}/settings/details`;
 const TEAM_PATH = `/g/${GROUP_B}/serving/${TEAM_ID}`;
 const PERSON = `/directory/families?person=${ZOE}`;
 const COPY =
-  "Messages is in the two42 iPhone app. Your messages are end-to-end encrypted with OpenMLS: only the people in each chat can read them, not your church and not two42.";
+  "Messages is in the two42 iPhone app. Your messages are end-to-end encrypted: only the people in each chat can read them, not your church and not two42.";
 
 const UNREAD = /^Messages ?, 1 unread$/;
 

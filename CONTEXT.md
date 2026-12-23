@@ -113,7 +113,7 @@ A conversation a member started with the people they chose. A group's own conver
 _Avoid_: group chat (for a chat a person started), thread, channel, room
 
 **End-to-end encrypted**:
-Only the phones of the people in a conversation can read what is sent in it. two42's servers store and deliver it scrambled, and two42, the church and its church admins cannot read it. Say it of Messages only, as "end-to-end encrypted with OpenMLS" where the claim is first made, and say what stays visible alongside it: who is in a conversation and when something was sent. A message someone reports is the exception: their phone sends a readable copy with the report.
+Only the phones of the people in a conversation can read what is sent in it. two42's servers store and deliver it scrambled, and two42, the church and its church admins cannot read it. Say it of Messages only, as "end-to-end encrypted", and say what stays visible alongside it: who is in a conversation and when something was sent. A message someone reports is the exception: their phone sends a readable copy with the report.
 _Avoid_: encrypted (alone, which every connection is), secure, private, E2EE (in copy), audited, independently reviewed
 
 ### Supper club

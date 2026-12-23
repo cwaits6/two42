@@ -1,6 +1,6 @@
 ---
 title: Messages
-description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted with OpenMLS. What the web shows.
+description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted. What the web shows.
 sources:
   - "mobile/src/app/(member)/g/[groupId]/messages/**"
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
@@ -35,7 +35,7 @@ Messages are end-to-end encrypted with OpenMLS, an open-source implementation of
 
 Some things stay visible to the server, because it has to deliver messages: who is in a conversation, which phone sent something, when it was sent and how large it was, and how far each person has read in it. For a photo, the server also holds its encrypted file and that file's size.
 
-The line "Messages are end-to-end encrypted with OpenMLS" appears once, at the top of each conversation. In a group's or team's chat you joined after it had messages, the line reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS."
+The line "Messages are end-to-end encrypted" appears once, at the top of each conversation. In a group's or team's chat you joined after it had messages, the line reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted."
 
 ## Open Messages
 
@@ -81,7 +81,7 @@ Photos, replies, reactions, mentions, editing and deleting your own messages, ti
 
 You see messages from when you joined. Your phone is let in by the phone of whichever member is next in the app. Until then the chat reads "Messages will appear when someone in this chat is next in the app".
 
-If the chat had messages before you joined, the line at its top reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS."
+If the chat had messages before you joined, the line at its top reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted."
 
 ### When you leave
 

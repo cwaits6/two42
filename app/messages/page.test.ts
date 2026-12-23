@@ -78,9 +78,12 @@ describe("MessagesPage", () => {
   it("says where Messages is and what end-to-end encrypted means", async () => {
     const page = await html();
     expect(page).toContain(
-      "Messages is in the two42 iPhone app. Your messages are end-to-end encrypted with OpenMLS: only the people in each chat can read them, not your church and not two42.",
+      "<p>Messages is in the two42 iPhone app. Your messages are end-to-end encrypted: only the people in each chat can read them, not your church and not two42.</p>",
     );
-    expect(page).toContain("who is in each conversation and when each message was sent");
+    expect(page).toContain(
+      ">two42 does store who is in each conversation and when each message was sent. If you report a message, your phone sends a readable copy of it with the report. A web page can&#x27;t keep messages private in that way, so they are read and sent in the app.</p>",
+    );
+    expect(page).not.toContain("OpenMLS");
     expect(profileColumns).toEqual(["role"]);
   });
 
