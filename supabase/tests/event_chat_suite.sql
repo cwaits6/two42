@@ -330,6 +330,16 @@ select pg_temp.put('recurrence_frequency = ''weekly'', recurrence_interval = 1')
 select is(pg_temp.readers(), '', 'an event that repeats has no chat, whatever is saved');
 select pg_temp.put('recurrence_frequency = null, recurrence_interval = 1');
 select is(pg_temp.sees('goi'), '1/1/1/9/1', 'one that stops repeating has it again');
+
+select pg_temp.put('recurrence_frequency = ''weekly'', recurrence_interval = 1');
+select is(pg_temp.attempt('non', format('select public.rsvp_set_every_date(_event_id => %L, _profile_ids => %L, _status => ''yes'')',
+  pg_temp.fx('ev'), array[pg_temp.fx('non')])), 'rows:0', 'non answers every date while it repeats');
+select is(pg_temp.readers(), '', 'which opens no chat');
+select pg_temp.put('recurrence_frequency = null, recurrence_interval = 1');
+select is(pg_temp.sees('non'), '1/1/1/10/1', 'once it stops repeating, that answer puts them in');
+select is(pg_temp.answer('non', null), 'rows:1', 'non clears it');
+select is(pg_temp.sees('non'), '0/0/0/0/0', 'and is out: no answer for every date brings it back');
+
 insert into public.events (id, org_id, group_id, title, start_time, is_rsvp_enabled, created_by, recurrence_frequency, recurrence_interval, chat_enabled)
 values (pg_temp.fx('rep'), pg_temp.fx('org'), pg_temp.fx('g'), 'Weekly', '2031-11-05 23:00+00', true, pg_temp.fx('mak'), 'weekly', 1, true);
 insert into public.events (org_id, group_id, title, start_time, is_rsvp_enabled, series_id, series_occurrence_date, chat_enabled)
