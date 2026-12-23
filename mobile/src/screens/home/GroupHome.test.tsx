@@ -202,7 +202,7 @@ describe("one group's Home", () => {
   it("clears the reply when the chosen answer is tapped again", async () => {
     setReply.mockResolvedValue({ ok: true });
     await show(
-      reads({ events: [potluck], rsvps: [{ event_id: "potluck", user_id: "me", status: "maybe", occurrence_date: potluckDay }] }),
+      reads({ events: [potluck], rsvps: [{ event_id: "potluck", user_id: "me", status: "maybe", occurrence_date: potluckDay, waiting_order: null }] }),
     );
     expect(selected("Maybe")).toBe(true);
     await fireEvent.press(screen.getByLabelText("Maybe"));
