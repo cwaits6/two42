@@ -183,6 +183,7 @@ describe("the form's reads", () => {
       ["eq", "id", "e1"],
       ["maybeSingle"],
     ]);
+    expect(EDITABLE_EVENT_COLUMNS.split(/,\s*/)).toContain("show_attendee_list");
     const failing = recordingClient({ events: refused });
     await expect(createSupabaseEventWrites(failing.client).eventForEdit(viewer, "g1", "e1")).rejects.toBeInstanceOf(ReadError);
   });

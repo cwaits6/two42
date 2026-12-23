@@ -103,6 +103,13 @@ async function choose(id: string, label: string) {
   if (!option) throw new Error(`No option ${label}`);
   await act(async () => option.click());
 }
+async function type(id: string, value: string) {
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setValue.call(field(id), value);
+    field(id)!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 const submit = () => act(async () => document.querySelector("form")!.requestSubmit());
 const dialog = () => document.querySelector('[role="dialog"]');
 const button = (name: string) =>
@@ -217,6 +224,21 @@ describe("the same-person question", () => {
     expect(writes).not.toHaveBeenCalled();
     expect(field("family_id")?.textContent).toContain("The Okafor Family");
     expect(field("relationship")?.textContent).toContain("Child");
+  });
+
+  it("matches and names them by the name being saved, not the saved one", async () => {
+    db.listings = [listing({ first_name: "Theo", last_name: "Marsh" }), listing({ id: "old", last_name: "Okafor" })];
+    await mount();
+    await type("first_name", "Theodore");
+    await type("last_name", "Marsh");
+    await type("preferred_name", "Theo");
+    await placeAsChild();
+    await submit();
+    expect(dialog()?.textContent).toContain("Is this the same Theo?");
+    expect(dialog()?.textContent).toContain("Theo Marsh is already listed in the household named The Okafor Family");
+    await press("Same person");
+    expect(writes.mock.calls[1][1]).toMatchObject({ _listing_id: "l1" });
+    expect(toast.success).toHaveBeenCalledWith("Profile saved. Theodore is listed once in the household.");
   });
 
   it("saves the details, then the household and the tie together, for Same person", async () => {

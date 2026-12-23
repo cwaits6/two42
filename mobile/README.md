@@ -446,7 +446,8 @@ to a package with native code, `app.config.ts` or the `scripts` in
 `package.json` changes the fingerprint. At the end it prints the build path,
 the minutes each step took, the flows it ran, and the result; put those in
 the pull request's description. Screenshots and Maestro's output land in
-`build/ios-check/run`. One check runs at a time on a Mac.
+`build/ios-check/run`. One check runs at a time on a Mac: a second one stops at
+once, or waits in line with `IOS_CHECK_WAIT=<seconds>` set.
 
 It needs:
 

@@ -8,12 +8,14 @@ sources:
   - "components/events/HeadCountFields.tsx"
   - "components/events/EventTimeFields.tsx"
   - "components/events/ReminderField.tsx"
+  - "components/events/ShowAttendeesField.tsx"
   - "components/events/MeetingFieldsSection.tsx"
   - "components/events/CalendarSharingFields.tsx"
   - "lib/recurrence.ts"
   - "lib/events/reminders.ts"
   - "lib/events/hosts.ts"
   - "lib/events/coHosts.ts"
+  - "lib/events/attendees.ts"
   - "lib/calendar/sharing.ts"
   - "mobile/src/app/(member)/g/[groupId]/calendar/new.tsx"
   - "mobile/src/app/(member)/g/[groupId]/calendar/edit/**"
@@ -46,7 +48,7 @@ Every event time is entered and shown in the church's time zone, set by a church
 1. Choose **Add event**. It is on the Calendar page and on the group's Home. If you lead more than one group shown on the calendar, choose the group under **Add to**. If you lead one, you can also choose a date on the calendar to start an event on it.
 2. Enter a **Title**, and if you like a **Description** and a **Location**.
 3. Set the **Start time** and, if you like, the **End time**.
-4. Turn on **Ask for RSVPs** to let members answer. To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts).
+4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts).
 5. Choose when to **Send a reminder**. See [Set a reminder](#set-a-reminder).
 6. Fill in the optional sections below if you need them.
 7. Choose **Save event**.
@@ -102,7 +104,24 @@ Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-funct
 2. For a repeating event opened from one of its dates, choose whether to save the changes for **This date only** or **Every date**.
 3. Choose **Save changes**.
 
-A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no head count settings, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of the head count settings, the form says "Co-hosts and other event settings are set on the whole event."
+A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no **Let the group see who's coming**, head count settings, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of **Let the group see who's coming** and the head count settings, the form says "Co-hosts and other event settings are set on the whole event."
+
+## Attendee list
+
+Everyone who can edit an event sees its full attendee list under **Who's coming** on the event's page: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. For each date it has four lists, each with names, photos and a count:
+
+- **Going**
+- **Maybe**
+- **Can't go**
+- **No reply yet**: every member of the group who hasn't answered that date, you included. People waiting for approval aren't on it.
+
+A list with nobody on it is left out.
+
+- Under **Going** and **Maybe**, the people of one household who gave the same answer sit together. When the event asks for head counts, one line under each household that is going shows its others coming and childcare. See [Ask for head counts](#ask-for-head-counts).
+- Members who are [hidden from the directory](/docs/use/directory#hide-me-from-the-directory) are named too, each on their own and never with their household. Only their name and photo show. When some of a household are hidden, its others coming and childcare show under the people who aren't.
+- Someone who answered and then left the group still counts. Their name shows only if you can still see them in the directory.
+
+Members who aren't hosts see **Going** and **Maybe** only. With **Let the group see who's coming** off, they see the numbers and no names; hosts still see the whole list. The setting belongs to the whole event, so a repeating event has one for every date, and the form for one date doesn't show it.
 
 ## Co-hosts
 
@@ -136,8 +155,9 @@ Deleting a date saved for **This date only** deletes just that date. Deleting ca
 
 The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit and delete events there too, and hosts work on their own events:
 
-- **+** at the top of **Calendar** opens **Add event**, with the same fields as here and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
+- **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
 - An event's **…** button has **Edit event** and **Delete event**. For a repeating event they ask **This date only** or **Every date** (**All dates** when deleting), as on the web. A co-host has only **Edit event**.
+- An event's page shows hosts the same [attendee list](#attendee-list).
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
 
 Members get the same reminders whichever one the change was made in. A leader also sets the group's **Event reminders** and **Calendar subscriptions** in the app, in **Group settings** › **Details**. See [iPhone app](/docs/run/iphone-app#add-edit-and-delete-events).

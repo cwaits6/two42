@@ -103,6 +103,10 @@ const dateLinks = (page: Page) => page.getByRole("link", { name: "Sunday Class",
 async function whosComing(page: Page): Promise<string[]> {
   const heading = page.getByRole("heading", { name: "Who's coming" });
   if ((await heading.count()) === 0) return [];
+  // A host also gets Can't go and No reply yet; only the first two lists are who's coming.
+  if ((await page.getByRole("heading", { name: /^No reply yet/ }).count()) > 0) {
+    return page.getByRole("list", { name: /^(Going|Maybe) \d+$/ }).locator("li > span:first-of-type").allTextContents();
+  }
   const strip = page.locator("div").filter({ has: heading }).filter({ has: page.getByRole("listitem") }).last();
   // Each row is the person's initials, hidden from assistive tech, then their name.
   return strip.locator("li > span:first-of-type").allTextContents();

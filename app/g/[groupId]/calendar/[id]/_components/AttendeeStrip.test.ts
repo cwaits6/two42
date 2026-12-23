@@ -1,49 +1,140 @@
+// @vitest-environment jsdom
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { AttendeeLists, AttendeePerson } from "@/lib/events/attendees";
 import type { CountsRow, HeadCountTotals } from "@/lib/events/headCounts";
-import { AttendeeStrip, type Attendee } from "./AttendeeStrip";
+import { AttendeeStrip } from "./AttendeeStrip";
 
-const person = (id: string, family_id: string | null, status: Attendee["status"] = "yes"): Attendee => ({
-  id,
-  first_name: id,
-  last_name: null,
-  preferred_name: null,
-  suffix: null,
+const person = (first_name: string, family_id: string | null = null): AttendeePerson => ({
+  id: first_name,
+  first_name,
+  last_name: "Stone",
   avatar_url: null,
   family_id,
-  status,
 });
-const HOUSE = [person("Henry", "f1"), person("Sol", null), person("Chloe", "f1"), person("Zoe", "f1", "maybe")];
+const list = (...people: AttendeePerson[]) => ({ count: people.length, people });
+// One more answered Going than can be named.
+const lists: AttendeeLists = {
+  going: { count: 4, people: [person("Ada", "f1"), person("Ben", "f1"), person("Cy")] },
+  maybe: list(person("Di")),
+  no: list(person("Eve", "f2"), person("Flo", "f2")),
+  noReply: list(person("Gus")),
+};
+
 const HOME: CountsRow = { family_id: "f1", profile_id: null, others_adults: 1, others_kids: 2, childcare_kids: 1 };
 const TOTALS: HeadCountTotals = { adults: 4, kids: 2, others: 3, childcare_kids: null };
 
-const render = (householdCounts: CountsRow[] | null, totals: HeadCountTotals | null, attendees = HOUSE) =>
-  renderToStaticMarkup(createElement(AttendeeStrip, { attendees, householdCounts, totals }));
-const text = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+function render(
+  view: "host" | "names" | "counts",
+  shown: AttendeeLists = lists,
+  counted: { householdCounts?: CountsRow[]; totals?: HeadCountTotals | null } = {},
+) {
+  const root = document.createElement("div");
+  root.innerHTML = renderToStaticMarkup(createElement(AttendeeStrip, { lists: shown, view, ...counted }));
+  return root;
+}
+const line = (root: HTMLElement) => root.querySelector("h2")?.nextElementSibling?.textContent;
 
 describe("AttendeeStrip", () => {
-  it("puts a household's Going people in one entry for a host, their counts on one line, and Maybe on its own", () => {
-    const html = render([HOME], TOTALS);
-    expect(html.match(/data-testid="household-entry"/g)).toHaveLength(1);
-    expect(text(html)).toContain("|H|Henry|C|Chloe|Others coming: 1 adult, 2 kids · Childcare: 1 kid|S|Sol|Z|Zoe|Maybe|");
+  it("gives a host all four lists, with a household's people in one entry under Going", () => {
+    const root = render("host");
+    expect(line(root)).toBe("4 going · 1 maybe · 2 can't go · 1 no reply yet");
+    expect([...root.querySelectorAll("h3")].map((h) => h.textContent)).toEqual([
+      "Going 4",
+      "Maybe 1",
+      "Can't go 2",
+      "No reply yet 1",
+    ]);
+    const entries = [...root.querySelectorAll('[data-testid="household-entry"]')];
+    expect(entries).toHaveLength(1);
+    expect([...entries[0].querySelectorAll("li")]).toHaveLength(2);
+    expect(entries[0].textContent).toContain("Ada Stone");
+    expect(entries[0].textContent).toContain("Ben Stone");
   });
 
-  it("lists people one by one for a member, with no household's counts", () => {
-    const html = render(null, TOTALS);
-    expect(html).not.toContain("household-entry");
-    expect(html).not.toContain("Others coming:");
+  it("keeps a household together under Maybe too", () => {
+    const root = render("host", { ...lists, maybe: list(person("Di", "f3"), person("Hal", "f3")) });
+    const entries = [...root.querySelectorAll('[data-testid="household-entry"]')];
+    expect(entries.map((e) => [...e.querySelectorAll("li")].map((li) => li.querySelector("span")?.textContent))).toEqual([
+      ["Ada Stone", "Ben Stone"],
+      ["Di Stone", "Hal Stone"],
+    ]);
   });
 
-  it("shows the totals under the list, and how many are others", () => {
-    expect(text(render(null, TOTALS))).toContain("|Head count|4 adults · 2 kids|Includes 3 others coming|");
-    expect(render(null, { ...TOTALS, others: 0 })).not.toContain("Includes");
-    expect(render(null, TOTALS)).not.toContain("childcare");
-    expect(render(null, { ...TOTALS, childcare_kids: 1 })).toContain("1 kid needs childcare");
+  it("shows a person's photo to a host and to a member", () => {
+    const pictured = { ...lists, going: list({ ...person("Ada"), avatar_url: "https://photos.example.test/ada" }) };
+    for (const view of ["host", "names"] as const) {
+      const photos = [...render(view, pictured).querySelectorAll("img")];
+      expect(photos.map((img) => [img.getAttribute("src"), img.closest("li")?.textContent])).toEqual([
+        ["https://photos.example.test/ada", "Ada Stone"],
+      ]);
+    }
+  });
+
+  it("leaves out a host's list with nobody on it, and opens no profile from a name", () => {
+    const root = render("host", { ...lists, maybe: list(), no: list() });
+    expect([...root.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Going 4", "No reply yet 1"]);
+    expect(root.querySelector("a")).toBeNull();
+  });
+
+  it("gives a member Going, then Maybe, and neither of the host's other lists", () => {
+    const root = render("names");
+    expect(line(root)).toBe("4 going · 1 maybe");
+    expect([...root.querySelectorAll("li > span:first-of-type")].map((s) => s.textContent)).toEqual([
+      "Ada Stone",
+      "Ben Stone",
+      "Cy Stone",
+      "Di Stone",
+    ]);
+    expect(root.textContent).not.toMatch(/Can't go|No reply yet|Eve|Gus/);
+  });
+
+  it("gives counts alone when the names are kept back, whatever it is passed", () => {
+    const root = render("counts");
+    expect(line(root)).toBe("4 going · 1 maybe");
+    expect(root.querySelector("li")).toBeNull();
+  });
+
+  it("shows a member nothing when nobody is coming", () => {
+    expect(render("counts", { ...lists, going: list(), maybe: list() }).innerHTML).toBe("");
+  });
+
+  it("puts a household's counts on one line under its Going people, and none under its Maybe", () => {
+    const root = render("host", { ...lists, maybe: list(person("Di", "f1")) }, { householdCounts: [HOME] });
+    const entries = [...root.querySelectorAll('[data-testid="household-entry"]')];
+    expect(entries.map((e) => [e.querySelectorAll("li").length, e.querySelector("p")?.textContent])).toEqual([
+      [2, "Others coming: 1 adult, 2 kids · Childcare: 1 kid"],
+    ]);
+  });
+
+  it("puts the counts under one person when the set is theirs, a hidden person included", () => {
+    const own: CountsRow = { family_id: null, profile_id: "Cy", others_adults: 1, others_kids: 0, childcare_kids: 0 };
+    const root = render("host", lists, { householdCounts: [own] });
+    const lines = [...root.querySelectorAll('[data-testid="household-entry"] > p')];
+    expect(lines.map((p) => [p.parentElement!.querySelector("li > span:first-of-type")!.textContent, p.textContent])).toEqual([
+      ["Cy Stone", "Others coming: 1 adult"],
+    ]);
+  });
+
+  it("gives everyone the totals, a member kept from the names included, and no household's counts", () => {
+    for (const view of ["host", "names", "counts"] as const) {
+      const root = render(view, lists, { totals: TOTALS });
+      const count = root.querySelector('[data-testid="head-count"]')!;
+      expect([...count.children].map((c) => c.textContent)).toEqual(["Head count", "4 adults · 2 kids", "Includes 3 others coming"]);
+    }
+    expect(render("names", lists, { householdCounts: [HOME], totals: TOTALS }).textContent).not.toContain("Others coming:");
+  });
+
+  it("leaves out others when there are none, and says how many kids need childcare when it is told", () => {
+    const text = (totals: HeadCountTotals) => render("host", lists, { totals }).textContent;
+    expect(text({ ...TOTALS, others: 0 })).not.toContain("Includes");
+    expect(text(TOTALS)).not.toContain("childcare");
+    expect(text({ ...TOTALS, childcare_kids: 1 })).toContain("1 kid needs childcare");
   });
 
   it("shows no Head count when the event doesn't ask, or nobody is going", () => {
-    expect(render([HOME], null)).not.toContain("Head count");
-    expect(render(null, TOTALS, [person("Zoe", null, "maybe")])).not.toContain("Head count");
+    expect(render("host").textContent).not.toContain("Head count");
+    expect(render("names", { ...lists, going: list() }, { totals: TOTALS }).textContent).not.toContain("Head count");
   });
 });

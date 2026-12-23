@@ -650,6 +650,27 @@ describe("Edit member", () => {
       await waitFor(() => expect(alert).toHaveBeenLastCalledWith("Profile saved. Ann is listed once in the household."));
     });
 
+    it("matches and names them by the name being saved, not the saved one", async () => {
+      listed(listing("l1", { first_name: "Theo", last_name: "Marsh" }), listing("old"));
+      const alert = answerAlerts("Same person");
+      await choose();
+      await fireEvent.changeText(screen.getByLabelText("First name *"), "Theodore");
+      await fireEvent.changeText(screen.getByLabelText("Last name"), "Marsh");
+      await fireEvent.changeText(screen.getByLabelText("Preferred name"), "Theo");
+      await save();
+      await waitFor(() =>
+        expect(b.saveChurchMember).toHaveBeenCalledWith(
+          admin,
+          "p1",
+          { first_name: "Theodore", last_name: "Marsh", preferred_name: "Theo" },
+          { listingId: "l1", relationship: "child" },
+        ),
+      );
+      expect(alert.mock.calls[0][0]).toBe("Is this the same Theo?");
+      expect(alert.mock.calls[0][1]).toMatch(/^Theo Marsh is already listed/);
+      await waitFor(() => expect(alert).toHaveBeenLastCalledWith("Profile saved. Theodore is listed once in the household."));
+    });
+
     it("saves both for a different person, and nothing for Cancel", async () => {
       listed(listing("l1"));
       answerAlerts("Cancel");

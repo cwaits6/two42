@@ -334,14 +334,23 @@ can go once this migration is live, since no row can hold the value after it.
 
 Rows that reach a group through a parent do so under the caller's own RLS
 rather than carrying a column: `rsvps` through `exists (select 1 from
-events e where e.id = rsvps.event_id)`, so a member RSVPs to and sees RSVPs
-on exactly the events they can see (another person's `rsvps` row is written
-only by `rsvp_set_for()`, for the caller's own household);
+events e where e.id = rsvps.event_id)`, so a member RSVPs only to events they
+can see (another person's `rsvps` row is written only by `rsvp_set_for()`, for
+the caller's own household). Reading one asks more: the one select policy gives
+a person their own answers, those of `my_household_profile_ids()`, everyone's to
+whoever `can_manage_event()`, and other people's Going and Maybe while
+`events.show_attendee_list` is on. Another household's Can't go reaches only a
+host. With the setting off a member gets numbers from `event_reply_counts()`
+(`20261231120000_event_attendee_list.sql`,
+`supabase/tests/event_attendee_list_suite.sql`). Likewise
 `event_answer_counts` through the same `events` hop and, narrower than
-`rsvps`, only the caller's own household's set, or every set on an event
-the caller can manage (`can_manage_event()`): everyone else gets the date's
-totals from `event_head_count_totals()`, which gives the childcare number to
-those hosts alone; `serving_signups`,
+`rsvps`, only the caller's own household's set, or their own with no household.
+A host reads no other household's row, because it names the household and so
+would say whose a hidden person is: `event_attendee_counts()` hands a host the
+sets, naming no household a hidden person is in. Everyone who can see the event
+gets the date's totals from `event_head_count_totals()`, which gives the
+childcare number to those who `can_manage_event()` alone;
+`serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`
@@ -464,6 +473,10 @@ no subquery, so Postgres inlines it into the policy instead of calling it per
 row; `supabase/tests/household_rules_suite.sql` proves the policy and the
 function agree for each kind of viewer, and
 `supabase/tests/household_unlisted_suite.sql` proves the hidden-household arm.
+A hidden person's `profiles` row stays closed to their group, but their name and
+photo do not: `event_group_people()` gives both, and nothing else, to the
+non-pending members of a group they are in, because hiding from the directory
+keeps a person's details private, not that they are in the group.
 The three directory views are `security_invoker` and narrow with the base
 tables. `families_directory_full` also leaves out every household in
 `unlisted_household_ids()` for every viewer, church admins and its own people

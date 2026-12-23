@@ -1,3 +1,9 @@
+import {
+  ATTENDEE_LISTS,
+  countParts,
+  type AttendeeLists,
+  type AttendeePerson,
+} from "@/lib/events/attendees";
 import { displayName } from "@/lib/names";
 import {
   adultsLine,
@@ -9,24 +15,14 @@ import {
   type CountsRow,
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
-import type { RsvpStatus } from "@/lib/types";
 import { PersonAvatar } from "./PersonAvatar";
 
-export interface Attendee {
-  id: string;
-  first_name: string | null;
-  last_name: string | null;
-  preferred_name: string | null;
-  suffix: string | null;
-  avatar_url: string | null;
-  family_id: string | null;
-  status: RsvpStatus;
-}
-
 interface AttendeeStripProps {
-  attendees: Attendee[];
-  /** For a host only: each household's counts as they show now. Given, a household's Going people sit together. */
-  householdCounts?: CountsRow[] | null;
+  lists: AttendeeLists;
+  /** "host" lists every answer, "names" who is going or may be, "counts" how many without saying who. */
+  view: "host" | "names" | "counts";
+  /** For a host only: what each household going brings, on one line under its people. */
+  householdCounts?: CountsRow[];
   /** The date's totals; none when the event doesn't ask for head counts. */
   totals?: HeadCountTotals | null;
 }
@@ -34,32 +30,101 @@ interface AttendeeStripProps {
 const ROW_HEIGHT_PX = 48;
 const MAX_VISIBLE_ROWS = 5;
 
-function PersonRow({ person }: { person: Attendee }) {
+// Padding and border around an entry, and the counts under its people, which wrap to two lines.
+const ENTRY_BOX_PX = 18;
+const COUNTS_LINE_PX = 54;
+
+const LIST_CLASS = "-mr-1 space-y-1.5 overflow-y-auto pr-1";
+const LIST_STYLE = { maxHeight: ROW_HEIGHT_PX * MAX_VISIBLE_ROWS };
+
+/** Room for five people with what surrounds their entries, so a short list never scrolls. */
+function householdListStyle(entries: Entry[]) {
+  let people = 0;
+  let extra = 0;
+  for (const entry of entries) {
+    if (people >= MAX_VISIBLE_ROWS) break;
+    people += entry.people.length;
+    extra += (isBoxed(entry) ? ENTRY_BOX_PX : 0) + (entry.line ? COUNTS_LINE_PX : 0);
+  }
+  return { maxHeight: LIST_STYLE.maxHeight + extra };
+}
+
+function PersonRow({ person, isMaybe = false }: { person: AttendeePerson; isMaybe?: boolean }) {
   return (
     <li className="flex items-center gap-3">
       <PersonAvatar id={person.id} person={person} photo={person.avatar_url} />
       <span className="flex-1 truncate font-sans text-base text-foreground">{displayName(person)}</span>
-      {person.status === "maybe" && <span className="shrink-0 font-sans text-base text-muted-foreground">Maybe</span>}
+      {isMaybe && <span className="shrink-0 font-sans text-base text-muted-foreground">Maybe</span>}
     </li>
   );
 }
 
-/** Going people by household, each household's counts on one line under its people. */
-function HouseholdRows({ going, householdCounts }: { going: Attendee[]; householdCounts: CountsRow[] }) {
-  return householdEntries(going, householdCounts).map(({ key, people, counts }) => {
-    const line = counts ? countsLines(counts).join(" · ") : "";
-    if (people.length === 1 && !line) return <PersonRow key={key} person={people[0]} />;
-    return (
-      <li key={key} data-testid="household-entry" className="rounded-xl border border-border p-2">
-        <ul className="space-y-1.5">
-          {people.map((person) => (
-            <PersonRow key={person.id} person={person} />
-          ))}
-        </ul>
-        {line && <p className="mt-1.5 font-sans text-base text-muted-foreground">{line}</p>}
-      </li>
-    );
-  });
+interface Entry {
+  key: string;
+  people: AttendeePerson[];
+  line: string;
+}
+
+const isBoxed = (entry: Entry) => entry.people.length > 1 || entry.line !== "";
+
+function entriesOf(people: AttendeePerson[], sets: CountsRow[]): Entry[] {
+  return householdEntries(people, sets).map(({ key, people, counts }) => ({
+    key,
+    people,
+    line: counts ? countsLines(counts).join(" · ") : "",
+  }));
+}
+
+function HouseholdList({ labelledBy, entries }: { labelledBy: string; entries: Entry[] }) {
+  return (
+    <ul tabIndex={0} aria-labelledby={labelledBy} className={LIST_CLASS} style={householdListStyle(entries)}>
+      {entries.map((entry) =>
+        isBoxed(entry) ? (
+          <li key={entry.key} data-testid="household-entry" className="rounded-xl border border-border p-2">
+            <ul className="space-y-1.5">
+              {entry.people.map((person) => (
+                <PersonRow key={person.id} person={person} />
+              ))}
+            </ul>
+            {entry.line && <p className="mt-1.5 font-sans text-base text-muted-foreground">{entry.line}</p>}
+          </li>
+        ) : (
+          <PersonRow key={entry.key} person={entry.people[0]} />
+        ),
+      )}
+    </ul>
+  );
+}
+
+// Every list is focusable, so one longer than its box scrolls from the keyboard.
+function HostLists({ lists, householdCounts }: { lists: AttendeeLists; householdCounts: CountsRow[] }) {
+  return (
+    <div className="space-y-5">
+      {ATTENDEE_LISTS.filter(({ key }) => lists[key].count > 0).map(({ key, heading, byHousehold }) => (
+        <section key={key} aria-labelledby={`attendees-${key}`}>
+          <h3
+            id={`attendees-${key}`}
+            className="mb-2 flex items-baseline justify-between gap-3 font-sans text-base font-semibold text-foreground"
+          >
+            {heading} <span className="font-normal text-muted-foreground">{lists[key].count}</span>
+          </h3>
+          {lists[key].people.length > 0 &&
+            (byHousehold ? (
+              <HouseholdList
+                labelledBy={`attendees-${key}`}
+                entries={entriesOf(lists[key].people, key === "going" ? householdCounts : [])}
+              />
+            ) : (
+              <ul tabIndex={0} aria-labelledby={`attendees-${key}`} className={LIST_CLASS} style={LIST_STYLE}>
+                {lists[key].people.map((person) => (
+                  <PersonRow key={person.id} person={person} />
+                ))}
+              </ul>
+            ))}
+        </section>
+      ))}
+    </div>
+  );
 }
 
 function HeadCount({ totals }: { totals: HeadCountTotals }) {
@@ -79,39 +144,40 @@ function HeadCount({ totals }: { totals: HeadCountTotals }) {
   );
 }
 
-export function AttendeeStrip({ attendees, householdCounts, totals }: AttendeeStripProps) {
-  const going = attendees.filter((a) => a.status === "yes");
-  const maybe = attendees.filter((a) => a.status === "maybe");
-  if (going.length + maybe.length === 0) return null;
+export function AttendeeStrip({ lists, view, householdCounts = [], totals }: AttendeeStripProps) {
+  const { going, maybe, no, noReply } = lists;
+  const parts = countParts({
+    going: going.count,
+    maybe: maybe.count,
+    ...(view === "host" ? { no: no.count, noReply: noReply.count } : {}),
+  });
+  if (parts.length === 0) return null;
+  const [first, ...rest] = parts;
+  const named = view === "names" && going.people.length + maybe.people.length > 0;
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3">
+      <div className={`flex flex-wrap items-baseline justify-between gap-x-3 ${named || view === "host" ? "mb-4" : ""}`}>
         <h2 className="font-serif text-xl font-medium tracking-tight text-foreground">
           Who&apos;s coming
         </h2>
         <span className="font-sans text-base text-muted-foreground">
-          {going.length > 0 && (
-            <strong className="font-semibold text-brand-primary-text">{going.length} going</strong>
-          )}
-          {going.length > 0 && maybe.length > 0 && " · "}
-          {maybe.length > 0 && `${maybe.length} maybe`}
+          {going.count > 0 ? <strong className="font-semibold text-brand-primary-text">{first}</strong> : first}
+          {rest.map((part) => ` · ${part}`).join("")}
         </span>
       </div>
-      <ul
-        className="-mr-1 space-y-1.5 overflow-y-auto pr-1"
-        style={{ maxHeight: ROW_HEIGHT_PX * MAX_VISIBLE_ROWS }}
-      >
-        {householdCounts ? (
-          <HouseholdRows going={going} householdCounts={householdCounts} />
-        ) : (
-          going.map((a) => <PersonRow key={a.id} person={a} />)
-        )}
-        {maybe.map((a) => (
-          <PersonRow key={a.id} person={a} />
-        ))}
-      </ul>
-      {totals && going.length > 0 && <HeadCount totals={totals} />}
+      {view === "host" && <HostLists lists={lists} householdCounts={householdCounts} />}
+      {named && (
+        <ul className={LIST_CLASS} style={LIST_STYLE}>
+          {going.people.map((person) => (
+            <PersonRow key={person.id} person={person} />
+          ))}
+          {maybe.people.map((person) => (
+            <PersonRow key={person.id} person={person} isMaybe />
+          ))}
+        </ul>
+      )}
+      {totals && going.count > 0 && <HeadCount totals={totals} />}
     </div>
   );
 }

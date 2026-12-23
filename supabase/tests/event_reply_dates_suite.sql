@@ -88,6 +88,7 @@ begin
 
   perform set_config('rd.org_a', org_a::text, true);
   perform set_config('rd.org_b', org_b::text, true);
+  perform set_config('rd.owner_a', owner_a::text, true);
   perform set_config('rd.me', me::text, true);
   perform set_config('rd.other', other::text, true);
   perform set_config('rd.late', late::text, true);
@@ -244,8 +245,10 @@ select is((select count(*)::int from public.rsvps where org_id = pg_temp.id('org
   'and another church''s replies are unchanged');
 select is(pg_temp.read_as('me', 'select count(*)::text from public.rsvps where org_id = ' || quote_literal(current_setting('rd.org_b'))), '0',
   'a member reads none of another church''s replies');
-select is(pg_temp.read_as('me', format('select count(*)::text from public.rsvps where event_id = %L', pg_temp.id('claim_series'))), '4',
-  'and reads every reply, on every date, on their own group''s event');
+select is(pg_temp.read_as('me', format('select count(*)::text from public.rsvps where event_id = %L', pg_temp.id('claim_series'))), '3',
+  'and reads their own group''s replies on every date, but not another member''s Can''t go');
+select is(pg_temp.read_as('owner_a', format('select count(*)::text from public.rsvps where event_id = %L', pg_temp.id('claim_series'))), '4',
+  'which the group''s leader does');
 select ok(not has_function_privilege('anon', 'public.rsvp_set(uuid, date, text)', 'execute'),
   'anon cannot run rsvp_set');
 select ok(has_function_privilege('authenticated', 'public.rsvp_set(uuid, date, text)', 'execute'),

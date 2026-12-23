@@ -25,6 +25,7 @@ import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } fro
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { HeadCountFields } from "@/components/events/HeadCountFields";
 import { ReminderField } from "@/components/events/ReminderField";
+import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import {
   eventSharing,
   hasOwnSharing,
@@ -109,6 +110,7 @@ export function EditEventForm({
   const [loaded] = useState(() => loadedTimes(event, occurrenceISO, timeZone));
 
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(event.is_rsvp_enabled ?? true);
+  const [showAttendees, setShowAttendees] = useState(event.show_attendee_list);
   const [headCounts, setHeadCounts] = useState<HeadCountSettings>({
     ask_head_counts: event.ask_head_counts ?? false,
     allow_others: event.allow_others ?? false,
@@ -252,6 +254,7 @@ export function EditEventForm({
         ...(event.series_id
           ? {}
           : {
+              show_attendee_list: showAttendees,
               meeting_url: trimmedMeetingUrl || null,
               meeting_id: meetingId.trim() || null,
               meeting_passcode: meetingPasscode.trim() || null,
@@ -414,6 +417,7 @@ export function EditEventForm({
               <p className="text-base text-muted-foreground">{WHOLE_EVENT_LINE}</p>
             ) : (
               <>
+                {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
                 {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
                 <CoHostsSection
                   groupId={groupId}

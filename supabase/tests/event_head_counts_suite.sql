@@ -164,6 +164,12 @@ create function pg_temp.readable(_who text) returns text language sql as $$
   select pg_temp.read_as(_who, 'select count(*)::text from public.event_answer_counts');
 $$;
 
+-- How many households' counts someone is handed as a host.
+create function pg_temp.handed(_who text, _event text default 'weekly', _date date default '2031-11-02')
+  returns text language sql as $$
+  select pg_temp.read_as(_who, format('select count(*)::text from public.event_attendee_counts(%L, %L)', pg_temp.id(_event), _date));
+$$;
+
 -- ── Totals before and after answers ─────────────────────────────────────────
 select is(pg_temp.totals('sol'), '0/0/0/-', 'with nobody going a member reads zeros and no childcare number');
 select is(pg_temp.save('henry', array['henry', 'chloe', 'kit'], 'yes', array[1, 0, 1]), '1',
@@ -193,8 +199,10 @@ select is(pg_temp.readable('henry'), '1', 'a member reads their household''s set
 select is(pg_temp.readable('chloe'), '1', 'and their spouse the same one');
 select is(pg_temp.readable('sol'), '1', 'a person with no household reads their own');
 select is(pg_temp.readable('sid'), '0', 'someone with no set reads none');
-select is(pg_temp.readable('lee'), '2', 'a leader reads every set');
-select is(pg_temp.readable('pat'), '2', 'and so does a member with Manage calendar');
+select is(pg_temp.readable('lee'), '0', 'a leader reads no other household''s row');
+select is(pg_temp.handed('lee'), '2', 'and is handed every household''s counts');
+select is(pg_temp.readable('pat'), '0', 'a member with Manage calendar reads none either');
+select is(pg_temp.handed('pat'), '2', 'and is handed the same');
 select is(pg_temp.readable('otto'), '0', 'a leader of another group reads none');
 select is(pg_temp.readable('owner_b'), '0', 'and another church''s admin reads none');
 
@@ -211,7 +219,9 @@ select is(pg_temp.save('henry', array['henry', 'kit'], 'yes', array[0, 0, 1], '2
 select is(pg_temp.totals('sid'), regexp_replace(pg_temp.totals('lee'), '[^/]+$', '-'), 'before hosting, no childcare number');
 insert into public.event_hosts (org_id, event_id, group_id, profile_id)
   values (pg_temp.id('org_a'), pg_temp.id('weekly'), pg_temp.id('grp'), pg_temp.id('sid'));
-select is(pg_temp.readable('sid'), '2', 'a co-host with no permission reads every set on their event, and none on another');
+select is(pg_temp.handed('sid'), '2', 'a co-host with no permission is handed every household''s counts on their event');
+select is(pg_temp.handed('sid', 'other', '2031-12-07'), '0', 'and none on another');
+select is(pg_temp.readable('sid'), '0', 'but reads no household''s row');
 select is(pg_temp.totals('sid'), pg_temp.totals('lee'), 'and its childcare number, as a leader does');
 select is(pg_temp.totals('sid', '2031-12-07', 'other'), '1/1/0/-', 'but not another event''s');
 select is(pg_temp.totals('lee', '2031-12-07', 'other'), '1/1/0/1', 'which a leader reads');
@@ -219,9 +229,10 @@ select is(pg_temp.wrote('sid', format('update public.events set others_limit = 4
   'a co-host can change what their event asks');
 select is(pg_temp.wrote('lee', format('update public.events set others_limit = 3 where id = %L', pg_temp.id('weekly'))), '1', 'put back');
 delete from public.event_hosts where event_id = pg_temp.id('weekly');
-select is(pg_temp.readable('sid'), '0', 'no longer a co-host, they read none');
+select is(pg_temp.handed('sid'), '0', 'no longer a co-host, they are handed none');
 update public.events set created_by = pg_temp.id('sid') where id = pg_temp.id('weekly');
-select is(pg_temp.readable('sid'), '2', 'the person who made the event reads every set on it');
+select is(pg_temp.handed('sid'), '2', 'the person who made the event is handed every household''s counts on it');
+select is(pg_temp.readable('sid'), '0', 'and reads no household''s row');
 select is(pg_temp.totals('sid'), pg_temp.totals('lee'), 'and its childcare number');
 update public.events set created_by = null where id = pg_temp.id('weekly');
 delete from public.events where id = pg_temp.id('other');
