@@ -786,6 +786,70 @@ number of the answer a set stands under.
 Pinned by `supabase/tests/event_spots_suite.sql` and the late-answer, tenancy,
 account linking and account deletion suites.
 
+## Answers for every date — definer-function bypass surfaces
+
+`supabase/migrations/20261231190000_event_every_date_answers.sql`. A person can
+answer every date of a repeating event. That answer is kept on the event's root
+row, in `event_series_answers` and the tables beside it, and copied to each date
+as an ordinary `rsvps` row marked `from_series`. Clients write none of these
+tables. Every function sets `search_path = ''`.
+
+**`rsvp_set_every_date(_event_id, _profile_ids, _status, …)`** — EXECUTE:
+`authenticated`. The one client path that writes an answer for every date. The
+anchor is the caller's own `profiles` row (`auth.uid()`,
+`app_current_org_id()`). The event must be in that org and in a group the
+caller is an active member of, and everyone named must be in
+`my_household_profile_ids()` of that group, else it refuses (`42501`). No
+parameter names an org. All of it is saved or none. It replaces the named
+people's answers on dates that have not ended, and writes the note and short
+answers under the caller alone.
+
+**`my_household_every_date(_event_ids)`** — EXECUTE: `authenticated`. Read only.
+The every-date status and first name of the caller and the people of their
+household, nothing else they said. The event must be in
+`app_request_org_id()`, and the people are `my_household_profile_ids()` of its
+own group, so it returns none for a caller who is not in it. It is a definer
+function because the `profiles` policy may hide a household member's row.
+
+**`event_series_apply()`**, **`event_series_fill()`** and
+**`event_series_restore()`** — internal. EXECUTE is revoked from
+`authenticated` as well. They copy the answers for every date onto dates, fill
+the dates an event gained, and put an every-date answer back on a date whose own
+answer was cleared. They write rows of other people; the org is the event's or
+the row's own, on every row read and written.
+
+**`rsvps_restore_every_date()`**, **`event_series_answers_ended()`**,
+**`event_series_words_ended()`**, **`profiles_settle_every_date()`** and
+**`events_fill_every_date()`** — trigger functions. They run the restore on any
+delete of a date's answer, take back what an ended every-date answer or note had
+filled on dates that have not ended, settle a household's numbers when its
+people change, and move the answers when an event's dates change. The org is the
+row's own.
+
+**`event_date_times()`**, **`event_open_dates()`**, **`event_series_lock()`**,
+**`event_series_hold()`**, **`event_series_yes_people()`**,
+**`event_series_counts_settle()`** and **`event_words_mark()`** — internal
+helpers, `SECURITY INVOKER`, revoked from every client role.
+
+**`private.event_series_fill_all()`** — `SECURITY INVOKER`, run by the
+`fill-every-date-answers-nightly` cron job as its owner. It goes through every
+church's repeating events that have an answer for every date and calls
+`event_series_fill()` on each, which takes the org from that event. It sends
+nothing and makes no request.
+
+`rsvps_admit()`, `rsvps_lock_date()`, `event_place_answers()`,
+`event_fill_spots()`, `event_answers_lock()`, `event_answer_counts_check()`,
+`event_answer_counts_settle()`, `rsvps_clear_words()`, `rsvp_set_for()` and
+`member_without_account_link_confirm()` are remade here to know these answers.
+Their anchors are as before. The setting `app.event_series_write`, which lets
+an every-date answer past the per-date refusals, is set only inside
+`event_series_apply()`, and inside `event_fill_spots()` while it raises
+childcare for kids who got a spot; a client has no way to set it through the API, and
+`rsvps_admit()` overwrites `from_series` whatever a client sends.
+
+Pinned by `supabase/tests/event_every_date_suite.sql` and the spots, tenancy,
+account linking, account deletion and scheduled jobs suites.
+
 ## Event reminder claim — service-key only, SECURITY INVOKER
 
 `event_reminder_claim(_org_id, _event_id, _occurrence_date, _reply_event_id)`
@@ -2591,7 +2655,7 @@ column below describes what a regression would cost, not a pending work item.
 | File | Why service-role is used | Tenancy risk | Mitigation |
 |------|--------------------------|--------------|------------|
 | `lib/account/deletion.ts` | `deletePerson(orgId, personId, actorId?)` and `loadDeletionSummary(orgId, personId, viewer)` — the one path that deletes a person, from `DELETE /api/account` (themself) and `DELETE /api/admin/members/[id]` (a church admin). `delete_person()` is granted only to `service_role`. After it commits, and after the response, the team-lead notices read other people's rows. The confirmation reads a person's leaders and refusal flags, and their fund and household outcomes from `person_deletion_outcomes()` (granted only to `service_role`), which RLS would refuse a church admin or a member. Before the RPC it reads the church's hashed anonymous prayer requests and passes the ids whose author hash matches the person, since no foreign key reaches them, plus the ids of the person's anonymous requests not yet hashed, which the backfill could hash between that read and the profile cascade. It reads the church's hidden-name prayer comments the same way and passes the ids whose writer hash matches. Without the prayer keys, or on a failed read, the deletion fails rather than leave them | A wrong org would delete a person in another church, or show a church admin group content from it; a wrong id list would delete someone else's anonymous request or comment | `orgId` comes from the caller's own RLS-scoped profile (`currentPerson()` or `requireOrgAdmin()`), never the request, and `delete_person()` compares it with the target's own row. A self-delete's `personId` is the session's user id. Every read filters `org_id` except `platform_admins`, which has none and is keyed on a target already read inside the org. A church admin's summary carries counts, not fund or group names |
-| `lib/account/export.ts` | `buildAccountExport(orgId, personId)` — a person's own download. An anonymous prayer request stores no author, only a hash, so it is matched to the person here by recomputing the hash over the church's hashed rows, and its text opened with the prayer key; a hidden-name prayer comment the same way, by its writer hash; memberships, RSVPs and head counts in groups the person has left aren't RLS-readable either | A dropped filter would put another person's data in the file | `orgId` and `personId` come from `currentPerson()`, the session and its RLS-scoped profile, never the request. Every chain filters `org_id` and this person, the household id read off their own profile row, or, for `access_requests`, the address on that row, matched exactly and case-insensitively. Unclaimed household entries are the one place other people appear, with their names and birth dates, because nothing records who typed them; entries claimed by someone else are excluded, and no other selected column names anyone else |
+| `lib/account/export.ts` | `buildAccountExport(orgId, personId)` — a person's own download. An anonymous prayer request stores no author, only a hash, so it is matched to the person here by recomputing the hash over the church's hashed rows, and its text opened with the prayer key; a hidden-name prayer comment the same way, by its writer hash; memberships, RSVPs, answers for every date and head counts in groups the person has left aren't RLS-readable either | A dropped filter would put another person's data in the file | `orgId` and `personId` come from `currentPerson()`, the session and its RLS-scoped profile, never the request. Every chain filters `org_id` and this person, the household id read off their own profile row, or, for `access_requests`, the address on that row, matched exactly and case-insensitively. Unclaimed household entries are the one place other people appear, with their names and birth dates, because nothing records who typed them; entries claimed by someone else are excluded, and no other selected column names anyone else |
 | `lib/prayer/board.ts` | `readPrayerBoard({ orgId, groupId, viewerId, keys })` — the group's prayer wall and its comments, opened, for the web prayer page (`app/g/[groupId]/prayer/page.tsx`) and the phone app's `GET /g/[groupId]/prayer/requests`. Reads the private comments the database can't judge. Comment text is sealed, and every comment the database can judge is read on the request client, under the `prayer_comments` read policy that also applies the request's audience. Whether a private comment written under a hidden name, or posted on an anonymous request, reaches the viewer depends on hashes only the server can compute, so those alone are read here; `openComments()` in `lib/prayer/commentThread.ts` drops every comment the viewer may not read before its text is opened, and writer ids never leave the server. No read policy filters this read, so `dropBlockedWriters()` leaves out a named writer the viewer blocked (read from `blocked_people` on the request client, `.eq("org_id")`), unless the viewer moderates the request, as the `prayer_comments` read policy does; being a church admin is no exception | Caller's own RLS-scoped profile (`profiles.org_id`), and a group the page (`requireActiveGroup()`) or the route (`prayerWriter()`, which 404s a non-member) checked the caller belongs to; the request ids are the wall rows the request client returned in the same render, so the database already decided the viewer can read each request | `prayer_comments` via `readHashOnlyPrivateComments(service, profile.org_id, …)`: `.eq("org_id")`, `.eq("only_asker", true)` and `.in("request_id", <the wall's ids>)`, with `writer_id is null` or the request anonymous; nothing is read when the wall is empty. Writer names are then read on the request client, so the profiles read policy decides which names show |
 | `lib/storage/delete.ts` | `removeAvatarObjects(orgId, keys)`, `removeMessagePhotoObjects(orgId, keys)` and `removeReportPhotoObjects(orgId, keys)`, one client call between them — remove a deleted person's photos from `avatars`, their message photos from `message-photos` and the photos sent with their reports from `report-photos` after `delete_person()` commits, at most 1,000 keys per `remove()` call, then delete the `storage_cleanup_pending` row of each message photo and report photo Storage confirmed removed. There is no browser session by then, and a key from before org partitioning is unreachable by every RLS-constrained client | The client ignores the org partition on `storage.objects`, so a wrong key would remove another church's object. The guard flags this chain, since it is rooted at a service client, but its marker only records the reason and no check can see the key's value | The module owns its client and accepts none. `orgId` comes from the caller's validated anchor, and a key under another org is refused and reported as still stored; in `message-photos` any key not under `<orgId>/messages/` is refused, and in `report-photos` any key not under `<orgId>/reports/`. The keys come from `delete_person()`, which finds them from row ids it has already scoped to the org, never from a stored URL column the row's owner can write. The `storage_cleanup_pending` delete filters on `org_id = orgId` and the bucket, and names only keys Storage reported removed. This, the operator script and the nightly `clean-up-expired-data` job are the only service-role `message-photos` and `report-photos` removal sites |
 | `lib/email/identity.ts` | `resolveEmailBranding(orgId)` — `orgId` is **required** — reads `organizations.branding` for callers that hold an explicit org id but no request-scoped session (e.g. `lib/serving/server.ts`, invoked from HMAC-signed link flows), and a second, org-scoped read of `org_email_domains` to resolve the per-org `From:` address. The link origin (`EmailBranding.baseUrl`) is the app's one canonical host, `siteConfig.url`, and needs no read. The genuinely request-scoped case is the separately named `resolveRequestEmailBranding()`: it resolves the org id via `resolveRequestOrgId()` on the cookie-bound request client, then runs the same service-role `org_email_domains` read for it — it has no live caller today and exists so that path must be typed out, never reached by omitting an argument | A missing filter on either table would leak another org's branding or sending domain into an email | The `organizations` read's `.eq("id", orgId)` and the `org_email_domains` read's `.eq("org_id", orgId)` are the only tenant boundaries, both mandatory; `orgId` is always either the caller's already-authorized id or the value `resolveRequestOrgId()` resolves for the current request — never a header, never a body field. `SENDING_DOMAIN` additionally gates the stored domain value itself (with `status = 'verified'`) before it can reach a `From:` header — see AGENTS.md's injection-boundary list. Branding on the request-scoped path still comes from the request-scoped client, so RLS applies — but that resolves to the *request* org, which can differ from the row's org, so any caller holding an authorized `org_id` must pass it. |

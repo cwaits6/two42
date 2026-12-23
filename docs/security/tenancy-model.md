@@ -366,7 +366,17 @@ are read by the person the row is under and whoever `can_manage_event()`, never
 by the rest of a household or by a church admin outside the group. Clients
 write none of the four: `rsvp_answer_set()` does. `event_others_choices`
 follows its `event_answer_counts` row, so the household alone reads it and a
-host goes through `event_attendee_choices()`. `event_questions` and
+host goes through `event_attendee_choices()`. An answer for every date of a
+repeating event (`20261231190000_event_every_date_answers.sql`,
+`supabase/tests/event_every_date_suite.sql`) keeps the same boundaries on its own
+tables: `event_series_answers` is read as `rsvps` is, except that another
+household's Going shows only while `events.show_attendee_list` is on and there
+is no Maybe; `event_series_counts` and `event_series_others_choices` by the
+household alone; and `event_series_notes`, `event_series_short_answers`,
+`event_series_food_needs`, `event_series_choice_answers` and
+`event_series_written_for` by the person the row is under and whoever
+`can_manage_event()`. Clients write none of them: `rsvp_set_every_date()` does,
+for the caller's own household. `event_questions` and
 `event_question_choices` are read by everyone who can see the event and written
 by its hosts. The rest go through a parent too:
 `serving_signups`,
