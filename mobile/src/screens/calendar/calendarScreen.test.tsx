@@ -33,7 +33,7 @@ jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGro
 jest.mock("@/shared/store", () => ({ ...jest.requireActual("@/shared/store"), useStore: () => mockAll }));
 jest.mock("@/services", () => ({
   activeGroup: { allGroups: {} },
-  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), setReply: jest.fn() },
+  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), setReply: jest.fn() },
 }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
@@ -52,6 +52,7 @@ async function renderCalendar(groups: GroupMembership[], all: boolean, shown: Gr
   mockAll = all;
   jest.mocked(backend.upcomingEvents).mockImplementation(async (_viewer, groupId) => events.filter((e) => e.group_id === groupId));
   jest.mocked(backend.ownReplies).mockResolvedValue([]);
+  jest.mocked(backend.formEventIds).mockResolvedValue([]);
   await render(
     <GroupContext.Provider value={{ viewer, group: shown }}>
       <Calendar />

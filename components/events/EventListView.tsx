@@ -14,6 +14,7 @@ import { groupTextColor } from "@/lib/groups/settings";
 import { formatEventDate, formatEventRange, formatInZone } from "@/lib/time/zone";
 import { notesWithMeeting, type MeetingDetails } from "@/lib/meetings";
 import type { CalendarGroup } from "@/components/events/EventsPageClient";
+import { opensForm, withGoingPicked } from "@/lib/events/questions";
 import { replyFor, replyKey, type ReplyRow } from "@/lib/events/replies";
 import type { Event } from "@/lib/types";
 
@@ -25,6 +26,8 @@ interface EventListViewProps {
   events: Event[];
   /** The viewer's replies; each date shows the one for that date. */
   replies: ReplyRow[];
+  /** The events whose quick Going opens their page; null when they couldn't be read. */
+  formEventIds: readonly string[] | null;
   userId: string;
   /** The create link for the empty state, when the viewer manages the calendar of exactly one visible group. */
   createHref: string | null;
@@ -39,6 +42,7 @@ export function EventListView({
   groups,
   events,
   replies,
+  formEventIds,
   userId,
   createHref,
   timeZone,
@@ -215,6 +219,7 @@ export function EventListView({
                         occurrenceDate={reply.key.date}
                         userId={userId}
                         currentStatus={reply.status}
+                        formHref={opensForm(formEventIds, reply.key.eventId) ? withGoingPicked(viewHref) : undefined}
                       />
                     </div>
                   )}

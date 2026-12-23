@@ -1,6 +1,8 @@
-import { useState } from "react";
+import type { Href } from "expo-router";
+import { useRef, useState } from "react";
 
 import type { Event, GroupMembership } from "@/data/types";
+import { withGoingPicked } from "@/shared/questions";
 import { useSelection } from "@/ui/ListDetail";
 
 import { eventHref } from "./allGroups";
@@ -28,9 +30,14 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
   const [changed, setChanged] = useState<{ key: string; change: EventChange; before: unknown } | null>(null);
   const find = (key: string) =>
     events.find((event) => occurrenceKey(event) === key) ?? (opened && occurrenceKey(opened) === key ? opened : null);
+  // Each quick Going counts up, so another one opens the event's form afresh.
+  const [going, setGoing] = useState<{ key: string; count: number }>({ key: "", count: 0 });
+  // Read by the push itself, which runs before the state above lands.
+  const goingKey = useRef<string | null>(null);
   const selection = useSelection<string>((key) => {
     const [id, start_time] = splitKey(key);
-    return eventHref(routeGroupId, find(key) ?? { id, group_id: routeGroupId, start_time });
+    const href = eventHref(routeGroupId, find(key) ?? { id, group_id: routeGroupId, start_time });
+    return goingKey.current === key ? (withGoingPicked(href as string) as Href) : href;
   });
   const listed = (key: string) => events.some((event) => occurrenceKey(event) === key);
 
@@ -56,9 +63,15 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
     /** The event beside the list and the group it belongs to, on a wide window. */
     shown,
     shownGroup: shown ? (groups.find((group) => group.groupId === shown.group_id) ?? null) : null,
-    open(event: Event) {
+    /** Counts the quick Goings that opened the event shown; 0 when it was opened to be read. */
+    goingPicked: selection.selected && selection.selected === going.key ? going.count : 0,
+    /** Opens the event; `answerGoing` with Going picked and its form open, and nothing saved. */
+    open(event: Event, { answerGoing = false }: { answerGoing?: boolean } = {}) {
+      const key = occurrenceKey(event);
       setOpened(event);
-      selection.open(occurrenceKey(event));
+      goingKey.current = answerGoing ? key : null;
+      setGoing((held) => (answerGoing ? { key, count: held.count + 1 } : { ...held, key: "" }));
+      selection.open(key);
     },
   };
 }

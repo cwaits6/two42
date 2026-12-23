@@ -28,6 +28,7 @@ function stubClient(answer: (table: string, select: string, calls: Call[]) => Re
       };
       return query;
     },
+    rpc: async () => ({ data: ["asks-first"], error: null }),
   } as unknown as SupabaseClient;
   return { client, chains };
 }
@@ -113,6 +114,7 @@ describe("readGroupHome", () => {
     expect(home).toMatchObject({
       events: [],
       rsvps: [],
+      formEventIds: ["asks-first"],
       lessonCount: 4,
       people: [{ id: "p1" }],
       households: [{ id: "h1" }],

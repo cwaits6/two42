@@ -9,6 +9,7 @@ import { useMember } from "@/member/MemberContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { useServingChanges } from "@/member/servingChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
+import { withTap } from "@/screens/calendar/goingTap";
 import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
 import { NoticeCard } from "@/screens/home/NoticeCard";
@@ -25,6 +26,7 @@ import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
 import { msUntilNextJoinTransition } from "@/shared/meetings";
 import { openWeb } from "@/shared/openWeb";
+import { opensForm } from "@/shared/questions";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
@@ -125,10 +127,21 @@ function GroupHome() {
       else next.delete(id);
       return next;
     });
+  const open = (target: HomeOpen) => {
+    if ("web" in target) void openWeb(target.web);
+    else if (target.anchored) router.push(target.app as Href, { withAnchor: true });
+    else router.navigate(target.app as Href);
+  };
   async function reply(row: WeekReply, chosen: RsvpStatus) {
+    if (chosen === "yes" && row.status !== "yes" && row.form) return open({ app: withTap(row.form, Date.now()) });
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
     setSaving(replyId(row), true);
+    // Asked at the tap: a host may have added a required question since Home loaded.
+    if (next === "yes" && opensForm(await backend.formEventIds(viewer, [group.groupId]), row.eventId)) {
+      setSaving(replyId(row), false);
+      return open({ app: withTap(row.page, Date.now()) });
+    }
     const result = await queueReplySave(row, () => backend.setReply(viewer, row.event, next));
     setSaving(replyId(row), false);
     if (!result.ok) {
@@ -138,11 +151,6 @@ function GroupHome() {
     publishReply({ eventId: row.eventId, date: row.date, status: next });
   }
 
-  const open = (target: HomeOpen) => {
-    if ("web" in target) void openWeb(target.web);
-    else if (target.anchored) router.push(target.app as Href, { withAnchor: true });
-    else router.navigate(target.app as Href);
-  };
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);
   const openAnnouncements = () => router.push(`${base}/announcements` as Href);
   const openPrayer = () => router.push(`${base}/group/prayer` as Href, { withAnchor: true });

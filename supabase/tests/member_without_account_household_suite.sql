@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(64);
+select plan(66);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, service_role;
@@ -35,7 +35,7 @@ declare
 begin
   insert into fx values ('org_a', org_a), ('org_b', org_b);
   insert into fx select u, gen_random_uuid() from unnest(array[
-    'owner_a', 'owner_b', 'lena', 'pia', 'sam', 'pat', 'quin', 'eli', 'g1', 'team', 'signup', 'event',
+    'owner_a', 'owner_b', 'lena', 'pia', 'sam', 'pat', 'quin', 'eli', 'g1', 'team', 'signup', 'event', 'meal', 'soup',
     'okafor', 'nash', 'b_house', 'l_eli', 'l_other', 'l_nash', 'l_b']) u;
 
   insert into public.access_requests (org_id, name, email, status)
@@ -73,6 +73,14 @@ begin
     values (pg_temp.id('event'), org_a, pg_temp.id('g1'), 'Picnic', '2030-01-06 10:00Z');
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
     values (org_a, pg_temp.id('event'), pg_temp.id('eli'), 'yes', '2030-01-06');
+  insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
+    values (org_a, pg_temp.id('event'), '2030-01-06', pg_temp.id('eli'), 'No milk');
+  insert into public.event_questions (id, org_id, event_id, kind, prompt, position)
+    values (pg_temp.id('meal'), org_a, pg_temp.id('event'), 'choice', 'Meal', 1);
+  insert into public.event_question_choices (id, org_id, question_id, label, position)
+    values (pg_temp.id('soup'), org_a, pg_temp.id('meal'), 'Soup', 1);
+  insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
+    values (org_a, pg_temp.id('event'), pg_temp.id('meal'), pg_temp.id('soup'), '2030-01-06', pg_temp.id('eli'));
 
   insert into public.family_members (id, org_id, family_id, first_name, last_name, relationship, birth_month, birth_day, claimed_profile_id) values
     (pg_temp.id('l_eli'), org_a, pg_temp.id('okafor'), 'Eli', null, 'child', 3, 14, null),
@@ -230,9 +238,10 @@ select is(pg_temp.after_invite(), 'true okafor:sibling eli',
 -- What _who is shown, then what the link leaves: their place, whose the listing
 -- is, and whether the member is gone. _between runs after the page opened, and
 -- _sent is the household the page sends back, by default the one it was shown.
+-- mh.said is then what _who holds of the member's event answer.
 create function pg_temp.link(_who text, _between text default null, _sent text default 'shown')
   returns text language plpgsql as $$
-declare r text; shown record; tok text := repeat('b', 64); req uuid;
+declare r text; said text; shown record; tok text := repeat('b', 64); req uuid;
 begin
   begin
     perform pg_temp.enter('lena');
@@ -255,10 +264,15 @@ begin
     set local role none;
     r := format('shown %s, then %s, listing %s, member %s', coalesce(shown.household_name, 'none'), pg_temp.place(_who),
       pg_temp.tie('l_eli'), case when exists (select 1 from public.profiles where id = pg_temp.id('eli')) then 'kept' else 'gone' end);
+    select concat_ws(', ', f.food_needs, pg_temp.key(a.choice_id)) into said
+      from public.event_answer_food_needs f
+      join public.event_choice_answers a using (event_id, occurrence_date, profile_id)
+      where f.profile_id = pg_temp.id(_who);
     raise exception using errcode = 'P0U01';
   exception when sqlstate 'P0U01' then null;
   end;
   set local role none;
+  perform set_config('mh.said', coalesce(said, 'nothing'), true);
   return r;
 end $$;
 create function pg_temp.sql_place(_who text, _household text) returns text language sql stable as $$
@@ -268,6 +282,7 @@ $$;
 select is(pg_temp.place('pat'), '-:primary', 'Pat has an account and no household');
 select is(pg_temp.link('pat'), 'shown The Okafor Family, then okafor:sibling, listing pat, member gone',
   'an account with no household is shown the household, joins it with the member''s relationship, and takes the listing');
+select is(current_setting('mh.said'), 'No milk, soup', 'with the food needs and choice of the event reply that moved');
 select is(pg_temp.link('quin'), 'shown none, then nash:sibling, listing quin, member gone',
   'an account in a household is shown none and keeps its own, and still takes the listing');
 update public.profiles set relationship = 'parent' where id = pg_temp.id('quin');
@@ -281,6 +296,7 @@ select is(pg_temp.link('pat', pg_temp.out_sql()), 'shown The Okafor Family, then
   'as is one taken out of it');
 select is(pg_temp.link('pat', null, 'none'), 'shown The Okafor Family, then -:primary, listing pat, member gone',
   'no household sent moves none');
+select is(current_setting('mh.said'), 'No milk, soup', 'and the food needs and choice still move');
 select is(pg_temp.link('pat', null, 'nash'), 'shown The Okafor Family, then -:primary, listing pat, member gone',
   'and a household that is not the member''s cannot be chosen');
 select is(pg_temp.link('pat', null, 'b_house'), 'shown The Okafor Family, then -:primary, listing pat, member gone',

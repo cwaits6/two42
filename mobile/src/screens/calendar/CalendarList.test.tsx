@@ -20,7 +20,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/services", () => ({
-  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), setReply: jest.fn() },
+  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), setReply: jest.fn() },
 }));
 jest.mock("@/screens/EventDetail", () => ({ EventDetail: () => null }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -81,6 +81,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(useRouter).mockReturnValue({ push } as unknown as ReturnType<typeof useRouter>);
   jest.mocked(backend.setReply).mockResolvedValue({ ok: true });
+  jest.mocked(backend.formEventIds).mockResolvedValue([]);
   mockFocus = null;
   replyChanges.set(null);
 });
@@ -116,6 +117,41 @@ describe("the List for one group", () => {
     expect(selected(studyRow, "no")).toBe(true);
     await act(async () => publishReply({ eventId: "s1", date: "2099-03-04", status: null }));
     expect(selected(studyRow, "no")).toBe(false);
+  });
+
+  it.each([
+    ["the event's form has something to answer", ["s1"]],
+    ["it couldn't be read which events do", null],
+  ])("opens the event with Going picked, and saves nothing, when %s", async (_, ids) => {
+    jest.mocked(backend.formEventIds).mockResolvedValue(ids);
+    await renderList();
+    await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
+    await act(async () => {});
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/s1?occurrence=${encodeURIComponent(study.start_time)}&answer=yes`);
+    expect(backend.setReply).not.toHaveBeenCalled();
+    expect(selected(studyRow, "yes")).toBe(false);
+  });
+
+  it("opens the event when it has come to need its form since the list loaded", async () => {
+    await renderList();
+    jest.mocked(backend.formEventIds).mockResolvedValue(["s1"]);
+    await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
+    await act(async () => {});
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/s1?occurrence=${encodeURIComponent(study.start_time)}&answer=yes`);
+    expect(backend.setReply).not.toHaveBeenCalled();
+    expect(selected(studyRow, "yes")).toBe(false);
+  });
+
+  it("still saves Maybe, and clears Going, from the row of an event that opens its form", async () => {
+    jest.mocked(backend.formEventIds).mockResolvedValue(["s1"]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04" }]);
+    await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
+    await act(async () => {});
+    expect(backend.setReply).toHaveBeenLastCalledWith(viewer, study, null);
+    await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-maybe"));
+    await act(async () => {});
+    expect(backend.setReply).toHaveBeenLastCalledWith(viewer, study, "maybe");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("clears the answer when it is chosen again", async () => {

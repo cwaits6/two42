@@ -1,12 +1,28 @@
 import { useState } from "react";
 import type { useRsvp } from "@/components/events/useRsvp";
 import {
+  asksSomething,
+  detailsArgs,
+  detailsErrors,
+  detailsRefusal,
+  draftOf,
+  hasErrors,
+  hasOwnWords,
+  NO_ERRORS,
+  othersAsked,
+  savedOnce,
+  savedOnceCleared,
+  type AnswerAsks,
+  type DetailsDraft,
+  type SavedDetails,
+} from "@/lib/events/answerDetails";
+import {
   askedCounts,
-  asksWithGoing,
   countArgs,
   countErrors,
   countRefusal,
   goingOnceSaved,
+  NO_HEAD_COUNT_SETTINGS,
   settledCounts,
   shownCounts,
   type AnswerCounts,
@@ -18,85 +34,169 @@ interface UseAnswerDraftArgs {
   rsvp: ReturnType<typeof useRsvp>;
   userId: string;
   settings: HeadCountSettings;
+  asks: AnswerAsks;
   /** The household's set as the page read it. */
   savedCounts: AnswerCounts;
+  /** What the viewer said, as the page read it. */
+  savedDetails: SavedDetails;
+  /** Their Supper club food note, for food needs never saved here. */
+  prefill: string | null;
   /** Who in the household counts as a kid. */
   kidIds: readonly string[];
+  /** Opened by a quick Going: it is picked for the member alone, and nothing is asked about others. */
+  goingPicked: boolean;
+}
+
+/** A value the page read, and what this block has saved since; a newer read wins. */
+function useStored<T>(read: T): [T, (next: T) => void] {
+  const content = JSON.stringify(read);
+  const [held, setHeld] = useState(content);
+  const [stored, setStored] = useState(read);
+  if (held !== content) {
+    setHeld(content);
+    setStored(read);
+    return [read, setStored];
+  }
+  return [stored, setStored];
 }
 
 /**
- * An answer picked but not saved, for an event that asks for something with
- * Going: a tap opens the fields and only `save` stores it. Tapping the saved
- * answer still clears it at once. Off, taps go straight to `rsvp.choose`.
+ * An answer picked but not saved. When the event asks for something, or the
+ * card was opened again, a tap only picks and `save` stores it; tapping the
+ * saved answer still clears it at once. Otherwise one tap saves.
  */
-export function useAnswerDraft({ rsvp, userId, settings, savedCounts, kidIds }: UseAnswerDraftArgs) {
-  const on = asksWithGoing(settings);
-  const [picked, setPicked] = useState<RsvpStatus | null>(null);
-  const [edited, setEdited] = useState<AnswerCounts | null>(null);
-  // Null follows the member's own answer: open until they have one.
-  const [open, setOpen] = useState<boolean | null>(null);
-
-  const readContent = JSON.stringify(savedCounts);
-  const [heldContent, setHeldContent] = useState(readContent);
-  const [stored, setStored] = useState(savedCounts);
-  if (heldContent !== readContent) {
-    setHeldContent(readContent);
-    setStored(savedCounts);
-  }
-
+export function useAnswerDraft({
+  rsvp,
+  userId,
+  settings,
+  asks,
+  savedCounts,
+  savedDetails,
+  prefill,
+  kidIds,
+  goingPicked,
+}: UseAnswerDraftArgs) {
   const { statuses, chosenIds, shown } = rsvp;
+  const [quick, setQuick] = useState(goingPicked && statuses[userId] !== "yes");
+  const [picked, setPicked] = useState<RsvpStatus | null>(quick ? "yes" : null);
+  const [edited, setEdited] = useState<AnswerCounts | null>(null);
+  const [editedDetails, setEditedDetails] = useState<DetailsDraft | null>(null);
+  const [errorsShown, setErrorsShown] = useState(false);
+  // Null follows what the member has saved: open until there is something.
+  const [open, setOpen] = useState<boolean | null>(quick ? true : null);
+  const [stored, setStored] = useStored(savedCounts);
+  const [storedDetails, setStoredDetails] = useStored(savedDetails);
+
+  const on = asksSomething(settings, asks) || open === true;
+  // A quick Going leaves the counts to the event's page, so it asks for none and sends none.
+  const asked = quick ? NO_HEAD_COUNT_SETTINGS : settings;
+
   const status = picked ?? shown;
   const answered = Object.values(statuses).some(Boolean);
+  const ownSaved = !!statuses[userId] || hasOwnWords(storedDetails);
   // Not while a save is under way: its answer shows before it lands, and may be put back.
-  const folded = on && answered && !rsvp.saving && !(open ?? !statuses[userId]);
+  const folded = answered && !rsvp.saving && !(open ?? !ownSaved);
   const saved = shownCounts(stored, settings, goingOnceSaved(statuses, kidIds).kids);
   const counts = edited ?? saved;
+  const details = editedDetails ?? draftOf(storedDetails, userId, prefill);
   const kidsGoing = goingOnceSaved(statuses, kidIds, chosenIds, status).kids;
-  const errors = status === "yes" ? countErrors(counts, saved, settings, kidsGoing) : {};
+  const errors = status === "yes" ? countErrors(counts, saved, asked, kidsGoing) : {};
+  const othersComing = status === "yes" ? othersAsked(asked, counts) : null;
+  const wrong = status === "yes" ? detailsErrors(details, asks.questions, chosenIds, userId, othersComing) : NO_ERRORS;
 
-  const store = async (next: RsvpStatus | null) => {
-    const args = next === "yes" ? countArgs(counts, settings) : undefined;
-    if (!(await rsvp.save(next, args, (code) => countRefusal(code, settings)))) return false;
-    const after = goingOnceSaved(statuses, kidIds, chosenIds, next);
-    setStored(settledCounts(next === "yes" ? { ...stored, ...askedCounts(counts, settings) } : stored, after.going, after.kids));
+  const settle = () => {
     setPicked(null);
     setEdited(null);
-    return true;
+    setEditedDetails(null);
+    setErrorsShown(false);
   };
 
-  const choose = async (tapped: RsvpStatus) => {
-    if (!on) return rsvp.choose(tapped);
-    if (rsvp.saving || chosenIds.length === 0) return;
+  const clear = async () => {
+    if (!(await rsvp.save(null))) return;
+    const after = goingOnceSaved(statuses, kidIds, chosenIds, null);
+    const anyone = Object.entries(statuses).some(([id, held]) => held && !chosenIds.includes(id));
+    setStored(settledCounts(stored, after.going, after.kids));
+    setStoredDetails(savedOnceCleared(storedDetails, chosenIds, userId, { anyone, going: after.going > 0 }));
+    settle();
+    setOpen(null);
+  };
+
+  /** True once a tap stored an answer, rather than picked or cleared one. */
+  const choose = async (tapped: RsvpStatus): Promise<boolean> => {
+    if (rsvp.saving || chosenIds.length === 0) return false;
+    if (!on && tapped !== shown) {
+      const saved = await rsvp.choose(tapped);
+      if (saved) {
+        settle();
+        // Also after an answer only for others, so the note is one tap away.
+        setOpen(false);
+      }
+      return saved;
+    }
     rsvp.clearError();
+    setErrorsShown(false);
     if (tapped !== status) setPicked(tapped === shown ? null : tapped);
     else if (picked) setPicked(null);
-    else if (await store(null)) setOpen(null);
+    else await clear();
+    return false;
   };
 
   const save = async (): Promise<boolean> => {
     if (!status || errors.others || errors.childcare) return false;
-    const done = await store(status);
-    if (done) setOpen(false);
-    return done;
+    if (hasErrors(wrong)) {
+      setErrorsShown(true);
+      return false;
+    }
+    const args = status === "yes" ? countArgs(counts, asked) : undefined;
+    const refusal = (code: string | undefined) => detailsRefusal(code) ?? countRefusal(code, asked);
+    if (!(await rsvp.save(status, args, refusal, detailsArgs(details, asks, chosenIds, othersComing)))) return false;
+    const after = goingOnceSaved(statuses, kidIds, chosenIds, status);
+    setStored(settledCounts(status === "yes" ? { ...stored, ...askedCounts(counts, asked) } : stored, after.going, after.kids));
+    const next = savedOnce(storedDetails, details, asks, chosenIds, userId, othersComing);
+    setStoredDetails(after.going > 0 ? next : { ...next, others: {} });
+    settle();
+    setQuick(false);
+    setOpen(false);
+    return true;
   };
 
   return {
-    /** Whether the event asks for anything, so an answer waits for `save`. */
+    /** Whether an answer waits for `save`. */
     on,
     /** The answer shown as chosen, saved or not. */
     status,
     folded,
+    /** Whether the fields show: once an answer is picked, and for someone back for words they wrote without one. */
+    fieldsOpen: on && !folded && chosenIds.length > 0 && (!!status || (open === true && hasOwnWords(storedDetails))),
+    /** What this form asks with Going. */
+    settings: asked,
     /** The saved counts, as they count now. */
     saved,
     counts,
     kidsGoing,
     errors,
+    details,
+    othersComing,
+    /** Food needs were filled in from Supper club, not saved here before. */
+    prefilled: storedDetails.foodNeeds === null && !!prefill,
+    /** The required questions left empty, once Save was pressed. */
+    missing: errorsShown ? wrong.missing : [],
+    othersErrors: errorsShown ? wrong.others : {},
     choose,
     setCounts: (next: AnswerCounts) => {
       rsvp.clearError();
+      setErrorsShown(false);
       setEdited(next);
     },
+    setDetails: (next: DetailsDraft) => {
+      rsvp.clearError();
+      setEditedDetails(next);
+    },
     save,
-    reopen: () => setOpen(true),
+    reopen: () => {
+      // Someone with no answer of their own starts from themselves, not from who they last answered for.
+      if (!statuses[userId]) rsvp.chooseOnlySelf();
+      setOpen(true);
+    },
   };
 }

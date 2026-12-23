@@ -1,0 +1,217 @@
+# Signs in to the demo build as EMAIL, who leads the group the app opens on and
+# has a spouse in it. Going on Harvest Dinner in Calendar's list opens the event
+# with Going picked and saves nothing. Save is refused until the required meal
+# is chosen; then the answer is saved for both, with one other coming and a
+# note, and the card folds. The host's Notes and answers and Food needs follow,
+# and Edit event shows the answered question and takes a new one. SHOT names
+# the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "list-reply-yes"
+      childOf:
+        id: "list-row-e0000000-0000-0000-0000-00000000000b.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-1-list
+- tapOn:
+    id: "list-reply-yes"
+    childOf:
+      id: "list-row-e0000000-0000-0000-0000-00000000000b.*"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "event-reply-yes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible:
+    id: "event-reply-yes"
+    selected: true
+- assertVisible:
+    id: "reply-for-other"
+- takeScreenshot: ${SHOT}-2-going-picked
+- scrollUntilVisible:
+    element:
+      id: "event-save-answer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "event-save-answer"
+- assertVisible: "Answer every required question."
+- takeScreenshot: ${SHOT}-3-required
+- scrollUntilVisible:
+    element:
+      id: "answer-question-1-you-1"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "answer-question-1-you-1"
+- assertVisible:
+    id: "answer-question-1-you-1"
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: "answer-note"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "answer-note"
+- inputText: "We will bring a dessert."
+- takeScreenshot: ${SHOT}-4-note
+- scrollUntilVisible:
+    element:
+      id: "event-save-answer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "event-save-answer"
+# The card folds to less than the fields took, so it is now above the page's position.
+- scrollUntilVisible:
+    element:
+      id: "event-change-answer"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Going: You"
+- takeScreenshot: ${SHOT}-5-folded
+# The spouse and one other coming, each with a meal.
+- tapOn:
+    id: "event-change-answer"
+- extendedWaitUntil:
+    visible:
+      id: "reply-for-other"
+    timeout: 10000
+- tapOn:
+    id: "reply-for-other"
+- tapOn:
+    id: "event-reply-yes"
+- scrollUntilVisible:
+    element:
+      id: "others-adults-increase"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "others-adults-increase"
+- scrollUntilVisible:
+    element:
+      id: "answer-question-1-other-2"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "answer-question-1-other-2"
+- scrollUntilVisible:
+    element:
+      id: "answer-question-1-others-1-increase"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "answer-question-1-others-1-increase"
+- takeScreenshot: ${SHOT}-6-household
+- scrollUntilVisible:
+    element:
+      id: "event-save-answer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "event-save-answer"
+- scrollUntilVisible:
+    element:
+      id: "event-change-answer"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Going: You and Caleb"
+- assertVisible: "Others coming: 1 adult"
+# What the host sees.
+- scrollUntilVisible:
+    element:
+      text: "Chicken 3 · Vegetarian 2"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-7-notes-and-answers
+- scrollUntilVisible:
+    element:
+      text: "Ruth .*: No nuts, please."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-8-food-needs
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Edit event"
+    timeout: 10000
+- tapOn: "Edit event"
+- extendedWaitUntil:
+    visible:
+      id: "event-title"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "People have answered.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9-answered-question
+- scrollUntilVisible:
+    element:
+      id: "event-add-question"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "event-add-question"
+- scrollUntilVisible:
+    element:
+      id: "question-2-prompt"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "question-2-prompt"
+- inputText: "What can you bring?"
+- takeScreenshot: ${SHOT}-10-new-question
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000

@@ -442,6 +442,16 @@ insert into public.event_answer_counts (org_id, event_id, occurrence_date, famil
 select p.org_id, pg_temp.fx('reply_series'), current_date + d, p.family_id, 1
 from public.profiles p, unnest(array[8, 15]) as d
 where p.id = pg_temp.fx('spouse_a');
+-- What each said. On day 1 only the deleted spouse has an answer, and the other
+-- wrote a note on it.
+insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+  values (pg_temp.fx('org'), pg_temp.fx('reply_series'), pg_temp.fx('spouse_a'), 'yes', current_date + 1);
+insert into public.event_answer_notes (org_id, event_id, occurrence_date, profile_id, note)
+select pg_temp.fx('org'), pg_temp.fx('reply_series'), current_date + d, pg_temp.fx(w), w || ' note'
+from (values (1, 'spouse_b'), (15, 'spouse_a'), (15, 'spouse_b')) as n (d, w);
+insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
+select pg_temp.fx('org'), pg_temp.fx('reply_series'), current_date + 15, pg_temp.fx(w), 'nuts'
+from unnest(array['spouse_a', 'spouse_b']) w;
 
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
@@ -454,6 +464,11 @@ select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_
 select is((select string_agg((occurrence_date - current_date)::text, ',') from public.event_answer_counts
             where event_id = pg_temp.fx('reply_series')), '15',
   'their household''s counts go for the date only they were going to, and stay where the spouse is going');
+select is((select string_agg((occurrence_date - current_date) || ' ' || note, ',') from public.event_answer_notes
+            where event_id = pg_temp.fx('reply_series')), '15 spouse_b note',
+  'their note goes, and the spouse''s where theirs was the household''s last answer');
+select is((select array_agg(profile_id) from public.event_answer_food_needs where event_id = pg_temp.fx('reply_series')),
+  array[pg_temp.fx('spouse_b')], 'and their food needs, not the spouse''s');
 
 select is((select count(*) from auth.users where id = pg_temp.fx('spouse_a')), 0::bigint, 'their login is gone');
 select is((select count(*) from auth.identities where user_id = pg_temp.fx('spouse_a')), 0::bigint, 'with its identity');

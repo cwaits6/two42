@@ -1,0 +1,10 @@
+# What an event asks with an answer, on the event's page and its form. The
+# events flow answers events too, and Home opens the event's page.
+# Exact names: a new .ios or .native file must still run every group.
+events event-questions|mobile/src/screens/calendar/QuestionsSection.tsx
+events event-questions|mobile/src/screens/calendar/AnswerDetails.tsx
+events event-questions|mobile/src/screens/calendar/NotesAndAnswers.tsx
+events event-questions|mobile/src/shared/answerDetails.ts
+events event-questions|mobile/src/shared/questions.ts
+events event-questions roles|mobile/src/data/eventDetails*
+events event-questions roles|mobile/src/demo/eventAnswers*

@@ -18,6 +18,7 @@ import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/lib/me
 import { displayName } from "@/lib/names";
 import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import { expandUpcomingEvents } from "@/lib/recurrence";
+import { opensForm, withGoingPicked } from "@/lib/events/questions";
 import { replyFor, replyKey } from "@/lib/events/replies";
 import { dayKey, formatEventTime, formatInZone, zoned } from "@/lib/time/zone";
 import type {
@@ -69,6 +70,8 @@ export type AnsweredPrayerRow = PrayerWallRow & { answered_at: string };
 export type GroupHomeReads = {
   events: Event[] | null;
   rsvps: Rsvp[] | null;
+  /** The events whose quick Going opens their page; null when they couldn't be read. */
+  formEventIds: string[] | null;
   lessonCount: number;
   members: DirectoryProfile[] | null;
   families: FamilyDirectoryFull[] | null;
@@ -145,7 +148,7 @@ export type WeekRow = {
   serving: boolean;
   href: string;
   /** Set when the event asks for a reply here. */
-  reply: { eventId: string; date: string; status: RsvpStatus | null } | null;
+  reply: { eventId: string; date: string; status: RsvpStatus | null; formHref?: string } | null;
 };
 
 export type CelebrationRow = {
@@ -372,9 +375,15 @@ function repeatsOften(event: Event, anchors: Map<string, Event>): boolean {
   return frequency === "daily" || frequency === "weekly";
 }
 
-function dateReply(o: Event, rsvps: Rsvp[], userId: string, zone: string): WeekRow["reply"] {
+function dateReply(o: Event, rsvps: Rsvp[], formEventIds: string[] | null, ctx: HomeContext): WeekRow["reply"] {
+  const { groupId, userId, timeZone: zone } = ctx;
   const key = replyKey(o, zone);
-  return { eventId: key.eventId, date: key.date, status: replyFor(rsvps, key, userId)?.status ?? null };
+  return {
+    eventId: key.eventId,
+    date: key.date,
+    status: replyFor(rsvps, key, userId)?.status ?? null,
+    ...(opensForm(formEventIds, key.eventId) ? { formHref: withGoingPicked(occurrenceHref(groupId, o)) } : {}),
+  };
 }
 
 /**
@@ -387,6 +396,7 @@ export function weekRows(
   occurrences: Event[],
   anchors: Map<string, Event>,
   rsvps: Rsvp[],
+  formEventIds: string[] | null,
   signups: ServingSignupRow[],
   skip: Event | null,
   ctx: HomeContext,
@@ -423,7 +433,7 @@ export function weekRows(
         serving: myDates.has(day) && earliestListed.get(day) === o,
         href: occurrenceHref(groupId, o),
         reply:
-          !quiet && o.is_rsvp_enabled ? dateReply(o, rsvps, userId, zone) : null,
+          !quiet && o.is_rsvp_enabled ? dateReply(o, rsvps, formEventIds, ctx) : null,
       },
     };
   });
@@ -805,7 +815,7 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
     // Replies pick the chosen button and signups the serving tag, so the rows fail with either.
     rows =
       rsvps && signups
-        ? weekRows(occurrences, anchors, rsvps, signups, starting?.occurrence ?? null, ctx)
+        ? weekRows(occurrences, anchors, rsvps, reads.formEventIds, signups, starting?.occurrence ?? null, ctx)
         : null;
   }
 

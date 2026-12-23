@@ -19,6 +19,7 @@ import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice
 import type { ChurchAdminBackend } from "./churchAdminBackend";
 import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
 import type { ChurchSettingsBackend } from "./churchSettingsBackend";
+import type { AnswerForm } from "./eventDetails";
 import type { EventAccess, EventHostsBackend } from "./eventHosts";
 import type { EventWritesBackend } from "./eventWrites";
 import type { FundWritesBackend } from "./fundWrites";
@@ -134,6 +135,13 @@ export type Backend = {
     status: RsvpStatus | null,
     counts?: AnswerCounts,
   ): Promise<WriteResult>;
+  /**
+   * The same with what the answer's form says: the member's note and short answers, and each named person's
+   * food needs and choices. A refusal saves nothing.
+   */
+  saveAnswer(viewer: Viewer, event: Event, profileIds: string[], status: RsvpStatus, form: AnswerForm): Promise<WriteResult>;
+  /** The events of these groups whose quick Going opens their page, a moved date by its series; null when they couldn't be read. */
+  formEventIds(viewer: Viewer, groupIds: string[]): Promise<string[] | null>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
   /** `shareWith` is sent only when the group has a prayer team; a prayer team request is never anonymous. */

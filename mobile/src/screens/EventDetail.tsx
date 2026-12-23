@@ -6,7 +6,7 @@ import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
-import { askedCounts, type AnswerCounts } from "@/shared/headCounts";
+import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
@@ -23,6 +23,8 @@ import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { HostedBy } from "./calendar/HostedBy";
 import { withHouseholdReply } from "./calendar/householdReplies";
+import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
+import type { SavedForm } from "./calendar/useAnswerDraft";
 import { WhosComing } from "./calendar/WhosComing";
 
 const REPEATS: Record<string, string> = {
@@ -41,11 +43,14 @@ function directionsUrl(location: string): string {
 export function EventDetail({
   eventId,
   occurrence,
+  goingPicked = 0,
   onReplied,
   manage,
 }: {
   eventId: string;
   occurrence: string | null;
+  /** The quick Going that opened this page, 0 for none: Going is picked, and nothing is saved. A new one starts the answer over. */
+  goingPicked?: number;
   /** Where Edit event and Delete event go for someone who may use them; none when left out. */
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
@@ -58,9 +63,11 @@ export function EventDetail({
     "/g/[groupId]/calendar/[id]",
   );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
-  // Who the next reply is for. Held with the date it was chosen on, so another date opens with only the member.
-  const dateAsked = `${eventId}|${occurrence ?? ""}`;
-  const [picked, setPicked] = useState({ dateAsked, ids: [viewer.userId] });
+  // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was
+  // for, so another opens with only the member and nothing saved yet.
+  const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}`;
+  const [picked, setPicked] = useState({ asked, ids: [viewer.userId] });
+  const [answered, setAnswered] = useState<string | null>(null);
   const self = useId();
   // The read as it is when a save returns, which may not be the one it was tapped on.
   const latest = useRef(state);
@@ -96,44 +103,48 @@ export function EventDetail({
   const canReply = !!replies && replyOpen(now, event.start_time, event.end_time);
 
   const hasChooser = !!replies && replies.household.length > 1;
-  const pickedIds = picked.dateAsked === dateAsked ? picked.ids : [viewer.userId];
+  const pickedIds = picked.asked === asked ? picked.ids : [viewer.userId];
   // A read since can drop someone who left the group while they were chosen.
   const chosenIds = hasChooser ? pickedIds.filter((id) => replies.household.some((p) => p.id === id)) : [viewer.userId];
 
   function toggleChosen(id: string) {
     setPicked({
-      dateAsked,
+      asked,
       ids: chosenIds.includes(id) ? chosenIds.filter((other) => other !== id) : [...chosenIds, id],
     });
   }
 
-  async function saveAnswer(next: RsvpStatus | null, tapped: RsvpStatus, counts?: AnswerCounts): Promise<boolean> {
+  async function saveAnswer(next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm): Promise<boolean> {
     if (!replies || chosenIds.length === 0) return false;
     setSaving(tapped);
     const key = replyKey(event, zone);
     const result = await queueReplySave(key, () =>
-      counts
-        ? backend.setHouseholdReply(viewer, event, chosenIds, next, counts)
+      form && next
+        ? backend.saveAnswer(viewer, event, chosenIds, next, { counts: form.counts, details: form.details })
         : hasChooser
           ? backend.setHouseholdReply(viewer, event, chosenIds, next)
           : backend.setReply(viewer, event, next),
     );
     setSaving(null);
     if (!result.ok) {
+      // A refusal may come from a question a host added or changed since this was read.
+      if (form) refresh();
       Alert.alert("Not saved", result.message);
       return false;
     }
     updateData((held) =>
       held?.replies && held.replies !== "unavailable"
-        ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next, counts && askedCounts(counts, event)) }
+        ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, chosenIds, next, form?.counts && askedCounts(form.counts, event), form?.own) }
         : held,
     );
     // A read since the tap may list nobody else, and may not count this save, so it is read again.
     const since = latest.current.status === "ready" ? latest.current.data?.replies : null;
     const missed =
       since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
-    // The date's totals are only ever read.
-    if (missed || event.ask_head_counts) refresh();
+    // The date's totals, what a host sees of everyone, and the Supper club note a cleared answer goes back to are only ever read.
+    const refills = next === null && replies.details?.asks.foodNeeds;
+    if (missed || event.ask_head_counts || form || replies.details?.host || refills) refresh();
+    setAnswered(asked);
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = chosenIds.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
@@ -189,12 +200,14 @@ export function EventDetail({
           <Text variant="heading">Are you going?</Text>
           {canReply ? (
             <EventAnswer
-              key={dateAsked}
+              key={asked}
               replies={replies}
               viewerId={viewer.userId}
               chosenIds={chosenIds}
               saving={saving}
+              goingPicked={goingPicked > 0 && answered !== asked}
               onToggle={toggleChosen}
+              onChooseOnlySelf={() => setPicked({ asked, ids: [viewer.userId] })}
               settings={event}
               onSave={saveAnswer}
             />
@@ -204,6 +217,7 @@ export function EventDetail({
             </Text>
           )}
           <WhosComing replies={replies} viewer={viewer} />
+          <NotesAndAnswers replies={replies} viewer={viewer} />
         </Card>
       ) : detail.replies === "unavailable" ? (
         <Card>

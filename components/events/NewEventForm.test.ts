@@ -34,7 +34,10 @@ vi.mock("@/components/events/ReminderField", () => ({
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
-    from: () => ({ insert: (row: unknown) => ({ select: () => ({ single: () => insert(row) }) }) }),
+    rpc: async (fn: string, args: { _event: unknown; _questions: unknown }) => {
+      expect(fn).toBe("event_add");
+      return insert(args._event, args._questions);
+    },
   }),
 }));
 
@@ -74,7 +77,7 @@ async function mount(groupReminders = { enabled: true, defaultDays: 1 }) {
       })
     )
   );
-  const input = (id: string) => container.querySelector<HTMLInputElement>(`#${id}`)!;
+  const input = (id: string) => container.querySelector<HTMLInputElement>(`[id="${id}"]`)!;
   const type = async (id: string, value: string) => {
     const el = input(id);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
@@ -90,16 +93,16 @@ async function mount(groupReminders = { enabled: true, defaultDays: 1 }) {
 
 describe("NewEventForm", () => {
   it("lands on the new event after it is added", async () => {
-    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    insert.mockResolvedValue({ error: null });
     const { type, submit } = await mount();
     await type("title", "Supper");
     await submit();
     expect(insert).toHaveBeenCalledOnce();
-    expect(push).toHaveBeenCalledWith("/g/g1/calendar/e1");
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/${insert.mock.calls[0][0].id}`);
   });
 
   it("saves the group's default reminder when it is not changed", async () => {
-    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    insert.mockResolvedValue({ error: null });
     const { type, submit, reminder } = await mount({ enabled: false, defaultDays: 7 });
     expect(reminder.dataset.groupOff).toBe("true");
     await type("title", "Supper");
@@ -108,7 +111,7 @@ describe("NewEventForm", () => {
   });
 
   it("saves the reminder the leader chose", async () => {
-    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    insert.mockResolvedValue({ error: null });
     const { type, submit, reminder } = await mount();
     await act(async () => reminder.click());
     await type("title", "Supper");
@@ -117,7 +120,7 @@ describe("NewEventForm", () => {
   });
 
   it("lets the group see who's coming unless it is turned off, and asks only with RSVPs", async () => {
-    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    insert.mockResolvedValue({ error: null });
     const { input, type, submit } = await mount();
     await type("title", "Supper");
     const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="show_attendee_list-help"]');
@@ -156,7 +159,7 @@ describe("NewEventForm head counts", () => {
   const OFF = { ask_head_counts: false, allow_others: false, others_limit: 1, ask_childcare: false };
 
   it("saves them off unless the leader turns them on", async () => {
-    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    insert.mockResolvedValue({ error: null });
     const { type, submit } = await mount();
     await type("title", "Supper");
     await submit();
@@ -164,7 +167,7 @@ describe("NewEventForm head counts", () => {
   });
 
   it("saves what the leader turned on", async () => {
-    insert.mockResolvedValue({ data: { id: "e1" }, error: null });
+    insert.mockResolvedValue({ error: null });
     const { input, type, submit } = await mount();
     expect(input("allow_others")).toBeNull();
     for (const id of ["ask_head_counts", "allow_others", "ask_childcare"]) await act(async () => input(id).click());
@@ -193,5 +196,96 @@ describe("NewEventForm required fields", () => {
       expectRequiredConvention(mounted!.container);
     }
     expect(input("recurrence_until").getAttribute("aria-required")).toBe("true");
+  });
+});
+
+describe("NewEventForm questions", () => {
+  const container = () => mounted!.container;
+  const button = (label: string) =>
+    [...container().querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label);
+  const press = (label: string) => act(async () => button(label)!.click());
+  const question = (n: number) => container().querySelector<HTMLElement>(`[role="group"][aria-label="Question ${n}"]`)!;
+  const inputs = (n: number) => [...question(n).querySelectorAll<HTMLInputElement>('input[aria-required="true"]')];
+
+  beforeEach(() => insert.mockResolvedValue({ error: null }));
+
+  it("offers no fourth question, and none without RSVPs", async () => {
+    const { input } = await mount();
+    for (let i = 0; i < 3; i++) await press("Add question");
+    expect(button("Add question")).toBeUndefined();
+    await act(async () => input("is_rsvp_enabled").click());
+    expect(container().textContent).not.toContain("Up to 3 questions.");
+    expect(input("ask_food_needs")).toBeNull();
+  });
+
+  it("stops at ten choices and never deletes the last", async () => {
+    await mount();
+    await press("Add question");
+    await press("Choose one");
+    expect(inputs(1)).toHaveLength(3);
+    for (let i = 2; i < 10; i++) await press("Add choice");
+    expect(button("Add choice")).toBeUndefined();
+    for (let i = 10; i > 1; i--) await press(`Delete choice ${i}`);
+    expect(button("Delete choice 1")).toBeUndefined();
+  });
+
+  it("marks and moves to an empty question or choice, without saving", async () => {
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await press("Add question");
+    await press("Choose one");
+    await submit();
+    expect(insert).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(inputs(1)[0]);
+    expect(question(1).textContent).toContain("Enter a question.");
+    expect(question(1).textContent).toContain("Enter a choice.");
+    await type(inputs(1)[0].id, "Meal");
+    expect(question(1).textContent).not.toContain("Enter a question.");
+    expectRequiredConvention(container());
+  });
+
+  it("saves the event and its questions in one call", async () => {
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await act(async () => input("ask_food_needs").click());
+    await press("Add question");
+    await press("Choose one");
+    const [prompt, first, second] = inputs(1);
+    await type(prompt.id, " Meal ");
+    await type(first.id, "Chicken");
+    await type(second.id, "Vegetarian");
+    await act(async () => question(1).querySelector<HTMLElement>('[role="checkbox"]')!.click());
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ ask_food_needs: true });
+    expect(insert.mock.calls[0][1]).toEqual([
+      {
+        id: prompt.id,
+        kind: "choice",
+        prompt: "Meal",
+        is_required: true,
+        choices: [
+          { id: first.id, label: "Chicken" },
+          { id: second.id, label: "Vegetarian" },
+        ],
+      },
+    ]);
+    expect(push).toHaveBeenCalled();
+  });
+
+  it("says so when the add fails, and adding again continues the same event", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    insert.mockResolvedValueOnce({ error: { code: "", message: "Failed to fetch" } });
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await press("Add question");
+    await type(inputs(1)[0].id, "Song");
+    await submit();
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+    await submit();
+    const [first, again] = insert.mock.calls;
+    expect(first[0].id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(again[0].id).toBe(first[0].id);
+    expect(push).toHaveBeenCalledOnce();
   });
 });

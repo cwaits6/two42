@@ -14,6 +14,7 @@ import { groupPageTitle } from "@/lib/pageTitle";
 import { getGroupSettings } from "@/lib/groups/settings";
 import { groupSharing } from "@/lib/calendar/sharing";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
+import { QUESTION_COLUMNS, questionsFrom, type QuestionRow } from "@/lib/events/questions";
 import { logError } from "@/lib/log";
 
 export const generateMetadata = groupPageTitle("Edit event");
@@ -51,10 +52,11 @@ export default async function EditEventPage({
 
   // The event row came through RLS, so its org_id is the caller's own. The
   // form still works without the group's settings: it follows them unnamed.
-  const [settings, hosts] = await Promise.all([
+  const [settings, hosts, questions] = await Promise.all([
     getGroupSettings(supabase, event.org_id, group.id).catch(() => null),
     // One date's form doesn't show them: they belong to the series.
     event.series_id ? null : getEventHosts(group, event),
+    event.series_id ? null : getQuestions(supabase, event.id),
   ]);
 
   // The form reads the occurrence date from the URL.
@@ -74,8 +76,23 @@ export default async function EditEventPage({
         groupSharing={settings && groupSharing(settings)}
         groupRemindersOff={settings ? !settings.event_reminders_enabled : false}
         coHosts={hosts && hosts.coHosts}
+        questions={questions}
         canDelete={access.canDelete}
       />
     </Suspense>
   );
+}
+
+/** Null when either read failed: a form that can't tell what is answered would offer changes the save refuses. */
+async function getQuestions(supabase: Awaited<ReturnType<typeof createClient>>, eventId: string) {
+  const [asked, answered] = await Promise.all([
+    supabase.from("event_questions").select(QUESTION_COLUMNS).eq("event_id", eventId),
+    supabase.rpc("event_answered_questions", { _event_id: eventId }),
+  ]);
+  const error = asked.error ?? answered.error;
+  if (error) {
+    logError("Failed to load the event's questions", error, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
+    return null;
+  }
+  return { asked: questionsFrom((asked.data ?? []) as QuestionRow[]), answeredIds: (answered.data ?? []) as string[] };
 }

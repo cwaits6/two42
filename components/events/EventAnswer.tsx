@@ -1,14 +1,25 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { AnswerCounts } from "@/components/events/AnswerCounts";
+import { AnswerDetails, othersFieldId, questionFieldId } from "@/components/events/AnswerDetails";
 import { ReplyButtons, RSVP_OPTIONS } from "@/components/events/ReplyButtons";
 import { useAnswerDraft } from "@/components/events/useAnswerDraft";
 import { useRsvp } from "@/components/events/useRsvp";
-import { countsLines, NO_COUNTS, NO_HEAD_COUNT_SETTINGS, type AnswerCounts as Counts, type HeadCountSettings } from "@/lib/events/headCounts";
-import { householdOrder, householdSummary, type HeldStatuses, type HouseholdPerson } from "@/lib/events/householdReply";
+import { NO_ASKS, NO_DETAILS, type AnswerAsks, type SavedDetails } from "@/lib/events/answerDetails";
+import {
+  asksWithGoing,
+  countsLines,
+  NO_COUNTS,
+  NO_HEAD_COUNT_SETTINGS,
+  type AnswerCounts as Counts,
+  type HeadCountSettings,
+} from "@/lib/events/headCounts";
+import { firstName, householdOrder, householdSummary, type HeldStatuses, type HouseholdPerson } from "@/lib/events/householdReply";
 import { displayName } from "@/lib/names";
+import { ANSWER_PARAM } from "@/lib/events/questions";
 import { cn } from "@/lib/utils";
 
 interface EventAnswerProps {
@@ -20,21 +31,30 @@ interface EventAnswerProps {
   people: HouseholdPerson[];
   /** Their answers to the date, by person. */
   statuses: HeldStatuses;
-  /** What the event asks for with Going; left out, a tap saves. */
+  /** The counts the event asks for with Going. */
   settings?: HeadCountSettings;
+  /** Its questions, and whether it asks about food needs. */
+  asks?: AnswerAsks;
+  /** What the member has said for the date. */
+  details?: SavedDetails;
+  /** Their Supper club food note, for food needs not saved here yet. */
+  prefill?: string | null;
   /** The household's counts for the date. */
   counts?: Counts;
   /** Which of `people` count as kids. */
   kidIds?: readonly string[];
+  /** Opened by a quick Going: it is picked and its fields are open, and nothing is saved. */
+  goingPicked?: boolean;
 }
 
 const NO_KIDS: readonly string[] = [];
 
 /**
  * The answer block on an event's page, on its Clay card: who the reply is for,
- * the reply, and what each person of the household has answered. With nobody
- * else to choose, it is the member's own reply. When the event asks for
- * anything with Going, an answer waits for Save and the block then folds.
+ * the reply, what it says to the hosts, and what each person of the household
+ * has answered. With nobody else to choose, it is the member's own reply. When
+ * the event asks for anything, or once the block is opened again, an answer
+ * waits for Save. The block folds once the member has answered.
  */
 export function EventAnswer({
   eventId,
@@ -43,9 +63,14 @@ export function EventAnswer({
   people,
   statuses: initialStatuses,
   settings = NO_HEAD_COUNT_SETTINGS,
+  asks = NO_ASKS,
+  details = NO_DETAILS,
+  prefill = null,
   counts = NO_COUNTS,
   kidIds = NO_KIDS,
+  goingPicked = false,
 }: EventAnswerProps) {
+  const router = useRouter();
   const rsvp = useRsvp({
     eventId,
     occurrenceDate,
@@ -54,7 +79,17 @@ export function EventAnswer({
     householdIds: people.map((p) => p.id),
   });
   const { statuses, chosenIds, toggleChosen, saving, error } = rsvp;
-  const draft = useAnswerDraft({ rsvp, userId, settings, savedCounts: counts, kidIds });
+  const draft = useAnswerDraft({
+    rsvp,
+    userId,
+    settings,
+    asks,
+    savedCounts: counts,
+    savedDetails: details,
+    prefill,
+    kidIds,
+    goingPicked,
+  });
   const hintId = useId();
   const nobody = chosenIds.length === 0;
   const summary = householdSummary(statuses, userId, people);
@@ -70,6 +105,39 @@ export function EventAnswer({
     if (draft.folded) reopenButton.current?.focus();
     else block.current?.focus();
   }, [draft.folded]);
+
+  const answerFor = householdOrder(people, userId)
+    .filter((p) => chosenIds.includes(p.id))
+    .map((p) => ({ id: p.id, name: p.id === userId ? "You" : firstName(p) }));
+
+  const save = async () => {
+    moveFocus.current = true;
+    if (await draft.save()) {
+      // Otherwise a reload would pick Going again.
+      const url = new URL(window.location.href);
+      if (url.searchParams.has(ANSWER_PARAM)) {
+        url.searchParams.delete(ANSWER_PARAM);
+        router.replace(`${url.pathname}${url.search}`, { scroll: false });
+      }
+    } else {
+      moveFocus.current = false;
+      setSaveTries((tries) => tries + 1);
+    }
+  };
+
+  // A refused Save: focus goes to the first required question left empty, else the first wrong count of others.
+  const [saveTries, setSaveTries] = useState(0);
+  const firstMissing = draft.missing[0];
+  const firstWrongOthers = asks.questions.find((q) => draft.othersErrors[q.id])?.id;
+  useEffect(() => {
+    if (saveTries === 0) return;
+    if (firstMissing) document.getElementById(questionFieldId(firstMissing))?.focus();
+    else if (firstWrongOthers) {
+      document.getElementById(othersFieldId(firstWrongOthers))?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    }
+    // Only a press moves focus, never an answer cleared since.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveTries]);
 
   return (
     <div ref={block} tabIndex={-1} className="outline-none">
@@ -117,9 +185,15 @@ export function EventAnswer({
       {!draft.folded && (
         <ReplyButtons
           shown={draft.status}
-          onChoose={draft.choose}
+          onChoose={(tapped) => {
+            // One tap that saves also folds the block.
+            moveFocus.current = !draft.on;
+            void draft.choose(tapped).then((saved) => {
+              if (!saved) moveFocus.current = false;
+            });
+          }}
           disabled={saving || nobody}
-          error={error}
+          error={draft.fieldsOpen ? null : error}
           tone="primary"
           describedBy={nobody ? hintId : undefined}
         />
@@ -129,27 +203,44 @@ export function EventAnswer({
           Choose who this reply is for.
         </p>
       )}
-      {draft.on && !draft.folded && !nobody && draft.status === "yes" && (
+      {draft.fieldsOpen && draft.status === "yes" && asksWithGoing(draft.settings) && (
         <AnswerCounts
-          settings={settings}
+          settings={draft.settings}
           counts={draft.counts}
           errors={draft.errors}
           onChange={draft.setCounts}
           disabled={saving}
         />
       )}
-      {draft.on && !draft.folded && !nobody && draft.status && (
+      {draft.fieldsOpen && (
+        <AnswerDetails
+          asks={asks}
+          details={draft.details}
+          onChange={draft.setDetails}
+          people={answerFor}
+          viewerId={userId}
+          othersComing={draft.othersComing}
+          going={draft.status === "yes"}
+          prefilled={draft.prefilled}
+          missing={draft.missing}
+          othersErrors={draft.othersErrors}
+          disabled={saving}
+        />
+      )}
+      {draft.fieldsOpen && (
         <button
           type="button"
-          disabled={saving}
-          onClick={async () => {
-            moveFocus.current = true;
-            if (!(await draft.save())) moveFocus.current = false;
-          }}
+          disabled={saving || !draft.status}
+          onClick={save}
           className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-white px-4 text-base font-bold text-brand-clay-deep transition-opacity hover:opacity-85 disabled:opacity-60"
         >
           Save
         </button>
+      )}
+      {draft.fieldsOpen && error && (
+        <p role="alert" className="mt-2 text-base font-semibold text-white">
+          {error}
+        </p>
       )}
       {/* Always present, so a change after a save is announced. */}
       <div aria-live="polite" data-testid="household-summary" className="text-base text-white">

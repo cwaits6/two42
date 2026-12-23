@@ -24,7 +24,7 @@ describe("the demo's event writes", () => {
       calendar_meeting_details: false,
       calendar_event_notes: null,
       calendar_event_location: null,
-    } as NewEvent);
+    } as NewEvent, []);
     if (!added.ok) throw new Error("not added");
     expect(events).toHaveLength(1);
     expect(events[0]).not.toHaveProperty("calendar_meeting_details");
@@ -42,7 +42,7 @@ describe("the demo's event writes", () => {
       calendar_meeting_details: false,
       calendar_event_notes: null,
       calendar_event_location: true,
-    } as NewEvent);
+    } as NewEvent, []);
     if (!added.ok) throw new Error("not added");
     await writes.saveEvent(viewer, "g1", added.id, { calendar_event_notes: false });
     expect(await writes.eventForEdit(viewer, "g1", added.id)).toMatchObject({

@@ -640,6 +640,66 @@ caller use the event's host tools.
 Pinned by `supabase/tests/event_head_counts_suite.sql`, and by the head count
 blocks of `tenancy_leak_suite.sql` and `account_deletion_suite.sql`.
 
+## Event questions and notes — definer-function bypass surfaces
+
+`supabase/migrations/20261231140000_event_questions_and_notes.sql`. An event's
+hosts ask up to three questions and about food needs, and an answer carries a
+note. No client has a write grant on the five tables that hold what people say.
+Every function here sets `search_path = ''`; the ones a person calls resolve
+the org from `auth.uid()` alone, never from a parameter, and are revoked from
+`public` and `anon`.
+
+**`rsvp_answer_set()`** — EXECUTE: `authenticated`. Saves one answer for each
+person named, with the caller's own note and short answers, each person's food
+needs and choices, and the household's others coming with their choices, all or
+none. The replies and counts go through `rsvp_set_for()`, which refuses anyone
+outside the caller's own household or the event's group. The writer is always
+`auth.uid()`. Each question and choice must belong to the event under its own
+`org_id`. It refuses a missing required answer (`EA001`) and others' choices
+that don't add up (`EA002`, `EA003`). It never returns what is saved for
+someone else; an empty field for another person keeps it. A question the form
+does not send keeps its saved answer.
+
+**`event_answered_questions(_event_id)`** — EXECUTE: `authenticated`. Read
+only. The ids of the questions someone has answered, for a caller who
+`can_manage_event()`, and an empty list for anyone else. It says nothing about
+who answered.
+
+**`event_choice_totals()`**, **`event_food_needs()`** and
+**`event_attendee_choices()`**, each `(_event_id, _occurrence_date)` — EXECUTE:
+`authenticated`. Read only, and no row unless the event is in
+`app_request_org_id()` and the caller `can_manage_event()`. They return how many
+people have each choice, the food needs of each person going, and the choices of
+each household's others coming. The last names the same household or person as
+`event_attendee_counts()`, because both read `event_attendee_sets()`: a hidden
+person's household is not given away. `event_attendee_counts()` is remade here
+on that helper with the same result.
+
+**`event_questions_lock()`** and **`event_question_choices_lock()`** — trigger
+functions. They refuse a change of kind, optional to required, and deleting a
+choice once the question is answered (`EQ001`). A host can't read every answer
+row they check. They read by the row's own id and `org_id` and write nothing.
+
+**`event_answer_counts_trim_choices()`**, **`rsvps_clear_words()`** and
+**`profiles_clear_words()`** — trigger functions. They delete the others'
+choices a lower count leaves no room for, and the notes and short answers no
+answer in the household stands beside any more. The org, household and person
+come from the row that fired them.
+
+**`event_question_answered()`**, **`event_words_settle()`**,
+**`event_attendee_sets()`** — internal helpers of the functions here, not
+`SECURITY DEFINER`. EXECUTE is revoked from `authenticated` as well.
+
+**`member_without_account_link_confirm()`** is remade to move a person's food
+needs and choices with their replies. Its arguments, household part, actor,
+anchor and checks are as before.
+
+`event_questions_save()`, `event_add()` and `event_ids_opening_form()` run as
+the caller, so the tables' own policies decide.
+
+Pinned by `supabase/tests/event_questions_suite.sql` and the tenancy, account
+deletion and account linking suites.
+
 ## Event reminder claim — service-key only, SECURITY INVOKER
 
 `event_reminder_claim(_org_id, _event_id, _occurrence_date, _reply_event_id)`

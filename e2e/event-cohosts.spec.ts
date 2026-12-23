@@ -63,7 +63,7 @@ test.describe("the leader of Group B", () => {
 
     await page.goto(`${eventUrl(HOSTED)}/edit`);
     await page.getByRole("button", { name: "Add co-host" }).click();
-    await expect(page.getByRole("button", { name: /^Add (?!co-host)/ })).toHaveCount(7);
+    await expect(page.getByRole("button", { name: /^Add (?!co-host|question)/ })).toHaveCount(7);
     await expect(page.getByText(/^\d+ more\. Search to find anyone in the group\.$/)).toBeVisible();
     await expect(page.getByRole("button", { name: `Add ${twoGroups.name}` })).toHaveCount(0);
     await page.getByLabel("Search members").fill(oneGroup.name);

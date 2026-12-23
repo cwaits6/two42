@@ -7,6 +7,7 @@ import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
+import type { EventQuestion } from "@/shared/questions";
 
 import { EventFormScreen } from "./EventForm";
 import { confirmDelete, editHref, EventManage } from "./EventManage";
@@ -36,6 +37,7 @@ jest.mock("expo-router", () => {
     useIsFocused: () => true,
   };
 });
+jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("@expo/ui/community/datetime-picker", () => {
@@ -47,6 +49,9 @@ jest.mock("@/services", () => ({
   backend: {
     eventFormSettings: jest.fn(),
     eventForEdit: jest.fn(),
+    eventQuestions: jest.fn(),
+    saveEventQuestions: jest.fn(),
+    deleteEventQuestion: jest.fn(),
     addEvent: jest.fn(),
     saveEvent: jest.fn(),
     saveEventDate: jest.fn(),
@@ -95,6 +100,7 @@ const series = {
   allow_others: false,
   others_limit: 1,
   ask_childcare: false,
+  ask_food_needs: false,
   calendar_meeting_details: null,
   calendar_event_notes: null,
   calendar_event_location: null,
@@ -135,6 +141,9 @@ beforeEach(() => {
   jest.restoreAllMocks();
   jest.mocked(backend.eventFormSettings).mockResolvedValue({ sharing: { joinDetails: true, notes: true, location: false }, reminders: { enabled: true, defaultDays: 2 } });
   jest.mocked(backend.eventForEdit).mockResolvedValue(series);
+  jest.mocked(backend.eventQuestions).mockResolvedValue({ asked: [], answeredIds: [] });
+  jest.mocked(backend.saveEventQuestions).mockResolvedValue({ ok: true });
+  jest.mocked(backend.deleteEventQuestion).mockResolvedValue({ ok: true });
   jest.mocked(backend.addEvent).mockResolvedValue({ ok: true, id: "e9" });
   jest.mocked(backend.saveEvent).mockResolvedValue({ ok: true });
   jest.mocked(backend.saveEventDate).mockResolvedValue({ ok: true });
@@ -166,6 +175,7 @@ describe("Add event", () => {
       viewer,
       manager,
       expect.objectContaining({ title: "Supper", start_time: "2027-03-10T15:00:00.000Z", end_time: "2027-03-10T16:00:00.000Z", reminder_days_before: 2 }),
+      [],
     );
     expect(mockBack).toHaveBeenCalled();
   });
@@ -185,6 +195,7 @@ describe("Add event", () => {
       viewer,
       leader,
       expect.objectContaining({ ask_head_counts: true, allow_others: true, others_limit: 2, ask_childcare: true }),
+      [],
     );
     await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
     expect(screen.queryByLabelText("Ask for head counts")).toBeNull();
@@ -210,6 +221,7 @@ describe("Add event", () => {
       viewer,
       leader,
       expect.objectContaining({ recurrence_frequency: "weekly", recurrence_end_mode: "count", recurrence_count: 6 }),
+      [],
     );
   });
 
@@ -220,6 +232,10 @@ describe("Add event", () => {
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(screen.getByText("Couldn't add the event. Try again.")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    const [first, again] = jest.mocked(backend.addEvent).mock.calls.map((call) => call[2].id);
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(again).toBe(first);
   });
 
   it("asks before Cancel throws away what was typed", async () => {
@@ -257,7 +273,7 @@ describe("Edit event", () => {
     await fireEvent(screen.getByLabelText("Ask for head counts"), "valueChange", true);
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toMatch(
-      / Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions or head counts are saved only for every date\.$/,
+      / Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, questions or food needs are saved only for every date\.$/,
     );
     expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("ask_head_counts");
     expect(backend.saveEvent).not.toHaveBeenCalled();
@@ -294,6 +310,147 @@ describe("Edit event", () => {
   });
 });
 
+describe("Questions and food needs", () => {
+  const meal: EventQuestion = {
+    id: "q1",
+    kind: "choice",
+    prompt: "Meal",
+    is_required: false,
+    choices: [
+      { id: "c1", label: "Chicken" },
+      { id: "c2", label: "Vegetarian" },
+    ],
+  };
+  const press = async (label: string) => {
+    await fireEvent.press(screen.getByLabelText(label));
+    await act(async () => {});
+  };
+  const editing = async (asked: EventQuestion[], answeredIds: string[] = [], event = oneOff) => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(event);
+    jest.mocked(backend.eventQuestions).mockResolvedValue({ asked, answeredIds });
+    await open(leader, { groupId: "g1", eventId: event.id });
+  };
+
+  it("adds up to three questions, and saves them with the event", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await press("Add question");
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "What can you bring?");
+    await fireEvent.press(screen.getByTestId("question-1-required"));
+    await press("Add question");
+    await press("Add question");
+    expect(screen.queryByLabelText("Add question")).toBeNull();
+    await fireEvent.press(screen.getByTestId("question-3-delete"));
+    await fireEvent.press(screen.getByTestId("question-2-delete"));
+    await fireEvent(screen.getByLabelText("Ask about food needs"), "valueChange", true);
+    await press("Save");
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ ask_food_needs: true }), [
+      expect.objectContaining({ kind: "short_answer", prompt: "What can you bring?", is_required: true, choices: [] }),
+    ]);
+  });
+
+  it("marks an empty question and an empty choice, and saves nothing", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await press("Add question");
+    await fireEvent.press(screen.getByRole("tab", { name: "Choose one" }));
+    await press("Save");
+    expect(screen.getByText("Enter a question.")).toBeTruthy();
+    expect(screen.getAllByText("Enter a choice.").length).toBeGreaterThan(0);
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Meal");
+    expect(screen.queryByText("Enter a question.")).toBeNull();
+  });
+
+  it("hides them, and saves none, with Ask for RSVPs off", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await press("Add question");
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
+    expect(screen.queryByTestId("event-questions")).toBeNull();
+    await press("Save");
+    expect(jest.mocked(backend.addEvent).mock.calls[0][3]).toEqual([]);
+  });
+
+  it("saves changed questions before the event, and leaves unchanged ones alone", async () => {
+    await editing([meal]);
+    await press("Save");
+    expect(backend.saveEventQuestions).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Your meal");
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenCalledWith(viewer, "e1", [{ ...meal, prompt: "Your meal" }], [meal]);
+    expect(backend.saveEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends an undone question again after the questions saved and the event did not", async () => {
+    await editing([meal]);
+    jest.mocked(backend.saveEvent).mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
+    await press("Add question");
+    await fireEvent.changeText(screen.getByTestId("question-2-prompt"), "What can you bring?");
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId("question-2-delete"));
+    await press("Save");
+    const [, , sent, stored] = jest.mocked(backend.saveEventQuestions).mock.calls[1];
+    expect(sent).toEqual([meal]);
+    expect(stored).toEqual([meal, expect.objectContaining({ prompt: "What can you bring?" })]);
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the questions again after a save that failed, even put back as they were", async () => {
+    await editing([meal]);
+    jest.mocked(backend.saveEventQuestions).mockResolvedValueOnce({ ok: false, stale: false, message: "Couldn't save the event. Try again." });
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Your meal");
+    await press("Save");
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Meal");
+    await press("Save");
+    expect(backend.saveEventQuestions).toHaveBeenLastCalledWith(viewer, "e1", [meal], [meal]);
+    expect(backend.saveEventQuestions).toHaveBeenCalledTimes(2);
+    expect(backend.saveEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets an answered question have its words fixed only", async () => {
+    await editing([meal], ["q1"]);
+    expect(screen.getByText("People have answered. You can fix typos, but not delete choices or make it required.")).toBeTruthy();
+    expect(screen.queryByLabelText("Delete choice 1")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Short answer" })).toBeNull();
+    expect(screen.getByTestId("question-1-required").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByTestId("question-1-add-choice"));
+    expect(screen.getByTestId("question-1-choice-3")).toBeTruthy();
+    expect(screen.getByLabelText("Delete choice 3")).toBeTruthy();
+  });
+
+  it("asks before deleting an answered question, then deletes it at once", async () => {
+    const alert = answerAlert("Delete question");
+    await editing([meal], ["q1"]);
+    await press("Delete question");
+    expect(alert.mock.calls[0][0]).toBe("Delete this question and its answers?");
+    expect(backend.deleteEventQuestion).toHaveBeenCalledWith(viewer, "e1", "q1");
+    expect(screen.queryByTestId("question-1")).toBeNull();
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+  });
+
+  it("shows the questions as they are now when someone answered since, and saves nothing else", async () => {
+    await editing([meal]);
+    jest.mocked(backend.saveEventQuestions).mockResolvedValue({ ok: false, stale: true, message: "Couldn't save the event. Try again." });
+    jest.mocked(backend.eventQuestions).mockResolvedValue({ asked: [meal], answeredIds: ["q1"] });
+    await fireEvent.press(screen.getByLabelText("Delete choice 1"));
+    await press("Save");
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    expect(screen.getByText("Couldn't save the event. Try again.")).toBeTruthy();
+    expect(screen.getByText(/^People have answered\./)).toBeTruthy();
+    expect(screen.getByTestId("question-1-choice-1").props.value).toBe("Chicken");
+  });
+
+  it("shows no questions on a date moved on its own", async () => {
+    await editing([], [], { ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence });
+    expect(screen.queryByTestId("event-questions")).toBeNull();
+    expect(screen.getAllByText(WHOLE_EVENT_LINE)).toHaveLength(1);
+  });
+});
+
 describe("Let the group see who's coming", () => {
   const field = () => screen.queryByLabelText("Let the group see who’s coming");
 
@@ -307,7 +464,7 @@ describe("Let the group see who's coming", () => {
     await fireEvent(field()!, "valueChange", false);
     await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
     await fireEvent.press(screen.getByLabelText("Save"));
-    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ show_attendee_list: false }));
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ show_attendee_list: false }), []);
   });
 
   it("gives way to one whole-event line on a moved date, which saves none", async () => {

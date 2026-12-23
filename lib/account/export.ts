@@ -28,6 +28,9 @@ type PrayerRow = Pick<
   "id" | "group_id" | "body" | "body_ciphertext" | "author_hash" | "is_anonymous" | "is_answered" | "created_at"
 > & { groups: { name: string } | null };
 
+type EventEmbed = { group_id: string; title: string };
+type QuestionEmbed = { prompt: string; events: EventEmbed | null };
+
 type AnnouncementEmbed = { group_id: string; title: string; groups: { name: string } | null };
 
 const PROFILE_COLUMNS =
@@ -66,7 +69,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -214,9 +217,48 @@ export async function buildAccountExport(orgId: string, personId: string) {
     fetchAll((from, to) =>
       service
         .from("event_answer_counts")
-        .select("occurrence_date, others_adults, others_kids, childcare_kids, events(group_id, title)")
+        .select(
+          "occurrence_date, others_adults, others_kids, childcare_kids, events(group_id, title), event_others_choices(people, event_question_choices(label, event_questions(prompt)))",
+        )
         .eq("org_id", orgId)
         .or(familyId ? `profile_id.eq.${personId},family_id.eq.${familyId}` : `profile_id.eq.${personId}`)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_answer_notes")
+        .select("occurrence_date, note, events(group_id, title)")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_short_answers")
+        .select("occurrence_date, answer, event_questions(prompt, events(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_choice_answers")
+        .select("occurrence_date, event_question_choices(label), event_questions(prompt, events(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_answer_food_needs")
+        .select("occurrence_date, food_needs, rsvps(events(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .not("food_needs", "is", null)
         .order("id")
         .range(from, to),
     ),
@@ -237,6 +279,24 @@ export async function buildAccountExport(orgId: string, personId: string) {
     inCurrentGroup(a) && a
       ? { group: named(a.groups), announcement: a.title }
       : { group: null, announcement: null };
+  const eventOf = (e: EventEmbed | null | undefined) => (e && inCurrentGroup(e) ? e.title : null);
+  const byDate = (a: { occurrence_date: string }, b: { occurrence_date: string }) =>
+    a.occurrence_date.localeCompare(b.occurrence_date);
+  // A choice's words are the group's, unlike a short answer's.
+  const questionAnswers = [
+    ...rowsOf<{ occurrence_date: string; answer: string; event_questions: QuestionEmbed | null }>(
+      shortAnswers,
+      "short answers",
+    ),
+    ...rowsOf<{
+      occurrence_date: string;
+      event_question_choices: { label: string } | null;
+      event_questions: QuestionEmbed | null;
+    }>(choiceAnswers, "choice answers").map(({ event_question_choices: choice, ...row }) => ({
+      ...row,
+      answer: eventOf(row.event_questions?.events) === null ? null : (choice?.label ?? null),
+    })),
+  ];
   const prayers = [
     ...rowsOf<PrayerRow>(namedPrayers, "prayer requests"),
     ...rowsOf<PrayerRow>(hashedPrayers, "anonymous prayer requests"),
@@ -276,16 +336,37 @@ export async function buildAccountExport(orgId: string, personId: string) {
       others_adults: number;
       others_kids: number;
       childcare_kids: number;
-      events: { group_id: string; title: string } | null;
+      events: EventEmbed | null;
+      event_others_choices: { people: number; event_question_choices: { label: string; event_questions: { prompt: string } | null } | null }[];
     }>(headCounts, "event head counts")
-      .sort((a, b) => a.occurrence_date.localeCompare(b.occurrence_date))
+      .sort(byDate)
       .map((c) => ({
-        event: inCurrentGroup(c.events) ? (c.events?.title ?? null) : null,
+        event: eventOf(c.events),
         date: c.occurrence_date,
         others_coming_adults: c.others_adults,
         others_coming_kids: c.others_kids,
         kids_needing_childcare: c.childcare_kids,
+        others_coming_choices: c.event_others_choices.map((o) => ({
+          question: inCurrentGroup(c.events) ? (o.event_question_choices?.event_questions?.prompt ?? null) : null,
+          choice: inCurrentGroup(c.events) ? (o.event_question_choices?.label ?? null) : null,
+          people: o.people,
+        })),
       })),
+    event_notes: rowsOf<{ occurrence_date: string; note: string; events: EventEmbed | null }>(eventNotes, "event notes")
+      .sort(byDate)
+      .map((n) => ({ event: eventOf(n.events), date: n.occurrence_date, note: n.note })),
+    event_question_answers: questionAnswers.sort(byDate).map(({ event_questions: q, ...a }) => ({
+      event: eventOf(q?.events),
+      date: a.occurrence_date,
+      question: inCurrentGroup(q?.events) ? (q?.prompt ?? null) : null,
+      answer: a.answer,
+    })),
+    event_food_needs: rowsOf<{ occurrence_date: string; food_needs: string; rsvps: { events: EventEmbed | null } | null }>(
+      foodNeeds,
+      "event food needs",
+    )
+      .sort(byDate)
+      .map((f) => ({ event: eventOf(f.rsvps?.events), date: f.occurrence_date, food_needs: f.food_needs })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
         group_id: string;

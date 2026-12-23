@@ -20,7 +20,7 @@ function stubClient(results: Record<string, Result>): SupabaseClient {
       },
     );
   return {
-    from: (table: string) => query(results[table]),
+    from: (table: string) => query(results[table] ?? { data: [], error: null }),
     rpc: (fn: string) => query(results[fn] ?? ({ data: [], error: null } as Result)),
   } as unknown as SupabaseClient;
 }

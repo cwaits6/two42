@@ -45,6 +45,7 @@ const series: EditableEvent = {
   meeting_show_on_dashboard: true,
   meeting_lead_minutes: 15,
   reminder_days_before: 1,
+  ask_food_needs: false,
   ...NO_HEAD_COUNT_SETTINGS,
   calendar_meeting_details: null,
   calendar_event_notes: null,
@@ -135,6 +136,7 @@ describe("the row Add event inserts", () => {
       meeting_show_on_dashboard: true,
       meeting_lead_minutes: 15,
       reminder_days_before: 2,
+      ask_food_needs: false,
       ask_head_counts: false,
       allow_others: false,
       others_limit: 1,
@@ -191,6 +193,7 @@ describe("Edit event", () => {
       meeting_show_on_dashboard: true,
       meeting_lead_minutes: 15,
       reminder_days_before: 1,
+      ask_food_needs: false,
       ask_head_counts: false,
       allow_others: false,
       others_limit: 1,
@@ -304,6 +307,28 @@ describe("what a Going answer is asked for", () => {
       dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1"),
     ];
     for (const row of oneDate) for (const column of Object.keys(asked)) expect(row).not.toHaveProperty(column);
+  });
+});
+
+describe("questions and food needs", () => {
+  const question = { id: "q1", kind: "short_answer" as const, prompt: "What can you bring?", is_required: false, choices: [] };
+
+  it("saves the food needs setting with a new event and every date, never with one date", () => {
+    const values = form({ foodNeeds: true });
+    const loaded = { start: values.start, end: values.end };
+    expect(newEventRow(values, "g1", ZONE).ask_food_needs).toBe(true);
+    expect(eventUpdate(series, values, loaded, ZONE, false).ask_food_needs).toBe(true);
+    expect(eventUpdate({ series_id: "s1" }, values, loaded, ZONE, false)).not.toHaveProperty("ask_food_needs");
+    expect(dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1")).not.toHaveProperty("ask_food_needs");
+  });
+
+  it("starts from what is stored, and counts a change to either as one for every date", () => {
+    const loaded = loadedTimes(series, null, ZONE);
+    const initial = editEventValues({ ...series, ask_food_needs: true }, loaded, null, [question]);
+    expect([initial.foodNeeds, initial.questions]).toEqual([true, [question]]);
+    expect(everyDateOnlyChanges(series, initial, initial, false)).toBe(false);
+    expect(everyDateOnlyChanges(series, { ...initial, foodNeeds: false }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, questions: [{ ...question, prompt: "Bring" }] }, initial, false)).toBe(true);
   });
 });
 

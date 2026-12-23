@@ -1,7 +1,9 @@
 import { render, screen, within } from "@testing-library/react-native";
 
 import type { ReplySummary, Viewer } from "@/data/types";
+import { NO_DETAILS, NO_HOST_DETAILS } from "@/shared/answerDetails";
 import { NO_COUNTS } from "@/shared/headCounts";
+import type { EventQuestion } from "@/shared/questions";
 
 import { withHouseholdReply } from "./householdReplies";
 import { comingLists, WhosComing } from "./WhosComing";
@@ -28,6 +30,17 @@ const replies = (fields: Partial<ReplySummary>): ReplySummary => ({ going: 0, ma
 
 const names = () => screen.getAllByText(/^(Ada|Ben|Cy|Maya) /).map((node) => node.props.children as string);
 const photos = () => screen.queryAllByTestId("avatar-photo", { includeHiddenElements: true }).map((node) => [node.props.source].flat()[0].uri as string);
+
+const MEAL: EventQuestion = {
+  id: "q1",
+  kind: "choice",
+  prompt: "Meal",
+  is_required: true,
+  choices: [
+    { id: "c1", label: "Chicken" },
+    { id: "c2", label: "Vegetarian" },
+  ],
+};
 
 describe("Who's coming", () => {
   it("lists the people going, then the people who answered Maybe, each marked", async () => {
@@ -121,6 +134,19 @@ describe("Who's coming", () => {
       expect(screen.getAllByTestId("household-entry")).toHaveLength(1);
       expect(screen.getByTestId("household-entry")).toHaveTextContent(/Others coming: 1 adult · Childcare: 1 kid$/);
       expect(screen.getByText("1 kid needs childcare")).toBeTruthy();
+    });
+
+    it("puts what a household's others chose on its line", async () => {
+      const chose = read(asHost);
+      chose.details = {
+        asks: { questions: [MEAL], foodNeeds: false },
+        own: NO_DETAILS,
+        prefill: null,
+        host: { ...NO_HOST_DETAILS, others: [{ family_id: "f1", profile_id: null, choice_id: "c2", people: 1 }] },
+        writers: [],
+      };
+      await render(<WhosComing viewer={viewer} replies={chose} />);
+      expect(screen.getByTestId("household-entry")).toHaveTextContent(/Childcare: 1 kid · Others coming: 1 Vegetarian$/);
     });
 
     it("puts a hidden person's counts under them alone, and none under Maybe", async () => {

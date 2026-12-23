@@ -1,4 +1,5 @@
 import type { CancelledDateRow, DateOnlyRow, NewEvent } from "@/screens/calendar/eventFormRows";
+import type { EventQuestion } from "@/shared/questions";
 
 import { ReadError } from "./backend";
 import { createSupabaseEventWrites, EDITABLE_EVENT_COLUMNS } from "./eventWrites";
@@ -10,12 +11,12 @@ jest.mock("@/log", () => ({ logError: jest.fn(() => "ref-1"), logWarn: jest.fn((
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
 const group = { groupId: "g1", name: "Tuesday group" };
 
-const newEvent = { title: "Supper", group_id: "g1", start_time: "2027-03-10T15:00:00.000Z" } as NewEvent;
+const newEvent = { id: "e9", title: "Supper", group_id: "g1", start_time: "2027-03-10T15:00:00.000Z" } as NewEvent;
 
 describe("adding an event", () => {
   it("adds it to the group's earliest calendar, as the member", async () => {
-    const { client, queries } = recordingClient({ event_calendars: ok({ id: "cal1" }), events: ok([{ id: "e9" }]) });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent)).toEqual({ ok: true, id: "e9" });
+    const { client, queries, rpcs } = recordingClient({ event_calendars: ok({ id: "cal1" }) });
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [])).toEqual({ ok: true, id: "e9" });
     expect(queries.event_calendars[0]).toEqual([
       ["select", "id"],
       ["eq", "org_id", "o1"],
@@ -25,42 +26,84 @@ describe("adding an event", () => {
       ["limit", 1],
       ["maybeSingle"],
     ]);
-    expect(queries.events[0]).toEqual([
-      ["insert", { ...newEvent, group_id: "g1", calendar_id: "cal1", created_by: "u1" }],
-      ["select", "id"],
+    expect(rpcs).toEqual([
+      ["event_add", { _event: { ...newEvent, group_id: "g1", calendar_id: "cal1", created_by: "u1" }, _questions: [] }],
     ]);
   });
 
   it("adds the calendar first for a group that has none", async () => {
-    const { client, queries } = recordingClient({
-      event_calendars: [ok(null), ok({ id: "cal2" })],
-      events: ok([{ id: "e9" }]),
-    });
-    await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent);
+    const { client, queries, rpcs } = recordingClient({ event_calendars: [ok(null), ok({ id: "cal2" })] });
+    await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, []);
     expect(queries.event_calendars[1]).toEqual([
       ["insert", { org_id: "o1", group_id: "g1", name: "Tuesday group", color: "#B85C38" }],
       ["select", "id"],
       ["single"],
     ]);
-    expect(queries.events[0][0]).toEqual(["insert", expect.objectContaining({ calendar_id: "cal2" })]);
+    expect(rpcs[0][1]).toMatchObject({ _event: { calendar_id: "cal2" } });
   });
 
   it("adds nothing when the calendar couldn't be looked up, so no second one is made", async () => {
-    const { client, queries } = recordingClient({ event_calendars: refused });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent)).toEqual({
+    const { client, queries, rpcs } = recordingClient({ event_calendars: refused });
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [])).toEqual({
       ok: false,
       message: "Couldn't add the event. Try again.",
     });
     expect(queries.event_calendars).toHaveLength(1);
-    expect(queries.events).toBeUndefined();
+    expect(rpcs).toEqual([]);
   });
 
-  it("is refused when the insert returns no row", async () => {
-    const { client } = recordingClient({ event_calendars: ok({ id: "cal1" }), events: ok([]) });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent)).toEqual({
+  it("says so when the add is refused, with nothing left to take back", async () => {
+    const { client, queries } = recordingClient({ event_calendars: ok({ id: "cal1" }) }, { rpc: { event_add: refused } });
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [])).toEqual({
       ok: false,
       message: "Couldn't add the event. Try again.",
     });
+    expect(queries.events).toBeUndefined();
+  });
+});
+
+const question: EventQuestion = { id: "q1", kind: "short_answer", prompt: "What can you bring?", is_required: true, choices: [] };
+
+describe("an event's questions", () => {
+  const refusedWith = (code: string) => ({ rpc: { event_questions_save: { data: null, error: { code } } } });
+
+  it("adds a new event and its questions in one call", async () => {
+    const { client, rpcs } = recordingClient({ event_calendars: ok({ id: "cal1" }) });
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [question])).toEqual({ ok: true, id: "e9" });
+    expect(rpcs).toEqual([["event_add", { _event: expect.objectContaining({ id: "e9" }), _questions: [question] }]]);
+  });
+
+  it.each([
+    ["EQ001", true],
+    ["EQ002", true],
+    ["EQ003", true],
+    ["23505", true],
+    ["42501", false],
+  ])("on %s, says whether the questions changed since the form read them", async (code, stale) => {
+    const { client } = recordingClient({}, refusedWith(code));
+    expect(await createSupabaseEventWrites(client).saveEventQuestions(viewer, "e1", [question], [])).toMatchObject({ ok: false, stale });
+  });
+
+  it("reads the questions with the ones people have answered, and throws when either fails", async () => {
+    const rows = { event_questions: ok([{ ...question, position: 0, event_question_choices: [] }]) };
+    const { client } = recordingClient(rows, { rpc: { event_answered_questions: ok(["q1"]) } });
+    expect(await createSupabaseEventWrites(client).eventQuestions(viewer, "e1")).toEqual({ asked: [question], answeredIds: ["q1"] });
+    const failing = recordingClient(rows, { rpc: { event_answered_questions: refused } });
+    await expect(createSupabaseEventWrites(failing.client).eventQuestions(viewer, "e1")).rejects.toThrow(ReadError);
+  });
+
+  it("deletes a question of this event only, and counts no row as a failure", async () => {
+    const { client, queries } = recordingClient({ event_questions: [ok([{ id: "q1" }]), ok([])] });
+    const writes = createSupabaseEventWrites(client);
+    expect(await writes.deleteEventQuestion(viewer, "e1", "q1")).toEqual({ ok: true });
+    expect(queries.event_questions[0]).toEqual([
+      ["delete"],
+      ["eq", "org_id", "o1"],
+      ["eq", "id", "q1"],
+      ["eq", "event_id", "e1"],
+      ["select", "id"],
+    ]);
+    expect(await writes.deleteEventQuestion(viewer, "e1", "q1")).toEqual({ ok: false, message: "Couldn't delete the question. Try again." });
   });
 });
 

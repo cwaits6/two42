@@ -27,8 +27,10 @@ import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { HeadCountFields } from "@/components/events/HeadCountFields";
+import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
 import { NO_HEAD_COUNT_SETTINGS } from "@/lib/events/headCounts";
+import { questionArgs, questionErrors, stillEmpty, type EventQuestion } from "@/lib/events/questions";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
@@ -38,6 +40,7 @@ import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import { localToUTCISO } from "@/lib/time/zone";
+import { logError } from "@/lib/log";
 
 type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
 type RecurrenceEndMode = "never" | "count" | "until";
@@ -92,10 +95,15 @@ export function NewEventForm({
   groupSharing,
   groupReminders,
 }: NewEventFormProps) {
+  // Made here, so adding again after a dropped connection doesn't add a second event.
+  const [eventId] = useState(() => crypto.randomUUID());
   const [loading, setLoading] = useState(false);
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
   const [showAttendees, setShowAttendees] = useState(true);
   const [headCounts, setHeadCounts] = useState(NO_HEAD_COUNT_SETTINGS);
+  const [questions, setQuestions] = useState<EventQuestion[]>([]);
+  const [asksFoodNeeds, setAsksFoodNeeds] = useState(false);
+  const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<RecurrenceFrequency>("weekly");
   const [recurrenceEndMode, setRecurrenceEndMode] = useState<RecurrenceEndMode>("never");
@@ -161,8 +169,11 @@ export function NewEventForm({
     const trimmedMeetingUrl = meetingUrl.trim();
     Object.assign(found, meetingFieldErrors(trimmedMeetingUrl, meetingId, meetingPasscode));
 
+    const foundInQuestions = isRsvpEnabled ? questionErrors(questions) : {};
+
     setErrors(found);
-    const firstInvalid = Object.keys(found)[0];
+    setEmptyQuestions(foundInQuestions);
+    const firstInvalid = Object.keys(found)[0] ?? Object.keys(foundInQuestions)[0];
     if (firstInvalid) {
       setFocusTarget({ id: firstInvalid });
       return;
@@ -187,7 +198,8 @@ export function NewEventForm({
       return;
     }
 
-    const { data: created, error } = await supabase.from("events").insert({
+    const event = {
+      id: eventId,
       title,
       description,
       location: nextLocation || null,
@@ -198,6 +210,7 @@ export function NewEventForm({
       is_rsvp_enabled: isRsvpEnabled,
       show_attendee_list: showAttendees,
       ...headCounts,
+      ask_food_needs: asksFoodNeeds,
       created_by: user?.id,
       recurrence_frequency: isRecurring ? recurrenceFrequency : null,
       recurrence_interval: 1,
@@ -214,17 +227,19 @@ export function NewEventForm({
       meeting_lead_minutes: Number(meetingLeadMinutes),
       reminder_days_before: reminderDays,
       ...sharingColumns(ownSharing),
-    }).select("id").single();
-
+    };
+    const { _questions } = questionArgs(isRsvpEnabled ? questions : [], []);
+    const { error } = await supabase.rpc("event_add", { _event: event, _questions });
     setLoading(false);
 
-    if (error || !created) {
+    if (error) {
+      logError("Failed to add an event", error, { ids: { group: groupId } });
       toast.error(failureMessage("add the event"));
       return;
     }
 
     toast.success("Event added.");
-    router.push(groupPath(groupId, `/calendar/${created.id}`));
+    router.push(groupPath(groupId, `/calendar/${eventId}`));
   };
 
   const handleStartTimeChange = (nextStartTime: string) => {
@@ -292,6 +307,18 @@ export function NewEventForm({
             </div>
             {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
             {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
+            {isRsvpEnabled && (
+              <QuestionsSection
+                questions={questions}
+                onChange={(next) => {
+                  setQuestions(next);
+                  setEmptyQuestions((held) => stillEmpty(held, next));
+                }}
+                foodNeeds={asksFoodNeeds}
+                onFoodNeedsChange={setAsksFoodNeeds}
+                errors={emptyQuestions}
+              />
+            )}
 
             <ReminderField
               value={reminderDays}

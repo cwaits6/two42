@@ -14,6 +14,7 @@ import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { aboutCandidates, groupAbout, saveAbout } from "./about";
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
+import { readAnswerDetails, readFormEventIds, saveAnswer } from "./eventDetails";
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
@@ -110,7 +111,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_PAGE = 500;
 
 const EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs";
 
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
@@ -217,7 +218,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     const open = replyOpen(new Date(), event.start_time, event.end_time);
     const namesHidden = !isHost && !event.show_attendee_list;
     const asks = event.ask_head_counts;
-    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead] = await Promise.all([
+    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead, details] = await Promise.all([
       fetchAll((from, to) =>
         client
           .from("rsvps")
@@ -254,6 +255,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
               .range(from, to),
           )
         : { data: [], error: null },
+      readAnswerDetails(client, viewer, event, key, { isHost, open }),
     ]);
     if (replyRead.error) fail("Event replies read failed", replyRead.error, route, "rsvps");
     if (offeredRead.error) fail("Household reply list read failed", offeredRead.error, route, "my_household_profile_ids");
@@ -267,7 +269,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     const byId = new Map(members.map((person) => [person.id, person]));
 
     // Someone who answered and has left the group since is named only to a viewer who can read their profile.
-    const leftIds = namesHidden ? [] : [...forDate.keys()].filter((id) => !byId.has(id));
+    const wrote = [...(details?.host?.notes ?? []), ...(details?.host?.shortAnswers ?? [])].map((row) => row.profile_id);
+    const leftIds = namesHidden ? [] : [...new Set([...forDate.keys(), ...wrote])].filter((id) => !byId.has(id));
     let left: AttendeePerson[] = [];
     if (leftIds.length > 0) {
       const { data, error } = await client
@@ -327,6 +330,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           status: forDate.get(id)?.status ?? null,
         };
       }),
+      ...(details
+        ? { details: { ...details, writers: [...members, ...left].filter((person) => wrote.includes(person.id)) } }
+        : {}),
       ...(asks
         ? {
             headCounts: {
@@ -600,7 +606,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         const { data: series, error: seriesError } = await client
           .from("events")
           .select(
-            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare",
+            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs",
           )
           .eq("org_id", viewer.orgId)
           .eq("id", event.series_id)
@@ -651,6 +657,10 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       logError("Household event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
       return { ok: false, message: countRefusal(error.code, event) ?? "Couldn't save your reply. Try again." };
     },
+
+    saveAnswer: (viewer, event, profileIds, status, form) => saveAnswer(client, viewer, event, profileIds, status, form),
+
+    formEventIds: (_viewer, groupIds) => readFormEventIds(client, groupIds),
 
     async ownReplies(viewer) {
       const rows: ReplyRow[] = [];

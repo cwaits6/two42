@@ -8,8 +8,9 @@
 # The leader then answers the picnic, which asks for others coming and
 # childcare: nothing saves until Save, the answer folds and Change answer opens
 # it with the saved counts. The member and the leader each have a spouse in the
-# group and answer the event for both of them; the church admin has no household
-# and gets no chooser. SHOT names the screenshots.
+# group and answer the event for both of them: the first answer saves with one
+# tap and folds, and Change answer opens the card, whose changes wait for Save.
+# The church admin has no household and gets no chooser. SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -168,11 +169,16 @@ appId: app.two42.mobile
       - assertVisible: "Who is this reply for."
       - assertNotVisible:
           id: "household-summary"
+      # Nothing is asked, so one tap saves and the card folds.
       - tapOn:
           id: "event-reply-no"
       - extendedWaitUntil:
-          visible: "Can.t go: You"
+          visible:
+            id: "event-change-answer"
           timeout: 10000
+      - assertVisible: "Can.t go: You"
+      - tapOn:
+          id: "event-change-answer"
       - assertVisible:
           id: "event-reply-no"
           selected: true
@@ -185,12 +191,24 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-household-1-mixed
       - tapOn:
           id: "event-reply-yes"
-      - extendedWaitUntil:
-          visible: "Going: You and (Caleb|Chloe)"
-          timeout: 10000
-      - assertVisible:
-          id: "event-reply-yes"
-          selected: true
+      - scrollUntilVisible:
+          element:
+            id: "event-save-answer"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-save-answer"
+      # The card folds to less than the fields took, so it can be above the page's position.
+      - scrollUntilVisible:
+          element:
+            id: "event-change-answer"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Going: You and (Caleb|Chloe)"
       - scrollUntilVisible:
           element:
             text: "2 going.*"
@@ -213,19 +231,41 @@ appId: app.two42.mobile
             - takeScreenshot: ${SHOT}-household-2b-attendee-list
       - scrollUntilVisible:
           element:
-            id: "reply-for-you"
+            id: "event-change-answer"
           direction: UP
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
       - tapOn:
+          id: "event-change-answer"
+      - extendedWaitUntil:
+          visible:
+            id: "reply-for-you"
+          timeout: 10000
+      - tapOn:
           id: "reply-for-you"
       - tapOn:
           id: "event-reply-maybe"
-      - extendedWaitUntil:
-          visible: "Maybe: (Caleb|Chloe)"
-          timeout: 10000
+      - scrollUntilVisible:
+          element:
+            id: "event-save-answer"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-save-answer"
+      - scrollUntilVisible:
+          element:
+            id: "event-change-answer"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Maybe: (Caleb|Chloe)"
       - assertVisible: "Going: You"
+      - tapOn:
+          id: "event-change-answer"
       - tapOn:
           id: "reply-for-other"
       - assertVisible: "Choose who this reply is for."

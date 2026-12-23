@@ -25,6 +25,7 @@ jest.mock("@/services", () => ({
   backend: {
     groupHome: jest.fn(),
     setReply: jest.fn(),
+    formEventIds: jest.fn(async () => []),
     setPraying: jest.fn(),
     nextSupper: jest.fn(),
     servingHome: jest.fn(),
@@ -83,6 +84,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
     ...NO_HEAD_COUNT_SETTINGS,
+    ask_food_needs: false,
     is_cancelled: false,
     ...over,
   };
@@ -92,6 +94,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
   return {
     events: [],
     rsvps: [],
+    formEventIds: [],
     lessonCount: 0,
     people: [],
     households: [],
@@ -160,6 +163,36 @@ describe("one group's Home", () => {
     await waitFor(() => expect(selected("Going")).toBe(true));
     expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "yes");
     expect(replyChanges.get()).toEqual({ eventId: "potluck", date: potluckDay, status: "yes" });
+  });
+
+  it("opens the event with Going picked, and saves nothing, when its form has something to answer", async () => {
+    await show(reads({ events: [potluck], formEventIds: ["potluck"] }));
+    // Each tap has its own address, so one for an event already open there starts its answer over.
+    const tappedAt = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(tappedAt);
+    await fireEvent.press(screen.getByLabelText("Going"));
+    clock.mockReturnValue(tappedAt + 1);
+    await fireEvent.press(screen.getByLabelText("Going"));
+    clock.mockRestore();
+    const [first, second] = mockNavigate.mock.calls.map(([href]) => href as string);
+    expect(first).toMatch(/potluck.*answer=yes&tap=\d+$/);
+    expect(second).toMatch(/potluck.*answer=yes&tap=\d+$/);
+    expect(second).not.toBe(first);
+    expect(setReply).not.toHaveBeenCalled();
+    expect(selected("Going")).toBe(false);
+    setReply.mockResolvedValue({ ok: true });
+    await fireEvent.press(screen.getByLabelText("Maybe"));
+    await waitFor(() => expect(selected("Maybe")).toBe(true));
+    expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "maybe");
+  });
+
+  it("opens the event when it has come to need its form since Home loaded", async () => {
+    await show(reads({ events: [potluck] }));
+    jest.mocked(backend.formEventIds).mockResolvedValueOnce(["potluck"]);
+    await fireEvent.press(screen.getByLabelText("Going"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringMatching(/potluck.*answer=yes&tap=\d+$/)));
+    expect(setReply).not.toHaveBeenCalled();
+    expect(selected("Going")).toBe(false);
   });
 
   it("clears the reply when the chosen answer is tapped again", async () => {

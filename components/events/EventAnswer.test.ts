@@ -11,12 +11,15 @@ import {
   type WriteResult,
 } from "./rsvpControlTestHelpers";
 import type { AnswerCounts, HeadCountSettings } from "@/lib/events/headCounts";
+import { NO_ASKS } from "@/lib/events/answerDetails";
+import type { EventQuestion } from "@/lib/events/questions";
 import type { RsvpStatus } from "@/lib/types";
 
 let stub: RsvpClientStub;
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => stub.client }));
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace }) }));
 
 const { EventAnswer } = await import("./EventAnswer");
 const { RSVP_SAVE_FAILED } = await import("./useRsvp");
@@ -41,6 +44,24 @@ const saved = (ids: string[], status?: RsvpStatus) => ({
   },
 });
 
+/** A save from the open fields: the answer with what each named person said, blank unless given. */
+const savedFrom = (ids: string[], status: RsvpStatus, args: Record<string, unknown> = {}) => ({
+  fn: "rsvp_answer_set",
+  args: {
+    ...saved(ids, status).args,
+    _note: "",
+    _short_answers: [],
+    _people: ids.map((id) => ({ profile_id: id, choices: [] })),
+    ...args,
+  },
+});
+/** The block of someone who has answered, opened again. */
+const reopen = async (statuses: Statuses) => {
+  const view = await open(statuses);
+  await view.click("Change answer");
+  return view;
+};
+
 beforeEach(() => {
   stub = stubRsvpClient(writeSaved);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -49,6 +70,7 @@ beforeEach(() => {
 afterEach(async () => {
   await unmountControls();
   refresh.mockClear();
+  replace.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -71,7 +93,7 @@ describe("EventAnswer when the page opens", () => {
   it("gives each answer its own line", async () => {
     const view = await open({ me: "yes", c: "no" });
     expect(view.summary()).toEqual(["Going: You", "Can't go: Chloe"]);
-    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.labels()).toEqual(["Change answer"]);
   });
 });
 
@@ -81,22 +103,24 @@ describe("EventAnswer for several people", () => {
     await view.click("Chloe Mockingham");
     await view.click("Going");
     expect(stub.writes).toEqual([saved(["me", "c"], "yes")]);
-    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.labels()).toEqual(["Change answer"]);
     expect(view.summary()).toEqual(["Going: You and Chloe"]);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("shows no answer as chosen when theirs differ, and a tap sets it for both", async () => {
-    const view = await open({ me: "yes", c: "no" });
+  it("shows no answer as chosen when theirs differ, and Save sets it for both", async () => {
+    const view = await reopen({ me: "yes", c: "no" });
     await view.click("Chloe Mockingham");
     expect(view.pressed()).toEqual([]);
     await view.click("Maybe");
-    expect(stub.writes).toEqual([saved(["me", "c"], "maybe")]);
+    expect(stub.writes).toEqual([]);
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedFrom(["me", "c"], "maybe")]);
     expect(view.summary()).toEqual(["Maybe: You and Chloe"]);
   });
 
   it("clears the shown answer for everyone chosen", async () => {
-    const view = await open({ me: "yes", c: "yes" });
+    const view = await reopen({ me: "yes", c: "yes" });
     await view.click("Chloe Mockingham");
     expect(view.pressed()).toEqual(["Going"]);
     await view.click("Going");
@@ -106,19 +130,21 @@ describe("EventAnswer for several people", () => {
   });
 
   it("answers for the spouse alone and leaves the member's answer", async () => {
-    const view = await open({ me: "no", c: null });
+    const view = await reopen({ me: "no", c: null });
     await view.click("You");
     await view.click("Chloe Mockingham");
     await view.click("Going");
-    expect(stub.writes).toEqual([saved(["c"], "yes")]);
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedFrom(["c"], "yes")]);
     expect(view.summary()).toEqual(["Going: Chloe", "Can't go: You"]);
   });
 
   it("puts back every chosen person's own answer when the save fails", async () => {
     stub = stubRsvpClient(writeFailed);
-    const view = await open({ me: "yes", c: "no" });
+    const view = await reopen({ me: "yes", c: "no" });
     await view.click("Chloe Mockingham");
     await view.click("Maybe");
+    await view.click("Save");
     expect(view.summary()).toEqual(["Going: You", "Can't go: Chloe"]);
     expect(view.text()).toContain(RSVP_SAVE_FAILED);
     expect(refresh).not.toHaveBeenCalled();
@@ -128,6 +154,7 @@ describe("EventAnswer for several people", () => {
     const view = await open({ me: null, c: null });
     await view.click("Chloe Mockingham");
     await view.rerender(block({ me: "no", c: "no" }));
+    await view.click("Change answer");
     expect(view.chosen()).toEqual(["You", "Chloe Mockingham"]);
     expect(view.pressed()).toEqual(["Can't go"]);
   });
@@ -157,7 +184,7 @@ describe("EventAnswer for several people", () => {
 
 describe("EventAnswer with nobody chosen", () => {
   it("turns the replies off and says why", async () => {
-    const view = await open({ me: "yes" });
+    const view = await reopen({ me: "yes" });
     expect(view.text()).not.toContain(HINT);
     await view.click("You");
     expect(view.off()).toEqual(["Going", "Maybe", "Can't go"]);
@@ -202,10 +229,8 @@ const asking = (statuses: Statuses, stored = NONE, settings = ASKS, people = [HE
     counts: stored,
     kidIds: ["s"],
   });
-const savedWith = (ids: string[], args: Record<string, number>) => {
-  const { fn, args: reply } = saved(ids, "yes");
-  return { fn, args: { ...reply, ...args } };
-};
+const savedWith = (ids: string[], args: Record<string, unknown>) =>
+  savedFrom(ids, "yes", { ...("_others_adults" in args ? { _others_choices: [] } : {}), ...args });
 
 describe("EventAnswer on an event that asks for something", () => {
   it("opens the fields on Going and saves only on Save, the answer and its counts together", async () => {
@@ -292,7 +317,7 @@ describe("EventAnswer on an event that asks for something", () => {
     await view.click("Maybe");
     expect(view.numbers()).toEqual([]);
     await view.click("Save");
-    expect(stub.writes).toEqual([saved(["me"], "maybe")]);
+    expect(stub.writes).toEqual([savedFrom(["me"], "maybe")]);
     expect(view.summary()).toEqual(["Maybe: You"]);
   });
 
@@ -335,7 +360,271 @@ describe("EventAnswer on an event that asks for something", () => {
     const view = await mountControl(asking({}, NONE, { ...ASKS, allow_others: false, ask_childcare: false }));
     await view.click("Going");
     expect(stub.writes).toEqual([saved(["me"], "yes")]);
-    expect(view.labels()).not.toContain("Save");
-    expect(view.labels()).not.toContain("Change answer");
+    expect(view.labels()).toEqual(["Change answer"]);
+  });
+});
+
+const MEAL: EventQuestion = {
+  id: "meal",
+  kind: "choice",
+  prompt: "Meal",
+  is_required: true,
+  choices: [{ id: "chi", label: "Chicken" }, { id: "veg", label: "Vegetarian" }],
+};
+const SONG: EventQuestion = { id: "song", kind: "short_answer", prompt: "Favorite song", is_required: true, choices: [] };
+
+/** The block on an event with questions, food needs or both. */
+const questioned = (over: Partial<Parameters<typeof EventAnswer>[0]> = {}) =>
+  createElement(EventAnswer, {
+    eventId: "event-1",
+    occurrenceDate: "2031-11-02",
+    userId: "me",
+    people: [HENRY, CHLOE],
+    statuses: {},
+    asks: { questions: [MEAL], foodNeeds: true },
+    ...over,
+  });
+const REQUIRED = "Answer every required question.";
+/** Null for an event that doesn't ask about food needs. */
+const named = (id: string, food_needs: string | null, choice_id?: string) => ({
+  profile_id: id,
+  ...(food_needs === null ? {} : { food_needs }),
+  choices: [{ question_id: "meal", choice_id: choice_id ?? null }],
+});
+
+describe("EventAnswer on an event with questions", () => {
+  it("does not save Going until a required choice is made, and saves Maybe without one", async () => {
+    const view = await mountControl(questioned());
+    await view.click("Going");
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    expect(view.text()).toContain(REQUIRED);
+    expect(document.activeElement?.textContent).toBe("Chicken");
+    await view.click("Maybe");
+    expect(view.text()).not.toContain(REQUIRED);
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedFrom(["me"], "maybe", { _people: [named("me", "")] })]);
+  });
+
+  it("clears an optional choice on a second tap", async () => {
+    const view = await mountControl(questioned({ asks: { questions: [{ ...MEAL, is_required: false }], foodNeeds: false } }));
+    await view.click("Going");
+    await view.click("Chicken");
+    await view.click("Chicken");
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedFrom(["me"], "yes", { _people: [named("me", null)] })]);
+  });
+
+  it("asks each named person for food needs and a choice, one note, and saves what each has", async () => {
+    const view = await mountControl(questioned({ prefill: "No nuts" }));
+    await view.click("Chloe Mockingham");
+    await view.click("Going");
+    expect(view.fields()).toEqual({
+      "Food needs or allergies: You": "No nuts",
+      "Food needs or allergies: Chloe": "",
+      "Note to the hosts": "",
+    });
+    expect(view.text()).toContain("Filled in from Supper club. Changes here stay with this event.");
+    expect(view.text()).toContain("Leave empty to keep what is saved.");
+    await view.type("Food needs or allergies: Chloe", " Dairy ");
+    await view.type("Note to the hosts", "Running late");
+    await view.click("Chicken");
+    await view.click("Save");
+    expect(stub.writes).toEqual([
+      savedFrom(["me", "c"], "yes", { _note: "Running late", _people: [named("me", "No nuts", "chi"), named("c", "Dairy")] }),
+    ]);
+  });
+
+  it("shows the member's own saved words, over any Supper club note, and never says they came from there", async () => {
+    const details = { note: "Bringing pie", shortAnswers: {}, foodNeeds: "", choices: { meal: "veg" }, others: {} };
+    const view = await mountControl(questioned({ statuses: { me: "yes" }, details, prefill: "No nuts" }));
+    expect(view.text()).not.toContain("Bringing pie");
+    await view.click("Change answer");
+    expect(view.fields()).toEqual({ "Food needs or allergies": "", "Note to the hosts": "Bringing pie" });
+    expect(view.pressed()).toEqual(["Going", "Vegetarian"]);
+    expect(view.text()).not.toContain("Filled in from Supper club.");
+  });
+
+  it("opens again with what was just saved, and with nothing once it is cleared, before the page is read again", async () => {
+    const view = await mountControl(questioned());
+    await view.click("Going");
+    await view.type("Food needs or allergies", "No nuts");
+    await view.click("Chicken");
+    await view.type("Note to the hosts", "Running late");
+    await view.click("Save");
+    await view.click("Change answer");
+    expect(view.pressed()).toEqual(["Going", "Chicken"]);
+    expect(view.fields()).toEqual({ "Food needs or allergies": "No nuts", "Note to the hosts": "Running late" });
+    await view.click("Going");
+    await view.click("Going");
+    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.fields()).toEqual({ "Food needs or allergies": "", "Note to the hosts": "" });
+  });
+
+  it("says what the database refused when another named person has no choice, and reads the page again", async () => {
+    stub = stubRsvpClient(() => ({ data: null, error: { message: "refused", code: "EA001" } }));
+    const view = await mountControl(questioned());
+    await view.click("Chloe Mockingham");
+    await view.click("Going");
+    await view.click("Chicken");
+    await view.click("Save");
+    expect(view.alerts()).toEqual([REQUIRED]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks a short answer once, of whoever is saving, also when only someone else is going", async () => {
+    const view = await mountControl(questioned({ asks: { questions: [SONG, MEAL], foodNeeds: true } }));
+    await view.click("You");
+    await view.click("Chloe Mockingham");
+    await view.click("Going");
+    expect(Object.keys(view.fields())).toEqual([
+      "Food needs or allergies: Chloe",
+      "Favorite song · Required",
+      "Note to the hosts",
+    ]);
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    await view.type("Favorite song · Required", "Amazing Grace");
+    await view.click("Save");
+    expect(stub.writes).toEqual([
+      savedFrom(["c"], "yes", { _short_answers: [{ question_id: "song", answer: "Amazing Grace" }], _people: [named("c", "")] }),
+    ]);
+    expect(view.summary()).toEqual(["Going: Chloe"]);
+  });
+});
+
+describe("EventAnswer choices for others coming", () => {
+  const asks = { questions: [MEAL], foodNeeds: false };
+  const TOO_FEW = "Choose for each of your others coming.";
+  const TOO_MANY = "Choose for no more people than are coming.";
+
+  it("needs a choice for each on a required question", async () => {
+    const view = await mountControl(questioned({ asks, settings: ASKS }));
+    await view.click("Going");
+    await view.click("Chicken");
+    expect(view.text()).not.toContain("Increase Vegetarian");
+    await view.click("Increase Adults");
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    expect(view.alerts()).toEqual([TOO_FEW]);
+    expect(document.activeElement?.closest('[role="group"]')?.textContent).toContain("Chicken");
+    await view.click("Increase Vegetarian");
+    await view.click("Save");
+    expect(stub.writes).toEqual([
+      savedFrom(["me"], "yes", {
+        _others_adults: 1,
+        _others_kids: 0,
+        _childcare_kids: 0,
+        _people: [named("me", null, "chi")],
+        _others_choices: [{ choice_id: "chi", people: 0 }, { choice_id: "veg", people: 1 }],
+      }),
+    ]);
+  });
+
+  it("needs a choice for a kid as for an adult", async () => {
+    const view = await mountControl(questioned({ asks, settings: ASKS }));
+    await view.click("Going");
+    await view.click("Chicken");
+    await view.click("Increase Kids");
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    expect(view.alerts()).toEqual([TOO_FEW]);
+    await view.click("Increase Vegetarian");
+    await view.click("Save");
+    expect(stub.writes).toEqual([
+      savedFrom(["me"], "yes", {
+        _others_adults: 0,
+        _others_kids: 1,
+        _childcare_kids: 0,
+        _people: [named("me", null, "chi")],
+        _others_choices: [{ choice_id: "chi", people: 0 }, { choice_id: "veg", people: 1 }],
+      }),
+    ]);
+  });
+
+  it("refuses more choices than are coming once others go down", async () => {
+    const view = await mountControl(
+      questioned({
+        asks,
+        settings: ASKS,
+        statuses: { me: "yes" },
+        counts: counts(2, 0, 0),
+        details: { note: "", shortAnswers: {}, foodNeeds: null, choices: { meal: "chi" }, others: { veg: 2 } },
+      }),
+    );
+    await view.click("Change answer");
+    await view.click("Decrease Adults");
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    expect(view.alerts()).toEqual([TOO_MANY]);
+  });
+});
+
+describe("EventAnswer for someone with words but no answer", () => {
+  const details = { note: "Mine", shortAnswers: {}, foodNeeds: null, choices: {}, others: {} };
+  const written = (over = {}) => questioned({ asks: NO_ASKS, statuses: { me: null, c: "yes" }, details, ...over });
+
+  it("offers Change answer, and opens with only the member chosen, their note, and no answer to save", async () => {
+    const view = await mountControl(written());
+    expect(view.labels()).toEqual(["Change answer"]);
+    await view.click("Change answer");
+    expect(view.chosen()).toEqual(["You"]);
+    expect(view.pressed()).toEqual([]);
+    expect(view.fields()).toEqual({ "Note to the hosts": "Mine" });
+    expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Save")!.disabled).toBe(true);
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+  });
+
+  it("reaches the note after one tap that answered only for someone else", async () => {
+    const view = await open({});
+    await view.click("You");
+    await view.click("Chloe Mockingham");
+    await view.click("Going");
+    expect(stub.writes).toEqual([saved(["c"], "yes")]);
+    expect(view.labels()).toEqual(["Change answer"]);
+    await view.click("Change answer");
+    expect(view.chosen()).toEqual(["You"]);
+    await view.click("You");
+    await view.click("Chloe Mockingham");
+    await view.type("Note to the hosts", "Needs a ride");
+    await view.click("Save");
+    expect(stub.writes[1]).toEqual(savedFrom(["c"], "yes", { _note: "Needs a ride" }));
+  });
+
+  it("saves a new note through the household's answer and leaves the member without one", async () => {
+    const view = await mountControl(written());
+    await view.click("Change answer");
+    await view.click("You");
+    await view.click("Chloe Mockingham");
+    expect(view.pressed()).toEqual(["Going"]);
+    await view.type("Note to the hosts", "Changed");
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedFrom(["c"], "yes", { _note: "Changed" })]);
+    expect(view.summary()).toEqual(["Going: Chloe"]);
+    expect(view.labels()).toEqual(["Change answer"]);
+  });
+});
+
+describe("EventAnswer opened from a quick Going", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("picks Going for the member alone, hides the counts and sends none, then drops it from the address", async () => {
+    window.history.replaceState(null, "", "/g/b/calendar/e?occurrence=x&answer=yes");
+    const view = await mountControl(questioned({ settings: ASKS, counts: counts(1, 0, 1), goingPicked: true }));
+    expect(stub.writes).toEqual([]);
+    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.chosen()).toEqual(["You"]);
+    expect(view.text()).not.toContain("Others coming");
+    expect(view.text()).not.toContain("childcare");
+    await view.click("Chicken");
+    await view.click("Save");
+    expect(stub.writes).toEqual([savedFrom(["me"], "yes", { _people: [named("me", "", "chi")] })]);
+    expect(replace).toHaveBeenCalledWith("/g/b/calendar/e?occurrence=x", { scroll: false });
+  });
+
+  it("is ignored for someone already going", async () => {
+    const view = await mountControl(questioned({ statuses: { me: "yes" }, goingPicked: true }));
+    expect(view.labels()).toEqual(["Change answer"]);
   });
 });

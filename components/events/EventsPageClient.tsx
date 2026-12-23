@@ -45,6 +45,8 @@ interface EventsPageClientProps {
   allEvents: Event[];
   /** The viewer's replies, for every date the list can show. */
   replies: ReplyRow[];
+  /** The events whose quick Going opens their page; null when they couldn't be read. */
+  formEventIds: readonly string[] | null;
   userId: string;
   /** The org's zone, resolved by the server; every view formats in it. */
   timeZone: string;
@@ -63,7 +65,7 @@ async function requestToken(): Promise<TokenResult> {
   }
 }
 
-export function EventsPageClient({ groups, allEvents, replies, userId, timeZone }: EventsPageClientProps) {
+export function EventsPageClient({ groups, allEvents, replies, formEventIds, userId, timeZone }: EventsPageClientProps) {
   const router = useRouter();
   const [viewState, dispatch] = useReducer(
     calendarViewReducer,
@@ -297,6 +299,7 @@ export function EventsPageClient({ groups, allEvents, replies, userId, timeZone 
           groups={groups}
           events={upcomingVisible}
           replies={replies}
+          formEventIds={formEventIds}
           userId={userId}
           createHref={listCreateHref}
           timeZone={timeZone}

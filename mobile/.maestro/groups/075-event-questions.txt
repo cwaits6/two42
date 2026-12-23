@@ -1,0 +1,4 @@
+# An event that asks a required question and about food needs: Going from the
+# list opens it to be answered, and its host sees what everyone said and edits
+# what it asks. Only someone who leads the group sees the host's part.
+pr|event-questions-leader|event-questions.yaml|leader

@@ -218,7 +218,7 @@ for (const viewport of [PHONE, DESKTOP]) {
         await expect(page.getByRole("group", { name: "Your reply" })).toBeVisible();
         await expect(heading(page)).toHaveCount(0);
         const no = page.getByRole("group", { name: "Your reply" }).getByRole("button", { name: "Can't go" });
-        const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_set"));
+        const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_answer_set"));
         await no.click();
         // The event asks for others coming, so an answer waits for Save.
         await page.getByRole("button", { name: "Save", exact: true }).click();

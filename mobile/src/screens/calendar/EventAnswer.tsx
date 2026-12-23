@@ -1,8 +1,9 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { ReplySummary, RsvpStatus } from "@/data/types";
-import { countsLines, type HeadCountSettings } from "@/shared/headCounts";
-import { householdOrder, householdSummary } from "@/shared/householdReply";
+import { ANSWER_REQUIRED } from "@/shared/answerDetails";
+import { asksWithGoing, countsLines, type HeadCountSettings } from "@/shared/headCounts";
+import { firstName, householdOrder, householdSummary } from "@/shared/householdReply";
 import { displayName } from "@/shared/names";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -10,6 +11,7 @@ import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
 
 import { AnswerCounts } from "./AnswerCounts";
+import { AnswerDetails } from "./AnswerDetails";
 import { heldStatuses } from "./householdReplies";
 import { useAnswerDraft, type SaveAnswer } from "./useAnswerDraft";
 
@@ -23,7 +25,8 @@ const CHOICES: { status: RsvpStatus; label: string }[] = [
  * The answer on an event's page: who the reply is for, when there is anyone
  * else to choose, the reply itself, and what the household has answered. The
  * chosen answer carries a check mark, never color alone. When the event asks
- * for anything with Going, an answer waits for Save and the block then folds.
+ * for anything, or once the block is opened again, an answer waits for Save.
+ * The block folds once the member has answered.
  */
 export function EventAnswer({
   replies,
@@ -31,7 +34,9 @@ export function EventAnswer({
   chosenIds,
   saving,
   settings,
+  goingPicked = false,
   onToggle,
+  onChooseOnlySelf,
   onSave,
 }: {
   replies: ReplySummary;
@@ -40,16 +45,22 @@ export function EventAnswer({
   /** The answer being saved, or none. */
   saving: RsvpStatus | null;
   settings: HeadCountSettings;
+  /** Opened by a quick Going: it is picked and its fields are open, and nothing is saved. */
+  goingPicked?: boolean;
   onToggle: (id: string) => void;
+  onChooseOnlySelf: () => void;
   onSave: SaveAnswer;
 }) {
   const statuses = heldStatuses(replies, viewerId);
-  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: !!saving, onSave });
+  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: !!saving, goingPicked, onSave, onChooseOnlySelf });
   const shown = draft.status;
   const nobody = chosenIds.length === 0;
   const off = !!saving || nobody;
   const summary = householdSummary(statuses, viewerId, replies.household);
   const label = (status: RsvpStatus) => CHOICES.find((c) => c.status === status)!.label;
+  const answerFor = householdOrder(replies.household, viewerId)
+    .filter((person) => chosenIds.includes(person.id))
+    .map((person) => ({ id: person.id, name: person.id === viewerId ? "You" : firstName(person) }));
   if (draft.folded) {
     return (
       <View style={styles.stack} testID="answer-folded">
@@ -131,11 +142,32 @@ export function EventAnswer({
         })}
       </View>
       {nobody ? <Text variant="callout">Choose who this reply is for.</Text> : null}
-      {draft.on && !nobody && shown === "yes" ? (
-        <AnswerCounts settings={settings} counts={draft.counts} errors={draft.errors} onChange={draft.setCounts} disabled={!!saving} />
+      {draft.fieldsOpen && shown === "yes" && asksWithGoing(draft.settings) ? (
+        <AnswerCounts settings={draft.settings} counts={draft.counts} errors={draft.errors} onChange={draft.setCounts} disabled={!!saving} />
       ) : null}
-      {draft.on && !nobody && shown ? (
-        <Button label="Save" busy={!!saving} onPress={draft.save} testID="event-save-answer" />
+      {draft.fieldsOpen ? (
+        <AnswerDetails
+          asks={draft.asks}
+          details={draft.details}
+          onChange={draft.setDetails}
+          people={answerFor}
+          viewerId={viewerId}
+          othersComing={draft.othersComing}
+          going={shown === "yes"}
+          prefilled={draft.prefilled}
+          missing={draft.missing}
+          othersErrors={draft.othersErrors}
+          disabled={!!saving}
+        />
+      ) : null}
+      {/* The question itself may be scrolled away, so what stops Save is said beside it too. */}
+      {draft.missing.length > 0 ? (
+        <Text variant="callout" color={colors.danger}>
+          {ANSWER_REQUIRED}
+        </Text>
+      ) : null}
+      {draft.fieldsOpen ? (
+        <Button label="Save" busy={!!saving} disabled={!shown} onPress={draft.save} testID="event-save-answer" />
       ) : null}
       {summary.length > 0 ? (
         <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
