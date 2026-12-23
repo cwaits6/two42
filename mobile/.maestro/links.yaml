@@ -93,9 +93,9 @@ appId: app.two42.mobile
 - runFlow:
     file: open-link.yaml
     env:
-      LINK: "two42://g/c0000000-0000-0000-0000-00000000000a/calendar/e0000000-0000-0000-0000-000000000003?reply=maybe"
+      LINK: "two42://g/c0000000-0000-0000-0000-00000000000b/calendar/e0000000-0000-0000-0000-00000000000a?reply=maybe"
 - extendedWaitUntil:
-    visible: "Potluck Dinner"
+    visible: "Harvest Picnic"
     timeout: 30000
 - scrollUntilVisible:
     element:

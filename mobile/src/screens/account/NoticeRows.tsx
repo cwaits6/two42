@@ -83,5 +83,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: MIN_TARGET },
   text: { flex: 1, gap: 2 },
   column: { minWidth: 68, alignItems: "center", justifyContent: "center", minHeight: MIN_TARGET },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  rule: { height: 1, marginVertical: space.md, backgroundColor: colors.hairline },
 });
