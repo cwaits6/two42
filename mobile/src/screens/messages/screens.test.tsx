@@ -46,7 +46,10 @@ jest.mock("expo-blur", () => ({ BlurView: () => null }));
 jest.mock("expo-media-library", () => ({ requestPermissionsAsync: jest.fn(), Asset: { create: jest.fn() } }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("@/ui/Avatar", () => ({ Avatar: () => null }));
-jest.mock("@/ui/Icon", () => ({ Icon: () => null }));
+jest.mock("@/ui/Icon", () => {
+  const { View } = jest.requireActual("react-native");
+  return { Icon: ({ name }: { name: string }) => <View testID={`icon-${name}`} /> };
+});
 jest.mock("@/ui/reactions/reactionUsage", () => ({
   reactionUsage: {
     held: () => null,
@@ -239,7 +242,9 @@ describe("a conversation", () => {
     const { conversation } = open(view({ kind, messages: [message("m1"), message("m2")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
     expect(screen.getAllByText("Messages are end-to-end encrypted")).toHaveLength(1);
-    expect(within(screen.getByTestId("conversation-encrypted")).getByText("Messages are end-to-end encrypted")).toBeTruthy();
+    const line = within(screen.getByTestId("conversation-encrypted"));
+    expect(line.getByText("Messages are end-to-end encrypted")).toBeTruthy();
+    expect(line.getByTestId("icon-lock")).toBeTruthy();
     expect(screen.queryByText(/OpenMLS/)).toBeNull();
     expect(screen.queryByText("Messages before you joined aren’t shown")).toBeNull();
   });
@@ -395,7 +400,9 @@ describe("a group's chat and a team's chat", () => {
   it.each(["group", "team"] as const)("says in one line, to someone who joined a %s's chat late, that earlier messages aren't shown and chats are encrypted", async (kind) => {
     const { conversation } = open(view({ kind, title: "Thursday Group", people: [ann, bo], joinedLate: true, messages: [message("m1")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
-    expect(screen.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted.")).toBeTruthy();
+    const line = within(screen.getByTestId("conversation-joined-late"));
+    expect(line.getByText("Messages before you joined aren’t shown. Chats are end-to-end encrypted.")).toBeTruthy();
+    expect(line.getByTestId("icon-lock")).toBeTruthy();
     expect(screen.queryByText(/OpenMLS/)).toBeNull();
     expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
   });
@@ -837,7 +844,9 @@ describe("a conversation's details", () => {
   it.each(["direct", "chat", "group", "team"] as const)("says only that a %s conversation is end-to-end encrypted", async (kind) => {
     const { conversation } = open(view({ kind }));
     await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={jest.fn()} />);
-    expect(within(screen.getByTestId("details-encrypted")).getByText("End-to-end encrypted")).toBeTruthy();
+    const line = within(screen.getByTestId("details-encrypted"));
+    expect(line.getByText("End-to-end encrypted")).toBeTruthy();
+    expect(line.getByTestId("icon-lock")).toBeTruthy();
     expect(screen.queryByText(/OpenMLS/)).toBeNull();
     expect(screen.getAllByText(/encrypt|two42|can read|can see/i)).toHaveLength(1);
   });
