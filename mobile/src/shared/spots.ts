@@ -1,7 +1,7 @@
 // Copied from lib/events/spots.ts in the web app; keep the two in step.
 import type { CountsRow } from "./headCounts";
 import type { ReplyKey } from "./replies";
-import { formatEventTime, formatInZone, isoToLocalInput, localToUTCISO } from "./zone";
+import { dayKey, formatEventTime, formatInZone, isoToLocalInput, localToUTCISO } from "./zone";
 import type { RsvpStatus } from "@/data/types";
 
 export const SPOT_LIMIT_LABEL = "Limit spots";
@@ -110,6 +110,25 @@ export function dateSpots(
     isHost: read.hostedIds.includes(key.eventId),
     positions: read.positions.filter(here),
   };
+}
+
+/**
+ * The days to ask `event_spots()` for, for the dates shown from `from` to `to`. A date moved into them
+ * keeps its spots under the day it stood on, however far away that is.
+ */
+export function spotDays(
+  events: readonly { start_time: string; series_occurrence_date: string | null }[],
+  { from, to }: { from: string; to: string },
+  timeZone: string,
+): { from: string; to: string } {
+  const days = [from, to];
+  for (const { start_time, series_occurrence_date } of events) {
+    if (!series_occurrence_date) continue;
+    const shown = dayKey(start_time, timeZone);
+    if (shown >= from && shown <= to) days.push(dayKey(series_occurrence_date, timeZone));
+  }
+  days.sort();
+  return { from: days[0], to: days[days.length - 1] };
 }
 
 export const spotsLine = (left: number): string =>

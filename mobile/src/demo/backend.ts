@@ -1695,14 +1695,19 @@ export function createDemoBackend(): Backend {
       if (!anchor) return null;
       const now = new Date();
       const span = occurrenceWindow(occurrence, now);
-      const dates = anchor.recurrence_frequency
-        ? expandOccurrences(anchor, ZONE, buildExceptionMap(events, ZONE).get(anchor.id), span.to, span.from)
-        : [anchor];
+      const editedOn = new Map(
+        events.flatMap((e) => (e.series_id === anchor.id && e.series_occurrence_date ? [[dayKey(e.series_occurrence_date, ZONE), e] as const] : [])),
+      );
+      const cancelledDays = new Set([...editedOn].flatMap(([day, e]) => (e.is_cancelled ? [day] : [])));
+      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, cancelledDays, span.to, span.from) : [anchor];
       const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
-      const shown = wanted
+      // A date edited on its own is its own row, shown in place of the series date.
+      const showing = (d: Event) => (anchor.recurrence_frequency && editedOn.get(dayKey(d.start_time, ZONE))) || d;
+      const date = wanted
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
-        : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
-      if (!shown) return null;
+        : (dates.find((d) => new Date(showing(d).start_time) >= now) ?? anchor);
+      if (!date) return null;
+      const shown = showing(date);
       // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
       // its answers are asked for.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;

@@ -52,9 +52,11 @@ export async function loadHomeCards(
       .select("*")
       .eq("org_id", orgId)
       .in("group_id", groupIds)
+      // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
       .or(
         `start_time.gte.${windowStartISO},` +
-          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${windowStartISO}))`
+          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${windowStartISO})),` +
+          `series_occurrence_date.gte.${windowStartISO}`
       )
       .order("start_time", { ascending: true })
       .limit(500),

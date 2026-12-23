@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
-import { isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
+import { occurrenceEndTime } from "@/lib/recurrence";
+import { isoToLocalInput, localToUTCISO, localToUTCISOAfter } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 
 type Times = { start: string; end: string };
@@ -47,14 +48,36 @@ export function everyDateTimeChanges(
   const instant = (typed: string, changed: boolean, stored: string | null | undefined) =>
     new Date(!changed && stored ? stored : localToUTCISO(typed, timeZone)).getTime();
   const elapsed = (end: string) => {
-    const length = instant(end, endChanged, loaded.endAt) - instant(values.start, startChanged, loaded.startAt);
-    // The form only takes a later end, so this is a typed end in the repeated autumn hour read as its first.
-    return length > 0 ? length : length + 3_600_000;
+    const from = instant(values.start, startChanged, loaded.startAt);
+    const to = instant(end, endChanged, loaded.endAt);
+    // The form only takes a later end, so an earlier instant is a typed end in an autumn repeat read as its first.
+    return (to > from ? to : Date.parse(localToUTCISOAfter(end, timeZone, from))) - from;
   };
   return {
     ...(startChanged ? { start_time: startTime } : {}),
     ...(startChanged || endChanged
       ? { end_time: values.end ? new Date(new Date(startTime).getTime() + elapsed(values.end)).toISOString() : null }
       : {}),
+  };
+}
+
+/**
+ * The start and end a This date only save stores. A time the leader left alone keeps the date's own
+ * instant. `shownEnd` is the end the form opened with: a suggested hour when the date has no later end
+ * of its own, which counts as typed only once the start changes with it.
+ */
+export function oneDateTimes(
+  values: Times,
+  loaded: LoadedTimes,
+  shownEnd: string,
+  timeZone: string,
+  series: Pick<Event, "start_time" | "end_time">,
+  occurrenceISO: string
+): { start_time: string; end_time: string | null } {
+  const shown = { ...loaded, end: shownEnd, endAt: shownEnd === loaded.end ? loaded.endAt : undefined };
+  return {
+    start_time: new Date(occurrenceISO).toISOString(),
+    end_time: occurrenceEndTime(series, occurrenceISO),
+    ...everyDateTimeChanges(values, shown, timeZone, occurrenceISO),
   };
 }

@@ -100,6 +100,18 @@ describe("the event open beside the calendar", () => {
     expect(result.current.shown).toBe(moved);
   });
 
+  it("follows a date saved on its own to its new time, not to the event's nearest other date", async () => {
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
+      initialProps: { events: [klass] },
+    });
+    await act(async () => result.current.open(klass));
+    await act(async () => publishEventChange("saved"));
+    const next = { ...klass, start_time: "2099-03-07T00:00:00Z" } as Event;
+    const alone = { ...klass, id: "x1", series_id: "c1", series_occurrence_date: "2099-03-06T00:00:00+00:00", start_time: "2099-03-09T00:00:00Z" } as Event;
+    await rerender({ events: [next, alone] });
+    expect(result.current.shown).toBe(alone);
+  });
+
   it("keeps a date open from another period after a change elsewhere", async () => {
     const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
       initialProps: { events: [klass] },

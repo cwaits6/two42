@@ -14,6 +14,7 @@ import {
   replyRules,
   SPOT_LIMIT_ERROR,
   spotColumns,
+  spotDays,
   spotDraftOf,
   spotErrors,
   spotsLine,
@@ -34,6 +35,28 @@ const place = (profile_id: string, position: number, over: Partial<PositionRow> 
   position,
   from_series: false,
   ...over,
+});
+
+describe("spotDays", () => {
+  const week = { from: "2031-10-31", to: "2031-11-09" };
+  const moved = (from: string, to: string) => ({ start_time: `${to}T23:00:00Z`, series_occurrence_date: `${from}T23:00:00Z` });
+
+  it("reaches back and ahead to the day each moved date in the range stood on", () => {
+    expect(spotDays([moved("2032-01-20", "2031-11-05")], week, ZONE)).toEqual({ from: "2031-10-31", to: "2032-01-20" });
+    expect(spotDays([moved("2031-08-05", "2031-11-05")], week, ZONE)).toEqual({ from: "2031-08-05", to: "2031-11-09" });
+  });
+
+  it("stays as it is for a date moved out of the range, and for one that never moved", () => {
+    const own = { start_time: "2032-02-01T23:00:00Z", series_occurrence_date: null };
+    expect(spotDays([moved("2031-11-05", "2032-01-20"), own], week, ZONE)).toEqual(week);
+    expect(spotDays([moved("2031-08-05", "2032-01-20")], week, ZONE)).toEqual(week);
+    expect(spotDays([moved("2032-01-20", "2031-08-05")], week, ZONE)).toEqual(week);
+  });
+
+  it("counts days in the church's zone", () => {
+    const late = { start_time: "2031-11-05T23:00:00Z", series_occurrence_date: "2032-01-21T02:00:00Z" };
+    expect(spotDays([late], week, ZONE).to).toBe("2032-01-20");
+  });
 });
 
 describe("dateSpots", () => {

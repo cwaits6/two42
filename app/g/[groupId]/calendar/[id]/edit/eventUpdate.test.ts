@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { everyDateTimeChanges, isMovedDate, rebase } from "./eventUpdate";
+import { everyDateTimeChanges, isMovedDate, oneDateTimes, rebase } from "./eventUpdate";
 
 const CHICAGO = "America/Chicago";
 
@@ -114,6 +114,89 @@ describe("everyDateTimeChanges opened on the event itself", () => {
     expect(
       everyDateTimeChanges({ start: "2027-03-03T18:30", end: "2027-03-03T20:00" }, loaded, CHICAGO, null)
     ).toEqual({ start_time: "2027-03-04T00:30:00.000Z" });
+  });
+});
+
+describe("oneDateTimes", () => {
+  // Weekly from 3 March 2027, 7 to 8 pm CST, opened from 17 March, after the spring change.
+  const weekly = { start_time: springSeriesStart, end_time: "2027-03-04T02:00:00.000Z" };
+  const opened = "2027-03-18T00:00:00.000Z";
+  const loaded = { ...springOpened, startAt: opened, endAt: "2027-03-18T01:00:00.000Z" };
+  const save = (values: Partial<typeof springOpened>) =>
+    oneDateTimes({ ...springOpened, ...values }, loaded, loaded.end, CHICAGO, weekly, opened);
+
+  it("saves both times as typed on the church's clock", () => {
+    expect(save({ start: "2027-03-17T18:00", end: "2027-03-17T19:30" })).toEqual({
+      start_time: "2027-03-17T23:00:00.000Z",
+      end_time: "2027-03-18T00:30:00.000Z",
+    });
+  });
+
+  it("saves another day, in the past or past midnight", () => {
+    expect(save({ start: "2027-03-18T18:00", end: "2027-03-19T00:30" })).toEqual({
+      start_time: "2027-03-18T23:00:00.000Z",
+      end_time: "2027-03-19T05:30:00.000Z",
+    });
+    expect(save({ start: "2026-01-07T18:00", end: "2026-01-07T19:00" })).toEqual({
+      start_time: "2026-01-08T00:00:00.000Z",
+      end_time: "2026-01-08T01:00:00.000Z",
+    });
+  });
+
+  it("keeps the time that was not changed", () => {
+    expect(save({ end: "2027-03-17T21:00" })).toEqual({ start_time: opened, end_time: "2027-03-18T02:00:00.000Z" });
+    expect(save({ start: "2027-03-17T18:00" })).toEqual({
+      start_time: "2027-03-17T23:00:00.000Z",
+      end_time: "2027-03-18T01:00:00.000Z",
+    });
+    expect(save({})).toEqual({ start_time: opened, end_time: "2027-03-18T01:00:00.000Z" });
+  });
+
+  it("saves no end time when it is emptied", () => {
+    expect(save({ end: "" })).toEqual({ start_time: opened, end_time: null });
+  });
+
+  it("keeps a date with no end time without one, and saves the end a new start suggests", () => {
+    const open = { ...weekly, end_time: null };
+    const bare = { start: loaded.start, end: "", startAt: opened, endAt: null };
+    expect(oneDateTimes({ start: loaded.start, end: "" }, bare, "", CHICAGO, open, opened)).toEqual({ start_time: opened, end_time: null });
+    expect(
+      oneDateTimes({ start: "2027-03-17T18:00", end: "2027-03-17T19:00" }, bare, "", CHICAGO, open, opened)
+    ).toEqual({ start_time: "2027-03-17T23:00:00.000Z", end_time: "2027-03-18T00:00:00.000Z" });
+  });
+
+  it("leaves a stored end that is no later than the start alone until a time changes", () => {
+    const flat = { ...weekly, end_time: weekly.start_time };
+    const same = { start: loaded.start, end: loaded.start, startAt: opened, endAt: opened };
+    const suggested = "2027-03-17T20:00";
+    expect(oneDateTimes({ start: loaded.start, end: suggested }, same, suggested, CHICAGO, flat, opened)).toEqual({
+      start_time: opened,
+      end_time: opened,
+    });
+    expect(oneDateTimes({ start: "2027-03-17T19:15", end: suggested }, same, suggested, CHICAGO, flat, opened)).toEqual({
+      start_time: "2027-03-18T00:15:00.000Z",
+      end_time: "2027-03-18T01:00:00.000Z",
+    });
+  });
+
+  it("reads a typed end in the repeated autumn hour as after a start in its second pass", () => {
+    const second = "2027-11-07T07:15:00.000Z";
+    const autumn = { start_time: second, end_time: "2027-11-07T07:20:00.000Z" };
+    const at = { start: "2027-11-07T01:15", end: "2027-11-07T01:20", startAt: second, endAt: autumn.end_time };
+    expect(oneDateTimes({ ...at, end: "2027-11-07T01:30" }, at, at.end, CHICAGO, autumn, second)).toEqual({
+      start_time: second,
+      end_time: "2027-11-07T07:30:00.000Z",
+    });
+  });
+
+  it("keeps a typed end in a repeat shorter than an hour", () => {
+    const second = "2027-04-03T15:05:00.000Z";
+    const autumn = { start_time: second, end_time: "2027-04-03T15:10:00.000Z" };
+    const at = { start: "2027-04-04T01:35", end: "2027-04-04T01:40", startAt: second, endAt: autumn.end_time };
+    expect(oneDateTimes({ ...at, end: "2027-04-04T01:50" }, at, at.end, "Australia/Lord_Howe", autumn, second)).toEqual({
+      start_time: second,
+      end_time: "2027-04-03T15:20:00.000Z",
+    });
   });
 });
 

@@ -61,7 +61,7 @@ import type { Event } from "@/lib/types";
 import { CoHostsSection } from "./CoHostsSection";
 import { DeleteEventDialog } from "./DeleteEventDialog";
 import { cancelMovedDate, cancelOccurrence, deleteEvent } from "./deleteEvent";
-import { everyDateTimeChanges, isMovedDate } from "./eventUpdate";
+import { everyDateTimeChanges, isMovedDate, oneDateTimes } from "./eventUpdate";
 
 type EditScope = "all" | "this";
 
@@ -138,9 +138,8 @@ export function EditEventForm({
   const [spots, setSpots] = useState(() => spotDraftOf(event, timeZone));
   const [location, setLocation] = useState(event.location ?? "");
   const [startTime, setStartTime] = useState(loaded.start);
-  const [endTime, setEndTime] = useState(() =>
-    isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)
-  );
+  const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
+  const [endTime, setEndTime] = useState(shownEnd);
   const [meetingUrl, setMeetingUrl] = useState(event.meeting_url ?? "");
   const [meetingId, setMeetingId] = useState(event.meeting_id ?? "");
   const [meetingPasscode, setMeetingPasscode] = useState(event.meeting_passcode ?? "");
@@ -303,8 +302,7 @@ export function EditEventForm({
         title,
         description,
         location: nextLocation || null,
-        start_time: new Date(occurrenceISO).toISOString(),
-        end_time: occurrenceEndTime(event, occurrenceISO),
+        ...oneDateTimes({ start: startTime, end: endTime }, loaded, shownEnd, timeZone, event, occurrenceISO),
         group_id: groupId,
         calendar_id: event.calendar_id,
         is_rsvp_enabled: isRsvpEnabled,

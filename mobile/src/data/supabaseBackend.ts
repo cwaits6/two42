@@ -543,7 +543,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const recentFrom = lookbackStart(now, endedGraceMs).toISOString();
       const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
       // Older rows are read apart so a long history can't push upcoming dates past the row limit:
-      // live series anchors, and edited dates whose series date is still ahead. A series that ended
+      // live series anchors, and edited dates whose series date is still ahead. One moved more than a year
+      // ahead is read here too, since its row takes the series date off. A series that ended
       // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
       const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
         const rows: Event[] = [];
@@ -553,7 +554,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             .select(EVENT_COLUMNS)
             .eq("org_id", viewer.orgId)
             .eq("group_id", groupId)
-            .lt("start_time", recentFrom)
+            .or(`start_time.lt.${recentFrom},start_time.gt.${yearAhead.toISOString()}`)
             .or(
               `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
             )
@@ -625,18 +626,22 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         // A date asked for by name is that date or nothing: once cancelled, another date would
         // take its replies and calendar export.
         const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
+        const showing = (date: Event) => {
+          const day = dayKey(date.start_time, viewer.timeZone);
+          const replacement = editedRows.find(
+            (row) =>
+              !row.is_cancelled &&
+              row.series_occurrence_date &&
+              dayKey(row.series_occurrence_date, viewer.timeZone) === day,
+          );
+          return replacement ?? date;
+        };
+        // The next date is judged by the time it shows: one moved into the past is over.
         const shown = wanted
           ? dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)
-          : (dates.find((date) => new Date(date.start_time) >= now) ?? event);
+          : (dates.find((date) => new Date(showing(date).start_time) >= now) ?? event);
         if (!shown) return null;
-        const shownDay = dayKey(shown.start_time, viewer.timeZone);
-        const replacement = editedRows.find(
-          (row) =>
-            !row.is_cancelled &&
-            row.series_occurrence_date &&
-            dayKey(row.series_occurrence_date, viewer.timeZone) === shownDay,
-        );
-        event = replacement ?? shown;
+        event = showing(shown);
       }
 
       // Every date is answered for the series, so the series must ask for RSVPs too.

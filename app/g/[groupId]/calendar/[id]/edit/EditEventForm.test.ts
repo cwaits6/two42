@@ -265,23 +265,23 @@ describe("EditEventForm on a moved date", () => {
   });
 });
 
+// Weekly from Wednesday 3 March 2027, 7 to 8 pm, opened from 17 March, after the spring change.
+const series = {
+  ...event,
+  start_time: "2027-03-04T01:00:00.000Z",
+  end_time: "2027-03-04T02:00:00.000Z",
+  recurrence_frequency: "weekly",
+  recurrence_interval: 1,
+  recurrence_end_mode: "never",
+} as unknown as Event;
+
+function type(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  setter.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 describe("EditEventForm on every date of a repeating event", () => {
-  // Weekly from Wednesday 3 March 2027, 7 to 8 pm, opened from 17 March, after the spring change.
-  const series = {
-    ...event,
-    start_time: "2027-03-04T01:00:00.000Z",
-    end_time: "2027-03-04T02:00:00.000Z",
-    recurrence_frequency: "weekly",
-    recurrence_interval: 1,
-    recurrence_end_mode: "never",
-  } as unknown as Event;
-
-  function type(input: HTMLInputElement, value: string) {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    setter.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
   it("keeps the series' first date when the time is changed from a later date", async () => {
     search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
     const { container, submit } = await mount(series);
@@ -316,6 +316,84 @@ describe("EditEventForm on every date of a repeating event", () => {
     const row = update.mock.calls[0][0] as Record<string, unknown>;
     expect(row).not.toHaveProperty("start_time");
     expect(row).not.toHaveProperty("end_time");
+  });
+});
+
+describe("EditEventForm on this date only", () => {
+  const date = "2027-03-18T00:00:00.000Z";
+  async function open(shown: Event = series) {
+    search = new URLSearchParams({ occurrence: date });
+    const form = await mount(shown);
+    await pickScope(form.container, "This date only");
+    const set = (id: "start_time" | "end_time" | "title", value: string) =>
+      act(async () => type(form.container.querySelector<HTMLInputElement>(`#${id}`)!, value));
+    return { ...form, set };
+  }
+  const saved = () => {
+    expect(insert).toHaveBeenCalledOnce();
+    expect(update).not.toHaveBeenCalled();
+    return insert.mock.calls[0][0];
+  };
+
+  it("saves the new start and end in one save, with the date's original time on record", async () => {
+    const { set, submit } = await open();
+    await set("start_time", "2027-03-17T18:00");
+    await set("end_time", "2027-03-17T19:30");
+    await submit();
+    expect(saved()).toMatchObject({
+      start_time: "2027-03-17T23:00:00.000Z",
+      end_time: "2027-03-18T00:30:00.000Z",
+      series_id: "e1",
+      series_occurrence_date: date,
+    });
+  });
+
+  it("moves the date to another day", async () => {
+    const { set, submit } = await open();
+    await set("start_time", "2027-03-18T18:00");
+    await submit();
+    expect(saved()).toMatchObject({
+      start_time: "2027-03-18T23:00:00.000Z",
+      end_time: "2027-03-19T00:00:00.000Z",
+      series_occurrence_date: date,
+    });
+  });
+
+  it("keeps both times when only the title changes", async () => {
+    const { set, submit } = await open();
+    await set("title", "Supper outside");
+    await submit();
+    expect(saved()).toMatchObject({ title: "Supper outside", start_time: date, end_time: "2027-03-18T01:00:00.000Z" });
+  });
+
+  it("keeps a date without an end time that way", async () => {
+    const { submit } = await open({ ...series, end_time: null });
+    await submit();
+    expect(saved()).toMatchObject({ start_time: date, end_time: null });
+  });
+
+  it("never saves the end it suggested for a date with no later end of its own", async () => {
+    const { container, set, submit } = await open({ ...series, end_time: series.start_time });
+    expect(container.querySelector<HTMLInputElement>("#end_time")!.value).toBe("2027-03-17T20:00");
+    await set("title", "Supper outside");
+    await submit();
+    expect(saved()).toMatchObject({ start_time: date, end_time: date });
+  });
+
+  it("saves no end time once it is emptied", async () => {
+    const { set, submit } = await open();
+    await set("end_time", "");
+    await submit();
+    expect(saved()).toMatchObject({ start_time: date, end_time: null });
+  });
+
+  it("refuses an end before the start and saves nothing", async () => {
+    const { container, set, submit } = await open();
+    await set("end_time", "2027-03-17T18:00");
+    await submit();
+    expect(container.textContent).toContain("Enter an end time after the start time.");
+    expect(insert).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 });
 

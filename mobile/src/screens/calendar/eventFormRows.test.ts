@@ -243,7 +243,7 @@ describe("Edit event", () => {
     const values = editEventValues({ ...series, show_attendee_list: false }, loaded, null, ZONE);
     expect(values.showAttendees).toBe(false);
     expect(eventUpdate(series, values, loaded, ZONE, false).show_attendee_list).toBe(false);
-    expect("show_attendee_list" in dateOnlyRow(series, occurrence, values, "g1")).toBe(false);
+    expect("show_attendee_list" in dateOnlyRow(series, occurrence, values, "g1", ZONE)).toBe(false);
     expect("show_attendee_list" in eventUpdate({ ...series, series_id: "s0" }, values, loaded, ZONE, false)).toBe(false);
   });
 
@@ -260,7 +260,7 @@ describe("Edit event", () => {
   it("saves this date only as the web's row of its own, at the date's times", () => {
     const loaded = loadedTimes(series, occurrence, ZONE);
     const values = { ...editEventValues(series, loaded, null, ZONE), title: "Study at the park", location: "Park" };
-    expect(dateOnlyRow(series, occurrence, values, "g1")).toEqual({
+    expect(dateOnlyRow(series, occurrence, values, "g1", ZONE)).toEqual({
       title: "Study at the park",
       description: "Bring a Bible.",
       location: "Park",
@@ -279,6 +279,57 @@ describe("Edit event", () => {
     });
   });
 
+  describe("the times This date only saves", () => {
+    const save = (values: Partial<EventFormValues>, from: EditableEvent = series, date = occurrence) => {
+      const initial = editEventValues(from, loadedTimes(from, date, ZONE), null, ZONE);
+      const row = dateOnlyRow(from, date, { ...initial, ...values }, "g1", ZONE);
+      expect(row.series_occurrence_date).toBe(date);
+      return [row.start_time, row.end_time];
+    };
+
+    it("are the ones typed, on the church's clock after a clock change", () => {
+      expect(save({ start: "2027-03-17T18:00", end: "2027-03-17T19:30" })).toEqual(["2027-03-17T23:00:00.000Z", "2027-03-18T00:30:00.000Z"]);
+    });
+
+    it("can be on another day, and end after midnight", () => {
+      expect(save({ start: "2027-03-18T18:00", end: "2027-03-19T00:30" })).toEqual(["2027-03-18T23:00:00.000Z", "2027-03-19T05:30:00.000Z"]);
+    });
+
+    it("keep the one that was not changed", () => {
+      expect(save({ end: "2027-03-17T22:00" })).toEqual([occurrence, "2027-03-18T03:00:00.000Z"]);
+      expect(save({ start: "2027-03-17T19:00" })).toEqual(["2027-03-18T00:00:00.000Z", "2027-03-18T02:30:00.000Z"]);
+      expect(save({ title: "Other" })).toEqual([occurrence, "2027-03-18T02:30:00.000Z"]);
+    });
+
+    it("have no end when the date has none, until a new start suggests one", () => {
+      const open = { ...series, end_time: null };
+      expect(save({ title: "Other" }, open)).toEqual([occurrence, null]);
+      const values = withStart(editEventValues(open, loadedTimes(open, occurrence, ZONE), null, ZONE), "2027-03-17T19:00", true);
+      expect(save(values, open)).toEqual(["2027-03-18T00:00:00.000Z", "2027-03-18T01:00:00.000Z"]);
+    });
+
+    it("leave a stored end no later than the start alone until a time changes", () => {
+      const flat = { ...series, end_time: series.start_time };
+      expect(save({ title: "Other" }, flat)).toEqual([occurrence, occurrence]);
+      expect(save({ start: "2027-03-17T20:15" }, flat)).toEqual(["2027-03-18T01:15:00.000Z", "2027-03-18T02:00:00.000Z"]);
+    });
+
+    it("read an end typed in the repeated autumn hour as after a start in its second pass", () => {
+      const second = "2027-11-07T07:15:00.000Z";
+      const autumn = { ...series, start_time: second, end_time: "2027-11-07T07:20:00.000Z" };
+      expect(save({ end: "2027-11-07T01:30" }, autumn, second)).toEqual([second, "2027-11-07T07:30:00.000Z"]);
+    });
+
+    it("keep a typed end in a repeat shorter than an hour", () => {
+      const second = "2027-04-03T15:05:00.000Z";
+      const autumn = { ...series, start_time: second, end_time: "2027-04-03T15:10:00.000Z" };
+      const zone = "Australia/Lord_Howe";
+      const initial = editEventValues(autumn, loadedTimes(autumn, second, zone), null, zone);
+      const row = dateOnlyRow(autumn, second, { ...initial, end: "2027-04-04T01:50" }, "g1", zone);
+      expect(row.end_time).toBe("2027-04-03T15:20:00.000Z");
+    });
+  });
+
   it("checks the meeting only when it is saved", () => {
     const values = { ...form(), meetingUrl: "http://x" };
     expect(editEventErrors(values, null)).toEqual({});
@@ -289,7 +340,7 @@ describe("Edit event", () => {
     const loaded = loadedTimes(series, occurrence, ZONE);
     const initial = editEventValues(series, loaded, null, ZONE);
     expect(everyDateOnlyChanges(series, { ...initial, title: "Other" }, initial, false)).toBe(false);
-    expect(everyDateOnlyChanges(series, { ...initial, start: "2027-03-17T18:00" }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, start: "2027-03-18T18:00", end: "2027-03-18T19:00" }, initial, false)).toBe(false);
     expect(everyDateOnlyChanges(series, { ...initial, showAttendees: false }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, initial, initial, true)).toBe(true);
@@ -312,7 +363,7 @@ describe("what a Going answer is asked for", () => {
     expect(eventUpdate(series, values, loaded, ZONE, false)).toMatchObject(asked);
     const oneDate = [
       eventUpdate({ ...series, series_id: "s1" }, values, loaded, ZONE, false),
-      dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1"),
+      dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1", ZONE),
     ];
     for (const row of oneDate) for (const column of Object.keys(asked)) expect(row).not.toHaveProperty(column);
   });
@@ -327,7 +378,7 @@ describe("questions and food needs", () => {
     expect(newEventRow(values, "g1", ZONE).ask_food_needs).toBe(true);
     expect(eventUpdate(series, values, loaded, ZONE, false).ask_food_needs).toBe(true);
     expect(eventUpdate({ ...series, series_id: "s1" }, values, loaded, ZONE, false)).not.toHaveProperty("ask_food_needs");
-    expect(dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1")).not.toHaveProperty("ask_food_needs");
+    expect(dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1", ZONE)).not.toHaveProperty("ask_food_needs");
   });
 
   it("starts from what is stored, and counts a change to either as one for every date", () => {
@@ -381,7 +432,7 @@ describe("a spot limit and a reply-by date", () => {
     const values = editEventValues(oneOff, loaded, null, ZONE);
     expect(values.spots).toEqual({ limit: "8", replyBy: "2027-03-02T17:00" });
     expect(eventUpdate(oneOff, values, loaded, ZONE, false)).toMatchObject({ spot_limit: 8, reply_by: oneOff.reply_by });
-    const oneDate = dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1");
+    const oneDate = dateOnlyRow(series, "2027-03-18T01:00:00.000Z", values, "g1", ZONE);
     for (const column of ["spot_limit", "reply_by"]) expect(oneDate).not.toHaveProperty(column);
     expect(everyDateOnlyChanges(series, { ...values, spots: { ...values.spots, limit: "9" } }, values, false)).toBe(true);
   });

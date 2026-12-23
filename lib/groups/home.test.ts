@@ -15,6 +15,7 @@ type Result = { data?: unknown[] | null; error: unknown };
 function makeClient(results: Record<string, Result>) {
   const eqs: Record<string, [string, unknown][]> = {};
   const ins: Record<string, [string, unknown][]> = {};
+  const ors: Record<string, string> = {};
   const client = {
     from(table: string) {
       eqs[table] = [];
@@ -29,7 +30,10 @@ function makeClient(results: Record<string, Result>) {
           ins[table].push([col, val]);
           return chain;
         },
-        or: () => chain,
+        or: (filter: string) => {
+          ors[table] = filter;
+          return chain;
+        },
         lte: () => chain,
         order: () => chain,
         limit: () => chain,
@@ -39,7 +43,7 @@ function makeClient(results: Record<string, Result>) {
       return chain;
     },
   } as unknown as SupabaseClient<Database>;
-  return { client, eqs, ins };
+  return { client, eqs, ins, ors };
 }
 
 const NOW = new Date("2026-10-09T12:00:00Z");
@@ -154,6 +158,27 @@ describe("loadHomeCards", () => {
     ]);
     expect(cards[0].announcementCount).toBe(0);
     expect(cards[0].prayerCount).toBe(0);
+  });
+
+  it("drops the old day of a date moved into the past, which it reads by that day", async () => {
+    const weekly = {
+      ...event("series", "2026-09-04T18:00:00Z"),
+      recurrence_frequency: "weekly",
+      recurrence_interval: 1,
+      recurrence_end_mode: "never",
+    };
+    const moved = { ...event("moved", "2026-10-01T18:00:00Z"), series_id: "series", series_occurrence_date: "2026-10-09T18:00:00Z" };
+    const { client, ors } = makeClient({
+      events: { data: [weekly, moved], error: null },
+      announcements: { data: [], error: null },
+      prayer_wall: { data: [], error: null },
+    });
+
+    const { thisWeek, cards } = await loadOrFail(client, [A, B]);
+
+    expect(ors.events.split(",").at(-1)).toBe("series_occurrence_date.gte.2026-10-08T12:00:00.000Z");
+    expect(thisWeek).toEqual([]);
+    expect(cards[0].nextEvent?.start_time).toBe("2026-10-16T18:00:00.000Z");
   });
 
   it("reports a failed read as null instead of an empty week and zero counts", async () => {

@@ -16,6 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 const { getSpotsRead } = await import("./eventSpots");
 
 const NOW = new Date("2031-11-01T12:00:00Z");
@@ -44,6 +45,12 @@ beforeEach(() => {
 });
 
 describe("getSpotsRead", () => {
+  it("asks for the day a date moved into its range stood on too", async () => {
+    const moved = { ...event("x"), series_id: "a", start_time: "2031-11-05T23:00:00Z", series_occurrence_date: "2032-01-20T23:00:00Z" };
+    await getSpotsRead([event("a", { spot_limit: 10 }), moved] as never, { from: "2031-11-01", to: "2031-11-30", now: NOW, isHost: () => null });
+    expect(calls[0]).toEqual({ fn: "event_spots", args: { _event_ids: ["a"], _from: "2031-11-01", _to: "2032-01-20" } });
+  });
+
   it("asks nothing for events with no limit and open replies", async () => {
     expect(await read([event("a"), event("b", { reply_by: "2031-11-05T12:00:00Z" })])).toEqual({ spots: [], positions: [], hostedIds: [] });
     expect(calls).toEqual([]);

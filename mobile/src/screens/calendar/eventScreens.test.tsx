@@ -292,13 +292,55 @@ describe("Edit event", () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
+  it("saves a new day and time for one date in the first save, and says nothing is left behind", async () => {
+    const sheet = chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent(screen.getByTestId("event-start"), "valueChange", {}, new Date("2027-03-18T23:00:00.000Z"));
+    await fireEvent(screen.getByTestId("event-end"), "valueChange", {}, new Date("2027-03-19T00:30:00.000Z"));
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0].message).toBe(
+      "You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date.",
+    );
+    expect(backend.saveEventDate).toHaveBeenCalledTimes(1);
+    expect(backend.saveEventDate).toHaveBeenCalledWith(
+      viewer,
+      expect.objectContaining({
+        start_time: "2027-03-18T23:00:00.000Z",
+        end_time: "2027-03-19T00:30:00.000Z",
+        series_id: "s1",
+        series_occurrence_date: occurrence,
+      }),
+    );
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses an end before the start of one date, asking nothing and saving nothing", async () => {
+    const sheet = chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent(screen.getByTestId("event-end"), "valueChange", {}, new Date("2027-03-18T00:00:00.000Z"));
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByText("Enter an end time after the start time.")).toBeTruthy();
+    expect(sheet).not.toHaveBeenCalled();
+    expect(backend.saveEventDate).not.toHaveBeenCalled();
+  });
+
+  it("says an online meeting change is saved only for every date, without naming the time", async () => {
+    const sheet = chooseFromSheet("Cancel");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent.changeText(screen.getByLabelText("Meeting link"), "https://example.zoom.us/j/1");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0].message).toBe(
+      "You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date. Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
+    );
+  });
+
   it("keeps head counts out of a save for one date, and says they are saved only for every date", async () => {
     const sheet = chooseFromSheet("This date only");
     await open(leader, { groupId: "g1", eventId: "s1", occurrence });
     await fireEvent(screen.getByLabelText("Ask for head counts"), "valueChange", true);
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toMatch(
-      / Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
+      / Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
     );
     expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("ask_head_counts");
     expect(backend.saveEvent).not.toHaveBeenCalled();

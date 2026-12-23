@@ -19,6 +19,12 @@ function nearestDate(events: readonly Event[], id: string, start: string): Event
   return events.filter((event) => event.id === id).reduce<Event | null>((best, event) => (best && away(best) <= away(event) ? best : event), null);
 }
 
+/** The row that replaced the series date `start` of `id` when that date was saved on its own. */
+function savedDate(events: readonly Event[], id: string, start: string): Event | null {
+  const at = Date.parse(start);
+  return events.find((event) => event.series_id === id && !!event.series_occurrence_date && Date.parse(event.series_occurrence_date) === at) ?? null;
+}
+
 /**
  * The event open beside the list on a wide window, or pushed on a narrow one.
  * The event itself is kept, not only its key, so it stays open and keeps its
@@ -26,7 +32,8 @@ function nearestDate(events: readonly Event[], id: string, start: string): Event
  * while the list still holds it, the list's copy is the one shown.
  * `loaded` is the list's read: once an event write on this phone lands in a new
  * one, an open date the list held and no longer does was deleted, and closes, or
- * was moved, and the selection follows to that event's nearest date.
+ * was moved, and the selection follows to the date saved on its own in its place,
+ * or else to that event's nearest date.
  */
 export function useEventSelection(routeGroupId: string, events: readonly Event[], groups: readonly GroupMembership[], loaded: unknown) {
   const [opened, setOpened] = useState<Event | null>(null);
@@ -53,7 +60,8 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
   if (changed && loaded && loaded !== changed.before) {
     setChanged(null);
     if (selection.selected === changed.key && !listed(changed.key)) {
-      const next = changed.change === "saved" ? nearestDate(events, ...splitKey(changed.key)) : null;
+      const [id, start] = splitKey(changed.key);
+      const next = changed.change === "saved" ? (savedDate(events, id, start) ?? nearestDate(events, id, start)) : null;
       setOpened(next);
       if (next) selection.open(occurrenceKey(next));
       else selection.clear();

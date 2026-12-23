@@ -16,7 +16,7 @@ type Failure = { code: string; details?: string };
  * A client that answers each table and function with its rows. Events come back with the columns asked for
  * and no others, one by its id, so a setting left out of a read is missing here as it would be in the app.
  */
-function clientWith(rows: Record<string, unknown>, failure: Failure | null = null) {
+function clientWith(rows: Record<string, unknown>, failure: Failure | null = null, calls: [string, unknown][] = []) {
   const query = (name: string) => {
     let from = 0;
     let single = false;
@@ -51,7 +51,10 @@ function clientWith(rows: Record<string, unknown>, failure: Failure | null = nul
   return {
     auth: { getSession: async () => ({ data: { session: null }, error: null }) },
     from: query,
-    rpc: (name: string) => (name === HIDDEN_RPC ? hiddenRpc() : query(name)),
+    rpc: (name: string, args: unknown) => {
+      calls.push([name, args]);
+      return name === HIDDEN_RPC ? hiddenRpc() : query(name);
+    },
   } as unknown as SupabaseClient;
 }
 
@@ -159,6 +162,17 @@ describe("Home", () => {
     const home = await createSupabaseBackend(clientWith(full)).groupHome(viewer, "g1");
     expect(home.events).toMatchObject([{ id: "e1", spot_limit: 1, reply_by: REPLY_BY }]);
     expect(home.spots).toEqual({ spots: full.event_spots, positions: [position], hostedIds: [] });
+  });
+});
+
+describe("Home with a date moved to this week from far away", () => {
+  it("asks for the spots of the day it stood on", async () => {
+    const stood = new Date(START.getTime() + 60 * 24 * 60 * 60 * 1000).toISOString();
+    const series = { ...event, recurrence_frequency: "monthly", recurrence_interval: 1, recurrence_end_mode: "never" };
+    const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: stood };
+    const calls: [string, unknown][] = [];
+    await createSupabaseBackend(clientWith({ ...full, events: [series, moved] }, null, calls)).groupHome(viewer, "g1");
+    expect(calls).toContainEqual(["event_spots", expect.objectContaining({ _to: stood.slice(0, 10) })]);
   });
 });
 
