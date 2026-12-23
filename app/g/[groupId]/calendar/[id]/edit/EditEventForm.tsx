@@ -24,6 +24,7 @@ import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { HeadCountFields } from "@/components/events/HeadCountFields";
+import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import {
@@ -42,6 +43,17 @@ import type { HeadCountSettings } from "@/lib/events/headCounts";
 import { countUpcomingOccurrences, occurrenceEndTime } from "@/lib/recurrence";
 import { formatEventDate, isoToLocalInput } from "@/lib/time/zone";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
+import {
+  DELETE_QUESTION_FAILED,
+  QUESTIONS_TITLE,
+  questionArgs,
+  questionErrors,
+  questionsChanged,
+  stillEmpty,
+  type EventQuestion,
+} from "@/lib/events/questions";
+import { ErrorState } from "@/components/states/ErrorState";
+import { logError } from "@/lib/log";
 import type { Event } from "@/lib/types";
 import { CoHostsSection } from "./CoHostsSection";
 import { DeleteEventDialog } from "./DeleteEventDialog";
@@ -83,6 +95,7 @@ export function EditEventForm({
   groupSharing,
   groupRemindersOff,
   coHosts,
+  questions: storedQuestions,
   canDelete,
 }: {
   groupId: string;
@@ -95,6 +108,8 @@ export function EditEventForm({
   groupRemindersOff: boolean;
   /** The event's co-hosts; null when they couldn't be loaded, or for a moved date, which has none of its own. */
   coHosts: CoHost[] | null;
+  /** What the event asks and which of it is answered; null when it couldn't be loaded, or for a moved date. */
+  questions: { asked: EventQuestion[]; answeredIds: string[] } | null;
   /** Whether the viewer deletes the event and changes its co-hosts; a co-host does neither. */
   canDelete: boolean;
 }) {
@@ -143,6 +158,20 @@ export function EditEventForm({
     setReadCoHosts(coHosts);
     setChangedCoHosts(null);
   }
+  const [questions, setQuestions] = useState<EventQuestion[]>(storedQuestions?.asked ?? []);
+  const [asksFoodNeeds, setAsksFoodNeeds] = useState(event.ask_food_needs ?? false);
+  const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
+  // A refused save means the questions changed since they were read, so the
+  // next read replaces what is on the form; any other read leaves it alone.
+  const [readQuestions, setReadQuestions] = useState(storedQuestions);
+  const [refused, setRefused] = useState(false);
+  if (storedQuestions !== readQuestions) {
+    setReadQuestions(storedQuestions);
+    if (storedQuestions && (refused || !readQuestions)) {
+      setQuestions(storedQuestions.asked);
+      setRefused(false);
+    }
+  }
   const [loading, setLoading] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>("all");
@@ -163,6 +192,42 @@ export function EditEventForm({
     if (focusTarget) document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
 
+  /** Stores the questions when they changed; false when that failed, and then nothing else saves. */
+  const saveQuestions = async (): Promise<boolean> => {
+    if (!isRsvpEnabled || !storedQuestions || !questionsChanged(questions, storedQuestions.asked)) return true;
+    const { error } = await supabase.rpc("event_questions_save", {
+      _event_id: eventId,
+      ...questionArgs(questions, storedQuestions.asked),
+    });
+    if (!error) return true;
+    logError("Failed to save the event's questions", error, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
+    // Someone answered since the form was read.
+    if (error.code === "EQ001" || error.code === "EQ002") {
+      setRefused(true);
+      router.refresh();
+    }
+    return false;
+  };
+
+  const deleteAnswered = async (id: string): Promise<boolean> => {
+    const { data, error } = await supabase
+      .from("event_questions")
+      .delete()
+      .eq("id", id)
+      .eq("event_id", eventId)
+      .select("id");
+    if (error || !data.length) {
+      logError("Failed to delete a question", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
+      toast.error(DELETE_QUESTION_FAILED);
+      // No row and no error: another host deleted it already.
+      if (!error) setRefused(true);
+      router.refresh();
+      return false;
+    }
+    router.refresh();
+    return true;
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -178,8 +243,11 @@ export function EditEventForm({
     if (!isSingleOccurrenceEdit && !event.series_id) {
       Object.assign(found, meetingFieldErrors(trimmedMeetingUrl, meetingId, meetingPasscode));
     }
+    const asksQuestions = isRsvpEnabled && !isSingleOccurrenceEdit && !event.series_id;
+    const foundInQuestions = asksQuestions ? questionErrors(questions) : {};
     setErrors(found);
-    const firstInvalid = Object.keys(found)[0];
+    setEmptyQuestions(foundInQuestions);
+    const firstInvalid = Object.keys(found)[0] ?? Object.keys(foundInQuestions)[0];
     if (firstInvalid) {
       setFocusTarget({ id: firstInvalid });
       return;
@@ -231,6 +299,12 @@ export function EditEventForm({
       return;
     }
 
+    if (asksQuestions && !(await saveQuestions())) {
+      setLoading(false);
+      toast.error(failureMessage("save the event"));
+      return;
+    }
+
     // Edit all events in the series (or a one-off / exception event). A
     // zero-row match is a stale or cross-group id, not a success.
     const timeChanges = everyDateTimeChanges(
@@ -262,7 +336,7 @@ export function EditEventForm({
               meeting_lead_minutes: Number(meetingLeadMinutes),
             }),
         ...(event.series_id || !sharingTouched ? {} : sharingColumns(ownSharing)),
-        ...(event.series_id ? {} : { reminder_days_before: reminderDays, ...headCounts }),
+        ...(event.series_id ? {} : { reminder_days_before: reminderDays, ...headCounts, ask_food_needs: asksFoodNeeds }),
       })
       .eq("id", eventId)
       .eq("group_id", groupId)
@@ -419,6 +493,24 @@ export function EditEventForm({
               <>
                 {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
                 {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
+                {isRsvpEnabled &&
+                  (storedQuestions ? (
+                    <QuestionsSection
+                      questions={questions}
+                      onChange={(next) => {
+                        setQuestions(next);
+                        setEmptyQuestions((held) => stillEmpty(held, next));
+                      }}
+                      foodNeeds={asksFoodNeeds}
+                      onFoodNeedsChange={setAsksFoodNeeds}
+                      errors={emptyQuestions}
+                      stored={storedQuestions.asked}
+                      answeredIds={storedQuestions.answeredIds}
+                      onDeleteAnswered={deleteAnswered}
+                    />
+                  ) : (
+                    <ErrorState thing={QUESTIONS_TITLE.toLowerCase()} />
+                  ))}
                 <CoHostsSection
                   groupId={groupId}
                   eventId={eventId}

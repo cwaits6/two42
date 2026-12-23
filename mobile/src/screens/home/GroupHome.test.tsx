@@ -92,6 +92,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
   return {
     events: [],
     rsvps: [],
+    formEventIds: [],
     lessonCount: 0,
     people: [],
     households: [],
@@ -160,6 +161,18 @@ describe("one group's Home", () => {
     await waitFor(() => expect(selected("Going")).toBe(true));
     expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "yes");
     expect(replyChanges.get()).toEqual({ eventId: "potluck", date: potluckDay, status: "yes" });
+  });
+
+  it("opens the event with Going picked, and saves nothing, when its form has something to answer", async () => {
+    await show(reads({ events: [potluck], formEventIds: ["potluck"] }));
+    await fireEvent.press(screen.getByLabelText("Going"));
+    expect(JSON.stringify([mockPush.mock.calls, mockNavigate.mock.calls])).toMatch(/potluck[^"]*answer=yes/);
+    expect(setReply).not.toHaveBeenCalled();
+    expect(selected("Going")).toBe(false);
+    setReply.mockResolvedValue({ ok: true });
+    await fireEvent.press(screen.getByLabelText("Maybe"));
+    await waitFor(() => expect(selected("Maybe")).toBe(true));
+    expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "maybe");
   });
 
   it("clears the reply when the chosen answer is tapped again", async () => {

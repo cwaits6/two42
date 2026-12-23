@@ -4,6 +4,8 @@ import {
   type AttendeeLists,
   type AttendeePerson,
 } from "@/lib/events/attendees";
+import { NO_HOST_DETAILS, othersChoiceLines, type HostDetails } from "@/lib/events/answerDetails";
+import type { EventQuestion } from "@/lib/events/questions";
 import { displayName } from "@/lib/names";
 import {
   adultsLine,
@@ -25,6 +27,9 @@ interface AttendeeStripProps {
   householdCounts?: CountsRow[];
   /** The date's totals; none when the event doesn't ask for head counts. */
   totals?: HeadCountTotals | null;
+  /** For a host only: what the event asks, and the choices of each household's others coming. */
+  questions?: readonly EventQuestion[];
+  details?: HostDetails;
 }
 
 const ROW_HEIGHT_PX = 48;
@@ -67,11 +72,16 @@ interface Entry {
 
 const isBoxed = (entry: Entry) => entry.people.length > 1 || entry.line !== "";
 
-function entriesOf(people: AttendeePerson[], sets: CountsRow[]): Entry[] {
+function entriesOf(
+  people: AttendeePerson[],
+  sets: CountsRow[],
+  questions: readonly EventQuestion[],
+  details: HostDetails,
+): Entry[] {
   return householdEntries(people, sets).map(({ key, people, counts }) => ({
     key,
     people,
-    line: counts ? countsLines(counts).join(" · ") : "",
+    line: counts ? [...countsLines(counts), ...othersChoiceLines(questions, details.others, counts)].join(" · ") : "",
   }));
 }
 
@@ -97,7 +107,12 @@ function HouseholdList({ labelledBy, entries }: { labelledBy: string; entries: E
 }
 
 // Every list is focusable, so one longer than its box scrolls from the keyboard.
-function HostLists({ lists, householdCounts }: { lists: AttendeeLists; householdCounts: CountsRow[] }) {
+function HostLists({
+  lists,
+  householdCounts,
+  questions,
+  details,
+}: Required<Pick<AttendeeStripProps, "lists" | "householdCounts" | "questions" | "details">>) {
   return (
     <div className="space-y-5">
       {ATTENDEE_LISTS.filter(({ key }) => lists[key].count > 0).map(({ key, heading, byHousehold }) => (
@@ -112,7 +127,7 @@ function HostLists({ lists, householdCounts }: { lists: AttendeeLists; household
             (byHousehold ? (
               <HouseholdList
                 labelledBy={`attendees-${key}`}
-                entries={entriesOf(lists[key].people, key === "going" ? householdCounts : [])}
+                entries={entriesOf(lists[key].people, key === "going" ? householdCounts : [], questions, details)}
               />
             ) : (
               <ul tabIndex={0} aria-labelledby={`attendees-${key}`} className={LIST_CLASS} style={LIST_STYLE}>
@@ -144,7 +159,14 @@ function HeadCount({ totals }: { totals: HeadCountTotals }) {
   );
 }
 
-export function AttendeeStrip({ lists, view, householdCounts = [], totals }: AttendeeStripProps) {
+export function AttendeeStrip({
+  lists,
+  view,
+  householdCounts = [],
+  totals,
+  questions = [],
+  details = NO_HOST_DETAILS,
+}: AttendeeStripProps) {
   const { going, maybe, no, noReply } = lists;
   const parts = countParts({
     going: going.count,
@@ -166,7 +188,9 @@ export function AttendeeStrip({ lists, view, householdCounts = [], totals }: Att
           {rest.map((part) => ` · ${part}`).join("")}
         </span>
       </div>
-      {view === "host" && <HostLists lists={lists} householdCounts={householdCounts} />}
+      {view === "host" && (
+        <HostLists lists={lists} householdCounts={householdCounts} questions={questions} details={details} />
+      )}
       {named && (
         <ul className={LIST_CLASS} style={LIST_STYLE}>
           {going.people.map((person) => (

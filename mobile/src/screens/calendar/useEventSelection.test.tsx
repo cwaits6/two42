@@ -55,6 +55,27 @@ describe("the event open beside the calendar", () => {
     expect(result.current.shown).toBeNull();
   });
 
+  it("opens with Going picked for a quick Going only, afresh for each one", async () => {
+    const { result } = await renderHook(() => useEventSelection("g1", [klass], [a, b], [klass]));
+    await act(async () => result.current.open(klass, { answerGoing: true }));
+    const first = result.current.goingPicked;
+    expect(first).toBeGreaterThan(0);
+    await act(async () => result.current.open(klass, { answerGoing: true }));
+    expect(result.current.goingPicked).toBeGreaterThan(first);
+    await act(async () => result.current.open(klass));
+    expect(result.current.goingPicked).toBe(0);
+  });
+
+  it("carries a quick Going to the pushed screen, and not to the next event opened", async () => {
+    mockWidth = 390;
+    const { result } = await renderHook(() => useEventSelection("g1", [klass], [a, b], [klass]));
+    const href = `/g/g1/calendar/in/g2/c1?occurrence=${encodeURIComponent(klass.start_time)}`;
+    await act(async () => result.current.open(klass, { answerGoing: true }));
+    expect(mockPush).toHaveBeenLastCalledWith(`${href}&answer=yes`);
+    await act(async () => result.current.open(klass));
+    expect(mockPush).toHaveBeenLastCalledWith(href);
+  });
+
   it("closes a date deleted on this phone once the list reads without it", async () => {
     const later = { ...klass, start_time: "2099-03-13T00:00:00Z" } as Event;
     const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {

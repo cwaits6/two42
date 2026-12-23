@@ -8,6 +8,7 @@ import type { GroupReminders } from "@/shared/eventReminders";
 import { nextWholeHour } from "@/shared/eventTimes";
 import { NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/shared/headCounts";
 import { meetingFieldErrors } from "@/shared/meetingFields";
+import { questionsChanged, type EventQuestion } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
 import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
 
@@ -50,6 +51,8 @@ export type EventFormValues = {
   ownSharing: CalendarSharing | null;
   reminderDays: number;
   headCounts: HeadCountSettings;
+  foodNeeds: boolean;
+  questions: EventQuestion[];
 };
 
 export type EventFormErrors = {
@@ -84,6 +87,8 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     ownSharing: null,
     reminderDays: reminders.defaultDays,
     headCounts: NO_HEAD_COUNT_SETTINGS,
+    foodNeeds: false,
+    questions: [],
   };
 }
 
@@ -109,11 +114,12 @@ const headCountSettings = (event: HeadCountSettings): HeadCountSettings => ({
   ask_childcare: event.ask_childcare,
 });
 
-/** What Edit event starts with, from the stored row. */
+/** What Edit event starts with, from the stored row and its questions. */
 export function editEventValues(
   event: EditableEvent,
   loaded: { start: string; end: string },
   groupSharing: CalendarSharing | null,
+  questions: EventQuestion[] = [],
 ): EventFormValues {
   return {
     title: event.title,
@@ -136,6 +142,8 @@ export function editEventValues(
     ownSharing: hasOwnSharing(event) ? eventSharing(groupSharing ?? SHARE_ALL, event) : null,
     reminderDays: event.reminder_days_before,
     headCounts: headCountSettings(event),
+    foodNeeds: event.ask_food_needs,
+    questions,
   };
 }
 
@@ -199,6 +207,7 @@ export type EventInsert = {
   meeting_show_on_dashboard: boolean;
   meeting_lead_minutes: number;
   reminder_days_before: number;
+  ask_food_needs: boolean;
 } & HeadCountSettings &
   SharingColumns;
 
@@ -231,6 +240,7 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
     meeting_lead_minutes: Number(values.leadMinutes),
     reminder_days_before: values.reminderDays,
     ...values.headCounts,
+    ask_food_needs: values.foodNeeds,
     ...sharingColumns(values.ownSharing),
   };
 }
@@ -249,7 +259,7 @@ function rebase(local: string, from: string, onto: string): string {
  * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
  * its first date and its length. What calendar apps get is saved only once the leader changed it,
  * and a moved date follows its series for that, who sees who's coming, the reminder, the online
- * meeting and the head counts.
+ * meeting, the head counts and food needs.
  */
 export function eventUpdate(
   event: Pick<Event, "series_id">,
@@ -278,6 +288,7 @@ export function eventUpdate(
           meeting_lead_minutes: Number(values.leadMinutes),
           reminder_days_before: values.reminderDays,
           ...values.headCounts,
+          ask_food_needs: values.foodNeeds,
           ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
         }),
   };
@@ -359,7 +370,8 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
 
 /**
  * What changes for this date only would leave behind: its times, who sees who's coming, online
- * meeting, reminder, calendar subscriptions and head counts are saved only for every date.
+ * meeting, reminder, calendar subscriptions, head counts, questions and food needs are saved only
+ * for every date.
  */
 export function everyDateOnlyChanges(
   event: EditableEvent,
@@ -378,6 +390,8 @@ export function everyDateOnlyChanges(
     values.reminderDays !== initial.reminderDays ||
     values.showAttendees !== initial.showAttendees ||
     JSON.stringify(values.headCounts) !== JSON.stringify(initial.headCounts) ||
+    values.foodNeeds !== initial.foodNeeds ||
+    questionsChanged(values.questions, initial.questions) ||
     sharingTouched
   );
 }

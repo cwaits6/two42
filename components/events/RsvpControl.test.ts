@@ -13,7 +13,8 @@ import {
 let stub: RsvpClientStub;
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => stub.client }));
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 
 const { RsvpControl } = await import("./RsvpControl");
 const { RSVP_SAVE_FAILED } = await import("./useRsvp");
@@ -35,6 +36,7 @@ beforeEach(() => {
 afterEach(async () => {
   await unmountControls();
   refresh.mockClear();
+  push.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -54,6 +56,28 @@ describe("RsvpControl when the write fails", () => {
     expect(stub.writes).toEqual([clear()]);
     expect(view.pressed()).toEqual(["Going"]);
     expect(view.text()).toContain(RSVP_SAVE_FAILED);
+  });
+});
+
+describe("RsvpControl on an event whose Going needs its page", () => {
+  const formHref = "/g/b/calendar/e?answer=yes";
+
+  it("goes there on Going and saves nothing", async () => {
+    stub = stubRsvpClient(writeSaved);
+    const view = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: "maybe", formHref }));
+    await view.click("Going");
+    expect(push).toHaveBeenCalledWith(formHref);
+    expect(stub.writes).toEqual([]);
+    expect(view.pressed()).toEqual(["Maybe"]);
+  });
+
+  it("still saves any other answer here, and clears Going here", async () => {
+    stub = stubRsvpClient(writeSaved);
+    const view = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: "yes", formHref }));
+    await view.click("Going");
+    await view.click("Can't go");
+    expect(stub.writes).toEqual([clear(), save("no")]);
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

@@ -90,6 +90,15 @@ begin
     (org, event_a, owner, 'yes', current_date + 3), (org, event_b, leader_b, 'yes', current_date + 3);
   insert into public.event_hosts (org_id, event_id, group_id, profile_id) values
     (org, event_a, grp_a, member_a), (org, event_b, grp_b, leader_b);
+  insert into public.event_questions (org_id, event_id, kind, prompt, position) values
+    (org, event_a, 'short_answer', 'A song?', 1), (org, event_b, 'short_answer', 'B song?', 1);
+  insert into public.event_short_answers (org_id, event_id, question_id, occurrence_date, profile_id, answer)
+    select org, q.event_id, q.id, current_date + 3, case when q.event_id = event_a then owner else leader_b end, 'one'
+    from public.event_questions q where q.event_id in (event_a, event_b);
+  insert into public.event_answer_notes (org_id, event_id, occurrence_date, profile_id, note) values
+    (org, event_a, current_date + 3, owner, 'A note'), (org, event_b, current_date + 3, leader_b, 'B note');
+  insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs) values
+    (org, event_a, current_date + 3, owner, 'A nuts'), (org, event_b, current_date + 3, leader_b, 'B nuts');
 
   insert into public.announcements (org_id, group_id, title, content, is_published, author_id) values
     (org, grp_a, 'A news', 'body', true, owner),
@@ -216,6 +225,30 @@ from unnest(array[
   'serving_signups', 'serving_broadcasts', 'serving_team_settings']) as t;
 select is(split_part(current_setting('gs.r_serving_broadcasts'), '|', 1)::int, 0,
   'a plain team member (not a lead) reads no serving broadcasts even in their own group');
+
+-- What people said with an answer: member_a co-hosts A's event, so reads A's; a
+-- church admin outside both groups reads none of either.
+do $$
+declare
+  who text;
+  t text;
+  own bigint; other bigint;
+begin
+  foreach who in array array['member_a', 'admin_x'] loop
+    foreach t in array array['event_questions', 'event_short_answers', 'event_answer_notes', 'event_answer_food_needs'] loop
+      set local role authenticated;
+      perform set_config('request.jwt.claims', json_build_object('sub', current_setting('gs.' || who))::text, true);
+      execute format('select count(*) filter (where event_id = $1), count(*) filter (where event_id <> $1) from public.%I', t)
+        into own, other using current_setting('gs.event_a')::uuid;
+      reset role;
+      perform set_config('gs.said_' || who || '_' || t, own || '|' || other, true);
+    end loop;
+  end loop;
+end $$;
+select is(current_setting('gs.said_member_a_' || t), '1|0', format('A''s co-host reads A''s %s and none of B''s', t))
+from unnest(array['event_questions', 'event_short_answers', 'event_answer_notes', 'event_answer_food_needs']) t;
+select is(current_setting('gs.said_admin_x_' || t), '0|0', format('a church admin in no group reads no %s', t))
+from unnest(array['event_questions', 'event_short_answers', 'event_answer_notes', 'event_answer_food_needs']) t;
 
 -- Drafts are leaders-only; the plain member sees only the published row.
 do $$

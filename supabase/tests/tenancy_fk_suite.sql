@@ -73,6 +73,10 @@ begin
   perform set_config('fk.calendar_b', v::text, true);
   insert into public.events (org_id, group_id, title, start_time) values (org_b, grp_b, 'B event', now()) returning id into v;
   perform set_config('fk.event_b', v::text, true);
+  insert into public.event_questions (org_id, event_id, kind, prompt, position) values (org_b, v, 'choice', 'B meal', 1) returning id into v;
+  perform set_config('fk.question_b', v::text, true);
+  insert into public.event_question_choices (org_id, question_id, label, position) values (org_b, v, 'B chicken', 1) returning id into v;
+  perform set_config('fk.choice_b', v::text, true);
   insert into public.lecture_series (org_id, group_id, name) values (org_b, grp_b, 'B series') returning id into v;
   perform set_config('fk.series_b', v::text, true);
   insert into public.family_units (org_id, family_name) values (org_b, 'B family') returning id into v;
@@ -96,6 +100,24 @@ select throws_ok(
              current_setting('fk.owner_a')::uuid, 'yes', current_date + 3) $$,
   '23503', null,
   'rsvps in org A cannot reference an org B event');
+
+select throws_ok(
+  format('insert into public.%I (org_id, %s) values (%L, %s)', t, cols, current_setting('fk.org_a'), vals),
+  '23503', null, format('%s in org A cannot reference an org B %s', t, parent))
+from (values
+  ('event_questions', 'event_id, kind, prompt, position', format('%L, ''choice'', ''Q'', 2', current_setting('fk.event_b')), 'event'),
+  ('event_question_choices', 'question_id, label, position', format('%L, ''C'', 2', current_setting('fk.question_b')), 'question'),
+  ('event_answer_notes', 'event_id, occurrence_date, profile_id, note',
+    format('%L, current_date, %L, ''n''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
+  ('event_short_answers', 'event_id, question_id, occurrence_date, profile_id, answer',
+    format('%L, %L, current_date, %L, ''a''', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.owner_a')), 'question'),
+  ('event_answer_food_needs', 'event_id, occurrence_date, profile_id, food_needs',
+    format('%L, current_date, %L, ''f''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'answer'),
+  ('event_choice_answers', 'event_id, question_id, choice_id, occurrence_date, profile_id',
+    format('%L, %L, %L, current_date, %L', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.choice_b'), current_setting('fk.owner_a')), 'choice'),
+  ('event_others_choices', 'counts_id, question_id, choice_id, people',
+    format('gen_random_uuid(), %L, %L, 1', current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice')
+) as x (t, cols, vals, parent);
 
 select throws_ok(
   $$ insert into public.team_members (org_id, profile_id, team_id)

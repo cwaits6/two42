@@ -1,6 +1,7 @@
 // Row shapes the app reads, taken from the web app's lib/types.ts; types.test.ts
 // keeps each in step or lists it as the app's own. Only the columns the app selects are listed.
 
+import type { AnswerAsks, HostDetails, SavedDetails } from "@/shared/answerDetails";
 import type { GroupRosters } from "@/shared/directoryScope";
 import type { AnswerCounts, CountsRow, HeadCountTotals } from "@/shared/headCounts";
 import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/shared/socialProfiles";
@@ -49,6 +50,7 @@ export interface Event {
   allow_others: boolean;
   others_limit: number;
   ask_childcare: boolean;
+  ask_food_needs: boolean;
 }
 
 export interface Rsvp {
@@ -216,6 +218,18 @@ export interface ReplySummary {
     own: AnswerCounts;
     /** What each household going brings, as a host's list shows it; none for anyone else. */
     sets: CountsRow[];
+  };
+  /** What the event asks beside its head counts, and what was said; left out where nothing was read. */
+  details?: {
+    asks: AnswerAsks;
+    /** The member's own words and choices, never another person's. */
+    own: SavedDetails;
+    /** Their Supper club food note, for food needs not saved for this event yet. */
+    prefill: string | null;
+    /** What everyone said, for a host; null for anyone else. */
+    host: HostDetails | null;
+    /** Everyone who wrote something, for a writer with no answer of their own; none for anyone but a host. */
+    writers: ReplySummary["goingNames"];
   };
 }
 

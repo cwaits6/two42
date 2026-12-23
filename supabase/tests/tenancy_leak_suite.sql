@@ -34,6 +34,8 @@ declare
   _invite_token uuid;
   _calendar uuid;
   _event uuid;
+  _question uuid;
+  _choice uuid;
   _series uuid;
   _fund uuid;
   _serving_group uuid;
@@ -137,6 +139,22 @@ begin
   insert into public.event_answer_counts (org_id, event_id, occurrence_date, family_id, profile_id)
     select _org, _event, current_date + 7, p.family_id, case when p.family_id is null then p.id end
     from public.profiles p where p.id = _owner;
+  insert into public.event_questions (org_id, event_id, kind, prompt, position)
+    values (_org, _event, 'choice', _tag || ' meal', 1) returning id into _question;
+  insert into public.event_question_choices (org_id, question_id, label, position)
+    values (_org, _question, _tag || ' chicken', 1) returning id into _choice;
+  insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
+    values (_org, _event, _question, _choice, current_date + 7, _owner);
+  insert into public.event_others_choices (org_id, counts_id, question_id, choice_id, people)
+    select _org, c.id, _question, _choice, 1 from public.event_answer_counts c where c.event_id = _event;
+  insert into public.event_questions (org_id, event_id, kind, prompt, position)
+    values (_org, _event, 'short_answer', _tag || ' song', 2) returning id into _question;
+  insert into public.event_short_answers (org_id, event_id, question_id, occurrence_date, profile_id, answer)
+    values (_org, _event, _question, current_date + 7, _owner, _tag || ' answer');
+  insert into public.event_answer_notes (org_id, event_id, occurrence_date, profile_id, note)
+    values (_org, _event, current_date + 7, _owner, _tag || ' note');
+  insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
+    values (_org, _event, current_date + 7, _owner, _tag || ' nuts');
   insert into public.calendar_subscription_tokens (org_id, user_id, token_hash, expires_at)
     values (_org, _owner, _tag || '-token-hash', now() + interval '30 days');
 
@@ -908,6 +926,61 @@ begin
     select is(seen_totals, 0, 'and gets no totals for an org B event');
   insert into tenancy_leak_results
     select is(save_err, '42501', 'and cannot save counts on one (42501)');
+end $$;
+
+-- ── What is said with an answer ─────────────────────────────────────────────
+-- Each of these bypasses row security, so its own org check is the boundary.
+do $$
+declare
+  org_b uuid := current_setting('leak_suite.org_b')::uuid;
+  owner_a uuid := current_setting('leak_suite.owner_a')::uuid;
+  owner_b uuid := current_setting('leak_suite.owner_b')::uuid;
+  event_b uuid;
+  day_b date;
+  who text;
+  person uuid;
+  seen int[];
+  save_err text := null;
+  ask_err text := null;
+begin
+  select n.event_id, n.occurrence_date into event_b, day_b
+  from public.event_answer_notes n where n.org_id = org_b limit 1;
+  update public.events set ask_food_needs = true, ask_head_counts = true, allow_others = true where id = event_b;
+
+  foreach who in array array['owner_b', 'owner_a'] loop
+    person := case who when 'owner_a' then owner_a else owner_b end;
+    set local role authenticated;
+    perform set_config('request.headers', '{}', true);
+    perform set_config('request.jwt.claims', json_build_object('sub', person)::text, true);
+    seen := array[
+      (select count(*) from public.event_choice_totals(event_b, day_b)),
+      (select count(*) from public.event_food_needs(event_b, day_b)),
+      (select count(*) from public.event_attendee_choices(event_b, day_b)),
+      cardinality(public.event_answered_questions(event_b))];
+    reset role;
+    insert into tenancy_leak_results
+      select is(seen, case who when 'owner_a' then array[0, 0, 0, 0] else array[1, 1, 1, 2] end,
+        case who when 'owner_a' then 'org A gets no totals, food needs, others'' choices or answered questions of an org B event'
+                 else 'positive control: org B''s owner reads all four' end);
+  end loop;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_a)::text, true);
+  begin
+    perform public.rsvp_answer_set(event_b, day_b, array[owner_a], 'no', 'hello');
+  exception when others then
+    save_err := sqlstate;
+  end;
+  begin
+    perform public.event_questions_save(event_b, '[]', '{}');
+  exception when others then
+    ask_err := sqlstate;
+  end;
+  reset role;
+  insert into tenancy_leak_results
+    select is(save_err, '42501', 'rsvp_answer_set on an org B event is rejected (42501)');
+  insert into tenancy_leak_results
+    select is(ask_err, '42501', 'and so is changing what it asks (42501)');
 end $$;
 
 -- ── Anon write isolation: no public write path remains ──────────────────────

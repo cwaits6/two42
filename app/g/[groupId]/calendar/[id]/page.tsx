@@ -7,6 +7,7 @@ import { EventAnswer } from "@/components/events/EventAnswer";
 import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip } from "./_components/AttendeeStrip";
+import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { HostedBy } from "./_components/HostedBy";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -19,6 +20,15 @@ import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import type { Event, RsvpStatus } from "@/lib/types";
 import { attendeeLists, type AttendeeList, type AttendeeLists, type AttendeePerson } from "@/lib/events/attendees";
+import {
+  NO_ASKS,
+  NO_DETAILS,
+  NO_HOST_DETAILS,
+  type AnswerAsks,
+  type HostDetails,
+  type SavedDetails,
+} from "@/lib/events/answerDetails";
+import { ANSWER_PARAM, QUESTION_COLUMNS, questionsFrom, withGoingPicked, type QuestionRow } from "@/lib/events/questions";
 import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import {
   COUNTS_COLUMNS,
@@ -57,6 +67,25 @@ export async function generateMetadata({
   return pageTitle(event?.title ?? "Event", { groupId });
 }
 
+/**
+ * The member's own latest Supper club food note, to start from. A host of a
+ * supper, or whoever manages Supper club, reads other parties' notes too, so
+ * this asks for their own parties only. A failed read leaves the field empty.
+ */
+async function supperFoodNote(supabase: Awaited<ReturnType<typeof createClient>>, eventId: string): Promise<string | null> {
+  const { data: parties, error: partiesError } = await supabase.rpc("supper_my_party_ids");
+  if (partiesError) logError("Failed to load the member's Supper club parties", partiesError, { ids: { event: eventId } });
+  if (!parties?.length) return null;
+  const { data: notes, error } = await supabase
+    .from("supper_party_notes")
+    .select("food_notes")
+    .in("party_id", parties)
+    .order("updated_at", { ascending: false })
+    .limit(1);
+  if (error) logError("Failed to load the member's Supper club food note", error, { ids: { event: eventId } });
+  return notes?.[0]?.food_notes ?? null;
+}
+
 // ── MetaCell: a single column in the meta strip ──────────────────────────────
 function MetaCell({
   label,
@@ -89,12 +118,13 @@ export default async function EventDetailPage({
   searchParams,
 }: {
   params: Promise<{ groupId: string; id: string }>;
-  searchParams: Promise<{ occurrence?: string }>;
+  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string }>;
 }) {
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const lecturesHref = groupPath(group.id, "/lectures");
-  const { occurrence } = await searchParams;
+  const { occurrence, [ANSWER_PARAM]: answer } = await searchParams;
+  const goingPicked = answer === "yes";
   const supabase = await createClient();
   const timeZone = await getOrgTimeZone();
 
@@ -158,7 +188,10 @@ export default async function EventDetailPage({
     const match = (edited ?? []).find(
       (e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
     );
-    if (match) redirect(groupPath(group.id, `/calendar/${match.id}`));
+    if (match) {
+      const href = groupPath(group.id, `/calendar/${match.id}`);
+      redirect(goingPicked ? withGoingPicked(href) : href);
+    }
     if (editedError) {
       logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
@@ -173,11 +206,12 @@ export default async function EventDetailPage({
   let meetingSource: MeetingFields = event;
   let settings: HeadCountSettings = event;
   let showNames = event.show_attendee_list;
+  let asksFoodNeeds = event.ask_food_needs;
   if (event.series_id) {
     const { data: series, error: seriesError } = await supabase
       .from("events")
       .select(
-        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare"
+        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs"
       )
       .eq("id", event.series_id)
       .eq("group_id", group.id)
@@ -186,6 +220,7 @@ export default async function EventDetailPage({
       meetingSource = series;
       settings = series;
       showNames = series.show_attendee_list;
+      asksFoodNeeds = series.ask_food_needs;
     } else {
       logError("Failed to load the date's series", seriesError ?? { code: "no_rows" }, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
@@ -206,9 +241,24 @@ export default async function EventDetailPage({
   let kidIds: string[] = [];
   let totals: HeadCountTotals | null = null;
   let householdCounts: CountsRow[] = [];
+  let asks: AnswerAsks = NO_ASKS;
+  let ownDetails: SavedDetails = NO_DETAILS;
+  let hostDetails: HostDetails = NO_HOST_DETAILS;
+  let prefill: string | null = null;
+  // Everyone the host lists can name, for what each said.
+  let namedPeople: AttendeePerson[] = [];
   if (event.is_rsvp_enabled) {
-    const asks = settings.ask_head_counts;
-    const [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead] = await Promise.all([
+    const asksCounts = settings.ask_head_counts;
+    const date = { _event_id: key.eventId, _occurrence_date: key.date };
+    const isHost = view === "host";
+    // What was said matters to someone who can answer, and to a host.
+    const readsDetails = takesReplies || isHost;
+    const none = { data: [] as never[], error: null };
+    const [
+      [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead],
+      [questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead],
+      [choiceTotalsRead, foodListRead, othersRead],
+    ] = await Promise.all([Promise.all([
       fetchAll((from, to) =>
         supabase
           .from("rsvps")
@@ -227,10 +277,10 @@ export default async function EventDetailPage({
       view === "counts"
         ? supabase.rpc("event_reply_counts", { _event_id: key.eventId, _date: key.date }).maybeSingle()
         : { data: null, error: null },
-      asks
+      asksCounts
         ? supabase.rpc("event_head_count_totals", { _event_id: key.eventId, _occurrence_date: key.date })
         : { data: [], error: null },
-      asks && takesReplies
+      asksCounts && takesReplies
         ? supabase
             .from("event_answer_counts")
             .select(COUNTS_COLUMNS)
@@ -238,7 +288,7 @@ export default async function EventDetailPage({
             .eq("occurrence_date", key.date)
         : { data: [], error: null },
       // The rows above are the viewer's own household's only, for a host too.
-      asks && view === "host"
+      asksCounts && isHost
         ? fetchAll((from, to) =>
             supabase
               .rpc("event_attendee_counts", { _event_id: key.eventId, _occurrence_date: key.date })
@@ -247,7 +297,82 @@ export default async function EventDetailPage({
               .range(from, to),
           )
         : { data: [], error: null },
-    ]);
+    ]), Promise.all([
+      readsDetails
+        ? supabase.from("event_questions").select(QUESTION_COLUMNS).eq("event_id", key.eventId).order("position")
+        : none,
+      // Row security returns the viewer's own rows, or every row to a host.
+      readsDetails
+        ? fetchAll((from, to) =>
+            supabase
+              .from("event_answer_notes")
+              .select("profile_id, note")
+              .eq("event_id", key.eventId)
+              .eq("occurrence_date", key.date)
+              .order("id")
+              .range(from, to),
+          )
+        : none,
+      readsDetails
+        ? fetchAll((from, to) =>
+            supabase
+              .from("event_short_answers")
+              .select("profile_id, question_id, answer")
+              .eq("event_id", key.eventId)
+              .eq("occurrence_date", key.date)
+              .order("id")
+              .range(from, to),
+          )
+        : none,
+      readsDetails
+        ? fetchAll((from, to) =>
+            supabase
+              .from("event_choice_answers")
+              .select("profile_id, question_id, choice_id")
+              .eq("event_id", key.eventId)
+              .eq("occurrence_date", key.date)
+              .order("id")
+              .range(from, to),
+          )
+        : none,
+      readsDetails
+        ? fetchAll((from, to) =>
+            supabase
+              .from("event_answer_food_needs")
+              .select("profile_id, food_needs")
+              .eq("event_id", key.eventId)
+              .eq("occurrence_date", key.date)
+              .order("id")
+              .range(from, to),
+          )
+        : none,
+      // The viewer's own household's only, for a host too.
+      asksCounts && takesReplies
+        ? supabase
+            .from("event_others_choices")
+            .select("choice_id, people, event_answer_counts!inner(event_id, occurrence_date)")
+            .eq("event_answer_counts.event_id", key.eventId)
+            .eq("event_answer_counts.occurrence_date", key.date)
+        : none,
+    ]), Promise.all([
+      isHost ? supabase.rpc("event_choice_totals", date) : none,
+      isHost && asksFoodNeeds
+        ? fetchAll<HostDetails["foodNeeds"][number], { code: string }>((from, to) =>
+            supabase.rpc("event_food_needs", date).order("profile_id").range(from, to),
+          )
+        : none,
+      asksCounts && isHost
+        ? fetchAll<HostDetails["others"][number], { code: string }>((from, to) =>
+            supabase.rpc("event_attendee_choices", date).order("family_id").order("profile_id").order("choice_id").range(from, to),
+          )
+        : none,
+    ])]);
+    const detailReads = [
+      questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead, choiceTotalsRead, foodListRead, othersRead,
+    ];
+    for (const { error } of detailReads) {
+      if (error) logError("Failed to load what people said with their replies", error, { ids: { event: id } });
+    }
     if (replyRead.error) logError("Failed to load the event's replies", replyRead.error, { ids: { event: id } });
     if (householdRead.error) {
       logError("Failed to load who a reply can be for", householdRead.error, { ids: { event: id } });
@@ -271,7 +396,11 @@ export default async function EventDetailPage({
 
     // Someone who answered and has left the group since is named only to a
     // viewer who can read their profile.
-    const leftIds = membersRead.error || view === "counts" ? [] : [...forDate.keys()].filter((p) => !byId.has(p));
+    const wrote = isHost ? [...(notesRead.data ?? []), ...(shortRead.data ?? [])].map((row) => row.profile_id) : [];
+    const leftIds =
+      membersRead.error || view === "counts"
+        ? []
+        : [...new Set([...forDate.keys(), ...wrote])].filter((p) => !byId.has(p));
     const { data: left, error: leftError } = leftIds.length
       ? await supabase
           .from("profiles")
@@ -284,13 +413,15 @@ export default async function EventDetailPage({
     // From their own profiles: event_group_people() leaves out a hidden
     // person's household, the viewer's own included.
     const { data: kin, error: kinError } =
-      asks && householdIds.length
+      householdIds.length
         ? await supabase.from("profiles").select("id, family_id, relationship").in("id", householdIds)
         : { data: [], error: null };
     if (kinError) logError("Failed to load the household's people", kinError, { ids: { event: id } });
 
     if (
-      [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead].some((read) => read.error) ||
+      [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead, ...detailReads].some(
+        (read) => read.error,
+      ) ||
       leftError ||
       kinError
     ) {
@@ -303,6 +434,33 @@ export default async function EventDetailPage({
     if (user) {
       const familyId = (kin ?? []).find((p) => p.id === user.id)?.family_id ?? null;
       ownCounts = countsFor(ownSetsRead.data ?? [], user.id, familyId) ?? NO_COUNTS;
+    }
+
+    asks = { questions: questionsFrom((questionsRead.data ?? []) as QuestionRow[]), foodNeeds: asksFoodNeeds };
+    if (user && takesReplies) {
+      // Never another person's rows, which a host reads too: this form shows
+      // someone answering for others only what they said themselves.
+      const own = <Row extends { profile_id: string }>(rows: readonly Row[] | null) =>
+        (rows ?? []).filter((row) => row.profile_id === user.id);
+      const [foodNeeds] = own(foodRead.data);
+      ownDetails = {
+        note: own(notesRead.data)[0]?.note ?? "",
+        shortAnswers: Object.fromEntries(own(shortRead.data).map((a) => [a.question_id, a.answer])),
+        foodNeeds: foodNeeds ? (foodNeeds.food_needs ?? "") : null,
+        choices: Object.fromEntries(own(choicesRead.data).map((a) => [a.question_id, a.choice_id])),
+        others: Object.fromEntries((ownOthersRead.data ?? []).map((o) => [o.choice_id, o.people])),
+      };
+      if (asksFoodNeeds && !foodNeeds) prefill = await supperFoodNote(supabase, id);
+    }
+    if (isHost) {
+      hostDetails = {
+        notes: notesRead.data ?? [],
+        shortAnswers: shortRead.data ?? [],
+        choices: choicesRead.data ?? [],
+        foodNeeds: foodListRead.data ?? [],
+        totals: choiceTotalsRead.data ?? [],
+        others: othersRead.data ?? [],
+      };
     }
 
     household = householdIds.map((personId) => {
@@ -329,6 +487,7 @@ export default async function EventDetailPage({
       };
     } else {
       const others = (left ?? []).map(({ is_unlisted, ...p }) => ({ ...p, family_id: is_unlisted ? null : p.family_id }));
+      namedPeople = [...members, ...others];
       const all = attendeeLists(forDate, members, others);
       const shown = view === "host" ? all : { ...all, no: { count: 0, people: [] }, noReply: { count: 0, people: [] } };
       // Private buckets: exchange stored avatar URLs for signed URLs before
@@ -472,6 +631,10 @@ export default async function EventDetailPage({
                     settings={settings}
                     counts={ownCounts}
                     kidIds={kidIds}
+                    asks={asks}
+                    details={ownDetails}
+                    prefill={prefill}
+                    goingPicked={goingPicked}
                   />
                 </>
               )}
@@ -498,7 +661,10 @@ export default async function EventDetailPage({
 
           {lists && !repliesFailed && (view === "host" || lists.going.count + lists.maybe.count > 0) && (
             <div className="rounded-2xl border border-border bg-card p-6">
-              <AttendeeStrip lists={lists} view={view} householdCounts={householdCounts} totals={totals} />
+              <AttendeeStrip lists={lists} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
+              {view === "host" && (
+                <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} everyone={namedPeople} />
+              )}
             </div>
           )}
 

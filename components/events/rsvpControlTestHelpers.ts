@@ -44,6 +44,8 @@ export async function mountControl(element: ReactElement) {
   });
   const buttons = () => Array.from(container.querySelectorAll("button"));
   const rows = () => buttons().filter((b) => b.getAttribute("role") === "checkbox");
+  const fields = () => Array.from(container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"));
+  const labelOf = (field: HTMLElement) => container.querySelector(`label[for="${field.id}"]`)?.textContent ?? "";
   return {
     /** Renders `next` in place, as a re-read of the page hands the control new props. */
     async rerender(next: ReactElement) {
@@ -66,6 +68,17 @@ export async function mountControl(element: ReactElement) {
     /** The numbers the steppers show, in order. */
     numbers: () => Array.from(container.querySelectorAll("output")).map((o) => Number(o.textContent)),
     alerts: () => Array.from(container.querySelectorAll('[role="alert"]')).map((p) => p.textContent),
+    /** What each text field holds, by its label. */
+    fields: () => Object.fromEntries(fields().map((f) => [labelOf(f), f.value])),
+    async type(label: string, value: string) {
+      const field = fields().find((f) => labelOf(f) === label);
+      if (!field) throw new Error(`No field labelled "${label}"`);
+      const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+      Object.getOwnPropertyDescriptor(proto.prototype, "value")!.set!.call(field, value);
+      await act(async () => {
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    },
     text: () => container.textContent ?? "",
     labels: () => buttons().map((b) => b.textContent?.trim()),
     checked: () =>

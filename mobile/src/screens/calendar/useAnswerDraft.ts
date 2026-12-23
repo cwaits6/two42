@@ -1,11 +1,27 @@
 import { useState } from "react";
 
+import type { AnswerForm } from "@/data/eventDetails";
 import type { ReplySummary, RsvpStatus } from "@/data/types";
 import {
-  asksWithGoing,
+  asksSomething,
+  detailsArgs,
+  detailsErrors,
+  draftOf,
+  hasErrors,
+  hasOwnWords,
+  NO_ASKS,
+  NO_DETAILS,
+  NO_ERRORS,
+  othersAsked,
+  savedOnce,
+  type DetailsDraft,
+  type SavedDetails,
+} from "@/shared/answerDetails";
+import {
   countErrors,
   goingOnceSaved,
   NO_COUNTS,
+  NO_HEAD_COUNT_SETTINGS,
   shownCounts,
   type AnswerCounts,
   type HeadCountSettings,
@@ -14,13 +30,16 @@ import { nextStatus, shownStatus } from "@/shared/householdReply";
 
 import { heldStatuses, kidsOf } from "./householdReplies";
 
+/** An answer's form as it is saved, and what the member has saved once it is. */
+export type SavedForm = AnswerForm & { own: SavedDetails };
+
 /** Saves an answer for the people chosen, and says whether it was saved. */
-export type SaveAnswer = (next: RsvpStatus | null, tapped: RsvpStatus, counts?: AnswerCounts) => Promise<boolean>;
+export type SaveAnswer = (next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm) => Promise<boolean>;
 
 /**
- * An answer picked but not saved, for an event that asks for something with
- * Going: a tap opens the fields and only `save` stores it. Tapping the saved
- * answer still clears it at once. Off, every tap saves.
+ * An answer picked but not saved. When the event asks for something, or the
+ * card was opened again, a tap only picks and `save` stores it; tapping the
+ * saved answer still clears it at once. Otherwise every tap saves.
  */
 export function useAnswerDraft({
   settings,
@@ -28,66 +47,119 @@ export function useAnswerDraft({
   viewerId,
   chosenIds,
   saving,
+  goingPicked,
   onSave,
+  onChooseOnlySelf,
 }: {
   settings: HeadCountSettings;
   replies: ReplySummary;
   viewerId: string;
   chosenIds: string[];
   saving: boolean;
+  /** Opened by a quick Going: it is picked for the member alone, and nothing is asked about others. */
+  goingPicked: boolean;
   onSave: SaveAnswer;
+  onChooseOnlySelf: () => void;
 }) {
-  const on = asksWithGoing(settings);
-  const [picked, setPicked] = useState<RsvpStatus | null>(null);
+  const { asks, own, prefill } = replies.details ?? { asks: NO_ASKS, own: NO_DETAILS, prefill: null };
+  const [quick, setQuick] = useState(goingPicked && replies.mine !== "yes");
+  const [picked, setPicked] = useState<RsvpStatus | null>(quick ? "yes" : null);
   const [edited, setEdited] = useState<AnswerCounts | null>(null);
-  // Null follows the member's own answer: open until they have one.
-  const [open, setOpen] = useState<boolean | null>(null);
+  const [editedDetails, setEditedDetails] = useState<DetailsDraft | null>(null);
+  const [errorsShown, setErrorsShown] = useState(false);
+  // Null follows what the member has saved: open until there is something.
+  const [open, setOpen] = useState<boolean | null>(quick ? true : null);
+
+  const on = asksSomething(settings, asks) || open === true;
+  // A quick Going leaves the counts to the event's own form, so it asks for none and sends none.
+  const asked = quick ? NO_HEAD_COUNT_SETTINGS : settings;
 
   const statuses = heldStatuses(replies, viewerId);
   const kidIds = kidsOf(replies);
   const shown = shownStatus(statuses, chosenIds);
   const status = picked ?? shown;
   const answered = Object.values(statuses).some(Boolean);
+  const ownSaved = !!replies.mine || hasOwnWords(own);
   // Not while a save is under way: it may be refused, and the fields hold what was typed.
-  const folded = on && answered && !saving && !(open ?? !replies.mine);
+  const folded = answered && !saving && !(open ?? !ownSaved);
   const saved = shownCounts(replies.headCounts?.own ?? NO_COUNTS, settings, goingOnceSaved(statuses, kidIds).kids);
   const counts = edited ?? saved;
+  const details = editedDetails ?? draftOf(own, viewerId, prefill);
   const errors =
-    status === "yes" ? countErrors(counts, saved, settings, goingOnceSaved(statuses, kidIds, chosenIds, status).kids) : {};
+    status === "yes" ? countErrors(counts, saved, asked, goingOnceSaved(statuses, kidIds, chosenIds, status).kids) : {};
+  const othersComing = status === "yes" ? othersAsked(asked, counts) : null;
+  const wrong = status === "yes" ? detailsErrors(details, asks.questions, chosenIds, viewerId, othersComing) : NO_ERRORS;
 
-  const store = async (next: RsvpStatus | null, tapped: RsvpStatus) => {
-    if (!(await onSave(next, tapped, on && next === "yes" ? counts : undefined))) return false;
+  const settle = () => {
     setPicked(null);
     setEdited(null);
-    return true;
+    setEditedDetails(null);
+    setErrorsShown(false);
   };
 
   const choose = async (tapped: RsvpStatus) => {
     if (saving || chosenIds.length === 0) return;
-    if (!on) await onSave(nextStatus(shown, tapped), tapped);
-    else if (tapped !== status) setPicked(tapped === shown ? null : tapped);
+    if (!on && tapped !== shown) {
+      if (!(await onSave(nextStatus(shown, tapped), tapped))) return;
+      settle();
+      // Also after an answer only for others, so the note is one tap away.
+      setOpen(false);
+      return;
+    }
+    setErrorsShown(false);
+    if (tapped !== status) setPicked(tapped === shown ? null : tapped);
     else if (picked) setPicked(null);
-    else if (await store(null, tapped)) setOpen(null);
+    else if (await onSave(null, tapped)) {
+      settle();
+      setOpen(null);
+    }
   };
 
   const save = async () => {
     if (saving || !status || errors.others || errors.childcare) return;
-    if (await store(status, status)) setOpen(false);
+    if (hasErrors(wrong)) return setErrorsShown(true);
+    const form: SavedForm = {
+      ...(status === "yes" && !quick ? { counts } : {}),
+      details: detailsArgs(details, asks, chosenIds, othersComing),
+      own: savedOnce(own, details, asks, chosenIds, viewerId, othersComing),
+    };
+    if (!(await onSave(status, status, form))) return;
+    settle();
+    setQuick(false);
+    setOpen(false);
   };
 
   return {
-    /** Whether the event asks for anything, so an answer waits for `save`. */
-    on,
     /** The answer shown as chosen, saved or not. */
     status,
     folded,
+    /** Whether the fields show: once an answer is picked, and for someone back for words they wrote without one. */
+    fieldsOpen: on && !folded && chosenIds.length > 0 && (!!status || (open === true && hasOwnWords(own))),
+    asks,
+    /** What this form asks with Going. */
+    settings: asked,
     /** The saved counts, as they count now. */
     saved,
     counts,
     errors,
+    details,
+    othersComing,
+    /** Food needs were filled in from Supper club, not saved here before. */
+    prefilled: own.foodNeeds === null && !!prefill,
+    /** The required questions left empty, once Save was pressed. */
+    missing: errorsShown ? wrong.missing : [],
+    othersErrors: errorsShown ? wrong.others : {},
     choose,
-    setCounts: setEdited,
+    setCounts: (next: AnswerCounts) => {
+      setErrorsShown(false);
+      setEdited(next);
+    },
+    setDetails: setEditedDetails,
     save,
-    reopen: () => setOpen(true),
+    reopen: () => {
+      // Someone with no answer of their own starts from themselves, not from who they last answered for.
+      if (!replies.mine) onChooseOnlySelf();
+      setOpen(true);
+    },
   };
 }

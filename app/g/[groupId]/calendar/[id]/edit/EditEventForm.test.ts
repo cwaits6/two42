@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHOW_ATTENDEES_LABEL } from "@/lib/events/attendees";
 import { WHOLE_EVENT_LINE } from "@/lib/events/coHosts";
+import type { EventQuestion } from "@/lib/events/questions";
 import type { Event } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -11,6 +12,10 @@ import type { Event } from "@/lib/types";
 const update = vi.fn();
 const insert = vi.fn();
 const remove = vi.fn();
+const rpc = vi.fn();
+const refresh = vi.fn();
+/** Each write in the order it was made. */
+let order: string[] = [];
 let search = new URLSearchParams();
 type SectionProps = { coHosts: { id: string }[] | null; canChange: boolean; onChange: (change: (held: { id: string }[]) => { id: string }[]) => void };
 let section: SectionProps | null = null;
@@ -18,7 +23,7 @@ let section: SectionProps | null = null;
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh }),
   useSearchParams: () => search,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -52,8 +57,13 @@ vi.mock("@/lib/supabase/client", () => {
   return {
     createClient: () => ({
       auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+      rpc: async (fn: string, args: unknown) => {
+        order.push(fn);
+        return rpc(fn, args) ?? { error: null };
+      },
       from: () => ({
         update: (row: unknown) => {
+          order.push("update");
           update(row);
           return chain;
         },
@@ -102,6 +112,9 @@ beforeEach(() => {
   update.mockReset();
   insert.mockReset();
   remove.mockReset();
+  rpc.mockReset();
+  refresh.mockReset();
+  order = [];
   search = new URLSearchParams();
 });
 
@@ -113,12 +126,15 @@ afterEach(() => {
   }
 });
 
-async function mount(shown: Event = event, canDelete = true) {
+type Questions = { asked: EventQuestion[]; answeredIds: string[] };
+const NO_QUESTIONS: Questions = { asked: [], answeredIds: [] };
+
+async function mount(shown: Event = event, canDelete = true, asks: Questions | null = NO_QUESTIONS) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted = { root, container };
-  const render = (coHosts: { id: string; person: null }[] | null) =>
+  const render = (coHosts: { id: string; person: null }[] | null, questions: Questions | null = asks) =>
     act(async () =>
       root.render(
         createElement(EditEventForm, {
@@ -128,6 +144,7 @@ async function mount(shown: Event = event, canDelete = true) {
           groupSharing: { joinDetails: false, notes: true, location: true },
           groupRemindersOff: false,
           coHosts,
+          questions,
           canDelete,
         })
       )
@@ -440,5 +457,105 @@ describe("EditEventForm for a co-host", () => {
     const { container } = await mount();
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toContain("Delete event");
     expect(section!.canChange).toBe(true);
+  });
+});
+
+describe("EditEventForm questions", () => {
+  const MEAL: EventQuestion = {
+    id: "q1",
+    kind: "choice",
+    prompt: "Meal",
+    is_required: false,
+    choices: [{ id: "chi", label: "Chicken" }, { id: "veg", label: "Vegetarian" }],
+  };
+  const asking = { ...event, is_rsvp_enabled: true, ask_food_needs: false } as Event;
+  const button = (label: string) =>
+    [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label);
+  const press = (label: string) => act(async () => button(label)!.click());
+  const type = async (id: string, value: string) => {
+    const el = document.getElementById(id)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    await act(async () => el.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const required = () => document.querySelector<HTMLElement>('[role="checkbox"]')!;
+
+  it("saves the questions before the event, and leaves them alone when nothing changed", async () => {
+    const { container, submit } = await mount(asking, true, { asked: [MEAL], answeredIds: [] });
+    await act(async () => container.querySelector<HTMLElement>("#ask_food_needs")!.click());
+    await submit();
+    expect(order).toEqual(["update"]);
+    expect(update.mock.calls[0][0]).toMatchObject({ ask_food_needs: true });
+    await type("q1", "Dinner");
+    await submit();
+    expect(order).toEqual(["update", "event_questions_save", "update"]);
+    expect(rpc.mock.calls[0][1]).toMatchObject({ _event_id: "e1", _questions: [{ id: "q1", prompt: "Dinner" }], _removed: [] });
+  });
+
+  it("saves nothing of the event when the questions are refused, and takes the newer ones", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockReturnValue({ error: { code: "EQ002", message: "answered" } });
+    const { submit, render } = await mount(asking, true, { asked: [MEAL], answeredIds: [] });
+    await press("Delete question");
+    expect(document.getElementById("q1")).toBeNull();
+    await submit();
+    expect(rpc.mock.calls[0][1]).toMatchObject({ _questions: [], _removed: ["q1"] });
+    expect(update).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+    await render([], { asked: [MEAL], answeredIds: ["q1"] });
+    expect(document.body.textContent).toContain("People have answered.");
+  });
+
+  it("locks an answered question to typos, new choices and making it optional", async () => {
+    await mount(asking, true, { asked: [MEAL], answeredIds: ["q1"] });
+    expect(document.body.textContent).toContain("People have answered. You can fix typos, but not delete choices or make it required.");
+    expect(button("Short answer")).toBeUndefined();
+    expect(button("Delete choice 1")).toBeUndefined();
+    expect(required().hasAttribute("data-disabled")).toBe(true);
+    await press("Add choice");
+    expect(button("Delete choice 3")).toBeDefined();
+    expect(button("Delete choice 2")).toBeUndefined();
+  });
+
+  it("lets an answered required question become optional", async () => {
+    await mount(asking, true, { asked: [{ ...MEAL, is_required: true }], answeredIds: ["q1"] });
+    expect(required().hasAttribute("data-disabled")).toBe(false);
+    await act(async () => required().click());
+    expect(required().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("asks before it deletes an answered question, then deletes it at once", async () => {
+    await mount(asking, true, { asked: [MEAL], answeredIds: ["q1"] });
+    await press("Delete question");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Delete this question and its answers?");
+    expect(remove).not.toHaveBeenCalled();
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Delete question")!.click());
+    expect(remove).toHaveBeenCalledOnce();
+    expect(document.getElementById("q1")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("shows the whole-event line in place of both settings for one date and a moved date", async () => {
+    search = new URLSearchParams("occurrence=2026-11-12T18:00:00.000Z");
+    const { container } = await mount({ ...asking, recurrence_frequency: "weekly" } as Event);
+    expect(container.textContent).toContain("Up to 3 questions.");
+    await pickScope(container, "This date only");
+    expect(container.textContent).not.toContain("Up to 3 questions.");
+    expect(container.querySelector("#ask_food_needs")).toBeNull();
+    expect(container.textContent).toContain(WHOLE_EVENT_LINE);
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+    const again = await mount({ ...moved, is_rsvp_enabled: true } as Event, true, null);
+    expect(again.container.querySelector("#ask_food_needs")).toBeNull();
+    expect(again.container.textContent).toContain(WHOLE_EVENT_LINE);
+    await again.submit();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("ask_food_needs");
+  });
+
+  it("offers no change to questions it could not read, and saves none", async () => {
+    const { container, submit } = await mount(asking, true, null);
+    expect(container.querySelector("#ask_food_needs")).toBeNull();
+    await submit();
+    expect(order).toEqual(["update"]);
   });
 });

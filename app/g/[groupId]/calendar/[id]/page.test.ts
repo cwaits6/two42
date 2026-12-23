@@ -25,6 +25,12 @@ let hostSets: Result;
 /** The household's own profiles. */
 let kin: Result;
 let countsKey: Record<string, string>;
+/** What people said, by table, as row security returns it. */
+let said: Record<string, Result>;
+let saidKeys: Record<string, Record<string, string>>;
+let supperParties: Result;
+let supperPartiesAsked: string[] | null;
+let hostReads: Record<string, Result>;
 let permissions: string[];
 let rpcCalls: { fn: string; args: unknown }[];
 let namesAsked: string[] | null;
@@ -69,6 +75,7 @@ function from(table: string) {
     eq: (column: string, value: string) => {
       if (column === "id") id = value;
       if (table === "event_answer_counts") countsKey[column] = value;
+      if (table in said) saidKeys[table] = { ...saidKeys[table], [column]: value };
       return chain;
     },
     order: (column: string) => {
@@ -83,13 +90,18 @@ function from(table: string) {
       replyFilter = filter;
       return chain;
     },
-    range: (start: number) => Promise.resolve(page(rsvps, start)),
+    range: (start: number) => Promise.resolve(page(said[table] ?? rsvps, start)),
+    limit: () => Promise.resolve(said[table]),
     in: (_column: string, ids: string[]) => {
+      if (table === "supper_party_notes") {
+        supperPartiesAsked = ids;
+        return chain;
+      }
       if (columns === "id, family_id, relationship") return Promise.resolve(kin);
       namesAsked = ids;
       return Promise.resolve(profiles);
     },
-    then: (resolve: (r: Result) => unknown) => resolve(table === "event_answer_counts" ? ownSets : edited),
+    then: (resolve: (r: Result) => unknown) => resolve(table === "event_answer_counts" ? ownSets : (said[table] ?? edited)),
   };
   return chain;
 }
@@ -102,6 +114,8 @@ function rpc(fn: string, args: unknown) {
     event_reply_counts: replyCounts,
     event_head_count_totals: totals,
     event_attendee_counts: hostSets,
+    supper_my_party_ids: supperParties,
+    ...hostReads,
   }[fn];
   if (!result) throw new Error(`unexpected rpc ${fn}`);
   const chain = {
@@ -139,6 +153,7 @@ vi.mock("@/lib/events/hosts", () => ({
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventAnswer() { return null; } }));
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
+vi.mock("./_components/NotesAndAnswers", () => ({ NotesAndAnswers: () => null }));
 vi.mock("@/components/events/AddToCalendarButton", () => ({ AddToCalendarButton: () => null }));
 vi.mock("@/components/events/EventMap", () => ({ EventMap: () => null }));
 vi.mock("@/components/events/SubscribeToEventButton", () => ({ SubscribeToEventButton: () => null }));
@@ -148,6 +163,7 @@ const { dayKey } = await import("@/lib/time/zone");
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
+const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
 const { HostedBy } = await import("./_components/HostedBy");
 const { PageHeader } = await import("@/components/layout/PageHeader");
 const { default: EventDetailPage } = await import("./page");
@@ -164,10 +180,10 @@ function flatten(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
   return out;
 }
 
-async function render(id = "e1", occurrence?: string) {
+async function render(id = "e1", occurrence?: string, answer?: string) {
   const element = await EventDetailPage({
     params: Promise.resolve({ groupId: "g1", id }),
-    searchParams: Promise.resolve(occurrence ? { occurrence } : {}),
+    searchParams: Promise.resolve({ ...(occurrence && { occurrence }), ...(answer && { answer }) }),
   });
   return flatten(element);
 }
@@ -220,6 +236,22 @@ beforeEach(() => {
   hostSets = { data: [], error: null };
   kin = { data: [], error: null };
   countsKey = {};
+  const none = { data: [], error: null };
+  said = Object.fromEntries(
+    [
+      "event_questions",
+      "event_answer_notes",
+      "event_short_answers",
+      "event_choice_answers",
+      "event_answer_food_needs",
+      "event_others_choices",
+      "supper_party_notes",
+    ].map((table) => [table, none]),
+  );
+  saidKeys = {};
+  supperParties = none;
+  supperPartiesAsked = null;
+  hostReads = { event_choice_totals: none, event_food_needs: none, event_attendee_choices: none };
   permissions = [];
   rpcCalls = [];
   namesAsked = null;
@@ -583,5 +615,119 @@ describe("EventDetailPage head counts", () => {
     await failing();
     delete events.s1;
     await failing("x1");
+  });
+});
+
+describe("EventDetailPage what people say with an answer", () => {
+  const MEAL = {
+    id: "q1",
+    kind: "choice",
+    prompt: "Meal",
+    is_required: true,
+    position: 1,
+    event_question_choices: [
+      { id: "veg", label: "Vegetarian", position: 2 },
+      { id: "chi", label: "Chicken", position: 1 },
+    ],
+  };
+  const answer = (elements: ReactElement[]) => elements.find((e) => e.type === EventAnswer)?.props as Record<string, unknown>;
+  const hostView = (elements: ReactElement[]) =>
+    elements.find((e) => e.type === NotesAndAnswers)?.props as { details: Record<string, unknown>; everyone: { id: string }[] } | undefined;
+
+  beforeEach(() => {
+    events.e1 = { ...EVENT, ask_food_needs: true };
+    said.event_questions = { data: [MEAL], error: null };
+    said.event_answer_notes = { data: [{ profile_id: "u2", note: "Theirs" }, { profile_id: "u1", note: "Mine" }], error: null };
+    said.event_short_answers = { data: [{ profile_id: "u2", question_id: "q2", answer: "Theirs" }], error: null };
+    said.event_choice_answers = {
+      data: [{ profile_id: "u2", question_id: "q1", choice_id: "veg" }, { profile_id: "u1", question_id: "q1", choice_id: "chi" }],
+      error: null,
+    };
+    said.event_answer_food_needs = { data: [{ profile_id: "u2", food_needs: "Theirs" }], error: null };
+    supperParties = { data: ["p1"], error: null };
+    said.supper_party_notes = { data: [{ food_notes: "No nuts" }], error: null };
+  });
+
+  it("hands the form only the viewer's own words, to a host as well", async () => {
+    for (const canManage of [false, true]) {
+      access = { canManage, canDelete: false };
+      const props = answer(await render());
+      expect(props.asks).toEqual({
+        foodNeeds: true,
+        questions: [
+          {
+            id: "q1",
+            kind: "choice",
+            prompt: "Meal",
+            is_required: true,
+            choices: [{ id: "chi", label: "Chicken" }, { id: "veg", label: "Vegetarian" }],
+          },
+        ],
+      });
+      expect(props.details).toEqual({ note: "Mine", shortAnswers: {}, foodNeeds: null, choices: { q1: "chi" }, others: {} });
+    }
+  });
+
+  it("starts food needs from the note of the viewer's own Supper club parties, and from no other's", async () => {
+    expect(answer(await render()).prefill).toBe("No nuts");
+    expect(supperPartiesAsked).toEqual(["p1"]);
+    supperParties = { data: [], error: null };
+    supperPartiesAsked = null;
+    expect(answer(await render()).prefill).toBeNull();
+    expect(supperPartiesAsked).toBeNull();
+  });
+
+  it("reads no Supper club note once food needs are saved here, empty included, or when the event doesn't ask", async () => {
+    said.event_answer_food_needs = { data: [{ profile_id: "u1", food_needs: null }], error: null };
+    const saved = answer(await render());
+    expect(saved.prefill).toBeNull();
+    expect(saved.details).toMatchObject({ foodNeeds: "" });
+    said.event_answer_food_needs = { data: [], error: null };
+    events.e1 = EVENT;
+    expect(answer(await render()).prefill).toBeNull();
+    expect(supperPartiesAsked).toBeNull();
+  });
+
+  it("leaves the field empty, not the replies unavailable, when Supper club can't be read", async () => {
+    supperParties = { data: null, error: FAILED };
+    const elements = await render();
+    expect(answer(elements).prefill).toBeNull();
+    expect(elements.map((e) => e.type)).not.toContain(ErrorState);
+  });
+
+  it("reads a moved date's words and settings by its series and its series day", async () => {
+    events.s1 = { ...SERIES, ask_food_needs: true };
+    expect(answer(await render("x1")).asks).toMatchObject({ foodNeeds: true });
+    expect(saidKeys.event_questions).toEqual({ event_id: "s1" });
+    expect(saidKeys.event_answer_notes).toEqual({ event_id: "s1", occurrence_date: SUNDAY_DAY });
+  });
+
+  it("shows notes and answers to hosts alone, naming a writer who left the group", async () => {
+    expect(hostView(await render())).toBeUndefined();
+    expect(rpcCalls.map((c) => c.fn)).not.toContain("event_food_needs");
+    access = { canManage: true, canDelete: false };
+    said.event_answer_notes = { data: [{ profile_id: "gone", note: "Bringing chairs" }], error: null };
+    profiles = { data: [{ ...PERSON, id: "gone", is_unlisted: false }], error: null };
+    hostReads.event_choice_totals = { data: [{ choice_id: "chi", people: 2 }], error: null };
+    const props = hostView(await render())!;
+    expect(props.details).toMatchObject({
+      notes: [{ profile_id: "gone", note: "Bringing chairs" }],
+      totals: [{ choice_id: "chi", people: 2 }],
+    });
+    expect(props.everyone.map((p) => p.id)).toContain("gone");
+  });
+
+  it("opens with Going picked from a quick Going, and keeps that on the way to an edited date", async () => {
+    expect(answer(await render()).goingPicked).toBe(false);
+    expect(answer(await render("e1", undefined, "yes")).goingPicked).toBe(true);
+    edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
+    await expect(render("s1", SUNDAY, "yes")).rejects.toThrow("redirect /g/g1/calendar/x1?answer=yes");
+  });
+
+  it("shows the replies as unavailable, not as nothing asked, when a read fails", async () => {
+    said.event_questions = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(types).toContain(ErrorState);
+    expect(types).not.toContain(EventAnswer);
   });
 });

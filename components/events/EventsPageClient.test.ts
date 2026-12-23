@@ -88,6 +88,7 @@ async function mount({
         groups: groups ?? [{ id: "g1", name: "Group", color: "#b4532a", canManage }],
         allEvents,
         replies: [],
+        formEventIds: [],
         userId: "u1",
         timeZone: "America/Chicago",
       })

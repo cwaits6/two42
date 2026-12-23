@@ -557,6 +557,78 @@ describe("demo calendar", () => {
     expect((await backend.eventAccess(henry, groupId, POTLUCK)).canEdit).toBe(false);
   });
 
+  describe("the dinner, which asks a required question and about food needs", () => {
+    const DINNER = "e0000000-0000-0000-0000-00000000000b";
+    async function dinner(email: string) {
+      const { backend, viewer } = await signIn(email);
+      const groupId = "c0000000-0000-0000-0000-00000000000b";
+      const read = async () => {
+        const detail = (await backend.event(viewer, groupId, DINNER, null))!;
+        if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+        return { event: detail.event, replies: detail.replies, details: detail.replies.details! };
+      };
+      const first = await read();
+      const spouse = first.replies.household.map((p) => p.id!).find((id) => id !== viewer.userId)!;
+      return { backend, viewer, groupId, read, spouse, first, meal: first.details.asks.questions[0] };
+    }
+    const none = { others_adults: 0, others_kids: 0, childcare_kids: 0 };
+    const people = (ids: string[], choice: { question_id: string; choice_id: string } | null, food_needs = "") =>
+      ids.map((profile_id) => ({ profile_id, food_needs, choices: choice ? [choice] : [] }));
+
+    it("saves nothing until everyone named has a meal, their others included", async () => {
+      const { backend, viewer, first, meal, spouse, read } = await dinner("zoe.dummyfield@example.test");
+      const chicken = { question_id: meal.id, choice_id: meal.choices[0].id };
+      const save = (counts: typeof none, _people: ReturnType<typeof people>, chosen: number) =>
+        backend.saveAnswer(viewer, first.event, [viewer.userId, spouse], "yes", {
+          counts,
+          details: { _note: "Late.", _short_answers: [], _people, _others_choices: chosen ? [{ choice_id: chicken.choice_id, people: chosen }] : [] },
+        });
+      const [mine] = people([viewer.userId], chicken);
+      const [theirs] = people([spouse], null);
+      expect(await save(none, [mine, theirs], 0)).toEqual({ ok: false, message: "Answer every required question." });
+      const both = people([viewer.userId, spouse], chicken);
+      const one = { ...none, others_adults: 1 };
+      expect(await save(one, both, 0)).toEqual({ ok: false, message: "Choose for each of your others coming." });
+      expect(await save(one, both, 2)).toEqual({ ok: false, message: "Choose for no more people than are coming." });
+      expect((await read()).replies.mine).toBeNull();
+      expect(await save(one, both, 1)).toEqual({ ok: true });
+      const { details, replies } = await read();
+      expect(replies.mine).toBe("yes");
+      expect(details.own).toMatchObject({ note: "Late.", choices: { [meal.id]: chicken.choice_id }, others: { [chicken.choice_id]: 1 } });
+    });
+
+    it("gives a host the notes, meals and food needs, and a member only their own", async () => {
+      const host = await dinner("zoe.dummyfield@example.test");
+      expect(host.first.details.host!.notes.length).toBeGreaterThan(0);
+      expect(host.first.details.host!.foodNeeds).toHaveLength(1);
+      expect(host.first.details.own.note).toBe("");
+      expect((await dinner("henry.mockingham@example.test")).first.details.host).toBeNull();
+    });
+
+    it("keeps nothing of an answer once it is cleared", async () => {
+      const { backend, viewer, first, meal, read } = await dinner("henry.mockingham@example.test");
+      const [mine] = people([viewer.userId], { question_id: meal.id, choice_id: meal.choices[1].id }, "No nuts");
+      await backend.saveAnswer(viewer, first.event, [viewer.userId], "yes", {
+        counts: none,
+        details: { _note: "Late.", _short_answers: [], _people: [mine], _others_choices: [] },
+      });
+      expect((await read()).details.own).toMatchObject({ note: "Late.", foodNeeds: "No nuts" });
+      await backend.setReply(viewer, first.event, null);
+      expect((await read()).details.own).toMatchObject({ note: "", foodNeeds: null, choices: {} });
+    });
+
+    it("opens the form from a quick Going, and keeps an answered question's choices", async () => {
+      const { backend, viewer, groupId, meal } = await dinner("zoe.dummyfield@example.test");
+      expect(await backend.formEventIds(viewer, [groupId])).toEqual([DINNER]);
+      const { asked, answeredIds } = await backend.eventQuestions(viewer, DINNER);
+      expect(answeredIds).toEqual([meal.id]);
+      expect(await backend.saveEventQuestions(viewer, DINNER, [{ ...meal, choices: meal.choices.slice(0, 1) }], asked)).toMatchObject({ ok: false, stale: true });
+      expect(await backend.saveEventQuestions(viewer, DINNER, [{ ...meal, prompt: "Your meal" }], asked)).toEqual({ ok: true });
+      expect(await backend.deleteEventQuestion(viewer, DINNER, meal.id)).toEqual({ ok: true });
+      expect((await backend.eventQuestions(viewer, DINNER)).asked).toEqual([]);
+    });
+  });
+
   it("gives a host a hidden person's counts under that person alone, and under the household while someone listed is going", async () => {
     const { backend, viewer: henry } = await signIn("henry.mockingham@example.test");
     const [, group] = await backend.memberships(henry);

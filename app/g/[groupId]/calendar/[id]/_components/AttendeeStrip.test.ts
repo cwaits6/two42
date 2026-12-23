@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AttendeeLists, AttendeePerson } from "@/lib/events/attendees";
 import type { CountsRow, HeadCountTotals } from "@/lib/events/headCounts";
+import { NO_HOST_DETAILS } from "@/lib/events/answerDetails";
 import { AttendeeStrip } from "./AttendeeStrip";
 
 const person = (first_name: string, family_id: string | null = null): AttendeePerson => ({
@@ -28,7 +29,7 @@ const TOTALS: HeadCountTotals = { adults: 4, kids: 2, others: 3, childcare_kids:
 function render(
   view: "host" | "names" | "counts",
   shown: AttendeeLists = lists,
-  counted: { householdCounts?: CountsRow[]; totals?: HeadCountTotals | null } = {},
+  counted: Partial<Parameters<typeof AttendeeStrip>[0]> = {},
 ) {
   const root = document.createElement("div");
   root.innerHTML = renderToStaticMarkup(createElement(AttendeeStrip, { lists: shown, view, ...counted }));
@@ -106,6 +107,19 @@ describe("AttendeeStrip", () => {
     expect(entries.map((e) => [e.querySelectorAll("li").length, e.querySelector("p")?.textContent])).toEqual([
       [2, "Others coming: 1 adult, 2 kids · Childcare: 1 kid"],
     ]);
+  });
+
+  it("adds the household's others by choice to the same line", () => {
+    const root = render("host", lists, {
+      householdCounts: [HOME],
+      questions: [
+        { id: "q", kind: "choice", prompt: "Meal", is_required: false, choices: [{ id: "chi", label: "Chicken" }] },
+      ],
+      details: { ...NO_HOST_DETAILS, others: [{ family_id: "f1", profile_id: null, choice_id: "chi", people: 1 }] },
+    });
+    expect(root.querySelector('[data-testid="household-entry"] > p')!.textContent).toBe(
+      "Others coming: 1 adult, 2 kids · Childcare: 1 kid · Others coming: 1 Chicken",
+    );
   });
 
   it("puts the counts under one person when the set is theirs, a hidden person included", () => {

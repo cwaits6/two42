@@ -177,6 +177,7 @@ export interface Event {
   allow_others: boolean;
   others_limit: number;
   ask_childcare: boolean;
+  ask_food_needs: boolean;
   created_by: string | null;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)

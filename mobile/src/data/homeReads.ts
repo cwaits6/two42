@@ -8,6 +8,7 @@ import type { ReplyRow } from "@/shared/replies";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
+import { readFormEventIds } from "./eventDetails";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, Event, PrayerBoard, PrayerWallRow, Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]";
@@ -57,6 +58,8 @@ export type HomeReadName =
 export type GroupHomeReads = {
   events: Event[] | null;
   rsvps: ReplyRow[] | null;
+  /** The events whose quick Going opens their page; null when they couldn't be read, and then every one does. */
+  formEventIds: string[] | null;
   /** Zero when the count failed, which drops the recording link and the ended panel. */
   lessonCount: number;
   people: DirectoryPerson[] | null;
@@ -187,7 +190,7 @@ export async function readGroupHome(
     }
   }
 
-  const [events, rsvps, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
+  const [events, rsvps, formEventIds, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
     readEvents(),
     // A moved date keeps the replies of the day it stood on, however long ago, so no date bounds this read.
     paged<ReplyRow>("rsvps", (after) => {
@@ -203,6 +206,7 @@ export async function readGroupHome(
           : query.gt("event_id", after.event_id);
       return next.order("event_id").order("occurrence_date").limit(PAGE);
     }),
+    readFormEventIds(client, [groupId]),
     countLessons(),
     attempt("directory", sources.directory),
     paged<RosterRow>("roster", (after) => {
@@ -275,6 +279,7 @@ export async function readGroupHome(
   return {
     events,
     rsvps,
+    formEventIds,
     lessonCount,
     people: directory?.people ?? null,
     households: directory?.households ?? null,

@@ -61,6 +61,12 @@ begin
     returning id into _event;
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
     values (_org, _event, _owner, 'yes', current_date + 7);
+  insert into public.event_questions (org_id, event_id, kind, prompt, position)
+    values (_org, _event, 'short_answer', _tag || ' song', 1);
+  insert into public.event_answer_notes (org_id, event_id, occurrence_date, profile_id, note)
+    values (_org, _event, current_date + 7, _owner, _tag || ' note');
+  insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
+    values (_org, _event, current_date + 7, _owner, _tag || ' nuts');
   insert into public.calendar_subscription_tokens (org_id, user_id, token_hash, expires_at)
     values (_org, _owner, _tag || '-token-hash', now() + interval '30 days');
 
@@ -120,6 +126,12 @@ begin
   perform set_config('idor.calendar_b', (select calendar_id from public.events where org_id = org_b limit 1)::text, true);
   perform set_config('idor.rsvp_a', (select id from public.rsvps where org_id = org_a limit 1)::text, true);
   perform set_config('idor.rsvp_b', (select id from public.rsvps where org_id = org_b limit 1)::text, true);
+  perform set_config('idor.question_a', (select id from public.event_questions where org_id = org_a limit 1)::text, true);
+  perform set_config('idor.question_b', (select id from public.event_questions where org_id = org_b limit 1)::text, true);
+  perform set_config('idor.note_a', (select id from public.event_answer_notes where org_id = org_a limit 1)::text, true);
+  perform set_config('idor.note_b', (select id from public.event_answer_notes where org_id = org_b limit 1)::text, true);
+  perform set_config('idor.food_a', (select id from public.event_answer_food_needs where org_id = org_a limit 1)::text, true);
+  perform set_config('idor.food_b', (select id from public.event_answer_food_needs where org_id = org_b limit 1)::text, true);
   perform set_config('idor.prayer_a', (select id from public.prayer_requests where org_id = org_a limit 1)::text, true);
   perform set_config('idor.prayer_b', (select id from public.prayer_requests where org_id = org_b limit 1)::text, true);
   perform set_config('idor.signup_a', (select id from public.serving_signups where org_id = org_a limit 1)::text, true);
@@ -166,6 +178,9 @@ declare
     'events|' || current_setting('idor.event_a') || '|' || current_setting('idor.event_b'),
     'event_calendars|' || current_setting('idor.calendar_a') || '|' || current_setting('idor.calendar_b'),
     'rsvps|' || current_setting('idor.rsvp_a') || '|' || current_setting('idor.rsvp_b'),
+    'event_questions|' || current_setting('idor.question_a') || '|' || current_setting('idor.question_b'),
+    'event_answer_notes|' || current_setting('idor.note_a') || '|' || current_setting('idor.note_b'),
+    'event_answer_food_needs|' || current_setting('idor.food_a') || '|' || current_setting('idor.food_b'),
     'prayer_requests|' || current_setting('idor.prayer_a') || '|' || current_setting('idor.prayer_b'),
     'serving_signups|' || current_setting('idor.signup_a') || '|' || current_setting('idor.signup_b'),
     'teams|' || current_setting('idor.group_a') || '|' || current_setting('idor.group_b'),

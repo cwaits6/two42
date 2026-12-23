@@ -22,7 +22,7 @@ export function nextStatus(shown: RsvpStatus | null, picked: RsvpStatus): RsvpSt
   return shown === picked ? null : picked;
 }
 
-function firstName(person: HouseholdPerson): string {
+export function firstName(person: HouseholdPerson): string {
   return person.preferred_name?.trim() || person.first_name?.trim() || displayName(person);
 }
 

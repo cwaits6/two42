@@ -13,6 +13,8 @@ function sources(dir: string): string[] {
 const label = join(root, "components/ui/label.tsx");
 const files = [...sources("app"), ...sources("components")].filter((f) => f !== label);
 
+// A host's question on an event's answer says "Required" in words, since only Going needs it.
+const REQUIRED_WORD = /<RequiredNote\b/;
 const REQUIRED_MARK = /<Label\b[^>]*\srequired\b|<RequiredMark\b/;
 
 // A form often takes its fields from a sibling component, so the mark may
@@ -35,7 +37,7 @@ describe("required field convention", () => {
   it("shows a mark on every form whose control is announced as required", () => {
     const offenders = files.filter((f) => {
       const text = readFileSync(f, "utf8");
-      return /aria-required=/.test(text) && !REQUIRED_MARK.test(text);
+      return /aria-required=/.test(text) && !REQUIRED_MARK.test(text) && !REQUIRED_WORD.test(text);
     });
     expect(offenders.map((f) => relative(root, f))).toEqual([]);
   });

@@ -4,6 +4,9 @@ import type { Event } from "@/data/types";
 import { SHARE_ALL } from "@/shared/calendarSharing";
 import { GROUP_REMINDERS_DEFAULT } from "@/shared/eventReminders";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
+import { DELETE_QUESTION_FAILED } from "@/shared/questions";
+
+import { createDemoEventAnswers, type DemoEventAnswers } from "./eventAnswers";
 
 const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_event_notes: null, calendar_event_location: null };
 
@@ -12,7 +15,11 @@ const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_
  * moved and cancelled dates are rows of the list, and go with the series, as the database's
  * cascade does. `makers` keeps who made each event added.
  */
-export function createDemoEventWrites(events: Event[], makers = new Map<string, string>()): EventWritesBackend {
+export function createDemoEventWrites(
+  events: Event[],
+  makers = new Map<string, string>(),
+  answers: DemoEventAnswers = createDemoEventAnswers({ questions: {}, dates: {} }),
+): EventWritesBackend {
   const sharing = new Map<string, SharingColumns>();
   let added = 0;
   const base = (fields: Partial<Event> & Pick<Event, "group_id" | "title" | "start_time">): Event => ({
@@ -37,6 +44,7 @@ export function createDemoEventWrites(events: Event[], makers = new Map<string, 
     meeting_show_on_dashboard: true,
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
+    ask_food_needs: false,
     ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   });
@@ -67,12 +75,26 @@ export function createDemoEventWrites(events: Event[], makers = new Map<string, 
       return event ? { ...event, ...(sharing.get(event.id) ?? FOLLOW_GROUP) } : null;
     },
 
-    async addEvent(viewer, group, event) {
+    async eventQuestions(_viewer, eventId) {
+      return answers.read(eventId);
+    },
+
+    async saveEventQuestions(_viewer, eventId, questions) {
+      if (answers.saveQuestions(eventId, questions)) return { ok: true };
+      return { ok: false, message: "Couldn't save the event. Try again.", stale: true };
+    },
+
+    async deleteEventQuestion(_viewer, eventId, questionId) {
+      return answers.deleteQuestion(eventId, questionId) ? { ok: true } : { ok: false, message: DELETE_QUESTION_FAILED };
+    },
+
+    async addEvent(viewer, group, event, questions) {
       const [row, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
       events.push(created);
       makers.set(created.id, viewer.userId);
       keepSharing(created.id, own);
+      answers.saveQuestions(created.id, questions);
       return { ok: true, id: created.id };
     },
 

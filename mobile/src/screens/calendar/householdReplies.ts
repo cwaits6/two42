@@ -1,4 +1,5 @@
 import type { ReplySummary, RsvpStatus } from "@/data/types";
+import { savedOnceCleared, type SavedDetails } from "@/shared/answerDetails";
 import { goingOnceSaved, settledCounts, type AnswerCounts } from "@/shared/headCounts";
 
 /** What each person the member can answer for has answered. The member's own is `mine`. */
@@ -13,8 +14,9 @@ export function kidsOf(replies: ReplySummary): string[] {
 
 /**
  * The replies as they stand once each of `ids` holds `next`: their answers, the names under Who's coming,
- * every count and the household's own head counts, `counts` when they were saved with it. The date's totals
- * and the households' sets are only ever read.
+ * every count and the household's own head counts, `counts` when they were saved with it, and what the member
+ * said, `own` when it was saved with it. The date's totals, the households' sets and what a host sees of
+ * everyone are only ever read.
  */
 export function withHouseholdReply(
   replies: ReplySummary,
@@ -22,6 +24,7 @@ export function withHouseholdReply(
   ids: readonly string[],
   next: RsvpStatus | null,
   counts?: Partial<AnswerCounts>,
+  own?: SavedDetails,
 ): ReplySummary {
   const held = heldStatuses(replies, viewerId);
   // A read of a closed date lists nobody else, and may already count the save: theirs is left as read.
@@ -36,6 +39,13 @@ export function withHouseholdReply(
   ];
   const { host, namesHidden } = replies;
   const after = goingOnceSaved(held, kidsOf(replies), changed, next);
+  const said = (saved: SavedDetails): SavedDetails => {
+    if (next === null) {
+      const anyone = Object.entries(held).some(([id, status]) => status && !ids.includes(id));
+      return savedOnceCleared(saved, ids, viewerId, { anyone, going: after.going > 0 });
+    }
+    return after.going > 0 ? (own ?? saved) : { ...(own ?? saved), others: {} };
+  };
   return {
     host: host && {
       no: count("no", host.no),
@@ -50,6 +60,7 @@ export function withHouseholdReply(
     maybeNames: namesHidden ? [] : names("maybe", replies.maybeNames),
     mine: ids.includes(viewerId) ? next : replies.mine,
     household: replies.household.map((p) => (ids.includes(p.id) ? { ...p, status: next } : p)),
+    ...(replies.details ? { details: { ...replies.details, own: said(replies.details.own) } } : {}),
     ...(replies.headCounts
       ? {
           headCounts: {

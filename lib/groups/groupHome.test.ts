@@ -98,6 +98,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
   return {
     events: [],
     rsvps: [],
+    formEventIds: [],
     lessonCount: 0,
     members: [],
     families: [],

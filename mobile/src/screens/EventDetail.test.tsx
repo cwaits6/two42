@@ -6,11 +6,13 @@ import type { Event, GroupMembership, ReplySummary, RsvpStatus, Viewer } from "@
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
+import { NO_DETAILS, type AnswerAsks } from "@/shared/answerDetails";
 import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
+import type { EventQuestion } from "@/shared/questions";
 
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -20,6 +22,7 @@ const mockManage = jest.fn((_props: object) => null);
 const readEvent = jest.mocked(backend.event);
 const setReply = jest.mocked(backend.setReply);
 const setHouseholdReply = jest.mocked(backend.setHouseholdReply);
+const saveAnswer = jest.mocked(backend.saveAnswer);
 
 const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
@@ -197,6 +200,7 @@ describe("answering for the household", () => {
   const open = async (read: EventDetailRead) => {
     readEvent.mockResolvedValue(read);
     setHouseholdReply.mockResolvedValue({ ok: true });
+    saveAnswer.mockResolvedValue({ ok: true });
     await render(
       <GroupContext.Provider value={{ viewer: me, group }}>
         <EventDetail eventId="potluck" occurrence={null} onReplied={onReplied} />
@@ -210,8 +214,10 @@ describe("answering for the household", () => {
   const shown = () => screen.queryAllByRole("button", { selected: true }).map((b) => b.props.accessibilityLabel);
   const coming = () => screen.getByTestId("whos-coming");
 
-  it("opens with only the member chosen and the household's answers summarized", async () => {
+  it("folds to the household's answers, and reopens with only the member chosen", async () => {
     await open(household("yes", "no"));
+    expect(screen.queryByText("Who is this reply for?")).toBeNull();
+    await fireEvent.press(answer("Change answer"));
     expect(screen.getByText("Who is this reply for?")).toBeTruthy();
     expect(screen.getAllByRole("checkbox").map((r) => r.props.accessibilityLabel)).toEqual(["You", "Chloe Mockingham"]);
     expect(chosen()).toEqual(["You"]);
@@ -241,17 +247,23 @@ describe("answering for the household", () => {
 
   it("shows no answer as chosen when theirs differ, and sets the one tapped for both", async () => {
     await open(household("yes", "no"));
+    await fireEvent.press(answer("Change answer"));
     await fireEvent.press(row("Chloe Mockingham"));
     expect(shown()).toEqual([]);
+    readEvent.mockResolvedValue(household("maybe", "maybe"));
     await fireEvent.press(answer("Maybe"));
-    await waitFor(() => expect(screen.getByText("Maybe: You and Chloe")).toBeTruthy());
-    expect(setHouseholdReply).toHaveBeenCalledWith(me, event, ["me", "spouse"], "maybe");
     expect(shown()).toEqual(["Maybe"]);
+    expect(saveAnswer).not.toHaveBeenCalled();
+    await fireEvent.press(answer("Save"));
+    await waitFor(() => expect(screen.getByText("Maybe: You and Chloe")).toBeTruthy());
+    expect(saveAnswer).toHaveBeenCalledWith(me, event, ["me", "spouse"], "maybe", expect.anything());
+    expect(screen.getByTestId("answer-folded")).toBeTruthy();
     expect(screen.getByText("2 maybe")).toBeTruthy();
   });
 
   it("clears the shown answer for both", async () => {
     await open(household("yes", "yes"));
+    await fireEvent.press(answer("Change answer"));
     await fireEvent.press(row("Chloe Mockingham"));
     expect(shown()).toEqual(["Going"]);
     await fireEvent.press(answer("Going"));
@@ -262,11 +274,14 @@ describe("answering for the household", () => {
 
   it("answers for the spouse alone, and tells Home and the List nothing about the member's own answer", async () => {
     await open(household("no", null));
+    await fireEvent.press(answer("Change answer"));
     await fireEvent.press(row("You"));
     await fireEvent.press(row("Chloe Mockingham"));
+    readEvent.mockResolvedValue(household("no", "yes"));
     await fireEvent.press(answer("Going"));
+    await fireEvent.press(answer("Save"));
     await waitFor(() => expect(screen.getByText("Going: Chloe")).toBeTruthy());
-    expect(setHouseholdReply).toHaveBeenCalledWith(me, event, ["spouse"], "yes");
+    expect(saveAnswer).toHaveBeenCalledWith(me, event, ["spouse"], "yes", expect.anything());
     expect(screen.getByText("Can’t go: You")).toBeTruthy();
     expect(coming()).not.toHaveTextContent(/Henry/);
     expect(replyChanges.get()).toMatchObject({ eventId: "potluck", date });
@@ -276,6 +291,7 @@ describe("answering for the household", () => {
 
   it("turns the answers off and says why when nobody is chosen", async () => {
     await open(household("yes", null));
+    await fireEvent.press(answer("Change answer"));
     await fireEvent.press(row("You"));
     expect(screen.getByText("Choose who this reply is for.")).toBeTruthy();
     for (const name of ["Going", "Maybe", "Can’t go"]) expect(answer(name)).toBeDisabled();
@@ -287,9 +303,11 @@ describe("answering for the household", () => {
   it("changes nothing when the save is refused", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await open(household("yes", "no"));
-    setHouseholdReply.mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
+    saveAnswer.mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
+    await fireEvent.press(answer("Change answer"));
     await fireEvent.press(row("Chloe Mockingham"));
     await fireEvent.press(answer("Maybe"));
+    await fireEvent.press(answer("Save"));
     await waitFor(() => expect(alert).toHaveBeenCalledWith("Not saved", "Couldn't save your reply. Try again."));
     expect(screen.getByText("Going: You")).toBeTruthy();
     expect(screen.getByText("Can’t go: Chloe")).toBeTruthy();
@@ -352,6 +370,7 @@ describe("an event that asks for others and childcare", () => {
     readEvent.mockReset();
     readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
     setHouseholdReply.mockResolvedValue({ ok: true });
+    saveAnswer.mockResolvedValue({ ok: true });
     setReply.mockResolvedValue({ ok: true });
     await show();
   };
@@ -366,9 +385,15 @@ describe("an event that asks for others and childcare", () => {
     await press("Increase Adults");
     await press("Increase Kids");
     await press("Yes");
-    expect(setHouseholdReply).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
     await press("Save");
-    expect(setHouseholdReply).toHaveBeenCalledWith(viewer, asking, ["me"], "yes", { others_adults: 1, others_kids: 1, childcare_kids: 1 });
+    expect(saveAnswer).toHaveBeenCalledWith(
+      viewer,
+      asking,
+      ["me"],
+      "yes",
+      expect.objectContaining({ counts: { others_adults: 1, others_kids: 1, childcare_kids: 1 } }),
+    );
     await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
     for (const line of ["Going", "Going: You", "Others coming: 1 adult, 1 kid", "Childcare: 1 kid"]) expect(screen.getByText(line)).toBeTruthy();
     expect(readEvent).toHaveBeenCalledTimes(2);
@@ -395,10 +420,10 @@ describe("an event that asks for others and childcare", () => {
     await press("Increase How many kids?");
     expect(screen.getByText("Enter no more kids than are coming.")).toBeTruthy();
     await press("Save");
-    expect(setHouseholdReply).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
     await press("Increase Kids");
     await press("Save");
-    expect(setHouseholdReply).toHaveBeenCalledTimes(1);
+    expect(saveAnswer).toHaveBeenCalledTimes(1);
   });
 
   it("clears the saved answer at once when it is tapped again", async () => {
@@ -412,7 +437,7 @@ describe("an event that asks for others and childcare", () => {
   it("keeps the draft when the save is refused", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await open(read(null, null));
-    setHouseholdReply.mockResolvedValue({ ok: false, message: "You can bring up to 1 other." });
+    saveAnswer.mockResolvedValue({ ok: false, message: "You can bring up to 1 other." });
     await press("Going");
     await press("Increase Adults");
     await press("Save");
@@ -441,5 +466,212 @@ describe("an event that asks for others and childcare", () => {
     await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledWith(viewer, alone, ["me"], "yes"));
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("an event with questions, food needs and a note", () => {
+  const meal: EventQuestion = {
+    id: "meal", kind: "choice", prompt: "Meal", is_required: true,
+    choices: [{ id: "chi", label: "Chicken" }, { id: "veg", label: "Vegetarian" }],
+  };
+  const bring: EventQuestion = { id: "bring", kind: "short_answer", prompt: "What can you bring?", is_required: true, choices: [] };
+  const plain = { ...event, ask_head_counts: false, allow_others: false, others_limit: 1, ask_childcare: false } as Event;
+  const withOthers = { ...plain, ask_head_counts: true, allow_others: true, others_limit: 3 } as Event;
+  const person = (id: string, first_name: string, status: RsvpStatus | null) => ({
+    id, first_name, last_name: "Mockingham", preferred_name: null, suffix: null, avatar_url: null, family_id: "f1", status,
+  });
+  type Details = NonNullable<ReplySummary["details"]>;
+  type Options = { mine?: RsvpStatus | null; theirs?: RsvpStatus | null; on?: Event } & Partial<Omit<Details, "asks">> & Partial<AnswerAsks>;
+  const read = ({ mine = null, theirs = null, on = plain, questions = [], foodNeeds = false, ...details }: Options = {}): EventDetailRead => {
+    const people = [person("me", "Henry", mine), person("spouse", "Chloe", theirs)];
+    const going = people.filter((p) => p.status === "yes");
+    return {
+      ...detail(mine),
+      event: on,
+      replies: {
+        going: going.length, maybe: 0, goingNames: going, mine, household: people,
+        ...(on.ask_head_counts ? { headCounts: { totals: null, own: NO_COUNTS, sets: [] } } : {}),
+        details: { asks: { questions, foodNeeds }, own: NO_DETAILS, prefill: null, host: null, writers: [], ...details },
+      },
+    };
+  };
+  const open = async (first: EventDetailRead, { then = first, goingPicked = false } = {}) => {
+    readEvent.mockReset();
+    readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
+    for (const save of [setHouseholdReply, setReply, saveAnswer]) save.mockResolvedValue({ ok: true });
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} goingPicked={goingPicked} />
+      </GroupContext.Provider>,
+    );
+    await screen.findByText("Potluck Dinner");
+  };
+  const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
+  const choose = (name: string) => fireEvent.press(screen.getByRole("checkbox", { name }));
+  const sent = () => saveAnswer.mock.calls[0][4];
+
+  it("waits for a required choice, says so, and saves once it is made", async () => {
+    await open(read({ questions: [meal] }), { then: read({ mine: "yes", questions: [meal] }) });
+    expect(screen.queryByTestId("answer-details")).toBeNull();
+    await press("Going");
+    expect(screen.getByText("Meal · Required")).toBeTruthy();
+    await press("Save");
+    expect(screen.getAllByText("Answer every required question.").length).toBeGreaterThan(0);
+    expect(saveAnswer).not.toHaveBeenCalled();
+    await press("Chicken");
+    expect(screen.queryByText("Answer every required question.")).toBeNull();
+    await press("Save");
+    expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.anything());
+    expect(sent().details._people).toEqual([{ profile_id: "me", food_needs: "", choices: [{ question_id: "meal", choice_id: "chi" }] }]);
+    await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
+  });
+
+  it("saves Maybe without a required answer, with the note", async () => {
+    await open(read({ questions: [meal, bring] }));
+    await press("Maybe");
+    expect(screen.queryByText("Meal · Required")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("answer-note"), " Might be late ");
+    await press("Save");
+    expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "maybe", expect.anything());
+    expect(sent().details._note).toBe("Might be late");
+  });
+
+  it("asks a named spouse for their own food needs and choice, starting empty, and once for a short answer", async () => {
+    const own = { ...NO_DETAILS, foodNeeds: "No dairy", choices: { meal: "veg" }, shortAnswers: { bring: "Salad" } };
+    await open(read({ mine: "yes", questions: [meal, bring], foodNeeds: true, own }));
+    await press("Change answer");
+    await choose("Chloe Mockingham");
+    await press("Going");
+    expect(screen.getByLabelText("Food needs or allergies: You").props.value).toBe("No dairy");
+    expect(screen.getByLabelText("Food needs or allergies: Chloe").props.value).toBe("");
+    expect(screen.getByRole("button", { name: "Vegetarian, You" }).props.accessibilityState.selected).toBe(true);
+    expect(screen.getByRole("button", { name: "Vegetarian, Chloe" }).props.accessibilityState.selected).toBe(false);
+    expect(screen.getAllByLabelText(/^What can you bring/)).toHaveLength(1);
+    expect(screen.getAllByText("Leave empty to keep what is saved.")).toHaveLength(2);
+    // Whether Chloe already has a choice is only the database's to say.
+    await press("Save");
+    expect(sent().details._people[1]).toEqual({ profile_id: "spouse", food_needs: "", choices: [] });
+  });
+
+  it("fills the member's own food needs in from Supper club, and never over a saved one", async () => {
+    await open(read({ foodNeeds: true, prefill: "No shellfish" }));
+    await press("Going");
+    await choose("Chloe Mockingham");
+    expect(screen.getByLabelText("Food needs or allergies: You").props.value).toBe("No shellfish");
+    expect(screen.getByLabelText("Food needs or allergies: Chloe").props.value).toBe("");
+    expect(screen.getByText("Filled in from Supper club. Changes here stay with this event.")).toBeTruthy();
+    await screen.unmount();
+    await open(read({ mine: "yes", foodNeeds: true, prefill: "No shellfish", own: { ...NO_DETAILS, foodNeeds: "" } }));
+    await press("Change answer");
+    expect(screen.getByLabelText("Food needs or allergies").props.value).toBe("");
+  });
+
+  it("asks for a choice for each of the others coming, no fewer and no more", async () => {
+    await open(read({ questions: [meal], on: withOthers }));
+    await press("Going");
+    await press("Chicken");
+    await press("Increase Adults");
+    await press("Save");
+    expect(screen.getByText("Choose for each of your others coming.")).toBeTruthy();
+    await press("Increase Chicken");
+    await press("Increase Vegetarian");
+    expect(screen.getByText("Choose for no more people than are coming.")).toBeTruthy();
+    await press("Save");
+    expect(sent()).toMatchObject({ counts: { others_adults: 1 }, details: { _others_choices: [{ choice_id: "chi", people: 1 }] } });
+  });
+
+  it("shows the refusal a spouse's missing choice gets, reads again and keeps what was typed", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await open(read({ questions: [meal] }));
+    saveAnswer.mockResolvedValue({ ok: false, message: "Answer every required question." });
+    await choose("Chloe Mockingham");
+    await press("Going");
+    await press("Chicken, You");
+    await fireEvent.changeText(screen.getByTestId("answer-note"), "Running late");
+    await press("Save");
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Not saved", "Answer every required question."));
+    expect(screen.getByTestId("answer-note").props.value).toBe("Running late");
+    expect(readEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves in one tap when nothing is asked, folds, and opens the note under Change answer", async () => {
+    await open(read());
+    await press("Going");
+    expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["me"], "yes");
+    await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
+    await press("Change answer");
+    await fireEvent.changeText(screen.getByTestId("answer-note"), "Late");
+    await press("Save");
+    expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.objectContaining({ details: expect.objectContaining({ _note: "Late" }) }));
+  });
+
+  it("folds for someone who wrote a note on their spouse's answer, and opens with only them and no answer", async () => {
+    await open(read({ theirs: "yes", own: { ...NO_DETAILS, note: "Chloe may be late" } }));
+    expect(screen.getByTestId("answer-folded")).toBeTruthy();
+    await press("Change answer");
+    expect(screen.getAllByRole("checkbox", { checked: true }).map((box) => box.props.accessibilityLabel)).toEqual(["You"]);
+    expect(screen.queryAllByRole("button", { selected: true })).toEqual([]);
+    expect(screen.getByTestId("answer-note").props.value).toBe("Chloe may be late");
+    expect(screen.getByTestId("event-save-answer")).toBeDisabled();
+  });
+
+  it("opens a quick Going picked for the member alone, with no counts asked or sent, and saves nothing itself", async () => {
+    await open(read({ questions: [meal], on: withOthers }), { goingPicked: true });
+    expect(screen.getByTestId("event-reply-yes").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "You" })).toBeChecked();
+    expect(screen.queryByTestId("answer-counts")).toBeNull();
+    expect(saveAnswer).not.toHaveBeenCalled();
+    await press("Chicken");
+    await press("Save");
+    expect(sent().counts).toBeUndefined();
+    expect(sent().details).not.toHaveProperty("_others_choices");
+  });
+
+  it("ignores a quick Going from someone already going", async () => {
+    await open(read({ mine: "yes", questions: [meal] }), { goingPicked: true });
+    expect(screen.getByTestId("answer-folded")).toBeTruthy();
+  });
+
+  it("shows a host the choice counts, each note under its writer, and who gave no answer", async () => {
+    const host = {
+      notes: [{ profile_id: "me", note: "We may be late" }],
+      shortAnswers: [],
+      choices: [{ profile_id: "me", question_id: "meal", choice_id: "chi" }],
+      foodNeeds: [{ profile_id: "spouse", food_needs: "No nuts" }],
+      totals: [{ choice_id: "chi", people: 2 }],
+      others: [{ family_id: "f1", profile_id: null, choice_id: "chi", people: 1 }],
+    };
+    const shown = read({ mine: "yes", theirs: "yes", questions: [meal], foodNeeds: true, on: withOthers, host, writers: [person("me", "Henry", "yes")] });
+    const replies = shown.replies as ReplySummary;
+    const set = { family_id: "f1", profile_id: null, others_adults: 1, others_kids: 0, childcare_kids: 0 };
+    const hosted = {
+      ...shown,
+      replies: { ...replies, headCounts: { totals: null, own: NO_COUNTS, sets: [set] }, host: { no: 0, noReply: 0, noNames: [], noReplyNames: [] } },
+    };
+    readEvent.mockReset();
+    readEvent.mockResolvedValue(hosted);
+    await render(
+      <GroupContext.Provider value={{ viewer: { ...viewer, firstName: "Henry", lastName: "Mockingham" } as Viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} />
+      </GroupContext.Provider>,
+    );
+    await screen.findByText("Potluck Dinner");
+    for (const line of [
+      "Others coming: 1 adult · Others coming: 1 Chicken",
+      "Chicken 2",
+      "Henry Mockingham: We may be late",
+      "Henry Mockingham: Chicken",
+      "Chloe Mockingham: No answer",
+      "Chloe Mockingham: No nuts",
+    ]) {
+      expect(screen.getByText(line)).toBeTruthy();
+    }
+    expect(screen.getAllByTestId("said-entry")).toHaveLength(1);
+  });
+
+  it("shows no one but a host what anyone said", async () => {
+    await open(read({ mine: "yes", theirs: "yes", questions: [meal], foodNeeds: true }));
+    expect(screen.queryByTestId("notes-and-answers")).toBeNull();
+    expect(screen.queryByTestId("food-needs")).toBeNull();
   });
 });

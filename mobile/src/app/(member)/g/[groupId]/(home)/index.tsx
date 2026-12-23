@@ -125,7 +125,13 @@ function GroupHome() {
       else next.delete(id);
       return next;
     });
+  const open = (target: HomeOpen) => {
+    if ("web" in target) void openWeb(target.web);
+    else if (target.anchored) router.push(target.app as Href, { withAnchor: true });
+    else router.navigate(target.app as Href);
+  };
   async function reply(row: WeekReply, chosen: RsvpStatus) {
+    if (chosen === "yes" && row.status !== "yes" && row.form) return open(row.form);
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
     setSaving(replyId(row), true);
@@ -138,11 +144,6 @@ function GroupHome() {
     publishReply({ eventId: row.eventId, date: row.date, status: next });
   }
 
-  const open = (target: HomeOpen) => {
-    if ("web" in target) void openWeb(target.web);
-    else if (target.anchored) router.push(target.app as Href, { withAnchor: true });
-    else router.navigate(target.app as Href);
-  };
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);
   const openAnnouncements = () => router.push(`${base}/announcements` as Href);
   const openPrayer = () => router.push(`${base}/group/prayer` as Href, { withAnchor: true });

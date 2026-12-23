@@ -27,8 +27,10 @@ import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { HeadCountFields } from "@/components/events/HeadCountFields";
+import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
 import { NO_HEAD_COUNT_SETTINGS } from "@/lib/events/headCounts";
+import { questionArgs, questionErrors, stillEmpty, type EventQuestion } from "@/lib/events/questions";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
@@ -38,6 +40,7 @@ import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import { localToUTCISO } from "@/lib/time/zone";
+import { logError } from "@/lib/log";
 
 type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
 type RecurrenceEndMode = "never" | "count" | "until";
@@ -96,6 +99,9 @@ export function NewEventForm({
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
   const [showAttendees, setShowAttendees] = useState(true);
   const [headCounts, setHeadCounts] = useState(NO_HEAD_COUNT_SETTINGS);
+  const [questions, setQuestions] = useState<EventQuestion[]>([]);
+  const [asksFoodNeeds, setAsksFoodNeeds] = useState(false);
+  const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<RecurrenceFrequency>("weekly");
   const [recurrenceEndMode, setRecurrenceEndMode] = useState<RecurrenceEndMode>("never");
@@ -129,6 +135,24 @@ export function NewEventForm({
     if (focusTarget) document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
 
+  /** Stores the new event's questions, or takes the event back: one without them would look finished. */
+  const saveQuestions = async (eventId: string): Promise<boolean> => {
+    if (!isRsvpEnabled || questions.length === 0) return true;
+    const { error } = await supabase.rpc("event_questions_save", { _event_id: eventId, ...questionArgs(questions, []) });
+    if (!error) return true;
+    logError("Failed to save a new event's questions", error, { ids: { event: eventId } });
+    const { data: undone, error: undoError } = await supabase
+      .from("events")
+      .delete()
+      .eq("id", eventId)
+      .eq("group_id", groupId)
+      .select("id");
+    if (undoError || !undone.length) {
+      logError("Failed to take back an event without its questions", undoError ?? { code: "no_rows" }, { ids: { event: eventId } });
+    }
+    return false;
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -161,8 +185,11 @@ export function NewEventForm({
     const trimmedMeetingUrl = meetingUrl.trim();
     Object.assign(found, meetingFieldErrors(trimmedMeetingUrl, meetingId, meetingPasscode));
 
+    const foundInQuestions = isRsvpEnabled ? questionErrors(questions) : {};
+
     setErrors(found);
-    const firstInvalid = Object.keys(found)[0];
+    setEmptyQuestions(foundInQuestions);
+    const firstInvalid = Object.keys(found)[0] ?? Object.keys(foundInQuestions)[0];
     if (firstInvalid) {
       setFocusTarget({ id: firstInvalid });
       return;
@@ -198,6 +225,7 @@ export function NewEventForm({
       is_rsvp_enabled: isRsvpEnabled,
       show_attendee_list: showAttendees,
       ...headCounts,
+      ask_food_needs: asksFoodNeeds,
       created_by: user?.id,
       recurrence_frequency: isRecurring ? recurrenceFrequency : null,
       recurrence_interval: 1,
@@ -216,9 +244,10 @@ export function NewEventForm({
       ...sharingColumns(ownSharing),
     }).select("id").single();
 
+    const saved = !error && !!created && (await saveQuestions(created.id));
     setLoading(false);
 
-    if (error || !created) {
+    if (!saved) {
       toast.error(failureMessage("add the event"));
       return;
     }
@@ -292,6 +321,18 @@ export function NewEventForm({
             </div>
             {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
             {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
+            {isRsvpEnabled && (
+              <QuestionsSection
+                questions={questions}
+                onChange={(next) => {
+                  setQuestions(next);
+                  setEmptyQuestions((held) => stillEmpty(held, next));
+                }}
+                foodNeeds={asksFoodNeeds}
+                onFoodNeedsChange={setAsksFoodNeeds}
+                errors={emptyQuestions}
+              />
+            )}
 
             <ReminderField
               value={reminderDays}

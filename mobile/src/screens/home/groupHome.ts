@@ -11,6 +11,7 @@ import { scopeFamilies, scopeMembers } from "@/shared/directoryScope";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/shared/meetings";
 import { displayName } from "@/shared/names";
 import { prayerAuthorLabel } from "@/shared/prayer";
+import { opensForm, withGoingPicked } from "@/shared/questions";
 import { expandUpcomingEvents } from "@/shared/recurrence";
 import { replyFor, replyKey, type ReplyKey, type ReplyRow } from "@/shared/replies";
 import { dayKey, formatEventTime, formatInZone, zoned } from "@/shared/zone";
@@ -53,7 +54,14 @@ export type StartingNowEvent = {
   recordings: HomeOpen | null;
 };
 
-export type WeekReply = { event: Event; eventId: string; date: string; status: RsvpStatus | null };
+export type WeekReply = {
+  event: Event;
+  eventId: string;
+  date: string;
+  status: RsvpStatus | null;
+  /** Where Going goes instead of saving, when the event needs its page first. */
+  form: HomeOpen | null;
+};
 
 export type WeekRow = {
   key: string;
@@ -142,8 +150,10 @@ function anchorsOf(events: Event[]): Map<string, Event> {
 }
 
 /** The event's screen, on this date of it. */
+const occurrencePath = (groupId: string, e: Event) => `/g/${groupId}/calendar/${e.id}?occurrence=${encodeURIComponent(e.start_time)}`;
+
 function occurrenceOpen(groupId: string, e: Event): HomeOpen {
-  return { app: `/g/${groupId}/calendar/${e.id}?occurrence=${encodeURIComponent(e.start_time)}` };
+  return { app: occurrencePath(groupId, e) };
 }
 
 /** The anchor's time of day on the exception's own date, as an instant. */
@@ -292,9 +302,15 @@ function repeatsOften(event: Event, anchors: Map<string, Event>): boolean {
   return frequency === "daily" || frequency === "weekly";
 }
 
-function dateReply(o: Event, rsvps: readonly ReplyRow[], userId: string, zone: string): WeekReply {
-  const key = replyKey(o, zone);
-  return { event: o, eventId: key.eventId, date: key.date, status: replyFor(rsvps, key, userId)?.status ?? null };
+function dateReply(o: Event, rsvps: readonly ReplyRow[], formEventIds: readonly string[] | null, { groupId, userId, timeZone }: HomeContext): WeekReply {
+  const key = replyKey(o, timeZone);
+  return {
+    event: o,
+    eventId: key.eventId,
+    date: key.date,
+    status: replyFor(rsvps, key, userId)?.status ?? null,
+    form: opensForm(formEventIds, key.eventId) ? { app: withGoingPicked(occurrencePath(groupId, o)) } : null,
+  };
 }
 
 /**
@@ -307,6 +323,7 @@ export function weekRows(
   occurrences: Event[],
   anchors: Map<string, Event>,
   rsvps: readonly ReplyRow[],
+  formEventIds: readonly string[] | null,
   signups: ServingSignupRow[],
   skip: Event | null,
   ctx: HomeContext,
@@ -339,7 +356,7 @@ export function weekRows(
         place: quiet ? null : o.location,
         serving: myDates.has(day) && earliestListed.get(day) === o,
         open: occurrenceOpen(groupId, o),
-        reply: !quiet && o.is_rsvp_enabled ? dateReply(o, rsvps, userId, zone) : null,
+        reply: !quiet && o.is_rsvp_enabled ? dateReply(o, rsvps, formEventIds, ctx) : null,
       },
     };
   });
@@ -573,7 +590,7 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
     starting = startingNowEvent(occurrences, anchors, ctx, reads.lessonCount > 0);
     eventsAhead = occurrences.some((o) => !hasEnded(o, now));
     // Replies pick the chosen button and signups the serving mark, so the rows fail with either.
-    rows = rsvps && signups ? weekRows(occurrences, anchors, rsvps, signups, starting?.occurrence ?? null, ctx) : null;
+    rows = rsvps && signups ? weekRows(occurrences, anchors, rsvps, reads.formEventIds, signups, starting?.occurrence ?? null, ctx) : null;
   }
 
   const celebrations = people && households && roster ? celebrationRows(people, households, roster, ctx) : null;

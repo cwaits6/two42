@@ -1,6 +1,7 @@
 import { StyleSheet, View } from "react-native";
 
 import type { ReplySummary, Viewer } from "@/data/types";
+import { othersChoiceLines } from "@/shared/answerDetails";
 import { ATTENDEE_LISTS, countLine, type AttendeeListKey } from "@/shared/attendees";
 import { byLastName } from "@/shared/coHosts";
 import {
@@ -86,6 +87,7 @@ function HostList({
   people,
   byHousehold,
   sets,
+  details,
 }: {
   heading: string;
   count: number;
@@ -93,6 +95,8 @@ function HostList({
   byHousehold: boolean;
   /** What each household on this list brings, on one line under its people. */
   sets: CountsRow[];
+  /** The event's questions, and what each household's others chose. */
+  details: ReplySummary["details"];
 }) {
   const placed = people
     .map((person, index) => ({ ...person, id: person.id ?? `unread-${index}`, family_id: byHousehold ? (person.family_id ?? null) : null }))
@@ -108,7 +112,9 @@ function HostList({
         </Text>
       </AdaptiveRow>
       {householdEntries(placed, sets).map(({ key, people: together, counts }) => {
-        const line = counts ? countsLines(counts).join(" · ") : "";
+        const line = counts
+          ? [...countsLines(counts), ...othersChoiceLines(details?.asks.questions ?? [], details?.host?.others ?? [], counts)].join(" · ")
+          : "";
         if (together.length === 1 && !line) return <PersonRow key={key} person={together[0]} />;
         return (
           <View key={key} style={styles.household} testID="household-entry">
@@ -166,7 +172,15 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
       </View>
       {host ? (
         ATTENDEE_LISTS.filter(({ key }) => counts[key] > 0).map(({ key, heading, byHousehold }) => (
-          <HostList key={key} heading={curly(heading)} count={counts[key]} people={lists[key]} byHousehold={byHousehold} sets={key === "going" ? (replies.headCounts?.sets ?? []) : []} />
+          <HostList
+            key={key}
+            heading={curly(heading)}
+            count={counts[key]}
+            people={lists[key]}
+            byHousehold={byHousehold}
+            sets={key === "going" ? (replies.headCounts?.sets ?? []) : []}
+            details={replies.details}
+          />
         ))
       ) : (
         <>

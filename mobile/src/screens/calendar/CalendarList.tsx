@@ -8,6 +8,7 @@ import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyCha
 import { EventDetail } from "@/screens/EventDetail";
 import { backend } from "@/services";
 import { dayHeading } from "@/shared/format";
+import { opensForm } from "@/shared/questions";
 import { replyKey, type ReplyKey } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey } from "@/shared/zone";
@@ -44,8 +45,12 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     async () => {
       // A failed reply read fails the list: it must not pass for the member having answered nothing.
-      const [events, replies] = await Promise.all([readUpcomingAcross(backend, viewer, groups), backend.ownReplies(viewer)]);
-      return { events, replies };
+      const [events, replies, formEventIds] = await Promise.all([
+        readUpcomingAcross(backend, viewer, groups),
+        backend.ownReplies(viewer),
+        backend.formEventIds(viewer, groups.map((group) => group.groupId)),
+      ]);
+      return { events, replies, formEventIds };
     },
     [viewer.userId, groups.map((g) => g.groupId).join(",")],
     "/g/[groupId]/calendar",
@@ -113,6 +118,10 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   );
 
   async function reply(event: Event, key: ReplyKey, current: RsvpStatus | null, picked: RsvpStatus) {
+    if (picked === "yes" && current !== "yes" && data && opensForm(data.formEventIds, key.eventId)) {
+      selection.open(event, { answerGoing: true });
+      return;
+    }
     const name = replyKeyName(key);
     const next = nextStatus(current, picked);
     setSaving((held) => new Map(held).set(name, next));
@@ -191,7 +200,8 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
               <DetailPane>
                 <GroupContext.Provider value={{ viewer, group: selection.shownGroup }}>
                   <EventDetail
-                    key={selection.selectedKey}
+                    key={`${selection.selectedKey}|${selection.goingPicked}`}
+                    goingPicked={selection.goingPicked > 0}
                     eventId={selection.shown.id}
                     occurrence={selection.shown.start_time}
                     manage="inline"

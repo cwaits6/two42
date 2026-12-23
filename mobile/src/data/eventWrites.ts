@@ -6,6 +6,7 @@ import { groupSharing, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
 import { GROUP_REMINDERS_DEFAULT, type GroupReminders } from "@/shared/eventReminders";
 import { GROUP_DEFAULT_COLOR } from "@/shared/groups";
+import { DELETE_QUESTION_FAILED, QUESTION_COLUMNS, questionArgs, questionsFrom, type EventQuestion, type QuestionRow } from "@/shared/questions";
 
 import { ReadError, type WriteResult } from "./backend";
 import type { EditableEvent } from "./eventColumns";
@@ -15,12 +16,18 @@ const ROUTE = "/g/[groupId]/calendar";
 const EDIT_ROUTE = "/g/[groupId]/calendar/[id]/edit";
 
 export const EDITABLE_EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, calendar_meeting_details, calendar_event_notes, calendar_event_location";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, calendar_meeting_details, calendar_event_notes, calendar_event_location";
 
 /** What Add event and Edit event read of the group's settings; `sharing` is null when they couldn't be read. */
 export type EventFormSettings = { sharing: CalendarSharing | null; reminders: GroupReminders };
 
 export type EventAdded = { ok: true; id: string } | { ok: false; message: string };
+
+/** What an event asks with an answer, and which of it someone has answered. */
+export type EventQuestionsRead = { asked: EventQuestion[]; answeredIds: string[] };
+
+/** `stale` marks questions that changed since the form read them, so it reads them again. */
+export type QuestionsSaved = { ok: true } | { ok: false; message: string; stale: boolean };
 
 /** Adding, editing and deleting events, each made as the signed-in member, the same rows the web writes. */
 export type EventWritesBackend = {
@@ -28,8 +35,22 @@ export type EventWritesBackend = {
   eventFormSettings(viewer: Viewer, groupId: string): Promise<EventFormSettings>;
   /** The stored row Edit event starts from; null when the group has no such event. */
   eventForEdit(viewer: Viewer, groupId: string, eventId: string): Promise<EditableEvent | null>;
-  /** Adds the event to the group's calendar, adding the calendar first for a group that has none. */
-  addEvent(viewer: Viewer, group: { groupId: string; name: string }, event: NewEvent): Promise<EventAdded>;
+  /** The questions of a one-off or a series; a moved date has none of its own. Throws when they couldn't be read. */
+  eventQuestions(viewer: Viewer, eventId: string): Promise<EventQuestionsRead>;
+  /**
+   * Adds the event to the group's calendar, adding the calendar first for a group that has none. It is
+   * taken back when its questions don't save, since one without them would look finished.
+   */
+  addEvent(viewer: Viewer, group: { groupId: string; name: string }, event: NewEvent, questions: readonly EventQuestion[]): Promise<EventAdded>;
+  /** Saves the questions as the form holds them, deleting those of `stored` it no longer does. */
+  saveEventQuestions(
+    viewer: Viewer,
+    eventId: string,
+    questions: readonly EventQuestion[],
+    stored: readonly EventQuestion[],
+  ): Promise<QuestionsSaved>;
+  /** Deletes a question with every answer to it. */
+  deleteEventQuestion(viewer: Viewer, eventId: string, questionId: string): Promise<WriteResult>;
   /** Saves a one-off, every date of a series, or a date already moved on its own. */
   saveEvent(viewer: Viewer, groupId: string, eventId: string, update: EventUpdate): Promise<WriteResult>;
   /** Saves one date of a series as a row of its own. */
@@ -94,6 +115,18 @@ export async function readEventForEdit(
   return (data as EditableEvent | null) ?? null;
 }
 
+export async function readEventQuestions(client: SupabaseClient, viewer: Viewer, eventId: string): Promise<EventQuestionsRead> {
+  const [asked, answered] = await Promise.all([
+    client.from("event_questions").select(QUESTION_COLUMNS).eq("org_id", viewer.orgId).eq("event_id", eventId),
+    client.rpc("event_answered_questions", { _event_id: eventId }),
+  ]);
+  const error = asked.error ?? answered.error;
+  if (error) {
+    throw new ReadError(logError("Event questions read failed", error, { route: EDIT_ROUTE, step: "event_questions", ids: { event: eventId } }));
+  }
+  return { asked: questionsFrom((asked.data ?? []) as QuestionRow[]), answeredIds: (answered.data ?? []) as string[] };
+}
+
 /**
  * The group's one calendar, the earliest by created_at, added only when the lookup confirmed the
  * group has none; null when either fails, so a failed lookup never adds a second one.
@@ -134,6 +167,7 @@ export async function addEvent(
   viewer: Viewer,
   group: { groupId: string; name: string },
   event: NewEvent,
+  questions: readonly EventQuestion[],
 ): Promise<EventAdded> {
   const action = "add the event";
   const calendarId = await ensureGroupCalendar(client, viewer, group.groupId, group.name);
@@ -143,7 +177,40 @@ export async function addEvent(
     .insert({ ...event, group_id: group.groupId, calendar_id: calendarId, created_by: viewer.userId })
     .select("id");
   if (!landed(written)) return refused(written, "events", action);
-  return { ok: true, id: (written.data as { id: string }[])[0].id };
+  const { id } = (written.data as { id: string }[])[0];
+  if (questions.length === 0) return { ok: true, id };
+  const { error } = await client.rpc("event_questions_save", { _event_id: id, ...questionArgs(questions, []) });
+  if (!error) return { ok: true, id };
+  await deleteEvent(client, viewer, group.groupId, id);
+  return refused({ data: null, error }, "event_questions_save", action, { event: id });
+}
+
+export async function saveEventQuestions(
+  client: SupabaseClient,
+  eventId: string,
+  questions: readonly EventQuestion[],
+  stored: readonly EventQuestion[],
+): Promise<QuestionsSaved> {
+  const { error } = await client.rpc("event_questions_save", { _event_id: eventId, ...questionArgs(questions, stored) });
+  if (!error) return { ok: true };
+  return {
+    ...refused({ data: null, error }, "event_questions_save", "save the event", { event: eventId }),
+    // Someone answered since the form was read.
+    stale: error.code === "EQ001" || error.code === "EQ002",
+  };
+}
+
+export async function deleteEventQuestion(client: SupabaseClient, viewer: Viewer, eventId: string, questionId: string): Promise<WriteResult> {
+  const written = await client
+    .from("event_questions")
+    .delete()
+    .eq("org_id", viewer.orgId)
+    .eq("id", questionId)
+    .eq("event_id", eventId)
+    .select("id");
+  if (landed(written)) return { ok: true };
+  logError("Failed to delete a question", written.error ?? { code: "no_rows" }, { route: EDIT_ROUTE, ids: { event: eventId } });
+  return { ok: false, message: DELETE_QUESTION_FAILED };
 }
 
 export async function saveEvent(
@@ -206,7 +273,10 @@ export function createSupabaseEventWrites(client: SupabaseClient): EventWritesBa
   return {
     eventFormSettings: (viewer, groupId) => readEventFormSettings(client, viewer, groupId),
     eventForEdit: (viewer, groupId, eventId) => readEventForEdit(client, viewer, groupId, eventId),
-    addEvent: (viewer, group, event) => addEvent(client, viewer, group, event),
+    eventQuestions: (viewer, eventId) => readEventQuestions(client, viewer, eventId),
+    addEvent: (viewer, group, event, questions) => addEvent(client, viewer, group, event, questions),
+    saveEventQuestions: (_viewer, eventId, questions, stored) => saveEventQuestions(client, eventId, questions, stored),
+    deleteEventQuestion: (viewer, eventId, questionId) => deleteEventQuestion(client, viewer, eventId, questionId),
     saveEvent: (viewer, groupId, eventId, update) => saveEvent(client, viewer, groupId, eventId, update),
     saveEventDate: (viewer, row) => saveEventDate(client, viewer, row),
     cancelEventDate: (viewer, row) => cancelEventDate(client, viewer, row),

@@ -7,6 +7,7 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import type { Event } from "@/lib/types";
+import { getFormEventIds } from "@/lib/events/openingForm";
 import type { ReplyRow } from "@/lib/events/replies";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -42,7 +43,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
   // A bounded window: non-recurring events starting in it, plus recurring
   // anchors whose series overlaps it (the anchor may start years earlier).
   // The viewer's replies are one read that serves every date the list shows.
-  const [{ data: allEventsRaw, error: allEventsError }, { data: replies, error: rsvpsError }, timeZone] = await Promise.all([
+  const [{ data: allEventsRaw, error: allEventsError }, { data: replies, error: rsvpsError }, formEventIds, timeZone] = await Promise.all([
     supabase
       .from("events")
       .select("*")
@@ -58,6 +59,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
       .order("start_time", { ascending: true })
       .limit(500),
     supabase.from("rsvps").select("event_id, user_id, status, occurrence_date").eq("user_id", user.id),
+    getFormEventIds(groups.map((g) => g.id)),
     getOrgTimeZone(),
   ]);
   // A failed read must not pass for an empty calendar or for no replies.
@@ -77,6 +79,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
         groups={groups}
         allEvents={(allEventsRaw ?? []) as Event[]}
         replies={(replies ?? []) as ReplyRow[]}
+        formEventIds={formEventIds}
         userId={user.id}
         timeZone={timeZone}
       />

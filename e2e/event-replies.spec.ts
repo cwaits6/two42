@@ -97,6 +97,15 @@ async function answer(page: Page, group: Locator, reply: string) {
   await group.getByRole("button", { name: reply }).click();
   expect((await saved).ok()).toBe(true);
 }
+/** Opens the folded answer, where a reply waits for Save. */
+const changeAnswer = (page: Page) => page.getByRole("button", { name: "Change answer" }).click();
+async function saveChanged(page: Page, reply: string) {
+  const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_answer_set"));
+  await page.getByRole("group", { name: "Your reply" }).getByRole("button", { name: reply }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByRole("button", { name: "Change answer" })).toBeVisible();
+}
 const dateLinks = (page: Page) => page.getByRole("link", { name: "Sunday Class", exact: true });
 
 /** The names under Who's coming, or none when nobody has said they are. */
@@ -155,7 +164,8 @@ test.describe("the leader of Group B on a date's page", () => {
     const [first, second] = await firstTwoDates(page);
     await page.goto(second);
     await answer(page, page.getByRole("group", { name: "Your reply" }), "Going");
-    await expect(page.getByRole("group", { name: "Your reply" }).locator('[aria-pressed="true"]')).toHaveText("Going");
+    await expect(page.getByRole("button", { name: "Change answer" })).toBeVisible();
+    await expect(page.getByTestId("household-summary").locator("p")).toHaveText(["Going: You"]);
 
     await page.reload();
     expect(await whosComing(page)).toEqual([leadsB.name]);
@@ -187,6 +197,7 @@ test.describe("a member choosing their reply again", () => {
   test("clears it for that date only", async ({ page }) => {
     const [first, second] = await firstTwoDates(page);
     await page.goto(first);
+    await changeAnswer(page);
     const reply = page.getByRole("group", { name: "Your reply" });
     const going = reply.getByRole("button", { name: "Going" });
     await expect(going).toHaveAttribute("aria-pressed", "true");
@@ -291,11 +302,12 @@ test.describe("a member answering for their household", () => {
         seedAnswers([{ email: henry.email, status: "yes" }, { email: chloe.email, status: "no" }]);
         await page.goto(third);
         await expect(summary(page)).toHaveText(["Going: You", "Can't go: Chloe"]);
+        await changeAnswer(page);
         await expect(pressed(page)).toHaveText("Going");
         await person(page, chloe.name).click();
         await expect(pressed(page)).toHaveCount(0);
-        await answer(page, reply(page), "Maybe");
-        await expect(pressed(page)).toHaveText("Maybe");
+        await saveChanged(page, "Maybe");
+        await expect(summary(page)).toHaveText(["Maybe: You and Chloe"]);
         await expect(page.getByText("2 maybe", { exact: true })).toBeVisible();
         expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
       });
@@ -304,6 +316,7 @@ test.describe("a member answering for their household", () => {
         seedAnswers([{ email: henry.email, status: "yes" }, { email: chloe.email, status: "yes" }]);
         await page.goto(third);
         await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+        await changeAnswer(page);
         await person(page, chloe.name).click();
         await expect(pressed(page)).toHaveText("Going");
         await answer(page, reply(page), "Going");
@@ -324,7 +337,8 @@ test.describe("a member answering for their household", () => {
     try {
       await spouse.page.goto(third);
       await expect(summary(spouse.page)).toHaveText(["Going: You and Henry"]);
-      await answer(spouse.page, reply(spouse.page), "Can't go");
+      await changeAnswer(spouse.page);
+      await saveChanged(spouse.page, "Can't go");
       await expect(summary(spouse.page)).toHaveText(["Going: Henry", "Can't go: You"]);
     } finally {
       await spouse.context.close();
@@ -348,14 +362,16 @@ test.describe("a member answering for their household", () => {
   test("can answer for a member without an account once they are in the group", async ({ page }) => {
     const [third] = await twoDates(page, 2);
     await page.goto(third);
+    await changeAnswer(page);
     await expect(person(page, chloe.name)).toBeVisible();
     await expect(person(page, NELL)).toHaveCount(0);
 
     sql(NELL_JOINS_SQL);
     await page.reload();
+    await changeAnswer(page);
     await person(page, "You").click();
     await person(page, NELL).click();
-    await answer(page, reply(page), "Going");
+    await saveChanged(page, "Going");
     await expect(summary(page)).toHaveText(["Going: You and Nell", "Can't go: Chloe"]);
     await expect(page.getByText("2 going", { exact: true })).toBeVisible();
     expect(await whosComing(page)).toContain(NELL);
@@ -382,7 +398,7 @@ test.describe("an event that asks for others coming and childcare", () => {
   const storedReplies = () => sql(`select count(*) from public.rsvps where event_id = '${PICNIC}'`);
 
   async function save(page: Page) {
-    const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_set_for"));
+    const saved = page.waitForResponse((r) => r.url().includes("/rpc/rsvp_answer_set"));
     await press(page, "Save");
     expect((await saved).ok()).toBe(true);
     await expect(page.getByRole("button", { name: "Change answer" })).toBeVisible();

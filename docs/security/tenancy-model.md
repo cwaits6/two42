@@ -349,7 +349,18 @@ A host reads no other household's row, because it names the household and so
 would say whose a hidden person is: `event_attendee_counts()` hands a host the
 sets, naming no household a hidden person is in. Everyone who can see the event
 gets the date's totals from `event_head_count_totals()`, which gives the
-childcare number to those who `can_manage_event()` alone;
+childcare number to those who `can_manage_event()` alone.
+What people say with an answer is narrower still
+(`20261231140000_event_questions_and_notes.sql`,
+`supabase/tests/event_questions_suite.sql`): `event_answer_notes`,
+`event_short_answers`, `event_answer_food_needs` and `event_choice_answers`
+are read by the person the row is under and whoever `can_manage_event()`, never
+by the rest of a household or by a church admin outside the group. Clients
+write none of the four: `rsvp_answer_set()` does. `event_others_choices`
+follows its `event_answer_counts` row, so the household alone reads it and a
+host goes through `event_attendee_choices()`. `event_questions` and
+`event_question_choices` are read by everyone who can see the event and written
+by its hosts. The rest go through a parent too:
 `serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id

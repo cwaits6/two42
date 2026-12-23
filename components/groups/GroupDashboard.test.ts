@@ -55,8 +55,15 @@ function query(table: string) {
   return builder;
 }
 
+/** A function's canned read. Row security scopes it, so it carries none of the filters kept above. */
+function rpc(fn: string) {
+  const read = query(fn);
+  delete filtersByTable[fn];
+  return read;
+}
+
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query, rpc }) }));
 // The church's switch is read from the caller's own organizations row, which has no org_id to filter on.
 let messagesOn: boolean;
 vi.mock("@/lib/messages/web", async (importOriginal) => ({
@@ -424,6 +431,17 @@ describe("GroupDashboard", () => {
       expect.objectContaining({ eventId: "e2", occurrenceDate: "2026-11-07", currentStatus: "yes", tone: "quiet" }),
     ]);
     expect(texts(tree).join("")).toContain("5:30 PM · The Okafors' home");
+  });
+
+  it("opens the event's page on Going where Going needs its form, or where that can't be read", async () => {
+    reads.events = { data: [oneTimeEvent], error: null };
+    const formHref = async () => propsOf<{ formHref?: string }>(await render(), RsvpControl)[0].formHref;
+
+    expect(await formHref()).toBeUndefined();
+    reads.event_ids_opening_form = { data: ["e2"], error: null };
+    expect(await formHref()).toBe("/g/b/calendar/e2?answer=yes");
+    reads.event_ids_opening_form = FAILED;
+    expect(await formHref()).toBe("/g/b/calendar/e2?answer=yes");
   });
 
   it("asks nothing of an event with RSVPs off", async () => {

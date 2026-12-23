@@ -26,11 +26,13 @@ vi.mock("@/components/events/RsvpControl", () => ({
     eventId,
     occurrenceDate,
     currentStatus,
+    formHref,
   }: {
     eventId: string;
     occurrenceDate: string;
     currentStatus: string | null;
-  }) => createElement("output", { "data-event": eventId, "data-date": occurrenceDate }, currentStatus ?? "none"),
+    formHref?: string;
+  }) => createElement("output", { "data-event": eventId, "data-date": occurrenceDate, "data-form": formHref }, currentStatus ?? "none"),
 }));
 
 const { EventListView, LIST_PAGE } = await import("./EventListView");
@@ -67,6 +69,7 @@ async function mount(
   events: Event[] = dates,
   createHref: string | null = null,
   seriesMeetings: ReadonlyMap<string, MeetingDetails> = new Map(),
+  formEventIds: string[] | null = [],
 ) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -78,6 +81,7 @@ async function mount(
         groups,
         events,
         replies,
+        formEventIds,
         userId: "me",
         createHref,
         timeZone: ZONE,
@@ -210,5 +214,28 @@ describe("EventListView", () => {
     expect(notesAdded.at(-1)).toBe(
       "Moved to Monday\n\nOnline meeting\nJoin: https://zoom.us/j/123\nMeeting ID: 123\nPasscode: faith",
     );
+  });
+});
+
+describe("EventListView quick Going", () => {
+  const moved = { ...SUNDAYS, id: "moved", series_id: SUNDAYS.id, series_occurrence_date: dates[1].start_time, recurrence_frequency: null } as Event;
+  const forms = async (ids: string[] | null) => {
+    const view = await mount([], [dates[0], moved], null, new Map(), ids);
+    return view.cards().map((c) => c.getAttribute("data-form"));
+  };
+
+  it("opens the date's own page for an event that needs its form, a moved date by its series", async () => {
+    expect(await forms([SUNDAYS.id])).toEqual([
+      `/g/b/calendar/sunday-class?occurrence=${encodeURIComponent(dates[0].start_time)}&answer=yes`,
+      "/g/b/calendar/moved?answer=yes",
+    ]);
+  });
+
+  it("saves in the list for any other event", async () => {
+    expect(await forms([])).toEqual([null, null]);
+  });
+
+  it("opens the page for every event when which need it can't be read", async () => {
+    expect((await forms(null)).every(Boolean)).toBe(true);
   });
 });

@@ -90,6 +90,7 @@ describe("an event's replies", () => {
       host: null,
       mine: "maybe",
       household: [],
+      details: expect.objectContaining({ host: null, prefill: null }),
     });
     expect(eventColumns(calls)[0]).toContain("show_attendee_list");
     expect(calls).toContainEqual({ table: "event_group_people", method: "rpc", args: [{ _event_id: "e1" }] });

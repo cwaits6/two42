@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
-import type { EventFormSettings } from "@/data/eventWrites";
-import type { GroupMembership } from "@/data/types";
+import { ReadError } from "@/data/backend";
+import type { EventFormSettings, EventQuestionsRead } from "@/data/eventWrites";
+import type { GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
@@ -14,6 +15,7 @@ import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calend
 import { REMINDER_DAYS, reminderLabel } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
+import { questionErrors, QUESTIONS_TITLE, questionsChanged, stillEmpty } from "@/shared/questions";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
@@ -55,6 +57,19 @@ import {
   withStart,
 } from "./eventFormRows";
 import { HeadCountFields } from "./HeadCountFields";
+import { QuestionsSection } from "./QuestionsSection";
+
+const NO_QUESTIONS: EventQuestionsRead = { asked: [], answeredIds: [] };
+
+/** The event's questions, or the reference their failed read was logged under: the rest of the form still opens. */
+async function readQuestions(viewer: Viewer, eventId: string): Promise<EventQuestionsRead | { reference: string }> {
+  try {
+    return await backend.eventQuestions(viewer, eventId);
+  } catch (error) {
+    if (error instanceof ReadError) return { reference: error.reference };
+    throw error;
+  }
+}
 
 const SHARING_ROWS: { key: keyof CalendarSharing; label: string; description: string }[] = [
   { key: "joinDetails", label: "Join details", description: "The meeting link, ID and passcode." },
@@ -111,11 +126,12 @@ export function EventFormScreen({
           ? await backend.eventAccess(viewer, groupId, eventId)
           : { canEdit: false, canDelete: false };
       if (!access.canEdit) return null;
-      const [settings, event] = await Promise.all([
+      const [settings, event, questions] = await Promise.all([
         backend.eventFormSettings(viewer, groupId),
         eventId ? backend.eventForEdit(viewer, groupId, eventId) : Promise.resolve(null),
+        eventId ? readQuestions(viewer, eventId) : NO_QUESTIONS,
       ]);
-      return { settings, event, canDelete: access.canDelete };
+      return { settings, event, questions, canDelete: access.canDelete };
     },
     [groupId, eventId ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
@@ -149,6 +165,7 @@ export function EventFormScreen({
       group={group}
       settings={loaded.settings}
       event={loaded.event}
+      questions={loaded.questions}
       canDelete={loaded.canDelete}
       occurrence={forDate}
       date={date ?? null}
@@ -161,6 +178,7 @@ function EventFormBody({
   group,
   settings,
   event,
+  questions: loadedQuestions,
   canDelete,
   occurrence,
   date,
@@ -169,6 +187,7 @@ function EventFormBody({
   group: GroupMembership;
   settings: EventFormSettings;
   event: EditableEvent | null;
+  questions: EventQuestionsRead | { reference: string };
   /** Whether the viewer changes the event's co-hosts; a co-host doesn't. */
   canDelete: boolean;
   occurrence: string | null;
@@ -180,8 +199,13 @@ function EventFormBody({
   const navigation = useNavigation();
   const back = useBackWhileOpen();
   const [loadedAt] = useState(() => (event ? loadedTimes(event, occurrence, zone) : null));
-  const [initial] = useState<EventFormValues>(() =>
-    event && loadedAt ? editEventValues(event, loadedAt, settings.sharing) : newEventValues(zone, settings.reminders, date),
+  // The questions as last read, which a save or an answer since may have changed.
+  const [asked, setAsked] = useState(loadedQuestions);
+  const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
+  const [initial, setInitial] = useState<EventFormValues>(() =>
+    event && loadedAt
+      ? editEventValues(event, loadedAt, settings.sharing, "asked" in loadedQuestions ? loadedQuestions.asked : [])
+      : newEventValues(zone, settings.reminders, date),
   );
   const [values, setValues] = useState(initial);
   const [sharingTouched, setSharingTouched] = useState(false);
@@ -212,6 +236,52 @@ function EventFormBody({
     setSharingTouched(true);
   };
 
+  /** Reads the questions again and shows them in place of the form's own. */
+  async function rereadQuestions() {
+    if (!event) return;
+    const read = await readQuestions(viewer, event.id);
+    setAsked(read);
+    if (!("asked" in read)) return;
+    setInitial((held) => ({ ...held, questions: read.asked }));
+    setValues((held) => ({ ...held, questions: read.asked }));
+    setEmptyQuestions({});
+  }
+
+  async function deleteAnswered(id: string) {
+    if (!event || pending) return;
+    setSaving(true);
+    setFailure(null);
+    const result = await backend.deleteEventQuestion(viewer, event.id, id);
+    if (result.ok) {
+      const without = (held: EventFormValues) => ({ ...held, questions: held.questions.filter((q) => q.id !== id) });
+      setInitial(without);
+      setValues(without);
+      setAsked((held) => ("asked" in held ? { ...held, asked: held.asked.filter((q) => q.id !== id) } : held));
+      publishEventChange("saved");
+    } else {
+      // Another host may have deleted it already.
+      await rereadQuestions();
+      Alert.alert("Not deleted", result.message);
+    }
+    setSaving(false);
+  }
+
+  /** What stops the questions from saving; a moved date and an event without RSVPs save none. */
+  function checkQuestions(): boolean {
+    const empty = values.rsvp && !moved ? questionErrors(values.questions) : {};
+    setEmptyQuestions(empty);
+    return Object.keys(empty).length > 0;
+  }
+
+  /** Stores changed questions; null once done, or the refusal, and then nothing else saves. */
+  async function saveQuestions(): Promise<{ ok: false; message: string } | null> {
+    if (!event || moved || !values.rsvp || !("asked" in asked) || !questionsChanged(values.questions, asked.asked)) return null;
+    const result = await backend.saveEventQuestions(viewer, event.id, values.questions, asked.asked);
+    if (result.ok) return null;
+    if (result.stale) await rereadQuestions();
+    return result;
+  }
+
   function cancel() {
     if (!dirty) {
       router.back();
@@ -236,19 +306,25 @@ function EventFormBody({
   async function add() {
     const found = newEventErrors(values);
     setErrors(found);
-    if (hasErrors(found)) return;
+    const emptyFields = checkQuestions();
+    if (hasErrors(found) || emptyFields) return;
     setSaving(true);
     setFailure(null);
-    await finish(await backend.addEvent(viewer, group, newEventRow(values, group.groupId, zone)));
+    await finish(
+      await backend.addEvent(viewer, group, newEventRow(values, group.groupId, zone), values.rsvp ? values.questions : []),
+    );
   }
 
   async function saveEvery() {
     if (!event || !loadedAt) return;
     const found = editEventErrors(values, moved);
     setErrors(found);
-    if (hasErrors(found)) return;
+    const emptyFields = checkQuestions();
+    if (hasErrors(found) || emptyFields) return;
     setSaving(true);
     setFailure(null);
+    const refusal = await saveQuestions();
+    if (refusal) return void (await finish(refusal));
     const seriesStart = occurrence ? isoToLocalInput(event.start_time, zone) : null;
     await finish(
       await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart)),
@@ -270,7 +346,7 @@ function EventFormBody({
     setErrors(found);
     if (hasErrors(found)) return;
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions or head counts are saved only for every date."
+      ? " Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, questions or food needs are saved only for every date."
       : "";
     showActionSheet(
       {
@@ -402,6 +478,27 @@ function EventFormBody({
             <HeadCountFields value={values.headCounts} onChange={(next) => set("headCounts", next)} disabled={saving} />
           ) : null}
         </Card>
+
+        {values.rsvp && !moved ? (
+          "asked" in asked ? (
+            <QuestionsSection
+              questions={values.questions}
+              onChange={(next) => {
+                set("questions", next);
+                setEmptyQuestions((held) => stillEmpty(held, next));
+              }}
+              foodNeeds={values.foodNeeds}
+              onFoodNeedsChange={(on) => set("foodNeeds", on)}
+              errors={emptyQuestions}
+              stored={asked.asked}
+              answeredIds={asked.answeredIds}
+              onDeleteAnswered={(id) => void deleteAnswered(id)}
+              disabled={saving}
+            />
+          ) : (
+            <Failed what={QUESTIONS_TITLE.toLowerCase()} reference={asked.reference} onRetry={() => void rereadQuestions()} />
+          )
+        ) : null}
 
         {/* Kept on the series, so the form for a moved date only says where to find them. */}
         {event && !moved ? (

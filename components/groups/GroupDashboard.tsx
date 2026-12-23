@@ -45,6 +45,7 @@ import { HomePrayerCard } from "@/components/groups/home/HomePrayerCard";
 import { NextSupperCard } from "@/components/groups/home/NextSupperCard";
 import { StartingNowPanel } from "@/components/groups/home/StartingNowPanel";
 import { RsvpControl } from "@/components/events/RsvpControl";
+import { getFormEventIds } from "@/lib/events/openingForm";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { loadNextSupper } from "@/lib/supperClub/nextSupper";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -92,8 +93,9 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const isLeader = group.role === "leader";
   const context = { groupId: group.id, isLeader, userId: user.id, timeZone, now };
   const messagesOn = getMessagesOn();
-  const [reads, nextSupper, chatOn, teamChats] = await Promise.all([
+  const [reads, formEventIds, nextSupper, chatOn, teamChats] = await Promise.all([
     loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id }),
+    getFormEventIds([group.id]),
     loadNextSupper(supabase, { orgId: viewer.org_id, groupId: group.id, userId: user.id, now }),
     // The church's switch first: with Messages off the group's own switch is never read.
     messagesOn.then((on) => on && getGroupChatOn(supabase, viewer.org_id, group.id)),
@@ -102,7 +104,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
       on && !can(group, "teams") ? getTeamChatsWithoutPage(supabase, viewer.org_id, group.id, user.id) : [],
     ),
   ]);
-  const home = buildGroupHome(reads, context);
+  const home = buildGroupHome({ ...reads, formEventIds }, context);
   const href = (path: string) => groupPath(group.id, path);
 
   // Its own card, never a row in This week: suppers stay off the group's events and calendar.
@@ -451,6 +453,7 @@ function WeekListRow({ row, userId }: { row: WeekRow; userId: string }) {
             userId={userId}
             currentStatus={row.reply.status}
             tone="quiet"
+            formHref={row.reply.formHref}
           />
         </div>
       )}
