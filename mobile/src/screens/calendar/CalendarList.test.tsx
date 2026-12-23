@@ -52,7 +52,7 @@ const event = (id: string, group_id: string, title: string, start_time: string, 
   }) as Event;
 
 // 7:00 PM on March 4 and 5 in New York.
-const study = event("s1", "g1", "Weekly study", "2099-03-05T00:00:00Z");
+const study = event("s1", "g1", "Weekly study", "2099-03-05T00:00:00Z", { recurrence_frequency: "weekly" });
 const klass = event("c1", "g2", "Sunday class meets", "2099-03-06T00:00:00Z");
 const picnic = event("p1", "g1", "Picnic", "2099-03-07T00:00:00Z", { is_rsvp_enabled: false });
 const studyRow = `list-row-s1|${study.start_time}`;
@@ -369,6 +369,16 @@ describe("the choice for every date on a List row", () => {
     jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
     await renderList();
     expect(screen.queryByText("Every date")).toBeNull();
+  });
+
+  it("reads again after a date is cleared where the answers for every date couldn't be read", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
+    await renderList([a], [own("no", false)]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([own("yes", true)]);
+    await fireEvent.press(inRow().getByTestId("list-reply-no"));
+    await act(async () => {});
+    expect(backend.setReply).toHaveBeenCalledWith(viewer, study, null);
+    expect(selected(studyRow, "yes")).toBe(true);
   });
 
   it("saves for the member alone, then reads what every row says now", async () => {

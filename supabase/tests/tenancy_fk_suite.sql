@@ -68,6 +68,23 @@ begin
   insert into public.groups (org_id, name) values (org_b, 'B group') returning id into grp_b;
   perform set_config('fk.grp_b', grp_b::text, true);
 
+  -- org A counts rows and a choice, so a cross-org choice is the only thing wrong
+  insert into public.events (org_id, group_id, title, start_time)
+    values (org_a, current_setting('fk.grp_a')::uuid, 'A event', now()) returning id into v;
+  perform set_config('fk.event_a', v::text, true);
+  insert into public.event_answer_counts (org_id, event_id, occurrence_date, profile_id)
+    values (org_a, v, current_date, owner_a) returning id into v;
+  perform set_config('fk.counts_a', v::text, true);
+  insert into public.event_series_counts (org_id, event_id, profile_id)
+    values (org_a, current_setting('fk.event_a')::uuid, owner_a) returning id into v;
+  perform set_config('fk.series_counts_a', v::text, true);
+  insert into public.event_questions (org_id, event_id, kind, prompt, position)
+    values (org_a, current_setting('fk.event_a')::uuid, 'choice', 'A meal', 1) returning id into v;
+  perform set_config('fk.question_a', v::text, true);
+  insert into public.event_question_choices (org_id, question_id, label, position)
+    values (org_a, v, 'A chicken', 1) returning id into v;
+  perform set_config('fk.choice_a', v::text, true);
+
   -- org B entities that org A children will try (and fail) to reference
   insert into public.event_calendars (org_id, group_id, name) values (org_b, grp_b, 'B calendar') returning id into v;
   perform set_config('fk.calendar_b', v::text, true);
@@ -116,7 +133,7 @@ from (values
   ('event_choice_answers', 'event_id, question_id, choice_id, occurrence_date, profile_id',
     format('%L, %L, %L, current_date, %L', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.choice_b'), current_setting('fk.owner_a')), 'choice'),
   ('event_others_choices', 'counts_id, question_id, choice_id, people',
-    format('gen_random_uuid(), %L, %L, 1', current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
+    format('%L, %L, %L, 1', current_setting('fk.counts_a'), current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
   ('event_series_answers', 'event_id, group_id, profile_id, status',
     format('%L, %L, %L, ''yes''', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'event'),
   ('event_series_food_needs', 'event_id, profile_id, food_needs',
@@ -126,7 +143,7 @@ from (values
   ('event_series_counts', 'event_id, family_id',
     format('%L, %L', current_setting('fk.event_b'), current_setting('fk.family_b')), 'event'),
   ('event_series_others_choices', 'counts_id, question_id, choice_id, people',
-    format('gen_random_uuid(), %L, %L, 1', current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
+    format('%L, %L, %L, 1', current_setting('fk.series_counts_a'), current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
   ('event_series_notes', 'event_id, profile_id, note',
     format('%L, %L, ''n''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
   ('event_series_short_answers', 'event_id, question_id, profile_id, answer',
@@ -134,6 +151,15 @@ from (values
   ('event_series_written_for', 'event_id, group_id, writer_id, profile_id',
     format('%L, %L, %L, %L', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a'), current_setting('fk.owner_a')), 'event')
 ) as x (t, cols, vals, parent);
+
+select lives_ok(
+  format('insert into public.%I (org_id, counts_id, question_id, choice_id, people) values (%L, %L, %L, %L, 1)',
+    t, current_setting('fk.org_a'), counts_id, current_setting('fk.question_a'), current_setting('fk.choice_a')),
+  format('%s takes an org A choice', t))
+from (values
+  ('event_others_choices', current_setting('fk.counts_a')),
+  ('event_series_others_choices', current_setting('fk.series_counts_a'))
+) as x (t, counts_id);
 
 select throws_ok(
   $$ insert into public.team_members (org_id, profile_id, team_id)

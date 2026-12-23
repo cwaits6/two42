@@ -46,7 +46,7 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled, cei
   return (
     <div className="mt-4 divide-y divide-border rounded-xl bg-card px-4 text-foreground">
       {asksForOthers(settings) && (
-        <fieldset className="py-4">
+        <fieldset data-wrong={errors.others ? true : undefined} className="py-4">
           <legend className="float-left mb-2 w-full text-base font-semibold">Others coming</legend>
           <div className="clear-both space-y-2">
             <Stepper
@@ -105,15 +105,17 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled, cei
             </div>
           </div>
           {needsChildcare && (
-            <Stepper
-              label="How many kids?"
-              value={counts.childcare_kids}
-              onChange={(childcare_kids) => change({ childcare_kids })}
-              min={1}
-              max={ceiling?.childcare_kids}
-              disabled={disabled}
-              describedBy={childcareErrorId}
-            />
+            <div data-wrong={errors.childcare ? true : undefined}>
+              <Stepper
+                label="How many kids?"
+                value={counts.childcare_kids}
+                onChange={(childcare_kids) => change({ childcare_kids })}
+                min={1}
+                max={ceiling?.childcare_kids}
+                disabled={disabled}
+                describedBy={childcareErrorId}
+              />
+            </div>
           )}
           {errors.childcare && (
             <p id={childcareErrorId} role="alert" className="text-base text-destructive">

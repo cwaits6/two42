@@ -533,6 +533,8 @@ export default async function EventDetailPage({
       key,
     );
     fromSeriesIds = householdIds.filter((personId) => answers.get(personId)?.from_series);
+    // Going by an every-date answer on a date with no rows yet, which the database's counts leave out.
+    const unfilledGoing = [...answers].filter(([id, row]) => row.status === "yes" && !forDate.has(id)).length;
     household = householdIds.map((personId) => {
       const p = byId.get(personId);
       return {
@@ -550,7 +552,7 @@ export default async function EventDetailPage({
     if (view === "counts") {
       const none = { count: 0, people: [] };
       lists = {
-        going: { count: counts?.going ?? 0, people: [] },
+        going: { count: (counts?.going ?? 0) + unfilledGoing, people: [] },
         maybe: { count: counts?.maybe ?? 0, people: [] },
         no: none,
         noReply: none,
@@ -560,7 +562,7 @@ export default async function EventDetailPage({
     } else {
       const others = (left ?? []).map(({ is_unlisted, ...p }) => ({ ...p, family_id: is_unlisted ? null : p.family_id }));
       namedPeople = [...members, ...others];
-      const all = attendeeLists(forDate, members, others);
+      const all = attendeeLists(answers, members, others);
       const shown = view === "host" ? all : { ...all, no: { count: 0, people: [] }, noReply: { count: 0, people: [] } };
       // Private buckets: exchange stored avatar URLs for signed URLs before
       // they reach AttendeeStrip's renders.

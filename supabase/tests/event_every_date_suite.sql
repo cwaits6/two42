@@ -743,6 +743,13 @@ select is(pg_temp.state('paused', 1), 'chloe* henry* sol*', 'when it takes repli
 select is(pg_temp.sets('paused', 1) || ' ' || pg_temp.notes('paused', 1), '2/0/0 henry: New*', 'and it has the others and the note saved last');
 select is(pg_temp.sets('paused', 0) || ' ' || pg_temp.notes('paused', 0), pg_temp.sets('paused', 1) || ' ' || pg_temp.notes('paused', 1), 'as every other date does');
 
+select pg_temp.event('paused_kept', null, 3);
+select is(pg_temp.every('henry', array['henry', 'chloe'], 'yes', 'paused_kept', array[1, 0, 0]), '', 'two of a household with 1 other');
+select is(pg_temp.answer('chloe', 'no', 'paused_kept', 1), '1', 'one can''t go to one date');
+select is(pg_temp.pauses('paused_kept', 1), '1', 'which then takes no replies');
+select is(pg_temp.every('chloe', array['chloe'], 'yes', 'paused_kept'), '', 'and they are Going to every date again');
+select is(pg_temp.sets('paused_kept', 1), '1/0/0', 'the others stay with the one still Going there');
+
 -- A Going there keeps its spot, from every date or not.
 select pg_temp.event('held', 2, 3);
 select is(pg_temp.every('dana', array['dana'], 'yes', 'held', array[0, 0, 0], pg_temp.said('Old')) || pg_temp.every('sol', array['sol'], 'yes', 'held') || pg_temp.every('sid', array['sid'], 'yes', 'held'), '', 'two have the spots on every date, and one waits');

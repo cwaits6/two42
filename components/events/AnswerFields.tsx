@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnswerCounts } from "@/components/events/AnswerCounts";
 import { AnswerDetails, othersFieldId, questionFieldId } from "@/components/events/AnswerDetails";
 import type { AnswerAsks, DetailsDraft } from "@/lib/events/answerDetails";
@@ -53,13 +53,16 @@ export function AnswerFields({
   help,
   error,
 }: AnswerFieldsProps) {
-  // A refused Save: focus goes to the first required question left empty, else the first wrong count of others.
+  // A refused Save: focus goes to the first wrong count, else the first required question left empty, else the first wrong count of others.
+  const countsRef = useRef<HTMLDivElement>(null);
   const [saveTries, setSaveTries] = useState(0);
   const firstMissing = form.missing[0];
   const firstWrongOthers = asks.questions.find((q) => form.othersErrors[q.id])?.id;
   useEffect(() => {
     if (saveTries === 0) return;
-    if (firstMissing) document.getElementById(questionFieldId(firstMissing))?.focus();
+    const wrongCount = countsRef.current?.querySelector<HTMLElement>("[data-wrong] button:not(:disabled)");
+    if (wrongCount) wrongCount.focus();
+    else if (firstMissing) document.getElementById(questionFieldId(firstMissing))?.focus();
     else if (firstWrongOthers) {
       document.getElementById(othersFieldId(firstWrongOthers))?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     }
@@ -70,14 +73,16 @@ export function AnswerFields({
   return (
     <>
       {going && asksWithGoing(form.settings) && (
-        <AnswerCounts
-          settings={form.settings}
-          counts={form.counts}
-          errors={form.errors}
-          onChange={form.setCounts}
-          disabled={disabled}
-          ceiling={ceiling}
-        />
+        <div ref={countsRef}>
+          <AnswerCounts
+            settings={form.settings}
+            counts={form.counts}
+            errors={form.errors}
+            onChange={form.setCounts}
+            disabled={disabled}
+            ceiling={ceiling}
+          />
+        </div>
       )}
       <AnswerDetails
         asks={asks}

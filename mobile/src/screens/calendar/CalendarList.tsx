@@ -244,7 +244,11 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
               onChoose: (picked) => {
                 // Nothing of its own to clear: the date shows the answer for every date.
                 if (mine.fromSeries && picked === mine.status) return;
-                void reply(event, mine.key, mine.status, picked, !!mine.everyDate?.statuses[viewer.userId]);
+                // Where the answers for every date couldn't be read, a repeating date may have one.
+                const everyOwn = data?.everyDate.answers
+                  ? !!mine.everyDate?.statuses[viewer.userId]
+                  : !!(event.recurrence_frequency || event.series_id);
+                void reply(event, mine.key, mine.status, picked, everyOwn);
               },
               savingEvery,
               onChooseEvery: (picked) => void replyEvery(event, mine, picked),

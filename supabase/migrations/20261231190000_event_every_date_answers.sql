@@ -1450,8 +1450,9 @@ begin
       and c.occurrence_date = any (_paused)
       and not exists (
         select 1 from public.rsvps r
+        join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
         where r.org_id = _org and r.event_id = _event_id and r.occurrence_date = c.occurrence_date
-          and r.user_id = any (_profile_ids) and r.status = 'yes');
+          and coalesce(p.family_id, p.id) = _home and r.status = 'yes');
   end if;
 
   return query

@@ -317,14 +317,16 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       key,
     );
 
-    const lists = attendeeLists(forDate, members, left);
+    const lists = attendeeLists(answers, members, left);
+    // Going by an every-date answer on a date with no rows yet, which the database's counts leave out.
+    const unfilledGoing = [...answers].filter(([id, row]) => row.status === "yes" && !forDate.has(id)).length;
     const sets = (hostSetsRead.data ?? []) as CountsRow[];
     const waiting = namesHidden
       ? { size: spots.spots?.[0]?.waiting ?? 0, entries: [] }
       : waitingList(forDate, [...members, ...left].sort(byLastName), sets);
     const counts = countsRead.data as { going: number; maybe: number } | null;
     return {
-      going: namesHidden ? (counts?.going ?? 0) : lists.going.count,
+      going: namesHidden ? (counts?.going ?? 0) + unfilledGoing : lists.going.count,
       maybe: namesHidden ? (counts?.maybe ?? 0) : lists.maybe.count,
       goingNames: namesHidden ? [] : lists.going.people,
       maybeNames: namesHidden ? [] : lists.maybe.people,

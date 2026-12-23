@@ -67,8 +67,6 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
         .from("rsvps")
         .select(REPLY_COLUMNS)
         .eq("user_id", user.id)
-        // As far back as the events above.
-        .gte("occurrence_date", oneYearAgo.slice(0, 10))
         .order("id")
         .range(from, to),
     ),
