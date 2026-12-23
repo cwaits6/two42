@@ -109,8 +109,9 @@ export function registerIfAllowed(push: PushDevices | null): Promise<Registratio
  */
 export async function syncRegistration(push: PushDevices | null): Promise<Registration> {
   if ((await permission()) === "granted") return registerIfAllowed(push);
+  if (!push) return "off";
   const token = await registeredToken();
-  if (!push || !token || stopping) return "off";
+  if (!token || stopping) return "off";
   const pausing = push.pause(token).then((): Registration => "off");
   track(running, pausing);
   return pausing;

@@ -418,6 +418,13 @@ describe("Notifications", () => {
     expect(screen.queryByLabelText("Messages")).toBeNull();
   });
 
+  it("shows the switches when this phone can't be paused", async () => {
+    jest.mocked(syncRegistration).mockRejectedValue(new Error("no keychain"));
+    await render(<Notifications />);
+    expect(await screen.findByLabelText("Reminders, Push")).toBeTruthy();
+    expect(screen.queryByText("Couldn’t load notification settings.")).toBeNull();
+  });
+
   it("saves a switch as soon as it changes", async () => {
     await render(<Notifications />);
     await fireEvent(await screen.findByLabelText("Reminders, Email"), "valueChange", true);

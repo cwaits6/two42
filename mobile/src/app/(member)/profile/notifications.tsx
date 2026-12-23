@@ -49,7 +49,10 @@ export default function Notifications() {
       });
       const allowed = await permission();
       // Registering again on every open is how a phone the server refused earlier gets another try.
-      const registration = await syncRegistration(pushDevices);
+      const registration = await syncRegistration(pushDevices).catch((error: unknown): Registration => {
+        logWarn("Push registration failed", error, { route: "/settings/notifications" });
+        return "failed";
+      });
       const token = allowed === "granted" ? await registeredToken() : null;
       const settings = token && pushDevices ? await pushDevices.settings(token) : null;
       return { permission: allowed, registration, token, settings, choices: await choicesRead };
