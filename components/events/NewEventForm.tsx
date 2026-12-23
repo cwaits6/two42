@@ -33,6 +33,8 @@ import { NO_HEAD_COUNT_SETTINGS } from "@/lib/events/headCounts";
 import { questionArgs, questionErrors, stillEmpty, type EventQuestion } from "@/lib/events/questions";
 import { SpotFields } from "@/components/events/SpotFields";
 import { NO_SPOT_DRAFT, spotColumns, spotErrors } from "@/lib/events/spots";
+import { EventChatField } from "@/components/events/EventChatField";
+import { chatColumn, chatShown } from "@/lib/events/chat";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
@@ -80,6 +82,8 @@ interface NewEventFormProps {
   groupSharing: CalendarSharing | null;
   /** The group's default for a new event's reminder, and whether its reminders are on. */
   groupReminders: GroupReminders;
+  /** Whether the church has Messages on; without it an event has no chat. */
+  messagesOn: boolean;
 }
 
 type FieldErrors = MeetingFieldErrors & {
@@ -98,12 +102,14 @@ export function NewEventForm({
   timeZone,
   groupSharing,
   groupReminders,
+  messagesOn,
 }: NewEventFormProps) {
   // Made here, so adding again after a dropped connection doesn't add a second event.
   const [eventId] = useState(() => crypto.randomUUID());
   const [loading, setLoading] = useState(false);
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
   const [showAttendees, setShowAttendees] = useState(true);
+  const [chatOn, setChatOn] = useState(false);
   const [headCounts, setHeadCounts] = useState(NO_HEAD_COUNT_SETTINGS);
   const [spots, setSpots] = useState(NO_SPOT_DRAFT);
   const [questions, setQuestions] = useState<EventQuestion[]>([]);
@@ -122,6 +128,7 @@ export function NewEventForm({
   const [meetingLeadMinutes, setMeetingLeadMinutes] = useState("15");
   const [ownSharing, setOwnSharing] = useState<CalendarSharing | null>(null);
   const [reminderDays, setReminderDays] = useState(groupReminders.defaultDays);
+  const chatForm = { messagesOn, asks: isRsvpEnabled, repeats: isRecurring, oneDate: false, showsNames: showAttendees };
   const [errors, setErrors] = useState<FieldErrors>({});
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const clearError = (key: keyof FieldErrors) =>
@@ -222,6 +229,7 @@ export function NewEventForm({
       calendar_id: resolvedCalendarId,
       is_rsvp_enabled: isRsvpEnabled,
       show_attendee_list: showAttendees,
+      ...chatColumn(chatOn, chatForm),
       ...headCounts,
       ...spotColumns(spots, spotForm),
       ask_food_needs: asksFoodNeeds,
@@ -320,6 +328,9 @@ export function NewEventForm({
               <Label htmlFor="is_rsvp_enabled" className="text-lg">Ask for RSVPs</Label>
             </div>
             {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
+            {chatShown(chatForm) && (
+              <EventChatField checked={chatOn} onChange={setChatOn} showsNames={showAttendees} />
+            )}
             {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
             {isRsvpEnabled && (
               <SpotFields

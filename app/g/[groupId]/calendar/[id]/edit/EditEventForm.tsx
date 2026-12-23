@@ -28,6 +28,8 @@ import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
 import { SpotFields } from "@/components/events/SpotFields";
 import { spotColumns, spotDraftOf, spotErrors } from "@/lib/events/spots";
+import { EventChatField } from "@/components/events/EventChatField";
+import { chatColumn, chatShown } from "@/lib/events/chat";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import {
   eventSharing,
@@ -100,6 +102,7 @@ export function EditEventForm({
   coHosts,
   questions: storedQuestions,
   canDelete,
+  messagesOn,
 }: {
   groupId: string;
   event: Event;
@@ -115,6 +118,8 @@ export function EditEventForm({
   questions: { asked: EventQuestion[]; answeredIds: string[] } | null;
   /** Whether the viewer deletes the event and changes its co-hosts; a co-host does neither. */
   canDelete: boolean;
+  /** Whether the church has Messages on; without it an event has no chat. */
+  messagesOn: boolean;
 }) {
   const eventId = event.id;
   const router = useRouter();
@@ -129,6 +134,7 @@ export function EditEventForm({
 
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(event.is_rsvp_enabled ?? true);
   const [showAttendees, setShowAttendees] = useState(event.show_attendee_list);
+  const [chatOn, setChatOn] = useState(event.chat_enabled ?? false);
   const [headCounts, setHeadCounts] = useState<HeadCountSettings>({
     ask_head_counts: event.ask_head_counts ?? false,
     allow_others: event.allow_others ?? false,
@@ -349,6 +355,7 @@ export function EditEventForm({
           ? {}
           : {
               show_attendee_list: showAttendees,
+              ...chatColumn(chatOn, chatForm),
               meeting_url: trimmedMeetingUrl || null,
               meeting_id: meetingId.trim() || null,
               meeting_passcode: meetingPasscode.trim() || null,
@@ -421,6 +428,14 @@ export function EditEventForm({
   const showScopeChoice = isRecurringSeries && !!occurrenceISO;
   // The form is for one date: "This date only" is picked, or the date was moved on its own.
   const editsOneDate = (showScopeChoice && editScope === "this") || !!event.series_id;
+
+  const chatForm = {
+    messagesOn,
+    asks: isRsvpEnabled,
+    repeats: isRecurringSeries,
+    oneDate: !!event.series_id,
+    showsNames: showAttendees,
+  };
 
   const occurrenceLabel = occurrenceISO ? formatEventDate(occurrenceISO, timeZone) : null;
 
@@ -517,6 +532,9 @@ export function EditEventForm({
             ) : (
               <>
                 {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
+                {chatShown(chatForm) && (
+                  <EventChatField checked={chatOn} onChange={setChatOn} showsNames={showAttendees} />
+                )}
                 {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
                 {isRsvpEnabled && (
                   <SpotFields

@@ -8,7 +8,9 @@ import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip } from "./_components/AttendeeStrip";
 import { NotesAndAnswers } from "./_components/NotesAndAnswers";
+import { eventAreas } from "./eventAreas";
 import { HostedBy } from "./_components/HostedBy";
+import { ChatEntry } from "@/components/messages/ChatEntry";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -62,6 +64,7 @@ import {
 } from "@/lib/events/spots";
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
+import { getEventChatOpen } from "@/lib/messages/web";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -219,7 +222,12 @@ export default async function EventDetailPage({
     }
   }
 
-  const [access, hosts] = await Promise.all([getEventAccess(group, event.id), getEventHosts(group, event)]);
+  // The event row came through RLS, so its org_id is the caller's own.
+  const [access, hosts, inChat] = await Promise.all([
+    getEventAccess(group, event.id),
+    getEventHosts(group, event),
+    getEventChatOpen(supabase, eventRaw.org_id, event.id),
+  ]);
   const canManage = access !== "failed" && access.canManage;
 
   // The meeting, whether the group sees who's coming and what a Going answer is
@@ -638,6 +646,18 @@ export default async function EventDetailPage({
   );
   const showRsvp = takesReplies && !repliesFailed;
 
+  const hostedBy = hosts ? orderedHosts(hosts) : [];
+  const hasSide = inChat || !hosts || hostedBy.length > 0;
+  const hasReplies =
+    repliesFailed || (!!lists && (view === "host" || lists.going.count + lists.maybe.count + waiting.size > 0));
+  const layout = eventAreas({
+    about: !!event.description,
+    map: !!event.location,
+    answer: showRsvp || !!joinBlock,
+    side: hasSide,
+    replies: hasReplies,
+  });
+
   return (
     <PageContainer size="wide">
       <PageHeader
@@ -655,101 +675,122 @@ export default async function EventDetailPage({
         }
       />
 
-      <div className="grid grid-cols-1 items-start gap-10 md:grid-cols-[1.5fr_1fr] md:gap-12">
-        <div>
-          {upcomingLabel && (
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-brand-bg-light px-3 py-1.5">
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-accent" />
-              <span className="font-sans text-base font-bold text-brand-accent-text">
-                {diffDays <= 1 ? upcomingLabel : `This week · ${upcomingLabel.toLowerCase()}`}
-              </span>
-            </div>
-          )}
+      {/* One set of parts in the order a phone shows them; a wide page places them by area. */}
+      <div className="@container">
+        <div
+          style={layout}
+          className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_6rem_15rem] @3xl:gap-8 @3xl:[grid-template-areas:var(--areas)] @3xl:[grid-template-rows:var(--rows)]"
+        >
+          <div className="min-w-0 @3xl:[grid-area:details]">
+            {upcomingLabel && (
+              <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-brand-bg-light px-3 py-1.5">
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-accent" />
+                <span className="font-sans text-base font-bold text-brand-accent-text">
+                  {diffDays <= 1 ? upcomingLabel : `This week · ${upcomingLabel.toLowerCase()}`}
+                </span>
+              </div>
+            )}
 
-          <div
-            className={`grid grid-cols-1 gap-6 border-t border-b border-border py-5 sm:grid-cols-2 ${
-              event.location ? "lg:grid-cols-3" : ""
-            }`}
-          >
-            <MetaCell label="Date" value={shortDate} sub={shortYear} />
-            <MetaCell label="Time" value={startLabel} sub={endLabel ? `Until ${endLabel}` : null} />
-            {event.location && <MetaCell label="Where" value={event.location} sub={null} />}
+            <div
+              className={`grid grid-cols-1 gap-6 border-t border-b border-border py-5 sm:grid-cols-2 ${
+                event.location ? "@xl:grid-cols-3 @3xl:grid-cols-2 @4xl:grid-cols-3" : ""
+              }`}
+            >
+              <MetaCell label="Date" value={shortDate} sub={shortYear} />
+              <MetaCell label="Time" value={startLabel} sub={endLabel ? `Until ${endLabel}` : null} />
+              {event.location && <MetaCell label="Where" value={event.location} sub={null} />}
+            </div>
           </div>
 
           {event.description && (
-            <div className="mt-8">
+            <div className="mt-4 min-w-0 @3xl:mt-0 @3xl:[grid-area:about]">
               <div className="mb-4 flex items-center gap-3">
                 <div aria-hidden="true" className="h-px w-6 bg-brand-accent" />
                 <h2 className="font-sans text-base font-bold uppercase tracking-[2px] text-brand-accent-text">
                   About this event
                 </h2>
               </div>
-              <p className="max-w-[620px] whitespace-pre-line font-serif text-[22px] font-normal leading-[1.5] tracking-tight text-foreground">
+              <p className="max-w-[620px] break-words whitespace-pre-line font-serif text-[22px] font-normal leading-[1.5] tracking-tight text-foreground">
                 {event.description}
               </p>
             </div>
           )}
-        </div>
 
-        <div className="flex flex-col gap-4 md:sticky md:top-6">
-          {(showRsvp || joinBlock) && (
-            <div className="rounded-2xl bg-primary p-6 text-primary-foreground shadow-lg">
-              {showRsvp && (
-                <>
-                  <h2 className="mb-4 font-serif text-2xl font-medium leading-snug">Are you going?</h2>
-                  {/* Keyed by the date: moving to another one opens with only the member chosen. */}
-                  <EventAnswer
-                    key={`${key.eventId}:${key.date}`}
-                    eventId={key.eventId}
-                    occurrenceDate={key.date}
-                    userId={user.id}
-                    people={household}
-                    statuses={householdStatuses}
-                    settings={settings}
-                    counts={ownCounts}
-                    kidIds={kidIds}
-                    asks={asks}
-                    details={ownDetails}
-                    prefill={prefill}
-                    goingPicked={goingPicked}
-                    spots={spots}
-                    waitingIds={waitingIds}
-                    fromSeriesIds={fromSeriesIds}
-                    everyDate={everyDate}
-                  />
-                </>
-              )}
-              {joinBlock && <div className={showRsvp ? "mt-4" : ""}>{joinBlock}</div>}
+          <div className="mt-6 flex min-w-0 flex-col gap-4 @3xl:mt-0 @3xl:[grid-area:answer]">
+            {(showRsvp || joinBlock) && (
+              <div className="rounded-2xl bg-primary p-6 text-primary-foreground shadow-lg">
+                {showRsvp && (
+                  <>
+                    <h2 className="mb-4 font-serif text-2xl font-medium leading-snug">Are you going?</h2>
+                    {/* Keyed by the date: moving to another one opens with only the member chosen. */}
+                    <EventAnswer
+                      key={`${key.eventId}:${key.date}`}
+                      eventId={key.eventId}
+                      occurrenceDate={key.date}
+                      userId={user.id}
+                      people={household}
+                      statuses={householdStatuses}
+                      settings={settings}
+                      counts={ownCounts}
+                      kidIds={kidIds}
+                      asks={asks}
+                      details={ownDetails}
+                      prefill={prefill}
+                      goingPicked={goingPicked}
+                      spots={spots}
+                      waitingIds={waitingIds}
+                      fromSeriesIds={fromSeriesIds}
+                      everyDate={everyDate}
+                    />
+                  </>
+                )}
+                {joinBlock && <div className={showRsvp ? "mt-4" : ""}>{joinBlock}</div>}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <AddToCalendarButton
+                instance={`event-detail-${event.id}`}
+                eventTitle={event.title}
+                startTime={displayStartTime}
+                endTime={displayEndTime}
+                location={event.location}
+                description={notesWithMeeting(event.description, meeting)}
+                timeZone={timeZone}
+              />
+              <SubscribeToEventButton eventId={event.id} />
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <AddToCalendarButton
-              instance={`event-detail-${event.id}`}
-              eventTitle={event.title}
-              startTime={displayStartTime}
-              endTime={displayEndTime}
-              location={event.location}
-              description={notesWithMeeting(event.description, meeting)}
-              timeZone={timeZone}
-            />
-            <SubscribeToEventButton eventId={event.id} />
           </div>
 
-          {hosts ? <HostedBy hosts={orderedHosts(hosts)} /> : <ErrorState thing="the hosts" className="py-8" />}
+          {hasSide && (
+            <div
+              className={`flex min-w-0 flex-col gap-4 @3xl:[grid-area:side] ${hasReplies ? "" : "@3xl:flex-row @3xl:items-start @3xl:*:flex-1"}`}
+            >
+              {inChat && <ChatEntry kind="event" id={event.id} className="sm:flex-col sm:items-stretch" />}
+              {hosts ? <HostedBy hosts={hostedBy} /> : <ErrorState thing="the hosts" className="py-8" />}
+            </div>
+          )}
 
-          {repliesFailed && <ErrorState thing="the replies" className="py-8" />}
-
-          {lists && !repliesFailed && (view === "host" || lists.going.count + lists.maybe.count + waiting.size > 0) && (
-            <div className="rounded-2xl border border-border bg-card p-6">
-              <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
-              {view === "host" && (
-                <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} waiting={waiting} everyone={namedPeople} />
+          {hasReplies && (
+            <div className="min-w-0 @3xl:[grid-area:replies]">
+              {lists && !repliesFailed ? (
+                <div className="rounded-2xl border border-border bg-card p-6">
+                  <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
+                  {view === "host" && (
+                    <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} waiting={waiting} everyone={namedPeople} />
+                  )}
+                </div>
+              ) : (
+                <ErrorState thing="the replies" className="py-8" />
               )}
             </div>
           )}
 
-          {event.location && <EventMap location={event.location} />}
+          {event.location && (
+            <div className="min-w-0 empty:hidden @3xl:[grid-area:map]">
+              <EventMap location={event.location} />
+            </div>
+          )}
         </div>
       </div>
     </PageContainer>

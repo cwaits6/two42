@@ -37,9 +37,13 @@ let hostReads: Record<string, Result>;
 let permissions: string[];
 let rpcCalls: { fn: string; args: unknown }[];
 let namesAsked: string[] | null;
+/** What the chat's own read says of the viewer, and what it was asked about. */
+let inChat: boolean;
+let chatAsked: string[];
 
 const EVENT = {
   id: "e1",
+  org_id: "o1",
   group_id: "g1",
   title: "Supper",
   description: null,
@@ -148,6 +152,12 @@ vi.mock("@/lib/groups/server", () => ({
 vi.mock("@/lib/supabase/current-user", () => ({
   getOptionalUser: async () => ({ id: "u1", email: undefined }),
 }));
+vi.mock("@/lib/messages/web", () => ({
+  getEventChatOpen: async (_client: unknown, orgId: string, eventId: string) => {
+    chatAsked = [orgId, eventId];
+    return inChat;
+  },
+}));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: (string | null)[]) => urls.map((url) => (url ? `signed:${url}` : null)),
@@ -171,6 +181,9 @@ const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
 const { HostedBy } = await import("./_components/HostedBy");
+const { AddToCalendarButton } = await import("@/components/events/AddToCalendarButton");
+const { EventMap } = await import("@/components/events/EventMap");
+const { ChatEntry } = await import("@/components/messages/ChatEntry");
 const { PageHeader } = await import("@/components/layout/PageHeader");
 const { default: EventDetailPage } = await import("./page");
 
@@ -226,6 +239,8 @@ const GOING = { event_id: "e1", user_id: "u2", status: "yes", occurrence_date: n
 const PERSON = { id: "u2", first_name: "Ruth", last_name: null, preferred_name: null, suffix: null, avatar_url: null, family_id: null };
 
 beforeEach(() => {
+  inChat = false;
+  chatAsked = [];
   events = { e1: EVENT, s1: SERIES, x1: EDITED };
   edited = { data: [], error: null };
   replyFilter = null;
@@ -529,6 +544,55 @@ describe("EventDetailPage hosts", () => {
     expect(await actions()).toBeTruthy();
     access = "failed";
     expect(await actions()).toBeFalsy();
+  });
+});
+
+describe("EventDetailPage layout", () => {
+  const FULL = { ...EVENT, description: "Bring a dish.", location: "100 Main Street" };
+  const maker = { id: "u2", person: { ...PERSON } };
+  const PARTS = [EventAnswer, AddToCalendarButton, ChatEntry, HostedBy, AttendeeStrip, EventMap];
+  const areasOf = (elements: ReactElement[]) =>
+    elements.flatMap((e) => (e.props as { style?: Record<string, string> }).style?.["--areas"] ?? [])[0];
+
+  beforeEach(() => {
+    events.e1 = FULL;
+    hosts = { maker, coHosts: [] };
+  });
+
+  it("keeps a phone's order in the page, with the chat directly above Hosted by", async () => {
+    inChat = true;
+    const elements = await render();
+    expect(chatAsked).toEqual(["o1", "e1"]);
+    expect(elements.map((e) => e.type).filter((type) => PARTS.includes(type as never))).toEqual(PARTS);
+    const chat = elements.find((e) => e.type === ChatEntry)!;
+    expect(chat.props).toMatchObject({ kind: "event", id: "e1" });
+  });
+
+  it("puts the answer beside the details, and the chat and hosts beside who's coming", async () => {
+    inChat = true;
+    expect(areasOf(await render())).toBe(
+      '"details answer answer" "about answer answer" "map answer answer" "replies replies side"',
+    );
+  });
+
+  it("shows no chat card to someone who isn't in the chat", async () => {
+    const types = (await render()).map((e) => e.type);
+    expect(types).not.toContain(ChatEntry);
+    expect(types).toContain(HostedBy);
+  });
+
+  it("leaves out the map of an online event, and who's coming when there is nothing to show", async () => {
+    events.e1 = { ...FULL, location: null };
+    expect(areasOf(await render())).toBe('"details answer answer" "about answer answer" "replies replies side"');
+    events.e1 = { ...FULL, location: null, description: null, is_rsvp_enabled: false };
+    expect(areasOf(await render())).toBe('"details details details" "answer answer answer" "side side side"');
+  });
+
+  it("gives who's coming the whole row when nobody hosts and there is no chat", async () => {
+    hosts = { maker: null, coHosts: [] };
+    const elements = await render();
+    expect(areasOf(elements)).toContain('"replies replies replies"');
+    expect(elements.map((e) => e.type)).not.toContain(HostedBy);
   });
 });
 

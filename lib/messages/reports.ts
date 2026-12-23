@@ -97,7 +97,7 @@ const EARLIER_SELECT =
   `earlier:reported_message_context(position, body, has_photo, sender:profiles!reported_message_context_sender_fkey(${NAME_COLUMNS}))` as const;
 
 export const OPEN_REPORT_SELECT =
-  `id, reported_text, photo_count, note, created_at, reporter:profiles!reported_messages_reporter_fkey(${NAME_COLUMNS}), sender:profiles!reported_messages_sender_fkey(${NAME_COLUMNS}), ${EARLIER_SELECT}` as const;
+  `id, reported_text, photo_count, note, created_at, message_deleted, reporter:profiles!reported_messages_reporter_fkey(${NAME_COLUMNS}), sender:profiles!reported_messages_sender_fkey(${NAME_COLUMNS}), ${EARLIER_SELECT}` as const;
 
 export const REMOVED_REPORT_SELECT =
   `id, message_id, reported_text, photo_count, resolved_at, sender:profiles!reported_messages_sender_fkey(${NAME_COLUMNS}), resolver:profiles!reported_messages_resolved_by_fkey(${NAME_COLUMNS})` as const;
@@ -125,6 +125,8 @@ export interface OpenReport {
   photo_count: number;
   note: string | null;
   created_at: string;
+  /** The message went with its event or its group, so there is nothing left to delete. */
+  message_deleted: boolean | null;
   reporter: NameParts | null;
   sender: NameParts | null;
   /** Oldest first. */

@@ -59,7 +59,7 @@ afterEach(() => {
   }
 });
 
-async function mount(groupReminders = { enabled: true, defaultDays: 1 }) {
+async function mount(groupReminders = { enabled: true, defaultDays: 1 }, messagesOn = false) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -74,6 +74,7 @@ async function mount(groupReminders = { enabled: true, defaultDays: 1 }) {
         timeZone: "America/Chicago",
         groupSharing: null,
         groupReminders,
+        messagesOn,
       })
     )
   );
@@ -133,6 +134,61 @@ describe("NewEventForm", () => {
     expect(insert.mock.calls[1][0]).toMatchObject({ show_attendee_list: false });
     await act(async () => input("is_rsvp_enabled").click());
     expect(field()).toBeNull();
+  });
+
+  describe("the chat", () => {
+    const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="chat_enabled-help"]');
+    const saved = () => insert.mock.calls.at(-1)![0] as Record<string, unknown>;
+    const start = async () => {
+      insert.mockResolvedValue({ error: null });
+      const form = await mount(undefined, true);
+      await form.type("title", "Supper");
+      return { ...form, click: (id: string) => act(async () => form.input(id).click()) };
+    };
+
+    it("is off on a new event, and saves the host's choice", async () => {
+      const { submit } = await start();
+      expect(field()!.getAttribute("aria-checked")).toBe("false");
+      expect(mounted!.container.textContent).not.toContain("Turning it off hides the chat");
+      await submit();
+      expect(saved()).toMatchObject({ chat_enabled: false });
+      await act(async () => field()!.click());
+      expect(mounted!.container.textContent).toContain("Turning it off hides the chat");
+      await submit();
+      expect(saved()).toMatchObject({ chat_enabled: true });
+    });
+
+    it("goes away when the event repeats, which saves no chat", async () => {
+      const { submit, click } = await start();
+      await act(async () => field()!.click());
+      await click("is_recurring");
+      expect(field()).toBeNull();
+      await submit();
+      expect(saved()).not.toHaveProperty("chat_enabled");
+    });
+
+    it("can't be used, and says why, while the group can't see who's coming", async () => {
+      const { submit } = await start();
+      await act(async () => field()!.click());
+      await act(async () =>
+        mounted!.container.querySelector<HTMLElement>('[aria-describedby="show_attendee_list-help"]')!.click(),
+      );
+      expect(field()!.getAttribute("aria-checked")).toBe("false");
+      expect(field()!.hasAttribute("data-disabled")).toBe(true);
+      expect(mounted!.container.textContent).toContain("Turn on “Let the group see who's coming” to use the chat.");
+      await submit();
+      expect(saved()).not.toHaveProperty("chat_enabled");
+    });
+
+    it("isn't offered without RSVPs, or in a church with Messages off", async () => {
+      const { click } = await start();
+      await click("is_rsvp_enabled");
+      expect(field()).toBeNull();
+      act(() => mounted!.root.unmount());
+      mounted!.container.remove();
+      await mount();
+      expect(field()).toBeNull();
+    });
   });
 
   it("stays on the form and says so when the insert fails", async () => {
