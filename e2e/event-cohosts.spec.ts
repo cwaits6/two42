@@ -1,21 +1,30 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/auth";
 import { GROUP_B, PERSONAS } from "./fixtures/personas";
 
 // Group B gets two events: a weekly one Leo made, with no permission of his
 // own, and a one-off with no maker on record. Zoe leads the group; Isaac
-// becomes the weekly event's co-host and stops being one.
+// becomes the weekly event's co-host and stops being one. Nora Newell, a member
+// without an account, then co-hosts it until she is linked to Isaac's account.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const SUNDAY_CLASS = "e0000000-0000-0000-0000-000000000002";
 const HOSTED = "e5420000-0000-0000-0000-000000000001";
 const UNHOSTED = "e5420000-0000-0000-0000-000000000002";
+const NORA_ID = "b0000000-0000-0000-0000-0000000000f7";
+const NORA = "Nora Newell";
+const TOKEN = "e3".repeat(32);
 const PHONE = { width: 390, height: 844 };
-const { oneGroup, twoGroups } = PERSONAS;
+const { leadsB, oneGroup, twoGroups } = PERSONAS;
 
-const CLEAR_SQL = `delete from public.events where id in ('${HOSTED}', '${UNHOSTED}') or series_id = '${HOSTED}';`;
+const CLEAR_SQL = `
+  delete from public.events where id in ('${HOSTED}', '${UNHOSTED}') or series_id = '${HOSTED}';
+  delete from public.member_without_account_adds where id = '${NORA_ID}';
+  delete from auth.users where id = '${NORA_ID}';
+`;
 const SETUP_SQL = `
   ${CLEAR_SQL}
   insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time, created_by,
@@ -27,6 +36,24 @@ const SETUP_SQL = `
   insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time)
     select '${UNHOSTED}', org_id, group_id, calendar_id, 'Work day', now() + interval '4 days', now() + interval '4 days 1 hour'
     from public.events where id = '${SUNDAY_CLASS}';
+`;
+
+// Nora in Group B as the weekly event's co-host, and a request to link her to
+// Isaac's account whose email has left.
+const NORA_SQL = `
+  insert into public.member_without_account_adds (id, org_id, group_id, first_name, last_name, created_by)
+    select '${NORA_ID}', g.org_id, g.id, 'Nora', 'Newell', p.id
+    from public.groups g join public.profiles p on p.org_id = g.org_id and p.email = '${leadsB.email}'
+    where g.id = '${GROUP_B}';
+  insert into auth.users (id, email) values ('${NORA_ID}', 'no-login-${NORA_ID}@no-login.invalid');
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+    select org_id, id, group_id, '${NORA_ID}' from public.events where id = '${HOSTED}';
+  insert into public.member_account_requests (org_id, kind, member_id, group_id, account_id, token_hash, expires_at, armed_at, created_by)
+    select g.org_id, 'link', '${NORA_ID}', g.id, a.id, '${createHash("sha256").update(TOKEN).digest("hex")}', now() + interval '7 days', now(), l.id
+    from public.groups g
+    join public.profiles a on a.org_id = g.org_id and a.email = '${oneGroup.email}'
+    join public.profiles l on l.org_id = g.org_id and l.email = '${leadsB.email}'
+    where g.id = '${GROUP_B}';
 `;
 
 function sql(statement: string): string {
@@ -145,5 +172,48 @@ test.describe("the removed co-host", () => {
     await expect(page.getByRole("heading", { name: "Porch potluck" })).toBeVisible();
     await expect(editButton(page)).toHaveCount(0);
     expect(await hostNames(page)).toEqual([twoGroups.name]);
+  });
+});
+
+test.describe("an account a co-host without an account is linked to", () => {
+  test.use({ persona: "oneGroup" });
+
+  test.beforeAll(() => {
+    sql(NORA_SQL);
+  });
+
+  test("is no host of the event until they confirm", async ({ page }) => {
+    await page.goto(`/link-account/${TOKEN}`);
+    await expect(page.getByRole("button", { name: "Link to my account" })).toBeVisible();
+    await page.goto(eventUrl(HOSTED));
+    await expect(page.getByRole("heading", { name: "Porch potluck" })).toBeVisible();
+    expect(await hostNames(page)).toEqual([twoGroups.name, NORA]);
+    await expect(editButton(page)).toHaveCount(0);
+  });
+
+  test("takes the member's place under Hosted by, on every date", async ({ page }) => {
+    await page.goto(`/link-account/${TOKEN}`);
+    await page.getByRole("button", { name: "Link to my account" }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith("/link-account"));
+
+    for (const url of [eventUrl(HOSTED), `${eventUrl(HOSTED)}?occurrence=${encodeURIComponent(secondDate())}`]) {
+      await page.goto(url);
+      await expect(page.getByRole("heading", { name: "Hosted by" })).toBeVisible();
+      expect(await hostNames(page)).toEqual([twoGroups.name, oneGroup.name]);
+      await expect(editButton(page)).toBeVisible();
+    }
+  });
+
+  test("saves the event, and has no Delete event and no way to change its co-hosts", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    const coHosts = page.getByRole("list", { name: "Co-hosts" });
+    await expect(coHosts.getByRole("listitem")).toHaveCount(1);
+    await expect(coHosts.getByText(oneGroup.name)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add co-host" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete event" })).toHaveCount(0);
+    await page.getByLabel("Title").fill("Porch dinner");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("heading", { name: "Porch dinner" })).toBeVisible();
   });
 });
