@@ -848,7 +848,9 @@ childcare for kids who got a spot. `events_fill_every_date()` sets it to `moved`
 while it takes filled answers off days the event no longer falls on, which lets
 the delete through `rsvps_restore_every_date()`. `app.event_series_others`, the
 others each household brings, is set only inside `event_series_apply()` and read
-by `event_place_answers()`. A client has no way to set either through the API, and
+by `event_place_answers()`, which clears it and answers in
+`app.event_series_no_room` with the households whose others don't fit. A client
+has no way to set any of them through the API, and
 `rsvps_admit()` overwrites `from_series` whatever a client sends.
 
 `event_falls_on()`, `event_date_facts()`, `event_yes_people()`,

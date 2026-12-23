@@ -459,8 +459,9 @@ declare
   _every_ids uuid[];
   _held_ids uuid[];
   _is_held boolean[];
-  _refused date[];
+  _refused date[] := '{}';
   _slice record;
+  _no_room uuid[];
   _date date;
   _word_days date[];
   _word_writers uuid[];
@@ -469,7 +470,7 @@ begin
   foreach _date in array _dates loop
     perform public.event_date_lock(_event_id, _date);
   end loop;
-  select e.org_id, e.spot_limit, e.ask_head_counts and e.allow_others as asks_others into _event
+  select e.org_id, e.spot_limit into _event
   from public.events e
   where e.id = _event_id;
 
@@ -477,7 +478,6 @@ begin
     select a.profile_id from public.event_series_answers a
     where a.org_id = _event.org_id and a.event_id = _event_id and a.profile_id = any (_people) and a.status = 'yes');
 
-  -- A household with a spot that would bring more others than there is room for keeps the counts it has.
   with homes as (
     select coalesce(p.family_id, p.id) as home, pg_catalog.array_agg(p.id) as people, bool_or(p.id = any (_going)) as goes
     from public.profiles p
@@ -486,8 +486,7 @@ begin
   ),
   written as (
     select h.home, d.day, s.id as every_id, c.id as held_id, h.goes,
-      coalesce(s.others_adults + s.others_kids, 0) as others,
-      coalesce(c.others_adults + c.others_kids, 0) as had
+      coalesce(s.others_adults + s.others_kids, 0) as others
     from homes h
     cross join pg_catalog.unnest(_dates) as d (day)
     left join public.event_series_counts s
@@ -495,35 +494,33 @@ begin
     left join public.event_answer_counts c
       on c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = d.day
      and coalesce(c.family_id, c.profile_id) = h.home
-    where _mode <> 'missing' or (
-      select count(*) from public.rsvps r
-      where r.org_id = _event.org_id and r.event_id = _event_id and r.occurrence_date = d.day and r.user_id = any (h.people)
-    ) < pg_catalog.cardinality(h.people)
+    where case _mode
+      when 'missing' then (
+        select count(*) from public.rsvps r
+        where r.org_id = _event.org_id and r.event_id = _event_id and r.occurrence_date = d.day and r.user_id = any (h.people)
+      ) < pg_catalog.cardinality(h.people)
+      when 'paused' then exists (
+        select 1 from public.event_yes_people(_event_id, d.day) y where y.profile_id = any (h.people))
+      else true end
   ),
-  weighed as (
+  counted as (
     select w.home, w.day, w.others, w.every_id, w.held_id,
       case _mode
-        when 'replace' then w.goes
         when 'missing' then w.held_id is null and w.every_id is not null and w.goes
-        else not exists (
+        when 'clear' then not exists (
           select 1 from public.event_yes_people(_event_id, w.day) y
           where coalesce(y.family_id, y.profile_id) = w.home and not y.from_series and y.profile_id <> all (_people))
-      end as would_take,
-      case when _event.asks_others and _event.spot_limit is not null and w.others > w.had and exists (
-             select 1 from public.event_going_people(_event_id, w.day) g where coalesce(g.family_id, g.profile_id) = w.home)
-           then w.others - w.had > _event.spot_limit - public.event_spots_taken(_event_id, w.day)
-           else false end as too_many
+        else w.goes end as takes
     from written w
   )
   select pg_catalog.array_agg(w.home order by w.day, w.home), pg_catalog.array_agg(w.day order by w.day, w.home),
-         pg_catalog.array_agg(w.would_take and not w.too_many order by w.day, w.home),
+         pg_catalog.array_agg(w.takes order by w.day, w.home),
          pg_catalog.array_agg(w.others order by w.day, w.home),
          pg_catalog.array_agg(w.every_id order by w.day, w.home),
          pg_catalog.array_agg(coalesce(w.held_id, pg_catalog.gen_random_uuid()) order by w.day, w.home),
-         pg_catalog.array_agg(w.held_id is not null order by w.day, w.home),
-         coalesce(pg_catalog.array_agg(w.day order by w.day) filter (where w.would_take and w.too_many), '{}')
-    into _homes, _days, _takes, _others, _every_ids, _held_ids, _is_held, _refused
-  from weighed w;
+         pg_catalog.array_agg(w.held_id is not null order by w.day, w.home)
+    into _homes, _days, _takes, _others, _every_ids, _held_ids, _is_held
+  from counted w;
   if _homes is null then
     return '{}';
   end if;
@@ -560,7 +557,7 @@ begin
   -- weighs each household's people together, with the counts the date takes, in
   -- the order they answered. Without a limit nothing is weighed.
   for _slice in
-    select pg_catalog.array_agg(w.home) as homes, pg_catalog.array_agg(w.day) as days,
+    select min(w.day) as day, pg_catalog.array_agg(w.home) as homes, pg_catalog.array_agg(w.day) as days,
            case when _event.spot_limit is not null
                 then pg_catalog.jsonb_object_agg(w.home, w.others) filter (where w.takes) end as others
     from unnest(_homes, _days, _takes, _others) as w (home, day, takes, others)
@@ -568,14 +565,31 @@ begin
     order by min(w.day)
   loop
     perform pg_catalog.set_config('app.event_series_others', coalesce(_slice.others::text, ''), true);
+    perform pg_catalog.set_config('app.event_series_no_room', '', true);
     insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date, created_at)
     select _event.org_id, _event_id, a.profile_id, a.status, w.day, a.created_at
     from unnest(_slice.homes, _slice.days) as w (home, day)
     join public.profiles p on coalesce(p.family_id, p.id) = w.home and p.org_id = _event.org_id and p.id = any (_people)
     join public.event_series_answers a on a.org_id = p.org_id and a.event_id = _event_id and a.profile_id = p.id
+    where _mode <> 'paused' or exists (
+      select 1 from public.rsvps r
+      where r.org_id = _event.org_id and r.event_id = _event_id and r.occurrence_date = w.day
+        and r.user_id = a.profile_id and r.status = 'yes')
     order by w.day, a.created_at, a.profile_id
     on conflict (event_id, user_id, occurrence_date) do update set status = excluded.status
       where _mode <> 'missing';
+    -- With nobody new Going, no trigger has weighed the others.
+    if pg_catalog.current_setting('app.event_series_others', true) <> '' then
+      perform public.event_place_answers(_event_id, _slice.day);
+    end if;
+    _no_room := nullif(pg_catalog.current_setting('app.event_series_no_room', true), '')::uuid[];
+    if _no_room is not null then
+      _refused := _refused || _slice.day;
+      _takes := array(
+        select w.takes and not (w.day = _slice.day and w.home = any (_no_room))
+        from unnest(_homes, _days, _takes) with ordinality as w (home, day, takes, n)
+        order by w.n);
+    end if;
   end loop;
   perform pg_catalog.set_config('app.event_series_others', '', true);
 
@@ -680,7 +694,7 @@ end;
 $$;
 
 comment on function public.event_series_apply(uuid, date[], uuid[], text, uuid) is
-  'Internal: writes these people''s answers for every date onto the dates given, all open, as ordinary marked rows: the answers, counts, food needs, choices and words. The people of several households take spots in the order they answered. _mode: replace, a save, overwrites what the date had; missing, a fill, adds only the answers and counts the date lacks; clear puts back an answer cleared on one date, and the counts too when nobody else of the household has a Going of their own there. A household with a spot whose others would not fit keeps the counts it has; those dates are returned. _writer''s words overwrite theirs. SECURITY DEFINER because it writes rows of other people. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Granted to nobody.';
+  'Internal: writes these people''s answers for every date onto the dates given, open but for paused, as ordinary marked rows: the answers, counts, food needs, choices and words. The people of several households take spots in the order they answered. _mode: replace, a save, overwrites what the date had; missing, a fill, adds only the answers and counts the date lacks; clear puts back an answer cleared on one date, and the counts too when nobody else of the household has a Going of their own there; paused, a save on dates that take no replies now, overwrites only answers that are Going there and gives nobody a new one. A household with a spot whose others do not fit, once those who answered earlier are placed, keeps the counts it has; those dates are returned. _writer''s words overwrite theirs. SECURITY DEFINER because it writes rows of other people. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Granted to nobody.';
 
 create function public.event_series_fill(_event_id uuid)
   returns void
@@ -1139,6 +1153,7 @@ declare
   _kids integer;
   _childcare integer;
   _dates date[];
+  _paused date[];
   _refused date[];
 begin
   if _me is null or _org is null then
@@ -1387,9 +1402,27 @@ begin
   end if;
 
   _dates := array(select d.occurrence_date from public.event_open_dates(_event_id) d order by 1);
+  -- Coming dates that take no replies now, or lie past the window, where the
+  -- household already said something.
+  _paused := array(
+    select d.day
+    from (
+      select distinct r.occurrence_date as day
+      from public.rsvps r
+      join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
+      where r.org_id = _org and r.event_id = _event_id and coalesce(p.family_id, p.id) = _home
+        and r.occurrence_date <> all (_dates)
+    ) d
+    cross join lateral public.event_date_times(_event_id, d.day) t
+    where t.ends_at > pg_catalog.now()
+    order by 1);
+  if _paused <> '{}' then
+    perform public.event_date_lock(_event_id, d.day)
+    from (select u.day from pg_catalog.unnest(_dates || _paused) as u (day) order by 1) d;
+  end if;
   -- The caller's own choice sent empty leaves the dates too.
   delete from public.event_choice_answers a
-  where a.org_id = _org and a.event_id = _event_id and a.profile_id = _me and a.occurrence_date = any (_dates)
+  where a.org_id = _org and a.event_id = _event_id and a.profile_id = _me and a.occurrence_date = any (_dates || _paused)
     and _status = 'yes' and _me = any (_profile_ids)
     and a.question_id in (
       select (given ->> 'question_id')::uuid
@@ -1401,22 +1434,32 @@ begin
     array(select distinct person from pg_catalog.unnest(_profile_ids) as person),
     'replace', case when _saves_words then _me end);
 
-  -- A coming date that takes no replies now, or lies past the window: with no
-  -- answer or counts of its own it is filled, with what was said last, when its
-  -- turn comes.
+  -- There a Going keeps its spot or number, with what is said now. Any other
+  -- answer goes, and so do counts with nobody named Going: the date is filled,
+  -- in the order people answered, when its turn comes.
   delete from public.rsvps r
   where r.org_id = _org and r.event_id = _event_id and r.user_id = any (_profile_ids)
-    and r.occurrence_date <> all (_dates)
-    and (select t.ends_at from public.event_date_times(_event_id, r.occurrence_date) t) > pg_catalog.now();
-  delete from public.event_answer_counts c
-  where _status = 'yes' and c.org_id = _org and c.event_id = _event_id and coalesce(c.family_id, c.profile_id) = _home
-    and c.occurrence_date <> all (_dates)
-    and (select t.ends_at from public.event_date_times(_event_id, c.occurrence_date) t) > pg_catalog.now();
+    and r.occurrence_date = any (_paused) and (_status = 'no' or r.status <> 'yes');
+  if _status = 'yes' and _paused <> '{}' then
+    _refused := _refused || public.event_series_apply(
+      _event_id, _paused,
+      array(select distinct person from pg_catalog.unnest(_profile_ids) as person),
+      'paused', case when _saves_words then _me end);
+    delete from public.event_answer_counts c
+    where c.org_id = _org and c.event_id = _event_id and coalesce(c.family_id, c.profile_id) = _home
+      and c.occurrence_date = any (_paused)
+      and not exists (
+        select 1 from public.rsvps r
+        where r.org_id = _org and r.event_id = _event_id and r.occurrence_date = c.occurrence_date
+          and r.user_id = any (_profile_ids) and r.status = 'yes');
+  end if;
 
   return query
   select d.day, t.starts_at, greatest(_event.spot_limit - public.event_spots_taken(_event_id, d.day), 0)
   from pg_catalog.unnest(_refused) as d (day)
   cross join lateral public.event_date_times(_event_id, d.day) t
+  -- A cancelled date, or a day the event left, is not one to name.
+  where (select f.is_held from public.event_date_facts(_event_id, d.day) f)
   order by d.day;
 end;
 $$;
@@ -1676,6 +1719,7 @@ declare
   _sender uuid := coalesce(public.current_family_id(), auth.uid());
   -- By household, from event_series_apply(): the others its answer for every date brings.
   _every jsonb := nullif(pg_catalog.current_setting('app.event_series_others', true), '')::jsonb;
+  _no_room uuid[] := '{}';
   _has_spot boolean;
   _waits_already boolean;
   _join integer;
@@ -1684,7 +1728,7 @@ declare
   _waits uuid[] := '{}';
   _orders integer[] := '{}';
 begin
-  if not exists (
+  if _every is null and not exists (
     select 1 from public.rsvps r
     where r.event_id = _event_id and r.occurrence_date = _occurrence_date and r.waiting_order = 0
   ) then
@@ -1698,12 +1742,28 @@ begin
   where r.event_id = _event_id and r.occurrence_date = _occurrence_date;
 
   for _home in
-    select coalesce(y.family_id, y.profile_id) as id, y.from_series,
-           pg_catalog.array_agg(y.profile_id order by y.is_child, y.answered_at, y.profile_id) as people
-    from public.event_yes_people(_event_id, _occurrence_date) y
+    with yes as materialized (
+      select coalesce(y.family_id, y.profile_id) as home, y.*
+      from public.event_yes_people(_event_id, _occurrence_date) y
+    )
+    select y.home as id, y.from_series,
+           pg_catalog.array_agg(y.profile_id order by y.is_child, y.answered_at, y.profile_id) as people,
+           min(y.answered_at) as since
+    from yes y
     where y.waiting_order = 0
     group by 1, 2
-    order by min(y.answered_at), 1, 2
+    union all
+    -- One with a spot that adds nobody still has its others weighed, in its turn.
+    select sent.home::uuid, true, '{}'::uuid[], (
+      select min(a.created_at)
+      from public.event_series_answers a
+      join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
+      where a.org_id = _date.org_id and a.event_id = _event_id and a.status = 'yes'
+        and coalesce(p.family_id, p.id) = sent.home::uuid)
+    from pg_catalog.jsonb_object_keys(_every) as sent (home)
+    where exists (select 1 from yes y where y.home = sent.home::uuid and y.waiting_order is null)
+      and not exists (select 1 from yes y where y.home = sent.home::uuid and y.waiting_order = 0)
+    order by since, id, from_series
   loop
     select coalesce(bool_or(y.waiting_order is null or y.profile_id = any (_in)), false),
            coalesce(bool_or(y.waiting_order > 0), false),
@@ -1725,9 +1785,15 @@ begin
     end if;
 
     if _has_spot then
-      -- A rise in others is weighed first: when it does not fit, nothing is saved.
+      -- A rise in others is weighed first: when it does not fit, nothing is
+      -- saved, or for every date the household's people come without it.
       if _others > _stored and _others - _stored > _free then
-        raise exception 'more others than spots left' using errcode = 'SP001', detail = greatest(_free, 0)::text;
+        if _every ? _home.id::text then
+          _no_room := _no_room || _home.id;
+          _others := _stored;
+        else
+          raise exception 'more others than spots left' using errcode = 'SP001', detail = greatest(_free, 0)::text;
+        end if;
       end if;
       -- Spots this save gives up go to the front of the list, when there is one.
       if _others > _stored or _last = 0 then
@@ -1779,11 +1845,17 @@ begin
     ) placed
    where r.org_id = _date.org_id and r.event_id = _event_id and r.occurrence_date = _occurrence_date
      and r.user_id = placed.person and r.waiting_order = 0;
+
+  -- Weighed once, so event_series_apply() knows not to ask again.
+  if _every is not null then
+    perform pg_catalog.set_config('app.event_series_others', '', true);
+    perform pg_catalog.set_config('app.event_series_no_room', case when _no_room <> '{}' then _no_room::text else '' end, true);
+  end if;
 end;
 $$;
 
 comment on function public.event_place_answers(uuid, date) is
-  'Internal: gives each new Going on one date a spot or a number. A household with a spot keeps it, and each person it adds is weighed alone; one that waits is joined by whoever it adds, who has a spot instead when only skipped people wait there and there is room. Otherwise its people and their others fit together or wait together at the end. Answers for every date join nobody already waiting: beside someone of the household who is Going or waiting each person is weighed alone, so write one household''s rows for a date in one statement. Raises SP001, with the spots left as its detail, when a household with a spot adds more others than fit. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id. Called only by rsvps_place().';
+  'Internal: gives each new Going on one date a spot or a number. A household with a spot keeps it, and each person it adds is weighed alone; one that waits is joined by whoever it adds, who has a spot instead when only skipped people wait there and there is room. Otherwise its people and their others fit together or wait together at the end. Answers for every date join nobody already waiting: beside someone of the household who is Going or waiting each person is weighed alone, so write one household''s rows for a date in one statement. Raises SP001, with the spots left as its detail, when a household with a spot adds more others than fit; when they come from its answer for every date it never raises, and names the household in app.event_series_no_room instead. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id. Called only by rsvps_place() and event_series_apply().';
 
 create or replace function public.event_answer_counts_check()
   returns trigger

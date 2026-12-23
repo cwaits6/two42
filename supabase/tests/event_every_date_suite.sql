@@ -225,6 +225,20 @@ create function pg_temp.totals(_event text, _n int) returns text language sql as
     select concat_ws('/', (select going from public.event_reply_counts(%1$L, %2$L)), t.adults, t.kids, t.childcare_kids)
     from public.event_head_count_totals(%1$L, %2$L) t$q$, pg_temp.id(_event), pg_temp.day(_n)));
 $$;
+-- One date edited on its own to take no replies, and asking again.
+create function pg_temp.pauses(_event text, _n int) returns text language sql as $$
+  select pg_temp.wrote('lee', format('insert into public.events (org_id, group_id, title, start_time, end_time, series_id, series_occurrence_date, is_rsvp_enabled)
+    values (%L, %L, ''paused'', %L, %L, %L, %L, false)', pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.at(_n), pg_temp.at(_n) + interval '1 hour', pg_temp.id(_event), pg_temp.at(_n)));
+$$;
+create function pg_temp.asks_again(_event text) returns text language sql as $$
+  select pg_temp.wrote('lee', format('update public.events set is_rsvp_enabled = true where series_id = %L', pg_temp.id(_event)));
+$$;
+-- One transaction has one now(), so the order they first saved in is set here.
+create function pg_temp.saved_in_order(_event text, _names text[]) returns void language sql as $$
+  update public.event_series_answers a set created_at = now() - interval '1 hour' + n.place * interval '1 minute'
+  from unnest(_names) with ordinality as n (name, place)
+  where a.event_id = pg_temp.id(_event) and a.profile_id = pg_temp.id(n.name);
+$$;
 create function pg_temp.limit_to(_event text, _limit int) returns text language sql as $$
   select pg_temp.wrote('lee', format('update public.events set spot_limit = %L where id = %L', _limit, pg_temp.id(_event)));
 $$;
@@ -592,6 +606,58 @@ select is(pg_temp.save('chloe', array['chloe'], 'yes', 'rise', 0, array[1, 0, 0]
 select is(pg_temp.save('chloe', array['chloe'], null, 'rise', 0), '1', 'and cleared, 2 still do not');
 select is(pg_temp.state('rise', 0) || ' ' || pg_temp.sets('rise', 0), 'chloe* henry* 1/0/0', 'so the date keeps what it has');
 
+-- What a date refused stays refused when the dates are filled again.
+select pg_temp.event('refused', 10, 3);
+select pg_temp.crowd('refused', 9, 0);
+select is(pg_temp.answer('henry', 'yes', 'refused', 0), '1', 'one person has the last spot, with no counts');
+select is(pg_temp.every('henry', array['henry'], 'yes', 'refused', array[2, 0, 0]), '0:0', 'and goes to every date with 2 others');
+select pg_temp.answer('n' || n, null, 'refused', 0) from generate_series(1, 5) n;
+select is(pg_temp.wrote('lee', format('update public.events set recurrence_count = 4 where id = %L', pg_temp.id('refused'))), '1', '5 spots open, and a later date is added');
+select is(pg_temp.state('refused', 0) || pg_temp.sets('refused', 0) || ', ' || pg_temp.sets('refused', 3), 'henry*, 2/0/0', 'the date that refused them still has none, and the added one has 2');
+
+-- A fill refuses others without failing the host's change: the people who
+-- answered earlier take the free spots first.
+select pg_temp.event('back_on', 3, 3);
+select is(pg_temp.answer('henry', 'yes', 'back_on', 1), '1', 'someone is Going to one date');
+select is(pg_temp.pauses('back_on', 1), '1', 'which stops taking replies');
+select is(pg_temp.every('sid', array['sid'], 'yes', 'back_on') || pg_temp.every('sol', array['sol'], 'yes', 'back_on')
+  || pg_temp.every('chloe', array['chloe'], 'yes', 'back_on', array[1, 0, 0]), '', 'two others, then their spouse with 1 other, go to every date');
+select pg_temp.saved_in_order('back_on', array['sid', 'sol', 'chloe']);
+select is(pg_temp.asks_again('back_on'), '1', 'the host turns RSVPs back on');
+select is(pg_temp.state('back_on', 1) || ', ' || pg_temp.sets('back_on', 1), 'henry sid* sol* | 1 chloe*, ', 'the date is filled in order, with no others');
+
+select pg_temp.event('restored', 3, 3);
+select is(pg_temp.answer('henry', 'yes', 'restored', 1), '1', 'the same');
+select is(pg_temp.pauses('restored', 1), '1', 'on a date');
+update public.events set is_rsvp_enabled = true, is_cancelled = true where series_id = pg_temp.id('restored');
+select is(pg_temp.every('sid', array['sid'], 'yes', 'restored') || pg_temp.every('sol', array['sol'], 'yes', 'restored')
+  || pg_temp.every('chloe', array['chloe'], 'yes', 'restored', array[1, 0, 0]), '', 'that is cancelled');
+select pg_temp.saved_in_order('restored', array['sid', 'sol', 'chloe']);
+select is(pg_temp.wrote('lee', format('delete from public.events where series_id = %L', pg_temp.id('restored'))), '1', 'the host restores it');
+select is(pg_temp.state('restored', 1) || ', ' || pg_temp.sets('restored', 1), 'henry sid* sol* | 1 chloe*, ', 'and it is filled the same way');
+
+select pg_temp.event('there_and_back', 3, 3);
+select is(pg_temp.every('sid', array['sid'], 'yes', 'there_and_back') || pg_temp.every('sol', array['sol'], 'yes', 'there_and_back'), '', 'two people go to every date');
+select is(pg_temp.answer('henry', 'yes', 'there_and_back', 1), '1', 'one to a single date');
+select is(pg_temp.every('chloe', array['chloe'], 'yes', 'there_and_back', array[1, 0, 0]), '1:0', 'whose spouse''s other does not fit there');
+select pg_temp.saved_in_order('there_and_back', array['sid', 'sol', 'chloe']);
+create function pg_temp.moves_by(_event text, _by interval) returns text language sql as $$
+  select pg_temp.wrote('lee', format('update public.events set start_time = start_time + %1$L::interval, end_time = end_time + %1$L::interval where id = %2$L', _by, pg_temp.id(_event)));
+$$;
+select is(pg_temp.moves_by('there_and_back', '1 day') || pg_temp.moves_by('there_and_back', '-1 day'), '11', 'the host moves the event a day, and back');
+select is(pg_temp.states('there_and_back', 0, 1) || ', ' || pg_temp.sets('there_and_back', 1), 'sid* sol* | 1 chloe* / henry sid* sol* | 1 chloe*, ', 'and every date is filled');
+
+-- A household with a spot that gains only a Can't go has its others weighed too, in its turn.
+select pg_temp.event('nobody_new', 4, 2);
+select is(pg_temp.answer('henry', 'yes', 'nobody_new', 1), '1', 'someone is Going to one date');
+select is(pg_temp.pauses('nobody_new', 1), '1', 'which stops taking replies');
+select is(pg_temp.every('sid', array['sid'], 'yes', 'nobody_new', array[1, 0, 0]) || pg_temp.every('chloe', array['chloe'], 'no', 'nobody_new'), '', 'one goes with 1 other, and the spouse can''t');
+insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status) values (pg_temp.id('org_a'), pg_temp.id('nobody_new'), pg_temp.id('grp'), pg_temp.id('henry'), 'yes');
+insert into public.event_series_counts (org_id, event_id, family_id, others_adults) values (pg_temp.id('org_a'), pg_temp.id('nobody_new'), pg_temp.id('house'), 2);
+select pg_temp.saved_in_order('nobody_new', array['sid']);
+select is(pg_temp.asks_again('nobody_new'), '1', 'RSVPs come back on');
+select is(pg_temp.state('nobody_new', 1) || ', ' || pg_temp.sets('nobody_new', 1), 'henry sid*; no: chloe*, 1/0/0', 'and 2 more others are not let past the limit');
+
 -- ── A limit set later, and dates added under it ─────────────────────────────
 select pg_temp.event('later', null, 2);
 select pg_temp.every('n' || n, array['n' || n], 'yes', 'later') from generate_series(1, 6) n;
@@ -611,6 +677,12 @@ select is(pg_temp.wrote('lee', format('update public.events set recurrence_count
 select is((select string_agg(p.first_name || coalesce(r.waiting_order::text, ''), ' ' order by p.first_name)
            from public.rsvps r join public.profiles p on p.id = r.user_id where r.event_id = pg_temp.id('later') and r.occurrence_date = pg_temp.day(3)),
   'dana1 n12 n2 n3 n4 n5 n6', 'has them last');
+-- A spouse who answers later comes after whoever answered in between.
+select pg_temp.event('between', null, 1);
+select is(pg_temp.every('henry', array['henry'], 'yes', 'between') || pg_temp.every('sol', array['sol'], 'yes', 'between') || pg_temp.every('chloe', array['chloe'], 'yes', 'between'), '', 'one of a household, someone else, then the spouse');
+select pg_temp.saved_in_order('between', array['henry', 'sol', 'chloe']);
+select is(pg_temp.wrote('lee', format('update public.events set spot_limit = 2, recurrence_count = 2 where id = %L', pg_temp.id('between'))), '1', 'one save sets a limit of 2 and adds a date');
+select is(pg_temp.state('between', 1), 'henry* sol* | 1 chloe*', 'where the spouse waits');
 create function pg_temp.everything(_event text) returns text language sql stable as $$
   select md5(concat((select string_agg(r::text, ',' order by r.id) from public.rsvps r where r.event_id = pg_temp.id(_event)),
     (select string_agg(c::text, ',' order by c.id) from public.event_answer_counts c where c.event_id = pg_temp.id(_event)),
@@ -670,6 +742,27 @@ update public.events set is_rsvp_enabled = true where series_id = pg_temp.id('pa
 select is(pg_temp.state('paused', 1), 'chloe* henry* sol*', 'when it takes replies again, the old Maybe is gone');
 select is(pg_temp.sets('paused', 1) || ' ' || pg_temp.notes('paused', 1), '2/0/0 henry: New*', 'and it has the others and the note saved last');
 select is(pg_temp.sets('paused', 0) || ' ' || pg_temp.notes('paused', 0), pg_temp.sets('paused', 1) || ' ' || pg_temp.notes('paused', 1), 'as every other date does');
+
+-- A Going there keeps its spot, from every date or not.
+select pg_temp.event('held', 2, 3);
+select is(pg_temp.every('dana', array['dana'], 'yes', 'held', array[0, 0, 0], pg_temp.said('Old')) || pg_temp.every('sol', array['sol'], 'yes', 'held') || pg_temp.every('sid', array['sid'], 'yes', 'held'), '', 'two have the spots on every date, and one waits');
+select is(pg_temp.answer('dana', 'yes', 'held', 2) || pg_temp.pauses('held', 1) || pg_temp.pauses('held', 2), '111', 'two dates stop taking replies, one with an answer of its own');
+select is(pg_temp.every('dana', array['dana', 'ramon'], 'yes', 'held', null, pg_temp.said('New')), '', 'the first saves again, with their spouse');
+select is(pg_temp.states('held', 1, 2), 'dana* sol* | 1 sid* / dana* sol* | 1 sid*', 'nobody new is added to a date that takes no replies');
+select is(pg_temp.asks_again('held'), '2', 'they take replies again');
+select is(pg_temp.states('held', 0, 2), 'dana* sol* | 1 sid* | 2 ramon* / dana* sol* | 1 sid* | 2 ramon* / dana* sol* | 1 sid* | 2 ramon*', 'the spots are where they were, and the spouse waits');
+select is(pg_temp.notes('held', 1) || ' ' || pg_temp.notes('held', 2) || pg_temp.notices('held'), 'dana: New* dana: New*', 'with the note saved last, and nobody told of a spot');
+update public.events set is_rsvp_enabled = false where series_id = pg_temp.id('held');
+select is(pg_temp.every('sid', array['sid'], 'yes', 'held', array[1, 0, 0]), '', 'the one who waits saves again with 1 other');
+select is(pg_temp.every('sol', array['sol'], 'yes', 'held', array[2, 0, 0]), '0:0 1:0 2:0', 'and one with a spot with 2, which fit nowhere');
+select is(pg_temp.asks_again('held'), '2', 'once more');
+select is(pg_temp.states('held', 1, 2), 'dana* sol* | 1 sid* | 2 ramon* / dana* sol* | 1 sid* | 2 ramon*', 'every spot and number stays');
+select is((select string_agg(coalesce(p.first_name, 'reyes') || c.others_adults, ' ' order by coalesce(p.first_name, 'reyes')) from public.event_answer_counts c left join public.profiles p on p.id = c.profile_id
+           where c.event_id = pg_temp.id('held') and c.occurrence_date = pg_temp.day(1)), 'reyes0 sid1', 'and only the one who waits brings more');
+update public.events set is_rsvp_enabled = false where series_id = pg_temp.id('held');
+select is(pg_temp.every('sol', array['sol'], 'no', 'held'), '', 'Can''t go to every date');
+select is(pg_temp.asks_again('held'), '2', 'while they take no replies');
+select is(pg_temp.state('held', 1), 'dana* ramon* | 1 sid*; no: sol*', 'gives up the spot there too, to the first who fits');
 
 -- A whole group's answers move within one request, which gets 8 seconds. This
 -- allows more for a slow runner; one household at a time took far longer.
