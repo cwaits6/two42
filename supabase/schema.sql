@@ -1938,6 +1938,71 @@ COMMENT ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_ev
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("family_id" "uuid", "profile_id" "uuid", "others_adults" smallint, "others_kids" smallint, "childcare_kids" smallint)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with event as (
+    select e.org_id, e.group_id, e.allow_others, e.ask_childcare
+    from public.events e
+    where e.id = _event_id
+      and e.org_id = public.app_request_org_id()
+      and public.can_manage_event(e.id)
+      and e.series_id is null
+      and e.ask_head_counts
+  ),
+  going as (
+    select g.family_id, g.profile_id, g.is_child, p.is_unlisted, p.last_name, p.first_name,
+      -- Who has a row in the caller's list: the group's people, and whoever
+      -- else the profiles policy lets the caller read.
+      (p.role <> 'pending' and exists (
+        select 1 from public.group_members gm
+        where gm.group_id = event.group_id and gm.org_id = event.org_id and gm.profile_id = p.id
+      ))
+      or public.is_admin()
+      or p.family_id = public.current_family_id()
+      or (not p.is_unlisted and p.role in ('member', 'admin')
+          and (public.org_directory_visible() or public.shares_group_with(p.id))) as has_row
+    from event
+    cross join public.event_going_people(_event_id, _occurrence_date) g
+    join public.profiles p on p.id = g.profile_id and p.org_id = event.org_id
+  )
+  select
+    case when under.is_unlisted then null else c.family_id end,
+    case when under.is_unlisted then under.profile_id else c.profile_id end,
+    case when event.allow_others then c.others_adults else 0 end::smallint,
+    case when event.allow_others then c.others_kids else 0 end::smallint,
+    case when event.ask_childcare
+      then least(c.childcare_kids, behind.kids + case when event.allow_others then c.others_kids else 0 end)
+      else 0 end::smallint
+  from event
+  join public.event_answer_counts c
+    on c.org_id = event.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+  cross join lateral (
+    select count(*) filter (where g.is_child) as kids
+    from going g
+    where case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+               else g.family_id = c.family_id end
+  ) behind
+  cross join lateral (
+    select g.profile_id, g.is_unlisted
+    from going g
+    where g.has_row
+      and case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+               else g.family_id = c.family_id end
+    order by g.is_unlisted, g.last_name, g.first_name, g.profile_id
+    limit 1
+  ) under;
+$$;
+
+
+ALTER FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") IS 'The others coming and childcare of each household Going to one date, as they count now, for someone who can manage the event; no rows for anyone else, for an event that does not ask for head counts or for a date edited on its own. Each set comes once: under its household when someone of it who is not hidden has a row in the caller''s list, else under one hidden person''s profile_id with no household, and not at all when nobody of it has a row. Org resolved from auth.uid() only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("profile_id" "uuid", "family_id" "uuid", "is_child" boolean)
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -1955,6 +2020,29 @@ ALTER FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_da
 
 
 COMMENT ON FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: the people who count on one date of an event, with their household and whether they are a child. Read by the counts check, the settling step and event_head_count_totals().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_group_people"("_event_id" "uuid") RETURNS TABLE("id" "uuid", "first_name" "text", "last_name" "text", "preferred_name" "text", "suffix" "text", "avatar_url" "text", "family_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select p.id, p.first_name, p.last_name, p.preferred_name, p.suffix, p.avatar_url,
+    case when p.is_unlisted then null else p.family_id end
+  from public.events e
+  join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where e.id = _event_id
+    and e.org_id = public.app_request_org_id()
+    and public.is_group_member(e.group_id)
+    and p.role <> 'pending';
+$$;
+
+
+ALTER FUNCTION "public"."event_group_people"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_group_people"("_event_id" "uuid") IS 'The name and photo of every non-pending member of an event''s group, people hidden from the directory included, for a non-pending member of that group; no rows for anyone else. family_id is null for a hidden person. Says nothing about who answered. Org resolved from auth.uid() only.';
 
 
 
@@ -2131,6 +2219,30 @@ ALTER FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before
 
 
 COMMENT ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) IS 'Deletes at most _limit of one church''s event reminder passes with an occurrence_date before _before, oldest first, and returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") RETURNS TABLE("going" integer, "maybe" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select
+    (count(r.id) filter (where r.status = 'yes'))::integer,
+    (count(r.id) filter (where r.status = 'maybe'))::integer
+  from public.events e
+  left join public.rsvps r
+    on r.event_id = e.id and r.org_id = e.org_id and r.occurrence_date = _date
+  where e.id = _event_id
+    and e.org_id = public.app_request_org_id()
+    and public.is_group_member(e.group_id)
+  group by e.id;
+$$;
+
+
+ALTER FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") IS 'How many people answered Going and Maybe to one date of an event, for a non-pending member of its group; no row for anyone else. _event_id is the one-time event or the series. Never says how many answered Can''t go. Org resolved from auth.uid() only.';
 
 
 
@@ -12234,6 +12346,7 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "allow_others" boolean DEFAULT false NOT NULL,
     "others_limit" smallint DEFAULT 1 NOT NULL,
     "ask_childcare" boolean DEFAULT false NOT NULL,
+    "show_attendee_list" boolean DEFAULT true NOT NULL,
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
     CONSTRAINT "events_meeting_lead_minutes_check" CHECK ((("meeting_lead_minutes" >= 0) AND ("meeting_lead_minutes" <= 1440))),
     CONSTRAINT "events_others_limit_check" CHECK ((("others_limit" >= 1) AND ("others_limit" <= 9))),
@@ -12275,6 +12388,10 @@ COMMENT ON COLUMN "public"."events"."others_limit" IS 'Most others one household
 
 
 COMMENT ON COLUMN "public"."events"."ask_childcare" IS 'A Going answer says how many kids need childcare. Counts only while ask_head_counts is on, and only on the row answers name.';
+
+
+
+COMMENT ON COLUMN "public"."events"."show_attendee_list" IS 'Whether the group sees who answered Going or Maybe. Set on the row answers name: the one-time event or the series. Never read it from a date edited on its own, which always holds the default.';
 
 
 
@@ -18668,9 +18785,9 @@ CREATE POLICY "Household members read their household's value sources" ON "publi
 
 
 
-CREATE POLICY "Households read their own counts, hosts read all" ON "public"."event_answer_counts" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+CREATE POLICY "Households read their own counts" ON "public"."event_answer_counts" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."events" "e"
-  WHERE (("e"."id" = "event_answer_counts"."event_id") AND ("e"."org_id" = "event_answer_counts"."org_id") AND (("event_answer_counts"."family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) OR ("event_answer_counts"."profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."can_manage_event"("e"."id")))))));
+  WHERE (("e"."id" = "event_answer_counts"."event_id") AND ("e"."org_id" = "event_answer_counts"."org_id")))) AND (("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) OR ("profile_id" = ( SELECT "auth"."uid"() AS "uid")))));
 
 
 
@@ -18882,12 +18999,6 @@ CREATE POLICY "Members can view own subscription token" ON "public"."calendar_su
 
 
 
-CREATE POLICY "Members can view rsvps on visible events" ON "public"."rsvps" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
-   FROM "public"."events" "e"
-  WHERE (("e"."id" = "rsvps"."event_id") AND ("e"."org_id" = "rsvps"."org_id"))))));
-
-
-
 CREATE POLICY "Members can view their own phones" ON "public"."push_devices" FOR SELECT TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
 
 
@@ -18915,6 +19026,12 @@ CREATE POLICY "Members read rotation dates" ON "public"."supper_rotation_dates" 
 
 
 CREATE POLICY "Members read rotations" ON "public"."supper_rotations" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR (("status" <> 'draft'::"text") AND "public"."is_group_member"("group_id")))));
+
+
+
+CREATE POLICY "Members read the answers they may see" ON "public"."rsvps" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "rsvps"."event_id") AND ("e"."org_id" = "rsvps"."org_id") AND (("rsvps"."user_id" = ( SELECT "auth"."uid"() AS "uid")) OR (("rsvps"."status" = ANY (ARRAY['yes'::"text", 'maybe'::"text"])) AND "e"."show_attendee_list") OR ("rsvps"."user_id" = ANY (( SELECT "public"."my_household_profile_ids"("e"."group_id") AS "my_household_profile_ids")::"uuid"[])) OR ( SELECT "public"."can_manage_event"("e"."id") AS "can_manage_event")))))));
 
 
 
@@ -20214,8 +20331,20 @@ GRANT ALL ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_group_people"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_group_people"("_event_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_group_people"("_event_id" "uuid") TO "service_role";
 
 
 
@@ -20238,6 +20367,12 @@ GRANT ALL ON FUNCTION "public"."event_reminder_claim"("_org_id" "uuid", "_event_
 
 REVOKE ALL ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") TO "service_role";
 
 
 
