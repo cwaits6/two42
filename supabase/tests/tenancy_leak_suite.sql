@@ -223,6 +223,8 @@ begin
     values (_org, _event, current_date);
   insert into public.event_reminder_sends (org_id, event_id, occurrence_date, profile_id)
     values (_org, _event, current_date, _owner);
+  insert into public.event_spot_notices (org_id, event_id, occurrence_date, profile_id, recipient_id)
+    values (_org, _event, current_date + 7, _owner, _owner);
   insert into public.usage_counts (org_id, usage_date, kind, pattern, total)
     values (_org, current_date, 'view', '/dashboard', 1);
   -- A published Supper club rotation with one table, one supper and its reply.
@@ -537,7 +539,7 @@ begin
                          'announcement_push_sends', 'announcement_comment_push_sends',
                          'member_account_requests', 'queued_emails',
                          'key_packages', 'storage_cleanup_pending', 'removed_device_sends',
-                         'mls_message_senders', 'messages_backup_tries') then
+                         'mls_message_senders', 'messages_backup_tries', 'event_spot_notices') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -551,7 +553,7 @@ begin
       -- announcement_comment_push_sends / member_account_requests /
       -- queued_emails / key_packages / storage_cleanup_pending /
       -- removed_device_sends / mls_message_senders /
-      -- messages_backup_tries): a privilege
+      -- messages_backup_tries / event_spot_notices): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
@@ -981,6 +983,69 @@ begin
     select is(save_err, '42501', 'rsvp_answer_set on an org B event is rejected (42501)');
   insert into tenancy_leak_results
     select is(ask_err, '42501', 'and so is changing what it asks (42501)');
+end $$;
+
+-- ── Spots and the waiting list ──────────────────────────────────────────────
+-- Each of these bypasses row security, so its own org check is the boundary.
+do $$
+declare
+  org_a uuid := current_setting('leak_suite.org_a')::uuid;
+  org_b uuid := current_setting('leak_suite.org_b')::uuid;
+  owner_a uuid := current_setting('leak_suite.owner_a')::uuid;
+  owner_b uuid := current_setting('leak_suite.owner_b')::uuid;
+  event_b uuid;
+  day_b date;
+  grp_b uuid;
+  waiter uuid := gen_random_uuid();
+  who text;
+  person uuid;
+  seen int[];
+  lock_err text := null;
+  claimed int;
+begin
+  select r.event_id, r.occurrence_date into event_b, day_b
+  from public.rsvps r where r.org_id = org_b limit 1;
+  update public.events set spot_limit = 1 where id = event_b returning group_id into grp_b;
+  insert into public.access_requests (org_id, name, email, status)
+    values (org_b, 'waiter', 'waiter@leak.example.test', 'approved');
+  insert into auth.users (id, email) values (waiter, 'waiter@leak.example.test');
+  update public.profiles set family_id = (select family_id from public.profiles where id = owner_b) where id = waiter;
+  insert into public.group_members (org_id, group_id, profile_id) values (org_b, grp_b, waiter)
+    on conflict on constraint group_members_group_profile_key do nothing;
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+    values (org_b, event_b, waiter, 'yes', day_b);
+
+  foreach who in array array['owner_b', 'owner_a'] loop
+    person := case who when 'owner_a' then owner_a else owner_b end;
+    set local role authenticated;
+    perform set_config('request.headers', '{}', true);
+    perform set_config('request.jwt.claims', json_build_object('sub', person)::text, true);
+    seen := array[
+      (select count(*) from public.event_spots(array[event_b], day_b, day_b)),
+      (select count(*) from public.my_waiting_positions(array[event_b]))];
+    reset role;
+    insert into tenancy_leak_results
+      select is(seen, case who when 'owner_a' then array[0, 0] else array[1, 1] end,
+        case who when 'owner_a' then 'org A reads no spots or positions of an org B event'
+                 else 'positive control: org B''s owner reads both' end);
+  end loop;
+
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_a)::text, true);
+  begin
+    perform public.event_answers_lock(event_b, day_b, array[owner_b]);
+  exception when others then
+    lock_err := sqlstate;
+  end;
+  reset role;
+  insert into tenancy_leak_results
+    select is(lock_err, '42501', 'and cannot hold one of its dates (42501)');
+
+  set local role service_role;
+  select count(*) into claimed from public.event_spot_notices_claim(org_a) c where c.event_id = event_b;
+  reset role;
+  insert into tenancy_leak_results
+    select is(claimed, 0, 'org A''s notice run claims nothing of org B');
 end $$;
 
 -- ── Anon write isolation: no public write path remains ──────────────────────
