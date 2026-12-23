@@ -87,7 +87,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       .eq("profile_id", personId),
     service
       .from("rsvps")
-      .select("status, occurrence_date, created_at, events(group_id, title, start_time)")
+      .select("status, occurrence_date, waiting_order, created_at, events(group_id, title, start_time)")
       .eq("org_id", orgId)
       .eq("user_id", personId),
     service
@@ -322,6 +322,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     rsvps: rowsOf<{
       status: string;
       occurrence_date: string;
+      waiting_order: number | null;
       created_at: string;
       events: { group_id: string; title: string; start_time: string } | null;
     }>(rsvps, "rsvps").map((r) => ({
@@ -329,6 +330,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       event_starts_at: inCurrentGroup(r.events) ? (r.events?.start_time ?? null) : null,
       date: r.occurrence_date,
       status: r.status,
+      on_waiting_list: r.waiting_order !== null,
       answered_at: r.created_at,
     })),
     event_head_counts: rowsOf<{

@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expandOccurrences } from "@/lib/recurrence";
 import type { ReplyRow } from "@/lib/events/replies";
+import { NO_SPOTS_READ, spotsLine, type DateSpots, type SpotSettings, type SpotsRead } from "@/lib/events/spots";
 import type { MeetingDetails } from "@/lib/meetings";
 import type { Event } from "@/lib/types";
 
@@ -26,13 +27,24 @@ vi.mock("@/components/events/RsvpControl", () => ({
     eventId,
     occurrenceDate,
     currentStatus,
+    isWaiting,
+    spots,
     formHref,
   }: {
     eventId: string;
     occurrenceDate: string;
     currentStatus: string | null;
+    isWaiting: boolean;
+    spots: DateSpots;
     formHref?: string;
-  }) => createElement("output", { "data-event": eventId, "data-date": occurrenceDate, "data-form": formHref }, currentStatus ?? "none"),
+  }) => {
+    const facts = [spots.left !== null && spotsLine(spots.left), spots.replyBy, spots.closed && "closed", isWaiting && "waiting"];
+    return createElement(
+      "output",
+      { "data-event": eventId, "data-date": occurrenceDate, "data-form": formHref },
+      [currentStatus ?? "none", ...facts.filter(Boolean)].join(", "),
+    );
+  },
 }));
 
 const { EventListView, LIST_PAGE } = await import("./EventListView");
@@ -68,8 +80,9 @@ async function mount(
   replies: ReplyRow[] = [],
   events: Event[] = dates,
   createHref: string | null = null,
-  seriesMeetings: ReadonlyMap<string, MeetingDetails> = new Map(),
+  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings> = new Map(),
   formEventIds: string[] | null = [],
+  spotsRead: SpotsRead = NO_SPOTS_READ,
 ) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -82,11 +95,13 @@ async function mount(
         events,
         replies,
         formEventIds,
+        spotsRead,
+        readAt: "2031-10-01T00:00:00Z",
         userId: "me",
         createHref,
         timeZone: ZONE,
         viewSwitch: null,
-        seriesMeetings,
+        seriesById,
       }),
     );
   });
@@ -145,15 +160,42 @@ describe("EventListView", () => {
 
   it("gives each date the reply for that date only", async () => {
     const view = await mount([
-      { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-02" },
-      { event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-16" },
-      { event_id: "sunday-class", user_id: "someone-else", status: "maybe", occurrence_date: "2031-11-09" },
+      { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-02", waiting_order: null },
+      { event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-16", waiting_order: null },
+      { event_id: "sunday-class", user_id: "someone-else", status: "maybe", occurrence_date: "2031-11-09", waiting_order: null },
     ]);
     expect(view.replies().slice(0, 4)).toEqual([
       ["2031-11-02", "no"],
       ["2031-11-09", "none"],
       ["2031-11-16", "yes"],
       ["2031-11-23", "none"],
+    ]);
+  });
+
+  it("gives each date its own spots, with an edited date on its series' limit, and marks a waiting answer", async () => {
+    const limited = { ...SUNDAYS, spot_limit: 10 } as Event;
+    const edited = {
+      ...SUNDAYS,
+      id: "edited",
+      spot_limit: null,
+      start_time: "2031-11-16T18:00:00Z",
+      recurrence_frequency: null,
+      series_id: "sunday-class",
+      series_occurrence_date: "2031-11-16T14:30:00Z",
+    } as Event;
+    const taken = (occurrence_date: string, n: number) => ({ event_id: "sunday-class", occurrence_date, taken: n, waiting: 0 });
+    const view = await mount(
+      [{ event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-02", waiting_order: 4 }],
+      [{ ...dates[0], spot_limit: 10 } as Event, { ...dates[1], spot_limit: 10 } as Event, edited],
+      null,
+      new Map([["sunday-class", limited]]),
+      [],
+      { ...NO_SPOTS_READ, spots: [taken("2031-11-02", 10), taken("2031-11-16", 9)] },
+    );
+    expect(view.replies()).toEqual([
+      ["2031-11-02", "yes, Full, waiting"],
+      ["2031-11-09", "none, 10 spots left"],
+      ["2031-11-16", "none, 1 spot left"],
     ]);
   });
 
@@ -172,8 +214,8 @@ describe("EventListView", () => {
     } as Event;
     const view = await mount(
       [
-        { event_id: "moved-sunday", user_id: "me", status: "maybe", occurrence_date: "2031-11-09" },
-        { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-09" },
+        { event_id: "moved-sunday", user_id: "me", status: "maybe", occurrence_date: "2031-11-09", waiting_order: null },
+        { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-09", waiting_order: null },
       ],
       [dates[0], moved, dates[2]],
     );
@@ -209,7 +251,7 @@ describe("EventListView", () => {
       meeting_passcode: null,
     } as Event;
     await mount([], [moved], null, new Map([
-      ["sunday-class", { meeting_url: "https://zoom.us/j/123", meeting_id: "123", meeting_passcode: "faith" }],
+      ["sunday-class", { meeting_url: "https://zoom.us/j/123", meeting_id: "123", meeting_passcode: "faith", spot_limit: null, reply_by: null }],
     ]));
     expect(notesAdded.at(-1)).toBe(
       "Moved to Monday\n\nOnline meeting\nJoin: https://zoom.us/j/123\nMeeting ID: 123\nPasscode: faith",

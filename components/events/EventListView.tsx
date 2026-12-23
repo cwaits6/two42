@@ -15,7 +15,8 @@ import { formatEventDate, formatEventRange, formatInZone } from "@/lib/time/zone
 import { notesWithMeeting, type MeetingDetails } from "@/lib/meetings";
 import type { CalendarGroup } from "@/components/events/EventsPageClient";
 import { opensForm, withGoingPicked } from "@/lib/events/questions";
-import { replyFor, replyKey, type ReplyRow } from "@/lib/events/replies";
+import { isWaiting, replyFor, replyKey, type ReplyRow } from "@/lib/events/replies";
+import { dateSpots, type SpotSettings, type SpotsRead } from "@/lib/events/spots";
 import type { Event } from "@/lib/types";
 
 /** How many dates the list shows at first, and how many more each press adds. */
@@ -28,14 +29,18 @@ interface EventListViewProps {
   replies: ReplyRow[];
   /** The events whose quick Going opens their page; null when they couldn't be read. */
   formEventIds: readonly string[] | null;
+  /** The spots and waiting positions of every date the list can show. */
+  spotsRead: SpotsRead;
+  /** When the page was read, which decides whether replies have closed. */
+  readAt: string;
   userId: string;
   /** The create link for the empty state, when the viewer manages the calendar of exactly one visible group. */
   createHref: string | null;
   /** The org's zone, resolved by the server; every time here is its wall clock. */
   timeZone: string;
   viewSwitch: ReactNode;
-  /** Series anchors by id: a moved or edited date carries no meeting of its own and joins with its series'. */
-  seriesMeetings: ReadonlyMap<string, MeetingDetails>;
+  /** Series anchors by id: a moved or edited date carries no meeting or spot limit of its own and uses its series'. */
+  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings>;
 }
 
 export function EventListView({
@@ -43,11 +48,13 @@ export function EventListView({
   events,
   replies,
   formEventIds,
+  spotsRead,
+  readAt,
   userId,
   createHref,
   timeZone,
   viewSwitch,
-  seriesMeetings,
+  seriesById,
 }: EventListViewProps) {
   const byId = new Map(groups.map((g) => [g.id, g]));
   const showGroupName = groups.length >= 2;
@@ -103,9 +110,9 @@ export function EventListView({
             : "";
           const viewHref = groupPath(event.group_id, `/calendar/${event.id}${occurrenceParam}`);
           const key = event.is_rsvp_enabled ? replyKey(event, timeZone) : null;
-          const reply = key && { key, status: replyFor(replies, key, userId)?.status ?? null };
+          const reply = key && { key, row: replyFor(replies, key, userId) };
           const editHref = groupPath(event.group_id, `/calendar/${event.id}/edit${occurrenceParam}`);
-          const meeting = event.series_id ? (seriesMeetings.get(event.series_id) ?? event) : event;
+          const series = event.series_id ? (seriesById.get(event.series_id) ?? event) : event;
 
           return (
             <div
@@ -199,7 +206,7 @@ export function EventListView({
                           startTime={event.start_time}
                           endTime={event.end_time}
                           location={event.location}
-                          description={notesWithMeeting(event.description, meeting)}
+                          description={notesWithMeeting(event.description, series)}
                           timeZone={timeZone}
                         />
                       </div>
@@ -218,7 +225,9 @@ export function EventListView({
                         eventId={reply.key.eventId}
                         occurrenceDate={reply.key.date}
                         userId={userId}
-                        currentStatus={reply.status}
+                        currentStatus={reply.row?.status ?? null}
+                        isWaiting={isWaiting(reply.row)}
+                        spots={dateSpots(series, reply.key, spotsRead, { now: new Date(readAt), timeZone })}
                         formHref={opensForm(formEventIds, reply.key.eventId) ? withGoingPicked(viewHref) : undefined}
                       />
                     </div>

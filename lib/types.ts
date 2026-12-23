@@ -178,6 +178,10 @@ export interface Event {
   others_limit: number;
   ask_childcare: boolean;
   ask_food_needs: boolean;
+  /** Most attendees one date takes; null for no limit, and on a date edited on its own, which follows its series. */
+  spot_limit: number | null;
+  /** Past it, nobody but a host gives a new Going or Maybe; null for none, and on a repeating event. */
+  reply_by: string | null;
   created_by: string | null;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)
@@ -212,6 +216,8 @@ export interface Rsvp {
   status: RsvpStatus;
   /** The date's calendar day in the church's zone; null covers every date. */
   occurrence_date: string | null;
+  /** Where a Going answer stands on the date's waiting list; null when it has a spot, and on any other answer. */
+  waiting_order: number | null;
   created_at: string;
 }
 

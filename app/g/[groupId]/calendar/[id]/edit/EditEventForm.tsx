@@ -26,6 +26,8 @@ import { CalendarSharingFields } from "@/components/events/CalendarSharingFields
 import { HeadCountFields } from "@/components/events/HeadCountFields";
 import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
+import { SpotFields } from "@/components/events/SpotFields";
+import { spotColumns, spotDraftOf, spotErrors } from "@/lib/events/spots";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import {
   eventSharing,
@@ -68,7 +70,7 @@ const SCOPE_ITEMS = [
   { value: "all", label: "Every date" },
 ];
 
-type FieldErrors = MeetingFieldErrors & { end_time?: string };
+type FieldErrors = MeetingFieldErrors & { end_time?: string; spot_limit?: string; reply_by?: string };
 
 /** The start and end inputs as loaded: the occurrence's own when the form was opened for one date. */
 function loadedTimes(event: Event, occurrenceISO: string | null, timeZone: string) {
@@ -133,6 +135,7 @@ export function EditEventForm({
     others_limit: event.others_limit ?? 1,
     ask_childcare: event.ask_childcare ?? false,
   });
+  const [spots, setSpots] = useState(() => spotDraftOf(event, timeZone));
   const [location, setLocation] = useState(event.location ?? "");
   const [startTime, setStartTime] = useState(loaded.start);
   const [endTime, setEndTime] = useState(() =>
@@ -257,6 +260,20 @@ export function EditEventForm({
     if (!isSingleOccurrenceEdit && !event.series_id) {
       Object.assign(found, meetingFieldErrors(trimmedMeetingUrl, meetingId, meetingPasscode));
     }
+    const timeChanges = everyDateTimeChanges(
+      { start: startTime, end: endTime },
+      loaded,
+      timeZone,
+      isRecurringSeries && occurrenceISO ? event.start_time : null
+    );
+    const spotForm = {
+      startAt: timeChanges.start_time ?? event.start_time,
+      repeats: isRecurringSeries,
+      asks: isRsvpEnabled,
+      timeZone,
+      stored: event,
+    };
+    if (!isSingleOccurrenceEdit && !event.series_id) Object.assign(found, spotErrors(spots, spotForm));
     const asksQuestions = isRsvpEnabled && !isSingleOccurrenceEdit && !event.series_id;
     const foundInQuestions = asksQuestions ? questionErrors(questions) : {};
     setErrors(found);
@@ -321,15 +338,6 @@ export function EditEventForm({
 
     // Edit all events in the series (or a one-off / exception event). A
     // zero-row match is a stale or cross-group id, not a success.
-    const timeChanges = everyDateTimeChanges(
-      {
-        start: formData.get("start_time") as string,
-        end: (formData.get("end_time") as string) || "",
-      },
-      loaded,
-      timeZone,
-      isRecurringSeries && occurrenceISO ? event.start_time : null
-    );
     const { data: updated, error } = await supabase
       .from("events")
       .update({
@@ -350,7 +358,12 @@ export function EditEventForm({
               meeting_lead_minutes: Number(meetingLeadMinutes),
             }),
         ...(event.series_id || !sharingTouched ? {} : sharingColumns(ownSharing)),
-        ...(event.series_id ? {} : { reminder_days_before: reminderDays, ...headCounts, ask_food_needs: asksFoodNeeds }),
+        ...(event.series_id ? {} : {
+              reminder_days_before: reminderDays,
+              ...headCounts,
+              ...spotColumns(spots, spotForm),
+              ask_food_needs: asksFoodNeeds,
+            }),
       })
       .eq("id", eventId)
       .eq("group_id", groupId)
@@ -507,6 +520,18 @@ export function EditEventForm({
               <>
                 {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
                 {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
+                {isRsvpEnabled && (
+                  <SpotFields
+                    value={spots}
+                    onChange={(next) => {
+                      setSpots(next);
+                      if (next.limit !== spots.limit) clearError("spot_limit");
+                      if (next.replyBy !== spots.replyBy) clearError("reply_by");
+                    }}
+                    repeats={isRecurringSeries}
+                    errors={errors}
+                  />
+                )}
                 {isRsvpEnabled &&
                   (storedQuestions ? (
                     <QuestionsSection

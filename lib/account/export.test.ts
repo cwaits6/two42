@@ -53,8 +53,8 @@ function setup() {
       { org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t", teams: { group_id: "g-grace", name: "Set-up" } },
     ],
     rsvps: [
-      { org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-11-08", created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
-      { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
+      { org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-11-08", waiting_order: null, created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
+      { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", waiting_order: null, created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
       { org_id: ORG, user_id: "ben", status: "no", created_at: "t", events: { group_id: "g-grace", title: "Bens event", start_time: "s" } },
     ],
     event_answer_notes: [
@@ -291,10 +291,10 @@ describe("buildAccountExport", () => {
 
     it("keeps an RSVP's date, answer and time, without the event's title or start", async () => {
       const { tables } = setup();
-      tables.rsvps.push({ org_id: ORG, user_id: "ada", status: "no", occurrence_date: "2026-10-04", created_at: "t9", events: { group_id: LEFT, title: "Old picnic", start_time: "old-event-start" } });
+      tables.rsvps.push({ org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-10-04", waiting_order: 3, created_at: "t9", events: { group_id: LEFT, title: "Old picnic", start_time: "old-event-start" } });
       const data = await buildAccountExport(ORG, "ada");
-      expect(data?.rsvps[2]).toEqual({ event: null, event_starts_at: null, date: "2026-10-04", status: "no", answered_at: "t9" });
-      expect(data?.rsvps[0]).toMatchObject({ event: "Picnic", event_starts_at: "s" });
+      expect(data?.rsvps[2]).toEqual({ event: null, event_starts_at: null, date: "2026-10-04", status: "yes", on_waiting_list: true, answered_at: "t9" });
+      expect(data?.rsvps[0]).toMatchObject({ event: "Picnic", event_starts_at: "s", on_waiting_list: false });
       withoutTheGroups(data);
     });
 

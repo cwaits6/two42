@@ -8,8 +8,10 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import type { Event } from "@/lib/types";
 import { getFormEventIds } from "@/lib/events/openingForm";
-import type { ReplyRow } from "@/lib/events/replies";
+import { getSpotsRead } from "@/lib/events/eventSpots";
+import { REPLY_COLUMNS, type ReplyRow } from "@/lib/events/replies";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { dayKey } from "@/lib/time/zone";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { logError } from "@/lib/log";
 
@@ -58,7 +60,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
       )
       .order("start_time", { ascending: true })
       .limit(500),
-    supabase.from("rsvps").select("event_id, user_id, status, occurrence_date").eq("user_id", user.id),
+    supabase.from("rsvps").select(REPLY_COLUMNS).eq("user_id", user.id),
     getFormEventIds(groups.map((g) => g.id)),
     getOrgTimeZone(),
   ]);
@@ -73,13 +75,25 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
     );
   }
 
+  const allEvents = (allEventsRaw ?? []) as Event[];
+  const managed = new Set(groups.filter((g) => g.canManage).map((g) => g.id));
+  const spotsRead = await getSpotsRead(allEvents, {
+    // Far enough back for an event that runs over several days.
+    from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
+    to: dayKey(oneYearAhead, timeZone),
+    now,
+    isHost: (eventId) => managed.has(allEvents.find((e) => e.id === eventId)?.group_id ?? "") || null,
+  });
+
   return (
     <PageContainer size="wide">
       <EventsPageClient
         groups={groups}
-        allEvents={(allEventsRaw ?? []) as Event[]}
+        allEvents={allEvents}
         replies={(replies ?? []) as ReplyRow[]}
         formEventIds={formEventIds}
+        spotsRead={spotsRead}
+        readAt={now.toISOString()}
         userId={user.id}
         timeZone={timeZone}
       />

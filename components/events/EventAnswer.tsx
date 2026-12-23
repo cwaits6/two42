@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
+import { AnswerPlace, SpotFacts } from "@/components/events/AnswerStatus";
 import { AnswerCounts } from "@/components/events/AnswerCounts";
 import { AnswerDetails, othersFieldId, questionFieldId } from "@/components/events/AnswerDetails";
 import { ReplyButtons, RSVP_OPTIONS } from "@/components/events/ReplyButtons";
@@ -19,6 +20,7 @@ import {
 } from "@/lib/events/headCounts";
 import { firstName, householdOrder, householdSummary, type HeldStatuses, type HouseholdPerson } from "@/lib/events/householdReply";
 import { displayName } from "@/lib/names";
+import { HOST_ONLY_LINE, NO_DATE_SPOTS, placeLines, type DateSpots } from "@/lib/events/spots";
 import { ANSWER_PARAM } from "@/lib/events/questions";
 import { cn } from "@/lib/utils";
 
@@ -45,9 +47,12 @@ interface EventAnswerProps {
   kidIds?: readonly string[];
   /** Opened by a quick Going: it is picked and its fields are open, and nothing is saved. */
   goingPicked?: boolean;
+  spots?: DateSpots;
+  /** Which of `people` have their Going on the date's waiting list. */
+  waitingIds?: readonly string[];
 }
 
-const NO_KIDS: readonly string[] = [];
+const NOBODY: readonly string[] = [];
 
 /**
  * The answer block on an event's page, on its Clay card: who the reply is for,
@@ -67,8 +72,10 @@ export function EventAnswer({
   details = NO_DETAILS,
   prefill = null,
   counts = NO_COUNTS,
-  kidIds = NO_KIDS,
+  kidIds = NOBODY,
   goingPicked = false,
+  spots = NO_DATE_SPOTS,
+  waitingIds = NOBODY,
 }: EventAnswerProps) {
   const router = useRouter();
   const rsvp = useRsvp({
@@ -77,6 +84,7 @@ export function EventAnswer({
     userId,
     initialStatuses,
     householdIds: people.map((p) => p.id),
+    limited: spots.limited,
   });
   const { statuses, chosenIds, toggleChosen, saving, error } = rsvp;
   const draft = useAnswerDraft({
@@ -89,11 +97,23 @@ export function EventAnswer({
     prefill,
     kidIds,
     goingPicked,
+    spots,
   });
   const hintId = useId();
+  const factsId = useId();
   const nobody = chosenIds.length === 0;
-  const summary = householdSummary(statuses, userId, people);
+  const { rules } = draft;
+  // On a date with a limit a Going just saved may have no spot, so until the re-read these stay as they were.
+  const settled = spots.limited && saving ? initialStatuses : statuses;
+  const summary = householdSummary(
+    { ...settled, ...Object.fromEntries(waitingIds.map((id) => [id, null])) },
+    userId,
+    people,
+  );
   const own = statuses[userId];
+  const isWaiting = waitingIds.includes(userId);
+  const place = placeLines(spots, { status: initialStatuses[userId], isWaiting }, userId);
+  const ownLabel = place.own ?? (isWaiting ? null : RSVP_OPTIONS.find((o) => o.value === own)?.label);
 
   // Folding and unfolding each remove the button that was pressed, so focus moves to what replaced it.
   const block = useRef<HTMLDivElement>(null);
@@ -107,7 +127,7 @@ export function EventAnswer({
   }, [draft.folded]);
 
   const answerFor = householdOrder(people, userId)
-    .filter((p) => chosenIds.includes(p.id))
+    .filter((p) => draft.describing.includes(p.id))
     .map((p) => ({ id: p.id, name: p.id === userId ? "You" : firstName(p) }));
 
   const save = async () => {
@@ -141,10 +161,11 @@ export function EventAnswer({
 
   return (
     <div ref={block} tabIndex={-1} className="outline-none">
-      {draft.folded && own && (
-        <p className="inline-flex min-h-12 items-center gap-1.5 rounded-lg bg-brand-accent px-4 text-base font-semibold text-accent-foreground">
-          <Check className="size-5 shrink-0" aria-hidden="true" />
-          {RSVP_OPTIONS.find((o) => o.value === own)?.label}
+      <SpotFacts id={factsId} spots={spots} tone="primary" />
+      {draft.folded && own && ownLabel && (
+        <p className="inline-flex min-h-12 items-center gap-1.5 rounded-lg bg-brand-accent px-4 py-2 text-base font-semibold text-accent-foreground">
+          {!isWaiting && <Check className="size-5 shrink-0" aria-hidden="true" />}
+          {ownLabel}
         </p>
       )}
       {!draft.folded && people.length > 1 && (
@@ -193,9 +214,10 @@ export function EventAnswer({
             });
           }}
           disabled={saving || nobody}
+          off={rules.off}
           error={draft.fieldsOpen ? null : error}
           tone="primary"
-          describedBy={nobody ? hintId : undefined}
+          describedBy={nobody ? hintId : rules.off.length > 0 ? factsId : undefined}
         />
       )}
       {!draft.folded && nobody && (
@@ -203,6 +225,8 @@ export function EventAnswer({
           Choose who this reply is for.
         </p>
       )}
+      {!draft.folded && rules.hostOnly && <p className="mt-2 text-base font-semibold text-white">{HOST_ONLY_LINE}</p>}
+      <AnswerPlace lines={draft.folded ? { ...place, own: null } : place} tone="primary" />
       {draft.fieldsOpen && draft.status === "yes" && asksWithGoing(draft.settings) && (
         <AnswerCounts
           settings={draft.settings}
@@ -210,6 +234,7 @@ export function EventAnswer({
           errors={draft.errors}
           onChange={draft.setCounts}
           disabled={saving}
+          ceiling={rules.lowerOnly ? draft.saved : null}
         />
       )}
       {draft.fieldsOpen && (

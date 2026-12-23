@@ -17,10 +17,14 @@ import {
   type CountsRow,
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
+import { NO_WAITING_LIST, type WaitingList as Waiting } from "@/lib/events/spots";
 import { PersonAvatar } from "./PersonAvatar";
+import { WaitingList } from "./WaitingList";
 
 interface AttendeeStripProps {
   lists: AttendeeLists;
+  /** The answers with no spot yet; no one is named on it for "counts". */
+  waiting?: Waiting<AttendeePerson>;
   /** "host" lists every answer, "names" who is going or may be, "counts" how many without saying who. */
   view: "host" | "names" | "counts";
   /** For a host only: what each household going brings, on one line under its people. */
@@ -72,6 +76,10 @@ interface Entry {
 
 const isBoxed = (entry: Entry) => entry.people.length > 1 || entry.line !== "";
 
+/** What a household brings, on one line; empty when it brings nothing. */
+const countsLine = (counts: CountsRow | null, questions: readonly EventQuestion[], details: HostDetails): string =>
+  counts ? [...countsLines(counts), ...othersChoiceLines(questions, details.others, counts)].join(" · ") : "";
+
 function entriesOf(
   people: AttendeePerson[],
   sets: CountsRow[],
@@ -81,7 +89,7 @@ function entriesOf(
   return householdEntries(people, sets).map(({ key, people, counts }) => ({
     key,
     people,
-    line: counts ? [...countsLines(counts), ...othersChoiceLines(questions, details.others, counts)].join(" · ") : "",
+    line: countsLine(counts, questions, details),
   }));
 }
 
@@ -127,7 +135,7 @@ function HostLists({
             (byHousehold ? (
               <HouseholdList
                 labelledBy={`attendees-${key}`}
-                entries={entriesOf(lists[key].people, key === "going" ? householdCounts : [], questions, details)}
+                entries={entriesOf(lists[key].people, key === "going" ? householdCounts.filter((set) => set.waiting_order == null) : [], questions, details)}
               />
             ) : (
               <ul tabIndex={0} aria-labelledby={`attendees-${key}`} className={LIST_CLASS} style={LIST_STYLE}>
@@ -161,6 +169,7 @@ function HeadCount({ totals }: { totals: HeadCountTotals }) {
 
 export function AttendeeStrip({
   lists,
+  waiting = NO_WAITING_LIST,
   view,
   householdCounts = [],
   totals,
@@ -173,7 +182,7 @@ export function AttendeeStrip({
     maybe: maybe.count,
     ...(view === "host" ? { no: no.count, noReply: noReply.count } : {}),
   });
-  if (parts.length === 0) return null;
+  if (parts.length === 0 && waiting.size === 0) return null;
   const [first, ...rest] = parts;
   const named = view === "names" && going.people.length + maybe.people.length > 0;
 
@@ -183,10 +192,12 @@ export function AttendeeStrip({
         <h2 className="font-serif text-xl font-medium tracking-tight text-foreground">
           Who&apos;s coming
         </h2>
-        <span className="font-sans text-base text-muted-foreground">
-          {going.count > 0 ? <strong className="font-semibold text-brand-primary-text">{first}</strong> : first}
-          {rest.map((part) => ` · ${part}`).join("")}
-        </span>
+        {parts.length > 0 && (
+          <span className="font-sans text-base text-muted-foreground">
+            {going.count > 0 ? <strong className="font-semibold text-brand-primary-text">{first}</strong> : first}
+            {rest.map((part) => ` · ${part}`).join("")}
+          </span>
+        )}
       </div>
       {view === "host" && (
         <HostLists lists={lists} householdCounts={householdCounts} questions={questions} details={details} />
@@ -200,6 +211,12 @@ export function AttendeeStrip({
             <PersonRow key={person.id} person={person} isMaybe />
           ))}
         </ul>
+      )}
+      {waiting.size > 0 && (
+        <WaitingList
+          list={waiting}
+          lineOf={(counts) => (view === "host" ? countsLine(counts, questions, details) : "")}
+        />
       )}
       {totals && going.count > 0 && <HeadCount totals={totals} />}
     </div>

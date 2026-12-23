@@ -630,3 +630,63 @@ describe("EditEventForm questions", () => {
     expect(order).toEqual(["update"]);
   });
 });
+
+describe("EditEventForm spots and reply-by date", () => {
+  const asking = {
+    ...event,
+    is_rsvp_enabled: true,
+    start_time: "2027-03-04T01:00:00.000Z",
+    spot_limit: 8,
+    reply_by: "2027-03-02T01:00:00+00:00",
+  } as Event;
+  const repeating = { ...asking, recurrence_frequency: "weekly", recurrence_interval: 1, recurrence_end_mode: "never", reply_by: null } as Event;
+  const field = (container: HTMLElement, id: string) => container.querySelector<HTMLInputElement>(`#${id}`);
+  const type = async (container: HTMLElement, id: string, value: string) => {
+    const el = field(container, id)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    await act(async () => el.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+
+  it("keeps what is stored, and clears a limit left empty", async () => {
+    const { container, submit } = await mount(asking);
+    expect(field(container, "spot_limit")!.value).toBe("8");
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ spot_limit: 8, reply_by: asking.reply_by });
+    await type(container, "spot_limit", "");
+    await submit();
+    expect(update.mock.calls[1][0]).toMatchObject({ spot_limit: null });
+  });
+
+  it("refuses a start moved before the reply-by time", async () => {
+    const { container, submit } = await mount(asking);
+    await type(container, "start_time", "2027-02-20T18:00");
+    await submit();
+    expect(update).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Pick a reply-by time before the event starts.");
+    expect(document.activeElement).toBe(field(container, "reply_by"));
+  });
+
+  it("offers a repeating event the limit alone, and one date of it neither", async () => {
+    const { container, submit } = await mount(repeating);
+    expect([!!field(container, "spot_limit"), !!field(container, "reply_by")]).toEqual([true, false]);
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ spot_limit: 8, reply_by: null });
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+    const moved = { ...repeating, id: "m1", series_id: "e1", recurrence_frequency: null, spot_limit: null } as Event;
+    const date = await mount(moved);
+    expect(field(date.container, "spot_limit")).toBeNull();
+    expect(date.container.textContent!.split(WHOLE_EVENT_LINE)).toHaveLength(2);
+    await date.submit();
+    expect(update.mock.calls[1][0]).not.toHaveProperty("spot_limit");
+    expect(update.mock.calls[1][0]).not.toHaveProperty("reply_by");
+  });
+
+  it("keeps both when RSVPs are turned off", async () => {
+    const { container, submit } = await mount(asking);
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    expect(field(container, "spot_limit")).toBeNull();
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ is_rsvp_enabled: false, spot_limit: 8, reply_by: asking.reply_by });
+  });
+});

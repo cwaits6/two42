@@ -115,7 +115,7 @@ export async function loadGroupHomeReads(
     timeZone: string;
     now: Date;
   },
-): Promise<Omit<GroupHomeReads, "formEventIds">> {
+): Promise<Omit<GroupHomeReads, "formEventIds" | "spotsRead">> {
   const { orgId, groupId, isLeader, userId, timeZone, now } = opts;
   const prayerKeys = loadPrayerKeys();
   if (!prayerKeys) logError("Prayer keys are not configured");

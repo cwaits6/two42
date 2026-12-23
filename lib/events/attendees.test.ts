@@ -9,7 +9,7 @@ const person = (id: string, last_name: string, family_id: string | null = null):
   family_id,
 });
 const replies = (held: Record<string, string>) =>
-  new Map(Object.entries(held).map(([id, status]) => [id, { status }]));
+  new Map(Object.entries(held).map(([id, status]) => [id, { status, waiting_order: null }]));
 const ids = (people: { id: string }[]) => people.map((p) => p.id);
 
 describe("attendeeLists", () => {
@@ -28,6 +28,12 @@ describe("attendeeLists", () => {
     expect(lists.going.count).toBe(2);
     expect(ids(lists.going.people)).toEqual(["ann"]);
     expect(lists.maybe).toEqual({ count: 1, people: [] });
+  });
+
+  it("puts someone on the waiting list in none of the lists, and in no count", () => {
+    const held = replies({ ann: "yes", bo: "yes" }).set("zed", { status: "yes", waiting_order: 1 as never });
+    const lists = attendeeLists(held, members);
+    expect([lists.going.count, ids(lists.going.people), ids(lists.noReply.people)]).toEqual([2, ["bo", "ann"], ["cy"]]);
   });
 
   it("names someone who left when they can still be read, and never under No reply yet", () => {

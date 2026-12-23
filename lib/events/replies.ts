@@ -3,7 +3,14 @@ import { dayKey } from "@/lib/time/zone";
 import type { Event, Rsvp } from "@/lib/types";
 
 /** The columns of an rsvps row a reader needs to place it on a date. */
-export type ReplyRow = Pick<Rsvp, "event_id" | "user_id" | "status" | "occurrence_date">;
+export type ReplyRow = Pick<Rsvp, "event_id" | "user_id" | "status" | "occurrence_date" | "waiting_order">;
+
+/** The columns of `ReplyRow`. */
+export const REPLY_COLUMNS = "event_id, user_id, status, occurrence_date, waiting_order";
+
+/** A Going answer on the date's waiting list: it has no spot, so no count takes it in. */
+export const isWaiting = (reply: { waiting_order: number | null } | null | undefined): boolean =>
+  reply?.waiting_order != null;
 
 /** What placing a row on a date reads. */
 type Placed = Pick<ReplyRow, "event_id" | "user_id" | "occurrence_date">;

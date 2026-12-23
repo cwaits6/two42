@@ -31,6 +31,8 @@ import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
 import { NO_HEAD_COUNT_SETTINGS } from "@/lib/events/headCounts";
 import { questionArgs, questionErrors, stillEmpty, type EventQuestion } from "@/lib/events/questions";
+import { SpotFields } from "@/components/events/SpotFields";
+import { NO_SPOT_DRAFT, spotColumns, spotErrors } from "@/lib/events/spots";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
@@ -82,6 +84,8 @@ interface NewEventFormProps {
 
 type FieldErrors = MeetingFieldErrors & {
   end_time?: string;
+  spot_limit?: string;
+  reply_by?: string;
   recurrence_count?: string;
   recurrence_until?: string;
 };
@@ -101,6 +105,7 @@ export function NewEventForm({
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
   const [showAttendees, setShowAttendees] = useState(true);
   const [headCounts, setHeadCounts] = useState(NO_HEAD_COUNT_SETTINGS);
+  const [spots, setSpots] = useState(NO_SPOT_DRAFT);
   const [questions, setQuestions] = useState<EventQuestion[]>([]);
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
@@ -144,6 +149,14 @@ export function NewEventForm({
     if (!isValidEndTime(startTime, endTime)) {
       found.end_time = "Enter an end time after the start time.";
     }
+    const spotForm = {
+      startAt: localToUTCISO(startTime, timeZone),
+      repeats: isRecurring,
+      asks: isRsvpEnabled,
+      timeZone,
+      stored: { spot_limit: null, reply_by: null },
+    };
+    Object.assign(found, spotErrors(spots, spotForm));
 
     const parsedRecurrenceCount = Number(recurrenceCount);
     if (
@@ -210,6 +223,7 @@ export function NewEventForm({
       is_rsvp_enabled: isRsvpEnabled,
       show_attendee_list: showAttendees,
       ...headCounts,
+      ...spotColumns(spots, spotForm),
       ask_food_needs: asksFoodNeeds,
       created_by: user?.id,
       recurrence_frequency: isRecurring ? recurrenceFrequency : null,
@@ -307,6 +321,18 @@ export function NewEventForm({
             </div>
             {isRsvpEnabled && <ShowAttendeesField checked={showAttendees} onChange={setShowAttendees} />}
             {isRsvpEnabled && <HeadCountFields value={headCounts} onChange={setHeadCounts} />}
+            {isRsvpEnabled && (
+              <SpotFields
+                value={spots}
+                onChange={(next) => {
+                  setSpots(next);
+                  if (next.limit !== spots.limit) clearError("spot_limit");
+                  if (next.replyBy !== spots.replyBy) clearError("reply_by");
+                }}
+                repeats={isRecurring}
+                errors={errors}
+              />
+            )}
             {isRsvpEnabled && (
               <QuestionsSection
                 questions={questions}

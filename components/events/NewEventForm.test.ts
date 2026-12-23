@@ -289,3 +289,53 @@ describe("NewEventForm questions", () => {
     expect(push).toHaveBeenCalledOnce();
   });
 });
+
+describe("NewEventForm spots and reply-by date", () => {
+  const field = (id: string) => mounted!.container.querySelector<HTMLInputElement>(`#${id}`);
+
+  it("saves both, and neither when left empty", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ spot_limit: null, reply_by: null });
+    await type("start_time", "2031-11-02T17:00");
+    await type("spot_limit", "10");
+    await type("reply_by", "2031-11-01T17:00");
+    await submit();
+    expect(insert.mock.calls[1][0]).toMatchObject({ spot_limit: 10, reply_by: "2031-11-01T22:00:00.000Z" });
+  });
+
+  it("marks and moves to a limit below 1 and a reply-by time after the start, without saving", async () => {
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await type("start_time", "2031-11-02T17:00");
+    await type("spot_limit", "0");
+    await type("reply_by", "2031-11-02T17:00");
+    await submit();
+    expect(insert).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field("spot_limit"));
+    const text = mounted!.container.textContent;
+    expect(text).toContain("Enter a number of 1 or more.");
+    expect(text).toContain("Pick a reply-by time before the event starts.");
+    await type("spot_limit", "5");
+    expect(mounted!.container.textContent).not.toContain("Enter a number of 1 or more.");
+  });
+
+  it("offers no reply-by date on an event that repeats, and saves none", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await type("reply_by", "2020-01-01T17:00");
+    await act(async () => input("is_recurring").click());
+    expect([!!field("spot_limit"), !!field("reply_by")]).toEqual([true, false]);
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ reply_by: null });
+  });
+
+  it("shows neither without RSVPs", async () => {
+    const { input } = await mount();
+    await act(async () => input("is_rsvp_enabled").click());
+    expect([field("spot_limit"), field("reply_by")]).toEqual([null, null]);
+  });
+});

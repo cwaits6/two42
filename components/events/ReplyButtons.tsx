@@ -34,6 +34,8 @@ interface ReplyButtonsProps {
   shown: RsvpStatus | null;
   onChoose: (status: RsvpStatus) => void;
   disabled: boolean;
+  /** Answers that can't be picked now, while the others can. */
+  off?: readonly RsvpStatus[];
   error: string | null;
   tone: ReplyTone;
   /** The id of text that says why the buttons are off. */
@@ -41,7 +43,7 @@ interface ReplyButtonsProps {
 }
 
 /** Going, Maybe and Can't go. The chosen reply carries a check and aria-pressed, never color alone. */
-export function ReplyButtons({ shown, onChoose, disabled, error, tone, describedBy }: ReplyButtonsProps) {
+export function ReplyButtons({ shown, onChoose, disabled, off = [], error, tone, describedBy }: ReplyButtonsProps) {
   const styles = TONES[tone];
   return (
     <div>
@@ -53,7 +55,7 @@ export function ReplyButtons({ shown, onChoose, disabled, error, tone, described
               key={option.value}
               type="button"
               onClick={() => onChoose(option.value)}
-              disabled={disabled}
+              disabled={disabled || off.includes(option.value)}
               aria-pressed={chosen}
               className={cn(
                 "inline-flex min-h-12 items-center justify-center gap-1.5 rounded-lg border px-3 text-base font-semibold whitespace-nowrap transition-colors disabled:opacity-60",

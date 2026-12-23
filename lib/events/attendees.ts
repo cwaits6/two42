@@ -1,4 +1,5 @@
 import { byLastName, type HostPerson } from "@/lib/events/coHosts";
+import { isWaiting } from "@/lib/events/replies";
 import type { RsvpStatus } from "@/lib/types";
 
 export const SHOW_ATTENDEES_LABEL = "Let the group see who's coming";
@@ -33,10 +34,11 @@ const LIST_OF: Record<RsvpStatus, AttendeeListKey> = { yes: "going", maybe: "may
 /**
  * Everyone by their answer to one date. `replies` is what repliesForDate()
  * returns, `members` the event's group, and `others` the people who answered,
- * have left the group since, and can still be named.
+ * have left the group since, and can still be named. Someone on the waiting
+ * list is in none of the lists.
  */
 export function attendeeLists<P extends AttendeePerson>(
-  replies: ReadonlyMap<string, { status: string }>,
+  replies: ReadonlyMap<string, { status: string; waiting_order: number | null }>,
   members: readonly P[],
   others: readonly P[] = [],
 ): AttendeeLists<P> {
@@ -46,7 +48,9 @@ export function attendeeLists<P extends AttendeePerson>(
     no: { count: 0, people: [] },
     noReply: { count: 0, people: [] },
   };
-  for (const { status } of replies.values()) lists[LIST_OF[status as RsvpStatus]].count += 1;
+  for (const reply of replies.values()) {
+    if (!isWaiting(reply)) lists[LIST_OF[reply.status as RsvpStatus]].count += 1;
+  }
   const memberIds = new Set(members.map((p) => p.id));
   for (const person of [...members, ...others.filter((p) => !memberIds.has(p.id))].sort(byLastName)) {
     const reply = replies.get(person.id);
@@ -54,7 +58,7 @@ export function attendeeLists<P extends AttendeePerson>(
       if (!memberIds.has(person.id)) continue;
       lists.noReply.count += 1;
       lists.noReply.people.push(person);
-    } else {
+    } else if (!isWaiting(reply)) {
       lists[LIST_OF[reply.status as RsvpStatus]].people.push(person);
     }
   }

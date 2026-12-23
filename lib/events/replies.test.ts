@@ -49,6 +49,7 @@ const row = (over: Partial<ReplyRow> & { event_id: string }): ReplyRow => ({
   user_id: "me",
   status: "yes",
   occurrence_date: null,
+  waiting_order: null,
   ...over,
 });
 

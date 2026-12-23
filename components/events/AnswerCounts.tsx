@@ -10,6 +10,7 @@ import {
   type AnswerCounts as Counts,
   type HeadCountSettings,
 } from "@/lib/events/headCounts";
+import { LOWER_ONLY_HELP } from "@/lib/events/spots";
 import { cn } from "@/lib/utils";
 
 interface AnswerCountsProps {
@@ -18,10 +19,12 @@ interface AnswerCountsProps {
   errors: { others?: string; childcare?: string };
   onChange: (counts: Counts) => void;
   disabled: boolean;
+  /** Set once replies have closed: no number goes above its own here. */
+  ceiling?: Counts | null;
 }
 
 /** What a Going answer is asked for: others coming, and how many kids need childcare. */
-export function AnswerCounts({ settings, counts, errors, onChange, disabled }: AnswerCountsProps) {
+export function AnswerCounts({ settings, counts, errors, onChange, disabled, ceiling = null }: AnswerCountsProps) {
   const id = useId();
   const [limitPressed, setLimitPressed] = useState(false);
   const change = (next: Partial<Counts>) => {
@@ -29,8 +32,15 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled }: A
     onChange({ ...counts, ...next });
   };
   const othersError = errors.others ?? (limitPressed ? othersLimitLine(settings.others_limit) : undefined);
-  const othersErrorId = othersError ? `${id}-others` : undefined;
-  const childcareErrorId = errors.childcare ? `${id}-childcare` : undefined;
+  const helpId = ceiling ? `${id}-closed` : undefined;
+  const othersErrorId = othersError ? `${id}-others` : helpId;
+  const childcareErrorId = errors.childcare ? `${id}-childcare` : helpId;
+  // At a closed date's number the line below already says why it stays.
+  const othersMax = (key: "others_adults" | "others_kids", other: number) => {
+    const most = settings.others_limit - other;
+    const isCapped = !!ceiling && ceiling[key] <= most;
+    return { max: isCapped ? ceiling[key] : most, onLimit: isCapped ? undefined : () => setLimitPressed(true) };
+  };
   const needsChildcare = counts.childcare_kids > 0;
 
   return (
@@ -43,8 +53,7 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled }: A
               label="Adults"
               value={counts.others_adults}
               onChange={(others_adults) => change({ others_adults })}
-              max={settings.others_limit - counts.others_kids}
-              onLimit={() => setLimitPressed(true)}
+              {...othersMax("others_adults", counts.others_kids)}
               disabled={disabled}
               describedBy={othersErrorId}
             />
@@ -52,8 +61,7 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled }: A
               label="Kids"
               value={counts.others_kids}
               onChange={(others_kids) => change({ others_kids })}
-              max={settings.others_limit - counts.others_adults}
-              onLimit={() => setLimitPressed(true)}
+              {...othersMax("others_kids", counts.others_adults)}
               disabled={disabled}
               describedBy={othersErrorId}
             />
@@ -79,7 +87,8 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled }: A
                     key={String(need)}
                     type="button"
                     aria-pressed={chosen}
-                    disabled={disabled}
+                    disabled={disabled || (need && ceiling?.childcare_kids === 0)}
+                    aria-describedby={helpId}
                     onClick={() => !chosen && change({ childcare_kids: need ? 1 : 0 })}
                     className={cn(
                       "inline-flex min-h-12 items-center justify-center gap-1.5 rounded-lg border px-3 text-base font-semibold transition-colors disabled:opacity-60",
@@ -101,6 +110,7 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled }: A
               value={counts.childcare_kids}
               onChange={(childcare_kids) => change({ childcare_kids })}
               min={1}
+              max={ceiling?.childcare_kids}
               disabled={disabled}
               describedBy={childcareErrorId}
             />
@@ -111,6 +121,11 @@ export function AnswerCounts({ settings, counts, errors, onChange, disabled }: A
             </p>
           )}
         </div>
+      )}
+      {ceiling && (
+        <p id={helpId} className="py-4 text-base text-muted-foreground">
+          {LOWER_ONLY_HELP}
+        </p>
       )}
     </div>
   );
