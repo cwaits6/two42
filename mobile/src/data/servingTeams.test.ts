@@ -269,6 +269,19 @@ describe("Who has served", () => {
     // Two pages of rows, then the empty page that ends the read.
     expect(calls.filter((c) => c.table === "serving_signups")).toHaveLength(3);
   });
+
+  it("names the hidden people it read", async () => {
+    const { client } = stubClient(
+      {
+        serving_team_settings: [ok([{ team_id: "t1", teams: { name: "Greeters" } }])],
+        serving_signups: [ok([{ id: "s1", team_id: "t1", serving_signup_attendees: [{ profile_id: "h1", profiles: null }] }]), ok([])],
+      },
+      undefined,
+      [hiddenPerson("h1", "Ruth", "Fixtureton")],
+    );
+    const read = await readServingStats(client, viewer, group, null, null);
+    expect(read.rows).toEqual([{ profileId: "h1", name: "Ruth Fixtureton", counts: { t1: 1 }, total: 1 }]);
+  });
 });
 
 describe("roster writes", () => {

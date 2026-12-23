@@ -95,6 +95,13 @@ describe("readFundForm", () => {
     await expect(readFundForm(client, viewer, "g1", "f1", NOW)).rejects.toBeInstanceOf(ReadError);
   });
 
+  it("offers the hidden people it read", async () => {
+    const { client } = recordingClient(answers({ group_members: ok([{ profile_id: "h1", profiles: null }]) }), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+    ]);
+    expect((await readFundForm(client, viewer, "g1", null, NOW)).members.map((m) => m.name)).toEqual(["Ruth Fixtureton"]);
+  });
+
   it("reads no fund when adding", async () => {
     const { client, statements } = recordingClient(answers());
     expect((await readFundForm(client, viewer, "g1", null, NOW)).fund).toBeNull();
