@@ -219,6 +219,16 @@ describe("legacy group routes and the group cookie", () => {
     expect(location(await updateSession(get("/give-thanks")))).toBeNull();
   });
 
+  it("brings a signed-out visitor back to the date and answer their link named", async () => {
+    getClaims.mockResolvedValue({ data: null });
+    const path = `/g/${A}/calendar/e1?occurrence=2031-11-02T15%3A00%3A00.000Z&reply=maybe`;
+    const login = new URL(location(await updateSession(get(path)))!, "http://localhost");
+    expect(login.pathname).toBe("/login");
+    expect([...login.searchParams.keys()]).toEqual(["redirect"]);
+    expect(login.searchParams.get("redirect")).toBe(path);
+    expect(location(await updateSession(get("/calendar?_rsc=1a2b")))).toBe("/login?redirect=%2Fcalendar");
+  });
+
   it("lets a signed-out tab ask which version is live", async () => {
     getClaims.mockResolvedValue({ data: null });
     const res = await updateSession(get("/api/version"));

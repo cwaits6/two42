@@ -133,3 +133,7 @@ export const withEveryDatePicked = (href: string) => withAnswer(href, EVERY_DATE
  * there, since a save without a required answer is the worse mistake.
  */
 export const opensForm = (ids: readonly string[] | null, eventId: string) => ids === null || ids.includes(eventId);
+
+/** The same rule for a page that has read what the event asks. */
+export const goingOpensForm = (asks: { questions: readonly EventQuestion[]; foodNeeds: boolean }) =>
+  asks.foodNeeds || asks.questions.some((q) => q.is_required);

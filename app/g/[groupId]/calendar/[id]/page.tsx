@@ -41,6 +41,7 @@ import {
   withGoingPicked,
   type QuestionRow,
 } from "@/lib/events/questions";
+import { answerForLink, answerLink, FOR_PARAM, linkAnswer, linkPeople, REPLY_PARAM } from "@/lib/events/eventLink";
 import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import {
   COUNTS_COLUMNS,
@@ -141,12 +142,14 @@ export default async function EventDetailPage({
   searchParams,
 }: {
   params: Promise<{ groupId: string; id: string }>;
-  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string }>;
+  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string; [REPLY_PARAM]?: string; [FOR_PARAM]?: string }>;
 }) {
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const lecturesHref = groupPath(group.id, "/lectures");
-  const { occurrence, [ANSWER_PARAM]: answer } = await searchParams;
+  const { occurrence, [ANSWER_PARAM]: answer, [REPLY_PARAM]: reply, [FOR_PARAM]: askedFor } = await searchParams;
+  const linkReply = linkAnswer(reply);
+  const linkFor = linkPeople(askedFor);
   const goingPicked = answer === "yes";
   const everyDatePicked = answer === EVERY_DATE_ANSWER;
   const supabase = await createClient();
@@ -213,7 +216,9 @@ export default async function EventDetailPage({
       (e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
     );
     if (match) {
-      const href = groupPath(group.id, `/calendar/${match.id}`);
+      const page = groupPath(group.id, `/calendar/${match.id}`);
+      const replied = linkReply ? answerLink(page, linkReply) : page;
+      const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
       redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
     }
     if (editedError) {
@@ -737,6 +742,8 @@ export default async function EventDetailPage({
                       details={ownDetails}
                       prefill={prefill}
                       goingPicked={goingPicked}
+                      linkReply={linkReply}
+                      linkFor={linkFor}
                       spots={spots}
                       waitingIds={waitingIds}
                       fromSeriesIds={fromSeriesIds}

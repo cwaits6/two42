@@ -89,9 +89,9 @@ export function EventMap({ location }: { location: string }) {
   if (!place || failed) return <GoogleMapsScript />;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
+    <div className="@container overflow-hidden rounded-2xl border border-border bg-card">
       <GoogleMapsScript />
-      <div ref={mapRef} className="aspect-[4/3] w-full bg-muted" />
+      <div ref={mapRef} className="aspect-[4/3] w-full bg-muted @lg:aspect-[2/1] @3xl:aspect-[3/1]" />
       <div className="flex items-center justify-between gap-3 px-4 py-2">
         <span className="min-w-0 truncate font-sans text-base text-muted-foreground">{place.address}</span>
         <a

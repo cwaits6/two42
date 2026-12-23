@@ -883,6 +883,35 @@ describe("EventDetailPage what people say with an answer", () => {
     await expect(render("s1", SUNDAY, "yes")).rejects.toThrow("redirect /g/g1/calendar/x1?answer=yes");
   });
 
+  describe("from an emailed link", () => {
+    const SAM = "a0000000-0000-4000-8000-000000000001";
+    const opened = async (id: string, params: Record<string, string>) =>
+      flatten(
+        await EventDetailPage({
+          params: Promise.resolve({ groupId: "g1", id }),
+          searchParams: Promise.resolve(params),
+        }),
+      );
+
+    it("hands on the answer and the people it names, and nothing made up", async () => {
+      expect(answer(await opened("e1", { reply: "maybe" }))).toMatchObject({ linkReply: "maybe", linkFor: [], goingPicked: false });
+      expect(answer(await opened("e1", { for: `${SAM},x` }))).toMatchObject({ linkReply: null, linkFor: [SAM] });
+      expect(answer(await opened("e1", { reply: "always" }))).toMatchObject({ linkReply: null });
+    });
+
+    it("keeps both on the way to an edited date", async () => {
+      edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
+      await expect(opened("s1", { occurrence: SUNDAY, reply: "no" })).rejects.toThrow("redirect /g/g1/calendar/x1?reply=no");
+      await expect(opened("s1", { occurrence: SUNDAY, for: SAM })).rejects.toThrow(`redirect /g/g1/calendar/x1?for=${SAM}`);
+    });
+
+    it("saves nothing itself, and gives no answer block on a date that takes none", async () => {
+      events.e1 = { ...EVENT, is_rsvp_enabled: false };
+      expect((await opened("e1", { reply: "yes" })).map((e) => e.type)).not.toContain(EventAnswer);
+      expect(rpcCalls.some(({ fn }) => fn.startsWith("rsvp_"))).toBe(false);
+    });
+  });
+
   // A form opened without what was saved would delete it on Save.
   it.each([
     "event_questions",

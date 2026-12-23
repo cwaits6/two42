@@ -595,6 +595,7 @@ export function EditEventForm({
                   value={reminderDays}
                   onChange={setReminderDays}
                   groupOff={groupRemindersOff}
+                  hasReplyBy={isRsvpEnabled && !isRecurringSeries && spots.replyBy !== ""}
                 />
                 <CalendarSharingFields
                   groupSharing={groupSharing}

@@ -50,6 +50,8 @@ interface UseAnswerDraftArgs {
   everyDate: HeldStatuses;
   /** Opened by a quick Going: it is picked for the member alone, and nothing is asked about others. */
   goingPicked: boolean;
+  /** Opened for others in the household: the block starts unfolded, and one tap still saves. */
+  startUnfolded: boolean;
   spots: DateSpots;
 }
 
@@ -69,6 +71,7 @@ export function useAnswerDraft({
   kidIds,
   everyDate,
   goingPicked,
+  startUnfolded,
   spots,
 }: UseAnswerDraftArgs) {
   const { statuses, chosenIds, shown } = rsvp;
@@ -79,6 +82,7 @@ export function useAnswerDraft({
   const [errorsShown, setErrorsShown] = useState(false);
   // Null follows what the member has saved: open until there is something.
   const [open, setOpen] = useState<boolean | null>(quick ? true : null);
+  const [unfolded, setUnfolded] = useState(startUnfolded);
   const [savedHere, setStored] = useStored(savedCounts);
   // On a date with a limit someone just added may be waiting, which lowers the
   // childcare stored, so once the re-read ends it wins even when it says what it said before.
@@ -101,7 +105,7 @@ export function useAnswerDraft({
   const answered = Object.values(statuses).some(Boolean);
   const ownSaved = !!statuses[userId] || hasOwnWords(storedDetails);
   // Not while a save is under way: its answer shows before it lands, and may be put back.
-  const folded = answered && !rsvp.saving && !(open ?? !ownSaved);
+  const folded = answered && !rsvp.saving && !unfolded && !(open ?? !ownSaved);
   const saved = shownCounts(stored, settings, goingOnceSaved(statuses, kidIds).kids);
   const counts = edited ?? saved;
   const details = editedDetails ?? draftOf(storedDetails, userId, prefill);
@@ -110,7 +114,10 @@ export function useAnswerDraft({
   const othersComing = status === "yes" ? othersAsked(asked, counts) : null;
   const wrong = status === "yes" ? detailsErrors(details, asks.questions, describing, userId, othersComing) : NO_ERRORS;
 
+  const refusal = (code: string | undefined) => detailsRefusal(code) ?? countRefusal(code, asked);
+
   const settle = () => {
+    setUnfolded(false);
     setPicked(null);
     setEdited(null);
     setEditedDetails(null);
@@ -149,6 +156,22 @@ export function useAnswerDraft({
     return false;
   };
 
+  /**
+   * Saves an emailed link's answer for the member alone, whoever is chosen. Theirs
+   * already, or one the date no longer takes, changes nothing: `choose` would clear it.
+   */
+  const answerFromLink = async (next: RsvpStatus): Promise<void> => {
+    const own = statuses[userId] ?? null;
+    if (own === next || replyRules(spots, userId, [userId], own).off.includes(next)) return;
+    if (await rsvp.save(next, undefined, refusal, undefined, [userId])) {
+      settle();
+      setOpen(false);
+    } else {
+      // A folded block has nowhere to show the error.
+      setUnfolded(true);
+    }
+  };
+
   const save = async (): Promise<boolean> => {
     if (!status || errors.others || errors.childcare) return false;
     if (hasErrors(wrong)) {
@@ -156,7 +179,6 @@ export function useAnswerDraft({
       return false;
     }
     const args = status === "yes" ? countArgs(counts, asked) : undefined;
-    const refusal = (code: string | undefined) => detailsRefusal(code) ?? countRefusal(code, asked);
     if (!(await rsvp.save(status, args, refusal, detailsArgs(details, asks, describing, othersComing), answering))) return false;
     const after = goingOnceSaved(statuses, kidIds, answering, status);
     setStored(settledCounts(status === "yes" ? { ...stored, ...askedCounts(counts, asked) } : stored, after.going, after.kids));
@@ -194,6 +216,7 @@ export function useAnswerDraft({
     missing: errorsShown ? wrong.missing : [],
     othersErrors: errorsShown ? wrong.others : {},
     choose,
+    answerFromLink,
     setCounts: (next: AnswerCounts) => {
       rsvp.clearError();
       setErrorsShown(false);

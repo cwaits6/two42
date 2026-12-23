@@ -61,7 +61,7 @@ Deno.test("an event reminder carries the example event_reminder payload", () => 
 
 Deno.test("a moved-in notice carries the payload installed apps open the event page for", () => {
   // Without the date, which no app version needs to open the page.
-  const { occurrence: _, ...example } = payloads.event_reminder;
+  const example = Object.fromEntries(Object.entries(payloads.event_reminder).filter(([field]) => field !== "occurrence"));
   for (const about_recipient of [true, false]) {
     const notice = spotPushNotice(
       {

@@ -29,6 +29,8 @@ interface UseRsvpArgs {
   fromSeriesIds?: readonly string[];
   /** The household's answers for every date: what clearing an answer here goes back to. */
   everyDate?: HeldStatuses;
+  /** Who the first answer is for; the member alone when none is given or none is in the household. */
+  startChosen?: readonly string[];
   /** The date has a spot limit: only the re-read after a save tells a spot from the waiting list. */
   limited?: boolean;
 }
@@ -47,8 +49,8 @@ const NO_STATUSES: HeldStatuses = {};
 
 /**
  * Holds the replies of the people a member can answer for to one date of an
- * event, and who the next answer is for: the member alone until they choose
- * others. Choosing the answer shown clears it, back to the person's answer for
+ * event, and who the next answer is for: the member alone, or `startChosen`,
+ * until they choose others. Choosing the answer shown clears it, back to the person's answer for
  * every date when they have one; on a date filled from that it does nothing. The
  * picked reply shows at once;
  * a failed write puts every chosen person's previous reply back and sets
@@ -63,6 +65,7 @@ export function useRsvp({
   householdIds,
   fromSeriesIds = NOBODY,
   everyDate = NO_STATUSES,
+  startChosen = NOBODY,
   limited = false,
 }: UseRsvpArgs) {
   const [statuses, setStatuses] = useState<HeldStatuses>(initialStatuses);
@@ -74,7 +77,10 @@ export function useRsvp({
     setStatuses(initialStatuses);
     setFilledIds(fromSeriesIds);
   }
-  const [picked, setPicked] = useState<readonly string[]>([userId]);
+  const [picked, setPicked] = useState<readonly string[]>(() => {
+    const known = startChosen.filter((id) => householdIds?.includes(id));
+    return known.length > 0 ? known : [userId];
+  });
   const router = useRouter();
   const [writing, setWriting] = useState(false);
   const [refreshing, startRefresh] = useTransition();

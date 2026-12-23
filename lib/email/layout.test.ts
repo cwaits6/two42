@@ -2,6 +2,7 @@
 // never sent: the `resend` package is mocked. The snapshots are the reviewable
 // render of each email.
 
+import { answerLink } from "@/supabase/functions/_shared/event-reply-link";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@/lib/contrast";
@@ -18,7 +19,9 @@ import * as edgeDates from "@/supabase/functions/_shared/serving-dates";
 import {
   EMAIL_COLORS,
   emailLayout,
+  eventHouseholdEmail,
   eventReminderEmail,
+  eventRequestEmail,
   openDatesEmail,
   servingReminderEmail,
 } from "@/supabase/functions/_shared/email-html";
@@ -56,6 +59,12 @@ async function appEmail(sendIt: () => Promise<unknown>): Promise<Rendered> {
 }
 
 /** One render of every email there is, with `date` as the service date. */
+const HOUSEHOLD = {
+  line: "Sam hasn't answered yet.",
+  linkLabel: "Answer for Sam",
+  url: "https://two42.example/g/group-id/calendar/event-id?for=a0000000-0000-4000-8000-000000000001",
+};
+
 async function renderAll(date: string): Promise<Record<string, Rendered>> {
   const nextWeek = new Date(Date.parse(`${date}T00:00:00Z`) + 7 * 86400000)
     .toISOString()
@@ -200,6 +209,8 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
       dateLabel: "Tuesday, November 10 at 7:00 PM",
       location: null,
       eventUrl: "https://two42.example/g/group-id/calendar/event-id",
+      household: null,
+      settingsUrl: "https://two42.example/settings",
     }),
     "reminder-event": eventReminderEmail({
       orgName: ORG,
@@ -209,6 +220,36 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
       dateLabel: "Tuesday, November 10 at 7:00 PM",
       location: "Fellowship hall",
       eventUrl: "https://two42.example/g/group-id/calendar/event-id",
+      household: null,
+      settingsUrl: "https://two42.example/settings",
+    }),
+    "event-request": eventRequestEmail({
+      orgName: ORG,
+      accent: ACCENT,
+      name: "Ava",
+      title: "Fall potluck",
+      dateLabel: "Tuesday, November 10 at 7:00 PM",
+      location: "Fellowship hall",
+      replyByLabel: "Friday, November 6 at 12:00 PM",
+      answers: (["Going", "Maybe", "Can't go"] as const).map((label, i) => ({
+        label,
+        url: answerLink("https://two42.example/g/group-id/calendar/event-id", (["yes", "maybe", "no"] as const)[i]),
+      })),
+      household: HOUSEHOLD,
+      settingsUrl: "https://two42.example/settings",
+    }),
+    "event-household": eventHouseholdEmail({
+      orgName: ORG,
+      accent: ACCENT,
+      name: "Ava",
+      title: "Fall potluck",
+      dateLabel: "Tuesday, November 10 at 7:00 PM",
+      location: null,
+      replyByLabel: null,
+      headline: "Is Sam going?",
+      clause: "Sam hasn't answered",
+      household: HOUSEHOLD,
+      settingsUrl: "https://two42.example/settings",
     }),
   };
 }
