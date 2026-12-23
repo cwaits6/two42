@@ -758,7 +758,8 @@ state changes. The org is the row's own.
 
 **`event_fill_spots()`**, **`event_place_answers()`**,
 **`event_fill_person_dates()`**, **`event_date_lock()`**,
-**`event_date_facts()`**, **`event_yes_people()`**, **`event_set_people()`** and
+**`event_date_facts()`**, **`event_falls_on()`**, **`event_can_move_in()`**,
+**`event_yes_people()`**, **`event_set_people()`** and
 **`event_spots_taken()`** — internal helpers of the functions here. EXECUTE is
 revoked from `authenticated` as well. `event_fill_spots()` also writes
 `event_spot_notices`: one row for each person moved in and each person to tell,

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountControl, stubRsvpClient, unmountControls, writeSaved, type RsvpClientStub, type WriteResult } from "./rsvpControlTestHelpers";
 import type { AnswerCounts, HeadCountSettings } from "@/lib/events/headCounts";
@@ -89,6 +89,53 @@ describe("EventAnswer on a date with a spot limit", () => {
     expect(view.text()).toContain(MOVED_IN);
     expect(view.place()).toEqual(["Sam is number 1 on the waiting list."]);
     expect(view.summary()).toEqual(["Going: You"]);
+  });
+
+  describe("while the page is read again after a save", () => {
+    let finish: () => void;
+    // A transition lasts until the promise its callback returns is settled.
+    const holdRefresh = () =>
+      refresh.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+
+    it("doesn't say someone who joined the list is going", async () => {
+      holdRefresh();
+      const view = await mountControl(block({}, { spots: LIMITED }));
+      await view.click("Going");
+      expect(stub.writes).toHaveLength(1);
+      expect(view.summary()).toEqual([]);
+      expect(view.text()).not.toContain(MOVED_IN);
+
+      await view.rerender(
+        block({ me: "yes" }, { spots: { ...LIMITED, positions: [place("me", "Henry", 1)] }, waitingIds: ["me"] }),
+      );
+      await act(async () => finish());
+      expect(view.summary()).toEqual([]);
+      expect(view.text()).toContain("You're number 1 on the waiting list.");
+    });
+
+    it("then shows the childcare that was kept, the same as before the save", async () => {
+      holdRefresh();
+      const people = [HENRY, SAM, person("k", "Kim")];
+      const given = { people, kidIds: ["s", "k"], settings: ASKS, counts: COUNTS, spots: LIMITED };
+      const view = await mountControl(block({ me: "yes", s: "yes" }, given));
+      await view.click("Change answer");
+      await view.click("Kim Mockingham");
+      await view.click("Going");
+      await view.click("Increase How many kids?");
+      await view.click("Save");
+      expect(stub.writes[0].args).toMatchObject({ _profile_ids: ["me", "k"], _childcare_kids: 2 });
+
+      const spots = { ...LIMITED, positions: [place("k", "Kim", 1)] };
+      await view.rerender(block({ me: "yes", s: "yes", k: "yes" }, { ...given, spots, waitingIds: ["k"], counts: { ...COUNTS } }));
+      await act(async () => finish());
+      expect(view.summary()).toEqual(["Going: You and Sam", "Others coming: 1 adult", "Childcare: 1 kid"]);
+      await view.click("Change answer");
+      expect(view.numbers()).toEqual([1, 0, 1]);
+    });
   });
 
   it("never says a member whose place couldn't be read is going", async () => {

@@ -87,7 +87,10 @@ export function useAnswerDraft({
   const [errorsShown, setErrorsShown] = useState(false);
   // Null follows what the member has saved: open until there is something.
   const [open, setOpen] = useState<boolean | null>(quick ? true : null);
-  const [stored, setStored] = useStored(savedCounts);
+  const [savedHere, setStored] = useStored(savedCounts);
+  // On a date with a limit someone just added may be waiting, which lowers the
+  // childcare stored, so once the re-read ends it wins even when it says what it said before.
+  const stored = spots.limited && !rsvp.saving ? savedCounts : savedHere;
   const [storedDetails, setStoredDetails] = useStored(savedDetails);
 
   const on = asksSomething(settings, asks) || open === true;

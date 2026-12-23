@@ -4407,6 +4407,9 @@ isOneToOne: false
               "counts_id": string,"family_id": string,"going_kids": number,"profile_id": string,"waiting_order": number
             }[]
                            },
+"event_can_move_in":
+{ Args: { "_group_id": string,"_org_id": string,"_profile_id": string }; Returns: boolean
+                           },
 "event_choice_totals":
 { Args: { "_event_id": string,"_occurrence_date": string }; Returns: {
               "choice_id": string,"people": number
@@ -4414,11 +4417,14 @@ isOneToOne: false
                            },
 "event_date_facts":
 { Args: { "_event_id": string,"_occurrence_date": string }; Returns: {
-              "asks_others": boolean,"edited_id": string,"group_id": string,"is_cancelled": boolean,"org_id": string,"reply_by": string,"rsvps_on": boolean,"spot_limit": number,"starts_at": string,"title": string
+              "asks_others": boolean,"edited_id": string,"group_id": string,"is_held": boolean,"org_id": string,"reply_by": string,"rsvps_on": boolean,"spot_limit": number,"starts_at": string,"title": string
             }[]
                            },
 "event_date_lock":
 { Args: { "_event_id": string,"_occurrence_date": string }; Returns: undefined
+                           },
+"event_falls_on":
+{ Args: { "_day": string,"_event_id": string }; Returns: boolean
                            },
 "event_fill_person_dates":
 { Args: { "_group_id": string,"_org_id": string,"_profile_id": string }; Returns: undefined

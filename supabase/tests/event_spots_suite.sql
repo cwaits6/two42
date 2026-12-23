@@ -549,6 +549,150 @@ select is(pg_temp.read_as('lee', format(
 select is(pg_temp.positions('otto', 'hidden') || coalesce(pg_temp.spots('hidden', '2031-11-02', 'otto'), ''), '', 'someone outside the group reads neither');
 select is(pg_temp.positions('owner_b', 'hidden') || coalesce(pg_temp.spots('hidden', '2031-11-02', 'owner_b'), ''), '', 'and nor does another church');
 
+-- ── Others coming that don't fit ────────────────────────────────────────────
+select pg_temp.event('others', 10);
+select pg_temp.crowd('others', 8);
+select is(pg_temp.save('henry', array['henry'], 'yes', 'others', array[2, 0, 0]), '1', 'one person who fits brings 2 others who don''t');
+select is(pg_temp.state('others') || ', ' || pg_temp.sets('others') || ', ' || pg_temp.spots('others'),
+  ' | 1 henry, 2/0/0, 8 taken, 1 waiting', 'so the whole answer waits');
+
+-- ── Joining an answer the list skips ────────────────────────────────────────
+select pg_temp.event('joins_left', 3);
+select pg_temp.event('joins_pending', 3);
+select pg_temp.crowd(e, 3), pg_temp.answer('henry', 'yes', e) from unnest(array['joins_left', 'joins_pending']) e;
+delete from public.group_members where profile_id = pg_temp.id('henry') and group_id = pg_temp.id('grp');
+select pg_temp.answer('n' || n, null, 'joins_left') from generate_series(1, 3) n;
+select is(pg_temp.state('joins_left') || ', ' || pg_temp.spots('joins_left'), ' | 1 henry, 0 taken, 1 waiting', 'someone who left the group waits beside free spots');
+select is(pg_temp.save('chloe', array['chloe'], 'yes', 'joins_left', array[3, 0, 0]), '1', 'their household answers with too many others');
+select is(pg_temp.state('joins_left'), ' | 1 chloe+henry', 'and joins them');
+select is(pg_temp.answer('chloe', null, 'joins_left'), '1', 'answers again');
+select is(pg_temp.save('chloe', array['chloe'], 'yes', 'joins_left', array[1, 0, 0]), '1', 'with others who fit');
+select is(pg_temp.state('joins_left') || ', ' || pg_temp.spots('joins_left'), 'chloe | 1 henry, 2 taken, 1 waiting', 'and has a spot at once');
+select is(pg_temp.notices('joins_left'), '', 'with no notice for someone who just answered');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('henry'));
+select is(pg_temp.state('joins_left'), 'chloe henry', 'the one who left moves in once back');
+
+update public.profiles set role = 'pending' where id = pg_temp.id('henry');
+select pg_temp.answer('n' || n, null, 'joins_pending') from generate_series(1, 3) n;
+select is(pg_temp.save('chloe', array['chloe'], 'yes', 'joins_pending'), '1', 'beside someone Pending');
+select is(pg_temp.state('joins_pending') || ', ' || pg_temp.notices('joins_pending'), 'chloe | 1 henry, ', 'their household has a spot at once too');
+update public.profiles set role = 'member' where id = pg_temp.id('henry');
+
+-- ── Days an event no longer falls on ────────────────────────────────────────
+select pg_temp.event('shifted', 1, true);
+select is(pg_temp.answer('n1', 'yes', 'shifted'), '1', 'a weekly date is full');
+select is(pg_temp.answer('sol', 'yes', 'shifted'), '1', 'and one waits');
+select is(pg_temp.wrote('lee', format('update public.events set start_time = ''2031-11-04 10:00-05'' where id = %L', pg_temp.id('shifted'))), '1', 'every date moves to Tuesday');
+select is(pg_temp.wrote('lee', format('update public.events set spot_limit = 5 where id = %L', pg_temp.id('shifted'))), '1', 'and the limit goes up');
+select is(pg_temp.state('shifted') || ', ' || pg_temp.notices('shifted'), ' | 1 sol, ', 'nobody moves in on the old day, or is told');
+select is(pg_temp.answer('sol', 'yes', 'shifted', '2031-11-11'), '1', 'a new day');
+select is(pg_temp.spots('shifted', '2031-11-11'), '1 taken, 0 waiting', 'takes answers');
+select is(pg_temp.wrote('lee', format('update public.events set start_time = ''2031-11-02 10:00-05'' where id = %L', pg_temp.id('shifted'))), '1', 'moved back');
+select is(pg_temp.state('shifted'), 'sol', 'the list moves again');
+
+create function pg_temp.falls_on(_start timestamptz, _frequency text, _every int, _end text, _count int, _until timestamptz, _days date[])
+  returns text language plpgsql as $$
+declare out text;
+begin
+  update public.events set start_time = _start, recurrence_frequency = _frequency, recurrence_interval = _every,
+    recurrence_end_mode = _end, recurrence_count = _count, recurrence_until = _until
+  where id = pg_temp.id('rule');
+  select string_agg(to_char(d, 'YYYY-MM-DD'), ' ' order by d) into out from unnest(_days) d where public.event_falls_on(pg_temp.id('rule'), d);
+  return coalesce(out, '');
+end $$;
+select pg_temp.event('rule', null, true);
+select is(pg_temp.falls_on('2031-11-02 23:30-05', null, 1, null, null, null, array['2031-11-02', '2031-11-03']::date[]), '2031-11-02',
+  'a one-time event is on its own day in the church''s zone');
+select is(pg_temp.falls_on('2031-11-02 10:00-05', 'daily', 3, 'never', null, null, array['2031-10-30', '2031-11-02', '2031-11-04', '2031-11-05']::date[]),
+  '2031-11-02 2031-11-05', 'every third day, from the start only');
+select is(pg_temp.falls_on('2031-10-26 10:00-04', 'weekly', 2, 'count', 3, null, array['2031-10-19', '2031-10-26', '2031-11-02', '2031-11-09', '2031-11-10', '2031-11-23', '2031-12-07']::date[]),
+  '2031-10-26 2031-11-09 2031-11-23', 'every other week, three times, over a clock change');
+select is(pg_temp.falls_on('2031-01-31 10:00-05', 'monthly', 1, 'until', null, '2031-04-30 10:00-04', array['2031-02-28', '2031-03-03', '2031-03-31', '2031-04-30', '2031-05-31']::date[]),
+  '2031-02-28 2031-03-31 2031-04-30', 'a short month takes its last day, and the last date is the one at the end time');
+select is(pg_temp.falls_on('2028-02-29 10:00-05', 'yearly', 1, 'never', null, null, array['2029-02-28', '2029-03-01', '2030-01-29', '2032-02-29']::date[]),
+  '2029-02-28 2032-02-29', 'as does a year without the day');
+select is(pg_temp.falls_on('2031-11-02 10:00-05', 'weekly', 0, 'never', null, null, array['2031-11-02', '2031-11-09']::date[]), '',
+  'a rule that never steps has no dates');
+
+-- ── What else opens spots, or doesn't ───────────────────────────────────────
+create function pg_temp.edited(_series text, _columns text, _values text) returns void language plpgsql as $$
+begin
+  execute format('insert into public.events (org_id, group_id, title, start_time, series_id, series_occurrence_date, %s)
+    values (%L, %L, ''edited'', ''2031-11-02 10:00-05'', %L, ''2031-11-02 10:00-05'', %s)',
+    _columns, pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id(_series), _values);
+end $$;
+select pg_temp.event('off_date', 1, true);
+select pg_temp.answer('n1', 'yes', 'off_date'), pg_temp.answer('sol', 'yes', 'off_date');
+select pg_temp.edited('off_date', 'is_cancelled', 'true');
+select is(pg_temp.answer('n1', 'no', 'off_date'), '1', 'a spot opens on a cancelled date');
+select is(pg_temp.state('off_date') || ', ' || pg_temp.notices('off_date'), ' | 1 sol, ', 'and nobody moves in or is told');
+
+select pg_temp.event('date_on', 1, true);
+select pg_temp.answer('n1', 'yes', 'date_on'), pg_temp.answer('sol', 'yes', 'date_on');
+update public.events set is_rsvp_enabled = false where id = pg_temp.id('date_on');
+select is(pg_temp.answer('n1', 'no', 'date_on'), '1', 'a spot opens while the series asks for no RSVPs');
+select is(pg_temp.state('date_on'), ' | 1 sol', 'and nobody moves in');
+select pg_temp.edited('date_on', 'is_rsvp_enabled', 'true');
+select is(pg_temp.state('date_on'), 'sol', 'until that date is edited to ask for them');
+
+select pg_temp.event('date_off', 1, true);
+select pg_temp.answer('n1', 'yes', 'date_off'), pg_temp.answer('sol', 'yes', 'date_off');
+select pg_temp.edited('date_off', 'is_rsvp_enabled', 'false');
+select is(pg_temp.answer('n1', 'no', 'date_off'), '1', 'a spot opens on a date edited to ask for no RSVPs');
+select is(pg_temp.state('date_off'), ' | 1 sol', 'and nobody moves in');
+delete from public.events where series_id = pg_temp.id('date_off');
+select is(pg_temp.state('date_off'), 'sol', 'until the date follows its series again');
+
+select pg_temp.event('counts_gone', 2);
+select pg_temp.save('henry', array['henry'], 'yes', 'counts_gone', array[1, 0, 0]), pg_temp.answer('sol', 'yes', 'counts_gone');
+select is(pg_temp.state('counts_gone'), 'henry | 1 sol', 'one person and 1 other fill a date');
+delete from public.event_answer_counts where event_id = pg_temp.id('counts_gone');
+select is(pg_temp.state('counts_gone'), 'henry sol', 'and their counts going lets the next in');
+
+select pg_temp.event('no_others', 2);
+select pg_temp.event('no_counts', 2);
+select pg_temp.save('henry', array['henry'], 'yes', e, array[1, 0, 0]), pg_temp.answer('sol', 'yes', e) from unnest(array['no_others', 'no_counts']) e;
+select is(pg_temp.wrote('lee', format('update public.events set allow_others = false where id = %L', pg_temp.id('no_others'))), '1', 'a host stops asking for others');
+select is(pg_temp.state('no_others') || ', ' || pg_temp.spots('no_others'), 'henry sol, 2 taken, 0 waiting', 'who no longer take spots');
+select is(pg_temp.wrote('lee', format('update public.events set ask_head_counts = false where id = %L', pg_temp.id('no_counts'))), '1', 'or stops asking for head counts');
+select is(pg_temp.state('no_counts') || ', ' || pg_temp.spots('no_counts'), 'henry sol, 2 taken, 0 waiting', 'which does the same');
+
+-- ── One answer at a time ────────────────────────────────────────────────────
+-- Two sessions can't meet inside one transaction, so this proves every write
+-- holds its date until the transaction ends. Each uses a date nothing locked yet.
+create function pg_temp.holds(_event text, _date date) returns boolean language sql as $$
+  select exists (
+    select 1 from pg_locks l
+    where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted and l.mode = 'ExclusiveLock' and l.objsubid = 2
+      and l.classid = (hashtext('public.event_answer_counts:' || pg_temp.id(_event) || ':' || _date)::bigint & 4294967295)::oid and l.objid = 0);
+$$;
+select pg_temp.event('locks', 5, true);
+alter table public.rsvps disable trigger user;
+insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+  select pg_temp.id('org_a'), pg_temp.id('locks'), pg_temp.id('sol'), 'yes', d from unnest(array['2031-11-23', '2031-11-30']::date[]) d;
+alter table public.rsvps enable trigger user;
+select is((select count(*)::int from generate_series(date '2031-11-02', '2031-11-30', '7 days') d where pg_temp.holds('locks', d::date)), 0, 'no date is held yet');
+select is(pg_temp.answer('sol', 'yes', 'locks', '2031-11-02'), '1', 'one person''s save');
+select ok(pg_temp.holds('locks', '2031-11-02'), 'holds its date');
+select is(pg_temp.save('sol', array['sol'], 'yes', 'locks', null, '2031-11-09'), '1', 'a household''s save');
+select ok(pg_temp.holds('locks', '2031-11-09'), 'holds its date');
+insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values (pg_temp.id('org_a'), pg_temp.id('locks'), pg_temp.id('sol'), 'yes', '2031-11-16');
+select ok(pg_temp.holds('locks', '2031-11-16'), 'so does a direct write');
+-- Before its row goes: the triggers that run after it hold the date too, but too late.
+create function pg_temp.probe_delete() returns trigger language plpgsql as $$
+begin
+  perform set_config('sp.held_first', pg_temp.holds('locks', old.occurrence_date)::text, true);
+  return old;
+end $$;
+create trigger zz_probe before delete on public.rsvps for each row execute function pg_temp.probe_delete();
+delete from public.rsvps where event_id = pg_temp.id('locks') and occurrence_date = '2031-11-23';
+drop trigger zz_probe on public.rsvps;
+select is(current_setting('sp.held_first'), 'true', 'a delete, before its row goes');
+insert into public.event_answer_counts (org_id, event_id, occurrence_date, profile_id, others_adults) values (pg_temp.id('org_a'), pg_temp.id('locks'), '2031-11-30', pg_temp.id('sol'), 1);
+select ok(pg_temp.holds('locks', '2031-11-30'), 'and a write of others coming');
+select matches((select prosrc from pg_proc where oid = 'public.event_date_lock(uuid, date)'::regprocedure),
+  'from public\.events e where e\.id = _event_id for share', 'and with the date goes the event''s row, which a changed limit also needs');
+
 -- ── A member without an account gets one ────────────────────────────────────
 select pg_temp.event('linked', 1);
 select is(pg_temp.answer('n1', 'yes', 'linked'), '1', 'full');
@@ -599,6 +743,33 @@ select is(pg_temp.answer('dana', 'no', 'claim'), '1', 'and moves in');
 select is(pg_temp.answer('sol', 'no', 'claim'), '1', 'but gives the spot up before the job runs');
 select is(pg_temp.claim(), '', 'and is told nothing');
 select is((select count(*)::int from public.event_spot_notices), 0, 'then or later');
+
+-- What changes between the move-in and the job.
+create function pg_temp.stale(_event text, _change text) returns text language plpgsql as $$
+declare said text;
+begin
+  perform pg_temp.event(_event, 1, true);
+  perform pg_temp.edited(_event, 'is_rsvp_enabled', 'true');
+  perform pg_temp.answer('n1', 'yes', _event), pg_temp.answer('dana', 'yes', _event), pg_temp.answer('n1', 'no', _event);
+  said := pg_temp.notices(_event);
+  execute replace(_change, '$event', quote_literal(pg_temp.id(_event)));
+  said := said || ' / ' || pg_temp.claim();
+  -- Its own statement, to see what the claim deleted.
+  said := said || ' / ' || (select count(*) from public.event_spot_notices where event_id = pg_temp.id(_event));
+  update public.profiles set role = 'member' where id = pg_temp.id('dana');
+  insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('dana'))
+    on conflict do nothing;
+  return said;
+end $$;
+delete from public.event_spot_notices;
+select is(pg_temp.stale('stale_none', 'select 1'), 'dana>dana / edited dana > dana t dana@spots.example.test / 1', 'someone who moved in is told');
+delete from public.event_spot_notices;
+select is(pg_temp.stale('stale_left', format('delete from public.group_members where profile_id = %L', pg_temp.id('dana'))), 'dana>dana /  / 0', 'unless they left the group');
+select is(pg_temp.stale('stale_pending', format('update public.profiles set role = ''pending'' where id = %L', pg_temp.id('dana'))), 'dana>dana /  / 0', 'are Pending');
+select is(pg_temp.stale('stale_cancelled', 'update public.events set is_cancelled = true where series_id = $event'), 'dana>dana /  / 0', 'the date was cancelled');
+select is(pg_temp.stale('stale_started', 'update public.events set start_time = now() - interval ''1 second'' where series_id = $event'), 'dana>dana /  / 0', 'it started');
+select is(pg_temp.stale('stale_shifted', 'with gone as (delete from public.events where series_id = $event) update public.events set start_time = ''2031-11-04 10:00-05'' where id = $event'),
+  'dana>dana /  / 0', 'or every date moved to another day');
 
 -- ── Reminders ───────────────────────────────────────────────────────────────
 select pg_temp.event('remind', 1);

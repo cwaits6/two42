@@ -132,6 +132,44 @@ comment on function public.event_answers_lock(uuid, date, uuid[]) is
   'Takes every lock a saved answer needs, in the one order, before it writes. SECURITY DEFINER because rsvp_set() runs as the caller, who may not lock an events row; it reads and writes nothing else. Tenant anchor: the events row, whose org must equal app_current_org_id() and whose group the caller must be an active member of, else 42501.';
 
 -- ── What a date is held to ──────────────────────────────────────────────────
+-- The same steps as expandOccurrences() in lib/recurrence.ts: whole intervals
+-- from the start in the church's zone, a short month taking its last day.
+create function public.event_falls_on(_event_id uuid, _day date)
+  returns boolean
+  language sql stable set search_path = ''
+as $$
+  select coalesce(case
+    when s.frequency is null then _day = s.first_at::date
+    else s.steps >= 0
+      and (s.first_at + pg_catalog.make_interval(
+            days => case s.frequency when 'daily' then 1 when 'weekly' then 7 else 0 end * s.steps,
+            months => case s.frequency when 'monthly' then 1 when 'yearly' then 12 else 0 end * s.steps))::date = _day
+      and pg_catalog.mod(s.steps, nullif(s.every, 0)) = 0
+      and (s.end_mode is distinct from 'count' or s.steps / nullif(s.every, 0) < coalesce(s.dates, 1))
+      and (s.end_mode is distinct from 'until' or s.until is null
+           or (_day + s.first_at::time) at time zone s.timezone <= s.until)
+    end, false)
+  from (
+    select e.start_time at time zone o.timezone as first_at, o.timezone,
+      e.recurrence_frequency as frequency, e.recurrence_interval as every,
+      e.recurrence_end_mode as end_mode, e.recurrence_count as dates, e.recurrence_until as until,
+      case e.recurrence_frequency
+        when 'daily' then _day - (e.start_time at time zone o.timezone)::date
+        when 'weekly' then (_day - (e.start_time at time zone o.timezone)::date) / 7
+        else ((extract(year from _day) * 12 + extract(month from _day))
+              - (extract(year from e.start_time at time zone o.timezone) * 12
+                 + extract(month from e.start_time at time zone o.timezone)))::integer
+             / case e.recurrence_frequency when 'yearly' then 12 else 1 end
+      end as steps
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    where e.id = _event_id
+  ) s;
+$$;
+
+comment on function public.event_falls_on(uuid, date) is
+  'Internal: whether an event''s own start and repeat rule still put it on a day. Moving an event leaves the old days'' answers behind. Says nothing of a date edited on its own.';
+
 create function public.event_date_facts(_event_id uuid, _occurrence_date date)
   returns table (
     org_id uuid,
@@ -142,7 +180,7 @@ create function public.event_date_facts(_event_id uuid, _occurrence_date date)
     asks_others boolean,
     reply_by timestamptz,
     rsvps_on boolean,
-    is_cancelled boolean,
+    is_held boolean,
     starts_at timestamptz
   )
   language sql stable set search_path = ''
@@ -151,11 +189,8 @@ as $$
     e.spot_limit,
     e.ask_head_counts and e.allow_others,
     e.reply_by,
-    -- A one-time event moved to another day leaves its old day's answers behind.
-    coalesce(x.is_rsvp_enabled, e.is_rsvp_enabled)
-      and (e.recurrence_frequency is not null or x.id is not null
-           or (e.start_time at time zone o.timezone)::date = _occurrence_date),
-    coalesce(x.is_cancelled, false),
+    coalesce(x.is_rsvp_enabled, e.is_rsvp_enabled) and (x.id is not null or public.event_falls_on(e.id, _occurrence_date)),
+    case when x.id is not null then not x.is_cancelled else public.event_falls_on(e.id, _occurrence_date) end,
     case
       when x.id is not null then x.start_time
       when e.recurrence_frequency is null then e.start_time
@@ -175,7 +210,7 @@ as $$
 $$;
 
 comment on function public.event_date_facts(uuid, date) is
-  'Internal: what one date of an event is held to. The limit, whether it asks for others and the reply-by time are the event''s own; whether it asks for RSVPs, its start and whether it is cancelled are the date''s, when that date was edited on its own. No row for a date edited on its own named directly.';
+  'Internal: what one date of an event is held to. The limit, whether it asks for others and the reply-by time are the event''s own; whether it asks for RSVPs, its start and whether it is held at all are the date''s, when that date was edited on its own. A day the event no longer falls on is not held and takes no replies. No row for a date edited on its own named directly.';
 
 -- ── Who counts ──────────────────────────────────────────────────────────────
 create function public.event_yes_people(_event_id uuid, _occurrence_date date)
@@ -263,6 +298,20 @@ comment on function public.event_reply_counts(uuid, date) is
   'How many people are Going, the waiting list left out, and Maybe to one date of an event, for a non-pending member of its group; no row for anyone else. _event_id is the one-time event or the series. Never says how many answered Can''t go. Org resolved from auth.uid() only.';
 
 -- ── Moving in from the list ─────────────────────────────────────────────────
+create function public.event_can_move_in(_org_id uuid, _group_id uuid, _profile_id uuid)
+  returns boolean
+  language sql stable set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    join public.group_members gm on gm.org_id = p.org_id and gm.profile_id = p.id
+    where p.id = _profile_id and p.org_id = _org_id and p.role <> 'pending' and gm.group_id = _group_id);
+$$;
+
+comment on function public.event_can_move_in(uuid, uuid, uuid) is
+  'Internal: whether the waiting list moves this person in: in the event''s group and not Pending. Anyone else is skipped and takes no spot.';
+
 create function public.event_fill_spots(_event_id uuid, _occurrence_date date)
   returns void
   language plpgsql volatile security definer set search_path = ''
@@ -282,7 +331,7 @@ begin
   perform public.event_date_lock(_event_id, _occurrence_date);
 
   select * into _date from public.event_date_facts(_event_id, _occurrence_date);
-  if not found or not _date.rsvps_on or _date.is_cancelled or _date.starts_at <= pg_catalog.now() then
+  if not found or not _date.rsvps_on or not _date.is_held or _date.starts_at <= pg_catalog.now() then
     return;
   end if;
 
@@ -298,12 +347,7 @@ begin
     movable as (
       select w.profile_id, w.waiting_order, w.home
       from everyone w
-      join public.profiles p on p.id = w.profile_id and p.org_id = _date.org_id
-      where w.waiting_order > 0
-        and p.role <> 'pending'
-        and exists (
-          select 1 from public.group_members gm
-          where gm.org_id = _date.org_id and gm.group_id = _date.group_id and gm.profile_id = w.profile_id)
+      where w.waiting_order > 0 and public.event_can_move_in(_date.org_id, _date.group_id, w.profile_id)
     ),
     answers as (
       select m.waiting_order, pg_catalog.array_agg(m.profile_id) as people, pg_catalog.array_agg(distinct m.home) as homes
@@ -342,17 +386,14 @@ begin
       on told.org_id = moved.org_id
      and case when moved.has_login then told.id = moved.id else told.family_id = moved.family_id end
     where moved.org_id = _date.org_id and moved.id = any (_in)
-      and told.has_login and told.role <> 'pending'
-      and exists (
-        select 1 from public.group_members gm
-        where gm.org_id = _date.org_id and gm.group_id = _date.group_id and gm.profile_id = told.id)
+      and told.has_login and public.event_can_move_in(_date.org_id, _date.group_id, told.id)
     on conflict (event_id, occurrence_date, profile_id, recipient_id) where attempted_at is null do nothing;
   end loop;
 end;
 $$;
 
 comment on function public.event_fill_spots(uuid, date) is
-  'Internal: moves answers in from one date''s waiting list, in order, each only as a whole, and writes the notices owed: to the person, or to their household when they have no account. An answer too big for the free spots stays in front. Skips people who left the group or are Pending; they keep their number. Does nothing while RSVPs are off, once the date starts or is cancelled. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Called only by triggers.';
+  'Internal: moves answers in from one date''s waiting list, in order, each only as a whole, and writes the notices owed: to the person, or to their household when they have no account. An answer too big for the free spots stays in front. Skips people who left the group or are Pending; they keep their number. Does nothing while RSVPs are off, once the date starts, is cancelled or is one the event no longer falls on. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Called only by triggers.';
 
 -- ── An answer comes in ──────────────────────────────────────────────────────
 create function public.rsvps_admit()
@@ -553,18 +594,23 @@ begin
           _orders := _orders || _last;
         end if;
       end loop;
-    elsif _join is not null then
-      _waits := _waits || _home.people;
-      _orders := _orders || pg_catalog.array_fill(_join, array[pg_catalog.cardinality(_home.people)]);
     else
       _need := pg_catalog.cardinality(_home.people) + _others;
-      if _need <= _free then
+      -- An answer that waits because everyone on it is skipped takes no spots,
+      -- so whoever joins it is weighed as if it were theirs alone.
+      if _need <= _free and not exists (
+        select 1 from public.event_yes_people(_event_id, _occurrence_date) y
+        where y.waiting_order = _join and public.event_can_move_in(_date.org_id, _date.group_id, y.profile_id)
+      ) then
         _in := _in || _home.people;
         _free := _free - _need;
       else
-        _last := _last + 1;
+        if _join is null then
+          _last := _last + 1;
+          _join := _last;
+        end if;
         _waits := _waits || _home.people;
-        _orders := _orders || pg_catalog.array_fill(_last, array[pg_catalog.cardinality(_home.people)]);
+        _orders := _orders || pg_catalog.array_fill(_join, array[pg_catalog.cardinality(_home.people)]);
       end if;
     end if;
   end loop;
@@ -582,7 +628,7 @@ end;
 $$;
 
 comment on function public.event_place_answers(uuid, date) is
-  'Internal: gives each new Going on one date a spot or a number. A household with a spot keeps it, and each person it adds is weighed alone; one that waits is joined by whoever it adds. Otherwise its people and their others fit together or wait together at the end. Answers for every date join only a waiting answer for every date, and are weighed one person at a time beside anyone''s own Going, so write one household''s rows for a date in one statement. Raises SP001, with the spots left as its detail, when a household with a spot adds more others than fit. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id. Called only by rsvps_place().';
+  'Internal: gives each new Going on one date a spot or a number. A household with a spot keeps it, and each person it adds is weighed alone; one that waits is joined by whoever it adds, who has a spot instead when only skipped people wait there and there is room. Otherwise its people and their others fit together or wait together at the end. Answers for every date join only a waiting answer for every date, and are weighed one person at a time beside anyone''s own Going, so write one household''s rows for a date in one statement. Raises SP001, with the spots left as its detail, when a household with a spot adds more others than fit. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id. Called only by rsvps_place().';
 
 create function public.rsvps_place()
   returns trigger
@@ -667,14 +713,16 @@ end;
 $$;
 
 comment on function public.events_free_spots() is
-  'After a host changes a limit, what counts against it, whether RSVPs are asked for or when a date starts, moves in whoever now fits: on every date with a waiting list for an event''s own row, on that one date for a date edited on its own. SECURITY DEFINER because event_fill_spots() is granted to nobody. The org is the events row''s own.';
+  'After a host changes a limit, what counts against it, whether RSVPs are asked for, when a date starts or how the event repeats, moves in whoever now fits: on every date with a waiting list for an event''s own row, on that one date for a date edited on its own. SECURITY DEFINER because event_fill_spots() is granted to nobody. The org is the events row''s own.';
 
 create trigger events_free_spots_on_update
   after update on public.events
   for each row when (
-    (old.spot_limit, old.is_rsvp_enabled, old.ask_head_counts, old.allow_others, old.start_time, old.is_cancelled)
+    (old.spot_limit, old.is_rsvp_enabled, old.ask_head_counts, old.allow_others, old.start_time, old.is_cancelled,
+     old.recurrence_frequency, old.recurrence_interval, old.recurrence_end_mode, old.recurrence_count, old.recurrence_until)
     is distinct from
-    (new.spot_limit, new.is_rsvp_enabled, new.ask_head_counts, new.allow_others, new.start_time, new.is_cancelled))
+    (new.spot_limit, new.is_rsvp_enabled, new.ask_head_counts, new.allow_others, new.start_time, new.is_cancelled,
+     new.recurrence_frequency, new.recurrence_interval, new.recurrence_end_mode, new.recurrence_count, new.recurrence_until))
   execute function public.events_free_spots();
 
 create trigger events_free_spots_on_insert
@@ -1601,10 +1649,8 @@ begin
       join public.rsvps r
         on r.org_id = _org_id and r.event_id = n.event_id and r.occurrence_date = n.occurrence_date
        and r.user_id = n.profile_id and r.status = 'yes' and r.waiting_order is null
-      join public.profiles p on p.id = n.recipient_id and p.org_id = _org_id and p.role <> 'pending'
-      join public.group_members gm
-        on gm.org_id = _org_id and gm.group_id = f.group_id and gm.profile_id = n.recipient_id
-      where f.org_id = _org_id and not f.is_cancelled and f.starts_at > pg_catalog.now()
+      where f.org_id = _org_id and f.is_held and f.starts_at > pg_catalog.now()
+        and public.event_can_move_in(_org_id, f.group_id, n.recipient_id)
     );
 
   return query
@@ -1638,7 +1684,7 @@ end;
 $$;
 
 comment on function public.event_spot_notices_claim(uuid) is
-  'Claims one church''s unsent moved-in notices, at most 500, and returns what each says and to whom; one claimed over 10 minutes ago and never attempted is claimed again, until 20 hours after the move-in once its email is queued. Drops a notice once its date starts or is cancelled, the person no longer has the spot, or the recipient left the group or is Pending, and those attempted over 35 days ago. Tenant anchor: _org_id, matched on every row and against the event''s own org. service_role only.';
+  'Claims one church''s unsent moved-in notices, at most 500, and returns what each says and to whom; one claimed over 10 minutes ago and never attempted is claimed again, until 20 hours after the move-in once its email is queued. Drops a notice once its date starts, is cancelled or is one the event no longer falls on, the person no longer has the spot, or the recipient left the group or is Pending, and those attempted over 35 days ago. Tenant anchor: _org_id, matched on every row and against the event''s own org. service_role only.';
 
 create or replace function public.event_reminder_claim(
   _org_id uuid,
@@ -1717,7 +1763,9 @@ $$;
 revoke execute on function
   public.event_date_lock(uuid, date),
   public.event_answer_counts_lock(uuid, date, uuid),
+  public.event_falls_on(uuid, date),
   public.event_date_facts(uuid, date),
+  public.event_can_move_in(uuid, uuid, uuid),
   public.event_yes_people(uuid, date),
   public.event_going_people(uuid, date),
   public.event_set_people(uuid, date),
