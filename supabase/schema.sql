@@ -1822,6 +1822,44 @@ COMMENT ON FUNCTION "public"."email_quota_consume"("_org_id" "uuid", "_n" intege
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+  _id uuid := (_event ->> 'id')::uuid;
+  _columns text;
+  _changes text;
+begin
+  select pg_catalog.string_agg(pg_catalog.format('%I', k), ', '),
+         pg_catalog.string_agg(pg_catalog.format('%1$I = excluded.%1$I', k), ', ')
+    into _columns, _changes
+  from pg_catalog.jsonb_object_keys(_event) k;
+  -- Only the columns sent, so the rest keep their defaults.
+  execute pg_catalog.format(
+    'insert into public.events (%1$s) select %1$s from pg_catalog.jsonb_populate_record(null::public.events, $1)
+     on conflict (id) do update set %2$s', _columns, _changes) using _event;
+
+  -- What is stored stands as what was read: this form is the only one that has the event.
+  perform public.event_questions_save(_id, _questions, (
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'id', q.id, 'kind', q.kind, 'prompt', q.prompt, 'is_required', q.is_required,
+        'choices', (select coalesce(pg_catalog.jsonb_agg(
+                        pg_catalog.jsonb_build_object('id', c.id, 'label', c.label) order by c.position), '[]')
+                    from public.event_question_choices c where c.question_id = q.id)
+      ) order by q.position), '[]')
+    from public.event_questions q where q.event_id = _id));
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") IS 'Adds an event with its questions, both or neither: one without them would take Going with no required answer. Runs as the caller, so the policies and triggers on events and its questions decide, as for a direct insert. Raises what they and event_questions_save() raise.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_answer_counts_check"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1939,12 +1977,100 @@ COMMENT ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_ev
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_answer_counts_trim_choices"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  delete from public.event_others_choices o
+  where o.org_id = new.org_id and o.counts_id = new.id
+    and o.question_id in (
+      select s.question_id from public.event_others_choices s
+      where s.org_id = new.org_id and s.counts_id = new.id
+      group by s.question_id
+      having sum(s.people) > new.others_adults + new.others_kids);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_answer_counts_trim_choices"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_answer_counts_trim_choices"() IS 'After a set''s others coming go down, deletes its choices for each question that now has more than that. SECURITY DEFINER because it writes a table no member can. The org is the row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_answered_questions"("_event_id" "uuid") RETURNS "uuid"[]
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(pg_catalog.array_agg(q.id), '{}')
+  from public.event_questions q
+  where q.event_id = _event_id
+    and q.org_id = public.app_request_org_id()
+    and public.can_manage_event(_event_id)
+    and public.event_question_answered(q.id);
+$$;
+
+
+ALTER FUNCTION "public"."event_answered_questions"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_answered_questions"("_event_id" "uuid") IS 'The questions of an event that someone has answered, for someone who can manage it; empty for anyone else. SECURITY DEFINER because a household''s others'' choices are hidden from hosts. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("family_id" "uuid", "profile_id" "uuid", "choice_id" "uuid", "people" smallint)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select s.family_id, s.profile_id, o.choice_id, o.people
+  from public.event_attendee_sets(_event_id, _occurrence_date) s
+  join public.event_others_choices o on o.counts_id = s.counts_id
+  join public.events e on e.id = _event_id and e.org_id = o.org_id
+  where e.allow_others;
+$$;
+
+
+ALTER FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") IS 'The choices of each household''s others coming to one date, under the same household or person as event_attendee_counts(), for someone who can manage the event; no rows for anyone else. Org resolved from auth.uid() only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("family_id" "uuid", "profile_id" "uuid", "others_adults" smallint, "others_kids" smallint, "childcare_kids" smallint)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
+  select
+    s.family_id,
+    s.profile_id,
+    case when e.allow_others then c.others_adults else 0 end::smallint,
+    case when e.allow_others then c.others_kids else 0 end::smallint,
+    case when e.ask_childcare
+      then least(c.childcare_kids, s.going_kids + case when e.allow_others then c.others_kids else 0 end)
+      else 0 end::smallint
+  from public.event_attendee_sets(_event_id, _occurrence_date) s
+  join public.event_answer_counts c on c.id = s.counts_id
+  join public.events e on e.id = c.event_id and e.org_id = c.org_id;
+$$;
+
+
+ALTER FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") IS 'The others coming and childcare of each household Going to one date, as they count now, for someone who can manage the event; no rows for anyone else, for an event that does not ask for head counts or for a date edited on its own. Each set comes once: under its household when someone of it who is not hidden has a row in the caller''s list, else under one hidden person''s profile_id with no household, and not at all when nobody of it has a row. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("counts_id" "uuid", "family_id" "uuid", "profile_id" "uuid", "going_kids" integer)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
   with event as (
-    select e.org_id, e.group_id, e.allow_others, e.ask_childcare
+    select e.org_id, e.group_id
     from public.events e
     where e.id = _event_id
       and e.org_id = public.app_request_org_id()
@@ -1969,18 +2095,15 @@ CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", 
     join public.profiles p on p.id = g.profile_id and p.org_id = event.org_id
   )
   select
+    c.id,
     case when under.is_unlisted then null else c.family_id end,
     case when under.is_unlisted then under.profile_id else c.profile_id end,
-    case when event.allow_others then c.others_adults else 0 end::smallint,
-    case when event.allow_others then c.others_kids else 0 end::smallint,
-    case when event.ask_childcare
-      then least(c.childcare_kids, behind.kids + case when event.allow_others then c.others_kids else 0 end)
-      else 0 end::smallint
+    behind.kids
   from event
   join public.event_answer_counts c
     on c.org_id = event.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
   cross join lateral (
-    select count(*) filter (where g.is_child) as kids
+    select (count(*) filter (where g.is_child))::int as kids
     from going g
     where case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
                else g.family_id = c.family_id end
@@ -1997,10 +2120,81 @@ CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", 
 $$;
 
 
-ALTER FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+ALTER FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") IS 'The others coming and childcare of each household Going to one date, as they count now, for someone who can manage the event; no rows for anyone else, for an event that does not ask for head counts or for a date edited on its own. Each set comes once: under its household when someone of it who is not hidden has a row in the caller''s list, else under one hidden person''s profile_id with no household, and not at all when nobody of it has a row. Org resolved from auth.uid() only.';
+COMMENT ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: each household''s set for one date with the entry of the caller''s list it goes under, for someone who can manage the event. Read by event_attendee_counts() and event_attendee_choices(), so the two always agree.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("choice_id" "uuid", "people" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with event as (
+    select e.org_id, e.ask_head_counts and e.allow_others as asks_others
+    from public.events e
+    where e.id = _event_id
+      and e.org_id = public.app_request_org_id()
+      and public.can_manage_event(e.id)
+      and e.series_id is null
+  ),
+  going as (
+    select g.profile_id, g.family_id
+    from event cross join public.event_going_people(_event_id, _occurrence_date) g
+  ),
+  chosen as (
+    select a.choice_id, 1 as people
+    from event
+    join public.event_choice_answers a
+      on a.org_id = event.org_id and a.event_id = _event_id and a.occurrence_date = _occurrence_date
+    join going g on g.profile_id = a.profile_id
+    union all
+    select o.choice_id, o.people
+    from event
+    join public.event_answer_counts c
+      on c.org_id = event.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+    join public.event_others_choices o on o.counts_id = c.id and o.org_id = c.org_id
+    where event.asks_others
+      and exists (
+        select 1 from going g
+        where case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+                   else g.family_id = c.family_id end)
+  )
+  select chosen.choice_id, sum(chosen.people)::int from chosen group by chosen.choice_id;
+$$;
+
+
+ALTER FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") IS 'How many of the people coming to one date have each choice, others coming included, for someone who can manage the event; no rows for anyone else. A choice nobody has is left out. Who counts is event_going_people()''s to say. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("profile_id" "uuid", "food_needs" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select f.profile_id, f.food_needs
+  from public.events e
+  cross join public.event_going_people(_event_id, _occurrence_date) g
+  join public.event_answer_food_needs f
+    on f.org_id = e.org_id and f.event_id = e.id
+   and f.occurrence_date = _occurrence_date and f.profile_id = g.profile_id
+  where e.id = _event_id
+    and e.org_id = public.app_request_org_id()
+    and public.can_manage_event(e.id)
+    and e.series_id is null
+    and e.ask_food_needs
+    and f.food_needs is not null;
+$$;
+
+
+ALTER FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") IS 'The food needs of each person coming to one date, for someone who can manage the event; no rows for anyone else, or while the event does not ask. Who counts is event_going_people()''s to say. Org resolved from auth.uid() only.';
 
 
 
@@ -2101,6 +2295,29 @@ COMMENT ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occ
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) RETURNS "uuid"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(pg_catalog.array_agg(e.id), '{}')
+  from public.events e
+  where e.org_id = public.app_request_org_id()
+    and e.group_id = any (_group_ids)
+    and e.series_id is null
+    and (e.ask_food_needs or exists (
+      select 1 from public.event_questions q
+      where q.event_id = e.id and q.org_id = e.org_id and q.is_required
+    ));
+$$;
+
+
+ALTER FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) IS 'The events of these groups whose Going needs the answer form: a required question, or food needs. Root rows only, so compare with the event a reply names. Runs as the caller.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_is_root"("_event_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -2116,6 +2333,228 @@ ALTER FUNCTION "public"."event_is_root"("_event_id" "uuid") OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."event_is_root"("_event_id" "uuid") IS 'True when the event is in the caller''s church and is not one date of a repeating event. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_question_answered"("_question_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select exists (select 1 from public.event_short_answers a where a.question_id = _question_id)
+    or exists (select 1 from public.event_choice_answers a where a.question_id = _question_id)
+    or exists (select 1 from public.event_others_choices a where a.question_id = _question_id);
+$$;
+
+
+ALTER FUNCTION "public"."event_question_answered"("_question_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_question_answered"("_question_id" "uuid") IS 'Internal: whether anyone has answered a question, on any date.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_question_choices_lock"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- Waits out an answer being saved. No row means the question, or the church,
+  -- is being deleted and takes its choices along.
+  perform 1
+  from public.event_questions q
+  join public.organizations o on o.id = q.org_id
+  where q.id = old.question_id and q.org_id = old.org_id
+  for update of q;
+  if found and public.event_question_answered(old.question_id) then
+    raise exception 'people have answered this question' using errcode = 'EQ001';
+  end if;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_question_choices_lock"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_question_choices_lock"() IS 'Refuses to delete a choice once its question is answered (EQ001), except when the question itself is going. SECURITY DEFINER because a host has no right to every answer row it checks; it writes nothing. The org is the row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_questions_lock"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if public.event_question_answered(old.id) then
+    raise exception 'people have answered this question' using errcode = 'EQ001';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_questions_lock"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_questions_lock"() IS 'Refuses a new kind, or optional to required, once a question is answered (EQ001). SECURITY DEFINER because a host changes a question without a right to every answer row it is checked against; it reads only answers to the row''s own id and writes nothing. The org is the row''s own (org_id is not updatable).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _asked int := pg_catalog.jsonb_array_length(_questions);
+  _saved int;
+  _kept uuid[] := array(select (q ->> 'id')::uuid from pg_catalog.jsonb_array_elements(_questions) q);
+  _kept_choices uuid[] := array(
+    select (c ->> 'id')::uuid
+    from pg_catalog.jsonb_array_elements(_questions) q
+    cross join pg_catalog.jsonb_array_elements(coalesce(q -> 'choices', '[]')) c);
+  _stored uuid[] := array(select (q ->> 'id')::uuid from pg_catalog.jsonb_array_elements(_read) q);
+  _stored_choices uuid[] := array(
+    select (c ->> 'id')::uuid
+    from pg_catalog.jsonb_array_elements(_read) q
+    cross join pg_catalog.jsonb_array_elements(coalesce(q -> 'choices', '[]')) c);
+  _removed uuid[] := array(select s from pg_catalog.unnest(_stored) s where s <> all (_kept));
+begin
+  if not (public.event_is_root(_event_id) and public.can_manage_event(_event_id)) then
+    raise exception 'only a host can change what an event asks' using errcode = '42501';
+  end if;
+  perform 1 from public.event_questions q where q.event_id = _event_id order by q.id for update;
+
+  -- Another host added a question or choice this form never showed, or deleted one it
+  -- still holds, which the insert below would bring back without its answers.
+  if exists (
+    select 1 from public.event_questions q
+    where q.event_id = _event_id and q.id <> all (_stored) and q.id <> all (_kept)
+  ) or exists (
+    select 1 from pg_catalog.unnest(_stored) s
+    where s = any (_kept)
+      and not exists (select 1 from public.event_questions q where q.id = s and q.event_id = _event_id)
+  ) or exists (
+    select 1 from public.event_question_choices c
+    join public.event_questions q on q.id = c.question_id
+    where q.event_id = _event_id and c.id <> all (_stored_choices) and c.id <> all (_kept_choices)
+  ) or exists (
+    select 1 from pg_catalog.unnest(_stored_choices) s
+    where s = any (_kept_choices)
+      and not exists (select 1 from public.event_question_choices c where c.id = s)
+  ) then
+    raise exception 'the questions changed since they were read' using errcode = 'EQ003';
+  end if;
+
+  -- Another host reworded or reordered something this form read, which the upsert below
+  -- would put back. What this save sends passes too: a save whose reply was lost has landed.
+  -- Order is compared, not position: a question deleted on its own leaves a gap.
+  if exists (
+    select 1
+    from public.event_questions q
+    join pg_catalog.jsonb_array_elements(_read) r on (r ->> 'id')::uuid = q.id
+    where q.event_id = _event_id and not exists (
+      select 1 from pg_catalog.jsonb_array_elements(_read || _questions) v
+      where (v ->> 'id')::uuid = q.id and v ->> 'kind' = q.kind
+        and pg_catalog.btrim(v ->> 'prompt') = q.prompt
+        and coalesce((v ->> 'is_required')::boolean, false) = q.is_required)
+  ) or exists (
+    select 1
+    from public.event_question_choices c
+    join public.event_questions q on q.id = c.question_id
+    where q.event_id = _event_id and c.id = any (_stored_choices) and not exists (
+      select 1
+      from pg_catalog.jsonb_array_elements(_read || _questions) v
+      cross join pg_catalog.jsonb_array_elements(coalesce(v -> 'choices', '[]')) x
+      where (x ->> 'id')::uuid = c.id and pg_catalog.btrim(x ->> 'label') = c.label)
+  ) or exists (
+    select 1 from public.event_questions held
+    where held.event_id = _event_id and held.id = any (_stored)
+    having pg_catalog.count(*) > 0 and pg_catalog.array_agg(held.id order by held.position) is distinct from
+             array(select s from pg_catalog.unnest(_stored) with ordinality u (s, n)
+                   where exists (select 1 from public.event_questions q where q.id = s and q.event_id = _event_id)
+                   order by n)
+       and pg_catalog.array_agg(held.id order by held.position) is distinct from
+             array(select k from pg_catalog.unnest(_kept) with ordinality u (k, n)
+                   where k = any (_stored)
+                     and exists (select 1 from public.event_questions q where q.id = k and q.event_id = _event_id)
+                   order by n)
+  ) or exists (
+    select 1
+    from public.event_question_choices c
+    join public.event_questions q on q.id = c.question_id
+    where q.event_id = _event_id and c.id = any (_stored_choices)
+    group by c.question_id
+    having pg_catalog.array_agg(c.id order by c.position) is distinct from
+             array(select s from pg_catalog.unnest(_stored_choices) with ordinality u (s, n)
+                   where exists (select 1 from public.event_question_choices x where x.id = s and x.question_id = c.question_id)
+                   order by n)
+       and pg_catalog.array_agg(c.id order by c.position) is distinct from
+             array(select k from pg_catalog.unnest(_kept_choices) with ordinality u (k, n)
+                   where k = any (_stored_choices)
+                     and exists (select 1 from public.event_question_choices x where x.id = k and x.question_id = c.question_id)
+                   order by n)
+  ) then
+    raise exception 'the questions changed since they were read' using errcode = 'EQ003';
+  end if;
+
+  -- A form opened before anyone answered must not drop answers unasked.
+  if _removed operator(pg_catalog.&&) public.event_answered_questions(_event_id) then
+    raise exception 'people have answered this question' using errcode = 'EQ002';
+  end if;
+  delete from public.event_questions q where q.event_id = _event_id and q.id = any (_removed);
+
+  if exists (
+    select 1 from pg_catalog.jsonb_array_elements(_questions) q
+    where q ->> 'kind' = 'choice' and pg_catalog.jsonb_array_length(coalesce(q -> 'choices', '[]')) = 0
+  ) then
+    raise exception 'a question to choose from needs a choice' using errcode = '22023';
+  end if;
+
+  insert into public.event_questions (id, event_id, kind, prompt, is_required, position)
+  select (q.value ->> 'id')::uuid, _event_id, q.value ->> 'kind', pg_catalog.btrim(q.value ->> 'prompt'),
+         coalesce((q.value ->> 'is_required')::boolean, false), q.ordinality
+  from pg_catalog.jsonb_array_elements(_questions) with ordinality q
+  on conflict (id) do update
+    set kind = excluded.kind, prompt = excluded.prompt,
+        is_required = excluded.is_required, position = excluded.position
+    where event_questions.event_id = _event_id;
+  get diagnostics _saved = row_count;
+  if _saved <> _asked then
+    raise exception 'a question belongs to another event' using errcode = '42501';
+  end if;
+
+  delete from public.event_question_choices c
+  using pg_catalog.jsonb_array_elements(_questions) q
+  where c.question_id = (q ->> 'id')::uuid
+    and (q ->> 'kind' <> 'choice' or not exists (
+      select 1 from pg_catalog.jsonb_array_elements(q -> 'choices') kept
+      where (kept ->> 'id')::uuid = c.id
+    ));
+
+  select count(*) into _asked
+  from pg_catalog.jsonb_array_elements(_questions) q
+  cross join pg_catalog.jsonb_array_elements(q -> 'choices') c
+  where q ->> 'kind' = 'choice';
+  insert into public.event_question_choices (id, question_id, label, position)
+  select (c.value ->> 'id')::uuid, (q ->> 'id')::uuid, pg_catalog.btrim(c.value ->> 'label'), c.ordinality
+  from pg_catalog.jsonb_array_elements(_questions) q
+  cross join pg_catalog.jsonb_array_elements(q -> 'choices') with ordinality c
+  where q ->> 'kind' = 'choice'
+  on conflict (id) do update
+    set label = excluded.label, position = excluded.position
+    where event_question_choices.question_id = excluded.question_id;
+  get diagnostics _saved = row_count;
+  if _saved <> _asked then
+    raise exception 'a choice belongs to another question' using errcode = '42501';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") IS 'Stores an event''s questions and choices in the order given and deletes each question and choice of _read left out of them, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when an answered one is left out (delete its row to confirm), EQ003 when a question or choice was added, deleted, reworded or reordered since _read, 22023 for a "Choose one" question with no choice, 23514 past a limit, 23505 when another host adds one at the same moment.';
 
 
 
@@ -2244,6 +2683,45 @@ ALTER FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date")
 
 
 COMMENT ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") IS 'How many people answered Going and Maybe to one date of an event, for a non-pending member of its group; no row for anyone else. _event_id is the one-time event or the series. Never says how many answered Can''t go. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _writers uuid[];
+begin
+  -- Two people clearing at once would each still see the other's answer.
+  perform public.event_answer_counts_lock(_event_id, _occurrence_date, coalesce(_family_id, _profile_id));
+
+  select pg_catalog.array_agg(p.id) into _writers
+  from public.profiles p
+  where p.org_id = _org_id
+    and case when _family_id is null then p.id = _profile_id else p.family_id = _family_id end;
+
+  if exists (
+    select 1 from public.rsvps r
+    where r.org_id = _org_id and r.event_id = _event_id
+      and r.occurrence_date = _occurrence_date and r.user_id = any (_writers)
+  ) then
+    return;
+  end if;
+  delete from public.event_answer_notes n
+  where n.org_id = _org_id and n.event_id = _event_id
+    and n.occurrence_date = _occurrence_date and n.profile_id = any (_writers);
+  delete from public.event_short_answers a
+  where a.org_id = _org_id and a.event_id = _event_id
+    and a.occurrence_date = _occurrence_date and a.profile_id = any (_writers);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") IS 'Internal: deletes the notes and short answers of one household, or one person with none, for a date once nobody of it has an answer left. Called only by the triggers on rsvps and profiles, which pass the org and household of their own rows.';
 
 
 
@@ -4969,6 +5447,8 @@ declare
   _member uuid;
   _account uuid;
   _keys text[];
+  _moved_events uuid[];
+  _moved_dates date[];
 begin
   -- The member is locked before the request, the order
   -- member_without_account_link_request() takes them in, so the two cannot
@@ -5047,11 +5527,29 @@ begin
   where r.org_id = _org and r.profile_id = _member
   on conflict on constraint supper_replies_pkey do nothing;
 
-  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
-  select _org, r.event_id, _account, r.status, r.occurrence_date
-  from public.rsvps r
-  where r.org_id = _org and r.user_id = _member
-  on conflict (event_id, user_id, occurrence_date) do nothing;
+  with moved as (
+    insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+    select _org, r.event_id, _account, r.status, r.occurrence_date
+    from public.rsvps r
+    where r.org_id = _org and r.user_id = _member
+    on conflict (event_id, user_id, occurrence_date) do nothing
+    returning event_id, occurrence_date
+  )
+  select coalesce(array_agg(m.event_id), '{}'), coalesce(array_agg(m.occurrence_date), '{}')
+    into _moved_events, _moved_dates
+  from moved m;
+
+  insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
+  select _org, f.event_id, f.occurrence_date, _account, f.food_needs
+  from public.event_answer_food_needs f
+  join unnest(_moved_events, _moved_dates) as moved (event_id, occurrence_date) using (event_id, occurrence_date)
+  where f.org_id = _org and f.profile_id = _member;
+
+  insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
+  select _org, a.event_id, a.question_id, a.choice_id, a.occurrence_date, _account
+  from public.event_choice_answers a
+  join unnest(_moved_events, _moved_dates) as moved (event_id, occurrence_date) using (event_id, occurrence_date)
+  where a.org_id = _org and a.profile_id = _member;
 
   insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
   select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
@@ -5090,7 +5588,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
@@ -6377,6 +6875,43 @@ ALTER FUNCTION "public"."profile_photo_version"("_key" "text") OWNER TO "postgre
 
 
 COMMENT ON FUNCTION "public"."profile_photo_version"("_key" "text") IS 'The storage version of the avatars object at _key, which changes with every upload to that key; null when there is none.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."profiles_clear_words"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _set record;
+begin
+  for _set in
+    select w.event_id, w.occurrence_date, w.family_id, w.holder
+    from (
+      select n.event_id, n.occurrence_date, p.family_id, coalesce(p.family_id, p.id) as holder
+      from public.event_answer_notes n
+      join public.profiles p on p.id = n.profile_id and p.org_id = n.org_id
+      where n.org_id = old.org_id and (p.family_id = old.family_id or p.id = old.id)
+      union
+      select a.event_id, a.occurrence_date, p.family_id, coalesce(p.family_id, p.id)
+      from public.event_short_answers a
+      join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
+      where a.org_id = old.org_id and (p.family_id = old.family_id or p.id = old.id)
+    ) w
+    order by w.event_id, w.occurrence_date, w.holder
+  loop
+    perform public.event_words_settle(
+      old.org_id, _set.event_id, _set.occurrence_date, _set.family_id, _set.holder);
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_clear_words"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profiles_clear_words"() IS 'After a person is deleted or changes household, deletes the notes and short answers their old household, and they themselves, no longer have any answer beside. SECURITY DEFINER because it deletes rows of other people that no member can. The org and the old household are the profiles row''s own.';
 
 
 
@@ -9277,6 +9812,193 @@ COMMENT ON FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_group
 
 
 
+CREATE OR REPLACE FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text" DEFAULT NULL::"text", "_short_answers" "jsonb" DEFAULT '[]'::"jsonb", "_people" "jsonb" DEFAULT '[]'::"jsonb", "_others_adults" smallint DEFAULT NULL::smallint, "_others_kids" smallint DEFAULT NULL::smallint, "_childcare_kids" smallint DEFAULT NULL::smallint, "_others_choices" "jsonb" DEFAULT NULL::"jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_current_org_id();
+  _me uuid := auth.uid();
+  _family uuid;
+  _asks_food boolean;
+  _asks_others boolean;
+  _said text := nullif(pg_catalog.btrim(_note, E' \t\r\n'), '');
+  _counts_id uuid;
+  _others int;
+begin
+  if _status is null then
+    raise exception 'clearing a reply says nothing with it' using errcode = '22023';
+  end if;
+  if _others_choices is not null and _status <> 'yes' then
+    raise exception 'only a Going answer has counts' using errcode = '22023';
+  end if;
+
+  perform public.rsvp_set_for(
+    _event_id, _occurrence_date, _profile_ids, _status, _others_adults, _others_kids, _childcare_kids);
+
+  if exists (
+    select 1 from pg_catalog.jsonb_array_elements(_people) p
+    where ((p ->> 'profile_id')::uuid = any (_profile_ids)) is not true
+  ) then
+    raise exception 'an answer is only for the people it names' using errcode = '42501';
+  end if;
+
+  select e.ask_food_needs, e.ask_head_counts and e.allow_others into _asks_food, _asks_others
+  from public.events e
+  where e.id = _event_id and e.org_id = _org;
+
+  -- Holds off a host's change to what is asked until this is saved.
+  perform 1 from public.event_questions q
+  where q.org_id = _org and q.event_id = _event_id
+  order by q.id
+  for share;
+
+  _family := public.current_family_id();
+  perform public.event_answer_counts_lock(_event_id, _occurrence_date, coalesce(_family, _me));
+
+  -- The writer's own words, as given.
+  if _said is null then
+    delete from public.event_answer_notes n
+    where n.org_id = _org and n.event_id = _event_id
+      and n.occurrence_date = _occurrence_date and n.profile_id = _me;
+  else
+    insert into public.event_answer_notes (org_id, event_id, occurrence_date, profile_id, note)
+    values (_org, _event_id, _occurrence_date, _me, _said)
+    on conflict (event_id, occurrence_date, profile_id) do update set note = excluded.note;
+  end if;
+
+  -- Only the questions sent: a form read before one was added never showed its answer.
+  delete from public.event_short_answers a
+  where a.org_id = _org and a.event_id = _event_id
+    and a.occurrence_date = _occurrence_date and a.profile_id = _me
+    and a.question_id in (
+      select (given ->> 'question_id')::uuid from pg_catalog.jsonb_array_elements(_short_answers) given);
+  insert into public.event_short_answers (org_id, event_id, question_id, occurrence_date, profile_id, answer)
+  select distinct on (q.id) _org, _event_id, q.id, _occurrence_date, _me,
+         pg_catalog.btrim(a ->> 'answer', E' \t\r\n')
+  from pg_catalog.jsonb_array_elements(_short_answers) a
+  join public.event_questions q
+    on q.id = (a ->> 'question_id')::uuid and q.org_id = _org and q.event_id = _event_id
+   and q.kind = 'short_answer'
+  where pg_catalog.btrim(a ->> 'answer', E' \t\r\n') <> '';
+
+  -- The caller's own food needs and choices as given; an empty one for anyone
+  -- else keeps what is stored, since the form never shows it. No food_needs at
+  -- all is a form that didn't ask, not a person who saved it empty.
+  if _asks_food then
+    insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
+    select distinct on (given.person) _org, _event_id, _occurrence_date, given.person, given.food_needs
+    from (
+      select (p ->> 'profile_id')::uuid as person, p ? 'food_needs' as asked,
+             nullif(pg_catalog.btrim(p ->> 'food_needs', E' \t\r\n'), '') as food_needs
+      from pg_catalog.jsonb_array_elements(_people) p
+    ) given
+    where (given.person = _me and given.asked) or given.food_needs is not null
+    on conflict (event_id, occurrence_date, profile_id) do update set food_needs = excluded.food_needs;
+  end if;
+
+  delete from public.event_choice_answers a
+  where a.org_id = _org and a.event_id = _event_id
+    and a.occurrence_date = _occurrence_date and a.profile_id = _me
+    and a.question_id in (
+      select (given ->> 'question_id')::uuid
+      from pg_catalog.jsonb_array_elements(_people) p
+      cross join pg_catalog.jsonb_array_elements(coalesce(p -> 'choices', '[]')) given
+      where (p ->> 'profile_id')::uuid = _me);
+  insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
+  select distinct on (c.question_id, (p ->> 'profile_id')::uuid)
+         _org, _event_id, c.question_id, c.id, _occurrence_date, (p ->> 'profile_id')::uuid
+  from pg_catalog.jsonb_array_elements(_people) p
+  cross join pg_catalog.jsonb_array_elements(coalesce(p -> 'choices', '[]')) given
+  join public.event_question_choices c
+    on c.id = (given ->> 'choice_id')::uuid and c.question_id = (given ->> 'question_id')::uuid and c.org_id = _org
+  join public.event_questions q
+    on q.id = c.question_id and q.org_id = _org and q.event_id = _event_id and q.kind = 'choice'
+  on conflict (question_id, occurrence_date, profile_id) do update set choice_id = excluded.choice_id;
+
+  if _status = 'yes' and exists (
+    select 1
+    from public.event_questions q
+    where q.org_id = _org and q.event_id = _event_id and q.is_required
+      and case q.kind
+        when 'short_answer' then not exists (
+          select 1 from public.event_short_answers a
+          where a.question_id = q.id and a.occurrence_date = _occurrence_date and a.profile_id = _me)
+        else exists (
+          select 1 from pg_catalog.unnest(_profile_ids) as person
+          where not exists (
+            select 1 from public.event_choice_answers a
+            where a.question_id = q.id and a.occurrence_date = _occurrence_date and a.profile_id = person))
+        end
+  ) then
+    raise exception 'a required question has no answer' using errcode = 'EA001';
+  end if;
+
+  -- Left alone when neither is sent: that form doesn't ask for others.
+  if num_nonnulls(_others_adults, _others_kids, _others_choices) = 0 then
+    return;
+  end if;
+  if not _asks_others then
+    if pg_catalog.jsonb_array_length(coalesce(_others_choices, '[]')) > 0 then
+      raise exception 'this event does not ask for others coming' using errcode = '22023';
+    end if;
+    return;
+  end if;
+
+  select c.id, c.others_adults + c.others_kids into _counts_id, _others
+  from public.event_answer_counts c
+  where c.org_id = _org and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+    and case when _family is null then c.profile_id = _me else c.family_id = _family end;
+  _others := coalesce(_others, 0);
+
+  if exists (
+    select 1
+    from pg_catalog.jsonb_array_elements(_others_choices) given
+    join public.event_question_choices c on c.id = (given ->> 'choice_id')::uuid and c.org_id = _org
+    join public.event_questions q on q.id = c.question_id and q.org_id = _org and q.event_id = _event_id
+    group by q.id
+    having sum((given ->> 'people')::int) > _others
+  ) then
+    raise exception 'more choices than others coming' using errcode = 'EA003';
+  end if;
+
+  if _others_choices is not null and _counts_id is not null then
+    delete from public.event_others_choices o
+    where o.org_id = _org and o.counts_id = _counts_id
+      and o.question_id in (
+        select c.question_id
+        from pg_catalog.jsonb_array_elements(_others_choices) given
+        join public.event_question_choices c on c.id = (given ->> 'choice_id')::uuid and c.org_id = _org);
+    insert into public.event_others_choices (org_id, counts_id, question_id, choice_id, people)
+    select _org, _counts_id, q.id, c.id, (given ->> 'people')::smallint
+    from pg_catalog.jsonb_array_elements(_others_choices) given
+    join public.event_question_choices c on c.id = (given ->> 'choice_id')::uuid and c.org_id = _org
+    join public.event_questions q
+      on q.id = c.question_id and q.org_id = _org and q.event_id = _event_id and q.kind = 'choice'
+    where (given ->> 'people')::int <> 0;
+  end if;
+
+  -- The triggers keep the stored choices from passing the stored others.
+  if exists (
+    select 1 from public.event_questions q
+    where q.org_id = _org and q.event_id = _event_id and q.kind = 'choice' and q.is_required
+      and _others > (
+        select coalesce(sum(o.people), 0) from public.event_others_choices o
+        where o.org_id = _org and o.counts_id = _counts_id and o.question_id = q.id)
+  ) then
+    raise exception 'others coming have no choice' using errcode = 'EA002';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") IS 'Saves an answer through rsvp_set_for(), which makes every check on the caller, the event and the people named, and with it what is said to the hosts: the caller''s own note and short answers as given, named or not; the caller''s own food needs and choices as given when named; anyone else''s only when filled in; and the others'' choices when sent. Only the questions sent are replaced: one sent with an empty answer, a null choice_id or no people is emptied, and one left out keeps what is stored. All of it or none. Tenant anchor: the caller''s own profiles row; every row read or written carries that org_id. Raises EA001 for Going without a required answer, EA002 for too few others'' choices on a required question, EA003 for too many on any, 42501 for values for someone not named, 22023 for no status, and what rsvp_set_for() raises. An answer to a question or choice deleted since is dropped. The only path that writes any of these answer tables.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text" DEFAULT NULL::"text") RETURNS "text"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -9432,6 +10154,41 @@ ALTER FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "d
 
 
 COMMENT ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) IS 'Sets or clears (no _status) the reply of each named person to one date of an event, and on a Going reply the others coming and childcare of the caller''s own household, or of the caller when they have none; a count left out keeps its value. All of it is saved or none. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for no people, no date, counts on another answer or a date edited on its own, HC002 for a sent childcare number above the kids coming, and what event_answer_counts_check() raises. The only path that writes another person''s rsvps row or any counts.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvps_clear_words"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _family uuid;
+begin
+  select p.family_id into _family
+  from public.profiles p
+  where p.id = old.user_id and p.org_id = old.org_id;
+  -- Deleted with their profile: profiles_clear_words() has the household.
+  if not found then
+    return null;
+  end if;
+  delete from public.event_answer_notes n
+  where n.org_id = old.org_id and n.event_id = old.event_id
+    and n.occurrence_date = old.occurrence_date and n.profile_id = old.user_id;
+  delete from public.event_short_answers a
+  where a.org_id = old.org_id and a.event_id = old.event_id
+    and a.occurrence_date = old.occurrence_date and a.profile_id = old.user_id;
+  if _family is not null then
+    perform public.event_words_settle(old.org_id, old.event_id, old.occurrence_date, _family, old.user_id);
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvps_clear_words"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvps_clear_words"() IS 'After an answer is cleared, by any path, deletes that person''s note and short answers for the date, and those of their household once nobody in it has an answer left. SECURITY DEFINER because it deletes rows of other people that no member can. The org is the rsvps row''s own, the household the profiles row''s in that org.';
 
 
 
@@ -12335,6 +13092,42 @@ COMMENT ON TABLE "public"."event_answer_counts" IS 'Others coming and childcare 
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_answer_food_needs" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "food_needs" "text",
+    CONSTRAINT "event_answer_food_needs_check" CHECK ((("btrim"("food_needs") <> ''::"text") AND ("char_length"("food_needs") <= 500)))
+);
+
+
+ALTER TABLE "public"."event_answer_food_needs" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_answer_food_needs" IS 'One person''s food needs for one date of an event. Null means they saved the field empty, so it is not filled in from Supper club again. Gone with their answer.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_answer_notes" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "note" "text" NOT NULL,
+    CONSTRAINT "event_answer_notes_note_check" CHECK ((("btrim"("note") <> ''::"text") AND ("char_length"("note") <= 500)))
+);
+
+
+ALTER TABLE "public"."event_answer_notes" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_answer_notes" IS 'A note to the hosts of one date of an event, one per writer, who may have no answer of their own. Keyed like rsvps. Written only by rsvp_answer_set(); gone when the writer''s answer is cleared, or the last one in their household.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_calendars" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "name" "text" NOT NULL,
@@ -12350,6 +13143,24 @@ CREATE TABLE IF NOT EXISTS "public"."event_calendars" (
 ALTER TABLE "public"."event_calendars" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_choice_answers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "question_id" "uuid" NOT NULL,
+    "choice_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "profile_id" "uuid" NOT NULL
+);
+
+
+ALTER TABLE "public"."event_choice_answers" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_choice_answers" IS 'One person''s choice for a "Choose one" question on one date of an event. Gone with their answer.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_hosts" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "event_id" "uuid" NOT NULL,
@@ -12363,6 +13174,63 @@ ALTER TABLE "public"."event_hosts" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."event_hosts" IS 'The co-hosts of an event, on its root row, so they co-host every date of a repeating event. The person who made it is events.created_by and has no row here. Leaving the group removes the row. Decide access only through can_manage_event() and can_delete_event().';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_others_choices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "counts_id" "uuid" NOT NULL,
+    "question_id" "uuid" NOT NULL,
+    "choice_id" "uuid" NOT NULL,
+    "people" smallint NOT NULL,
+    CONSTRAINT "event_others_choices_people_check" CHECK ((("people" >= 1) AND ("people" <= 9)))
+);
+
+
+ALTER TABLE "public"."event_others_choices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_others_choices" IS 'How many of a household''s others coming have each choice, under its event_answer_counts row and gone with it. Hosts read them through event_attendee_choices(), because the row says whose household it is.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_question_choices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "question_id" "uuid" NOT NULL,
+    "label" "text" NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT "event_question_choices_label_check" CHECK ((("label" = "btrim"("label")) AND (("char_length"("label") >= 1) AND ("char_length"("label") <= 50)))),
+    CONSTRAINT "event_question_choices_position_check" CHECK ((("position" >= 1) AND ("position" <= 10)))
+);
+
+
+ALTER TABLE "public"."event_question_choices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_question_choices" IS 'The choices of a "Choose one" question. None can be deleted once the question is answered.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_questions" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "kind" "text" NOT NULL,
+    "prompt" "text" NOT NULL,
+    "is_required" boolean DEFAULT false NOT NULL,
+    "position" smallint NOT NULL,
+    CONSTRAINT "event_questions_kind_check" CHECK (("kind" = ANY (ARRAY['short_answer'::"text", 'choice'::"text"]))),
+    CONSTRAINT "event_questions_position_check" CHECK ((("position" >= 1) AND ("position" <= 3))),
+    CONSTRAINT "event_questions_prompt_check" CHECK ((("prompt" = "btrim"("prompt")) AND (("char_length"("prompt") >= 1) AND ("char_length"("prompt") <= 100))))
+);
+
+
+ALTER TABLE "public"."event_questions" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_questions" IS 'What a host asks with an answer, on the event''s root row, so one set covers every date of a repeating event. Once answered, its kind is fixed and it cannot become required.';
 
 
 
@@ -12395,6 +13263,25 @@ ALTER TABLE "public"."event_reminder_sends" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."event_reminder_sends" IS 'One person''s reminder in a pass: claimed_at while a send is in flight, sent_at once Resend accepted it. Read and written by the service key only; goes with its pass and with the person.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_short_answers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "question_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "answer" "text" NOT NULL,
+    CONSTRAINT "event_short_answers_answer_check" CHECK ((("btrim"("answer") <> ''::"text") AND ("char_length"("answer") <= 200)))
+);
+
+
+ALTER TABLE "public"."event_short_answers" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_short_answers" IS 'Answers to short-answer questions for one date of an event, one per writer, who may have no answer of their own. Written and cleared with event_answer_notes.';
 
 
 
@@ -12433,6 +13320,7 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "others_limit" smallint DEFAULT 1 NOT NULL,
     "ask_childcare" boolean DEFAULT false NOT NULL,
     "show_attendee_list" boolean DEFAULT true NOT NULL,
+    "ask_food_needs" boolean DEFAULT false NOT NULL,
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
     CONSTRAINT "events_meeting_lead_minutes_check" CHECK ((("meeting_lead_minutes" >= 0) AND ("meeting_lead_minutes" <= 1440))),
     CONSTRAINT "events_others_limit_check" CHECK ((("others_limit" >= 1) AND ("others_limit" <= 9))),
@@ -12478,6 +13366,10 @@ COMMENT ON COLUMN "public"."events"."ask_childcare" IS 'A Going answer says how 
 
 
 COMMENT ON COLUMN "public"."events"."show_attendee_list" IS 'Whether the group sees who answered Going or Maybe. Set on the row answers name: the one-time event or the series. Never read it from a date edited on its own, which always holds the default.';
+
+
+
+COMMENT ON COLUMN "public"."events"."ask_food_needs" IS 'Ask each person for food needs with their answer. Read only from the row answers name: a series'' own row, never a date edited on its own.';
 
 
 
@@ -14763,12 +15655,37 @@ ALTER TABLE ONLY "public"."event_answer_counts"
 
 
 ALTER TABLE ONLY "public"."event_answer_counts"
+    ADD CONSTRAINT "event_answer_counts_id_org_key" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_answer_counts"
     ADD CONSTRAINT "event_answer_counts_person_key" UNIQUE ("event_id", "occurrence_date", "profile_id");
 
 
 
 ALTER TABLE ONLY "public"."event_answer_counts"
     ADD CONSTRAINT "event_answer_counts_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_answer_food_needs"
+    ADD CONSTRAINT "event_answer_food_needs_person_key" UNIQUE ("event_id", "occurrence_date", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_answer_food_needs"
+    ADD CONSTRAINT "event_answer_food_needs_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_answer_notes"
+    ADD CONSTRAINT "event_answer_notes_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_answer_notes"
+    ADD CONSTRAINT "event_answer_notes_writer_key" UNIQUE ("event_id", "occurrence_date", "profile_id");
 
 
 
@@ -14787,8 +15704,63 @@ ALTER TABLE ONLY "public"."event_calendars"
 
 
 
+ALTER TABLE ONLY "public"."event_choice_answers"
+    ADD CONSTRAINT "event_choice_answers_person_key" UNIQUE ("question_id", "occurrence_date", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_choice_answers"
+    ADD CONSTRAINT "event_choice_answers_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."event_hosts"
     ADD CONSTRAINT "event_hosts_pkey" PRIMARY KEY ("event_id", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_others_choices"
+    ADD CONSTRAINT "event_others_choices_choice_key" UNIQUE ("counts_id", "choice_id");
+
+
+
+ALTER TABLE ONLY "public"."event_others_choices"
+    ADD CONSTRAINT "event_others_choices_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_question_choices"
+    ADD CONSTRAINT "event_question_choices_id_question_org_key" UNIQUE ("id", "question_id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_question_choices"
+    ADD CONSTRAINT "event_question_choices_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_question_choices"
+    ADD CONSTRAINT "event_question_choices_position_key" UNIQUE ("question_id", "position") DEFERRABLE;
+
+
+
+ALTER TABLE ONLY "public"."event_questions"
+    ADD CONSTRAINT "event_questions_id_event_org_key" UNIQUE ("id", "event_id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_questions"
+    ADD CONSTRAINT "event_questions_id_org_key" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_questions"
+    ADD CONSTRAINT "event_questions_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_questions"
+    ADD CONSTRAINT "event_questions_position_key" UNIQUE ("event_id", "position") DEFERRABLE;
 
 
 
@@ -14804,6 +15776,16 @@ ALTER TABLE ONLY "public"."event_reminder_passes"
 
 ALTER TABLE ONLY "public"."event_reminder_sends"
     ADD CONSTRAINT "event_reminder_sends_pkey" PRIMARY KEY ("event_id", "occurrence_date", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_short_answers"
+    ADD CONSTRAINT "event_short_answers_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_short_answers"
+    ADD CONSTRAINT "event_short_answers_writer_key" UNIQUE ("question_id", "occurrence_date", "profile_id");
 
 
 
@@ -15313,6 +16295,11 @@ ALTER TABLE ONLY "public"."role_changes"
 
 
 ALTER TABLE ONLY "public"."rsvps"
+    ADD CONSTRAINT "rsvps_answer_org_key" UNIQUE ("event_id", "user_id", "occurrence_date", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."rsvps"
     ADD CONSTRAINT "rsvps_event_id_user_id_occurrence_date_key" UNIQUE ("event_id", "user_id", "occurrence_date");
 
 
@@ -15728,11 +16715,39 @@ CREATE INDEX "event_answer_counts_profile_id_idx" ON "public"."event_answer_coun
 
 
 
+CREATE INDEX "event_answer_food_needs_answer_idx" ON "public"."event_answer_food_needs" USING "btree" ("event_id", "profile_id", "occurrence_date", "org_id");
+
+
+
+CREATE INDEX "event_answer_food_needs_org_id_idx" ON "public"."event_answer_food_needs" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_answer_notes_org_id_idx" ON "public"."event_answer_notes" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_answer_notes_profile_id_idx" ON "public"."event_answer_notes" USING "btree" ("profile_id", "org_id");
+
+
+
 CREATE INDEX "event_calendars_group_id_idx" ON "public"."event_calendars" USING "btree" ("group_id");
 
 
 
 CREATE INDEX "event_calendars_org_id_idx" ON "public"."event_calendars" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_choice_answers_answer_idx" ON "public"."event_choice_answers" USING "btree" ("event_id", "profile_id", "occurrence_date", "org_id");
+
+
+
+CREATE INDEX "event_choice_answers_choice_idx" ON "public"."event_choice_answers" USING "btree" ("choice_id", "question_id", "org_id");
+
+
+
+CREATE INDEX "event_choice_answers_org_id_idx" ON "public"."event_choice_answers" USING "btree" ("org_id");
 
 
 
@@ -15744,11 +16759,39 @@ CREATE INDEX "event_hosts_profile_idx" ON "public"."event_hosts" USING "btree" (
 
 
 
+CREATE INDEX "event_others_choices_choice_idx" ON "public"."event_others_choices" USING "btree" ("choice_id", "question_id", "org_id");
+
+
+
+CREATE INDEX "event_others_choices_org_id_idx" ON "public"."event_others_choices" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_question_choices_org_id_idx" ON "public"."event_question_choices" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_questions_org_id_idx" ON "public"."event_questions" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "event_reminder_passes_org_occurrence_date_idx" ON "public"."event_reminder_passes" USING "btree" ("org_id", "occurrence_date");
 
 
 
 CREATE INDEX "event_reminder_sends_profile_id_idx" ON "public"."event_reminder_sends" USING "btree" ("profile_id");
+
+
+
+CREATE INDEX "event_short_answers_event_idx" ON "public"."event_short_answers" USING "btree" ("event_id", "occurrence_date");
+
+
+
+CREATE INDEX "event_short_answers_org_id_idx" ON "public"."event_short_answers" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_short_answers_profile_id_idx" ON "public"."event_short_answers" USING "btree" ("profile_id", "org_id");
 
 
 
@@ -16573,6 +17616,18 @@ CREATE OR REPLACE TRIGGER "event_answer_counts_check" BEFORE INSERT OR UPDATE ON
 
 
 
+CREATE OR REPLACE TRIGGER "event_answer_counts_trim_choices" AFTER UPDATE ON "public"."event_answer_counts" FOR EACH ROW WHEN ((("new"."others_adults" + "new"."others_kids") < ("old"."others_adults" + "old"."others_kids"))) EXECUTE FUNCTION "public"."event_answer_counts_trim_choices"();
+
+
+
+CREATE OR REPLACE TRIGGER "event_question_choices_lock" BEFORE DELETE ON "public"."event_question_choices" FOR EACH ROW EXECUTE FUNCTION "public"."event_question_choices_lock"();
+
+
+
+CREATE OR REPLACE TRIGGER "event_questions_lock" BEFORE UPDATE ON "public"."event_questions" FOR EACH ROW WHEN ((("new"."kind" <> "old"."kind") OR ("new"."is_required" AND (NOT "old"."is_required")))) EXECUTE FUNCTION "public"."event_questions_lock"();
+
+
+
 CREATE OR REPLACE TRIGGER "events_identity_guard" BEFORE UPDATE ON "public"."events" FOR EACH ROW WHEN ((((((((((("old"."created_by" IS DISTINCT FROM "new"."created_by") OR ("old"."group_id" IS DISTINCT FROM "new"."group_id")) OR ("old"."org_id" IS DISTINCT FROM "new"."org_id")) OR ("old"."series_id" IS DISTINCT FROM "new"."series_id")) OR ("old"."series_occurrence_date" IS DISTINCT FROM "new"."series_occurrence_date")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until"))) EXECUTE FUNCTION "public"."events_identity_guard"();
 
 
@@ -16690,6 +17745,14 @@ CREATE OR REPLACE TRIGGER "mls_messages_push" AFTER INSERT ON "public"."mls_mess
 
 
 CREATE OR REPLACE TRIGGER "organizations_timezone_check" BEFORE INSERT OR UPDATE OF "timezone" ON "public"."organizations" FOR EACH ROW EXECUTE FUNCTION "public"."organizations_timezone_check"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_clear_words_on_delete" AFTER DELETE ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."profiles_clear_words"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_clear_words_on_update" AFTER UPDATE OF "family_id" ON "public"."profiles" FOR EACH ROW WHEN (("old"."family_id" IS DISTINCT FROM "new"."family_id")) EXECUTE FUNCTION "public"."profiles_clear_words"();
 
 
 
@@ -16818,6 +17881,10 @@ CREATE OR REPLACE TRIGGER "records_profile_member_edit" BEFORE UPDATE ON "public
 
 
 CREATE OR REPLACE TRIGGER "reported_messages_queue_photo_cleanup" BEFORE DELETE ON "public"."reported_messages" FOR EACH ROW EXECUTE FUNCTION "public"."reported_message_queue_photo_cleanup"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_clear_words" AFTER DELETE ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."rsvps_clear_words"();
 
 
 
@@ -17220,6 +18287,31 @@ ALTER TABLE ONLY "public"."event_answer_counts"
 
 
 
+ALTER TABLE ONLY "public"."event_answer_food_needs"
+    ADD CONSTRAINT "event_answer_food_needs_answer_fkey" FOREIGN KEY ("event_id", "profile_id", "occurrence_date", "org_id") REFERENCES "public"."rsvps"("event_id", "user_id", "occurrence_date", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_answer_food_needs"
+    ADD CONSTRAINT "event_answer_food_needs_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_answer_notes"
+    ADD CONSTRAINT "event_answer_notes_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_answer_notes"
+    ADD CONSTRAINT "event_answer_notes_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_answer_notes"
+    ADD CONSTRAINT "event_answer_notes_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."event_calendars"
     ADD CONSTRAINT "event_calendars_created_by_fkey" FOREIGN KEY ("created_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("created_by");
 
@@ -17232,6 +18324,26 @@ ALTER TABLE ONLY "public"."event_calendars"
 
 ALTER TABLE ONLY "public"."event_calendars"
     ADD CONSTRAINT "event_calendars_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_choice_answers"
+    ADD CONSTRAINT "event_choice_answers_answer_fkey" FOREIGN KEY ("event_id", "profile_id", "occurrence_date", "org_id") REFERENCES "public"."rsvps"("event_id", "user_id", "occurrence_date", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_choice_answers"
+    ADD CONSTRAINT "event_choice_answers_choice_fkey" FOREIGN KEY ("choice_id", "question_id", "org_id") REFERENCES "public"."event_question_choices"("id", "question_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_choice_answers"
+    ADD CONSTRAINT "event_choice_answers_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_choice_answers"
+    ADD CONSTRAINT "event_choice_answers_question_fkey" FOREIGN KEY ("question_id", "event_id", "org_id") REFERENCES "public"."event_questions"("id", "event_id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -17252,6 +18364,41 @@ ALTER TABLE ONLY "public"."event_hosts"
 
 ALTER TABLE ONLY "public"."event_hosts"
     ADD CONSTRAINT "event_hosts_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_others_choices"
+    ADD CONSTRAINT "event_others_choices_choice_fkey" FOREIGN KEY ("choice_id", "question_id", "org_id") REFERENCES "public"."event_question_choices"("id", "question_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_others_choices"
+    ADD CONSTRAINT "event_others_choices_counts_fkey" FOREIGN KEY ("counts_id", "org_id") REFERENCES "public"."event_answer_counts"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_others_choices"
+    ADD CONSTRAINT "event_others_choices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_question_choices"
+    ADD CONSTRAINT "event_question_choices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_question_choices"
+    ADD CONSTRAINT "event_question_choices_question_fkey" FOREIGN KEY ("question_id", "org_id") REFERENCES "public"."event_questions"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_questions"
+    ADD CONSTRAINT "event_questions_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_questions"
+    ADD CONSTRAINT "event_questions_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -17277,6 +18424,21 @@ ALTER TABLE ONLY "public"."event_reminder_sends"
 
 ALTER TABLE ONLY "public"."event_reminder_sends"
     ADD CONSTRAINT "event_reminder_sends_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_short_answers"
+    ADD CONSTRAINT "event_short_answers_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_short_answers"
+    ADD CONSTRAINT "event_short_answers_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_short_answers"
+    ADD CONSTRAINT "event_short_answers_question_fkey" FOREIGN KEY ("question_id", "event_id", "org_id") REFERENCES "public"."event_questions"("id", "event_id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -18803,6 +19965,12 @@ CREATE POLICY "Group members can view event hosts" ON "public"."event_hosts" FOR
 
 
 
+CREATE POLICY "Group members can view event questions" ON "public"."event_questions" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "event_questions"."event_id") AND ("e"."org_id" = "event_questions"."org_id"))))));
+
+
+
 CREATE POLICY "Group members can view events" ON "public"."events" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id")));
 
 
@@ -18835,6 +20003,12 @@ CREATE POLICY "Group members can view published announcements" ON "public"."anno
 
 
 
+CREATE POLICY "Group members can view question choices" ON "public"."event_question_choices" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."event_questions" "q"
+  WHERE (("q"."id" = "event_question_choices"."question_id") AND ("q"."org_id" = "event_question_choices"."org_id"))))));
+
+
+
 CREATE POLICY "Group members can view series" ON "public"."lecture_series" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id")));
 
 
@@ -18863,6 +20037,36 @@ CREATE POLICY "Host or managers set contributions" ON "public"."supper_contribut
 
 
 
+CREATE POLICY "Hosts can add event questions" ON "public"."event_questions" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."event_is_root"("event_id") AND "public"."can_manage_event"("event_id")));
+
+
+
+CREATE POLICY "Hosts can add question choices" ON "public"."event_question_choices" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."event_questions" "q"
+  WHERE (("q"."id" = "event_question_choices"."question_id") AND ("q"."org_id" = "event_question_choices"."org_id") AND ("q"."kind" = 'choice'::"text") AND "public"."can_manage_event"("q"."event_id"))))));
+
+
+
+CREATE POLICY "Hosts can change event questions" ON "public"."event_questions" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_manage_event"("event_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_manage_event"("event_id")));
+
+
+
+CREATE POLICY "Hosts can change question choices" ON "public"."event_question_choices" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."event_questions" "q"
+  WHERE (("q"."id" = "event_question_choices"."question_id") AND ("q"."org_id" = "event_question_choices"."org_id") AND "public"."can_manage_event"("q"."event_id")))))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "Hosts can delete event questions" ON "public"."event_questions" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_manage_event"("event_id")));
+
+
+
+CREATE POLICY "Hosts can delete question choices" ON "public"."event_question_choices" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."event_questions" "q"
+  WHERE (("q"."id" = "event_question_choices"."question_id") AND ("q"."org_id" = "event_question_choices"."org_id") AND "public"."can_manage_event"("q"."event_id"))))));
+
+
+
 CREATE POLICY "Household members read their household's anniversary source" ON "public"."records_household_anniversary" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) AND ( SELECT "public"."is_member"() AS "is_member")))));
 
 
@@ -18874,6 +20078,12 @@ CREATE POLICY "Household members read their household's value sources" ON "publi
 CREATE POLICY "Households read their own counts" ON "public"."event_answer_counts" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."events" "e"
   WHERE (("e"."id" = "event_answer_counts"."event_id") AND ("e"."org_id" = "event_answer_counts"."org_id")))) AND (("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) OR ("profile_id" = ( SELECT "auth"."uid"() AS "uid")))));
+
+
+
+CREATE POLICY "Households read their own others' choices" ON "public"."event_others_choices" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."event_answer_counts" "c"
+  WHERE (("c"."id" = "event_others_choices"."counts_id") AND ("c"."org_id" = "event_others_choices"."org_id"))))));
 
 
 
@@ -19253,6 +20463,30 @@ CREATE POLICY "People read the value sources of details they edit" ON "public"."
 
 
 
+CREATE POLICY "People read their own, hosts read all" ON "public"."event_answer_food_needs" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "event_answer_food_needs"."event_id") AND ("e"."org_id" = "event_answer_food_needs"."org_id") AND (("event_answer_food_needs"."profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."can_manage_event"("e"."id") AS "can_manage_event")))))));
+
+
+
+CREATE POLICY "People read their own, hosts read all" ON "public"."event_answer_notes" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "event_answer_notes"."event_id") AND ("e"."org_id" = "event_answer_notes"."org_id") AND (("event_answer_notes"."profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."can_manage_event"("e"."id") AS "can_manage_event")))))));
+
+
+
+CREATE POLICY "People read their own, hosts read all" ON "public"."event_choice_answers" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "event_choice_answers"."event_id") AND ("e"."org_id" = "event_choice_answers"."org_id") AND (("event_choice_answers"."profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."can_manage_event"("e"."id") AS "can_manage_event")))))));
+
+
+
+CREATE POLICY "People read their own, hosts read all" ON "public"."event_short_answers" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."events" "e"
+  WHERE (("e"."id" = "event_short_answers"."event_id") AND ("e"."org_id" = "event_short_answers"."org_id") AND (("event_short_answers"."profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."can_manage_event"("e"."id") AS "can_manage_event")))))));
+
+
+
 CREATE POLICY "Profiles are updatable per access rules" ON "public"."profiles" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ((( SELECT "auth"."uid"() AS "uid") = "id") OR ( SELECT "public"."is_admin"() AS "is_admin") OR ((( SELECT "auth"."uid"() AS "uid") <> "id") AND ("family_id" IS NOT NULL) AND ("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) AND ( SELECT "public"."is_household_manager"() AS "is_household_manager"))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (((( SELECT "auth"."uid"() AS "uid") = "id") AND ("role" = ( SELECT "public"."get_own_role"() AS "get_own_role")) AND (NOT ("email" IS DISTINCT FROM ( SELECT "public"."get_own_email"() AS "get_own_email")))) OR ( SELECT "public"."is_admin"() AS "is_admin") OR ((( SELECT "auth"."uid"() AS "uid") <> "id") AND ("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) AND ("role" = "public"."get_profile_role"("id"))))));
 
 
@@ -19459,16 +20693,37 @@ ALTER TABLE "public"."devices" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_answer_counts" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_answer_food_needs" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_answer_notes" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_calendars" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_choice_answers" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_hosts" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_others_choices" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_question_choices" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_questions" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."event_reminder_passes" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."event_reminder_sends" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_short_answers" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."events" ENABLE ROW LEVEL SECURITY;
@@ -19616,11 +20871,35 @@ CREATE POLICY "org isolation" ON "public"."event_answer_counts" AS RESTRICTIVE T
 
 
 
+CREATE POLICY "org isolation" ON "public"."event_answer_food_needs" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_answer_notes" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."event_calendars" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
+CREATE POLICY "org isolation" ON "public"."event_choice_answers" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."event_hosts" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_others_choices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_question_choices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_questions" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -19629,6 +20908,10 @@ CREATE POLICY "org isolation" ON "public"."event_reminder_passes" AS RESTRICTIVE
 
 
 CREATE POLICY "org isolation" ON "public"."event_reminder_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_short_answers" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -20402,6 +21685,12 @@ GRANT ALL ON FUNCTION "public"."email_quota_consume"("_org_id" "uuid", "_n" inte
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_answer_counts_check"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_answer_counts_check"() TO "service_role";
 
@@ -20417,9 +21706,43 @@ GRANT ALL ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_answer_counts_trim_choices"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_answer_counts_trim_choices"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_answered_questions"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_answered_questions"("_event_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_answered_questions"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
 
 
@@ -20440,9 +21763,36 @@ GRANT ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_o
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_question_answered"("_question_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_question_answered"("_question_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_question_choices_lock"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_question_choices_lock"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_questions_lock"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_questions_lock"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") TO "service_role";
 
 
 
@@ -20459,6 +21809,11 @@ GRANT ALL ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "
 REVOKE ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") TO "service_role";
 
 
 
@@ -21021,6 +22376,11 @@ GRANT ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") TO "servic
 
 
 
+REVOKE ALL ON FUNCTION "public"."profiles_clear_words"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_clear_words"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."profiles_email_by_owner_or_admin"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profiles_email_by_owner_or_admin"() TO "service_role";
 
@@ -21388,6 +22748,12 @@ GRANT ALL ON FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_gro
 
 
 
+REVOKE ALL ON FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") TO "service_role";
@@ -21397,6 +22763,11 @@ GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date"
 REVOKE ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."rsvps_clear_words"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvps_clear_words"() TO "service_role";
 
 
 
@@ -21817,9 +23188,24 @@ GRANT SELECT ON TABLE "public"."event_answer_counts" TO "authenticated";
 
 
 
+GRANT ALL ON TABLE "public"."event_answer_food_needs" TO "service_role";
+GRANT SELECT ON TABLE "public"."event_answer_food_needs" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."event_answer_notes" TO "service_role";
+GRANT SELECT ON TABLE "public"."event_answer_notes" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."event_calendars" TO "anon";
 GRANT ALL ON TABLE "public"."event_calendars" TO "authenticated";
 GRANT ALL ON TABLE "public"."event_calendars" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_choice_answers" TO "service_role";
+GRANT SELECT ON TABLE "public"."event_choice_answers" TO "authenticated";
 
 
 
@@ -21828,11 +23214,55 @@ GRANT ALL ON TABLE "public"."event_hosts" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."event_others_choices" TO "service_role";
+GRANT SELECT ON TABLE "public"."event_others_choices" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."event_question_choices" TO "service_role";
+GRANT SELECT,INSERT,DELETE ON TABLE "public"."event_question_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("label") ON TABLE "public"."event_question_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("position") ON TABLE "public"."event_question_choices" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."event_questions" TO "service_role";
+GRANT SELECT,INSERT,DELETE ON TABLE "public"."event_questions" TO "authenticated";
+
+
+
+GRANT UPDATE("kind") ON TABLE "public"."event_questions" TO "authenticated";
+
+
+
+GRANT UPDATE("prompt") ON TABLE "public"."event_questions" TO "authenticated";
+
+
+
+GRANT UPDATE("is_required") ON TABLE "public"."event_questions" TO "authenticated";
+
+
+
+GRANT UPDATE("position") ON TABLE "public"."event_questions" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."event_reminder_passes" TO "service_role";
 
 
 
 GRANT ALL ON TABLE "public"."event_reminder_sends" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_short_answers" TO "service_role";
+GRANT SELECT ON TABLE "public"."event_short_answers" TO "authenticated";
 
 
 
