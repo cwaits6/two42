@@ -204,6 +204,8 @@ select is(pg_temp.read_as('henry', format('select string_agg(position || prompt 
 select is(pg_temp.read_as('henry', 'select count(*) from public.event_question_choices'), '2', 'with their choices');
 select is(pg_temp.read_as('otto', 'select count(*) from public.event_questions'), '0', 'someone in another group reads none');
 select is(pg_temp.read_as('ada', 'select count(*) from public.event_questions'), '0', 'nor does a church admin outside the group');
+select is(pg_temp.read_as('otto', 'select count(*) from public.event_question_choices'), '0', 'someone in another group reads none of their choices');
+select is(pg_temp.read_as('ada', 'select count(*) from public.event_question_choices'), '0', 'nor does a church admin outside the group');
 select is(pg_temp.ask('lee', 'weekly', 'song:short_answer:optional:A song?;meal:choice:required:Meal:veg=Vegetarian,chicken=Chicken'), '1',
   'two questions and two choices swap places in one save');
 select is(pg_temp.ask('lee', 'weekly', 'meal:choice:required:Meal:chicken=Chicken,veg=Vegetarian;song:short_answer:optional:A song?;side:choice:optional:Side:salad=Salad,bread=Bread;extra:short_answer:optional:More'),

@@ -99,8 +99,16 @@ describe("what was said with an event's answers", () => {
     expect(saved.rpcs).toEqual([]);
   });
 
-  it("fails the page's read when the questions can't be read", async () => {
-    const { client } = recording({ ...answers, event_questions: refused });
+  // A form opened without what was saved would delete it on Save.
+  it.each([
+    "event_questions",
+    "event_answer_notes",
+    "event_short_answers",
+    "event_choice_answers",
+    "event_answer_food_needs",
+    "event_others_choices",
+  ])("fails the page's read when %s can't be read", async (table) => {
+    const { client } = recording({ ...answers, [table]: refused });
     await expect(readAnswerDetails(client, viewer, event, key, { isHost: false, open: true })).rejects.toThrow(ReadError);
   });
 });

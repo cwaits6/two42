@@ -736,8 +736,18 @@ describe("EventDetailPage what people say with an answer", () => {
     await expect(render("s1", SUNDAY, "yes")).rejects.toThrow("redirect /g/g1/calendar/x1?answer=yes");
   });
 
-  it("shows the replies as unavailable, not as nothing asked, when a read fails", async () => {
-    said.event_questions = { data: null, error: FAILED };
+  // A form opened without what was saved would delete it on Save.
+  it.each([
+    "event_questions",
+    "event_answer_notes",
+    "event_short_answers",
+    "event_choice_answers",
+    "event_answer_food_needs",
+    "event_others_choices",
+  ])("shows the replies as unavailable, not an empty form, when %s can't be read", async (table) => {
+    events.e1 = { ...EVENT, ask_food_needs: true, ask_head_counts: true, allow_others: true, others_limit: 3 };
+    expect(await renderedTypes()).toContain(EventAnswer);
+    said[table] = { data: null, error: FAILED };
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
     expect(types).not.toContain(EventAnswer);
