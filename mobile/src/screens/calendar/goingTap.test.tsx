@@ -10,15 +10,13 @@ import type { EventLink } from "./useEventLink";
 
 jest.mock("@/ui/Screen", () => ({ Screen: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/screens/EventDetail", () => ({
-  EventDetail: (props: MockProps) => mockDetail(props),
+  EventDetail: (props: MockProps) => <MockDetail {...props} />,
 }));
 type MockProps = { eventId: string; goingPicked: number; link: EventLink };
-let mockLink: EventLink;
-let mockParams: () => object;
-const mockDetail = ({ eventId, goingPicked, link }: MockProps) => {
-  mockLink = link;
-  const params = useLocalSearchParams();
-  mockParams = () => params;
+const mockSeen = jest.fn();
+const seenLink = () => mockSeen.mock.lastCall![0] as EventLink;
+const MockDetail = ({ eventId, goingPicked, link }: MockProps) => {
+  mockSeen(link, useLocalSearchParams());
   return <Text>{`${eventId} ${goingPicked}`}</Text>;
 };
 
@@ -70,19 +68,19 @@ describe("an emailed link to an event", () => {
       { _layout: () => <Stack />, index: () => <Text>Home</Text>, "g/[groupId]/calendar/[eventId]": EventScreen },
       { initialUrl: "/g/g1/calendar/dinner?reply=maybe" },
     );
-    expect(mockLink).toMatchObject({ opened: 1, reply: "maybe", people: [] });
+    expect(seenLink()).toMatchObject({ opened: 1, reply: "maybe", people: [] });
     let taken: boolean[] = [];
     await act(async () => {
-      taken = [mockLink.take(), mockLink.take()];
+      taken = [seenLink().take(), seenLink().take()];
     });
     expect(taken).toEqual([true, false]);
-    expect(mockParams()).toEqual({ groupId: "g1", eventId: "dinner" });
-    expect(mockLink).toMatchObject({ opened: 1, reply: "maybe" });
+    expect(mockSeen.mock.lastCall![1]).toEqual({ groupId: "g1", eventId: "dinner" });
+    expect(seenLink()).toMatchObject({ opened: 1, reply: "maybe" });
 
     await act(async () => router.navigate("/g/g1/calendar/dinner?reply=maybe" as Href));
-    expect(mockLink).toMatchObject({ opened: 2, reply: "maybe" });
+    expect(seenLink()).toMatchObject({ opened: 2, reply: "maybe" });
     await act(async () => {
-      taken = [mockLink.take()];
+      taken = [seenLink().take()];
     });
     expect(taken).toEqual([true]);
   });
@@ -92,6 +90,6 @@ describe("an emailed link to an event", () => {
       { _layout: () => <Stack />, "g/[groupId]/calendar/[eventId]": EventScreen },
       { initialUrl: "/g/g1/calendar/dinner?reply=perhaps&for=me,../more" },
     );
-    expect(mockLink).toMatchObject({ reply: null, people: [] });
+    expect(seenLink()).toMatchObject({ reply: null, people: [] });
   });
 });
