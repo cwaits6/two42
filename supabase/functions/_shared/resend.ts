@@ -11,12 +11,17 @@
 // the firing; a quota is answered as its own outcome, since only a reset
 // lifts it.
 //
+// A recipient at a domain that takes no mail, such as example.test, is left
+// out. An email with no other recipient is answered as sent, so its record
+// closes and no later firing tries it again.
+//
 // Deliberately free of any supabase-js import, and given its fetch, so it
 // can be unit tested offline without a network.
 
 import type { SendOutcome } from "./serving-hourly.ts";
 import { logError } from "./log.ts";
 import { isQuotaError, rateLimitWaitMs } from "./rate-limit.ts";
+import { deliverable } from "./reserved-address.ts";
 
 const RESEND_SEND_URL = "https://api.resend.com/emails";
 // Well under the hourly firing's budget, which is only checked between sends,
@@ -71,6 +76,9 @@ export async function sendThroughResend(
   fetchFn: typeof fetch = fetch,
   sleep: (ms: number) => Promise<void> = pause,
 ): Promise<SendOutcome> {
+  const to = deliverable(send.payload.to);
+  if (to === null) return "sent";
+  const payload = { ...send.payload, to };
   // A send with no key of its own gets one, so a retried rate limit cannot send twice.
   const idempotencyKey = send.idempotencyKey ?? crypto.randomUUID();
   for (let attempt = 1; ; attempt++) {
@@ -83,7 +91,7 @@ export async function sendThroughResend(
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify(send.payload),
+        body: JSON.stringify(payload),
       });
       if (res.ok) return "sent";
       const body = await res.text();

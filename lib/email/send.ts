@@ -8,9 +8,14 @@
 // queued_emails and goes out after the next reset (lib/email/queue.ts). The
 // quota is the whole platform's, so once one send meets it, this server
 // instance keeps every later email too, without asking Resend, until the reset.
+//
+// A recipient at a domain that takes no mail, such as example.test, is left
+// out. An email with no other recipient counts as sent, as it would if Resend
+// took it and it bounced.
 
 import { randomUUID } from "node:crypto";
 import { Resend, type CreateEmailOptions, type ErrorResponse } from "resend";
+import { deliverable } from "@/supabase/functions/_shared/reserved-address";
 import { isQuotaError, nextQuotaReset, rateLimitWaitMs } from "@/supabase/functions/_shared/rate-limit";
 import { queueForNextReset, type QueueTarget } from "@/lib/email/queue";
 
@@ -41,9 +46,13 @@ const instanceGate = { until: 0 };
  * when it could not be kept, the quota refusal is the error.
  */
 export async function sendEmail(
-  payload: CreateEmailOptions,
+  email: CreateEmailOptions,
   opts: SendDeps & { queue?: QueueTarget } = {},
 ): Promise<SendResult> {
+  const to = deliverable(email.to) as CreateEmailOptions["to"] | null;
+  if (to === null) return { error: null };
+  const payload: CreateEmailOptions = { ...email, to };
+
   const now = opts.now ?? (() => new Date());
   const keep = opts.keep ?? queueForNextReset;
   const gate = opts.gate ?? instanceGate;

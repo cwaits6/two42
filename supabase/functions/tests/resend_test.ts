@@ -10,7 +10,7 @@ import {
 } from "../_shared/resend.ts";
 import { MAX_SEND_ATTEMPTS } from "../_shared/rate-limit.ts";
 
-const SEND = { apiKey: "re_test", payload: { to: "ann@example.test" }, refId: "ann" };
+const SEND = { apiKey: "re_test", payload: { to: "ann@hillside.church" }, refId: "ann" };
 
 function answering(status: number, body = "") {
   return answeringInTurn({ status, body });
@@ -127,4 +127,17 @@ Deno.test("an event reminder's key names the event, the date and the person", ()
   assertEquals(eventReminderIdempotencyKey(key), "event-reminder/e1/2026-11-05/ann");
   // The next date of the same series is a different reminder.
   assertEquals(eventReminderIdempotencyKey({ ...key, occurrenceDate: "2026-11-12" }) === eventReminderIdempotencyKey(key), false);
+});
+
+Deno.test("an email to an address that takes no mail is answered as sent, without asking Resend", async () => {
+  const { fetchFn, calls } = answering(200);
+  assertEquals(await sendThroughResend({ ...SEND, payload: { to: "ann@example.test" } }, fetchFn), "sent");
+  assertEquals(await sendThroughResend({ ...SEND, payload: { to: ["admin@local.dev"] } }, fetchFn), "sent");
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("an email to several people leaves out only the addresses that take no mail", async () => {
+  const { fetchFn, calls } = answering(200);
+  await sendThroughResend({ ...SEND, payload: { subject: "Hi", to: ["ann@example.test", "bo@hillside.church"] } }, fetchFn);
+  assertEquals(calls.map((c) => JSON.parse(String(c.init.body))), [{ subject: "Hi", to: ["bo@hillside.church"] }]);
 });

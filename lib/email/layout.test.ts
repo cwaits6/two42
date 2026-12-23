@@ -61,25 +61,25 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
     .toISOString()
     .slice(0, 10);
   const dateLabel = formatServiceDateWithYear(date);
-  const person = { to: "ava@example.org", name: "Ava", teamName: "Hospitality", branding: BRANDING };
+  const person = { to: "ava@hillside.church", name: "Ava", teamName: "Hospitality", branding: BRANDING };
   return {
     "invite-approved": await appEmail(() =>
-      resend.sendInviteEmail("ava@example.org", "Ava Sampleton", SETUP, BRANDING)),
+      resend.sendInviteEmail("ava@hillside.church", "Ava Sampleton", SETUP, BRANDING)),
     "invite-member": await appEmail(() =>
-      resend.sendMemberInviteEmail("ava@example.org", SETUP, BRANDING)),
+      resend.sendMemberInviteEmail("ava@hillside.church", SETUP, BRANDING)),
     "invite-household": await appEmail(() =>
-      resend.sendFamilyInviteEmail("ava@example.org", "Walter Nullington", "Ava Sampleton", SETUP, BRANDING)),
+      resend.sendFamilyInviteEmail("ava@hillside.church", "Walter Nullington", "Ava Sampleton", SETUP, BRANDING)),
     "invite-group": await appEmail(() =>
-      resend.sendGroupInviteEmail("ava@example.org", "Ava Sampleton", "Tuesday Table", SETUP, BRANDING)),
+      resend.sendGroupInviteEmail("ava@hillside.church", "Ava Sampleton", "Tuesday Table", SETUP, BRANDING)),
     "member-link-confirm": await appEmail(() =>
       resend.sendMemberLinkConfirmEmail(
-        "ava@example.org",
+        "ava@hillside.church",
         { requesterName: "Walter Nullington", memberName: "Ava Sampleton", groupName: "Tuesday Table", confirmLink: SETUP },
         BRANDING,
       )),
     feedback: await appEmail(() =>
       resend.sendFeedbackEmail(
-        ["admin@example.org"],
+        ["admin@hillside.church"],
         "Ava Sampleton",
         "ava@example.org",
         "idea",
@@ -87,7 +87,7 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
         BRANDING,
       )),
     "message-report": await appEmail(() =>
-      resend.sendMessageReportEmail(["admin@example.org"], "https://two42.example/admin/reports", BRANDING, "report-1")),
+      resend.sendMessageReportEmail(["admin@hillside.church"], "https://two42.example/admin/reports", BRANDING, "report-1")),
     "serving-confirmation": await appEmail(() =>
       serving.sendServingConfirmationEmail({
         ...person,

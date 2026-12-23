@@ -56,7 +56,7 @@ type Row = Record<string, unknown>;
 const person = (id: string, extra: Row = {}): Row => ({
   id,
   org_id: ORG,
-  email: `${id}@example.org`,
+  email: `${id}@hillside.church`,
   first_name: id,
   preferred_name: null,
   role: "member",
@@ -174,7 +174,7 @@ describe("notifySuppersMoved", () => {
 
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
-    expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
     expect(result).toEqual({ sent: 2, failed: 0 });
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
@@ -199,7 +199,7 @@ describe("notifySuppersMoved", () => {
 
   it("counts a send the email provider rejects as failed and keeps going", async () => {
     send.mockImplementation(async (msg: { to: string }) =>
-      msg.to === "gina@example.org"
+      msg.to === "gina@hillside.church"
         ? { data: null, error: { name: "validation_error", message: "rejected" } }
         : { data: { id: "x" }, error: null },
     );
@@ -207,7 +207,7 @@ describe("notifySuppersMoved", () => {
 
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
-    expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
     expect(result).toEqual({ sent: 1, failed: 1 });
   });
   it("queues the rest for after the reset once the provider answers with its daily quota", async () => {
@@ -223,8 +223,8 @@ describe("notifySuppersMoved", () => {
       target,
     ]);
     expect(kept.sort()).toEqual([
-      ["gina@example.org", { orgId: ORG, profileId: "gina" }],
-      ["partner@example.org", { orgId: ORG, profileId: "partner" }],
+      ["gina@hillside.church", { orgId: ORG, profileId: "gina" }],
+      ["partner@hillside.church", { orgId: ORG, profileId: "partner" }],
     ]);
   });
 });
@@ -249,7 +249,7 @@ describe("notifyTablesPublished", () => {
       "xavier",
     ]);
 
-    expect(sentTo()).toEqual(["gina@example.org", "mover@example.org", "partner@example.org"]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "mover@hillside.church", "partner@hillside.church"]);
     expect(result).toEqual({ sent: 3, failed: 0 });
     expect(chains.length).toBeGreaterThan(0);
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
@@ -281,7 +281,7 @@ describe("prepareDateDeletedEmails", () => {
     expect(send).not.toHaveBeenCalled();
     const result = await deliver();
 
-    expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
     expect(send.mock.calls[0][0]).toMatchObject({ subject: expect.stringContaining("is off") });
     expect(result).toEqual({ sent: 2, failed: 0 });
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
@@ -295,7 +295,7 @@ describe("prepareDateDeletedEmails", () => {
 
     await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))();
 
-    expect(sentTo()).toEqual(["gina@example.org", "olga@example.org", "partner@example.org"]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "olga@hillside.church", "partner@hillside.church"]);
   });
 
   it("sends nothing for an ended rotation or a date with no suppers", async () => {
