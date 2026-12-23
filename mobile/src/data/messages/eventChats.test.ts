@@ -183,6 +183,106 @@ describe("leaving and joining an event's chat", () => {
     expect(fileOf(cat, chat).messages).toEqual([]);
   });
 
+  it("lets the person whose phone started the chat back in, each time they leave and return", async () => {
+    const { c, chat, ann, ben, annSide, benSide } = await gathered();
+    for (const round of ["first", "second"]) {
+      c.leaveEvent(SUPPER, ANN);
+      await reopened(ann);
+      expect(ann.folder.files.has(pathOf(ann, chat))).toBe(false);
+      await reopened(ben);
+      benSide.send(`While Ann was out, ${round}`, []);
+      await settled();
+      c.joinEvent(SUPPER, ANN);
+      await reopened(ben);
+      await reopened(ann);
+      expect(c.conversations.get(chat)!.pending).toEqual([]);
+      benSide.send(`Welcome back, ${round}`, []);
+      await settled();
+      annSide.send(`Hi again, ${round}`, []);
+      await settled();
+      expect(textsOf(annSide)).toEqual([`Welcome back, ${round}`, `Hi again, ${round}`]);
+      expect(annSide.get().messages[1]).toMatchObject({ mine: true, status: "sent" });
+      expect(textsOf(benSide).slice(-3)).toEqual([`While Ann was out, ${round}`, `Welcome back, ${round}`, `Hi again, ${round}`]);
+    }
+  });
+
+  it("lets the person whose phone started the chat back in when no phone had taken them out", async () => {
+    const { c, chat, ann, ben, annSide, benSide } = await gathered();
+    ben.setActive(false);
+    c.leaveEvent(SUPPER, ANN);
+    await reopened(ann);
+    c.joinEvent(SUPPER, ANN);
+    await reopened(ann);
+    annSide.send("Back already", []);
+    await settled();
+    await reopened(ben);
+    await reopened(ann);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    benSide.send("Good", []);
+    await settled();
+    expect(textsOf(annSide)).toEqual(["Back already", "Good"]);
+    expect(textsOf(benSide)).toEqual(["Doors open at 6", "Back already", "Good"]);
+  });
+
+  it("finds the group again when the phone that started the chat stopped between rejoining and saving", async () => {
+    const { c, chat, ann, ben, benSide } = await gathered();
+    ann.setActive(false);
+    c.leaveEvent(SUPPER, ANN);
+    await reopened(ben);
+    c.joinEvent(SUPPER, ANN);
+    // Let in, but the app stops before the file says so.
+    await reopened(ben);
+    const welcome = rowsOf(c, chat).at(-1)!;
+    expect(welcome.type).toBe("welcome");
+    const { group, cursor } = fileOf(ann, chat);
+    await reopened(ann);
+    const late = fileOf(ann, chat);
+    expect(late.group.groupId).toBe(group.groupId);
+    expect(cursor).toBeLessThan(welcome.seq);
+    const stopped = { ...late, cursor: welcome.seq - 1, group: { groupId: null, epoch: 0, staged: false, unanswered: null } };
+    ann.setActive(false);
+    ann.folder.files.set(pathOf(ann, chat), JSON.stringify(stopped));
+    const restarted = ann.restart();
+    ann.setActive(true);
+    await restarted.setUpMessages(ann.viewer);
+    const side = await restarted.openConversation(ann.viewer, chat);
+    await settled();
+    side.send("Made it", []);
+    await settled();
+    expect(side.get().messages.at(-1)).toMatchObject({ text: "Made it", status: "sent" });
+    expect(textsOf(benSide).at(-1)).toBe("Made it");
+  });
+
+  it("lets someone back in whose own first commit lost, into the group the others are in", async () => {
+    const c = fakeChurch({ [ANN]: { first: "Ann", last: "Lee" }, [BEN]: { first: "Ben", last: "Fox" } });
+    c.addGroup(GROUP, "Thursday Group", { [ANN]: true, [BEN]: false });
+    const chat = c.addEvent(SUPPER, "Harvest Supper", GROUP, { [ANN]: true, [BEN]: false }, CLOSES);
+    const phones = [phone(c, ANN, 1), phone(c, BEN, 2)];
+    const apps = phones.map((p) => p.start());
+    for (const [i, p] of phones.entries()) {
+      await apps[i].setUpMessages(p.viewer);
+      apps[i].watchMessages(p.viewer, () => undefined);
+    }
+    const sides = await Promise.all(phones.map((p, i) => apps[i].openConversation(p.viewer, chat)));
+    for (const [i, side] of sides.entries()) side.send(`Hello from ${i}`, []);
+    await settled();
+    const made = phones.map((p) => [...p.stores.values()][0].groups.size);
+    expect([...made].sort()).toEqual([1, 2]);
+    const loser = made.indexOf(2);
+    const winner = 1 - loser;
+    c.leaveEvent(SUPPER, phones[loser].viewer.userId);
+    await reopened(phones[loser]);
+    await reopened(phones[winner]);
+    c.joinEvent(SUPPER, phones[loser].viewer.userId);
+    await reopened(phones[winner]);
+    await reopened(phones[loser]);
+    sides[loser].send("Back", []);
+    await settled();
+    expect(fileOf(phones[loser], chat).group.groupId).toBe(fileOf(phones[winner], chat).group.groupId);
+    expect(textsOf(sides[loser])).toEqual(["Back"]);
+    expect(textsOf(sides[winner]).at(-1)).toBe("Back");
+  });
+
   it("goes while a setting hides it and is back with its messages, and deletes nothing from the phone", async () => {
     const { c, chat, b, ben } = await gathered();
     c.events.get(SUPPER)!.chat = false;

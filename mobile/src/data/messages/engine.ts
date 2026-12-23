@@ -306,23 +306,23 @@ export function createEngine(deps: EngineDeps) {
   }
 
   async function joinedBefore(id: string, file: ConversationFile, sender: string | null): Promise<Uint8Array | null> {
-    // A group named after this phone is one it made, which no welcome joins: it is one that lost the first commit.
-    const tried = new Set<string>([device.deviceId]);
+    const tried = new Set<string>();
     const tryEach = async (deviceIds: Iterable<string>): Promise<Uint8Array | null> => {
       for (const deviceId of deviceIds) {
         if (tried.has(deviceId)) continue;
         tried.add(deviceId);
         const named = groupIdOf(id, deviceId);
         try {
-          await mls.groupMembers(handle, named);
-          return named;
+          const members = await membersNow(named);
+          // One this phone made and is alone in lost the first commit: nobody else is in it.
+          if (members.some((m) => m.deviceId === device.deviceId) && (deviceId !== device.deviceId || members.length > 1)) return named;
         } catch {
           // Not a group this phone is in.
         }
       }
       return null;
     };
-    const found = await tryEach([...(sender ? [sender] : []), ...Object.keys(file.devices)]);
+    const found = await tryEach([...(sender ? [sender] : []), device.deviceId, ...Object.keys(file.devices)]);
     if (found) return found;
     const listed = await server.conversationDevices(id);
     return listed ? tryEach(listed.keys()) : null;
@@ -350,9 +350,34 @@ export function createEngine(deps: EngineDeps) {
     return true;
   }
 
+  /**
+   * Finds the group this phone made again from its own stored first commit, for a conversation deleted
+   * from the phone and joined again: a maker has no welcome to find it by. The commits after it then
+   * bring the group on, to the one that took this phone out. A group that lost the first commit has no such row.
+   */
+  async function findMade(id: string, file: ConversationFile): Promise<void> {
+    const named = groupIdOf(id, device.deviceId);
+    try {
+      if (!(await membersNow(named)).some((m) => m.deviceId === device.deviceId)) return;
+    } catch (error) {
+      if (mlsCode(error) !== "unknown_group") throw error;
+      return;
+    }
+    // Staged, as if its answer was never read: applying the row merges the commit, or finds it merged already.
+    file.group = { groupId: toBytea(named), epoch: 0, staged: true, unanswered: null };
+  }
+
   async function applyCommit(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
-    const gid = group(file);
     const mine = row.senderDeviceId === device.deviceId;
+    if (mine && row.epoch === 0 && !file.group.groupId) {
+      try {
+        await findMade(id, file);
+      } catch (error) {
+        if (mlsCode(error) === "storage") return "retry";
+        warn("Group made here not found", error, "find_made", id);
+      }
+    }
+    const gid = group(file);
     if (!gid) return false;
     // This phone's own commit, merged when the server answered.
     if (mine && !file.group.staged && row.epoch < file.group.epoch) return false;

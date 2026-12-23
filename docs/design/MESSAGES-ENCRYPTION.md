@@ -871,6 +871,12 @@ for the group's or team's whole list: a claim for someone who can't read the
 chat is refused, and one refusal ends the commit. Everyone else is added
 from the pending changes once their phone registers.
 
+The group is named after the phone that made it, and that phone never gets a
+welcome to find it by. When its person leaves a chat and comes back, the phone
+finds the group again from its own first commit among the server's rows, then
+applies the commit that removed it before it takes the new welcome. A group
+whose first commit lost has no such row, so it is never taken for the live one.
+
 **Removing someone else's message.** A leader can remove anyone's message in
 their group's chat, and a team lead in their team's. A group's leader is not
 thereby a team's lead, and a church admin gets nothing by that role. The
