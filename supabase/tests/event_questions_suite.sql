@@ -457,6 +457,32 @@ select is(pg_temp.wrote('lee', format('delete from public.event_questions where 
 select is((select count(*)::int from public.event_choice_answers) + (select count(*)::int from public.event_others_choices), 0, 'with every answer to it');
 select is((select count(*)::int from public.event_question_choices), 0, 'and its choices');
 
+-- Each kind of answer locks a question with none of the others.
+create function pg_temp.locks() returns text language sql as $$
+  select concat_ws(' ',
+    pg_temp.ask('lee', 'counts', 'side:choice:optional:Side:salad=Salad'),
+    pg_temp.ask('lee', 'counts', 'side:choice:required:Side:salad=Salad,bread=Bread'),
+    pg_temp.ask('lee', 'counts', ''));
+$$;
+update public.events set ask_head_counts = true, allow_others = true, others_limit = 5 where id = pg_temp.id('counts');
+select is(pg_temp.ask('lee', 'counts', 'side:choice:optional:Side:salad=Salad,bread=Bread'), '1', 'another event asks for an optional side');
+select is(pg_temp.answer('sol', 'counts', '2031-11-02', 'sol', 'yes', null, null, 'sol//side=salad'), '1', 'Sol picks one and brings nobody');
+select is(pg_temp.locks(), 'EQ001 EQ001 EQ002', 'his choice alone keeps the choices, optional, and the question');
+select is(pg_temp.held('sol', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes|chose Salad / ', 'and is still there');
+select is(pg_temp.answer('sol', 'counts', '2031-11-02', 'sol', 'yes', null, null, 'sol//', 1, 'salad=1'), '1', 'he brings one other, who picks one, and picks none himself');
+select is(pg_temp.locks(), 'EQ001 EQ001 EQ002', 'the others'' choice alone keeps them too');
+select is(pg_temp.held('sol', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes / 1 Salad', 'and is still there');
+select is(pg_temp.wrote('lee', format('delete from public.event_questions where id = %L', pg_temp.id('side'))), '1', 'the question goes once confirmed');
+select is(pg_temp.ask('lee', 'counts', 'extra:short_answer:optional:A song?'), '1', 'a short answer is asked for instead');
+select is(pg_temp.wrote('sol', format('select public.rsvp_answer_set(%L, ''2031-11-02'', %L, ''yes'', null, %L)', pg_temp.id('counts'), array[pg_temp.id('sol')],
+    jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('extra'), 'answer', 'Doxology')))), '1', 'Sol gives one');
+select is(concat_ws(' ', pg_temp.ask('lee', 'counts', 'extra:short_answer:required:A song?'), pg_temp.ask('lee', 'counts', 'extra:choice:optional:A song?:salad=Salad'), pg_temp.ask('lee', 'counts', '')),
+  'EQ001 EQ001 EQ002', 'which keeps it optional, a short answer, and there');
+select is(pg_temp.held('sol', 'counts', '2031-11-02'), 'answer yes|short Doxology', 'with what he said');
+select is(pg_temp.wrote('lee', format('delete from public.event_questions where id = %L', pg_temp.id('extra'))), '1', 'it goes once confirmed');
+select is(pg_temp.wrote('sol', format('select public.rsvp_set(%L, ''2031-11-02'', null)', pg_temp.id('counts'))), '1', 'and Sol clears his answer');
+update public.events set ask_head_counts = false, allow_others = false, others_limit = default where id = pg_temp.id('counts');
+
 -- ── Two hosts at once, and adding again ─────────────────────────────────────
 -- 'counts' asks nothing yet. "more" and "late" are two hosts' questions.
 do $$ begin
