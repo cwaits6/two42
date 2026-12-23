@@ -372,6 +372,14 @@ describe("EditEventForm on this date only", () => {
     expect(saved()).toMatchObject({ start_time: date, end_time: null });
   });
 
+  it("never saves the end it suggested for a date with no later end of its own", async () => {
+    const { container, set, submit } = await open({ ...series, end_time: series.start_time });
+    expect(container.querySelector<HTMLInputElement>("#end_time")!.value).toBe("2027-03-17T20:00");
+    await set("title", "Supper outside");
+    await submit();
+    expect(saved()).toMatchObject({ start_time: date, end_time: date });
+  });
+
   it("saves no end time once it is emptied", async () => {
     const { set, submit } = await open();
     await set("end_time", "");

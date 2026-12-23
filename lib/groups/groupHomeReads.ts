@@ -103,6 +103,41 @@ async function loadOpenPrayer({ client, orgId, groupId, userId, keys, hidden }: 
 }
 
 /**
+ * The group's events since `since`, and the series of every date saved on its own, however long ago it
+ * ended: the date's notice, its join panel and its reply all come from its series.
+ */
+async function loadHomeEvents(
+  client: SupabaseClient<Database>,
+  { orgId, groupId, since }: { orgId: string; groupId: string; since: string },
+): Promise<Event[] | null> {
+  const events = readList(
+    await client
+      .from("events")
+      .select("*")
+      .eq("org_id", orgId)
+      .eq("group_id", groupId)
+      // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
+      .or(
+        `start_time.gte.${since},` +
+          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${since})),` +
+          `series_occurrence_date.gte.${since}`,
+      )
+      .order("start_time", { ascending: true })
+      .limit(500),
+    "Home events",
+  ) as Event[] | null;
+  if (!events) return null;
+  const held = new Set(events.map((e) => e.id));
+  const missing = [...new Set(events.flatMap((e) => (e.series_id && !held.has(e.series_id) ? [e.series_id] : [])))];
+  if (missing.length === 0) return events;
+  const series = readList(
+    await client.from("events").select("*").eq("org_id", orgId).eq("group_id", groupId).in("id", missing),
+    "Home events",
+  ) as Event[] | null;
+  return series && [...events, ...series];
+}
+
+/**
  * Every read a one-group Home makes, each reporting its own failure as null.
  * The client is a parameter and so untyped as to privilege; every chain
  * carries the caller's validated `orgId`.
@@ -153,20 +188,7 @@ export async function loadGroupHomeReads(
     hasOpenPrayer,
     openPrayers,
   ] = await Promise.all([
-    client
-      .from("events")
-      .select("*")
-      .eq("org_id", orgId)
-      .eq("group_id", groupId)
-      // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
-      .or(
-        `start_time.gte.${eventsSince},` +
-          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince})),` +
-          `series_occurrence_date.gte.${eventsSince}`,
-      )
-      .order("start_time", { ascending: true })
-      .limit(500)
-      .then((read) => readList(read, "Home events") as Event[] | null),
+    loadHomeEvents(client, { orgId, groupId, since: eventsSince }),
     fetchAll((from, to) =>
       client
         .from("rsvps")

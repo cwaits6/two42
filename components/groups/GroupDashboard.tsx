@@ -50,6 +50,7 @@ import { RsvpControl } from "@/components/events/RsvpControl";
 import { dayKey } from "@/lib/time/zone";
 import { getFormEventIds } from "@/lib/events/openingForm";
 import { getSpotsRead } from "@/lib/events/eventSpots";
+import { spotDays } from "@/lib/events/spots";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { loadNextSupper } from "@/lib/supperClub/nextSupper";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -104,8 +105,14 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
     homeReads,
     homeReads.then(({ events }) =>
       getSpotsRead(events ?? [], {
-        from: dayKey(new Date(now.getTime() - EVENTS_LOOKBACK_MS).toISOString(), timeZone),
-        to: dayKey(new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
+        ...spotDays(
+          events ?? [],
+          {
+            from: dayKey(new Date(now.getTime() - EVENTS_LOOKBACK_MS).toISOString(), timeZone),
+            to: dayKey(new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
+          },
+          timeZone,
+        ),
         now,
         isHost: () => can(group, "calendar") || null,
       }),

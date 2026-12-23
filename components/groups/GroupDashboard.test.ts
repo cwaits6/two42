@@ -21,8 +21,8 @@ let prayerKeys: PrayerKeys | null;
 const KEYS = testKeys();
 
 /** A query builder whose every call chains, resolving to the table's canned read, cut to a `range` window; `eq` and `gte` arguments are recorded per chain. */
-function query(table: string) {
-  const filters: Record<string, unknown> = {};
+function query(table: string, args: Record<string, unknown> = {}) {
+  const filters: Record<string, unknown> = { ...args };
   (filtersByTable[table] ??= []).push(filters);
   let window: [number, number] | null = null;
   const builder: Record<string, unknown> = new Proxy(
@@ -58,9 +58,9 @@ function query(table: string) {
   return builder;
 }
 
-/** A function's canned read. Row security scopes it, so it carries none of the filters kept above. */
-function rpc(fn: string) {
-  const read = query(fn);
+/** A function's canned read. Row security scopes it, so it carries none of the filters kept above; a function read is given its arguments. */
+function rpc(fn: string, args?: Record<string, unknown>) {
+  const read = query(fn, args);
   delete filtersByTable[fn];
   return read;
 }
@@ -456,6 +456,22 @@ describe("GroupDashboard", () => {
     expect(isWaiting).toBe(true);
     expect(spotsLine(spots.left!)).toBe("Full");
     expect(placeLines(spots, { status: "yes", isWaiting }, "user-1").own).toBe("You're number 1 on the waiting list.");
+  });
+
+  it("shows a date moved here from months away as full, by the day it stood on", async () => {
+    const monthly = { ...oneTimeEvent, id: "s", start_time: "2026-10-20T22:30:00Z", recurrence_frequency: "monthly", recurrence_interval: 1, recurrence_end_mode: "never", spot_limit: 10, reply_by: null };
+    const moved = { ...oneTimeEvent, series_id: "s", series_occurrence_date: "2027-01-20T23:30:00Z" };
+    reads.events = { data: [monthly, moved], error: null };
+    const row = { event_id: "s", occurrence_date: "2027-01-20", taken: 10, waiting: 0 };
+    let pages = 0;
+    reads.event_spots = ({ _from, _to }) => ({
+      data: pages++ === 0 && row.occurrence_date >= String(_from) && row.occurrence_date <= String(_to) ? [row] : [],
+      error: null,
+    });
+
+    const [{ spots }] = propsOf<{ spots: DateSpots }>(await render(), RsvpControl);
+
+    expect(spotsLine(spots.left!)).toBe("Full");
   });
 
   it("keeps a closed date open to someone with Manage calendar, and asks who else hosts it", async () => {

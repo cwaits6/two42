@@ -12,13 +12,16 @@ import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 type Read = { data: unknown; error: null };
 let reads: Record<string, unknown>;
 let asked: string[];
+/** The arguments each function was called with. */
+let args: Record<string, unknown>;
 /** The `or()` filters each read was given. */
 let filters: Record<string, string[]>;
 let group: ActiveGroup;
 
 /** Every call chains; a page past the first is empty. */
-function query(name: string) {
+function query(name: string, given?: unknown) {
   asked.push(name);
+  args[name] = given;
   let from = 0;
   const builder: unknown = new Proxy(
     {},
@@ -87,6 +90,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-11-03T14:00:00Z"), toFake: ["Date"] });
   group = MEMBER;
   asked = [];
+  args = {};
   filters = {};
   reads = { events: [potluck], event_ids_opening_form: [] };
 });
@@ -109,6 +113,14 @@ describe("CalendarPage", () => {
 
     expect(text).toContain("Full");
     expect(text).toContain("You're number 1 on the waiting list.");
+  });
+
+  it("asks for the spots of the day a postponed date stood on, however long ago", async () => {
+    const series = { ...potluck, recurrence_frequency: "monthly", recurrence_interval: 1, recurrence_end_mode: "never", spot_limit: 10 };
+    const moved = { ...potluck, id: "x1", series_id: "e1", series_occurrence_date: "2026-08-07T22:30:00Z" };
+    reads.events = [{ ...series, start_time: "2026-08-07T22:30:00Z" }, moved];
+    await show();
+    expect(args.event_spots).toEqual({ _event_ids: ["e1"], _from: "2026-08-07", _to: "2027-11-03" });
   });
 
   it("reads a date saved on its own by its series date too, however far it moved", async () => {

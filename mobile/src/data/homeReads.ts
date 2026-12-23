@@ -5,7 +5,7 @@ import { logError } from "@/log";
 import { fetchAll } from "@/shared/fetchAll";
 import { ENDED_GRACE_MS } from "@/shared/meetings";
 import { REPLY_COLUMNS, type ReplyRow } from "@/shared/replies";
-import { NO_SPOTS_READ, type SpotsRead } from "@/shared/spots";
+import { NO_SPOTS_READ, spotDays, type SpotsRead } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
@@ -204,7 +204,7 @@ export async function readGroupHome(
             client,
             loaded.filter((e) => !e.series_id),
             ROUTE,
-            { from: dayKey(eventsSince, zone), to: lastServingDate },
+            spotDays(loaded, { from: dayKey(eventsSince, zone), to: lastServingDate }, zone),
           )
         : NO_SPOTS_READ,
     ),
