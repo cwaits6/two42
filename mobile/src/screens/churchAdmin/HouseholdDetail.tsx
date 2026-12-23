@@ -21,7 +21,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { householdNotice } from "./householdNotice";
-import { addressLine, listedDetail } from "./householdRules";
+import { addressLine, listedDetail, listedPeople, untiedPeople } from "./householdRules";
 import { editMemberHref, memberHref } from "./MemberDetail";
 
 const ROUTE = "/profile/admin/households/[id]";
@@ -105,9 +105,10 @@ export function HouseholdDetail({
   if (state.status === "failed") return <Failed what="this household" reference={state.reference} onRetry={reload} />;
   const detail = state.data;
   if (!detail) return <Empty message="This household is no longer in your church." />;
-  const { household, people } = detail;
+  const { household } = detail;
+  const people = listedPeople(detail.people);
   const address = addressLine(household);
-  const unclaimed = people.filter((p) => !p.claimed_profile_id);
+  const unclaimed = untiedPeople(people);
   const claimed = people.filter((p) => p.claimed_profile_id);
   const listedLine = (person: ListedPerson) => (
     <ListedLine

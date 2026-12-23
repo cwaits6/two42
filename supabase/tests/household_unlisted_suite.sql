@@ -4,8 +4,8 @@
 -- Proves, by exact keys and counts, that such a household is gone from the
 -- family_units policy, family_directory_people() and families_directory_full
 -- for a member in either directory scope; that one listed adult, or no one with
--- an account, keeps it; that its own people and a church admin still read the
--- row; that a pending account neither keeps nor hides a household; that the
+-- an account, keeps it; that a member without an account doesn't, unless nobody
+-- in it has one; that its own people and a church admin still read the row; that a pending account neither keeps nor hides a household; that the
 -- hidden set never crosses churches; and that a read of the directory works out
 -- the hidden set once, not once per household.
 --
@@ -18,7 +18,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(44);
 
 -- A stack on an older image can't set track_functions, and then skips the count.
 do $$ begin
@@ -257,6 +257,56 @@ select is(pg_temp.seen('viewer', 'policy'), 'h_admin,h_half,h_hidden,h_noaccount
 update public.profiles set family_id = pg_temp.fx('h_hidden') where id = pg_temp.fx('mover');
 select is(pg_temp.seen('viewer', 'view'), 'h_admin,h_half,h_hidden,h_moved,h_noaccount,h_ponly,h_viewer',
   'a household whose only person with an account moved out shows as one with no account holder');
+
+-- ── Members without an account ──────────────────────────────────────────────
+-- n_hidden: a hidden account and a listed member without one. n_listed: the
+-- reverse. n_none and n_none_unlisted: nobody has an account.
+create function pg_temp.new_member_without_account(_email text, _family uuid, _unlisted boolean)
+  returns uuid language plpgsql as $$
+declare _id uuid := gen_random_uuid();
+begin
+  insert into public.member_without_account_adds (id, org_id, group_id, first_name, last_name, created_by)
+    values (_id, pg_temp.fx('org'), pg_temp.fx('group'), 'Nolan', _email, pg_temp.fx('admin'));
+  insert into auth.users (id, email) values (_id, 'no-login-' || _id || '@no-login.invalid');
+  update public.profiles set family_id = _family, is_unlisted = _unlisted, relationship = 'child' where id = _id;
+  return _id;
+end $$;
+
+insert into fx select k, gen_random_uuid() from unnest(array['n_hidden', 'n_listed', 'n_none', 'n_none_unlisted']) k;
+insert into public.family_units (id, org_id, family_name, address_line1, phone_home)
+select x.id, pg_temp.fx('org'), x.key, '1 Elm St', '5555550100' from fx x where x.key like 'n\_%';
+insert into public.family_members (org_id, family_id, first_name, relationship)
+select pg_temp.fx('org'), x.id, 'Child', 'child' from fx x where x.key like 'n\_%';
+select pg_temp.new_person(pg_temp.fx('org'), 'n-hidden@household-unlisted.test', 'member', pg_temp.fx('n_hidden'), true);
+select pg_temp.new_person(pg_temp.fx('org'), 'n-listed@household-unlisted.test', 'member', pg_temp.fx('n_listed'), false);
+select pg_temp.new_member_without_account('a', pg_temp.fx('n_hidden'), false);
+select pg_temp.new_member_without_account('b', pg_temp.fx('n_listed'), true);
+select pg_temp.new_member_without_account('c', pg_temp.fx('n_none'), false);
+select pg_temp.new_member_without_account('d', pg_temp.fx('n_none_unlisted'), true);
+select is((select count(*) from public.profiles where family_id = pg_temp.fx('n_hidden') and not has_login), 1::bigint,
+  'the member without an account is in the household whose account holder is hidden');
+
+create function pg_temp.seen_n(_viewer text, _surface text) returns text language plpgsql as $$
+declare _seen text;
+begin
+  perform pg_temp.sign_in(_viewer);
+  set local role authenticated;
+  select string_agg(x.key, ',' order by x.key) into _seen from fx x
+   where x.key like 'n\_%' and case _surface
+     when 'policy' then exists (select 1 from public.family_units f where f.id = x.id)
+     when 'people' then public.family_directory_people(x.id) <> '[]'::jsonb
+     when 'view' then exists (select 1 from public.families_directory_full f where f.id = x.id)
+     else x.id = any (public.unlisted_household_ids()) end;
+  reset role;
+  return coalesce(_seen, '');
+end $$;
+select is(pg_temp.seen_n('viewer', 'hidden'), 'n_hidden,n_none_unlisted',
+  'only a household whose account holders are all hidden, or with no account and everyone hidden, is hidden');
+select is(pg_temp.seen_n('viewer', 'policy'), 'n_listed,n_none',
+  'a member without an account doesn''t keep a hidden household, its address or its phone readable');
+select is(pg_temp.seen_n('viewer', 'people'), 'n_listed,n_none', 'family_directory_people() agrees');
+select is(pg_temp.seen_n('viewer', 'view'), 'n_listed,n_none', 'the directory view agrees');
+select is(pg_temp.seen_n('b_member', 'hidden'), '', 'another church''s hidden set holds none of them');
 
 -- ── Structure and privileges ────────────────────────────────────────────────
 select ok(has_function_privilege('authenticated', 'public.unlisted_household_ids()', 'execute'),

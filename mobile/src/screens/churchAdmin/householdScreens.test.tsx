@@ -87,6 +87,7 @@ const sam: ListedPerson = {
   id: "f1",
   first_name: "Sam",
   last_name: "Lee",
+  preferred_name: null,
   relationship: "spouse",
   birth_month: 3,
   birth_day: 14,
@@ -159,6 +160,22 @@ describe("Households", () => {
 });
 
 describe("A household", () => {
+  it("lists and counts a member without an account once, though a listing is theirs", async () => {
+    const tied = { ...sam, id: "f2", first_name: "Eli", claimed_profile_id: "p1", isMemberWithoutAccount: true };
+    b.adminHousehold.mockResolvedValue(detail({ people: [sam, tied] }));
+    const page = await render(<Household householdId="h1" />);
+    expect(await screen.findByText("Sam Lee")).toBeTruthy();
+    expect(screen.queryByText("Eli Lee")).toBeNull();
+    expect(screen.queryByText("LISTED WITH AN ACCOUNT")).toBeNull();
+    await page.unmount();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<HouseholdForm householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Delete household"));
+    expect(alert.mock.calls[0][1]).toBe(
+      "Its 1 member is left without a household. The 1 person listed without an account is deleted. This can't be undone.",
+    );
+  });
+
   it("shows its members, the people listed without an account, and the photo on the web", async () => {
     b.adminHousehold.mockResolvedValue(detail());
     await render(<Household householdId="h1" />);
@@ -260,6 +277,16 @@ describe("Add and Edit household", () => {
     );
     await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith("/profile/admin/households"));
     expect(b.deleteAdminHousehold).toHaveBeenCalledWith(admin, "h1");
+  });
+
+  it("doesn't count someone listed who has since made an account a second time", async () => {
+    b.adminHousehold.mockResolvedValue(detail({ people: [sam, { ...sam, id: "f2", claimed_profile_id: "p1", isMemberWithoutAccount: false }] }));
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<HouseholdForm householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Delete household"));
+    expect(alert.mock.calls[0][1]).toBe(
+      "Its 1 member is left without a household. The 1 person listed without an account is deleted. This can't be undone.",
+    );
   });
 
   it("never reads a failed delete as done", async () => {

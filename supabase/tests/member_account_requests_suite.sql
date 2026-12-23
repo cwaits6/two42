@@ -315,7 +315,7 @@ select is(pg_temp.try('lena', 'select 1 from public.member_account_requests'), '
 select ok(
   not has_function_privilege('anon', 'public.member_without_account_invite(uuid, uuid, text)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_request(uuid, uuid, uuid, text)', 'execute')
-    and not has_function_privilege('anon', 'public.member_without_account_link_confirm(text)', 'execute')
+    and not has_function_privilege('anon', 'public.member_without_account_link_confirm(text, uuid)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_decline(text)', 'execute')
     and not has_function_privilege('anon', 'public.member_account_request_withdraw(uuid)', 'execute')
     and not has_function_privilege('anon', 'public.member_account_invite_complete(uuid, uuid, uuid)', 'execute')

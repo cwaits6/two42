@@ -22,7 +22,7 @@ import { CheckRow } from "@/components/profile/CheckRow";
 import { ShareDetailsRow } from "@/components/profile/ShareDetailsRow";
 import { AnniversaryFields, type AnniversaryField } from "@/components/profile/AnniversaryFields";
 import { ChildListingNotice, DirectoryNotice } from "@/components/profile/DirectoryNotice";
-import { isChildWithoutAccount } from "@/lib/household";
+import { canChangeHousehold, isChildWithoutAccount } from "@/lib/household";
 import { LockedValue } from "@/components/profile/RecordsNote";
 import { isLocked, type ProfileRecords } from "@/lib/integrations/records/labels";
 import { anniversaryColumns, birthdayColumns } from "@/components/profile/birthday";
@@ -315,6 +315,9 @@ export function SetupWizard({
   const initials = `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "?";
   const hasSpouse = pendingPeople.some((m) => m.relationship === "spouse");
   const surname = titleCaseName(lastName) ?? lastName.trim();
+  // The database refuses anyone else's additions, which would leave them stuck
+  // in setup. Whoever adds a household is its primary.
+  const canAddPeople = householdId !== null && (householdAdded || canChangeHousehold(profile));
 
   // Focus waits for the render that ties the message to the field, so a
   // screen reader reads the message when focus lands.
@@ -938,7 +941,7 @@ export function SetupWizard({
                 </div>
               )}
 
-              {householdId !== null && (
+              {canAddPeople && (
                 <div className="space-y-4">
                   <Separator />
                   <div>

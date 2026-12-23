@@ -87,6 +87,19 @@ describe("POST /api/account/link-member", () => {
     expect(removeAvatarObjects).not.toHaveBeenCalled();
   });
 
+  it("sends back the household the page named, and drops anything that isn't an id", async () => {
+    const token = mintToken();
+    const householdId = "33333333-3333-4333-8333-333333333333";
+    await answer({ token, action: "confirm", householdId });
+    await answer({ token, action: "confirm", householdId: "the Okafors" });
+    await answer({ token, action: "confirm", householdId: null });
+    expect(rpcCalls.map((c) => c.args)).toEqual([
+      { _token_hash: hashToken(token), _household_id: householdId },
+      { _token_hash: hashToken(token) },
+      { _token_hash: hashToken(token) },
+    ]);
+  });
+
   it("removes the member's photo under the caller's org after confirming", async () => {
     rpcResults.member_without_account_link_confirm = {
       data: [{ request_group_id: GROUP, photo_keys: ["org-a/profiles/nora/a.jpg"] }],

@@ -40,7 +40,7 @@ const viewer: Viewer = {
   churchName: "Sample Organization",
 };
 
-const profile = (familyId: string | null) =>
+const profile = (familyId: string | null, relationship: OwnProfile["relationship"] = "primary") =>
   ({
     id: "u1",
     first_name: "Riley",
@@ -55,7 +55,7 @@ const profile = (familyId: string | null) =>
     occupation: null,
     employer: null,
     family_id: familyId,
-    relationship: "primary",
+    relationship,
     hide_email: false,
     is_unlisted: false,
     gender: null,
@@ -194,6 +194,33 @@ describe("Household step", () => {
     expect(screen.getByText("Sampleton Family")).toBeTruthy();
     expect(screen.getByText("You’re in this household.")).toBeTruthy();
     expect(screen.queryByText("Find my household")).toBeNull();
+    expect(screen.getByText("People in your household")).toBeTruthy();
+  });
+
+  it.each(["child", "parent", "sibling", "other"] as const)("offers a %s placed in a household nobody to add", async (relationship) => {
+    await render(
+      <SetupProvider start={{ ...start("h2", "Sampleton Family"), profile: profile("h2", relationship) }}>
+        <Household />
+      </SetupProvider>,
+    );
+    expect(screen.getByText("You’re in this household.")).toBeTruthy();
+    expect(screen.queryByText("People in your household")).toBeNull();
+    expect(screen.queryByText("Add spouse")).toBeNull();
+    await fireEvent.press(screen.getByText("Continue"));
+    expect(mockPush).toHaveBeenCalledWith("/setup/work");
+  });
+
+  it("lets whoever adds a household list people, whatever relationship an earlier one left", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [] });
+    mocked.addOwnHousehold.mockResolvedValue({ ok: true, id: "h2" });
+    await render(
+      <SetupProvider start={{ ...start(null), profile: profile(null, "child") }}>
+        <Household />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await fireEvent.press(await screen.findByText("Add household"));
+    expect(await screen.findByText("People in your household")).toBeTruthy();
   });
 });
 

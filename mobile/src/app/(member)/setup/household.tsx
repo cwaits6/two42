@@ -15,6 +15,7 @@ import {
   type SetupErrors,
 } from "@/screens/setupForm";
 import { backend } from "@/services";
+import { canChangeHousehold } from "@/shared/household";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -23,7 +24,7 @@ import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 export default function Household() {
-  const { fields, household, setHousehold, matches, setMatches, people, removePerson, stored, anniversary, setAnniversary } =
+  const { profile, fields, household, setHousehold, matches, setMatches, people, removePerson, stored, anniversary, setAnniversary } =
     useSetup();
   const router = useRouter();
   const [errors, setErrors] = useState<SetupErrors>({});
@@ -31,6 +32,9 @@ export default function Household() {
   const [failure, setFailure] = useState<string | null>(null);
   const surname = setupSurname(fields.last_name);
   const hasSpouse = people.some((person) => person.relationship === "spouse");
+  // The database refuses anyone else's additions, which would leave them stuck
+  // in setup. Whoever adds a household is its primary.
+  const canAddPeople = household !== null && (household.added || canChangeHousehold(profile));
 
   async function find() {
     if (!surname) {
@@ -148,7 +152,7 @@ export default function Household() {
       )}
       <Failure message={failure} />
 
-      {household ? (
+      {canAddPeople ? (
         <Card>
           <Text variant="heading">People in your household</Text>
           <Text variant="callout" color={colors.muted}>

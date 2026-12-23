@@ -1,4 +1,5 @@
 import { invitedNotSignedUp } from "@/data/churchAdminRows";
+import type { FamilyMemberRelationship } from "@/data/types";
 
 import { emailChange, householdChange } from "./adminProfile";
 import { ADMIN_SECTIONS, waitingDetail } from "./sections";
@@ -24,11 +25,23 @@ describe("emailChange", () => {
 });
 
 describe("householdChange", () => {
-  it("sends the household only when it changed, and never for someone without an account", () => {
-    expect(householdChange("f1", "f1", false)).toEqual({});
-    expect(householdChange(null, "f1", false)).toEqual({ family_id: null });
-    expect(householdChange("f2", null, false)).toEqual({ family_id: "f2" });
-    expect(householdChange("f2", null, true)).toEqual({});
+  const at = (familyId: string | null, relationship: FamilyMemberRelationship | null = null) => ({ familyId, relationship });
+
+  it("sends the household only when it changed", () => {
+    expect(householdChange(at("f1"), at("f1"), false)).toEqual({});
+    expect(householdChange(at(null), at("f1"), false)).toEqual({ family_id: null });
+    expect(householdChange(at("f2"), at(null), false)).toEqual({ family_id: "f2" });
+  });
+
+  it("sends the relationship of someone without an account with a new household, or on its own when only it changed", () => {
+    expect(householdChange(at("f2", "child"), at(null), true)).toEqual({ family_id: "f2", relationship: "child" });
+    expect(householdChange(at("f1", "parent"), at("f1", "child"), true)).toEqual({ relationship: "parent" });
+    expect(householdChange(at("f1", "child"), at("f1", "child"), true)).toEqual({});
+  });
+
+  it("leaves the stored relationship when they are taken out, and never sends one for someone with an account", () => {
+    expect(householdChange(at(null), at("f1", "child"), true)).toEqual({ family_id: null });
+    expect(householdChange(at("f2", "child"), at("f1", "primary"), false)).toEqual({ family_id: "f2" });
   });
 });
 

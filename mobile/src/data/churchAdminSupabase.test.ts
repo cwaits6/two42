@@ -330,6 +330,40 @@ describe("saveChurchMember", () => {
     const { client } = pagingClient(() => ok([]));
     expect(await saveChurchMember(client, viewer, "p1", { first_name: "Ann" })).toEqual({ ok: false, message: "Couldn't save the profile. Try again." });
   });
+
+  describe("as someone the household lists", () => {
+    const same = { listingId: "f1", householdId: "h1", relationship: "child" as const };
+    const withRpc = (reply: Parameters<typeof pagingClient>[0], error: unknown = null) => {
+      const paging = pagingClient(reply);
+      const rpc = jest.fn(async () => ({ data: null, error }));
+      return { statements: paging.statements, rpc, client: { from: paging.client.from.bind(paging.client), rpc } as unknown as typeof paging.client };
+    };
+
+    it("saves the details, then puts them in the household in one call", async () => {
+      const { client, statements, rpc } = withRpc(() => ok([{ id: "p1" }]));
+      expect(await saveChurchMember(client, viewer, "p1", { first_name: "Eli" }, same)).toEqual({ ok: true });
+      expect(statements[0].values).toEqual({ first_name: "Eli" });
+      expect(rpc).toHaveBeenCalledWith("place_member_as_listing", { _member_id: "p1", _listing_id: "f1", _household_id: "h1", _relationship: "child" });
+    });
+
+    it("writes no details when only the household changed", async () => {
+      const { client, statements, rpc } = withRpc(() => ok([{ id: "p1" }]));
+      expect(await saveChurchMember(client, viewer, "p1", {}, same)).toEqual({ ok: true });
+      expect(statements).toHaveLength(0);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the household alone when the details are refused", async () => {
+      const { client, rpc } = withRpc(() => failed("NA003"));
+      expect(await saveChurchMember(client, viewer, "p1", { email: "x@example.test" }, same)).toMatchObject({ ok: false, field: "email" });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("fails when the listing is already someone's", async () => {
+      const { client } = withRpc(() => ok([{ id: "p1" }]), { code: "HP004" });
+      expect(await saveChurchMember(client, viewer, "p1", {}, same)).toEqual({ ok: false, message: "Couldn't save the profile. Try again." });
+    });
+  });
 });
 
 describe("invitePerson", () => {
