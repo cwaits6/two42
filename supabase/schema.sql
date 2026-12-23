@@ -5632,6 +5632,17 @@ begin
   join unnest(_moved_events, _moved_dates) as moved (event_id, occurrence_date) using (event_id, occurrence_date)
   where a.org_id = _org and a.profile_id = _member;
 
+  -- created_at orders the hosts, so the account takes the member's place. The
+  -- person who made an event has no row here; the policy that says so doesn't
+  -- apply to this function.
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id, created_at)
+  select _org, h.event_id, h.group_id, _account, h.created_at
+  from public.event_hosts h
+  join public.events e on e.id = h.event_id and e.org_id = _org
+  where h.org_id = _org and h.profile_id = _member
+    and e.created_by is distinct from _account
+  on conflict on constraint event_hosts_pkey do nothing;
+
   insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
   select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
   from public.class_teachers t
@@ -5669,7 +5680,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
