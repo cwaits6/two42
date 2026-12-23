@@ -15,6 +15,7 @@
 // so it can be unit tested offline against the structural types.
 
 import { chunk } from "./chunk.ts";
+import { greetingName, type spotNoticeEmail } from "./email-html.ts";
 import { QUEUED_EMAIL_EXPIRY_MS } from "./email-queue.ts";
 import { formatReminderDate } from "./event-time.ts";
 import type { ExpoPusher, PushNotice } from "./expo-push.ts";
@@ -104,6 +105,21 @@ export function spotNoticePath(notice: SpotNoticeRow): string {
   if (notice.edited_id) return `${calendar}/${notice.edited_id}`;
   // The event page reads the occurrence only on a repeating event.
   return `${calendar}/${notice.event_id}?occurrence=${encodeURIComponent(new Date(notice.starts_at).toISOString())}`;
+}
+
+/** What one notice's email says, for `spotNoticeEmail()`: greeted to whoever gets it, about whoever moved in. */
+export function spotEmailContent(
+  notice: SpotNoticeRow,
+  timeZone: string,
+  siteUrl: string,
+): Omit<Parameters<typeof spotNoticeEmail>[0], "orgName" | "accent"> {
+  return {
+    name: greetingName(notice.preferred_name, notice.first_name),
+    moved: notice.about_recipient ? "recipient" : { firstName: movedName(notice) },
+    title: notice.title,
+    dateLabel: formatReminderDate(notice.starts_at, timeZone),
+    eventUrl: `${siteUrl}${spotNoticePath(notice)}`,
+  };
 }
 
 /** The phone notification for one notice. Its kind is one installed apps already open the event page for. */

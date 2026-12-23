@@ -33,13 +33,11 @@ import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared
 import { announcementEmail, greetingName, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import {
-  movedName,
   runEventSpotNotices,
+  spotEmailContent,
   type SpotNoticeEmailBuilder,
-  spotNoticePath,
   type SpotNoticesClient,
 } from "../_shared/event-spot-notices.ts";
-import { formatReminderDate } from "../_shared/event-time.ts";
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { sendThroughResend } from "../_shared/resend.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
@@ -101,11 +99,7 @@ function spotNoticeEmails(org: Org): SpotNoticeEmailBuilder {
     const email = spotNoticeEmail({
       orgName: branding.orgName,
       accent: branding.accent,
-      name: greetingName(notice.preferred_name, notice.first_name),
-      moved: notice.about_recipient ? "recipient" : { firstName: movedName(notice) },
-      title: notice.title,
-      dateLabel: formatReminderDate(notice.starts_at, org.timezone),
-      eventUrl: `${SITE_URL}${spotNoticePath(notice)}`,
+      ...spotEmailContent(notice, org.timezone, SITE_URL),
     });
     // Raw REST body, so the Reply-To field is snake_case `reply_to`.
     return {

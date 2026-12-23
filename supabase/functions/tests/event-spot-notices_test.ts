@@ -3,8 +3,10 @@
 // one push.
 
 import { assertEquals } from "jsr:@std/assert@1";
+import { spotNoticeEmail } from "../_shared/email-html.ts";
 import {
   runEventSpotNotices,
+  spotEmailContent,
   type SpotNoticeRow,
   spotNoticePath,
   type SpotNoticesClient,
@@ -45,7 +47,11 @@ interface Write {
 }
 
 /** Keeps each church's notices as the claim does: an attempted or claimed one is not handed out again. */
-function fakeClient(notices: Record<string, SpotNoticeRow[]>, opts: { failQueue?: boolean } = {}) {
+function fakeClient(
+  notices: Record<string, SpotNoticeRow[]>,
+  /** `beforeUpdate` is what another run does once the emails are queued. */
+  opts: { failQueue?: boolean; beforeUpdate?: (attempted: Set<string>) => void } = {},
+) {
   const writes: Write[] = [];
   const claimed = new Set<string>();
   const attempted = new Set<string>();
@@ -65,7 +71,9 @@ function fakeClient(notices: Record<string, SpotNoticeRow[]>, opts: { failQueue?
           ids.forEach((id) => (attempted.delete(id), claimed.delete(id)));
           return { data: [], error: null };
         }
-        const fresh = ids.filter((id) => !attempted.has(id));
+        opts.beforeUpdate?.(attempted);
+        const unattemptedOnly = write.filters.some(([column, value]) => column === "attempted_at" && value === null);
+        const fresh = ids.filter((id) => !unattemptedOnly || !attempted.has(id));
         fresh.forEach((id) => attempted.add(id));
         return { data: fresh.map((id) => ({ id })), error: null };
       };
@@ -134,6 +142,13 @@ Deno.test("a second firing sends no second copy", async () => {
   assertEquals([rerun.notices, second.pushes.length, queued.size], [0, 0, 1]);
 });
 
+Deno.test("a notice another run marked first is not pushed again", async () => {
+  const { client } = fakeClient({ a: [row("1"), row("2")] }, { beforeUpdate: (attempted) => attempted.add("1") });
+  const { pusher, pushes } = fakePusher();
+  const run = await runEventSpotNotices(client, [church("a")], { now: NOW, pusher, email });
+  assertEquals([run.notices, pushes.map((p) => p.notices.map((n) => n.profileId))], [1, [["r-2"]]]);
+});
+
 Deno.test("someone with no address gets only the push", async () => {
   const { client, queued } = fakeClient({ a: [row("1", { email: null }), row("2", { email: " " })] });
   const { pusher, pushes } = fakePusher();
@@ -197,6 +212,28 @@ Deno.test("the push says who is off the waiting list", () => {
     "Someone in your household is off the waiting list",
     "Someone in your household is going to Potluck on Tuesday, November 10 at 7:00 PM.",
   ]);
+});
+
+Deno.test("the email greets whoever gets it and says who is off the waiting list", () => {
+  const at = { starts_at: "2026-11-11T01:00:00+00:00", first_name: "Ramon", preferred_name: "Ray" };
+  const content = (over: Partial<SpotNoticeRow>) => spotEmailContent(row("1", { ...at, ...over }), "America/Chicago", "https://church.test");
+  const subject = (over: Partial<SpotNoticeRow>) => spotNoticeEmail({ orgName: "Church", accent: "#000000", ...content(over) }).subject;
+  assertEquals(content({}), {
+    name: "Ray",
+    moved: "recipient",
+    title: "Potluck",
+    dateLabel: "Tuesday, November 10 at 7:00 PM",
+    eventUrl: "https://church.test/g/group/calendar/event?occurrence=2026-11-11T01%3A00%3A00.000Z",
+  });
+  assertEquals(subject({}), "You're off the waiting list: you're going to Potluck");
+
+  const sam = { about_recipient: false, moved_first_name: "Samuel", moved_preferred_name: "Sam" };
+  assertEquals([content(sam).name, content(sam).moved], ["Ray", { firstName: "Sam" }]);
+  assertEquals(subject(sam), "Sam is off the waiting list: they're going to Potluck");
+
+  const unnamed = { about_recipient: false, moved_first_name: " ", moved_preferred_name: null };
+  assertEquals(content(unnamed).moved, { firstName: null });
+  assertEquals(subject(unnamed), "Someone in your household is off the waiting list: they're going to Potluck");
 });
 
 Deno.test("the links open the exact date, a date edited on its own by its own page", () => {

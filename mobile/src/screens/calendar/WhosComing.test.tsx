@@ -243,6 +243,12 @@ describe("Who's coming for a host", () => {
 });
 
 describe("the waiting list", () => {
+  it("holds a member who waits, and Going doesn't", () => {
+    const read = replies({ going: 1, goingNames: [person("u2", "Ada", "Stone")], mine: "yes", waitingIds: ["u1"] });
+    expect(comingLists(read, viewer).going.map((p) => p.id)).toEqual(["u2"]);
+    expect(comingLists({ ...read, waitingIds: [] }, viewer).going.map((p) => p.id)).toEqual(["u2", "u1"]);
+  });
+
   it("lists the answers in order, apart from who's going, and counts the ones with nobody to name", async () => {
     await render(
       <WhosComing

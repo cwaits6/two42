@@ -636,6 +636,36 @@ test.describe("an event with a spot limit", () => {
             await other.context.close();
           }
         });
+
+        test("and a member bringing one more at the same moment never share it either", async ({ page, browser, baseURL }) => {
+          setUp("spot_limit = 3, ask_head_counts = true, allow_others = true, others_limit = 3", [leadsB, oneGroup]);
+          const other = await openAs(browser, baseURL!, "oneGroup");
+          try {
+            await Promise.all([page.goto(canoePage), other.page.goto(canoePage)]);
+            await expect(facts(page)).toHaveText(["1 spot left"]);
+            await reply(page).getByRole("button", { name: "Going" }).click();
+            await changeAnswer(other.page);
+            await other.page.getByRole("button", { name: "Increase Adults" }).click();
+            await Promise.all(
+              [page, other.page].map(async (each) => {
+                const done = each.waitForResponse((r) => r.url().includes("/rpc/rsvp_answer_set"));
+                await each.getByRole("button", { name: "Save", exact: true }).click();
+                await done;
+              }),
+            );
+            const raised = sql(`select coalesce(sum(others_adults), 0) from public.event_answer_counts where event_id = '${CANOE}'`);
+            // Whoever came first has the spot: the other waits, or is told it is gone.
+            expect(waitingOrders()).toMatch(raised === "1" ? /^going going \d+$/ : /^going going going$/);
+            if (raised === "1") {
+              await expect(page.getByText("You're number 1 on the waiting list.")).toBeVisible();
+            } else {
+              expect(raised).toBe("0");
+              await expect(other.page.getByText("No spots are left.")).toBeVisible();
+            }
+          } finally {
+            await other.context.close();
+          }
+        });
       });
 
       test.describe("a member with a spot", () => {

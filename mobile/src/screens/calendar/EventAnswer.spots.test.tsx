@@ -146,6 +146,16 @@ describe("an answer after the reply-by date", () => {
     expect(onSave).toHaveBeenLastCalledWith(["me"], "yes", "yes");
   });
 
+  it("doesn't cap a host's own counts", async () => {
+    await show({ ...CLOSED, isHost: true }, { mine: "yes", sam: "yes", settings: ASKS, counts: COUNTS });
+    await press("Change answer");
+    expect(screen.queryByText(LOWER_ONLY_HELP)).toBeNull();
+    await press("Increase Adults");
+    expect(number("others-adults")).toBe("2");
+    await press("Save");
+    expect(onSave).toHaveBeenCalledWith(["me"], "yes", "yes", expect.objectContaining({ counts: { ...COUNTS, others_adults: 2 } }));
+  });
+
   it("still saves a host's Can't go for everyone chosen", async () => {
     await show({ ...CLOSED, isHost: true }, { chosen: ["me", "s"] });
     await press("Can’t go");
