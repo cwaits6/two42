@@ -46,6 +46,7 @@ declare
   question uuid;
   choice uuid;
   weekly uuid;
+  every_series uuid;
   both_host uuid;
   made uuid;
   away uuid;
@@ -132,6 +133,17 @@ begin
   insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
     select org_a, weekly, question, choice, d, ned from unnest(array['2030-01-06', '2030-01-13']::date[]) d
     union all select org_a, weekly, question, choice, '2030-01-06', lena;
+
+  -- Ned is Going to every date of another event, and Pat answered one of them.
+  insert into public.events (org_id, group_id, title, start_time, recurrence_frequency, recurrence_end_mode, recurrence_count)
+    values (org_a, g1, 'Every', now() + interval '1 day', 'weekly', 'count', 3) returning id into every_series;
+  perform set_config('ma.every', every_series::text, true);
+  insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status, created_at)
+    values (org_a, every_series, g1, ned, 'yes', '2029-12-01Z');
+  insert into public.event_series_food_needs (org_id, event_id, profile_id, food_needs) values (org_a, every_series, ned, 'No milk');
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+    select org_a, every_series, pat, 'no', max(d.occurrence_date) from public.event_open_dates(every_series) d;
+  perform public.event_series_fill(every_series);
 
   -- Ned co-hosts four events: the weekly one, one Pat co-hosts too, one Pat made,
   -- and one in group two, where Pat is not a member. Each place has its own
@@ -774,15 +786,24 @@ select is(
   2::bigint, 'and neither date was lost with the member');
 select is(
   (select array_agg(r.occurrence_date || ':' || r.status order by r.occurrence_date) from public.rsvps r
-    where r.user_id = pg_temp.id('pat')),
+    where r.user_id = pg_temp.id('pat') and r.event_id = pg_temp.id('weekly')),
   array['2030-01-06:yes', '2030-01-13:no'],
   'the member''s event reply moves, and on the date both answered the account''s own stays');
 select is(
-  (select array_agg(f.occurrence_date || ':' || f.food_needs) from public.event_answer_food_needs f where f.profile_id = pg_temp.id('pat')),
+  (select array_agg(f.occurrence_date || ':' || f.food_needs) from public.event_answer_food_needs f
+    where f.profile_id = pg_temp.id('pat') and f.event_id = pg_temp.id('weekly')),
   array['2030-01-06:No milk'], 'its food needs move with it, and none onto the account''s own reply');
 select is(
   (select array_agg(a.occurrence_date) from public.event_choice_answers a where a.profile_id = pg_temp.id('pat')),
   array['2030-01-06'::date], 'and so does its choice');
+select is(
+  (select a.status || ' ' || (a.created_at = '2029-12-01Z') || ' ' || f.food_needs from public.event_series_answers a
+     join public.event_series_food_needs f using (event_id, profile_id) where a.profile_id = pg_temp.id('pat')),
+  'yes true No milk', 'its answer for every date moves too, with its place in line and its food needs');
+select is(
+  (select string_agg(r.status || ':' || r.from_series, ' ' order by r.occurrence_date) from public.rsvps r
+    where r.event_id = pg_temp.id('every') and r.user_id = pg_temp.id('pat')),
+  'yes:true yes:true no:false', 'with the dates it filled, and the one the account answered stays theirs');
 
 -- ── Co-host places ──────────────────────────────────────────────────────────
 select is(pg_temp.co_hosts('weekly'), array[pg_temp.id('mona'), pg_temp.id('pat'), pg_temp.id('leo')],

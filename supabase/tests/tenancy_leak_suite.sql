@@ -155,6 +155,25 @@ begin
     values (_org, _event, current_date + 7, _owner, _tag || ' note');
   insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
     values (_org, _event, current_date + 7, _owner, _tag || ' nuts');
+  -- _question is the short answer by now.
+  insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status)
+    values (_org, _event, _group, _owner, 'yes');
+  insert into public.event_series_food_needs (org_id, event_id, profile_id, food_needs)
+    values (_org, _event, _owner, _tag || ' nuts');
+  insert into public.event_series_notes (org_id, event_id, profile_id, note)
+    values (_org, _event, _owner, _tag || ' note');
+  insert into public.event_series_short_answers (org_id, event_id, question_id, profile_id, answer)
+    values (_org, _event, _question, _owner, _tag || ' answer');
+  insert into public.event_series_written_for (org_id, event_id, group_id, writer_id, profile_id)
+    values (_org, _event, _group, _owner, _owner);
+  insert into public.event_series_choice_answers (org_id, event_id, question_id, choice_id, profile_id)
+    select _org, _event, c.question_id, c.id, _owner from public.event_question_choices c where c.id = _choice;
+  insert into public.event_series_counts (org_id, event_id, family_id, profile_id)
+    select _org, _event, p.family_id, case when p.family_id is null then p.id end
+    from public.profiles p where p.id = _owner;
+  insert into public.event_series_others_choices (org_id, counts_id, question_id, choice_id, people)
+    select _org, s.id, c.question_id, c.id, 1
+    from public.event_series_counts s, public.event_question_choices c where s.event_id = _event and c.id = _choice;
   insert into public.calendar_subscription_tokens (org_id, user_id, token_hash, expires_at)
     values (_org, _owner, _tag || '-token-hash', now() + interval '30 days');
 

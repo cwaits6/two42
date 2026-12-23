@@ -116,7 +116,23 @@ from (values
   ('event_choice_answers', 'event_id, question_id, choice_id, occurrence_date, profile_id',
     format('%L, %L, %L, current_date, %L', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.choice_b'), current_setting('fk.owner_a')), 'choice'),
   ('event_others_choices', 'counts_id, question_id, choice_id, people',
-    format('gen_random_uuid(), %L, %L, 1', current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice')
+    format('gen_random_uuid(), %L, %L, 1', current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
+  ('event_series_answers', 'event_id, group_id, profile_id, status',
+    format('%L, %L, %L, ''yes''', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'event'),
+  ('event_series_food_needs', 'event_id, profile_id, food_needs',
+    format('%L, %L, ''f''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'answer'),
+  ('event_series_choice_answers', 'event_id, question_id, choice_id, profile_id',
+    format('%L, %L, %L, %L', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.choice_b'), current_setting('fk.owner_a')), 'choice'),
+  ('event_series_counts', 'event_id, family_id',
+    format('%L, %L', current_setting('fk.event_b'), current_setting('fk.family_b')), 'event'),
+  ('event_series_others_choices', 'counts_id, question_id, choice_id, people',
+    format('gen_random_uuid(), %L, %L, 1', current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
+  ('event_series_notes', 'event_id, profile_id, note',
+    format('%L, %L, ''n''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
+  ('event_series_short_answers', 'event_id, question_id, profile_id, answer',
+    format('%L, %L, %L, ''a''', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.owner_a')), 'question'),
+  ('event_series_written_for', 'event_id, group_id, writer_id, profile_id',
+    format('%L, %L, %L, %L', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a'), current_setting('fk.owner_a')), 'event')
 ) as x (t, cols, vals, parent);
 
 select throws_ok(

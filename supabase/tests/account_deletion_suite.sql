@@ -453,13 +453,38 @@ insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, p
 select pg_temp.fx('org'), pg_temp.fx('reply_series'), current_date + 15, pg_temp.fx(w), 'nuts'
 from unnest(array['spouse_a', 'spouse_b']) w;
 
+-- Both answered another event for every date, each with a note for both.
+with e as (
+  insert into public.events (org_id, group_id, title, start_time, recurrence_frequency, recurrence_end_mode, recurrence_count)
+  values (pg_temp.fx('org'), pg_temp.fx('group'), 'Every', now() + interval '1 day', 'weekly', 'count', 2)
+  returning id)
+insert into fx select 'every_series', id from e;
+insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status)
+select pg_temp.fx('org'), pg_temp.fx('every_series'), pg_temp.fx('group'), pg_temp.fx(w), 'yes' from unnest(array['spouse_a', 'spouse_b']) w;
+insert into public.event_series_counts (org_id, event_id, family_id, others_adults)
+select p.org_id, pg_temp.fx('every_series'), p.family_id, 1 from public.profiles p where p.id = pg_temp.fx('spouse_a');
+insert into public.event_series_notes (org_id, event_id, profile_id, note)
+select pg_temp.fx('org'), pg_temp.fx('every_series'), pg_temp.fx(w), w from unnest(array['spouse_a', 'spouse_b']) w;
+insert into public.event_series_written_for (org_id, event_id, group_id, writer_id, profile_id)
+select pg_temp.fx('org'), pg_temp.fx('every_series'), pg_temp.fx('group'), pg_temp.fx(w), pg_temp.fx(f)
+from unnest(array['spouse_a', 'spouse_b']) w, unnest(array['spouse_a', 'spouse_b']) f;
+select public.event_series_fill(pg_temp.fx('every_series'));
+create function pg_temp.every_series() returns text language sql stable as $$
+  select concat_ws('/', (select count(*) from public.event_series_answers where event_id = pg_temp.fx('every_series')),
+    (select count(*) from public.event_series_counts where event_id = pg_temp.fx('every_series')),
+    (select count(*) from public.event_series_notes where event_id = pg_temp.fx('every_series')),
+    (select count(*) from public.rsvps where event_id = pg_temp.fx('every_series')),
+    (select count(*) from public.event_answer_notes where event_id = pg_temp.fx('every_series')));
+$$;
+select is(pg_temp.every_series(), '2/1/2/4/4', 'two answers for every date fill two dates');
+
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
             array[pg_temp.h(1), pg_temp.h(3), pg_temp.h(4), pg_temp.h(5), pg_temp.h(6), pg_temp.h(7)]),
   'deleted', 'one spouse is deleted');
 select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_a')), 0::bigint,
   'their replies go, for every date');
-select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_b')), 2::bigint,
+select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_b') and event_id <> pg_temp.fx('every_series')), 2::bigint,
   'and the other spouse''s replies stay');
 select is((select string_agg((occurrence_date - current_date)::text, ',') from public.event_answer_counts
             where event_id = pg_temp.fx('reply_series')), '15',
@@ -469,6 +494,8 @@ select is((select string_agg((occurrence_date - current_date) || ' ' || note, ',
   'their note goes, and the spouse''s where theirs was the household''s last answer');
 select is((select array_agg(profile_id) from public.event_answer_food_needs where event_id = pg_temp.fx('reply_series')),
   array[pg_temp.fx('spouse_b')], 'and their food needs, not the spouse''s');
+
+select is(pg_temp.every_series(), '1/1/1/2/2', 'their answer and note for every date go with the dates they filled, and the spouse''s stay');
 
 select is((select count(*) from auth.users where id = pg_temp.fx('spouse_a')), 0::bigint, 'their login is gone');
 select is((select count(*) from auth.identities where user_id = pg_temp.fx('spouse_a')), 0::bigint, 'with its identity');
