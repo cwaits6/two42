@@ -6,6 +6,7 @@ import { expandOccurrences } from "@/lib/recurrence";
 import type { ReplyRow } from "@/lib/events/replies";
 import { NO_SPOTS_READ, spotsLine, type DateSpots, type SpotSettings, type SpotsRead } from "@/lib/events/spots";
 import type { MeetingDetails } from "@/lib/meetings";
+import { NO_EVERY_DATE_READ, type EveryDateRead } from "@/lib/events/everyDateReads";
 import type { Event } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,6 +48,11 @@ vi.mock("@/components/events/RsvpControl", () => ({
   },
 }));
 
+vi.mock("@/components/events/EveryDateControl", () => ({
+  EveryDateControl: ({ eventId, answers, formHref }: { eventId: string; answers: { profile_id: string }[]; formHref?: string }) =>
+    createElement("i", { "data-every": eventId, "data-form": formHref }, answers.map((a) => a.profile_id).join(",")),
+}));
+
 const { EventListView, LIST_PAGE } = await import("./EventListView");
 
 const ZONE = "America/New_York";
@@ -80,9 +86,10 @@ async function mount(
   replies: ReplyRow[] = [],
   events: Event[] = dates,
   createHref: string | null = null,
-  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings> = new Map(),
+  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings & Pick<Event, "recurrence_frequency">> = new Map(),
   formEventIds: string[] | null = [],
   spotsRead: SpotsRead = NO_SPOTS_READ,
+  everyDateRead: EveryDateRead = NO_EVERY_DATE_READ,
 ) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -95,6 +102,7 @@ async function mount(
         events,
         replies,
         formEventIds,
+        everyDateRead,
         spotsRead,
         readAt: "2031-10-01T00:00:00Z",
         userId: "me",
@@ -160,9 +168,9 @@ describe("EventListView", () => {
 
   it("gives each date the reply for that date only", async () => {
     const view = await mount([
-      { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-02", waiting_order: null },
-      { event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-16", waiting_order: null },
-      { event_id: "sunday-class", user_id: "someone-else", status: "maybe", occurrence_date: "2031-11-09", waiting_order: null },
+      { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-02", waiting_order: null, from_series: false },
+      { event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-16", waiting_order: null, from_series: false },
+      { event_id: "sunday-class", user_id: "someone-else", status: "maybe", occurrence_date: "2031-11-09", waiting_order: null, from_series: false },
     ]);
     expect(view.replies().slice(0, 4)).toEqual([
       ["2031-11-02", "no"],
@@ -185,7 +193,7 @@ describe("EventListView", () => {
     } as Event;
     const taken = (occurrence_date: string, n: number) => ({ event_id: "sunday-class", occurrence_date, taken: n, waiting: 0 });
     const view = await mount(
-      [{ event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-02", waiting_order: 4 }],
+      [{ event_id: "sunday-class", user_id: "me", status: "yes", occurrence_date: "2031-11-02", waiting_order: 4, from_series: false }],
       [{ ...dates[0], spot_limit: 10 } as Event, { ...dates[1], spot_limit: 10 } as Event, edited],
       null,
       new Map([["sunday-class", limited]]),
@@ -214,8 +222,8 @@ describe("EventListView", () => {
     } as Event;
     const view = await mount(
       [
-        { event_id: "moved-sunday", user_id: "me", status: "maybe", occurrence_date: "2031-11-09", waiting_order: null },
-        { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-09", waiting_order: null },
+        { event_id: "moved-sunday", user_id: "me", status: "maybe", occurrence_date: "2031-11-09", waiting_order: null, from_series: false },
+        { event_id: "sunday-class", user_id: "me", status: "no", occurrence_date: "2031-11-09", waiting_order: null, from_series: false },
       ],
       [dates[0], moved, dates[2]],
     );
@@ -251,11 +259,45 @@ describe("EventListView", () => {
       meeting_passcode: null,
     } as Event;
     await mount([], [moved], null, new Map([
-      ["sunday-class", { meeting_url: "https://zoom.us/j/123", meeting_id: "123", meeting_passcode: "faith", spot_limit: null, reply_by: null }],
+      ["sunday-class", { meeting_url: "https://zoom.us/j/123", meeting_id: "123", meeting_passcode: "faith", spot_limit: null, reply_by: null, recurrence_frequency: "weekly" }],
     ]));
     expect(notesAdded.at(-1)).toBe(
       "Moved to Monday\n\nOnline meeting\nJoin: https://zoom.us/j/123\nMeeting ID: 123\nPasscode: faith",
     );
+  });
+});
+
+describe("EventListView every date", () => {
+  const moved = { ...SUNDAYS, id: "moved", series_id: SUNDAYS.id, series_occurrence_date: dates[1].start_time, recurrence_frequency: null } as Event;
+  const once = { ...SUNDAYS, id: "once", recurrence_frequency: null } as Event;
+  const show = (read: EveryDateRead, events = [dates[0], moved, once], over: Partial<Event> = {}) =>
+    mount([], events, null, new Map([[SUNDAYS.id, { ...SUNDAYS, ...over }]]), [], NO_SPOTS_READ, read);
+  const choices = (view: Awaited<ReturnType<typeof show>>) =>
+    Array.from(view.container.querySelectorAll("[data-every]")).map((c) => [c.getAttribute("data-every"), c.getAttribute("data-form"), c.textContent]);
+  const answer = (profile_id: string, status: string) => ({ event_id: SUNDAYS.id, profile_id, first_name: "Ann", status });
+
+  it("offers it on each date of a repeating event, a moved one too, and never on an event with one date", async () => {
+    const view = await show({ answers: [answer("c", "no")], askingIds: [] });
+    expect(choices(view)).toEqual([[SUNDAYS.id, null, "c"], [SUNDAYS.id, null, "c"]]);
+  });
+
+  it("opens the date's page with it picked when the event asks for anything", async () => {
+    const view = await show({ answers: [], askingIds: [SUNDAYS.id] });
+    expect(choices(view).map(([, href]) => href)).toEqual([
+      `/g/b/calendar/sunday-class?occurrence=${encodeURIComponent(dates[0].start_time)}&answer=every`,
+      "/g/b/calendar/moved?answer=every",
+    ]);
+  });
+
+  it("leaves it out when the answers couldn't be read", async () => {
+    expect(choices(await show({ answers: null, askingIds: [] }))).toEqual([]);
+  });
+
+  it("shows the member's own on a date with no row, unless a limit leaves their spot unknown", async () => {
+    const read = { answers: [answer("me", "yes")], askingIds: [] };
+    expect((await show(read)).replies().map(([, text]) => text)).toEqual(["yes", "yes", "none"]);
+    const limited = await show(read, [{ ...dates[0], spot_limit: 5 }, moved], { spot_limit: 5 });
+    expect(limited.replies().map(([, text]) => text)).toEqual(["none, 5 spots left", "none, 5 spots left"]);
   });
 });
 

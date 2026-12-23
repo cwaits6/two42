@@ -118,6 +118,31 @@ describe("placeLines", () => {
   });
 });
 
+describe("placeLines on a date filled from an answer for every date", () => {
+  const every = { isWaiting: false, fromSeries: true };
+  const sam = { event_id: "e", occurrence_date: "d", profile_id: "s", first_name: "Sam", position: 1, from_series: true };
+
+  it("says where the answer comes from, with or without a limit", () => {
+    expect(placeLines(NO_DATE_SPOTS, { status: "no", ...every }, "me").own).toBe("From your answer for every date");
+    expect(placeLines({ ...NO_DATE_SPOTS, limited: true }, { status: "yes", ...every }, "me").own).toBe("From your answer for every date");
+    expect(placeLines(NO_DATE_SPOTS, { status: null, ...every }, "me").own).toBeNull();
+  });
+
+  it("says it once when the same answer left someone of the household waiting", () => {
+    const spots = { ...NO_DATE_SPOTS, limited: true, left: 0, positions: [sam] };
+    expect(placeLines(spots, { status: "yes", ...every }, "me")).toEqual({
+      help: null,
+      own: null,
+      household: ["From your answer for every date. Sam is number 1 on the waiting list."],
+    });
+    expect(placeLines({ ...spots, positions: [{ ...sam, from_series: false }] }, { status: "yes", ...every }, "me")).toEqual({
+      help: null,
+      own: "From your answer for every date",
+      household: ["Sam is number 1 on the waiting list."],
+    });
+  });
+});
+
 describe("replyRules", () => {
   const closed = { closed: true, isHost: false };
   it("leaves everything on until replies close", () => {

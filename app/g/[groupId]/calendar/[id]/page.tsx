@@ -3,7 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { mintSignedUrls } from "@/lib/storage/read";
 import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
-import { EventAnswer } from "@/components/events/EventAnswer";
+import { EventAnswer, type EveryDateProps } from "@/components/events/EventAnswer";
 import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip } from "./_components/AttendeeStrip";
@@ -28,7 +28,17 @@ import {
   type HostDetails,
   type SavedDetails,
 } from "@/lib/events/answerDetails";
-import { ANSWER_PARAM, QUESTION_COLUMNS, questionsFrom, withGoingPicked, type QuestionRow } from "@/lib/events/questions";
+import { everyDateStatuses } from "@/lib/events/everyDate";
+import { getEveryDateSaved } from "@/lib/events/everyDateReads";
+import {
+  ANSWER_PARAM,
+  EVERY_DATE_ANSWER,
+  QUESTION_COLUMNS,
+  questionsFrom,
+  withEveryDatePicked,
+  withGoingPicked,
+  type QuestionRow,
+} from "@/lib/events/questions";
 import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import {
   COUNTS_COLUMNS,
@@ -39,7 +49,7 @@ import {
   type HeadCountSettings,
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
-import { isWaiting, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
+import { everyDateRow, isWaiting, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
 import { getSpotsRead } from "@/lib/events/eventSpots";
 import {
   dateSpots,
@@ -135,6 +145,7 @@ export default async function EventDetailPage({
   const lecturesHref = groupPath(group.id, "/lectures");
   const { occurrence, [ANSWER_PARAM]: answer } = await searchParams;
   const goingPicked = answer === "yes";
+  const everyDatePicked = answer === EVERY_DATE_ANSWER;
   const supabase = await createClient();
   const timeZone = await getOrgTimeZone();
 
@@ -200,7 +211,7 @@ export default async function EventDetailPage({
     );
     if (match) {
       const href = groupPath(group.id, `/calendar/${match.id}`);
-      redirect(goingPicked ? withGoingPicked(href) : href);
+      redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
     }
     if (editedError) {
       logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
@@ -218,11 +229,12 @@ export default async function EventDetailPage({
   let spotSettings: SpotSettings & Pick<Event, "id" | "is_rsvp_enabled"> = event;
   let showNames = event.show_attendee_list;
   let asksFoodNeeds = event.ask_food_needs;
+  let repeats = !!event.recurrence_frequency;
   if (event.series_id) {
     const { data: series, error: seriesError } = await supabase
       .from("events")
       .select(
-        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by"
+        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency"
       )
       .eq("id", event.series_id)
       .eq("group_id", group.id)
@@ -233,6 +245,7 @@ export default async function EventDetailPage({
       spotSettings = { ...series, id: event.series_id, is_rsvp_enabled: event.is_rsvp_enabled };
       showNames = series.show_attendee_list;
       asksFoodNeeds = series.ask_food_needs;
+      repeats = !!series.recurrence_frequency;
     } else {
       logError("Failed to load the date's series", seriesError ?? { code: "no_rows" }, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
@@ -262,6 +275,8 @@ export default async function EventDetailPage({
   let namedPeople: AttendeePerson[] = [];
   let spots: DateSpots = NO_DATE_SPOTS;
   let waitingIds: string[] = [];
+  let fromSeriesIds: string[] = [];
+  let everyDate: EveryDateProps | null = null;
   let waiting: WaitingList<AttendeePerson> = NO_WAITING_LIST;
   if (event.is_rsvp_enabled) {
     const asksCounts = settings.ask_head_counts;
@@ -275,6 +290,7 @@ export default async function EventDetailPage({
       [questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead],
       [choiceTotalsRead, foodListRead, othersRead],
       spotsRead,
+      everyDateSaved,
     ] = await Promise.all([Promise.all([
       fetchAll((from, to) =>
         supabase
@@ -388,7 +404,8 @@ export default async function EventDetailPage({
       to: key.date,
       now,
       isHost: () => canManage,
-    })]);
+    }), takesReplies && repeats ? getEveryDateSaved(key.eventId, user.id) : undefined]);
+    if (everyDateSaved === null) repliesFailed = true;
     const detailReads = [
       questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead, choiceTotalsRead, foodListRead, othersRead,
     ];
@@ -456,6 +473,16 @@ export default async function EventDetailPage({
     if (user) {
       const familyId = (kin ?? []).find((p) => p.id === user.id)?.family_id ?? null;
       ownCounts = countsFor(ownSetsRead.data ?? [], user.id, familyId) ?? NO_COUNTS;
+      if (everyDateSaved) {
+        everyDate = {
+          statuses: everyDateStatuses(everyDateSaved.answers, key.eventId),
+          counts: countsFor(everyDateSaved.counts, user.id, familyId) ?? NO_COUNTS,
+          details: everyDateSaved.details,
+          prefill: null,
+          goingPicked: everyDatePicked,
+          timeZone,
+        };
+      }
     }
 
     asks = { questions: questionsFrom((questionsRead.data ?? []) as QuestionRow[]), foodNeeds: asksFoodNeeds };
@@ -472,7 +499,12 @@ export default async function EventDetailPage({
         choices: Object.fromEntries(own(choicesRead.data).map((a) => [a.question_id, a.choice_id])),
         others: Object.fromEntries((ownOthersRead.data ?? []).map((o) => [o.choice_id, o.people])),
       };
-      if (asksFoodNeeds && !foodNeeds) prefill = await supperFoodNote(supabase, id);
+      const everyNeedsPrefill = !!everyDate && everyDate.details.foodNeeds === null;
+      if (asksFoodNeeds && (!foodNeeds || everyNeedsPrefill)) {
+        const note = await supperFoodNote(supabase, id);
+        if (!foodNeeds) prefill = note;
+        if (everyDate && everyNeedsPrefill) everyDate = { ...everyDate, prefill: note };
+      }
     }
     if (isHost) {
       hostDetails = {
@@ -487,6 +519,19 @@ export default async function EventDetailPage({
 
     spots = dateSpots(spotSettings, key, spotsRead, { now, timeZone });
     waitingIds = householdIds.filter((personId) => isWaiting(forDate.get(personId)));
+    // With a limit, only a date's own row says whether a person has a spot.
+    const everyStatuses = spotSettings.spot_limit == null ? everyDate?.statuses : undefined;
+    const answers = repliesForDate(
+      [
+        ...forDate.values(),
+        ...householdIds.flatMap((personId) => {
+          const status = everyStatuses?.[personId];
+          return status ? [everyDateRow(key.eventId, personId, status)] : [];
+        }),
+      ],
+      key,
+    );
+    fromSeriesIds = householdIds.filter((personId) => answers.get(personId)?.from_series);
     household = householdIds.map((personId) => {
       const p = byId.get(personId);
       return {
@@ -498,7 +543,7 @@ export default async function EventDetailPage({
       };
     });
     householdStatuses = Object.fromEntries(
-      householdIds.map((personId) => [personId, (forDate.get(personId)?.status as RsvpStatus | undefined) ?? null]),
+      householdIds.map((personId) => [personId, (answers.get(personId)?.status as RsvpStatus | undefined) ?? null]),
     );
 
     if (view === "counts") {
@@ -666,6 +711,8 @@ export default async function EventDetailPage({
                     goingPicked={goingPicked}
                     spots={spots}
                     waitingIds={waitingIds}
+                    fromSeriesIds={fromSeriesIds}
+                    everyDate={everyDate}
                   />
                 </>
               )}

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
 import { CalendarToolbar } from "@/components/events/CalendarToolbar";
+import { EveryDateControl } from "@/components/events/EveryDateControl";
 import { RsvpControl } from "@/components/events/RsvpControl";
 import { EmptyState } from "@/components/states/EmptyState";
 import { CalendarDays, Clock, MapPin, Pencil, Plus } from "lucide-react";
@@ -14,8 +15,10 @@ import { groupTextColor } from "@/lib/groups/settings";
 import { formatEventDate, formatEventRange, formatInZone } from "@/lib/time/zone";
 import { notesWithMeeting, type MeetingDetails } from "@/lib/meetings";
 import type { CalendarGroup } from "@/components/events/EventsPageClient";
-import { opensForm, withGoingPicked } from "@/lib/events/questions";
-import { isWaiting, replyFor, replyKey, type ReplyRow } from "@/lib/events/replies";
+import { everyDateStatuses } from "@/lib/events/everyDate";
+import type { EveryDateRead } from "@/lib/events/everyDateReads";
+import { opensForm, withEveryDatePicked, withGoingPicked } from "@/lib/events/questions";
+import { everyDateRow, isWaiting, replyFor, replyKey, type ReplyRow } from "@/lib/events/replies";
 import { dateSpots, type SpotSettings, type SpotsRead } from "@/lib/events/spots";
 import type { Event } from "@/lib/types";
 
@@ -29,6 +32,7 @@ interface EventListViewProps {
   replies: ReplyRow[];
   /** The events whose quick Going opens their page; null when they couldn't be read. */
   formEventIds: readonly string[] | null;
+  everyDateRead: EveryDateRead;
   /** The spots and waiting positions of every date the list can show. */
   spotsRead: SpotsRead;
   /** When the page was read, which decides whether replies have closed. */
@@ -39,8 +43,8 @@ interface EventListViewProps {
   /** The org's zone, resolved by the server; every time here is its wall clock. */
   timeZone: string;
   viewSwitch: ReactNode;
-  /** Series anchors by id: a moved or edited date carries no meeting or spot limit of its own and uses its series'. */
-  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings>;
+  /** Series anchors by id: a moved or edited date carries no meeting, spot limit or repeat of its own and uses its series'. */
+  seriesById: ReadonlyMap<string, MeetingDetails & SpotSettings & Pick<Event, "recurrence_frequency">>;
 }
 
 export function EventListView({
@@ -48,6 +52,7 @@ export function EventListView({
   events,
   replies,
   formEventIds,
+  everyDateRead,
   spotsRead,
   readAt,
   userId,
@@ -110,9 +115,16 @@ export function EventListView({
             : "";
           const viewHref = groupPath(event.group_id, `/calendar/${event.id}${occurrenceParam}`);
           const key = event.is_rsvp_enabled ? replyKey(event, timeZone) : null;
-          const reply = key && { key, row: replyFor(replies, key, userId) };
           const editHref = groupPath(event.group_id, `/calendar/${event.id}/edit${occurrenceParam}`);
           const series = event.series_id ? (seriesById.get(event.series_id) ?? event) : event;
+          const everyDate =
+            key && series.recurrence_frequency && everyDateRead.answers
+              ? everyDateStatuses(everyDateRead.answers, key.eventId)
+              : null;
+          const everyOwn = everyDate?.[userId];
+          // With a limit, only the date's own row says whether they have a spot.
+          const rows = key && everyOwn && series.spot_limit == null ? [...replies, everyDateRow(key.eventId, userId, everyOwn)] : replies;
+          const reply = key && { key, row: replyFor(rows, key, userId) };
 
           return (
             <div
@@ -220,16 +232,27 @@ export function EventListView({
                   )}
 
                   {reply && (
-                    <div className="max-w-md border-t border-border pt-3">
+                    <div className="max-w-md space-y-5 border-t border-border pt-3">
                       <RsvpControl
                         eventId={reply.key.eventId}
                         occurrenceDate={reply.key.date}
                         userId={userId}
                         currentStatus={reply.row?.status ?? null}
                         isWaiting={isWaiting(reply.row)}
+                        fromSeries={reply.row?.from_series}
+                        everyDateStatus={everyOwn}
                         spots={dateSpots(series, reply.key, spotsRead, { now: new Date(readAt), timeZone })}
                         formHref={opensForm(formEventIds, reply.key.eventId) ? withGoingPicked(viewHref) : undefined}
                       />
+                      {everyDate && (
+                        <EveryDateControl
+                          eventId={reply.key.eventId}
+                          userId={userId}
+                          answers={(everyDateRead.answers ?? []).filter((a) => a.event_id === reply.key.eventId)}
+                          timeZone={timeZone}
+                          formHref={everyDateRead.askingIds.includes(reply.key.eventId) ? withEveryDatePicked(viewHref) : undefined}
+                        />
+                      )}
                     </div>
                   )}
                 </div>

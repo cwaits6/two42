@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { expandOccurrences } from "@/lib/recurrence";
 import type { Event } from "@/lib/types";
-import { replyDateFilter, replyFor, replyKey, replyOpen, repliesForDate, type ReplyRow } from "./replies";
+import { everyDateRow, replyDateFilter, replyFor, replyKey, replyOpen, repliesForDate, type ReplyRow } from "./replies";
 
 const ZONE = "America/Chicago";
 
@@ -50,6 +50,7 @@ const row = (over: Partial<ReplyRow> & { event_id: string }): ReplyRow => ({
   status: "yes",
   occurrence_date: null,
   waiting_order: null,
+  from_series: false,
   ...over,
 });
 
@@ -101,6 +102,13 @@ describe("repliesForDate", () => {
     expect(replyFor([undated, dated, own], key, "me")).toBe(own);
     expect(replyFor([undated, dated], key, "me")).toBe(dated);
     expect(replyFor([row({ event_id: "evening" })], key, "me")?.status).toBe("yes");
+  });
+
+  it("shows an answer for every date only where a date has none of its own", () => {
+    const own = row({ event_id: "late", status: "no", occurrence_date: "2031-11-02" });
+    const rows = [everyDateRow("late", "me", "yes"), own];
+    expect(replyFor(rows, { eventId: "late", date: "2031-11-02", editedId: null }, "me")).toBe(own);
+    expect(replyFor(rows, { eventId: "late", date: "2031-11-09", editedId: null }, "me")).toMatchObject({ status: "yes", from_series: true });
   });
 
   it("leaves a date unanswered when the only reply is for another date", () => {

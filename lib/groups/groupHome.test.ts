@@ -403,10 +403,21 @@ describe("This week", () => {
     });
     const at = { event_id: "supper", occurrence_date: "2026-11-07" };
     const place = { ...at, profile_id: USER, first_name: "Me", position: 2, from_series: false };
-    const rsvps = [{ ...at, user_id: USER, status: "yes", waiting_order: 7 }] as Rsvp[];
+    const rsvps = [{ ...at, user_id: USER, status: "yes", waiting_order: 7, from_series: false }] as Rsvp[];
     const spotsRead = { spots: [{ ...at, taken: 4, waiting: 2 }], positions: [place], hostedIds: [] };
     const [row] = buildGroupHome(reads({ events: [monthly, exception], rsvps, spotsRead }), ctx()).weekRows ?? [];
     expect(row.reply).toMatchObject({ status: "yes", isWaiting: true, spots: { limited: true, left: 0, positions: [place] } });
+  });
+
+  it("shows the answer a monthly date gets from an answer for every date, and asks nothing on a weekly one", () => {
+    const at = { user_id: USER, status: "yes", waiting_order: null, from_series: true, occurrence_date: "2026-11-07" };
+    const shown = (recurrence_frequency: "weekly" | "monthly") => {
+      const e = event({ id: "supper", start_time: "2026-10-07T22:30:00Z", recurrence_frequency });
+      const dates = ["2026-11-04", "2026-11-07"].map((occurrence_date) => ({ ...at, event_id: "supper", occurrence_date }));
+      return buildGroupHome(reads({ events: [e], rsvps: dates as Rsvp[] }), ctx()).weekRows?.[0].reply;
+    };
+    expect(shown("monthly")).toMatchObject({ status: "yes", fromSeries: true });
+    expect(shown("weekly")).toBeNull();
   });
 
   it("saves a moved date of a monthly event against its series and its series day", () => {

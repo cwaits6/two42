@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { useRsvp } from "@/components/events/useRsvp";
+import { useStored } from "@/components/events/useStored";
 import {
   asksSomething,
   detailsArgs,
@@ -28,6 +29,7 @@ import {
   type AnswerCounts,
   type HeadCountSettings,
 } from "@/lib/events/headCounts";
+import type { HeldStatuses } from "@/lib/events/householdReply";
 import { replyRules, type DateSpots } from "@/lib/events/spots";
 import type { RsvpStatus } from "@/lib/types";
 
@@ -44,22 +46,11 @@ interface UseAnswerDraftArgs {
   prefill: string | null;
   /** Who in the household counts as a kid. */
   kidIds: readonly string[];
+  /** The household's answers for every date. */
+  everyDate: HeldStatuses;
   /** Opened by a quick Going: it is picked for the member alone, and nothing is asked about others. */
   goingPicked: boolean;
   spots: DateSpots;
-}
-
-/** A value the page read, and what this block has saved since; a newer read wins. */
-function useStored<T>(read: T): [T, (next: T) => void] {
-  const content = JSON.stringify(read);
-  const [held, setHeld] = useState(content);
-  const [stored, setStored] = useState(read);
-  if (held !== content) {
-    setHeld(content);
-    setStored(read);
-    return [read, setStored];
-  }
-  return [stored, setStored];
 }
 
 /**
@@ -76,6 +67,7 @@ export function useAnswerDraft({
   savedDetails,
   prefill,
   kidIds,
+  everyDate,
   goingPicked,
   spots,
 }: UseAnswerDraftArgs) {
@@ -127,12 +119,14 @@ export function useAnswerDraft({
 
   const clear = async () => {
     if (!(await rsvp.save(null))) return;
+    settle();
+    setOpen(null);
+    // What the date says for them now is read again with the page.
+    if (chosenIds.some((id) => everyDate[id])) return;
     const after = goingOnceSaved(statuses, kidIds, chosenIds, null);
     const anyone = Object.entries(statuses).some(([id, held]) => held && !chosenIds.includes(id));
     setStored(settledCounts(stored, after.going, after.kids));
     setStoredDetails(savedOnceCleared(storedDetails, chosenIds, userId, { anyone, going: after.going > 0 }));
-    settle();
-    setOpen(null);
   };
 
   /** True once a tap stored an answer, rather than picked or cleared one. */
@@ -210,6 +204,12 @@ export function useAnswerDraft({
       setEditedDetails(next);
     },
     save,
+    /** Drops what was picked or typed and not saved. */
+    drop: () => {
+      settle();
+      setQuick(false);
+      setOpen((was) => (was && answered ? false : null));
+    },
     reopen: () => {
       // Someone with no answer of their own starts from themselves, not from who they last answered for.
       if (!statuses[userId]) rsvp.chooseOnlySelf();
