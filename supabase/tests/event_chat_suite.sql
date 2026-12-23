@@ -354,6 +354,11 @@ values (pg_temp.fx('org'), pg_temp.fx('g'), 'Weekly, moved', '2031-11-13 23:00+0
 select is((select count(*)::int from public.conversations c join public.events e on e.id = c.event_id where e.title like 'Weekly%'), 0,
   'a repeating event and one of its dates never get a conversation');
 
+savepoint stopped;
+select pg_temp.put('recurrence_frequency = null', 'rep');
+select is((select count(*)::int from public.conversations where event_id = pg_temp.fx('rep')), 1, 'one saved with its chat on gets it when it stops repeating');
+rollback to savepoint stopped;
+
 select throws_ok(format('insert into public.conversations (org_id, kind, event_id) values (%L, ''event'', %L)', pg_temp.fx('other_org'), pg_temp.fx('rep')),
   '23503', null, 'a conversation can''t belong to another church''s event');
 
@@ -411,6 +416,10 @@ select pg_temp.settle();
 update public.group_members set role = 'member' where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('non');
 select is(pg_temp.queued(), 'remove non', 'and no longer being one takes them out');
 select pg_temp.settle();
+savepoint maker;
+select pg_temp.put(format('created_by = %L', pg_temp.fx('non')));
+select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'add non,remove mak', 'an event with a new maker lets them in and takes the old one out');
+rollback to savepoint maker;
 savepoint account;
 update public.profiles set has_login = true where id = pg_temp.fx('kid');
 select is(pg_temp.queued(), 'add kid', 'someone Going without an account is let in when they get one');
