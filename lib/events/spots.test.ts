@@ -49,6 +49,8 @@ describe("spotDays", () => {
   it("stays as it is for a date moved out of the range, and for one that never moved", () => {
     const own = { start_time: "2032-02-01T23:00:00Z", series_occurrence_date: null };
     expect(spotDays([moved("2031-11-05", "2032-01-20"), own], week, ZONE)).toEqual(week);
+    expect(spotDays([moved("2031-08-05", "2032-01-20")], week, ZONE)).toEqual(week);
+    expect(spotDays([moved("2032-01-20", "2031-08-05")], week, ZONE)).toEqual(week);
   });
 
   it("counts days in the church's zone", () => {
