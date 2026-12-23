@@ -35,8 +35,14 @@ const question = { id: "q1", kind: "choice", prompt: "Meal", is_required: true, 
 const answers = {
   event_questions: ok([question]),
   event_answer_notes: page([{ profile_id: "u2", note: "Running late." }, { profile_id: "u1", note: "Bringing pie." }]),
-  event_short_answers: page([]),
-  event_choice_answers: page([{ profile_id: "u2", question_id: "q1", choice_id: "c1" }]),
+  event_short_answers: page([
+    { profile_id: "u2", question_id: "q2", answer: "Theirs" },
+    { profile_id: "u1", question_id: "q2", answer: "Mine" },
+  ]),
+  event_choice_answers: page([
+    { profile_id: "u2", question_id: "q1", choice_id: "c1" },
+    { profile_id: "u1", question_id: "q1", choice_id: "c2" },
+  ]),
   event_answer_food_needs: page([{ profile_id: "u2", food_needs: "No nuts" }]),
   event_others_choices: ok([{ choice_id: "c1", people: 2 }]),
 };
@@ -46,7 +52,7 @@ describe("what was said with an event's answers", () => {
   it("fills a host's own form with their own rows only, and keeps everyone's for the host list", async () => {
     const { client } = recording({ ...answers, event_choice_totals: ok([{ choice_id: "c1", people: 3 }]) });
     const read = (await readAnswerDetails(client, viewer, event, key, { isHost: true, open: true }))!;
-    expect(read.own).toEqual({ note: "Bringing pie.", shortAnswers: {}, foodNeeds: null, choices: {}, others: { c1: 2 } });
+    expect(read.own).toEqual({ note: "Bringing pie.", shortAnswers: { q2: "Mine" }, foodNeeds: null, choices: { q1: "c2" }, others: { c1: 2 } });
     expect(read.host!.notes).toHaveLength(2);
     expect(read.host!.totals).toEqual([{ choice_id: "c1", people: 3 }]);
   });
@@ -78,6 +84,7 @@ describe("what was said with an event's answers", () => {
     const read = (await readAnswerDetails(client, viewer, event, key, { isHost: true, open: true }))!;
     expect(read.prefill).toBe("No shellfish");
     expect(queries.supper_party_notes[0]).toContainEqual(["in", "party_id", ["p1"]]);
+    expect(queries.supper_party_notes[0]).toContainEqual(["order", "updated_at", { ascending: false }]);
   });
 
   it("doesn't read Supper club for someone with no party, or once food needs are saved, even empty", async () => {

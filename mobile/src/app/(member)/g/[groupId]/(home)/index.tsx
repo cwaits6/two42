@@ -9,6 +9,7 @@ import { useMember } from "@/member/MemberContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { useServingChanges } from "@/member/servingChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
+import { withTap } from "@/screens/calendar/goingTap";
 import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
 import { NoticeCard } from "@/screens/home/NoticeCard";
@@ -131,7 +132,7 @@ function GroupHome() {
     else router.navigate(target.app as Href);
   };
   async function reply(row: WeekReply, chosen: RsvpStatus) {
-    if (chosen === "yes" && row.status !== "yes" && row.form) return open(row.form);
+    if (chosen === "yes" && row.status !== "yes" && row.form) return open({ app: withTap(row.form, Date.now()) });
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
     setSaving(replyId(row), true);

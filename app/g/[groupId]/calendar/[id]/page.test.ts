@@ -30,6 +30,7 @@ let said: Record<string, Result>;
 let saidKeys: Record<string, Record<string, string>>;
 let supperParties: Result;
 let supperPartiesAsked: string[] | null;
+let notesOrder: unknown[] | null;
 let hostReads: Record<string, Result>;
 let permissions: string[];
 let rpcCalls: { fn: string; args: unknown }[];
@@ -78,8 +79,9 @@ function from(table: string) {
       if (table in said) saidKeys[table] = { ...saidKeys[table], [column]: value };
       return chain;
     },
-    order: (column: string) => {
+    order: (column: string, options?: { ascending: boolean }) => {
       if (table === "events") editedOrder.push(column);
+      if (table === "supper_party_notes") notesOrder = [column, options];
       return chain;
     },
     maybeSingle: () => {
@@ -638,7 +640,10 @@ describe("EventDetailPage what people say with an answer", () => {
     events.e1 = { ...EVENT, ask_food_needs: true };
     said.event_questions = { data: [MEAL], error: null };
     said.event_answer_notes = { data: [{ profile_id: "u2", note: "Theirs" }, { profile_id: "u1", note: "Mine" }], error: null };
-    said.event_short_answers = { data: [{ profile_id: "u2", question_id: "q2", answer: "Theirs" }], error: null };
+    said.event_short_answers = {
+      data: [{ profile_id: "u2", question_id: "q2", answer: "Theirs" }, { profile_id: "u1", question_id: "q2", answer: "Mine" }],
+      error: null,
+    };
     said.event_choice_answers = {
       data: [{ profile_id: "u2", question_id: "q1", choice_id: "veg" }, { profile_id: "u1", question_id: "q1", choice_id: "chi" }],
       error: null,
@@ -664,13 +669,20 @@ describe("EventDetailPage what people say with an answer", () => {
           },
         ],
       });
-      expect(props.details).toEqual({ note: "Mine", shortAnswers: {}, foodNeeds: null, choices: { q1: "chi" }, others: {} });
+      expect(props.details).toEqual({ note: "Mine", shortAnswers: { q2: "Mine" }, foodNeeds: null, choices: { q1: "chi" }, others: {} });
     }
+  });
+
+  it("hands the form the household's saved choices for others coming", async () => {
+    events.e1 = { ...EVENT, ask_head_counts: true, allow_others: true, others_limit: 3 };
+    said.event_others_choices = { data: [{ choice_id: "veg", people: 2 }], error: null };
+    expect(answer(await render()).details).toMatchObject({ others: { veg: 2 } });
   });
 
   it("starts food needs from the note of the viewer's own Supper club parties, and from no other's", async () => {
     expect(answer(await render()).prefill).toBe("No nuts");
     expect(supperPartiesAsked).toEqual(["p1"]);
+    expect(notesOrder).toEqual(["updated_at", { ascending: false }]);
     supperParties = { data: [], error: null };
     supperPartiesAsked = null;
     expect(answer(await render()).prefill).toBeNull();

@@ -60,7 +60,7 @@ export type WeekReply = {
   date: string;
   status: RsvpStatus | null;
   /** Where Going goes instead of saving, when the event needs its page first. */
-  form: HomeOpen | null;
+  form: string | null;
 };
 
 export type WeekRow = {
@@ -309,7 +309,7 @@ function dateReply(o: Event, rsvps: readonly ReplyRow[], formEventIds: readonly 
     eventId: key.eventId,
     date: key.date,
     status: replyFor(rsvps, key, userId)?.status ?? null,
-    form: opensForm(formEventIds, key.eventId) ? { app: withGoingPicked(occurrencePath(groupId, o)) } : null,
+    form: opensForm(formEventIds, key.eventId) ? withGoingPicked(occurrencePath(groupId, o)) : null,
   };
 }
 

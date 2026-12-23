@@ -125,8 +125,8 @@ begin
   return out;
 end $$;
 
--- Saves questions as someone. _q: "name:kind:required:prompt:choice=Label,choice=Label;…"
-create function pg_temp.ask(_who text, _event text, _q text, _removed uuid[] default '{}') returns text language sql as $$
+-- Saves questions as someone whose form read what is stored now, unless told what it read. _q: "name:kind:required:prompt:choice=Label,choice=Label;…"
+create function pg_temp.ask(_who text, _event text, _q text, _stored uuid[] default null) returns text language sql as $$
   select pg_temp.wrote(_who, format('select public.event_questions_save(%L, %L, %L)', pg_temp.id(_event),
     (select coalesce(jsonb_agg(jsonb_build_object(
         'id', pg_temp.id(split_part(q, ':', 1)), 'kind', split_part(q, ':', 2),
@@ -134,7 +134,7 @@ create function pg_temp.ask(_who text, _event text, _q text, _removed uuid[] def
         'choices', (select coalesce(jsonb_agg(jsonb_build_object('id', pg_temp.id(split_part(c, '=', 1)), 'label', split_part(c, '=', 2)) order by n), '[]')
                     from unnest(string_to_array(nullif(split_part(q, ':', 5), ''), ',')) with ordinality as x (c, n))
       ) order by o), '[]') from unnest(string_to_array(nullif(_q, ''), ';')) with ordinality as y (q, o)),
-    _removed));
+    coalesce(_stored, array(select id from public.event_questions where event_id = pg_temp.id(_event)))));
 $$;
 
 -- Saves an answer. _people: "henry/No nuts/meal=chicken,side=salad;kit//…"; a "-" name leaves food needs out.
@@ -309,6 +309,12 @@ from unnest(array['event_answer_notes', 'event_short_answers', 'event_answer_foo
 select is(pg_temp.wrote('henry', format('update public.event_questions set prompt = ''Mine'' where event_id = %L', pg_temp.id('weekly'))), '0', 'a member changes no question');
 select is(pg_temp.wrote('henry', format('delete from public.event_questions where event_id = %L', pg_temp.id('weekly'))), '0', 'and deletes none');
 select is(pg_temp.wrote('henry', 'delete from public.event_question_choices'), '0', 'nor a choice');
+select is(pg_temp.wrote(w, format('update public.event_question_choices set label = ''Mine'' where question_id = %L', pg_temp.id('meal'))), '0', format('%s changes no choice', w))
+from unnest(array['henry', 'otto']) w;
+select is(pg_temp.wrote(w, format('insert into public.event_question_choices (question_id, label, position) values (%L, ''Mine'', 9)', pg_temp.id('meal'))), '42501', format('%s adds no choice', w))
+from unnest(array['henry', 'otto']) w;
+select is(pg_temp.wrote(w, format('insert into public.event_questions (event_id, kind, prompt, position) values (%L, ''short_answer'', ''Mine'', 1)', pg_temp.id('plain'))), '42501', format('%s adds no question', w))
+from unnest(array['henry', 'otto']) w;
 select is(pg_temp.wrote('lee', format('update public.event_questions set event_id = %L where id = %L', pg_temp.id('plain'), pg_temp.id('side'))), '42501',
   'a host cannot move a question to another event');
 
@@ -336,6 +342,31 @@ select is(
   pg_temp.read_as('lee', format('select string_agg(concat_ws(''/'', family_id, profile_id), '','' order by family_id, profile_id) from public.event_attendee_choices(%L, ''2031-11-02'')', pg_temp.id('weekly'))),
   pg_temp.read_as('lee', format('select string_agg(concat_ws(''/'', family_id, profile_id), '','' order by family_id, profile_id) from public.event_attendee_counts(%L, ''2031-11-02'')', pg_temp.id('weekly'))),
   'the choices come under the same entries as the counts');
+
+-- One person going on two dates, with something else said for each.
+create function pg_temp.food(_day date) returns text language sql as $$
+  select pg_temp.read_as('lee', format('select coalesce(string_agg(food_needs, '','' order by food_needs), '''') from public.event_food_needs(%L, %L)', pg_temp.id('weekly'), _day));
+$$;
+create function pg_temp.others_read(_day date) returns text language sql as $$
+  select pg_temp.read_as('lee', format(
+    'select coalesce(string_agg(o.people || '' '' || c.label, '','' order by c.label), '''')
+     from public.event_attendee_choices(%L, %L) o join public.event_question_choices c on c.id = o.choice_id', pg_temp.id('weekly'), _day));
+$$;
+select is(pg_temp.answer('sol', 'weekly', '2031-12-07', 'sol', 'yes', null, null, 'sol/Nuts/meal=veg', 1, 'veg=1'), '1', 'Sol is going on one date');
+select is(pg_temp.answer('sol', 'weekly', '2031-12-14', 'sol', 'yes', null, null, 'sol/Dairy/meal=chicken', 2, 'chicken=2'), '1', 'and on the next, with other answers');
+select is(pg_temp.totals('lee', 'weekly', '2031-12-07') || '|' || pg_temp.food('2031-12-07') || '|' || pg_temp.others_read('2031-12-07'),
+  'Vegetarian 2|Nuts|1 Vegetarian', 'the totals, food needs and others'' choices of the first are its own');
+select is(pg_temp.totals('lee', 'weekly', '2031-12-14') || '|' || pg_temp.food('2031-12-14') || '|' || pg_temp.others_read('2031-12-14'),
+  'Chicken 3|Dairy|2 Chicken', 'and so are the second''s');
+
+-- What was asked for before stays stored, and is neither shown nor added to.
+update public.events set ask_food_needs = false, allow_others = false where id = pg_temp.id('weekly');
+select is(pg_temp.totals('lee', 'weekly', '2031-12-07') || '|' || pg_temp.food('2031-12-07') || '|' || pg_temp.others_read('2031-12-07'),
+  'Vegetarian 1||', 'with both settings off, hosts read no food needs and no others'' choices');
+select is(pg_temp.answer('sol', 'weekly', '2031-12-21', 'sol', 'yes', null, null, 'sol/Nuts/meal=veg'), '1', 'an answer still saves');
+select is(pg_temp.held('sol', 'weekly', '2031-12-21'), 'answer yes|chose Vegetarian', 'without the food needs sent with it');
+select is(pg_temp.answer('sol', 'weekly', '2031-12-21', 'sol', 'yes', null, null, 'sol//meal=veg', null, 'veg=1'), '22023', 'and others'' choices are refused');
+update public.events set ask_food_needs = true, allow_others = true where id = pg_temp.id('weekly');
 
 -- ── A writer who is not named ───────────────────────────────────────────────
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-23', 'henry', 'yes', 'He is on the early shift', 'Be thou my vision', 'henry//meal=chicken'), '1',
@@ -405,13 +436,51 @@ select is(pg_temp.ask('lee', 'weekly', 'meal:short_answer:optional:Your meal'), 
 select is(pg_temp.ask('lee', 'weekly', 'meal:choice:optional:Your meal:chicken=Roast chicken,veg=Vegetarian'), 'EQ001', 'and a choice deleted, picked or not');
 select is(pg_temp.wrote('lee', format('delete from public.event_question_choices where id = %L', pg_temp.id('fish'))), 'EQ001', 'by a direct write too');
 select is(pg_temp.wrote('lee', format('update public.event_questions set is_required = true where id = %L', pg_temp.id('meal'))), 'EQ001', 'both ways');
-select is(pg_temp.ask('lee', 'weekly', 'song:short_answer:required:A song?', array[pg_temp.id('meal'), pg_temp.id('side')]), 'EQ002', 'a save cannot delete an answered question');
-select is(pg_temp.ask('lee', 'weekly', 'meal:choice:optional:Your meal:chicken=Roast chicken,veg=Vegetarian,fish=Fish,salad=Salad;song:short_answer:optional:A song?'), '42501', 'a choice is not taken from another question');
-select is(pg_temp.ask('lee', 'weekly', 'meal:choice:optional:Your meal:chicken=Roast chicken,veg=Vegetarian,fish=Fish;song:short_answer:optional:A song?',
-  array[pg_temp.id('side')]), '1', 'one with no answers goes on save');
+select is(pg_temp.ask('lee', 'weekly', 'song:short_answer:required:A song?'), 'EQ002', 'a save cannot delete an answered question');
+select is(pg_temp.ask('lee', 'counts', 'extra:choice:optional:Side:chicken=Chicken'), '42501', 'a choice is not taken from another question');
+select is(pg_temp.ask('lee', 'weekly', 'meal:choice:optional:Your meal:chicken=Roast chicken,veg=Vegetarian,fish=Fish;song:short_answer:optional:A song?'), '1', 'one with no answers goes on save');
 select is(pg_temp.wrote('lee', format('delete from public.event_questions where id = %L', pg_temp.id('meal'))), '1', 'once confirmed, the answered one goes');
 select is((select count(*)::int from public.event_choice_answers) + (select count(*)::int from public.event_others_choices), 0, 'with every answer to it');
 select is((select count(*)::int from public.event_question_choices), 0, 'and its choices');
+
+-- ── Two hosts at once, and adding again ─────────────────────────────────────
+-- 'counts' asks nothing yet. "more" and "late" are two hosts' questions.
+do $$ begin
+  perform set_config('eq.' || n, gen_random_uuid()::text, true) from unnest(array['more', 'late', 'fresh', 'fresh_q', 'fresh_q2']) n;
+end $$;
+create function pg_temp.asked(_event text) returns text language sql stable as $$
+  select coalesce(string_agg(prompt, ',' order by position), '') from public.event_questions where event_id = pg_temp.id(_event);
+$$;
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One', '{}'), '1', 'one host adds the first question');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', '{}'), 'EQ003', 'a form that read none is told to read again');
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two'), '1', 'and then adds its own');
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two', array[pg_temp.id('more')]), '1',
+  'saving again after a lost reply is not a change by someone else');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', array[pg_temp.id('more'), pg_temp.id('late')]), '1', 'another host deletes the first');
+select is(pg_temp.ask('lee', 'counts', 'more:short_answer:optional:One;late:short_answer:optional:Two, fixed', array[pg_temp.id('more'), pg_temp.id('late')]), 'EQ003',
+  'a form that still holds it does not bring it back');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two', array[pg_temp.id('more'), pg_temp.id('late')]), '1', 'one that deletes it too is fine');
+select is(pg_temp.asked('counts'), 'Two', 'and only the other is left');
+
+create function pg_temp.add_event(_who text, _title text, _questions jsonb default '[]') returns text language sql as $$
+  select pg_temp.wrote(_who, format('select public.event_add(%L, %L)',
+    jsonb_build_object('id', pg_temp.id('fresh'), 'title', _title, 'start_time', '2031-11-02T15:00:00Z', 'created_by', pg_temp.id(_who),
+      'group_id', (select group_id from public.events where id = pg_temp.id('weekly'))), _questions));
+$$;
+create function pg_temp.q(_name text, _prompt text) returns jsonb language sql stable as $$
+  select jsonb_build_array(jsonb_build_object('id', pg_temp.id(_name), 'kind', 'short_answer', 'prompt', _prompt, 'is_required', true, 'choices', '[]'::jsonb));
+$$;
+select is(pg_temp.add_event('henry', 'Mine', pg_temp.q('fresh_q', 'Song')), '42501', 'a member adds no event this way');
+select is(pg_temp.add_event('otto', 'Mine', pg_temp.q('fresh_q', 'Song')), '42501', 'nor does another group''s leader');
+select is(pg_temp.add_event('lee', 'Supper', pg_temp.q('fresh_q', '')), '23514', 'a question that can''t be saved');
+select is((select count(*)::int from public.events where id = pg_temp.id('fresh')), 0, 'leaves no event behind');
+select is(pg_temp.add_event('lee', 'Supper', pg_temp.q('fresh_q', 'Song')), '1', 'an event is added with its questions');
+select is((select title || '|' || is_rsvp_enabled || '|' || (org_id = (select org_id from public.events where id = pg_temp.id('weekly'))) from public.events where id = pg_temp.id('fresh')),
+  'Supper|true|true', 'in the leader''s church, with the defaults of what was not sent');
+select is(pg_temp.add_event('lee', 'Late supper', pg_temp.q('fresh_q2', 'Hymn')), '1', 'adding it again');
+select is((select title from public.events where id = pg_temp.id('fresh')) || '|' || pg_temp.asked('fresh'), 'Late supper|Hymn', 'changes the same event, questions included');
+select is(pg_temp.add_event('henry', 'Mine'), '42501', 'and a member can''t change one by naming its id');
+delete from public.events where id = pg_temp.id('fresh');
 
 -- ── Which quick answers open the form ───────────────────────────────────────
 create function pg_temp.opens(_who text) returns text language sql as $$

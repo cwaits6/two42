@@ -488,7 +488,7 @@ describe("EditEventForm questions", () => {
     await type("q1", "Dinner");
     await submit();
     expect(order).toEqual(["update", "event_questions_save", "update"]);
-    expect(rpc.mock.calls[0][1]).toMatchObject({ _event_id: "e1", _questions: [{ id: "q1", prompt: "Dinner" }], _removed: [] });
+    expect(rpc.mock.calls[0][1]).toMatchObject({ _event_id: "e1", _questions: [{ id: "q1", prompt: "Dinner" }], _stored: ["q1"] });
   });
 
   it("saves nothing of the event when the questions are refused, and takes the newer ones", async () => {
@@ -498,11 +498,37 @@ describe("EditEventForm questions", () => {
     await press("Delete question");
     expect(document.getElementById("q1")).toBeNull();
     await submit();
-    expect(rpc.mock.calls[0][1]).toMatchObject({ _questions: [], _removed: ["q1"] });
+    expect(rpc.mock.calls[0][1]).toMatchObject({ _questions: [], _stored: ["q1"] });
     expect(update).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
     await render([], { asked: [MEAL], answeredIds: ["q1"] });
     expect(document.body.textContent).toContain("People have answered.");
+  });
+
+  it("takes the newer questions when another host added or deleted one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const code of ["EQ003", "23505"]) {
+      rpc.mockReturnValueOnce({ error: { code, message: "changed" } });
+      const { submit, render } = await mount(asking, true, { asked: [MEAL], answeredIds: [] });
+      await type("q1", "Dinner");
+      await submit();
+      await render([], { asked: [{ ...MEAL, id: "q2", prompt: "Song" }], answeredIds: [] });
+      expect(document.getElementById("q1")).toBeNull();
+      await type("q2", "Hymn");
+      await submit();
+      expect(rpc.mock.lastCall![1]).toMatchObject({ _questions: [{ id: "q2" }], _stored: ["q2"] });
+      act(() => mounted!.root.unmount());
+      mounted!.container.remove();
+      mounted = null;
+    }
+  });
+
+  it("never deletes a question another host added while the form was open", async () => {
+    const { submit, render } = await mount(asking, true, { asked: [MEAL], answeredIds: [] });
+    await render([], { asked: [MEAL, { ...MEAL, id: "q2", prompt: "Song" }], answeredIds: [] });
+    await type("q1", "Dinner");
+    await submit();
+    expect(rpc.mock.calls[0][1]).toMatchObject({ _questions: [{ id: "q1" }], _stored: ["q1"] });
   });
 
   it("locks an answered question to typos, new choices and making it optional", async () => {

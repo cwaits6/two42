@@ -95,6 +95,8 @@ export function NewEventForm({
   groupSharing,
   groupReminders,
 }: NewEventFormProps) {
+  // Made here, so adding again after a dropped connection doesn't add a second event.
+  const [eventId] = useState(() => crypto.randomUUID());
   const [loading, setLoading] = useState(false);
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
   const [showAttendees, setShowAttendees] = useState(true);
@@ -134,24 +136,6 @@ export function NewEventForm({
   useEffect(() => {
     if (focusTarget) document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
-
-  /** Stores the new event's questions, or takes the event back: one without them would look finished. */
-  const saveQuestions = async (eventId: string): Promise<boolean> => {
-    if (!isRsvpEnabled || questions.length === 0) return true;
-    const { error } = await supabase.rpc("event_questions_save", { _event_id: eventId, ...questionArgs(questions, []) });
-    if (!error) return true;
-    logError("Failed to save a new event's questions", error, { ids: { event: eventId } });
-    const { data: undone, error: undoError } = await supabase
-      .from("events")
-      .delete()
-      .eq("id", eventId)
-      .eq("group_id", groupId)
-      .select("id");
-    if (undoError || !undone.length) {
-      logError("Failed to take back an event without its questions", undoError ?? { code: "no_rows" }, { ids: { event: eventId } });
-    }
-    return false;
-  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -214,7 +198,8 @@ export function NewEventForm({
       return;
     }
 
-    const { data: created, error } = await supabase.from("events").insert({
+    const event = {
+      id: eventId,
       title,
       description,
       location: nextLocation || null,
@@ -242,18 +227,19 @@ export function NewEventForm({
       meeting_lead_minutes: Number(meetingLeadMinutes),
       reminder_days_before: reminderDays,
       ...sharingColumns(ownSharing),
-    }).select("id").single();
-
-    const saved = !error && !!created && (await saveQuestions(created.id));
+    };
+    const { _questions } = questionArgs(isRsvpEnabled ? questions : [], []);
+    const { error } = await supabase.rpc("event_add", { _event: event, _questions });
     setLoading(false);
 
-    if (!saved) {
+    if (error) {
+      logError("Failed to add an event", error, { ids: { group: groupId } });
       toast.error(failureMessage("add the event"));
       return;
     }
 
     toast.success("Event added.");
-    router.push(groupPath(groupId, `/calendar/${created.id}`));
+    router.push(groupPath(groupId, `/calendar/${eventId}`));
   };
 
   const handleStartTimeChange = (nextStartTime: string) => {

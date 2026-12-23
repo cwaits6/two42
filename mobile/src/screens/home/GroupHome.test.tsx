@@ -165,8 +165,17 @@ describe("one group's Home", () => {
 
   it("opens the event with Going picked, and saves nothing, when its form has something to answer", async () => {
     await show(reads({ events: [potluck], formEventIds: ["potluck"] }));
+    // Each tap has its own address, so one for an event already open there starts its answer over.
+    const tappedAt = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(tappedAt);
     await fireEvent.press(screen.getByLabelText("Going"));
-    expect(JSON.stringify([mockPush.mock.calls, mockNavigate.mock.calls])).toMatch(/potluck[^"]*answer=yes/);
+    clock.mockReturnValue(tappedAt + 1);
+    await fireEvent.press(screen.getByLabelText("Going"));
+    clock.mockRestore();
+    const [first, second] = mockNavigate.mock.calls.map(([href]) => href as string);
+    expect(first).toMatch(/potluck.*answer=yes&tap=\d+$/);
+    expect(second).toMatch(/potluck.*answer=yes&tap=\d+$/);
+    expect(second).not.toBe(first);
     expect(setReply).not.toHaveBeenCalled();
     expect(selected("Going")).toBe(false);
     setReply.mockResolvedValue({ ok: true });

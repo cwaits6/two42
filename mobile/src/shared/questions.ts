@@ -93,9 +93,11 @@ export function stillEmpty(shown: Readonly<Record<string, string>>, questions: r
   return Object.fromEntries(Object.entries(shown).filter(([id]) => empty[id]));
 }
 
-/** The questions as `event_questions_save()` takes them, with those stored before and left out of the form since. */
+/**
+ * The questions as `event_questions_save()` takes them. `stored` is what the form started from: one it no
+ * longer holds is deleted, and the save is refused when another host has added or deleted one since.
+ */
 export function questionArgs(questions: readonly EventQuestion[], stored: readonly EventQuestion[]) {
-  const kept = new Set(questions.map((q) => q.id));
   return {
     _questions: questions.map((q) => ({
       id: q.id,
@@ -104,9 +106,14 @@ export function questionArgs(questions: readonly EventQuestion[], stored: readon
       is_required: q.is_required,
       choices: q.choices.map((c) => ({ id: c.id, label: c.label.trim() })),
     })),
-    _removed: stored.filter((q) => !kept.has(q.id)).map((q) => q.id),
+    _stored: stored.map((q) => q.id),
   };
 }
+
+const STALE_CODES = ["EQ001", "EQ002", "EQ003", "23505"];
+
+/** Whether a refused save means the questions, or whether anyone has answered them, changed since the form read them. */
+export const questionsStale = (code: string | undefined) => !!code && STALE_CODES.includes(code);
 
 export function questionsChanged(questions: readonly EventQuestion[], stored: readonly EventQuestion[]): boolean {
   return JSON.stringify(questionArgs(questions, stored)) !== JSON.stringify(questionArgs(stored, stored));

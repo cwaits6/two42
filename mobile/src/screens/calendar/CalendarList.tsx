@@ -200,8 +200,8 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
               <DetailPane>
                 <GroupContext.Provider value={{ viewer, group: selection.shownGroup }}>
                   <EventDetail
-                    key={`${selection.selectedKey}|${selection.goingPicked}`}
-                    goingPicked={selection.goingPicked > 0}
+                    key={selection.selectedKey}
+                    goingPicked={selection.goingPicked}
                     eventId={selection.shown.id}
                     occurrence={selection.shown.start_time}
                     manage="inline"

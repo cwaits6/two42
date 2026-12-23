@@ -495,7 +495,7 @@ describe("an event with questions, food needs and a note", () => {
       },
     };
   };
-  const open = async (first: EventDetailRead, { then = first, goingPicked = false } = {}) => {
+  const open = async (first: EventDetailRead, { then = first, goingPicked = 0 } = {}) => {
     readEvent.mockReset();
     readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
     for (const save of [setHouseholdReply, setReply, saveAnswer]) save.mockResolvedValue({ ok: true });
@@ -616,7 +616,7 @@ describe("an event with questions, food needs and a note", () => {
   });
 
   it("opens a quick Going picked for the member alone, with no counts asked or sent, and saves nothing itself", async () => {
-    await open(read({ questions: [meal], on: withOthers }), { goingPicked: true });
+    await open(read({ questions: [meal], on: withOthers }), { goingPicked: 1 });
     expect(screen.getByTestId("event-reply-yes").props.accessibilityState.selected).toBe(true);
     expect(screen.getByRole("checkbox", { name: "You" })).toBeChecked();
     expect(screen.queryByTestId("answer-counts")).toBeNull();
@@ -627,8 +627,48 @@ describe("an event with questions, food needs and a note", () => {
     expect(sent().details).not.toHaveProperty("_others_choices");
   });
 
+  const at = (eventId: string, goingPicked: number) => (
+    <GroupContext.Provider value={{ viewer, group }}>
+      <EventDetail eventId={eventId} occurrence={null} goingPicked={goingPicked} />
+    </GroupContext.Provider>
+  );
+  const goingShown = () => screen.getByTestId("event-reply-yes").props.accessibilityState.selected as boolean;
+
+  it("picks Going when a quick Going reaches an event that is already open, folded or not", async () => {
+    await open(read({ questions: [meal] }));
+    expect(goingShown()).toBe(false);
+    await screen.rerender(at("potluck", 1));
+    expect(goingShown()).toBe(true);
+    expect(screen.getByTestId("answer-details")).toBeTruthy();
+    await screen.unmount();
+
+    await open(read({ theirs: "yes", questions: [meal], own: { ...NO_DETAILS, note: "Chloe may be late" } }));
+    expect(screen.getByTestId("answer-folded")).toBeTruthy();
+    await screen.rerender(at("potluck", 2));
+    expect(goingShown()).toBe(true);
+    // The one after it starts over too, for the member alone.
+    await choose("Chloe Mockingham");
+    await press("Maybe");
+    await screen.rerender(at("potluck", 3));
+    expect(goingShown()).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "Chloe Mockingham" })).not.toBeChecked();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("picks Going for another event after an answer to the first was saved", async () => {
+    await open(read({ questions: [meal] }), { then: read({ mine: "yes", questions: [meal] }), goingPicked: 1 });
+    await press("Chicken");
+    await press("Save");
+    await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
+    readEvent.mockResolvedValue(read({ questions: [meal], on: { ...plain, id: "picnic", title: "Picnic" } as Event }));
+    await screen.rerender(at("picnic", 1));
+    await screen.findByText("Picnic");
+    expect(goingShown()).toBe(true);
+    expect(saveAnswer).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores a quick Going from someone already going", async () => {
-    await open(read({ mine: "yes", questions: [meal] }), { goingPicked: true });
+    await open(read({ mine: "yes", questions: [meal] }), { goingPicked: 1 });
     expect(screen.getByTestId("answer-folded")).toBeTruthy();
   });
 

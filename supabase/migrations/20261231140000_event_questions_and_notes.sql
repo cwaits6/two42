@@ -369,18 +369,34 @@ comment on function public.event_answered_questions(uuid) is
 -- ── Saving the questions ────────────────────────────────────────────────────
 -- _questions: [{id, kind, prompt, is_required, choices: [{id, label}]}], in order.
 -- The form makes the ids, so saving the same form twice stores it once.
-create function public.event_questions_save(_event_id uuid, _questions jsonb, _removed uuid[] default '{}')
+-- _stored: the ids the form read as stored. One left out of _questions is deleted.
+create function public.event_questions_save(_event_id uuid, _questions jsonb, _stored uuid[] default '{}')
   returns void
   language plpgsql volatile security invoker set search_path = ''
 as $$
 declare
   _asked int := pg_catalog.jsonb_array_length(_questions);
   _saved int;
+  _kept uuid[] := array(select (q ->> 'id')::uuid from pg_catalog.jsonb_array_elements(_questions) q);
+  _removed uuid[] := array(select s from pg_catalog.unnest(_stored) s where s <> all (_kept));
 begin
   if not (public.event_is_root(_event_id) and public.can_manage_event(_event_id)) then
     raise exception 'only a host can change what an event asks' using errcode = '42501';
   end if;
   perform 1 from public.event_questions q where q.event_id = _event_id order by q.id for update;
+
+  -- Another host added a question this form never showed, or deleted one it
+  -- still holds, which the insert below would bring back without its answers.
+  if exists (
+    select 1 from public.event_questions q
+    where q.event_id = _event_id and q.id <> all (_stored) and q.id <> all (_kept)
+  ) or exists (
+    select 1 from pg_catalog.unnest(_stored) s
+    where s = any (_kept)
+      and not exists (select 1 from public.event_questions q where q.id = s and q.event_id = _event_id)
+  ) then
+    raise exception 'the questions changed since they were read' using errcode = 'EQ003';
+  end if;
 
   -- A form opened before anyone answered must not drop answers unasked.
   if _removed operator(pg_catalog.&&) public.event_answered_questions(_event_id) then
@@ -436,7 +452,34 @@ end;
 $$;
 
 comment on function public.event_questions_save(uuid, jsonb, uuid[]) is
-  'Stores an event''s questions and choices in the order given and deletes _removed, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when _removed holds an answered one (delete its row to confirm), 22023 for a "Choose one" question with no choice, 23514 or 23505 past a limit.';
+  'Stores an event''s questions and choices in the order given and deletes each of _stored left out of them, all or none. Runs as the caller, so the tables'' own policies decide. Raises EQ001 for a change an answered question refuses, EQ002 when an answered one is left out (delete its row to confirm), EQ003 when a question was added or deleted since _stored was read, 22023 for a "Choose one" question with no choice, 23514 past a limit, 23505 when another host adds one at the same moment.';
+
+-- _event: the events columns to set, with the id the form made, so adding again
+-- after a lost reply changes the same event instead of adding a second.
+create function public.event_add(_event jsonb, _questions jsonb default '[]') returns void
+  language plpgsql volatile security invoker set search_path = ''
+as $$
+declare
+  _id uuid := (_event ->> 'id')::uuid;
+  _columns text;
+  _changes text;
+begin
+  select pg_catalog.string_agg(pg_catalog.format('%I', k), ', '),
+         pg_catalog.string_agg(pg_catalog.format('%1$I = excluded.%1$I', k), ', ')
+    into _columns, _changes
+  from pg_catalog.jsonb_object_keys(_event) k;
+  -- Only the columns sent, so the rest keep their defaults.
+  execute pg_catalog.format(
+    'insert into public.events (%1$s) select %1$s from pg_catalog.jsonb_populate_record(null::public.events, $1)
+     on conflict (id) do update set %2$s', _columns, _changes) using _event;
+
+  perform public.event_questions_save(
+    _id, _questions, array(select q.id from public.event_questions q where q.event_id = _id));
+end;
+$$;
+
+comment on function public.event_add(jsonb, jsonb) is
+  'Adds an event with its questions, both or neither: one without them would take Going with no required answer. Runs as the caller, so the policies and triggers on events and its questions decide, as for a direct insert. Raises what they and event_questions_save() raise.';
 
 -- ── Saving an answer with what is said ──────────────────────────────────────
 -- _short_answers: [{question_id, answer}]
@@ -1085,6 +1128,7 @@ revoke execute on function
 revoke execute on function
   public.event_answered_questions(uuid),
   public.event_questions_save(uuid, jsonb, uuid[]),
+  public.event_add(jsonb, jsonb),
   public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb),
   public.event_choice_totals(uuid, date),
   public.event_food_needs(uuid, date),
@@ -1095,6 +1139,7 @@ revoke execute on function
 grant execute on function
   public.event_answered_questions(uuid),
   public.event_questions_save(uuid, jsonb, uuid[]),
+  public.event_add(jsonb, jsonb),
   public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb),
   public.event_choice_totals(uuid, date),
   public.event_food_needs(uuid, date),

@@ -43,14 +43,14 @@ function directionsUrl(location: string): string {
 export function EventDetail({
   eventId,
   occurrence,
-  goingPicked = false,
+  goingPicked = 0,
   onReplied,
   manage,
 }: {
   eventId: string;
   occurrence: string | null;
-  /** Opened by a quick Going that needs this page: it is picked, and nothing is saved. */
-  goingPicked?: boolean;
+  /** The quick Going that opened this page, 0 for none: Going is picked, and nothing is saved. A new one starts the answer over. */
+  goingPicked?: number;
   /** Where Edit event and Delete event go for someone who may use them; none when left out. */
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
@@ -63,10 +63,11 @@ export function EventDetail({
     "/g/[groupId]/calendar/[id]",
   );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
-  // Who the next reply is for. Held with the date it was chosen on, so another date opens with only the member.
-  const dateAsked = `${eventId}|${occurrence ?? ""}`;
-  const [picked, setPicked] = useState({ dateAsked, ids: [viewer.userId] });
-  const [answered, setAnswered] = useState(false);
+  // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was
+  // for, so another opens with only the member and nothing saved yet.
+  const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}`;
+  const [picked, setPicked] = useState({ asked, ids: [viewer.userId] });
+  const [answered, setAnswered] = useState<string | null>(null);
   const self = useId();
   // The read as it is when a save returns, which may not be the one it was tapped on.
   const latest = useRef(state);
@@ -102,13 +103,13 @@ export function EventDetail({
   const canReply = !!replies && replyOpen(now, event.start_time, event.end_time);
 
   const hasChooser = !!replies && replies.household.length > 1;
-  const pickedIds = picked.dateAsked === dateAsked ? picked.ids : [viewer.userId];
+  const pickedIds = picked.asked === asked ? picked.ids : [viewer.userId];
   // A read since can drop someone who left the group while they were chosen.
   const chosenIds = hasChooser ? pickedIds.filter((id) => replies.household.some((p) => p.id === id)) : [viewer.userId];
 
   function toggleChosen(id: string) {
     setPicked({
-      dateAsked,
+      asked,
       ids: chosenIds.includes(id) ? chosenIds.filter((other) => other !== id) : [...chosenIds, id],
     });
   }
@@ -142,7 +143,7 @@ export function EventDetail({
       since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
     // The date's totals, and what a host sees of everyone, are only ever read.
     if (missed || event.ask_head_counts || form || replies.details?.host) refresh();
-    setAnswered(true);
+    setAnswered(asked);
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = chosenIds.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
@@ -198,14 +199,14 @@ export function EventDetail({
           <Text variant="heading">Are you going?</Text>
           {canReply ? (
             <EventAnswer
-              key={dateAsked}
+              key={asked}
               replies={replies}
               viewerId={viewer.userId}
               chosenIds={chosenIds}
               saving={saving}
-              goingPicked={goingPicked && !answered}
+              goingPicked={goingPicked > 0 && answered !== asked}
               onToggle={toggleChosen}
-              onChooseOnlySelf={() => setPicked({ dateAsked, ids: [viewer.userId] })}
+              onChooseOnlySelf={() => setPicked({ asked, ids: [viewer.userId] })}
               settings={event}
               onSave={saveAnswer}
             />

@@ -676,8 +676,8 @@ come from the row that fired them.
 needs and choices with their replies. Its actor, anchor and checks are as
 before.
 
-`event_questions_save()` and `event_ids_opening_form()` run as the caller, so
-the tables' own policies decide.
+`event_questions_save()`, `event_add()` and `event_ids_opening_form()` run as
+the caller, so the tables' own policies decide.
 
 Pinned by `supabase/tests/event_questions_suite.sql` and the tenancy, account
 deletion and account linking suites.

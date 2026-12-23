@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { useRsvp } from "@/components/events/useRsvp";
 import {
-  ANSWER_REQUIRED,
   asksSomething,
   detailsArgs,
   detailsErrors,
@@ -183,7 +182,6 @@ export function useAnswerDraft({
     /** The required questions left empty, once Save was pressed. */
     missing: errorsShown ? wrong.missing : [],
     othersErrors: errorsShown ? wrong.others : {},
-    missingLine: errorsShown && wrong.missing.length > 0 ? ANSWER_REQUIRED : null,
     choose,
     setCounts: (next: AnswerCounts) => {
       rsvp.clearError();

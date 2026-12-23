@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
@@ -199,6 +200,8 @@ function EventFormBody({
   const navigation = useNavigation();
   const back = useBackWhileOpen();
   const [loadedAt] = useState(() => (event ? loadedTimes(event, occurrence, zone) : null));
+  // Made here, so adding again after a dropped connection doesn't add a second event.
+  const [newId] = useState(randomUUID);
   // The questions as last read, which a save or an answer since may have changed.
   const [asked, setAsked] = useState(loadedQuestions);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
@@ -311,7 +314,7 @@ function EventFormBody({
     setSaving(true);
     setFailure(null);
     await finish(
-      await backend.addEvent(viewer, group, newEventRow(values, group.groupId, zone), values.rsvp ? values.questions : []),
+      await backend.addEvent(viewer, group, { ...newEventRow(values, group.groupId, zone), id: newId }, values.rsvp ? values.questions : []),
     );
   }
 

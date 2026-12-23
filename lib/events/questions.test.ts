@@ -60,10 +60,10 @@ describe("questionErrors", () => {
 });
 
 describe("questionArgs", () => {
-  it("trims, and names what was stored and has left the form", () => {
+  it("trims, and names every question the form started from", () => {
     const args = questionArgs([{ ...MEAL, prompt: " Meal " }], [MEAL, { ...MEAL, id: "gone" }]);
     expect(args._questions[0].prompt).toBe("Meal");
-    expect(args._removed).toEqual(["gone"]);
+    expect(args._stored).toEqual(["q1", "gone"]);
   });
 
   it("counts a change of order, and not spaces around a word", () => {

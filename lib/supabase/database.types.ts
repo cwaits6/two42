@@ -4327,6 +4327,9 @@ isOneToOne: false
 "email_quota_consume":
 { Args: { "_n": number,"_org_id": string }; Returns: boolean
                            },
+"event_add":
+{ Args: { "_event": Json,"_questions"?: Json }; Returns: undefined
+                           },
 "event_answer_counts_lock":
 { Args: { "_event_id": string,"_holder": string,"_occurrence_date": string }; Returns: undefined
                            },
@@ -4386,7 +4389,7 @@ isOneToOne: false
 { Args: { "_question_id": string }; Returns: boolean
                            },
 "event_questions_save":
-{ Args: { "_event_id": string,"_questions": Json,"_removed"?: (string)[] }; Returns: undefined
+{ Args: { "_event_id": string,"_questions": Json,"_stored"?: (string)[] }; Returns: undefined
                            },
 "event_reminder_claim":
 { Args: { "_event_id": string,"_occurrence_date": string,"_org_id": string,"_reply_event_id": string }; Returns: {

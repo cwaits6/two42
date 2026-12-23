@@ -444,6 +444,22 @@ describe("EventAnswer on an event with questions", () => {
     expect(view.text()).not.toContain("Filled in from Supper club.");
   });
 
+  it("opens again with what was just saved, and with nothing once it is cleared, before the page is read again", async () => {
+    const view = await mountControl(questioned());
+    await view.click("Going");
+    await view.type("Food needs or allergies", "No nuts");
+    await view.click("Chicken");
+    await view.type("Note to the hosts", "Running late");
+    await view.click("Save");
+    await view.click("Change answer");
+    expect(view.pressed()).toEqual(["Going", "Chicken"]);
+    expect(view.fields()).toEqual({ "Food needs or allergies": "No nuts", "Note to the hosts": "Running late" });
+    await view.click("Going");
+    await view.click("Going");
+    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.fields()).toEqual({ "Food needs or allergies": "", "Note to the hosts": "" });
+  });
+
   it("says what the database refused when another named person has no choice, and reads the page again", async () => {
     stub = stubRsvpClient(() => ({ data: null, error: { message: "refused", code: "EA001" } }));
     const view = await mountControl(questioned());

@@ -232,6 +232,10 @@ describe("Add event", () => {
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(screen.getByText("Couldn't add the event. Try again.")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    const [first, again] = jest.mocked(backend.addEvent).mock.calls.map((call) => call[2].id);
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(again).toBe(first);
   });
 
   it("asks before Cancel throws away what was typed", async () => {

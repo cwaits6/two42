@@ -12,8 +12,6 @@ import { logError } from "@/lib/log";
 /** The counts `rsvp_set_for()` stores with a Going reply; one left out keeps its value. */
 export type CountArgs = ReturnType<typeof countArgs>;
 
-/** What `rsvp_answer_set()` stores with a reply, beside the counts. */
-
 export const RSVP_SAVE_FAILED = "Couldn't save your reply. Try again.";
 
 interface UseRsvpArgs {

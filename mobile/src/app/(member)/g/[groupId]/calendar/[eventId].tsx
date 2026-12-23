@@ -1,16 +1,16 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 
+import { goingTap, type GoingParams } from "@/screens/calendar/goingTap";
 import { EventDetail } from "@/screens/EventDetail";
-import { ANSWER_PARAM } from "@/shared/questions";
 import { Screen } from "@/ui/Screen";
 
 export default function EventScreen() {
-  const { eventId, occurrence, [ANSWER_PARAM]: answer } = useLocalSearchParams<{ eventId: string; occurrence?: string; [ANSWER_PARAM]?: string }>();
+  const { eventId, occurrence, ...going } = useLocalSearchParams<{ eventId: string; occurrence?: string } & GoingParams>();
   return (
     <>
       <Stack.Screen options={{ title: "Event" }} />
       <Screen>
-        <EventDetail eventId={eventId} occurrence={occurrence ?? null} goingPicked={answer === "yes"} manage="header" />
+        <EventDetail eventId={eventId} occurrence={occurrence ?? null} goingPicked={goingTap(going)} manage="header" />
       </Screen>
     </>
   );

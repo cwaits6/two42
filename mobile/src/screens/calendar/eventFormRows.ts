@@ -215,9 +215,9 @@ export type EventInsert = {
  * The row before the group's calendar is known: the backend looks it up, or adds it for a group
  * that has none, and sets `calendar_id` and `created_by` as the web does.
  */
-export type NewEvent = Omit<EventInsert, "calendar_id" | "created_by">;
+export type NewEvent = Omit<EventInsert, "calendar_id" | "created_by"> & { id: string };
 
-export function newEventRow(values: EventFormValues, groupId: string, zone: string): NewEvent {
+export function newEventRow(values: EventFormValues, groupId: string, zone: string): Omit<NewEvent, "id"> {
   const repeats = values.repeats;
   return {
     title: values.title,

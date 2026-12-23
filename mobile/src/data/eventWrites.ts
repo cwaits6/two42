@@ -6,7 +6,7 @@ import { groupSharing, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
 import { GROUP_REMINDERS_DEFAULT, type GroupReminders } from "@/shared/eventReminders";
 import { GROUP_DEFAULT_COLOR } from "@/shared/groups";
-import { DELETE_QUESTION_FAILED, QUESTION_COLUMNS, questionArgs, questionsFrom, type EventQuestion, type QuestionRow } from "@/shared/questions";
+import { DELETE_QUESTION_FAILED, QUESTION_COLUMNS, questionArgs, questionsFrom, questionsStale, type EventQuestion, type QuestionRow } from "@/shared/questions";
 
 import { ReadError, type WriteResult } from "./backend";
 import type { EditableEvent } from "./eventColumns";
@@ -38,11 +38,11 @@ export type EventWritesBackend = {
   /** The questions of a one-off or a series; a moved date has none of its own. Throws when they couldn't be read. */
   eventQuestions(viewer: Viewer, eventId: string): Promise<EventQuestionsRead>;
   /**
-   * Adds the event to the group's calendar, adding the calendar first for a group that has none. It is
-   * taken back when its questions don't save, since one without them would look finished.
+   * Adds the event with its questions to the group's calendar, all or none, adding the calendar first for
+   * a group that has none. Adding the same id again, after a dropped connection, changes that event.
    */
   addEvent(viewer: Viewer, group: { groupId: string; name: string }, event: NewEvent, questions: readonly EventQuestion[]): Promise<EventAdded>;
-  /** Saves the questions as the form holds them, deleting those of `stored` it no longer does. */
+  /** Saves the questions as the form holds them, deleting those of `stored`, which it started from, that it no longer does. */
   saveEventQuestions(
     viewer: Viewer,
     eventId: string,
@@ -172,17 +172,11 @@ export async function addEvent(
   const action = "add the event";
   const calendarId = await ensureGroupCalendar(client, viewer, group.groupId, group.name);
   if (!calendarId) return { ok: false, message: failureMessage(action) };
-  const written = await client
-    .from("events")
-    .insert({ ...event, group_id: group.groupId, calendar_id: calendarId, created_by: viewer.userId })
-    .select("id");
-  if (!landed(written)) return refused(written, "events", action);
-  const { id } = (written.data as { id: string }[])[0];
-  if (questions.length === 0) return { ok: true, id };
-  const { error } = await client.rpc("event_questions_save", { _event_id: id, ...questionArgs(questions, []) });
-  if (!error) return { ok: true, id };
-  await deleteEvent(client, viewer, group.groupId, id);
-  return refused({ data: null, error }, "event_questions_save", action, { event: id });
+  const { error } = await client.rpc("event_add", {
+    _event: { ...event, group_id: group.groupId, calendar_id: calendarId, created_by: viewer.userId },
+    _questions: questionArgs(questions, [])._questions,
+  });
+  return error ? refused({ data: null, error }, "event_add", action, { event: event.id }) : { ok: true, id: event.id };
 }
 
 export async function saveEventQuestions(
@@ -195,8 +189,7 @@ export async function saveEventQuestions(
   if (!error) return { ok: true };
   return {
     ...refused({ data: null, error }, "event_questions_save", "save the event", { event: eventId }),
-    // Someone answered since the form was read.
-    stale: error.code === "EQ001" || error.code === "EQ002",
+    stale: questionsStale(error.code),
   };
 }
 
