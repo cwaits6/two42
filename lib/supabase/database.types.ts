@@ -4164,7 +4164,7 @@ isOneToOne: false
                   ]
                 },"prayer_wall": {
                   Row: {
-                    "audience": Database["public"]['Enums']["prayer_audience"],"author_hash": string | null,"avatar_url": string | null,"body": string | null,"body_ciphertext": string | null,"can_moderate": boolean | null,"created_at": string,"first_name": string | null,"group_id": string,"i_am_praying": boolean | null,"id": string,"is_anonymous": boolean,"is_answered": boolean,"last_name": string | null,"mine": boolean | null,"org_id": string,"prayer_team_id": string | null,"praying_count": number | null,"preferred_name": string | null,"suffix": string | null,"updated_at": string
+                    "audience": Database["public"]['Enums']["prayer_audience"],"author_hash": string | null,"avatar_url": string | null,"body": string | null,"body_ciphertext": string | null,"can_moderate": boolean | null,"created_at": string,"first_name": string | null,"group_id": string,"hidden_author_id": string | null,"i_am_praying": boolean | null,"id": string,"is_anonymous": boolean,"is_answered": boolean,"last_name": string | null,"mine": boolean | null,"org_id": string,"prayer_team_id": string | null,"praying_count": number | null,"preferred_name": string | null,"suffix": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4460,6 +4460,11 @@ isOneToOne: false
 "has_reported_photo":
 { Args: { "_r": Omit<Database["public"]['Tables']["content_reports"]['Row'], Database["public"]['Tables']["content_reports"]['ComputedFields']> }; Returns: boolean
                            },
+"hidden_group_people":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "avatar_url": string,"first_name": string,"group_ids": (string)[],"has_login": boolean,"id": string,"last_name": string,"preferred_name": string,"suffix": string
+            }[]
+                           },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
                            },
@@ -4632,6 +4637,11 @@ isOneToOne: false
 "my_household_profile_ids":
 { Args: { "_group_id": string }; Returns: (string)[]
                            },
+"named_group_members":
+{ Args: { "_group_id"?: string,"_profile_id"?: string }; Returns: {
+              "group_id": string,"profile_id": string
+            }[]
+                           },
 "org_directory_visible":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -4681,6 +4691,9 @@ isOneToOne: false
                            },
 "prayer_request_admits_reader":
 { Args: { "_audience": Database["public"]['Enums']["prayer_audience"],"_author_id": string,"_group_id": string,"_prayer_team_id": string,"_viewer": string }; Returns: boolean
+                           },
+"prayer_request_hidden_author":
+{ Args: { "_request_id": string }; Returns: string
                            },
 "prayer_request_visible_author":
 { Args: { "_request_id": string }; Returns: string

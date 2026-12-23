@@ -18,7 +18,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(89);
+select plan(93);
 
 do $$
 declare
@@ -367,6 +367,22 @@ set local role none;
 select is(
   pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan', 'nora@noacct.example.test', null), true),
   'rows:1', 'saving their own address again is not a duplicate');
+-- The leader's form shows neither for a hidden person, so a save must not clear
+-- or test them.
+update public.profiles set is_unlisted = true, phone_mobile = '555-0102' where id = pg_temp.id('nora');
+select is(
+  pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'Norma', 'Nolan', mail, phone), true),
+  'rows:1', 'the leader renames a hidden member, sending ' || what)
+from (values
+  (null, null, 'no address or phone'),
+  ('not an address', '555-9999', 'others'),
+  ('pat@noacct.example.test', null, 'an address someone else has')
+) sent (mail, phone, what);
+select is(
+  (select row(first_name, email, phone_mobile)::text from public.profiles where id = pg_temp.id('nora')),
+  '(Norma,nora@noacct.example.test,555-0102)', 'the name changes, and the address and phone stay');
+update public.profiles set is_unlisted = false where id = pg_temp.id('nora');
+
 select is(
   pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan', null, null), true),
   'rows:1', 'the leader clears the address and phone');
