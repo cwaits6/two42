@@ -43,7 +43,7 @@ function senderName(view: Pick<ConversationView, "people" | "former">, message: 
 }
 
 /** What a group's or team's chat says at its top to someone who joined after it had messages. */
-export const JOINED_LATE_LINE = "Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS.";
+export const JOINED_LATE_LINE = "Messages before you joined aren’t shown. Chats are end-to-end encrypted.";
 
 /** The lines at the very top of a conversation, shown once everything older is on screen. */
 function TopLines({ view }: { view: ConversationView }) {
@@ -64,7 +64,7 @@ function TopLines({ view }: { view: ConversationView }) {
       <View style={styles.system} testID="conversation-encrypted">
         <Icon name="lock" size={12} tintColor={colors.muted} />
         <Text variant="caption" color={colors.muted}>
-          Messages are end-to-end encrypted with OpenMLS
+          Messages are end-to-end encrypted
         </Text>
       </View>
       {view.joinedLate ? (

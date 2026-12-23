@@ -81,7 +81,7 @@ const event = {
   reply_by: REPLY_BY,
 };
 const person = (id: string, first_name: string) => ({ id, first_name, last_name: "Lopez", preferred_name: null, suffix: null, avatar_url: null, family_id: null });
-const going = (user_id: string, waiting_order: number | null) => ({ event_id: "e1", user_id, status: "yes", occurrence_date: DAY, waiting_order });
+const going = (user_id: string, waiting_order: number | null) => ({ event_id: "e1", user_id, status: "yes", occurrence_date: DAY, waiting_order, from_series: false });
 const position = { event_id: "e1", occurrence_date: DAY, profile_id: "me", first_name: "Maya", position: 1, from_series: false };
 const full = {
   events: [event],
@@ -159,5 +159,39 @@ describe("Home", () => {
     const home = await createSupabaseBackend(clientWith(full)).groupHome(viewer, "g1");
     expect(home.events).toMatchObject([{ id: "e1", spot_limit: 1, reply_by: REPLY_BY }]);
     expect(home.spots).toEqual({ spots: full.event_spots, positions: [position], hostedIds: [] });
+  });
+});
+
+describe("a repeating event answered for every date", () => {
+  const weekly = { ...event, spot_limit: null, reply_by: null, recurrence_frequency: "weekly", recurrence_interval: 1, recurrence_end_mode: "never" };
+  const every = [{ event_id: "e1", profile_id: "me", first_name: "Maya", status: "yes" }];
+  const rows = { ...full, events: [weekly], rsvps: [], my_household_every_date: every, event_series_notes: [{ note: "Pie" }] };
+
+  it("comes with it, and shows it on a date with no row of its own", async () => {
+    const { replies } = await open(rows);
+    expect(replies).toMatchObject({ mine: "yes", fromSeriesIds: ["me"], everyDate: { statuses: { me: "yes" }, details: { note: "Pie" } } });
+  });
+
+  it("leaves a date with a spot limit to its own row, which says whether they have a spot", async () => {
+    const { replies } = await open({ ...rows, events: [{ ...weekly, spot_limit: 1 }] });
+    expect(replies).toMatchObject({ mine: null, fromSeriesIds: [], everyDate: { statuses: { me: "yes" } } });
+  });
+
+  it("is read by its series for a date edited on its own, which still doesn't repeat", async () => {
+    const edited = { ...event, id: "x1", series_id: "e1", series_occurrence_date: START_ISO };
+    const { event: shown, replies } = await open({ ...rows, events: [edited, weekly] }, "x1");
+    expect(shown.recurrence_frequency).toBeNull();
+    expect(replies.everyDate?.statuses).toEqual({ me: "yes" });
+  });
+
+  it("is left out on a date that asks for RSVPs while its series doesn't", async () => {
+    const edited = { ...event, id: "x1", series_id: "e1", series_occurrence_date: START_ISO };
+    const { event: shown, replies } = await open({ ...rows, events: [edited, { ...weekly, is_rsvp_enabled: false }] }, "x1");
+    expect(shown.is_rsvp_enabled).toBe(true);
+    expect(replies.everyDate).toBeUndefined();
+  });
+
+  it("asks nothing for an event with one date", async () => {
+    expect((await open({ ...rows, events: [event] })).replies.everyDate).toBeUndefined();
   });
 });

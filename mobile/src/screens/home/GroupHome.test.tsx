@@ -202,7 +202,7 @@ describe("one group's Home", () => {
   it("clears the reply when the chosen answer is tapped again", async () => {
     setReply.mockResolvedValue({ ok: true });
     await show(
-      reads({ events: [potluck], rsvps: [{ event_id: "potluck", user_id: "me", status: "maybe", occurrence_date: potluckDay, waiting_order: null }] }),
+      reads({ events: [potluck], rsvps: [{ event_id: "potluck", user_id: "me", status: "maybe", occurrence_date: potluckDay, waiting_order: null, from_series: false }] }),
     );
     expect(selected("Maybe")).toBe(true);
     await fireEvent.press(screen.getByLabelText("Maybe"));
@@ -451,7 +451,7 @@ describe("a limited event on Home", () => {
     groupHome.mockResolvedValue(
       reads({
         events: [canoe],
-        rsvps: [{ ...key, user_id: "me", status: "yes", waiting_order: 1 }],
+        rsvps: [{ ...key, user_id: "me", status: "yes", waiting_order: 1, from_series: false }],
         spots: { ...full, positions: [{ ...key, profile_id: "me", first_name: "Henry", position: 1, from_series: false }] },
       }),
     );
@@ -470,5 +470,32 @@ describe("a limited event on Home", () => {
     );
     expect(groupHome).toHaveBeenCalledTimes(2);
     expect(selected("Going")).toBe(false);
+  });
+});
+
+describe("a monthly event on Home answered for every date", () => {
+  const supper = { ...potluck, id: "supper", title: "Monthly supper", recurrence_frequency: "monthly" as const };
+  const row = (status: "yes" | "no", from_series: boolean) => ({
+    event_id: "supper", user_id: "me", status, occurrence_date: potluckDay, waiting_order: null, from_series,
+  });
+
+  it("says where the answer comes from, and leaves it alone when it is tapped", async () => {
+    await show(reads({ events: [supper], rsvps: [row("yes", true)] }));
+    expect(screen.getByText("From your answer for every date")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Going"));
+    expect(setReply).not.toHaveBeenCalled();
+    expect(screen.queryByText("Every date")).toBeNull();
+  });
+
+  it("reads Home again when the date's own answer is cleared, or one for every date is saved elsewhere", async () => {
+    setReply.mockResolvedValue({ ok: true });
+    await show(reads({ events: [supper], rsvps: [row("no", false)] }));
+    groupHome.mockResolvedValue(reads({ events: [supper], rsvps: [row("yes", true)] }));
+    await fireEvent.press(screen.getByLabelText("Can’t go"));
+    await waitFor(() => expect(screen.getByText("From your answer for every date")).toBeTruthy());
+    expect(replyChanges.get()).toMatchObject({ eventId: "supper", date: null });
+    groupHome.mockResolvedValue(reads({ events: [supper] }));
+    await act(async () => publishReply({ eventId: "supper", date: null }));
+    await waitFor(() => expect(screen.queryByText("From your answer for every date")).toBeNull());
   });
 });

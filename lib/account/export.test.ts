@@ -33,6 +33,9 @@ function sealed(id: string, author: string, text: string, created_at: string) {
   };
 }
 
+const PICNIC = { group_id: "g-grace", title: "Picnic" };
+const OLD_PICNIC = { group_id: "g-left", title: "Old picnic" };
+
 function setup() {
   const tables: Tables = {
     profiles: [
@@ -53,8 +56,8 @@ function setup() {
       { org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t", teams: { group_id: "g-grace", name: "Set-up" } },
     ],
     rsvps: [
-      { org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-11-08", waiting_order: null, created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
-      { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", waiting_order: null, created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
+      { org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-11-08", waiting_order: null, from_series: false, created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
+      { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", waiting_order: null, from_series: false, created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
       { org_id: ORG, user_id: "ben", status: "no", created_at: "t", events: { group_id: "g-grace", title: "Bens event", start_time: "s" } },
     ],
     event_answer_notes: [
@@ -85,6 +88,38 @@ function setup() {
       { id: "h1", org_id: ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 1, others_kids: 0, childcare_kids: 1, events: { group_id: "g-grace", title: "Picnic" }, event_others_choices: [{ people: 1, event_question_choices: { label: "Chicken", event_questions: { prompt: "Meal" } } }] },
       { id: "h3", org_id: ORG, family_id: "f-ben", profile_id: null, occurrence_date: "2026-12-01", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-grace", title: "Bens event" }, event_others_choices: [{ people: 9, event_question_choices: { label: "Bens choice", event_questions: { prompt: "Meal" } } }] },
       { id: "h4", org_id: OTHER_ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-far", title: "Other church" }, event_others_choices: [{ people: 9, event_question_choices: { label: "Other church choice", event_questions: { prompt: "Meal" } } }] },
+    ],
+    event_series_answers: [
+      { org_id: ORG, event_id: "e1", profile_id: "ada", status: "yes", created_at: "t", events: PICNIC },
+      { org_id: ORG, event_id: "e2", profile_id: "ada", status: "no", created_at: "t", events: OLD_PICNIC },
+      { org_id: ORG, event_id: "e1", profile_id: "ben", status: "Bens", created_at: "t", events: PICNIC },
+      { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", status: "Other church", created_at: "t", events: PICNIC },
+    ],
+    event_series_counts: [
+      { id: "h1", org_id: ORG, family_id: "f1", profile_id: null, others_adults: 1, others_kids: 2, childcare_kids: 1, events: PICNIC, event_series_others_choices: [{ people: 3, event_question_choices: { label: "Chicken", event_questions: { prompt: "Meal" } } }] },
+      { id: "h2", org_id: ORG, family_id: "f-ben", profile_id: null, others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-grace", title: "Bens event" }, event_series_others_choices: [] },
+      { id: "h3", org_id: OTHER_ORG, family_id: "f1", profile_id: null, others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-far", title: "Other church" }, event_series_others_choices: [] },
+    ],
+    event_series_notes: [
+      { org_id: ORG, event_id: "e2", profile_id: "ada", note: "Always early", events: OLD_PICNIC },
+      { org_id: ORG, event_id: "e1", profile_id: "ben", note: "Bens every note", events: PICNIC },
+      { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", note: "Other church every note", events: PICNIC },
+    ],
+    event_series_short_answers: [
+      { org_id: ORG, question_id: "q1", profile_id: "ada", answer: "Psalm 23", event_questions: { prompt: "Favorite psalm", events: PICNIC } },
+      { org_id: ORG, question_id: "q1", profile_id: "ben", answer: "Bens psalm", event_questions: { prompt: "Favorite psalm", events: PICNIC } },
+      { org_id: OTHER_ORG, question_id: "q2", profile_id: "ada", answer: "Other church psalm", event_questions: { prompt: "Favorite psalm", events: PICNIC } },
+    ],
+    event_series_choice_answers: [
+      { org_id: ORG, question_id: "q3", profile_id: "ada", event_question_choices: { label: "Old choice" }, event_questions: { prompt: "Old meal", events: OLD_PICNIC } },
+      { org_id: ORG, question_id: "q4", profile_id: "ben", event_question_choices: { label: "Bens choice" }, event_questions: { prompt: "Meal", events: PICNIC } },
+      { org_id: OTHER_ORG, question_id: "q5", profile_id: "ada", event_question_choices: { label: "Other church choice" }, event_questions: { prompt: "Meal", events: PICNIC } },
+    ],
+    event_series_food_needs: [
+      { org_id: ORG, event_id: "e1", profile_id: "ada", food_needs: "No eggs", event_series_answers: { events: PICNIC } },
+      { org_id: ORG, event_id: "e2", profile_id: "ada", food_needs: null, event_series_answers: { events: OLD_PICNIC } },
+      { org_id: ORG, event_id: "e1", profile_id: "ben", food_needs: "Bens every need", event_series_answers: { events: PICNIC } },
+      { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", food_needs: "Other church every need", event_series_answers: { events: PICNIC } },
     ],
     serving_signup_attendees: [
       { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { group_id: "g-grace", name: "Set-up" } } },
@@ -225,6 +260,19 @@ describe("buildAccountExport", () => {
       { event: null, date: "2026-11-15", question: null, answer: null },
     ]);
     expect(data?.event_food_needs).toEqual([{ event: "Picnic", date: "2026-11-08", food_needs: "No nuts" }]);
+    expect(data?.event_every_date_answers).toEqual([
+      { event: "Picnic", status: "yes", answered_at: "t" },
+      { event: null, status: "no", answered_at: "t" },
+    ]);
+    expect(data?.event_every_date_head_counts).toEqual([
+      { event: "Picnic", others_coming_adults: 1, others_coming_kids: 2, kids_needing_childcare: 1, others_coming_choices: [{ question: "Meal", choice: "Chicken", people: 3 }] },
+    ]);
+    expect(data?.event_every_date_notes).toEqual([{ event: null, note: "Always early" }]);
+    expect(data?.event_every_date_question_answers).toEqual([
+      { event: "Picnic", question: "Favorite psalm", answer: "Psalm 23" },
+      { event: null, question: null, answer: null },
+    ]);
+    expect(data?.event_every_date_food_needs).toEqual([{ event: "Picnic", food_needs: "No eggs" }]);
     expect(data?.serving_turns).toEqual([{ team: "Set-up", date: "2026-11-01" }]);
     for (const other of ["Ben", "Bens", "2026-12-01", "Other church", "Old "]) {
       expect(text).not.toContain(other);
@@ -291,9 +339,9 @@ describe("buildAccountExport", () => {
 
     it("keeps an RSVP's date, answer and time, without the event's title or start", async () => {
       const { tables } = setup();
-      tables.rsvps.push({ org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-10-04", waiting_order: 3, created_at: "t9", events: { group_id: LEFT, title: "Old picnic", start_time: "old-event-start" } });
+      tables.rsvps.push({ org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-10-04", waiting_order: 3, from_series: false, created_at: "t9", events: { group_id: LEFT, title: "Old picnic", start_time: "old-event-start" } });
       const data = await buildAccountExport(ORG, "ada");
-      expect(data?.rsvps[2]).toEqual({ event: null, event_starts_at: null, date: "2026-10-04", status: "yes", on_waiting_list: true, answered_at: "t9" });
+      expect(data?.rsvps[2]).toEqual({ event: null, event_starts_at: null, date: "2026-10-04", status: "yes", on_waiting_list: true, from_answer_for_every_date: false, answered_at: "t9" });
       expect(data?.rsvps[0]).toMatchObject({ event: "Picnic", event_starts_at: "s", on_waiting_list: false });
       withoutTheGroups(data);
     });
@@ -493,6 +541,12 @@ describe("buildAccountExport", () => {
       "event_answer_food_needs",
       "event_answer_notes",
       "event_choice_answers",
+      "event_series_answers",
+      "event_series_choice_answers",
+      "event_series_counts",
+      "event_series_food_needs",
+      "event_series_notes",
+      "event_series_short_answers",
       "event_short_answers",
       "family_members",
       "family_units",
@@ -628,7 +682,7 @@ describe("buildAccountExport", () => {
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
+  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();

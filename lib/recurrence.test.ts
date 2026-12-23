@@ -112,6 +112,37 @@ describe("expandOccurrences", () => {
   });
 });
 
+// event_every_date_suite.sql holds event_open_dates() to these same rules.
+describe("the dates an answer for every date fills", () => {
+  const START = "2026-10-27T14:00:00.000Z";
+  const days = (over: Partial<Event>, now = new Date(START)) =>
+    expandOccurrences(series({ start_time: START, end_time: null, recurrence_count: null, ...over }), NY, undefined, new Date(now.getTime() + 730 * 86400000), now)
+      .filter((o) => Date.parse(o.start_time) >= now.getTime())
+      .map((o) => dayKey(o.start_time, NY));
+
+  it("stops after a count, and at an until date with its last instant included", () => {
+    expect(days({ recurrence_count: 3 })).toEqual(["2026-10-27", "2026-11-03", "2026-11-10"]);
+    const until = { recurrence_frequency: "daily", recurrence_interval: 2, recurrence_end_mode: "until", recurrence_until: "2026-11-02T15:00:00.000Z" } as const;
+    expect(days(until)).toEqual(["2026-10-27", "2026-10-29", "2026-10-31", "2026-11-02"]);
+  });
+
+  it("goes 500 dates or 2 years ahead of now when it never ends", () => {
+    expect(days({ recurrence_frequency: "daily", recurrence_end_mode: "never" })).toHaveLength(500);
+    expect(days({ recurrence_frequency: "yearly", recurrence_end_mode: "never" })).toEqual(["2026-10-27", "2027-10-27"]);
+    const later = days({ recurrence_frequency: "daily", recurrence_end_mode: "never" }, new Date("2026-12-01T12:00:00Z"));
+    expect(later.slice(0, 2)).toEqual(["2026-12-01", "2026-12-02"]);
+  });
+
+  it("gives a short month its last day on the 31st", () => {
+    const monthly = { start_time: "2026-12-31T15:00:00.000Z", recurrence_frequency: "monthly", recurrence_end_mode: "count", recurrence_count: 4 } as const;
+    expect(days(monthly)).toEqual(["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31"]);
+  });
+
+  it("has none once they have all passed", () => {
+    expect(days({ recurrence_count: 2 }, new Date("2027-01-01T00:00:00Z"))).toEqual([]);
+  });
+});
+
 describe("monthly stepping on the 29th to 31st", () => {
   const JAN_31_7PM = "2027-02-01T00:00:00.000Z";
 

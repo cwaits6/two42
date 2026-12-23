@@ -1,12 +1,12 @@
 import { getJoinState } from "@/lib/meetings";
 import { dayKey } from "@/lib/time/zone";
-import type { Event, Rsvp } from "@/lib/types";
+import type { Event, Rsvp, RsvpStatus } from "@/lib/types";
 
 /** The columns of an rsvps row a reader needs to place it on a date. */
-export type ReplyRow = Pick<Rsvp, "event_id" | "user_id" | "status" | "occurrence_date" | "waiting_order">;
+export type ReplyRow = Pick<Rsvp, "event_id" | "user_id" | "status" | "occurrence_date" | "waiting_order" | "from_series">;
 
 /** The columns of `ReplyRow`. */
-export const REPLY_COLUMNS = "event_id, user_id, status, occurrence_date, waiting_order";
+export const REPLY_COLUMNS = "event_id, user_id, status, occurrence_date, waiting_order, from_series";
 
 /** A Going answer on the date's waiting list: it has no spot, so no count takes it in. */
 export const isWaiting = (reply: { waiting_order: number | null } | null | undefined): boolean =>
@@ -42,11 +42,11 @@ export function replyKey(
   return { eventId: shown.id, date: dayKey(shown.start_time, zone), editedId: null };
 }
 
-// Lower wins. A row with no date covers every date of its event, so it shows
-// only where nothing more exact does; a row on an edited date's own id
-// overrides the series. Neither exists once rsvps.occurrence_date is NOT NULL
-// and every reply sits on its series: these two arms can go once no deployed
-// database predates that.
+// Lower wins. The database never stores a row with no date: it is what
+// everyDateRow() makes, so an answer for every date shows on a date the nightly
+// fill has not reached. A row on an edited date's own id overrides the series;
+// that arm can go once no deployed database predates every reply sitting on
+// its series.
 function rank(row: Placed, key: ReplyKey): number | null {
   if (key.editedId && row.event_id === key.editedId) return 0;
   if (row.event_id !== key.eventId) return null;
@@ -70,6 +70,16 @@ export function repliesForDate<R extends Placed>(rows: readonly R[], key: ReplyK
 export function replyFor<R extends Placed>(rows: readonly R[], key: ReplyKey, userId: string): R | null {
   return repliesForDate(rows, key).get(userId) ?? null;
 }
+
+/** Someone's answer for every date of an event, as a row that shows only where a date has none of its own. */
+export const everyDateRow = (eventId: string, userId: string, status: RsvpStatus): ReplyRow => ({
+  event_id: eventId,
+  user_id: userId,
+  status,
+  occurrence_date: null,
+  waiting_order: null,
+  from_series: true,
+});
 
 /**
  * A PostgREST `or()` filter for every row `repliesForDate()` can pick for

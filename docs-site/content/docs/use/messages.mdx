@@ -1,6 +1,6 @@
 ---
 title: Messages
-description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted with OpenMLS. What the web shows.
+description: Send direct messages, start chats and use your group's and team's chats, in the iPhone app. Messages are end-to-end encrypted. What the web shows.
 sources:
   - "mobile/src/app/(member)/g/[groupId]/messages/**"
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
@@ -35,7 +35,7 @@ Messages are end-to-end encrypted with OpenMLS, an open-source implementation of
 
 Some things stay visible to the server, because it has to deliver messages: who is in a conversation, which phone sent something, when it was sent and how large it was, and how far each person has read in it. For a photo, the server also holds its encrypted file and that file's size.
 
-The line "Messages are end-to-end encrypted with OpenMLS" appears once, at the top of each conversation. In a group's or team's chat you joined after it had messages, the line reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS."
+The line "Messages are end-to-end encrypted" appears once, at the top of each conversation. In a group's or team's chat you joined after it had messages, the line reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted."
 
 ## Open Messages
 
@@ -81,7 +81,7 @@ Photos, replies, reactions, mentions, editing and deleting your own messages, ti
 
 You see messages from when you joined. Your phone is let in by the phone of whichever member is next in the app. Until then the chat reads "Messages will appear when someone in this chat is next in the app".
 
-If the chat had messages before you joined, the line at its top reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted with OpenMLS."
+If the chat had messages before you joined, the line at its top reads "Messages before you joined aren’t shown. Chats are end-to-end encrypted."
 
 ### When you leave
 
@@ -238,7 +238,7 @@ The page never shows a message, who wrote to you, or the name of a chat.
 ### Message, Group chat and Team chat on the web
 
 - In the [Directory](/docs/use/directory), a person's entry has **Message**. It shows for people who have an account, and not on your own entry, on someone marked **No account**, or on someone who hides their details; start a message with them from Messages instead. **Save to my phone contacts** beside it saves their details to your phone, not a conversation. **⋯** on their entry has **Report profile** and **Block (first name)** whether or not your church has Messages on, since a block also hides their posts from you; see [Report or block someone](/docs/use/directory#report-or-block-someone).
-- A group's [Home](/docs/use/group-home#group-chat) shows **Group chat** with **Open in the app**.
+- A group's [Home](/docs/use/group-home#group-chat) shows **Group chat** with **Open in the app**, above **This week**.
 - A team's page under [Serving](/docs/use/serving#team-chat) shows **Team chat** with **Open in the app** to the people on the team. When signing up is off for a team you're on, you can't open its page, so the group's Home shows its **Team chat** instead, named with the team.
 
 Each of these opens the Messages page, on a phone and on a computer. It doesn't open the conversation in the app.

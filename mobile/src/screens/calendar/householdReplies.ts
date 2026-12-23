@@ -60,6 +60,9 @@ export function withHouseholdReply(
     maybeNames: namesHidden ? [] : names("maybe", replies.maybeNames),
     mine: ids.includes(viewerId) ? next : replies.mine,
     ...(replies.spots ? { spots: replies.spots } : {}),
+    // An answer to the date itself is the person's own from here on.
+    ...(replies.fromSeriesIds ? { fromSeriesIds: replies.fromSeriesIds.filter((id) => !ids.includes(id)) } : {}),
+    ...(replies.everyDate ? { everyDate: replies.everyDate } : {}),
     household: replies.household.map((p) => (ids.includes(p.id) ? { ...p, status: next } : p)),
     ...(replies.details ? { details: { ...replies.details, own: said(replies.details.own) } } : {}),
     ...(replies.headCounts

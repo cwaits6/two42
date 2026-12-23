@@ -1,12 +1,12 @@
 // Mounts RSVP controls in jsdom and stands in for the Supabase client their
-// writes go through. Used by RsvpControl.test.ts and EventAnswer.test.ts; not production code.
+// writes go through. Test code only.
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 export type WriteResult = {
-  data: string | null;
+  data: unknown;
   error: { message: string; code?: string; details?: string } | null;
 };
 
@@ -53,6 +53,8 @@ export async function mountControl(element: ReactElement) {
         root.render(next);
       });
     },
+    /** The lines under the choice for every date. */
+    everyDate: () => Array.from(container.querySelectorAll('[data-testid="every-date-summary"] p')).map((p) => p.textContent),
     /** The people offered, in order, and those of them who are chosen. */
     people: () => rows().map((b) => b.textContent?.trim()),
     chosen: () =>

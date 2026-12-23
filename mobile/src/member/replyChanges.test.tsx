@@ -32,7 +32,7 @@ describe("reply changes", () => {
     expect(seen).toEqual(["second"]);
   });
 
-  it("sends a second save of the same date only once the first has settled, so the database ends on the later answer", async () => {
+  it("sends a second save to the same event, whatever its date, only once the first has settled, so the database ends on the later answer", async () => {
     const order: string[] = [];
     let finishFirst: () => void = () => {};
     const first = queueReplySave(going, async () => {
@@ -45,14 +45,14 @@ describe("reply changes", () => {
       order.push("second sent");
       return "second";
     });
-    const otherDate = queueReplySave({ ...going, date: "2026-11-14" }, async () => {
-      order.push("other date sent");
+    const otherEvent = queueReplySave({ eventId: "another" }, async () => {
+      order.push("other event sent");
     });
-    await otherDate;
-    expect(order).toEqual(["first sent", "other date sent"]);
+    await otherEvent;
+    expect(order).toEqual(["first sent", "other event sent"]);
     finishFirst();
     await expect(first).rejects.toThrow("offline");
     await expect(second).resolves.toBe("second");
-    expect(order).toEqual(["first sent", "other date sent", "first landed", "second sent"]);
+    expect(order).toEqual(["first sent", "other event sent", "first landed", "second sent"]);
   });
 });

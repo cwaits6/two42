@@ -2,6 +2,7 @@ import type { AuthPort } from "@/auth/session";
 import type { WebSignInBackend } from "@/auth/webSignIn";
 import type { AboutChanges } from "@/shared/aboutChanges";
 import type { EventHosts } from "@/shared/coHosts";
+import type { EveryDateStatus } from "@/shared/everyDate";
 import type { AnswerCounts } from "@/shared/headCounts";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
@@ -11,6 +12,7 @@ import type { ReplyRow } from "@/shared/replies";
 import type { DataExport, DeletionResult, DeletionReview, EmailSetting, EmailSettings, FeedbackKind, FeedbackResult } from "./accountWrites";
 import type { AnnouncementResponsesBackend } from "./announcementResponses";
 import type { ContentReportsBackend } from "./contentReports";
+import type { EveryDateRead, EveryDateResult } from "./everyDate";
 import type { GroupHomeReads } from "./homeReads";
 import type { GiveRead } from "./giving";
 import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
@@ -141,6 +143,13 @@ export type Backend = {
    * food needs and choices. A refusal saves nothing.
    */
   saveAnswer(viewer: Viewer, event: Event, profileIds: string[], status: RsvpStatus, form: AnswerForm): Promise<WriteResult>;
+  /**
+   * One answer for every date of a repeating event still to come, for each of `profileIds`: all saved or none, and
+   * null clears it. It replaces their own answers to those dates. `event` is any of its dates.
+   */
+  setEveryDate(viewer: Viewer, event: Event, profileIds: string[], status: EveryDateStatus | null, form?: AnswerForm): Promise<EveryDateResult>;
+  /** The household's answers for every date of the repeating events List shows; never fails the list. */
+  everyDateAnswers(viewer: Viewer, dates: readonly Event[]): Promise<EveryDateRead>;
   /** The events of these groups whose quick Going opens their page, a moved date by its series; null when they couldn't be read. */
   formEventIds(viewer: Viewer, groupIds: string[]): Promise<string[] | null>;
   /** The spots, waiting places and settings of the dates List shows; what couldn't be read is left out, and never fails the list. */

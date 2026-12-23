@@ -84,6 +84,7 @@ describe("an event's replies", () => {
   it("names the people going and the people who answered Maybe from the event's group, and tells a member no more", async () => {
     const { replies, calls } = await read({ rsvps: [ok(answers)], event_group_people: [ok(group)] });
     expect(replies).toEqual({
+      fromSeriesIds: [],
       going: 1,
       maybe: 2,
       goingNames: [person("u2", "Ada")],
@@ -331,8 +332,8 @@ describe("the member's own replies", () => {
     const rows = await createSupabaseBackend(client).ownReplies(viewer);
     expect(rows).toHaveLength(501);
     expect(calls.filter((call) => call.method === "select").map((call) => call.args[0])).toEqual([
-      "event_id, user_id, status, occurrence_date, waiting_order",
-      "event_id, user_id, status, occurrence_date, waiting_order",
+      "event_id, user_id, status, occurrence_date, waiting_order, from_series",
+      "event_id, user_id, status, occurrence_date, waiting_order, from_series",
     ]);
     expect(calls).toContainEqual({ table: "rsvps", method: "eq", args: ["org_id", "o1"] });
     expect(calls).toContainEqual({ table: "rsvps", method: "eq", args: ["user_id", "u1"] });

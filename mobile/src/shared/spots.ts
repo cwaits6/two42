@@ -18,7 +18,9 @@ export const HOST_ONLY_LINE = "Replies are closed. Going and Maybe are for you o
 export const LOWER_ONLY_HELP = "Replies are closed. You can lower these numbers.";
 export const LATE_ANSWER = "Replies are closed for this date. You can still change to Can't go.";
 export const LATE_COUNTS = "Replies are closed. You can only lower this number.";
-const NO_NAME = "Someone in your household";
+export const NO_NAME = "Someone in your household";
+/** Under a date whose answer the person gave for every date. */
+export const FROM_EVERY_DATE = "From your answer for every date";
 
 /** What an event sets on its spots and its replies, on the series for any of its dates. */
 export interface SpotSettings {
@@ -116,7 +118,7 @@ export const spotsLine = (left: number): string =>
 /** The person's own line, or the one the rest of their household sees. */
 export function positionLine(row: Pick<PositionRow, "first_name" | "position" | "from_series">, own: boolean): string {
   if (!own) return `${row.first_name?.trim() || NO_NAME} is number ${row.position} on the waiting list.`;
-  return `${row.from_series ? "From your answer for every date. " : ""}You're number ${row.position} on the waiting list.`;
+  return `${row.from_series ? `${FROM_EVERY_DATE}. ` : ""}You're number ${row.position} on the waiting list.`;
 }
 
 export const replyByLine = ({ replyBy, closed }: DateSpots): string | null =>
@@ -130,7 +132,7 @@ export const replyByLine = ({ replyBy, closed }: DateSpots): string | null =>
 export interface PlaceLines {
   /** On a full date, for someone who can still join its list. */
   help: string | null;
-  /** The viewer's place on the list, or that they have a spot. */
+  /** The viewer's place on the list, that they have a spot, or that they answered for every date. */
   own: string | null;
   /** Each other person of their household on the list. */
   household: string[];
@@ -139,18 +141,22 @@ export interface PlaceLines {
 /** `own` is the viewer's answer as it was read: one just picked has no place yet. */
 export function placeLines(
   spots: DateSpots,
-  own: { status: RsvpStatus | null | undefined; isWaiting: boolean },
+  own: { status: RsvpStatus | null | undefined; isWaiting: boolean; fromSeries?: boolean },
   viewerId: string,
 ): PlaceLines {
   const mine = spots.positions.find((p) => p.profile_id === viewerId);
   const others = spots.positions.filter((p) => p.profile_id !== viewerId).sort((a, b) => a.position - b.position);
   const isGoing = own.status === "yes";
   const canJoin = !spots.closed || spots.isHost;
-  return {
-    help: spots.left === 0 && !isGoing && canJoin ? FULL_HELP : null,
-    own: mine ? positionLine(mine, true) : spots.limited && isGoing && !own.isWaiting ? MOVED_IN : null,
-    household: others.map((p) => positionLine(p, false)),
-  };
+  const help = spots.left === 0 && !isGoing && canJoin ? FULL_HELP : null;
+  const household = others.map((p) => positionLine(p, false));
+  if (mine) return { help, own: positionLine(mine, true), household };
+  const every = !!own.status && !!own.fromSeries;
+  // One line for both, when the same answer left someone of the household waiting.
+  if (every && isGoing && others[0]?.from_series) {
+    return { help, own: null, household: [`${FROM_EVERY_DATE}. ${household[0]}`, ...household.slice(1)] };
+  }
+  return { help, own: every ? FROM_EVERY_DATE : spots.limited && isGoing && !own.isWaiting ? MOVED_IN : null, household };
 }
 
 export interface ReplyRules {

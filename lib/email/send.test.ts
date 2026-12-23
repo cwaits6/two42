@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { queueUnder, sendEmail } from "@/lib/email/send";
 import { MAX_SEND_ATTEMPTS } from "@/supabase/functions/_shared/rate-limit";
 
-const PAYLOAD = { from: "Hillside <noreply@hillside.example>", to: "ann@example.test", subject: "Hi", html: "<p>Hi</p>" };
+const PAYLOAD = { from: "Hillside <noreply@hillside.example>", to: "ann@hillside.church", subject: "Hi", html: "<p>Hi</p>" };
 
 type Answer = { data: { id: string } | null; error: { name: string; statusCode: number | null; message: string } | null; headers: Record<string, string> | null };
 

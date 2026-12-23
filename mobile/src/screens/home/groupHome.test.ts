@@ -330,7 +330,7 @@ describe("This week", () => {
     const start = "2026-11-07T22:30:00Z";
     for (const frequency of [null, "monthly", "yearly"] as const) {
       const e = event({ id: "potluck", start_time: start, location: "The Okafors' home", recurrence_frequency: frequency });
-      const rsvps: ReplyRow[] = [{ event_id: "potluck", user_id: USER, status: "maybe", occurrence_date: "2026-11-07", waiting_order: null }];
+      const rsvps: ReplyRow[] = [{ event_id: "potluck", user_id: USER, status: "maybe", occurrence_date: "2026-11-07", waiting_order: null, from_series: false }];
       const [row] = buildGroupHome(reads({ events: [e], rsvps }), ctx()).weekRows ?? [];
       expect(row).toMatchObject({
         weekday: "Sat",
@@ -347,7 +347,7 @@ describe("This week", () => {
 
   it("shows the reply for this date of a monthly event, not one for another date", () => {
     const monthly = event({ id: "supper", start_time: "2026-10-07T22:30:00Z", recurrence_frequency: "monthly" });
-    const reply = (occurrence_date: string | null, user_id = USER): ReplyRow => ({ event_id: "supper", user_id, status: "no", occurrence_date, waiting_order: null });
+    const reply = (occurrence_date: string | null, user_id = USER): ReplyRow => ({ event_id: "supper", user_id, status: "no", occurrence_date, waiting_order: null, from_series: false });
     const status = (rsvps: ReplyRow[]) => replyOf(buildGroupHome(reads({ events: [monthly], rsvps }), ctx()).weekRows?.[0]);
 
     expect(status([reply("2026-12-07")])).toEqual({ eventId: "supper", date: "2026-11-07", status: null });
@@ -365,7 +365,7 @@ describe("This week", () => {
       series_id: "supper",
       series_occurrence_date: "2026-11-07T23:30:00.000Z",
     });
-    const rsvps: ReplyRow[] = [{ event_id: "moved-supper", user_id: USER, status: "yes", occurrence_date: "2026-11-07", waiting_order: null }];
+    const rsvps: ReplyRow[] = [{ event_id: "moved-supper", user_id: USER, status: "yes", occurrence_date: "2026-11-07", waiting_order: null, from_series: false }];
     const rows = buildGroupHome(reads({ events: [monthly, exception], rsvps }), ctx()).weekRows ?? [];
     expect(rows.map(replyOf)).toEqual([{ eventId: "supper", date: "2026-11-07", status: "yes" }]);
   });
@@ -469,12 +469,12 @@ describe("This week", () => {
 
   it("sets and clears the viewer's reply for one date, leaving other dates and other people", () => {
     const held: ReplyRow[] = [
-      { event_id: "e", user_id: USER, status: "yes", occurrence_date: "2026-11-07", waiting_order: null },
-      { event_id: "e", user_id: USER, status: "no", occurrence_date: "2026-12-07", waiting_order: null },
-      { event_id: "e", user_id: "other", status: "yes", occurrence_date: "2026-11-07", waiting_order: null },
+      { event_id: "e", user_id: USER, status: "yes", occurrence_date: "2026-11-07", waiting_order: null, from_series: false },
+      { event_id: "e", user_id: USER, status: "no", occurrence_date: "2026-12-07", waiting_order: null, from_series: false },
+      { event_id: "e", user_id: "other", status: "yes", occurrence_date: "2026-11-07", waiting_order: null, from_series: false },
     ];
     const key = { eventId: "e", date: "2026-11-07" };
-    expect(withReply(held, key, USER, "maybe")).toEqual([held[1], held[2], { event_id: "e", user_id: USER, status: "maybe", occurrence_date: "2026-11-07", waiting_order: null }]);
+    expect(withReply(held, key, USER, "maybe")).toEqual([held[1], held[2], { event_id: "e", user_id: USER, status: "maybe", occurrence_date: "2026-11-07", waiting_order: null, from_series: false }]);
     expect(withReply(held, key, USER, null)).toEqual([held[1], held[2]]);
   });
 });
@@ -801,7 +801,7 @@ describe("a This week row's spots", () => {
     const reply = row(
       { spot_limit: 3 },
       {
-        rsvps: [{ ...key, user_id: USER, status: "yes", waiting_order: 4 }],
+        rsvps: [{ ...key, user_id: USER, status: "yes", waiting_order: 4, from_series: false }],
         spots: {
           spots: [{ ...key, taken: 3, waiting: 1 }],
           positions: [{ ...key, profile_id: USER, first_name: "Henry", position: 1, from_series: false }],

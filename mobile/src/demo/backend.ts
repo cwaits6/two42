@@ -39,7 +39,7 @@ import { creationActionFor, groupCreationErrorMessage } from "@/shared/groupCrea
 import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
-import { expandOccurrences } from "@/shared/recurrence";
+import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
 import { attendeeLists } from "@/shared/attendees";
 import {
   askedCounts,
@@ -83,6 +83,7 @@ import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
+import { createDemoEveryDate } from "./everyDate";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
@@ -222,6 +223,22 @@ function seedEvents(): Event[] {
       others_limit: 3,
       ask_food_needs: true,
     }),
+    // Repeats and asks for something, which the seed's repeating events don't, so an answer for every date opens its fields.
+    event({
+      id: LUNCH,
+      group_id: GROUP_B,
+      title: "Monthly Lunch",
+      description: "Lunch together after class.",
+      location: "Fellowship Hall",
+      start_time: daysFromToday(20, "12:30"),
+      end_time: daysFromToday(20, "14:00"),
+      recurrence_frequency: "monthly",
+      recurrence_end_mode: "never",
+      ask_head_counts: true,
+      allow_others: true,
+      others_limit: 3,
+      ask_food_needs: true,
+    }),
     // Full, with two answers waiting: the seed has no event with a spot limit or a reply-by date either.
     event({
       id: CANOE,
@@ -264,6 +281,7 @@ const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 const DINNER = "e0000000-0000-0000-0000-00000000000b";
 const CANOE = "e0000000-0000-0000-0000-00000000000c";
 const CRAFTS = "e0000000-0000-0000-0000-00000000000d";
+const LUNCH = "e0000000-0000-0000-0000-00000000000e";
 const MEAL: EventQuestion = {
   id: "90000000-0000-0000-0000-000000000001",
   kind: "choice",
@@ -691,7 +709,7 @@ export function createDemoBackend(): Backend {
   const replyRows = (userId: string) =>
     [...(replies.get(userId) ?? [])].flatMap(([key, status]) => {
       const [event_id, occurrence_date] = key.split(":");
-      return status ? [{ event_id, user_id: userId, status, occurrence_date, waiting_order: spots.waitingOn(key).get(userId) ?? null }] : [];
+      return status ? [{ event_id, user_id: userId, status, occurrence_date, waiting_order: spots.waitingOn(key).get(userId) ?? null, from_series: everyDate.isFilled(userId, key) }] : [];
     });
   /** Each household's head counts by date, under the date's reply id; a person with no household has their own. */
   const headCounts = new Map<string, Map<string, AnswerCounts>>();
@@ -965,7 +983,7 @@ export function createDemoBackend(): Backend {
         const [event_id, occurrence_date] = date.split(":");
         return [...spots.positions(date)]
           .filter(([id]) => setKey(id) === setKey(viewer.userId))
-          .map(([id, position]) => ({ event_id, occurrence_date, profile_id: id, first_name: named(id).first_name, position, from_series: false }));
+          .map(([id, position]) => ({ event_id, occurrence_date, profile_id: id, first_name: named(id).first_name, position, from_series: everyDate.isFilled(id, date) }));
       }),
       hostedIds: closing.filter((_, i) => access[i].canEdit).map((e) => e.id),
     };
@@ -1117,20 +1135,52 @@ export function createDemoBackend(): Backend {
     // Read before the answers change, so the people added are placed behind those already waiting.
     spots.waitingOn(date);
     if (next !== stored) setsFor(e).set(holder, next);
-    for (const id of ids) saveReply(id, date, status);
+    for (const id of ids) {
+      saveReply(id, date, status);
+      everyDate.ownAnswer(id, date);
+    }
     settle(e, holder, date, status ? [] : ids);
     spots.place(date, added);
     return { ok: true };
   };
 
+  const everyDate = createDemoEveryDate({
+    answers: eventAnswers,
+    openDates: (e) => {
+      const now = new Date();
+      const end = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+      return [
+        ...expandOccurrences(e, ZONE, buildExceptionMap(events, ZONE).get(e.id), end, now),
+        ...events.filter((date) => date.series_id === e.id && !date.is_cancelled),
+      ].filter((date) => replyOpen(now, date.start_time, date.end_time));
+    },
+    dateId: (date) => replyId(date),
+    save: saveFor,
+    spotsLeft: (e, date) => Math.max((e.spot_limit ?? 0) - spots.taken(date), 0),
+    holderOf: (id) => setKey(id),
+    isKid,
+    nameOf: (id) => named(id).preferred_name ?? named(id).first_name,
+  });
+  /** One date's answer from the people it is for; clearing goes back to their answer for every date. */
+  const answerDate = async (viewer: Viewer, e: Event, ids: readonly string[], status: RsvpStatus | null, counts?: AnswerCounts): Promise<WriteResult> => {
+    if (status) return saveFor(viewer, e, ids, status, counts);
+    const own = ids.filter((id) => !everyDate.isFilled(id, replyId(e)));
+    if (own.length === 0) return { ok: true };
+    const saved = await saveFor(viewer, e, own, null);
+    if (saved.ok) await everyDate.fallBack(viewer, events.find((row) => row.id === eventRootId(e)) ?? e, e, own);
+    return saved;
+  };
+
   // What this file holds per account. Runs first, while the account's profile still names its household.
   deletions.onDelete((id) => {
     const home = profileOf(id).family_id;
+    everyDate.remove(id, home ?? id);
     state.deletedAccounts.add(id);
     for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
     replies.delete(id);
     for (const sets of headCounts.values()) sets.delete(id);
     for (const date of new Set([...headCounts.keys(), ...eventAnswers.datesHeld()])) {
+      if (date.endsWith(":every")) continue;
       const event = events.find((e) => e.id === date.split(":")[0]);
       if (event) settle(event, home ?? id, date, [id]);
     }
@@ -1405,7 +1455,12 @@ export function createDemoBackend(): Backend {
         leads.set(key, false);
         if (!groupsOf(anyone(profileId)).some((g) => g.id === groupId)) joins.push({ personId: profileId, groupId, leader: false });
       },
-      leave: (profileId, groupId) => left.add(`${profileId}:${groupId}`),
+      leave: (profileId, groupId) => {
+        for (const e of events.filter((row) => row.group_id === groupId && row.recurrence_frequency)) {
+          void everyDate.set({ userId: profileId } as Viewer, e, [profileId], null);
+        }
+        return left.add(`${profileId}:${groupId}`);
+      },
       setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
       savePerson(profileId, { first_name, last_name, email, phone, hasLogin }) {
         const hidden = newMembers.find((p) => p.id === profileId && profileOf(p.id).is_unlisted);
@@ -1719,6 +1774,10 @@ export function createDemoBackend(): Backend {
             : null,
           mine,
           spots: await spotsFor(viewer, [series ?? anchor]),
+          fromSeriesIds: open ? householdIn(groupId, viewer.userId).filter((id) => everyDate.isFilled(id, replyId(shown))) : [],
+          ...(open && (series ?? anchor).recurrence_frequency && (series ?? anchor).is_rsvp_enabled
+            ? { everyDate: everyDate.saved(viewer, series ?? anchor, supperNote(viewer.userId)) }
+            : {}),
           waitingIds: [...waiting.keys()].filter((id) => setKey(id) === setKey(viewer.userId)),
           waiting: namesHidden
             ? { size: new Set(waiting.values()).size, entries: [] }
@@ -1750,7 +1809,7 @@ export function createDemoBackend(): Backend {
     },
 
     async setReply(viewer, e, status) {
-      return saveFor(viewer, e, [viewer.userId], status);
+      return answerDate(viewer, e, [viewer.userId], status);
     },
 
     async setHouseholdReply(viewer, e, profileIds, status, counts) {
@@ -1758,7 +1817,7 @@ export function createDemoBackend(): Backend {
       if (profileIds.length === 0 || profileIds.some((id) => !offered.includes(id))) {
         return { ok: false, message: "Couldn't save your reply. Try again." };
       }
-      return saveFor(viewer, e, profileIds, status, counts);
+      return answerDate(viewer, e, profileIds, status, counts);
     },
 
     async saveAnswer(viewer, e, profileIds, status, form) {
@@ -1773,6 +1832,19 @@ export function createDemoBackend(): Backend {
       const saved = await this.setHouseholdReply(viewer, e, profileIds, status, form.counts);
       if (saved.ok) eventAnswers.save(replyId(e), viewer.userId, holder, settings.ask_food_needs, form);
       return saved;
+    },
+
+    async setEveryDate(viewer, e, profileIds, status, form) {
+      const root = events.find((row) => row.id === eventRootId(e));
+      const offered = householdIn(e.group_id, viewer.userId);
+      if (!root?.recurrence_frequency || profileIds.length === 0 || profileIds.some((id) => id !== viewer.userId && !offered.includes(id))) {
+        return { ok: false, message: "Couldn't save your reply. Try again." };
+      }
+      return everyDate.set(viewer, root, profileIds, status, form);
+    },
+
+    async everyDateAnswers(viewer, dates) {
+      return everyDate.read(viewer, events.filter((e) => dates.some((date) => eventRootId(date) === e.id)));
     },
 
     async formEventIds(_viewer, groupIds) {

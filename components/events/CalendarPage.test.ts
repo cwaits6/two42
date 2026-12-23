@@ -99,7 +99,7 @@ afterEach(async () => {
 describe("CalendarPage", () => {
   it("shows a full date and the member's place on its waiting list in List", async () => {
     reads.events = [{ ...potluck, spot_limit: 1 }];
-    reads.rsvps = [{ event_id: "e1", user_id: "me", status: "yes", occurrence_date: DAY, waiting_order: 2 }];
+    reads.rsvps = [{ event_id: "e1", user_id: "me", status: "yes", occurrence_date: DAY, waiting_order: 2, from_series: false }];
     reads.event_spots = [{ event_id: "e1", occurrence_date: DAY, taken: 1, waiting: 1 }];
     reads.my_waiting_positions = [
       { event_id: "e1", occurrence_date: DAY, profile_id: "me", first_name: "Ann", position: 1, from_series: false },
@@ -119,6 +119,17 @@ describe("CalendarPage", () => {
         `and(recurrence_frequency.not.is.null,start_time.lte.${ahead},or(recurrence_until.is.null,recurrence_until.gte.${ago})),` +
         `series_occurrence_date.gte.${ago}`,
     ]);
+  });
+
+  it("offers every date on a repeating event, with what the household said for it", async () => {
+    reads.events = [{ ...potluck, recurrence_frequency: "monthly", recurrence_interval: 1, recurrence_end_mode: "count", recurrence_count: 1 }];
+    reads.my_household_every_date = [{ event_id: "e1", profile_id: "c", first_name: "Chloe", status: "no" }];
+    reads.rsvps = [{ event_id: "e1", user_id: "me", status: "yes", occurrence_date: DAY, waiting_order: null, from_series: true }];
+
+    const { text } = await show();
+
+    expect(text).toContain("Can't go to every date: Chloe");
+    expect(text).toContain("From your answer for every date");
   });
 
   it("leaves Going open to someone with Manage calendar once replies close", async () => {

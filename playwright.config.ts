@@ -66,7 +66,13 @@ function servers(): PlaywrightTestConfig["webServer"] {
       url: baseURL,
       reuseExistingServer: false,
       timeout: 240_000,
-      env: { RECORDS_TEST_PROVIDER_HOST: fake.RECORDS_TEST_PROVIDER_HOST, NODE_EXTRA_CA_CERTS: authority },
+      env: {
+        RECORDS_TEST_PROVIDER_HOST: fake.RECORDS_TEST_PROVIDER_HOST,
+        NODE_EXTRA_CA_CERTS: authority,
+        // The Resend SDK's own setting. Nothing answers here, so no spec sends
+        // email, whatever key .env.local holds.
+        RESEND_BASE_URL: "http://127.0.0.1:9",
+      },
     },
   ];
 }

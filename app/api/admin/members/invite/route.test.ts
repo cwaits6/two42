@@ -55,7 +55,7 @@ function inviteRequest(body: Record<string, unknown>) {
   });
 }
 
-const person = { email: "Ana@Example.com ", firstName: "Ana", lastName: "Okafor" };
+const person = { email: "Ana@Hillside.church ", firstName: "Ana", lastName: "Okafor" };
 
 beforeEach(() => {
   requireOrgAdmin.mockReset().mockResolvedValue({
@@ -83,7 +83,7 @@ describe("POST /api/admin/members/invite", () => {
     );
     expect(insert?.payload).toMatchObject({
       org_id: ORG,
-      email: "ana@example.com",
+      email: "ana@hillside.church",
       name: "Ana Okafor",
       status: "approved",
       reviewed_by: "admin-1",
@@ -95,7 +95,7 @@ describe("POST /api/admin/members/invite", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
-    expect(mail.to).toBe("ana@example.com");
+    expect(mail.to).toBe("ana@hillside.church");
     expect(mail.html).toContain(
       `https://two42.io/setup-account?token=${insert?.payload?.signup_token}`
     );
@@ -124,7 +124,7 @@ describe("POST /api/admin/members/invite", () => {
     expect(inserts[1].payload).toMatchObject({
       family_id: householdId,
       family_member_id: "family_members-1",
-      invite_email: "ana@example.com",
+      invite_email: "ana@hillside.church",
     });
     expect(inserts[2].payload?.invite_token).toBe("family_invites-token");
   });
@@ -135,22 +135,22 @@ describe("POST /api/admin/members/invite", () => {
     const householdId = "6f1c2b9e-3a4d-4c5e-8f60-718293a4b5c6";
 
     const res = await POST(
-      inviteRequest({ email: "Name@Example.COM", firstName: "john", lastName: "MCDONALD", householdId })
+      inviteRequest({ email: "Name@Hillside.CHURCH", firstName: "john", lastName: "MCDONALD", householdId })
     );
 
     expect(res.status).toBe(200);
     const inserts = fake.calls.filter((c) => c.op === "insert");
     expect(inserts[0].payload).toMatchObject({ first_name: "John", last_name: "McDonald" });
     expect(inserts[2].payload).toMatchObject({
-      email: "name@example.com",
+      email: "name@hillside.church",
       name: "John McDonald",
     });
-    expect(send.mock.calls[0][0].to).toBe("name@example.com");
+    expect(send.mock.calls[0][0].to).toBe("name@hillside.church");
   });
 
   it("reports an email that already has an account and sends nothing", async () => {
     const fake = fakeServiceClient({
-      existing: { profiles: [{ email: "ana@example.com" }] },
+      existing: { profiles: [{ email: "ana@hillside.church" }] },
     });
     createServiceClient.mockResolvedValue(fake.client);
 
@@ -166,7 +166,7 @@ describe("POST /api/admin/members/invite", () => {
 
   it("reports an email that already has an invite and sends nothing", async () => {
     const fake = fakeServiceClient({
-      existing: { access_requests: [{ email: "ana@example.com" }] },
+      existing: { access_requests: [{ email: "ana@hillside.church" }] },
     });
     createServiceClient.mockResolvedValue(fake.client);
 
@@ -179,11 +179,11 @@ describe("POST /api/admin/members/invite", () => {
 
   it("matches an earlier request whose email was typed in another case", async () => {
     const fake = fakeServiceClient({
-      existing: { access_requests: [{ email: "Ana_O@Example.COM" }] },
+      existing: { access_requests: [{ email: "Ana_O@Hillside.CHURCH" }] },
     });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await POST(inviteRequest({ ...person, email: "ana_o@example.com" }));
+    const res = await POST(inviteRequest({ ...person, email: "ana_o@hillside.church" }));
 
     expect(res.status).toBe(409);
     const lookup = fake.calls.find(
@@ -192,7 +192,7 @@ describe("POST /api/admin/members/invite", () => {
     expect(lookup?.filters).toContainEqual([
       "ilikeAnyOf",
       "email",
-      ['"ana\\\\_o@example.com"'],
+      ['"ana\\\\_o@hillside.church"'],
     ]);
     expect(send).not.toHaveBeenCalled();
   });

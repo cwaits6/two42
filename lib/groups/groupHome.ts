@@ -159,6 +159,8 @@ export type WeekRow = {
     date: string;
     status: RsvpStatus | null;
     isWaiting: boolean;
+    /** It came from their answer for every date. */
+    fromSeries: boolean;
     spots: DateSpots;
     formHref?: string;
   } | null;
@@ -406,6 +408,7 @@ function dateReply(
     date: key.date,
     status: own?.status ?? null,
     isWaiting: isWaiting(own),
+    fromSeries: own?.from_series ?? false,
     spots: dateSpots(settings, key, spotsRead, { now, timeZone }),
     ...(opensForm(formEventIds, key.eventId) ? { formHref: withGoingPicked(occurrenceHref(groupId, o)) } : {}),
   };

@@ -45,7 +45,7 @@ vi.mock("resend", () => ({
 const { POST } = await import("./route");
 
 const ORG = "org-new";
-const ADMIN_ROW = { id: "ar-1", email: "admin@hillside.example" };
+const ADMIN_ROW = { id: "ar-1", email: "admin@hillside.church" };
 
 function addRequest(ownerEmail: string) {
   return new Request("http://localhost/api/platform/organizations", {
@@ -71,20 +71,20 @@ describe("POST /api/platform/organizations", () => {
     const fake = fakeFirstAdminService({ rows: [ADMIN_ROW] });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await POST(addRequest(" Admin@Hillside.EXAMPLE "));
+    const res = await POST(addRequest(" Admin@Hillside.CHURCH "));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, orgId: ORG, inviteSent: true });
     expect(fake.calls[0]).toMatchObject({
       op: "rpc",
-      payload: { _name: "Hillside Church", _owner_email: "admin@hillside.example" },
+      payload: { _name: "Hillside Church", _owner_email: "admin@hillside.church" },
     });
     for (const call of fake.calls.filter((c) => c.table === "access_requests")) {
       expect(call.filters).toContainEqual(["org_id", ORG]);
     }
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
-    expect(mail.to).toBe("admin@hillside.example");
+    expect(mail.to).toBe("admin@hillside.church");
     expect(mail.subject).toBe("You're invited to join Hillside Church");
     const update = fake.calls.find((c) => c.op === "update");
     expect(mail.html).toContain(
@@ -99,7 +99,7 @@ describe("POST /api/platform/organizations", () => {
     const fake = fakeFirstAdminService({ rows: [ADMIN_ROW] });
     createServiceClient.mockResolvedValue(fake.client);
 
-    await POST(addRequest("admin@hillside.example"));
+    await POST(addRequest("admin@hillside.church"));
 
     const [mint] = fake.calls.filter((c) => c.op === "update");
     expect(mint.payload).toEqual({
@@ -128,8 +128,8 @@ describe("POST /api/platform/organizations", () => {
     });
     createServiceClient.mockResolvedValue(fake.client);
 
-    expect((await POST(addRequest("admin@hillside.example"))).status).toBe(200);
-    const again = await POST(addRequest("admin@hillside.example"));
+    expect((await POST(addRequest("admin@hillside.church"))).status).toBe(200);
+    const again = await POST(addRequest("admin@hillside.church"));
 
     expect(again.status).toBe(409);
     expect(await again.json()).toEqual({
@@ -159,8 +159,8 @@ describe("POST /api/platform/organizations", () => {
     createServiceClient.mockResolvedValue(fake.client);
 
     const responses = await Promise.all([
-      POST(addRequest("admin@hillside.example")),
-      POST(addRequest("admin@hillside.example")),
+      POST(addRequest("admin@hillside.church")),
+      POST(addRequest("admin@hillside.church")),
     ]);
 
     expect(calls).toBe(2);
@@ -178,7 +178,7 @@ describe("POST /api/platform/organizations", () => {
     createServiceClient.mockResolvedValue(fake.client);
     send.mockResolvedValue({ data: null, error: { message: "provider down" } });
 
-    const res = await POST(addRequest("admin@hillside.example"));
+    const res = await POST(addRequest("admin@hillside.church"));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, orgId: ORG, inviteSent: false });

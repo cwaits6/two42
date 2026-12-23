@@ -2,12 +2,15 @@ import type { Href } from "expo-router";
 import { useRef, useState } from "react";
 
 import type { Event, GroupMembership } from "@/data/types";
-import { withGoingPicked } from "@/shared/questions";
+import { withEveryDatePicked, withGoingPicked } from "@/shared/questions";
 import { useSelection } from "@/ui/ListDetail";
 
 import { eventHref } from "./allGroups";
 import { useEventChanges, type EventChange } from "./eventChanges";
 import { occurrenceKey, splitKey } from "./occurrence";
+
+/** What List picked for the event it opens: Going to its date, or to every date. */
+type PickedAnswer = "yes" | "every";
 
 /** The date of `id` nearest `start` in `events`, or null when none is listed. */
 function nearestDate(events: readonly Event[], id: string, start: string): Event | null {
@@ -38,13 +41,14 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
   const find = (key: string) =>
     events.find((event) => occurrenceKey(event) === key) ?? (opened && occurrenceKey(opened) === key ? opened : null);
   // Each quick Going counts up, so another one opens the event's form afresh.
-  const [going, setGoing] = useState<{ key: string; count: number }>({ key: "", count: 0 });
+  const [going, setGoing] = useState<{ key: string; count: number; answer: PickedAnswer }>({ key: "", count: 0, answer: "yes" });
   // Read by the push itself, which runs before the state above lands.
-  const goingKey = useRef<string | null>(null);
+  const pushed = useRef<{ key: string; answer: PickedAnswer } | null>(null);
   const selection = useSelection<string>((key) => {
     const [id, start_time] = splitKey(key);
     const href = eventHref(routeGroupId, find(key) ?? { id, group_id: routeGroupId, start_time });
-    return goingKey.current === key ? (withGoingPicked(href as string) as Href) : href;
+    if (pushed.current?.key !== key) return href;
+    return (pushed.current.answer === "every" ? withEveryDatePicked(href as string) : withGoingPicked(href as string)) as Href;
   });
   const listed = (key: string) => events.some((event) => occurrenceKey(event) === key);
 
@@ -65,6 +69,8 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
   }
 
   const shown = selection.selected ? find(selection.selected) : null;
+  const pickedAs = (answer: PickedAnswer) =>
+    selection.selected && selection.selected === going.key && going.answer === answer ? going.count : 0;
   return {
     wide: selection.wide,
     selectedKey: selection.selected,
@@ -72,13 +78,15 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
     shown,
     shownGroup: shown ? (groups.find((group) => group.groupId === shown.group_id) ?? null) : null,
     /** Counts the quick Goings that opened the event shown; 0 when it was opened to be read. */
-    goingPicked: selection.selected && selection.selected === going.key ? going.count : 0,
-    /** Opens the event; `answerGoing` with Going picked and its form open, and nothing saved. */
-    open(event: Event, { answerGoing = false }: { answerGoing?: boolean } = {}) {
+    goingPicked: pickedAs("yes"),
+    /** The same for Going to every date. */
+    everyDatePicked: pickedAs("every"),
+    /** Opens the event; `answer` with Going, or Going to every date, picked and its form open, and nothing saved. */
+    open(event: Event, { answer }: { answer?: PickedAnswer } = {}) {
       const key = occurrenceKey(event);
       setOpened(event);
-      goingKey.current = answerGoing ? key : null;
-      setGoing((held) => (answerGoing ? { key, count: held.count + 1 } : { ...held, key: "" }));
+      pushed.current = answer ? { key, answer } : null;
+      setGoing((held) => (answer ? { key, count: held.count + 1, answer } : { ...held, key: "" }));
       selection.open(key);
     },
   };

@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 
-import { goingTap, type GoingParams } from "@/screens/calendar/goingTap";
+import { everyDateTap, goingTap, type GoingParams } from "@/screens/calendar/goingTap";
 import { EventDetail } from "@/screens/EventDetail";
 import { Screen } from "@/ui/Screen";
 
@@ -10,7 +10,13 @@ export default function EventScreen() {
     <>
       <Stack.Screen options={{ title: "Event" }} />
       <Screen>
-        <EventDetail eventId={eventId} occurrence={occurrence ?? null} goingPicked={goingTap(going)} manage="header" />
+        <EventDetail
+          eventId={eventId}
+          occurrence={occurrence ?? null}
+          goingPicked={goingTap(going)}
+          everyDatePicked={everyDateTap(going)}
+          manage="header"
+        />
       </Screen>
     </>
   );

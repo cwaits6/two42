@@ -252,6 +252,12 @@ beforeEach(() => {
       "event_answer_food_needs",
       "event_others_choices",
       "supper_party_notes",
+      "event_series_notes",
+      "event_series_short_answers",
+      "event_series_food_needs",
+      "event_series_choice_answers",
+      "event_series_counts",
+      "event_series_others_choices",
     ].map((table) => [table, none]),
   );
   saidKeys = {};
@@ -259,7 +265,7 @@ beforeEach(() => {
   places = none;
   supperParties = none;
   supperPartiesAsked = null;
-  hostReads = { event_choice_totals: none, event_food_needs: none, event_attendee_choices: none };
+  hostReads = { my_household_every_date: none, event_choice_totals: none, event_food_needs: none, event_attendee_choices: none };
   permissions = [];
   rpcCalls = [];
   namesAsked = null;
@@ -288,6 +294,71 @@ describe("EventDetailPage replies", () => {
     expect(types).toContain(ErrorState);
     expect(types).not.toContain(EventAnswer);
     expect(types).not.toContain(AttendeeStrip);
+  });
+});
+
+describe("EventDetailPage every date", () => {
+  type Every = { statuses: Record<string, string>; details: { note: string; foodNeeds: string | null }; counts: { others_adults: number }; prefill: string | null; goingPicked: boolean };
+  const props = async (id: string, answer?: string) =>
+    (await render(id, undefined, answer)).find((e) => e.type === EventAnswer)?.props as
+      | { everyDate: Every | null; statuses: Record<string, string | null>; fromSeriesIds: string[] }
+      | undefined;
+  const answers = (...rows: [string, string][]) => ({
+    data: rows.map(([profile_id, status]) => ({ event_id: "s1", profile_id, first_name: "Ann", status })),
+    error: null,
+  });
+
+  it("hands over what the household said for every date, by the series for a moved date too", async () => {
+    household = { data: ["u1", "u3"], error: null };
+    kin = { data: [{ id: "u1", family_id: "f1", relationship: "head" }], error: null };
+    hostReads.my_household_every_date = answers(["u3", "no"]);
+    said.event_series_notes = { data: [{ note: "Bringing pie" }], error: null };
+    said.event_series_counts = { data: [{ family_id: "f1", profile_id: null, others_adults: 2, others_kids: 0, childcare_kids: 0 }], error: null };
+    for (const id of ["s1", "x1"]) {
+      const everyDate = (await props(id))?.everyDate;
+      expect(everyDate).toMatchObject({ statuses: { u3: "no" }, details: { note: "Bringing pie", foodNeeds: null }, counts: { others_adults: 2 }, goingPicked: false });
+    }
+    expect(rpcCalls).toContainEqual({ fn: "my_household_every_date", args: { _event_ids: ["s1"] } });
+    // A host reads every writer's note.
+    expect(saidKeys.event_series_notes).toEqual({ event_id: "s1", profile_id: "u1" });
+  });
+
+  it("leaves it out on a date that asks for RSVPs while its series doesn't", async () => {
+    events.s1 = { ...SERIES, is_rsvp_enabled: false };
+    expect((await props("x1"))?.everyDate).toBeNull();
+    expect(rpcCalls.map((c) => c.fn)).not.toContain("my_household_every_date");
+  });
+
+  it("leaves it out for an event with one date", async () => {
+    expect((await props("e1"))?.everyDate).toBeNull();
+    expect(rpcCalls.map((c) => c.fn)).not.toContain("my_household_every_date");
+  });
+
+  it("marks a date filled from it, and shows it on a date with no row", async () => {
+    household = { data: ["u1", "u3"], error: null };
+    hostReads.my_household_every_date = answers(["u1", "yes"], ["u3", "yes"]);
+    const day = dayKey(SERIES.start_time, "America/New_York");
+    rsvps = { data: [{ event_id: "s1", user_id: "u3", status: "no", occurrence_date: day, waiting_order: null, from_series: false }], error: null };
+    expect(await props("s1")).toMatchObject({ statuses: { u1: "yes", u3: "no" }, fromSeriesIds: ["u1"] });
+  });
+
+  it("doesn't say Going on a date with a spot limit until its own row says they have a spot", async () => {
+    events.s1 = { ...SERIES, spot_limit: 5 };
+    household = { data: ["u1"], error: null };
+    hostReads.my_household_every_date = answers(["u1", "yes"]);
+    rsvps = { data: [], error: null };
+    expect(await props("s1")).toMatchObject({ statuses: { u1: null }, fromSeriesIds: [], everyDate: { statuses: { u1: "yes" } } });
+  });
+
+  it("picks Going to every date from the address, through the redirect to a moved date", async () => {
+    expect((await props("s1", "every"))?.everyDate?.goingPicked).toBe(true);
+    edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time }], error: null };
+    await expect(render("s1", undefined, "every")).rejects.toThrow("redirect /g/g1/calendar/x1?answer=every");
+  });
+
+  it("shows the replies as unavailable when it couldn't be read", async () => {
+    said.event_series_counts = { data: null, error: FAILED };
+    expect(await props("s1")).toBeUndefined();
   });
 });
 

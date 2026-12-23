@@ -8,6 +8,7 @@ import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyCha
 import { EventDetail } from "@/screens/EventDetail";
 import { backend } from "@/services";
 import { dayHeading } from "@/shared/format";
+import type { EveryDateStatus } from "@/shared/everyDate";
 import { opensForm } from "@/shared/questions";
 import { replyKey, type ReplyKey } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
@@ -20,7 +21,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { readUpcomingAcross, visibleEvents } from "./allGroups";
-import { listReply, nextStatus, replyKeyName, withReply } from "./listReplies";
+import { everyDateName, listReply, nextStatus, replyKeyName, withReply, type RowReply } from "./listReplies";
 import { useEventChanges } from "./eventChanges";
 import { ListRow } from "./ListRow";
 import { occurrenceKey } from "./occurrence";
@@ -46,13 +47,14 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     async () => {
       // A failed reply read fails the list: it must not pass for the member having answered nothing.
       const upcoming = readUpcomingAcross(backend, viewer, groups);
-      const [events, spots, replies, formEventIds] = await Promise.all([
+      const [events, spots, everyDate, replies, formEventIds] = await Promise.all([
         upcoming,
         upcoming.then((dates) => backend.listSpots(viewer, dates)),
+        upcoming.then((dates) => backend.everyDateAnswers(viewer, dates)),
         backend.ownReplies(viewer),
         backend.formEventIds(viewer, groups.map((group) => group.groupId)),
       ]);
-      return { events, spots, replies, formEventIds };
+      return { events, spots, everyDate, replies, formEventIds };
     },
     [viewer.userId, groups.map((g) => g.groupId).join(",")],
     "/g/[groupId]/calendar",
@@ -79,7 +81,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const dropped = useRef(false);
   // Reads can land out of order, so only the one begun last is used.
   const reads = useRef(0);
-  // Rows whose saved answer may be on a waiting list, which only the next read tells; each shows as saving until then.
+  // Rows whose saved answer may be on a waiting list or go back to the one for every date, which only the next read tells; each shows as saving until then.
   const unread = useRef(new Set<string>());
   const settle = (names: Iterable<string>) =>
     setSaving((held) => {
@@ -94,11 +96,15 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   function readReplies() {
     const began = writes.current;
     const read = ++reads.current;
-    Promise.all([backend.ownReplies(viewer), backend.listSpots(viewer, loadedEvents.current)]).then(
-      ([replies, spots]) => {
+    Promise.all([
+      backend.ownReplies(viewer),
+      backend.listSpots(viewer, loadedEvents.current),
+      backend.everyDateAnswers(viewer, loadedEvents.current),
+    ]).then(
+      ([replies, spots, everyDate]) => {
         if (reads.current !== read) return;
         if (writes.current === began) {
-          updateData((loaded) => ({ ...loaded, replies, spots }));
+          updateData((loaded) => ({ ...loaded, replies, spots, everyDate }));
           settleUnread();
         } else if (rowsSaving.current === 0) readReplies();
         else dropped.current = true;
@@ -123,13 +129,13 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const self = useId();
   // A reply saved elsewhere on the phone, on Home or an event's page, shows on its row.
   useReplyChanges((change) => {
-    const { status } = change;
+    const { status, date } = change;
     if (change.from === self) return;
-    if (isLimited(change.eventId)) return wrote({ again: true });
+    if (date === null || isLimited(change.eventId)) return wrote({ again: true });
     if (status === undefined) return;
     updateData((loaded) => ({
       ...loaded,
-      replies: withReply(loaded.replies, { eventId: change.eventId, date: change.date, editedId: null }, viewer.userId, status),
+      replies: withReply(loaded.replies, { eventId: change.eventId, date, editedId: null }, viewer.userId, status),
     }));
     wrote();
   });
@@ -145,9 +151,9 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     }, [viewer.userId]),
   );
 
-  async function reply(event: Event, key: ReplyKey, current: RsvpStatus | null, picked: RsvpStatus) {
+  async function reply(event: Event, key: ReplyKey, current: RsvpStatus | null, picked: RsvpStatus, everyOwn: boolean) {
     if (picked === "yes" && current !== "yes" && data && opensForm(data.formEventIds, key.eventId)) {
-      selection.open(event, { answerGoing: true });
+      selection.open(event, { answer: "yes" });
       return;
     }
     const name = replyKeyName(key);
@@ -156,14 +162,15 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     // Asked at the tap: a host may have added a required question since the list loaded.
     if (next === "yes" && opensForm(await backend.formEventIds(viewer, [event.group_id]), key.eventId)) {
       settle([name]);
-      selection.open(event, { answerGoing: true });
+      selection.open(event, { answer: "yes" });
       return;
     }
     writes.current += 1;
     rowsSaving.current += 1;
     const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
     rowsSaving.current -= 1;
-    const again = isLimited(key.eventId);
+    const fallsBack = next === null && everyOwn;
+    const again = isLimited(key.eventId) || fallsBack;
     if (!result.ok) {
       settle([name]);
       Alert.alert("Not saved", result.message);
@@ -178,7 +185,33 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     }
     wrote({ again });
     // Home, and the event beside the list when it is this one, read the answer from here.
-    publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
+    publishReply({ eventId: key.eventId, date: fallsBack ? null : key.date, status: next, from: self });
+  }
+
+  /** The member's own answer for every date: List names nobody else to answer for. */
+  async function replyEvery(event: Event, { key, everyDate }: RowReply, picked: EveryDateStatus) {
+    const current = everyDate?.statuses[viewer.userId] ?? null;
+    const next = current === picked ? null : picked;
+    if (next === "yes" && everyDate?.asks) return selection.open(event, { answer: "every" });
+    const name = everyDateName(key.eventId);
+    setSaving((held) => new Map(held).set(name, picked));
+    // Asked at the tap: a host may have added a question since the list loaded.
+    if (next === "yes" && (await backend.everyDateAnswers(viewer, [event])).askingIds.includes(key.eventId)) {
+      settle([name]);
+      return selection.open(event, { answer: "every" });
+    }
+    writes.current += 1;
+    rowsSaving.current += 1;
+    const result = await queueReplySave(key, () => backend.setEveryDate(viewer, event, [viewer.userId], next));
+    rowsSaving.current -= 1;
+    if (!result.ok) {
+      settle([name]);
+      Alert.alert("Not saved", result.message);
+      return wrote();
+    }
+    unread.current.add(name);
+    wrote({ again: true });
+    publishReply({ eventId: key.eventId, date: null, from: self });
   }
 
   const visible = events.slice(0, shown);
@@ -186,7 +219,8 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     const day = dayKey(event.start_time, zone);
     const firstOfDay = i === 0 || dayKey(visible[i - 1].start_time, zone) !== day;
     const key = occurrenceKey(event);
-    const mine = data ? listReply(event, data.replies, saving, viewer.userId, zone, now, data.spots) : null;
+    const mine = data ? listReply(event, data.replies, saving, viewer.userId, zone, now, data.spots, data.everyDate) : null;
+    const savingEvery = mine ? ((saving.get(everyDateName(mine.key.eventId)) as EveryDateStatus | undefined) ?? null) : null;
     return (
       <Fragment key={`${event.group_id}|${key}`}>
         {firstOfDay ? (
@@ -199,13 +233,25 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
           event={event}
           zone={zone}
           groupName={showGroupName ? groupName.get(event.group_id) : undefined}
+          viewerId={viewer.userId}
           selected={selection.selectedKey === key}
           onPress={() => selection.open(event)}
           reply={
             mine && {
               ...mine,
-              busy: saving.has(replyKeyName(mine.key)),
-              onChoose: (picked) => void reply(event, mine.key, mine.status, picked),
+              // An answer for every date writes this one too.
+              busy: saving.has(replyKeyName(mine.key)) || !!savingEvery,
+              onChoose: (picked) => {
+                // Nothing of its own to clear: the date shows the answer for every date.
+                if (mine.fromSeries && picked === mine.status) return;
+                // Where the answers for every date couldn't be read, a repeating date may have one.
+                const everyOwn = data?.everyDate.answers
+                  ? !!mine.everyDate?.statuses[viewer.userId]
+                  : !!(event.recurrence_frequency || event.series_id);
+                void reply(event, mine.key, mine.status, picked, everyOwn);
+              },
+              savingEvery,
+              onChooseEvery: (picked) => void replyEvery(event, mine, picked),
             }
           }
         />
@@ -238,6 +284,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
                   <EventDetail
                     key={selection.selectedKey}
                     goingPicked={selection.goingPicked}
+                    everyDatePicked={selection.everyDatePicked}
                     eventId={selection.shown.id}
                     occurrence={selection.shown.start_time}
                     manage="inline"

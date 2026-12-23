@@ -646,7 +646,7 @@ describe("demo calendar", () => {
 
     it("opens the form from a quick Going, and keeps an answered question's choices", async () => {
       const { backend, viewer, groupId, meal } = await dinner("zoe.dummyfield@example.test");
-      expect(await backend.formEventIds(viewer, [groupId])).toEqual([DINNER]);
+      expect(await backend.formEventIds(viewer, [groupId])).toContain(DINNER);
       const { asked, answeredIds } = await backend.eventQuestions(viewer, DINNER);
       expect(answeredIds).toEqual([meal.id]);
       expect(await backend.saveEventQuestions(viewer, DINNER, [{ ...meal, choices: meal.choices.slice(0, 1) }], asked)).toMatchObject({ ok: false, stale: true });

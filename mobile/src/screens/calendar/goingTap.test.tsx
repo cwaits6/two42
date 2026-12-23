@@ -5,7 +5,7 @@ import { Text } from "react-native";
 import EventScreen from "@/app/(member)/g/[groupId]/calendar/[eventId]";
 import { withGoingPicked } from "@/shared/questions";
 
-import { goingTap, withTap } from "./goingTap";
+import { everyDateTap, goingTap, withTap } from "./goingTap";
 
 jest.mock("@/ui/Screen", () => ({ Screen: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/screens/EventDetail", () => ({
@@ -47,5 +47,10 @@ describe("a quick Going from Home", () => {
   it("counts a link that names no tap as one, and an event opened to be read as none", () => {
     expect(goingTap({ answer: "yes" })).toBe(1);
     expect(goingTap({ tap: "5" })).toBe(0);
+  });
+
+  it("is told apart from Going to every date", () => {
+    expect([goingTap({ answer: "every", tap: "5" }), everyDateTap({ answer: "every", tap: "5" })]).toEqual([0, 5]);
+    expect(everyDateTap({ answer: "yes" })).toBe(0);
   });
 });
