@@ -44,7 +44,7 @@ Sample people need an address, and every email to one counts toward Resend's pla
 
 This covers the emails that go through Resend's API. Supabase Auth sends password-reset and email-change emails itself, so those still go out.
 
-To send nothing at all from a computer with a real `RESEND_API_KEY`, add `RESEND_BASE_URL=http://127.0.0.1:9` to its `.env.local`. The Resend library then asks an address that never answers, and each email counts as failed. The end-to-end tests always run this way.
+To stop the app from sending anything from a computer with a real `RESEND_API_KEY`, add `RESEND_BASE_URL=http://127.0.0.1:9` to its `.env.local`. The Resend library then asks an address that never answers, and each email counts as failed. The end-to-end tests always run the app this way. The edge functions don't read this setting, so keep the real key out of their environment when you run them locally.
 
 ## What an email looks like
 
