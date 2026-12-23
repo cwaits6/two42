@@ -83,6 +83,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
     ...NO_HEAD_COUNT_SETTINGS,
+    ask_food_needs: false,
     is_cancelled: false,
     ...over,
   };

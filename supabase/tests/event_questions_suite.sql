@@ -397,6 +397,8 @@ select is(pg_temp.ask('lee', 'weekly', 'meal:choice:required:Meal:chicken=Chicke
 select is(pg_temp.held('henry', 'weekly', '2031-11-02'), 'answer yes|note See you there|food No nuts|chose Vegetarian', 'leaves saved answers as they are');
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'henry', 'yes', 'Ask him about chairs', null, ''), 'EA001', 'Going for someone else needs the writer''s short answer');
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'henry', 'yes', 'Ask him about chairs', 'Doxology', ''), '1', 'and saves with it');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-30', 'henry', 'yes', null, null, 'henry//meal=chicken'), 'EA001', 'which is asked for again on another date');
+select is(pg_temp.answer('henry', 'weekly', '2031-11-02', 'henry', 'yes', 'See you there', null, 'henry//meal=veg'), 'EA001', 'and of each writer');
 
 -- ── Older app versions ──────────────────────────────────────────────────────
 select is(pg_temp.wrote('ned', format('select public.rsvp_set(%L, ''2031-11-02'', ''yes'')', pg_temp.id('weekly'))), '1', 'the 3-argument save still stores Going with no answers');
@@ -495,6 +497,61 @@ select is(pg_temp.opens('henry'), '', 'head counts and an optional question do n
 update public.event_questions set is_required = true where id = pg_temp.id('song');
 select is(pg_temp.opens('henry'), 'Weekly', 'a required question does');
 select is(pg_temp.opens('otto'), '', 'nobody outside the group learns of it');
+
+-- ── Only the date and event answered ────────────────────────────────────────
+-- Chloe's words are on two dates of 'weekly', and on 'counts' on the first date.
+create function pg_temp.words(_status text, _named text default 'chloe') returns text language sql as $$
+  select pg_temp.answer('chloe', 'weekly', '2031-11-02', _named, _status, 'First date', 'First song')
+    || pg_temp.answer('chloe', 'weekly', '2031-11-09', _named, _status, 'Second date', 'Second song')
+    || pg_temp.wrote('chloe', format('select public.rsvp_answer_set(%L, ''2031-11-02'', %L, %L, ''Other event'', %L)',
+         pg_temp.id('counts'), array[pg_temp.id(_named)], _status,
+         jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('late'), 'answer', 'Other song'))));
+$$;
+create function pg_temp.elsewhere() returns text language sql stable as $$
+  select pg_temp.held('chloe', 'weekly', '2031-11-09') || ' / ' || pg_temp.held('chloe', 'counts', '2031-11-02');
+$$;
+select is(pg_temp.words('maybe'), '111', 'Chloe answers two dates and another event');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'maybe', ' '), '1', 'then saves the first date with nothing said');
+select is(pg_temp.held('chloe', 'weekly', '2031-11-02'), 'answer maybe', 'which empties that date');
+select is(pg_temp.elsewhere(), 'answer maybe|note Second date|short Second song / answer maybe|note Other event|short Other song',
+  'and neither the other date nor the other event');
+select is(pg_temp.words('maybe'), '111', 'she says it all again');
+select is(pg_temp.wrote('chloe', format('select public.rsvp_set(%L, ''2031-11-02'', null)', pg_temp.id('weekly'))), '1', 'and clears the first date');
+select is(pg_temp.held('chloe', 'weekly', '2031-11-02'), 'answer none', 'whose words go');
+select is(pg_temp.elsewhere(), 'answer maybe|note Second date|short Second song / answer maybe|note Other event|short Other song',
+  'while the other date and event keep theirs');
+select is(pg_temp.wrote('chloe', format('select public.rsvp_set(%L, ''2031-11-09'', null), public.rsvp_set(%L, ''2031-11-02'', null)', pg_temp.id('weekly'), pg_temp.id('counts'))),
+  '1', 'she clears those too');
+select is(pg_temp.words('yes', 'henry'), '111', 'and answers all three for Henry alone');
+select is(pg_temp.answer('sol', 'weekly', '2031-11-02', 'sol', 'yes', 'From Sol', 'Sol song'), '1', 'Sol answers the first date');
+select is(pg_temp.wrote('henry', format('select public.rsvp_set(%L, ''2031-11-02'', null)', pg_temp.id('weekly'))), '1', 'Henry clears the first date, his household''s last answer to it');
+select is(pg_temp.held('chloe', 'weekly', '2031-11-02'), 'answer none', 'her words for it go, though he still has an answer to the other date and event');
+select is(pg_temp.elsewhere(), 'answer none|note Second date|short Second song / answer none|note Other event|short Other song',
+  'where her words stay');
+select is(pg_temp.held('sol', 'weekly', '2031-11-02'), 'answer yes|note From Sol|short Sol song|food (empty)', 'and another household''s stay too');
+
+-- ── One question, event or household never stands in for another ────────────
+update public.events set ask_head_counts = true, allow_others = true, others_limit = 5 where id = pg_temp.id('counts');
+select is(pg_temp.ask('lee', 'counts', 'late:short_answer:optional:Two;more:choice:optional:Dish:fish=Fish'), '1', 'another event asks for an optional dish');
+select is(pg_temp.ask('lee', 'weekly', 'song:short_answer:optional:A song?;extra:short_answer:required:More'), '1', 'the second short answer is required');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, 'Doxology'), 'EA001', 'the first does not count for it');
+select is(pg_temp.ask('lee', 'weekly', 'song:short_answer:optional:A song?;side:choice:required:Side:salad=Salad,bread=Bread;meal:choice:optional:Meal:chicken=Chicken,veg=Vegetarian'),
+  '1', 'a side is required and a meal is not');
+select is(pg_temp.answer('sol', 'weekly', '2031-11-02', 'sol', 'yes', null, null, 'sol//side=salad', 3, 'salad=3,chicken=3'), '1', 'Sol brings three, with both');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//meal=veg'), 'EA001', 'a meal does not count for the side');
+select is(pg_temp.answer('chloe', 'counts', '2031-11-02', 'chloe', 'yes', null, 'Doxology', 'chloe//more=fish,side=salad', 1, 'fish=1,salad=2'), '1',
+  'answers to another event''s questions are dropped, and what it requires is not asked');
+select is(pg_temp.held('chloe', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes|chose Fish / 1 Fish', 'only this event''s are stored');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//side=bread', 1, ''), 'EA002', 'Sol''s others do not count for hers');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//side=bread', 1, 'veg=1'), 'EA002', 'nor their meal for the side');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//side=bread', 3, 'bread=3,veg=1'), '1',
+  'three others are allowed here, though she brings one to the other event');
+select is(pg_temp.wrote('chloe', format('select public.rsvp_set_for(%L, ''2031-11-02'', %L, ''yes'', 2::smallint, 0::smallint)',
+  pg_temp.id('weekly'), array[pg_temp.id('chloe')])), '1', 'an older app lowers hers to two');
+select is(pg_temp.others('weekly', '2031-11-02'), '3 Chicken,3 Salad,1 Vegetarian', 'her sides go, her one meal still fits, and Sol''s stay');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'maybe', null, null, 'chloe//'), '1', 'she goes to Maybe with no choice');
+select is(pg_temp.held('chloe', 'weekly', '2031-11-02') || ' / ' || pg_temp.held('chloe', 'counts', '2031-11-02'), 'answer maybe / answer yes|chose Fish',
+  'and keeps her choice for the other event');
 
 -- ── Supper club's note is never someone else's ──────────────────────────────
 -- Lee manages Supper club and can read both notes; the prefill asks for his own parties only.
