@@ -17,6 +17,7 @@ import {
   greetingName,
   openDatesEmail,
   servingReminderEmail,
+  spotNoticeEmail,
 } from "../_shared/email-html.ts";
 
 const BASE = { orgName: "Grace <b>Fellowship</b>", accent: "#B85C38", name: "Ava <i>S</i>" };
@@ -70,6 +71,15 @@ const reminders = [
     dateLabel: "Monday, November 9 at 6:00 PM",
     pageUrl: "https://two42.example/g/g1/supper-club",
   }),
+  ...(["recipient", { firstName: "Sam <u>R</u>" }, { firstName: null }] as const).map((moved) =>
+    spotNoticeEmail({
+      ...BASE,
+      moved,
+      title: "Fall <u>potluck</u>",
+      dateLabel: "Monday, November 9 at 7:00 PM",
+      eventUrl: "https://two42.example/g/g1/calendar/e1",
+    })
+  ),
 ];
 
 Deno.test("escapeHtml neutralizes markup-significant characters", () => {
@@ -144,6 +154,43 @@ Deno.test("the event reminder leaves out the place when the event has none", () 
   assert(!html.includes("Where:"));
 });
 
+Deno.test("the moved-in email names who moved in, and greets who receives it", () => {
+  const send = (moved: "recipient" | { firstName: string | null }) => {
+    const { subject, html } = spotNoticeEmail({
+      orgName: "Hillside",
+      accent: "#B85C38",
+      name: "Dana",
+      moved,
+      title: "Potluck",
+      dateLabel: "Monday, November 9 at 7:00 PM",
+      eventUrl: "https://two42.example/g/g1/calendar/e1",
+    });
+    const text = html.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'");
+    assertStringIncludes(text, "Hi Dana,");
+    assertStringIncludes(text, "Open event");
+    assert(!`${subject}${text}`.includes("A place opened"));
+    return { subject, text };
+  };
+  const own = send("recipient");
+  assertEquals(own.subject, "You're off the waiting list: you're going to Potluck");
+  assertStringIncludes(
+    own.text,
+    "There's now room at Potluck on Monday, November 9 at 7:00 PM, so you're going. If you can't come, change your answer.",
+  );
+  const sam = send({ firstName: "Sam" });
+  assertEquals(sam.subject, "Sam is off the waiting list: they're going to Potluck");
+  assertStringIncludes(
+    sam.text,
+    "There's now room at Potluck on Monday, November 9 at 7:00 PM, so Sam is going. If Sam can't come, change their answer.",
+  );
+  const unnamed = send({ firstName: null });
+  assertEquals(unnamed.subject, "Someone in your household is off the waiting list: they're going to Potluck");
+  assertStringIncludes(
+    unnamed.text,
+    "There's now room at Potluck on Monday, November 9 at 7:00 PM, so someone in your household is going. If they can't come, change their answer.",
+  );
+});
+
 Deno.test("the layout signs off with the church's name alone", () => {
   const html = emailLayout("Grace Fellowship", "");
   assertStringIncludes(html, ">Grace Fellowship</p>");
@@ -213,16 +260,16 @@ Deno.test("the supper reminder says nothing about bringing when the party brings
 });
 
 Deno.test("supper emails never call a table a group", () => {
-  for (const { subject, html } of reminders.slice(3)) {
+  for (const { subject, html } of reminders.slice(3, 7)) {
     assert(!/group/i.test(`${subject} ${html.replaceAll("/g/g1/", "/")}`), subject);
   }
 });
 
 Deno.test("supper emails say supper, never dinner, and the reminder names the Supper club", () => {
-  const [remind] = reminders.slice(3);
+  const [remind] = reminders.slice(3, 7);
   assertStringIncludes(remind.subject, "supper");
   assertStringIncludes(remind.html, "Supper club");
-  for (const { subject, html } of reminders.slice(3)) {
+  for (const { subject, html } of reminders.slice(3, 7)) {
     assert(!/dinner/i.test(`${subject} ${html}`), subject);
   }
 });

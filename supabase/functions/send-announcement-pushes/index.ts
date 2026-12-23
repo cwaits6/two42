@@ -1,6 +1,7 @@
 // Supabase Edge Function: send-announcement-pushes
 //
-// Pushes each announcement, once, to the phones of its group's members who
+// Tells each person who moved in from an event's waiting list, or the household
+// of one without an account, by push and a queued email. Pushes each announcement, once, to the phones of its group's members who
 // have Announcements on, and queues its email to those with Email me
 // announcements on. Pushes each new comment on an announcement, once, to the
 // person who wrote the announcement. Then sends what is due in queued_emails:
@@ -8,8 +9,8 @@
 // "send-announcement-pushes" every 5 minutes by
 // supabase/migrations/20261218000000_push_devices.sql; the claim in
 // announcement_push_sends keeps a rerun from pushing anything twice — see
-// _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts and
-// _shared/email-queue.ts.
+// _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts,
+// _shared/event-spot-notices.ts and _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
@@ -29,8 +30,16 @@ import {
 } from "../_shared/announcement-comment-pushes.ts";
 import { announcementParagraphs } from "../_shared/announcement-text.ts";
 import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared/branding.ts";
-import { announcementEmail, greetingName } from "../_shared/email-html.ts";
+import { announcementEmail, greetingName, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
+import {
+  movedName,
+  runEventSpotNotices,
+  type SpotNoticeEmailBuilder,
+  spotNoticePath,
+  type SpotNoticesClient,
+} from "../_shared/event-spot-notices.ts";
+import { formatReminderDate } from "../_shared/event-time.ts";
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { sendThroughResend } from "../_shared/resend.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
@@ -85,6 +94,30 @@ function announcementEmails(org: Org): AnnouncementEmailBuilder {
   };
 }
 
+/** Per church, the Resend request body for one moved-in notice's email. */
+function spotNoticeEmails(org: Org): SpotNoticeEmailBuilder {
+  const branding = resolveEmailBranding(org.branding, BRANDING_DEFAULTS, org.id, org.org_email_domains[0] ?? null);
+  return (notice) => {
+    const email = spotNoticeEmail({
+      orgName: branding.orgName,
+      accent: branding.accent,
+      name: greetingName(notice.preferred_name, notice.first_name),
+      moved: notice.about_recipient ? "recipient" : { firstName: movedName(notice) },
+      title: notice.title,
+      dateLabel: formatReminderDate(notice.starts_at, org.timezone),
+      eventUrl: `${SITE_URL}${spotNoticePath(notice)}`,
+    });
+    // Raw REST body, so the Reply-To field is snake_case `reply_to`.
+    return {
+      from: formatFromHeader(branding.orgName, branding.fromAddress),
+      to: notice.email,
+      subject: email.subject,
+      html: email.html,
+      ...(branding.replyTo ? { reply_to: branding.replyTo } : {}),
+    };
+  };
+}
+
 Deno.serve(serviceKeyCallerOnly(async () => {
   try {
     const startedAt = Date.now();
@@ -96,6 +129,13 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
       accessToken: EXPO_ACCESS_TOKEN,
       remainingMs,
+    });
+    // First: these tell someone they are expected, some of them today.
+    const spots = await runEventSpotNotices(supabase as unknown as SpotNoticesClient, orgs, {
+      now: new Date(startedAt),
+      pusher,
+      remainingMs,
+      email: spotNoticeEmails,
     });
     const run = await runAnnouncementPushes(supabase as unknown as AnnouncementPushesClient, orgs, {
       now: new Date(startedAt),
@@ -130,25 +170,28 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     // A receipt error is only known after finish(), so it is not in run.
     const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
     const failed = run.failed.length > 0 || run.failedItems.length > 0 || comments.failed.length > 0 ||
-      comments.failedItems.length > 0 || queue.failed.length > 0;
+      comments.failedItems.length > 0 || spots.failed.length > 0 || spots.failedItems.length > 0 ||
+      queue.failed.length > 0;
     // One line at most, and none for a firing that did nothing.
     if (
-      run.announcements > 0 || comments.comments > 0 || run.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 ||
-      queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
+      run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || run.emailsQueued > 0 ||
+      spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
     ) {
       logInfo("announcement push run", {
         route: "send-announcement-pushes",
         ids: {
           announcements: run.announcements,
           comments: comments.comments,
+          spotNotices: spots.notices,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
-          orgsFailed: run.failed.length + comments.failed.length + queue.failed.length,
+          orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + queue.failed.length,
           announcementsFailed: run.failedItems.length,
           commentsFailed: comments.failedItems.length,
-          emailsQueued: run.emailsQueued,
+          spotNoticesFailed: spots.failedItems.length,
+          emailsQueued: run.emailsQueued + spots.emailsQueued,
           emailsSent: queue.sent,
           emailsDeferred: queue.deferred,
           emailsExpired: queue.expired,
@@ -156,7 +199,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, comments, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, spots, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });

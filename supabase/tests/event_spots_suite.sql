@@ -585,7 +585,11 @@ select is(pg_temp.claim(), 'claim dana > dana t dana@spots.example.test', 'the j
 select is(pg_temp.claim(), '', 'once');
 update public.event_spot_notices set claimed_at = now() - interval '11 minutes';
 select isnt(pg_temp.claim(), '', 'and again when the firing that had it is gone');
-update public.event_spot_notices set attempted_at = now(), claimed_at = now() - interval '11 minutes';
+update public.event_spot_notices set claimed_at = null, emailed_at = now(), created_at = now() - interval '19 hours';
+select isnt(pg_temp.claim(), '', 'and again when the push failed after the email was queued');
+update public.event_spot_notices set claimed_at = null, created_at = now() - interval '21 hours';
+select is(pg_temp.claim(), '', 'but not once a second email could go out');
+update public.event_spot_notices set attempted_at = now(), claimed_at = now() - interval '11 minutes', emailed_at = null;
 select is(pg_temp.claim(), '', 'but never once it was attempted');
 update public.event_spot_notices set attempted_at = now() - interval '36 days';
 select pg_temp.claim();

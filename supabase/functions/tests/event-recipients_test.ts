@@ -48,6 +48,10 @@ function makeFakeClient(
           chain.eq.push([column, value]);
           return filters;
         },
+        is(column: string, value: null) {
+          chain.eq.push([column, value]);
+          return filters;
+        },
         in(column: string, values: unknown[]) {
           chain.in = [column, values];
           return resolve(chain);
@@ -117,7 +121,7 @@ Deno.test("resolves RSVPs through current group membership to approved profiles 
   }
   const [rsvps, members, profiles] = chains;
   assertEquals(rsvps.select, "user_id");
-  assertEquals(rsvps.eq, [["org_id", ORG], ["event_id", EVENT], ["occurrence_date", DATE]]);
+  assertEquals(rsvps.eq, [["org_id", ORG], ["event_id", EVENT], ["occurrence_date", DATE], ["waiting_order", null]]);
   assertEquals(rsvps.in, ["status", ["yes", "maybe"]]);
   assertEquals(members.select, "profile_id");
   assertEquals(members.eq, [["org_id", ORG], ["group_id", GROUP]]);
@@ -164,6 +168,13 @@ Deno.test("logs each skipped profile by id, never by address", async () => {
   assertEquals(line.what, "skipping reminder: profile has no email");
   assertEquals(line.ids, { org: ORG, profile: noEmail, event: EVENT });
   assertEquals(logged[0].includes("@"), false);
+});
+
+Deno.test("someone on the date's waiting list gets no reminder", async () => {
+  const [going, waiting] = [{ user_id: "a", status: "yes", waiting_order: null }, { user_id: "b", status: "yes", waiting_order: 1 }];
+  const { client } = makeFakeClient({ ...TABLES, rsvps: [going, waiting] });
+  const recipients = await resolveEventReminderRecipients(client, ORG, GROUP, EVENT, DATE);
+  assertEquals(recipients.map((r) => r.id), ["a"]);
 });
 
 Deno.test("no RSVPs short-circuits before touching group_members", async () => {

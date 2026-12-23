@@ -97,7 +97,8 @@ export interface PushTotals extends PushResult {
 }
 
 export interface ExpoPusher {
-  push(orgId: string, toggle: PushSwitch, notices: PushNotice[]): Promise<PushResult>;
+  /** Pushes to the phones with `toggle` on, or to every phone when it is null. */
+  push(orgId: string, toggle: PushSwitch | null, notices: PushNotice[]): Promise<PushResult>;
   finish(): Promise<void>;
   readonly totals: PushTotals;
 }
@@ -174,7 +175,7 @@ export function createExpoPusher(
     }
   }
 
-  async function readDevices(orgId: string, toggle: PushSwitch, profileIds: string[]): Promise<DeviceRow[]> {
+  async function readDevices(orgId: string, toggle: PushSwitch | null, profileIds: string[]): Promise<DeviceRow[]> {
     const rows: DeviceRow[] = [];
     for (const part of chunk(profileIds, IN_CHUNK)) {
       // Keyset, not offset: a phone switched off between pages would shift
@@ -186,8 +187,8 @@ export function createExpoPusher(
           .from("push_devices")
           .select("id, profile_id, expo_push_token")
           .eq("org_id", orgId)
-          .eq(toggle, true)
           .in("profile_id", part);
+        if (toggle) query = query.eq(toggle, true);
         if (after !== null) query = query.gt("id", after);
         const { data, error } = await query.order("id").limit(PAGE);
         if (error) logError("push_devices query failed", error, { ids: { org: orgId } });
@@ -202,8 +203,8 @@ export function createExpoPusher(
   }
 
   /** The profile each of these phones belongs to now, among those in the
-   * church with the switch still on. */
-  async function currentOwners(orgId: string, toggle: PushSwitch, tokens: string[]): Promise<Map<string, string>> {
+   * church with the switch, if there is one, still on. */
+  async function currentOwners(orgId: string, toggle: PushSwitch | null, tokens: string[]): Promise<Map<string, string>> {
     const owners = new Map<string, string>();
     let after: string | null = null;
     for (;;) {
@@ -211,8 +212,8 @@ export function createExpoPusher(
         .from("push_devices")
         .select("id, profile_id, expo_push_token")
         .eq("org_id", orgId)
-        .eq(toggle, true)
         .in("expo_push_token", tokens);
+      if (toggle) query = query.eq(toggle, true);
       if (after !== null) query = query.gt("id", after);
       const { data, error } = await query.order("id").limit(PAGE);
       if (error) logError("push_devices query failed", error, { ids: { org: orgId } });

@@ -42,6 +42,7 @@ create table public.event_spot_notices (
   recipient_id uuid not null,
   created_at timestamptz not null default now(),
   claimed_at timestamptz,
+  emailed_at timestamptz,
   attempted_at timestamptz,
   constraint event_spot_notices_event_fkey
     foreign key (event_id, org_id) references public.events (id, org_id) on delete cascade,
@@ -1601,11 +1602,14 @@ begin
        set claimed_at = pg_catalog.now()
      where n.org_id = _org_id
        and n.attempted_at is null
+       -- Its email is in the queue. Past a day the email's key no longer stops a second copy.
+       and (n.emailed_at is null or n.created_at > pg_catalog.now() - interval '20 hours')
        and (n.claimed_at is null or n.claimed_at < pg_catalog.now() - interval '10 minutes')
        -- The API returns at most 1000 rows; the rest wait for the next firing.
        and n.id in (
          select o.id from public.event_spot_notices o
          where o.org_id = _org_id and o.attempted_at is null
+           and (o.emailed_at is null or o.created_at > pg_catalog.now() - interval '20 hours')
            and (o.claimed_at is null or o.claimed_at < pg_catalog.now() - interval '10 minutes')
          order by o.created_at, o.id
          limit 500)
@@ -1623,7 +1627,7 @@ end;
 $$;
 
 comment on function public.event_spot_notices_claim(uuid) is
-  'Claims one church''s unsent moved-in notices, at most 500, and returns what each says and to whom; one claimed over 10 minutes ago and never attempted is claimed again. Drops a notice once its date starts or is cancelled, the person no longer has the spot, or the recipient left the group or is Pending, and those attempted over 35 days ago. Tenant anchor: _org_id, matched on every row and against the event''s own org. service_role only.';
+  'Claims one church''s unsent moved-in notices, at most 500, and returns what each says and to whom; one claimed over 10 minutes ago and never attempted is claimed again, until 20 hours after the move-in once its email is queued. Drops a notice once its date starts or is cancelled, the person no longer has the spot, or the recipient left the group or is Pending, and those attempted over 35 days ago. Tenant anchor: _org_id, matched on every row and against the event''s own org. service_role only.';
 
 create or replace function public.event_reminder_claim(
   _org_id uuid,
