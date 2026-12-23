@@ -16,15 +16,13 @@ appId: app.two42.mobile
     visible:
       id: "calendar-subscribe"
     timeout: 60000
+# Nothing here is centered: that scrolls the lines above an answer off a short page.
 - scrollUntilVisible:
     element:
-      id: "list-reply-yes"
-      childOf:
-        id: "list-row-e0000000-0000-0000-0000-00000000000c.*"
+      text: ".*Canoe Trip.*"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-    centerElement: true
 - assertVisible: "Full"
 - takeScreenshot: ${SHOT}-1-list
 - tapOn: ".*Canoe Trip.*"
@@ -37,7 +35,6 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-    centerElement: true
 - assertVisible: "Full"
 - assertVisible: "This date is full. Answer Going to join the waiting list."
 - takeScreenshot: ${SHOT}-2-full
@@ -54,7 +51,6 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-    centerElement: true
 - assertVisible: "Waiting list · 3"
 - takeScreenshot: ${SHOT}-4-waiting-list
 - tapOn: "Event actions"
@@ -72,7 +68,6 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-    centerElement: true
 - assertVisible:
     id: "event-spot-limit"
     text: "3"
