@@ -19,7 +19,8 @@ export interface PrayerWall {
 /**
  * The group's wall as the web page shows it, text opened, for the phone app,
  * which holds no prayer key. An anonymous request carries no name or photo,
- * not even to its own author.
+ * not even to its own author. A hidden person's name stays in hidden_author and
+ * hidden_writer: an installed app version that knows neither says "A member".
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = await params;
@@ -39,9 +40,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
       ? { ...row, first_name: null, last_name: null, preferred_name: null, suffix: null, avatar_url: null }
       : row,
   );
-  const avatars = await mintSignedUrls(requests.map((r) => r.avatar_url));
+  const avatars = await mintSignedUrls(requests.map((r) => r.avatar_url ?? r.hidden_author?.avatar_url));
   return NextResponse.json<PrayerWall>({
-    requests: requests.map((row, i) => ({ ...row, avatar_url: avatars[i] })),
+    requests: requests.map((row, i) =>
+      row.hidden_author
+        ? { ...row, hidden_author: { ...row.hidden_author, avatar_url: avatars[i] } }
+        : { ...row, avatar_url: avatars[i] },
+    ),
     comments: board.comments,
   });
 }

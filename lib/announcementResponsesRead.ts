@@ -6,6 +6,8 @@ import {
   type ReactionRow,
 } from "@/lib/announcementResponses";
 import { logError } from "@/lib/log";
+import { fillPeople, hiddenById, type HiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { displayName, hasName, type NameParts } from "@/lib/names";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -32,13 +34,15 @@ function chunks<T>(items: readonly T[]): T[][] {
  * The reactions and comments on the given announcements, keyed by
  * announcement, as `viewerId` sees them. Pass the request client so row
  * security decides what is read; `orgId` must come from an anchor the caller
- * already validated. Null when any read fails, never a partial answer.
+ * already validated, and `hidden` names the people it leaves out because they
+ * are hidden from the directory. Null when any read fails, never a partial answer.
  */
 export async function readAnnouncementResponses(
   client: SupabaseClient,
   orgId: string,
   viewerId: string,
   announcementIds: readonly string[],
+  hidden: HiddenById,
 ): Promise<Record<string, AnnouncementResponsesView> | null> {
   const reactions: ReactionRow[] = [];
   const comments: CommentRow[] = [];
@@ -89,7 +93,7 @@ export async function readAnnouncementResponses(
       logError("Failed to load", error, { step: "announcement_response_names" });
       return null;
     }
-    for (const person of data ?? []) if (hasName(person)) names.set(person.id, displayName(person));
+    for (const person of fillPeople(data ?? [], ids, hidden)) if (hasName(person)) names.set(person.id, displayName(person));
   }
   const nameOf = (id: string) => names.get(id) ?? UNNAMED_MEMBER;
 
@@ -131,7 +135,15 @@ export async function loadAnnouncementResponses(announcementIds: readonly string
     if (error) logError("Failed to load", error, { step: "announcement_responses_viewer" });
     return null;
   }
-  const byAnnouncement = await readAnnouncementResponses(supabase, profile.org_id, user.id, announcementIds);
+  const hiddenPeople = await readHiddenPeople();
+  if (!hiddenPeople) return null;
+  const byAnnouncement = await readAnnouncementResponses(
+    supabase,
+    profile.org_id,
+    user.id,
+    announcementIds,
+    hiddenById(hiddenPeople),
+  );
   if (!byAnnouncement) return null;
   return { viewerId: user.id, viewerName: hasName(profile) ? displayName(profile) : UNNAMED_MEMBER, byAnnouncement };
 }

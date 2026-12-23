@@ -23,11 +23,17 @@ export interface DirectoryContextValue {
   setScope: (scope: DirectoryScope) => void;
   options: ScopeOption[];
   showControl: boolean;
-  /** The people and households in the current scope. */
+  /**
+   * The people in the current scope. The ones who hid their details are rows of
+   * a name and photo, for Members, Groups and links to a person.
+   */
   members: DirectoryProfile[];
+  /** `members` without them, for Households and Birthdays, which leave them out. */
+  listedMembers: DirectoryProfile[];
   families: FamilyDirectoryFull[];
   /** Every profile and household the viewer may read, for deep links and panels. */
   profileMap: Record<string, DirectoryProfile>;
+  listedProfileMap: Record<string, DirectoryProfile>;
   familyMap: Record<string, FamilyDirectoryFull>;
   groupRosters: GroupRosters;
   groupsByProfile: Record<string, string[]>;
@@ -87,9 +93,18 @@ export function DirectoryProvider({
     () => applyLiveDetails(data.members, data.families, live.controls?.live ?? null),
     [data.members, data.families, live.controls],
   );
-  const profileMap = useMemo(
+  const listedProfileMap = useMemo(
     () => (merged.members === data.members ? data.profileMap : Object.fromEntries(merged.members.map((m) => [m.id, m]))),
     [merged.members, data.members, data.profileMap],
+  );
+  // Added after the live details, which are private and never attach to a hidden row.
+  const people = useMemo(
+    () => (data.hidden.length === 0 ? merged.members : [...merged.members, ...data.hidden]),
+    [merged.members, data.hidden],
+  );
+  const profileMap = useMemo(
+    () => ({ ...listedProfileMap, ...Object.fromEntries(data.hidden.map((m) => [m.id, m])) }),
+    [listedProfileMap, data.hidden],
   );
   const familyMap = useMemo(
     () => (merged.families === data.families ? data.familyMap : Object.fromEntries(merged.families.map((f) => [f.id, f]))),
@@ -113,9 +128,10 @@ export function DirectoryProvider({
     chosen && options.some((o) => o.value === scopeValue(chosen)) ? chosen : defaultScope;
 
   const members = useMemo(
-    () => scopeMembers(merged.members, scope, data.groupRosters, membershipIds),
-    [merged.members, scope, data.groupRosters, membershipIds]
+    () => scopeMembers(people, scope, data.groupRosters, membershipIds),
+    [people, scope, data.groupRosters, membershipIds]
   );
+  const listedMembers = useMemo(() => members.filter((m) => !m.hidden), [members]);
   const families = useMemo(
     () => scopeFamilies(merged.families, scope, data.groupRosters, membershipIds),
     [merged.families, scope, data.groupRosters, membershipIds]
@@ -127,8 +143,10 @@ export function DirectoryProvider({
     options,
     showControl,
     members,
+    listedMembers,
     families,
     profileMap,
+    listedProfileMap,
     familyMap,
     groupRosters: data.groupRosters,
     groupsByProfile: data.groupsByProfile,

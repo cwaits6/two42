@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const LISTED = "22222222-2222-4222-8222-222222222222";
@@ -60,6 +62,8 @@ function fakeClient() {
   };
 }
 
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => user }));
 vi.mock("@/lib/groups/server", () => ({
@@ -81,6 +85,7 @@ function save(body: unknown, groupId = A) {
 const entry = (profile_id: string) => ({ profile_id, title: "", bio: "" });
 
 beforeEach(() => {
+  hidden = [];
   user = { id: "viewer" };
   role = "leader";
   failing = null;
@@ -115,6 +120,16 @@ describe("POST about/save", () => {
     });
     expect(res.status).toBe(409);
     expect(writes).toEqual([]);
+  });
+
+  it("adds a hidden member of this group, and refuses one the viewer shares only another group with", async () => {
+    const added = { leaders: { added: [entry(OUTSIDER)], edited: [], removed: [], order: [LISTED, OUTSIDER] } };
+    hidden = [hiddenPerson(OUTSIDER, { group_ids: ["another-group"] })];
+    expect((await save(added)).status).toBe(409);
+    expect(writes).toEqual([]);
+    hidden = [hiddenPerson(OUTSIDER, { group_ids: [A] })];
+    expect((await save(added)).status).toBe(200);
+    expect(writes.at(-1)).toMatchObject({ table: "class_teachers", op: "insert", rows: [{ profile_id: OUTSIDER }] });
   });
 
   it("adds a member of the group at their place in the order, stamped with the group and the caller's org", async () => {

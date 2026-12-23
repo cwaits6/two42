@@ -12,6 +12,7 @@ import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { todayIn } from "@/lib/serving/dates";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -42,7 +43,7 @@ export default async function NewFundPage({
   if (!canManageGiving && !stewardsCanManage) redirect(giveHref);
 
   const [{ members, failed }, timeZone] = await Promise.all([
-    loadFundFormData(supabase, profile.org_id, group.id),
+    readHiddenPeople().then((hidden) => loadFundFormData(supabase, profile.org_id, group.id, hidden)),
     getOrgTimeZone(),
   ]);
 

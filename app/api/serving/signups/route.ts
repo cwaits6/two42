@@ -12,6 +12,8 @@ import {
   type NamedProfile,
 } from "@/lib/serving/server";
 import { othersWhoStay, peopleOn, whoStays, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { withAddresses } from "@/lib/serving/addresses";
 import { logError } from "@/lib/log";
 
@@ -374,13 +376,15 @@ export async function DELETE(request: Request) {
   // Someone on the date who is not the caller's spouse stays on it: a member
   // cancels their own part and nothing else. Only a team lead or someone who
   // manages teams removes a date other people are on.
-  const on = signup.serving_signup_attendees as unknown as
-    | AttendeeRow<NamedProfile & DatePerson>[]
-    | null;
+  // Names for the notices only: who stays is decided the same without them.
+  const on = fillProfiles(
+    (signup.serving_signup_attendees ?? []) as unknown as AttendeeRow<NamedProfile & DatePerson>[],
+    hiddenById((await readHiddenPeople()) ?? []),
+  );
   const stay = othersWhoStay(caller, peopleOn(on));
   // Set when everyone else left the date while this cancel ran, and the sign-up went with it.
   let emptied = false;
-  if ((on ?? []).length === 0) {
+  if (on.length === 0) {
     // A sign-up with nobody on it is what an own-part cancel leaves when its
     // cleanup fails. The delete policy would refuse whoever tries again unless
     // they made the sign-up, so it is cleared here, after a fresh read confirms
@@ -418,7 +422,7 @@ export async function DELETE(request: Request) {
     if (cleared === "left") return NextResponse.json({ error: DATE_CHANGED }, { status: 409 });
     emptied = true;
   } else if (stay.length > 0) {
-    if ((on ?? []).some((a) => a.profile_id === user.id)) {
+    if (on.some((a) => a.profile_id === user.id)) {
       const outcome = await removeOwnPart(await createServiceClient(), {
         signupId: signup.id,
         // The org of the sign-up row this caller just read through RLS.
@@ -474,7 +478,7 @@ export async function DELETE(request: Request) {
 
   try {
     const service = await createServiceClient();
-    const attendeeProfiles = (on ?? []).map((a) => a.profiles).filter(Boolean) as NamedProfile[];
+    const attendeeProfiles = on.map((a) => a.profiles).filter(Boolean) as NamedProfile[];
 
     // The deleted signup's own org_id scopes the notification lookups — it is
     // the row this route just authorised via the RLS-checked delete above.

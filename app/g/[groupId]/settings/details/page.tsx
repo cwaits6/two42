@@ -9,6 +9,8 @@ import { getGroupSettings } from "@/lib/groups/settings";
 import { getMessagesOn } from "@/lib/messages/web";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { displayName } from "@/lib/names";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
@@ -44,7 +46,7 @@ export default async function GroupDetailsSettingsPage({
     .single();
   if (!profile) redirect("/dashboard");
 
-  const [{ data: details, error }, calendar, settings, prayerTeam, teamsRead, messagesOn] = await Promise.all([
+  const [{ data: details, error }, calendar, settings, prayerTeam, teamsRead, messagesOn, hiddenPeople] = await Promise.all([
     supabase.from("groups").select("name, description").eq("id", group.id).maybeSingle(),
     getGroupCalendar(supabase, profile.org_id, group.id),
     getGroupSettings(supabase, profile.org_id, group.id),
@@ -56,14 +58,15 @@ export default async function GroupDetailsSettingsPage({
       .eq("group_id", group.id)
       .order("display_order"),
     getMessagesOn(),
+    readHiddenPeople(),
   ]);
   if (error) logError("Failed to load the group's details", error, { route: "/g/[groupId]/settings/details" });
   if (teamsRead.error) logError("Failed to load the group's teams", teamsRead.error, { route: "/g/[groupId]/settings/details" });
-  const teams: PrayerTeamOption[] | null = teamsRead.error
+  const teams: PrayerTeamOption[] | null = teamsRead.error || !hiddenPeople
     ? null
     : ((teamsRead.data ?? []) as unknown as TeamRow[]).map((t) => {
-        // An unlisted member's profile embeds as null for a leader who isn't a church admin.
-        const memberNames = t.team_members.flatMap((m) => (m.profiles ? [displayName(m.profiles)] : [])).sort();
+        const people = fillProfiles(t.team_members, hiddenById(hiddenPeople));
+        const memberNames = people.flatMap((m) => (m.profiles ? [displayName(m.profiles)] : [])).sort();
         return { id: t.id, name: t.name, memberNames, hiddenCount: t.team_members.length - memberNames.length };
       });
 

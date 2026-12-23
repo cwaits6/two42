@@ -130,7 +130,9 @@ export function PrayerTeamCard({ groupId, teams, currentId, teamsHref }: PrayerT
           {chosen?.memberNames.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}
           {chosen && chosen.hiddenCount > 0 ? (
             <li>
-              {chosen.hiddenCount === 1 ? "1 more person" : `${chosen.hiddenCount} more people`} not listed in the directory
+              {chosen.hiddenCount === 1
+                ? "1 more person whose name you can't see"
+                : `${chosen.hiddenCount} more people whose names you can't see`}
             </li>
           ) : null}
         </ul>

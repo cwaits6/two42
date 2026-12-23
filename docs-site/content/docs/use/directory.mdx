@@ -1,11 +1,12 @@
 ---
 title: Directory
-description: Find the people and households in your groups, see birthdays and anniversaries, and hide yourself or your email.
+description: Find the people and households in your groups, see birthdays and anniversaries, and hide your details or your email.
 sources:
   - "app/directory/**"
   - "app/g/[groupId]/directory/**"
   - "components/directory/**"
   - "lib/directory/**"
+  - "lib/people/**"
   - "app/api/members/[id]/vcard/**"
   - "app/api/groups/[groupId]/contacts/**"
   - "lib/grade.ts"
@@ -47,7 +48,7 @@ Without that church setting, you only ever see people who share a group with you
 
 Use **Search by name** to narrow the **Members** or **Households** list. It finds a person by the name the list shows, which is their preferred name with their last name, and by their first, last and preferred names. On **Households** it also finds a household by its name or by anyone listed in it. When one group is chosen and it has teams or labels, a filter button on **Members** narrows the list to people on chosen **Teams** or with chosen **Labels**.
 
-**Members** also has **All**, **Male** and **Female**, each with the number of people it shows. They work within the list you've chosen and searched. Someone who hasn't set a gender on their profile shows under **All** only. A person's gender is never shown on their entry.
+**Members** also has **All**, **Male** and **Female**, each with the number of people it shows. They work within the list you've chosen and searched. Someone who hasn't set a gender on their profile, or who [hides their details](#hide-my-details-from-the-directory), shows under **All** only. A person's gender is never shown on their entry.
 
 ## What a person's entry shows
 
@@ -104,12 +105,12 @@ To save everyone in a group at once, open the group's directory, select the **�
 Select **Save contacts** to download one contact file with everyone you can see in the group, or **Cancel** to save nothing. Open the file on your phone: an iPhone offers **Add All Contacts**, and Android's Contacts app imports everyone and asks which account to save them to.
 
 - Each contact holds exactly what saving that person on their own does, including the notes naming the group and the church (see [What a saved contact holds](#what-a-saved-contact-holds)).
-- Only people you can see in the group's directory are in it, with each person's hidden details left out.
+- Only people whose entries you can see in the group's directory are in it, with a hidden email left out. Someone who [hides their details](#hide-my-details-from-the-directory) isn't in it.
 - People in a household who don't have an account of their own don't get a contact of their own. They're in it as related names on the contacts of their household.
 - It's a copy made once. Nothing is kept up to date afterward, and nothing already in your contacts is changed or removed.
 - It's on a group's directory only, not on the directory of your whole church.
 
-People only show what they choose to add, apart from details your church shows from its records: see [Details from your church's records](#details-from-your-churchs-records). There's no switch to hide a phone number or an address they've entered; they leave it out of their profile instead. An address shown live from your church's records can be hidden with **Don't show**, below. A person with no address of their own shows their household's, so to keep an address out of the directory, leave it off the household too. Hiding yourself from the directory removes the household's address only when no one else in the household with an account is still listed.
+People only show what they choose to add, apart from details your church shows from its records: see [Details from your church's records](#details-from-your-churchs-records). There's no switch to hide a phone number or an address they've entered; they leave it out of their profile instead. An address shown live from your church's records can be hidden with **Don't show**, below. A person with no address of their own shows their household's, so to keep an address out of the directory, leave it off the household too. Hiding your details from the directory removes the household's address only when no one else in the household with an account is still listed.
 
 ## Households
 
@@ -139,7 +140,7 @@ When your church lets members find groups, the tab also lists other groups with 
 
 With their group chosen on **Members**, leaders and members with **Manage members** also see **Edit members**, **Add member**, and **Label members** when the group has labels. Only leaders change a person's role or remove a leader. See [Members and households](/docs/administer/members-and-households). **Add member without an account** has **Invite them to two42**, ticked once an email is entered, to send them the email that sets up their account. If the day's email limit has been reached, that email goes out once it resets, the next day. See [Groups](/docs/administer/groups#add-a-member-who-doesnt-use-two42).
 
-## Hide yourself from the directory
+## Hide your details from the directory
 
 You have two switches on [your profile](/docs/use/profile#hide-details-from-the-directory). Select **Save changes** after changing either.
 
@@ -147,17 +148,22 @@ You have two switches on [your profile](/docs/use/profile#hide-details-from-the-
 
 Your email no longer shows on your directory entry, to anyone. Church admins still see it on their own pages, and two42 still uses it to sign you in and send your emails.
 
-### Hide me from the directory
+### Hide my details from the directory
 
-You leave the directory altogether: the people tabs, households, birthdays and anniversaries, and group member lists in the directory. You also aren't listed as joining a group on Home.
+People in your groups still see your name and photo, and that you're in the group. Nothing else from your profile shows in the directory: no phone, email, address, birthday, household, gender, title or work. Someone who shares no group with you sees nothing of you, even when your church's directory is open to everyone, and nobody learns about a group of yours they aren't in.
+
+- On **Members** and **Groups**, your name opens a page with your name, your photo and **⋯**, and nothing more. Church admins and the people in your household see that page too. Church admins can still open your full profile in [Church admin](/docs/administer/members-and-households).
+- Your household's entry, **Birthdays**, **Anniversaries** and **Save everyone to my contacts** leave you out.
+- Everywhere else in your groups, your name and photo show as anyone's do: on prayer requests and comments you post with your name, announcement comments and reactions, serving dates and teams, events, Give, Supper club, Messages, and as someone who joined on Home.
+- A leader can put you on a team or a serving date, or choose you anywhere else they choose a member of the group.
 
 When everyone in a household who has an account and isn't pending is hidden, the household leaves the directory too, with its address and phone and the people only listed in it, such as children. A member marked **No account** stays on their group's member list, without the household's address or phone.
 
-Hiding yourself doesn't take you out of your groups. People in your groups still see your name and photo on events: when you answer **Going** or **Maybe**, unless the host has hidden who's coming, and to an event's hosts whatever you answer, or if you haven't answered. They see nothing else from your profile, and your name doesn't open it. You still see the directory and everything else in your groups.
+Hiding your details doesn't take you out of your groups. On an event, your name shows when you answer **Going** or **Maybe**, unless the host has hidden who's coming, and to an event's hosts whatever you answer, or if you haven't answered. No name on an event opens a page. When you leave a group, its people stop seeing your name unless you share another group with them. You still see the directory and everything else in your groups.
 
 ## Report or block someone
 
-A person's page has a **⋯** button with **Report profile** and **Block (their first name)**, on the web and in the iPhone app, whether or not your church has Messages on. It isn't on your own page. For someone without a two42 account it has only **Report profile**: they can't post, so there's nothing to block.
+A person's page has a **⋯** button with **Report profile** and **Block (their first name)**, on the web and in the iPhone app, whether or not your church has Messages on. The page of someone who hides their details has it too. It isn't on your own page. For someone without a two42 account it has only **Report profile**: they can't post, so there's nothing to block.
 
 - **Report profile** tells your church admins about their name or photo. Add a note if you like, and select **Send report**; "Thanks. A church admin will look at this." says it's sent. A church admin can delete the photo; the name stays. They aren't told, and never see who reported them.
 - **Block (their first name)** asks first: "Block (their first name)?" Their prayer requests and comments are then hidden from you, on the web and in the iPhone app. Anonymous requests and comments posted with the name hidden still show, and so do their posts in a group where you're a leader or have **Moderate prayer** or **Manage announcements**. They aren't told. Select **Block** to confirm.
@@ -166,7 +172,7 @@ Once you've blocked someone, their page says you blocked them, with **Unblock**.
 
 ## Who isn't in the directory
 
-- People hidden from the directory, as above.
+- People who hide their details, unless you share a group with them. In your groups they show by name and photo only, as above.
 - People waiting for approval, or moved back to pending by a church admin.
 
 ## In the iPhone app
@@ -174,7 +180,7 @@ Once you've blocked someone, their page says you blocked them, with **Unblock**.
 The two42 iPhone app is in testing with a closed group through TestFlight. **Directory** is a tab there, with the same **Members**, **Households**, **Birthdays**, **Anniversaries** and **Groups**, **Show people from** and **Search by name**.
 
 - **Filter** opens the **Teams** and **Labels** choices, and **Clear filters** removes them along with **Male** or **Female**.
-- A person's entry has **Call**, **Text** and **Email** buttons. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Report profile** and, for someone with an account, **Block (their first name)**; see [Report or block someone](#report-or-block-someone).
+- A person's entry has **Call**, **Text** and **Email** buttons, except for someone who hides their details, whose page has their name and photo only. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Report profile** and, for someone with an account, **Block (their first name)**; see [Report or block someone](#report-or-block-someone).
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
 - **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts.
 - The **…** (More) button at the top of **Directory** has **Save everyone to my contacts**. After the same notice as on the web, **Save contacts** opens the share sheet with the group's contact file; choose **Contacts** there to add them all. It's the same file as on the web (see [Save everyone in a group](#save-everyone-in-a-group)), and it doesn't need access to your contacts either.
@@ -184,8 +190,8 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Dir
 With their group chosen under **Show people from**, leaders and members with **Manage members** also manage the group's members from **Members**:
 
 - **+** at the top opens **Add member**. Search for someone and tap **Add**, or choose **Add member without an account**.
-- A member's entry has a **…** button with **Edit member** and **Remove from group**. **Edit member** sets their labels and, for a leader, their **Role** in the group, **Leader** or **Member**. For a member without an account it also changes their name, email and phone. Coming back to **Members** shows the change.
+- A member's entry has a **…** button with **Edit member** and **Remove from group**. **Edit member** sets their labels and, for a leader, their **Role** in the group, **Leader** or **Member**. For a member without an account it also changes their name, email and phone; when that person's details are hidden, only the name shows. Coming back to **Members** shows the change.
 
 Only leaders change roles or remove a leader, the same as on the web. **Label members**, and inviting a member without an account to two42 or linking them to an account, are on the web only. See [Groups](/docs/administer/groups#in-the-iphone-app).
 
-The switches that hide you or your email are under **My profile** › **Edit** in the app. See [iPhone app](/docs/run/iphone-app#the-directory-tab).
+The switches that hide your details or your email are under **My profile** › **Edit** in the app. See [iPhone app](/docs/run/iphone-app#the-directory-tab).

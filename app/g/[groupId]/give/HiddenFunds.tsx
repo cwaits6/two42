@@ -61,7 +61,7 @@ export function HiddenFunds({
                   {fund.steward
                     ? fundRecipientLine(displayName(fund.steward), fund.steward_role)
                     : fund.steward_id
-                      ? "Goes to someone not listed in the directory"
+                      ? "Goes to someone whose name you can't see"
                       : "No one named to receive it"}
                 </p>
                 {fund.retire_on && status.live && (

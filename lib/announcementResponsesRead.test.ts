@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hiddenById, NO_HIDDEN_PEOPLE } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => null }));
@@ -75,7 +77,7 @@ beforeEach(() => {
 
 describe("readAnnouncementResponses", () => {
   it("answers for each announcement asked about, with names, You for the viewer and A member for someone unreadable", async () => {
-    expect(await readAnnouncementResponses(client(), "o", "me", ["a1", "a2"])).toEqual({
+    expect(await readAnnouncementResponses(client(), "o", "me", ["a1", "a2"], NO_HIDDEN_PEOPLE)).toEqual({
       a1: {
         reactions: [
           { emoji: "👍", count: 2, mine: true, names: ["Ann Able", "You"] },
@@ -91,7 +93,7 @@ describe("readAnnouncementResponses", () => {
   });
 
   it("filters every read on the org it was given", async () => {
-    await readAnnouncementResponses(client(), "o", "me", ["a1"]);
+    await readAnnouncementResponses(client(), "o", "me", ["a1"], NO_HIDDEN_PEOPLE);
     expect([...new Set(reads.map((r) => r.table))]).toEqual(["announcement_reactions", "announcement_comments", "profiles"]);
     expect(reads.every((r) => r.filters[0] === "org_id=o")).toBe(true);
   });
@@ -100,7 +102,12 @@ describe("readAnnouncementResponses", () => {
     "is null, never a partial answer, when %s can't be read",
     async (table) => {
       failing = table;
-      expect(await readAnnouncementResponses(client(), "o", "me", ["a1"])).toBeNull();
+      expect(await readAnnouncementResponses(client(), "o", "me", ["a1"], NO_HIDDEN_PEOPLE)).toBeNull();
     },
   );
+
+  it("names a hidden person's reaction", async () => {
+    const read = await readAnnouncementResponses(client(), "o", "me", ["a1"], hiddenById([hiddenPerson("hid")]));
+    expect(read?.a1.reactions[1].names).toEqual(["Hana Hidden"]);
+  });
 });

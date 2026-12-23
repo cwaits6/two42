@@ -32,6 +32,7 @@ import {
   type TodoRow,
   type WeekRow,
 } from "@/lib/groups/groupHome";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { loadGroupHomeReads } from "@/lib/groups/groupHomeReads";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { EmptyState } from "@/components/states/EmptyState";
@@ -94,9 +95,13 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const context = { groupId: group.id, isLeader, userId: user.id, timeZone, now };
   const messagesOn = getMessagesOn();
   const [reads, formEventIds, nextSupper, chatOn, teamChats] = await Promise.all([
-    loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id }),
+    readHiddenPeople().then((hiddenPeople) =>
+      loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id, hiddenPeople }),
+    ),
     getFormEventIds([group.id]),
-    loadNextSupper(supabase, { orgId: viewer.org_id, groupId: group.id, userId: user.id, now }),
+    readHiddenPeople().then((hiddenPeople) =>
+      loadNextSupper(supabase, { orgId: viewer.org_id, groupId: group.id, userId: user.id, now, hiddenPeople }),
+    ),
     // The church's switch first: with Messages off the group's own switch is never read.
     messagesOn.then((on) => on && getGroupChatOn(supabase, viewer.org_id, group.id)),
     // Someone who manages teams opens every team page, and finds the chat there.

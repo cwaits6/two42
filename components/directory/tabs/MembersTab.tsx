@@ -422,6 +422,7 @@ function MembersTabInner() {
                     const removable = isLeader || roster.membershipByProfile.get(m.id)?.role !== "leader";
                     const selfNoteId = `remove-self-${m.id}`;
                     const noAccount = m.has_login === false;
+                    const accountBadge = noAccount && !m.hidden;
                     return (
                       <DirRow
                         key={m.id}
@@ -441,7 +442,7 @@ function MembersTabInner() {
                         below={
                           scopedGroupId ? (
                             <>
-                              {noAccount && (
+                              {accountBadge && (
                                 <span className="mb-1.5 block last:mb-0">
                                   <NoAccountBadge />
                                 </span>
@@ -457,7 +458,7 @@ function MembersTabInner() {
                             </>
                           ) : (
                             <>
-                              {noAccount && (
+                              {accountBadge && (
                                 <span className="mb-1.5 block last:mb-0">
                                   <NoAccountBadge />
                                 </span>
@@ -553,6 +554,7 @@ function MembersTabInner() {
           orgName={orgName}
           isSelf={editing.id === currentUserId}
           canChangeRole={isLeader}
+          detailsHidden={editing.hidden}
           withoutAccount={
             editing.has_login === false
               ? {

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const state = vi.hoisted(() => ({
   manageMode: "stewards",
@@ -40,6 +42,8 @@ function query(table: string) {
   return chain;
 }
 
+let hidden: HiddenPerson[] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);
@@ -72,6 +76,7 @@ async function render() {
 }
 
 beforeEach(() => {
+  hidden = [];
   state.manageMode = "stewards";
   state.role = "member";
   state.funds = [];
@@ -134,6 +139,17 @@ describe("GivePage", () => {
     co_steward: null,
     steward_role: null,
   };
+
+  it("shows a fund whose recipient is hidden, with their name", async () => {
+    state.role = "leader";
+    state.funds = [{ ...LIVE, steward_id: "h1", steward: null }];
+    hidden = [];
+    expect(await render()).not.toContain("Hana Hidden");
+    hidden = [hiddenPerson("h1")];
+    const html = await render();
+    expect(html).toContain("New roof");
+    expect(html).toContain("Hana Hidden");
+  });
 
   it("keeps one Add fund, in the header, beside the funds", async () => {
     state.role = "leader";

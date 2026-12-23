@@ -18,6 +18,8 @@ import { failureMessage } from "@/lib/errorCopy";
 import { ArrowLeft, Plus, Search, Star, X } from "lucide-react";
 import { setGroupMembership } from "@/lib/groups/memberGroups";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
+import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { displayName, initials } from "@/lib/names";
 import type { MemberGroup, Profile } from "@/lib/types";
 import { logError } from "@/lib/log";
@@ -81,7 +83,7 @@ export function TeamRosterDialog({
       setMode("roster");
       setQuery("");
       try {
-        const [{ data: members, error: mErr }, { data: rows, error: rErr }] =
+        const [{ data: members, error: mErr }, { data: rows, error: rErr }, { data: hidden, error: hErr }] =
           await Promise.all([
             fetchAll((from, to) =>
               supabase
@@ -101,16 +103,17 @@ export function TeamRosterDialog({
                 .order("profile_id")
                 .range(from, to),
             ),
+            fetchHiddenPeople(),
           ]);
 
         if (cancelled) return;
-        if (mErr || rErr) {
+        if (mErr || rErr || hErr) {
           toast.error(failureMessage("load the roster"));
           return;
         }
         const memberRows = (rows || []) as { profile_id: string; is_leader: boolean }[];
-        // A null embed is a profile RLS hides from the viewer; skip it.
-        const profileRows = (members || [])
+        // A null embed is someone the viewer can't be told of; skip it.
+        const profileRows = fillProfiles(members ?? [], hiddenById(hidden ?? []))
           .map((m) => m.profiles)
           .filter((p): p is RosterProfile => p !== null)
           .sort((a, b) =>
@@ -147,7 +150,7 @@ export function TeamRosterDialog({
     () => profiles.filter((p) => assigned.has(p.id)),
     [profiles, assigned],
   );
-  // Team rows whose profile RLS hides from the viewer: counted on the team,
+  // Team rows for someone the viewer can't be told of: counted on the team,
   // but there is no one to list.
   const hiddenCount = useMemo(() => {
     const listed = new Set(profiles.map((p) => p.id));

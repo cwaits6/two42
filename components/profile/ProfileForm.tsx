@@ -1181,14 +1181,14 @@ export function ProfileForm({
           <div className="space-y-1">
             <CheckRow
               id="is_unlisted"
-              label={someoneElse ? "Hide from the directory" : "Hide me from the directory"}
+              label={someoneElse ? "Hide details from the directory" : "Hide my details from the directory"}
               checked={state.is_unlisted}
               onChange={(v) => update("is_unlisted", v)}
             />
             <p className="text-base text-muted-foreground">
-              The profile won&apos;t appear in the directory at all. When everyone in the
-              household who has an account and isn&apos;t pending is hidden, the household and
-              everyone in it leave the directory too.
+              {someoneElse
+                ? "People in their groups still see their name and photo, and that they're in the group. Nothing else from their profile shows in the directory. When everyone in the household who has an account and isn't pending is hidden, the household leaves the directory too."
+                : "People in your groups still see your name and photo, and that you're in the group. Nothing else from your profile shows in the directory. When everyone in your household who has an account and isn't pending is hidden, the household leaves the directory too."}
             </p>
           </div>
 

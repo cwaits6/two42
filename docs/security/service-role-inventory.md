@@ -321,7 +321,9 @@ target must be a `has_login = false` profile with a `group_members` row in
 that group, in that org. An unknown group, another org's group and a caller
 without the permission all raise `NA001`. A target with an account, or one
 outside the group, raises `NA002`, so the function can never edit a person who
-can sign in. An address already on another profile, on a pending or
+can sign in. When the person is hidden from the
+directory, the email and phone sent are ignored and the stored ones kept, because
+a leader is not shown them. An address already on another profile, on a pending or
 approved access request, or on a household invite not yet accepted, in the org
 raises `NA003`. That check is the `profiles_member_without_account_email`
 trigger (SECURITY DEFINER, `search_path = ''`, EXECUTE revoked from `public`,
@@ -1083,10 +1085,10 @@ else, and are revoked from `public` and `anon` and granted to `authenticated`.
   since the `rsvps` policy then keeps those rows from them. It never says how
   many answered Can't go.
 - `event_group_people(_event_id)`: `id`, the name parts and `avatar_url` of the
-  group's non-pending members, `profiles.is_unlisted` ones included. **This is
-  the one release of a hidden person's name to their group**: the `profiles`
-  policy returns whole rows, so it stays as it is and still returns none of
-  theirs. `family_id` is null for a hidden person, so nothing ties them to a
+  group's non-pending members, `profiles.is_unlisted` ones included. Who they
+  are comes from `named_group_members()`, the rule it shares with
+  [`hidden_group_people()`](#hidden-people-in-their-groups--definer-function-bypass-surfaces).
+  `family_id` is null for a hidden person, so nothing ties them to a
   household or says they are hidden. It says nothing about who answered; the
   `rsvps` policy decides that. Someone who left the group or became pending is
   not in it.
@@ -1102,6 +1104,35 @@ else, and are revoked from `public` and `anon` and granted to `authenticated`.
   because a host cannot read whether a hidden person is a child.
 
 Pinned by `supabase/tests/event_attendee_list_suite.sql`.
+
+## Hidden people in their groups — definer-function bypass surfaces
+
+`20261231150000_hidden_people_in_groups.sql` releases the name and photo of a
+person hidden from the directory (`profiles.is_unlisted`) to the people who share
+a group with them. The `profiles` policy returns whole rows, so it stays closed
+to them. All three functions are `stable`, set `search_path = ''`, write
+nothing, and take the org and the caller from `app_request_org_id()` and
+`auth.uid()`, never from a parameter.
+
+- `named_group_members(_profile_id, _group_id)`: **the one rule.** The pairs of
+  group and person for the groups the caller is in, in their own org, when
+  neither the caller nor the other person is pending. Its arguments only narrow
+  the result. EXECUTE: no client role; the definer functions below,
+  `event_group_people()` and `content_report()` call it.
+- `hidden_group_people()`: for each hidden person in those pairs, `id`, the name
+  parts, `avatar_url`, `has_login` and the ids of the groups the two share, the
+  caller included when hidden. It names no other group, and returns no
+  household, gender, title, role or contact detail. `has_login` is there because
+  the menu on their page depends on it. EXECUTE: `authenticated` only.
+- `prayer_request_hidden_author(_request_id)`: the author of a request posted by
+  name, when they are hidden, the rule names them to the caller, and
+  `prayer_request_admits_reader()` lets the caller read the request; NULL
+  otherwise, and always for an anonymous request. `prayer_wall` calls it for
+  `hidden_author_id`. EXECUTE: `authenticated` only; revoked from `service_role`
+  like `prayer_request_visible_author()`.
+
+Pinned by `supabase/tests/hidden_group_people_suite.sql` and
+`supabase/tests/prayer_anonymity_suite.sql`.
 
 ## Team permissions — definer-function bypass surfaces
 
@@ -2411,7 +2442,7 @@ reported row or the report row, and is checked against the caller's own.
 | Function | Who | Tenant anchor and checks |
 |---|---|---|
 | `content_report_file(_reporter, _kind, _target_id, _note)` | nobody directly (revoked from `authenticated` too); called only by the two below | the reported row's own `org_id`; `_reporter` must be a member or church admin of that org (`CR006`), and not the row's named writer or the profile itself (`CR004`). The copy is read from the row, never sent by a client. One report per reporter per row |
-| `content_report(_kind, _target_id, _note)` | `authenticated`, for announcement comments and profiles | the row must carry `app_current_org_id()` and pass the same read test the caller's read policy uses (the announcement's, or the directory's); otherwise `CR006`, the same as a missing row. Prayer kinds raise `CR005` |
+| `content_report(_kind, _target_id, _note)` | `authenticated`, for announcement comments and profiles | the row must carry `app_current_org_id()` and pass the same read test the caller's read policy uses (the announcement's, or the directory's), or for a profile share a group with the caller under `named_group_members()`, which a hidden person's does; otherwise `CR006`, the same as a missing row. Prayer kinds raise `CR005` |
 | `prayer_content_report(_reporter, _kind, _target_id, _note)` | `service_role` only, from `app/api/reports/route.ts` | the reported row's own `org_id`, as `content_report_file()` checks. The route first reads the row on the request client and refuses the caller's own anonymous request or hidden-name comment by its keyed hash, which the database can't compute |
 | `content_report_dismiss(_report_id)` | `authenticated`; church admins only (`CR003`) | the report row's `org_id` must be `app_current_org_id()`; a report in another church, closed or missing is `CR006`, checked by `row_count` |
 | `content_report_delete(_report_id)` | `authenticated`; church admins only (`CR003`) | the report row's `org_id` must be `app_current_org_id()` (`CR006`); deletes the reported prayer request, prayer comment or announcement comment, or clears a profile's photo, only `where org_id = ` that org, and closes every open report on that row. A photo is cleared only while it is still the reported one: the same URL and, for the profile's own object, the same `storage.objects.version` the report recorded, so a new upload to the same key is never taken. Returns the cleared photo's URL only when `profile_photo_key()` finds it under `<org_id>/profiles/<reported profile id>/`, so `app/api/admin/reports/content/[id]/delete/route.ts` removes the file with `removeAvatarObjects()`, under the org from `resolveRequestOrgId()` and only below that org's `profiles/` folder; a URL naming any other object is cleared from the profile and the file stays |

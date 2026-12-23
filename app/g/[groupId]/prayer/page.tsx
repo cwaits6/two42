@@ -10,6 +10,8 @@ import { logError } from "@/lib/log";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { loadPrayerKeys } from "@/lib/prayer/keys";
 import { readPrayerBoard } from "@/lib/prayer/board";
+import { withHiddenWriter } from "@/lib/prayer/comments";
+import { withHiddenAuthor } from "@/lib/prayer/wallRow";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -56,7 +58,10 @@ export default async function PrayerPage({
       </PageContainer>
     );
   }
-  const wallRows = board.requests;
+  const wallRows = board.requests.map(withHiddenAuthor);
+  const comments =
+    board.comments &&
+    Object.fromEntries(Object.entries(board.comments).map(([id, thread]) => [id, thread.map(withHiddenWriter)]));
 
   // Private buckets: exchange stored avatar URLs for signed URLs
   // before the wall rows and the composer's "me" reach client renders.
@@ -83,7 +88,7 @@ export default async function PrayerPage({
         group={{ id: group.id, name: group.name }}
         prayerTeam={prayerTeam === "unavailable" || prayerTeam === null ? prayerTeam : { name: prayerTeam.name }}
         timeZone={timeZone}
-        initialComments={board.comments}
+        initialComments={comments}
       />
     </PageContainer>
   );

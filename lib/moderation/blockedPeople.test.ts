@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { listBlockedPeople, readBlockedIds } from "./blockedPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 
@@ -45,17 +46,19 @@ describe("readBlockedIds", () => {
 });
 
 describe("listBlockedPeople", () => {
-  it("names each blocked person without reading an address", async () => {
+  it("names each blocked person, hidden or not, without reading an address", async () => {
     const calls: unknown[][] = [];
     const person = { first_name: "Ana", last_name: "Okafor", preferred_name: null, suffix: null };
     const people = await listBlockedPeople(
-      client({ data: [{ blocked_id: "p2", person }, { blocked_id: "p3", person: null }], error: null }, calls),
+      client({ data: [{ blocked_id: "p2", person }, { blocked_id: "p3", person: null }, { blocked_id: "p4", person: null }], error: null }, calls),
       ORG,
       "me",
+      [hiddenPerson("p4")],
     );
     expect(people).toEqual([
       { id: "p2", person },
       { id: "p3", person: null },
+      { id: "p4", person: expect.objectContaining({ first_name: "Hana", last_name: "Hidden" }) },
     ]);
     expect(calls).toContainEqual(["eq", "org_id", ORG]);
     expect(String(calls.find((c) => c[0] === "select")?.[1])).not.toContain("email");
@@ -64,13 +67,14 @@ describe("listBlockedPeople", () => {
   it("lists every blocked person past the row cap, newest first", async () => {
     const calls: unknown[][] = [];
     const rows = Array.from({ length: 1001 }, (_, i) => ({ blocked_id: `p${i}`, person: null }));
-    expect(await listBlockedPeople(client({ data: rows, error: null }, calls), ORG, "me")).toHaveLength(1001);
+    expect(await listBlockedPeople(client({ data: rows, error: null }, calls), ORG, "me", [])).toHaveLength(1001);
     expect(calls).toContainEqual(["order", "created_at", { ascending: false }]);
     expect(calls).toContainEqual(["order", "blocked_id"]);
   });
 
   it("returns null when the read fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await listBlockedPeople(client({ data: null, error: { message: "boom" } }, []), ORG, "me")).toBeNull();
+    expect(await listBlockedPeople(client({ data: null, error: { message: "boom" } }, []), ORG, "me", [])).toBeNull();
+    expect(await listBlockedPeople(client({ data: [], error: null }, []), ORG, "me", null)).toBeNull();
   });
 });

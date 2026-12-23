@@ -35,6 +35,7 @@ function query(table: string) {
   return chain;
 }
 
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);

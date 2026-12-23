@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createClient = vi.fn();
 const createServiceClient = vi.fn();
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: () => createClient(),
   createServiceClient: () => createServiceClient(),

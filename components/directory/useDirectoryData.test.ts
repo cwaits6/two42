@@ -7,6 +7,7 @@
 // from — because a mis-indexed batch would render the wrong person's photo.
 
 import { describe, expect, it, vi } from "vitest";
+import { hiddenPerson } from "@/lib/people/testPeople";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 vi.mock("@/lib/storage/upload", () => ({
@@ -128,5 +129,16 @@ describe("signDirectoryUrls", () => {
     const result = await signDirectoryUrls([], []);
     expect(result.members).toEqual([]);
     expect(result.families).toEqual([]);
+  });
+
+  it("signs a hidden person's photo in the same batch, without shifting anyone else's", async () => {
+    const signed = await signDirectoryUrls(
+      [member("m1", "url-m1")],
+      [family("f1", "url-f1", [], [])],
+      [hiddenPerson("h1", { avatar_url: "url-h1" }), hiddenPerson("h2")],
+    );
+    expect(signed.members[0].avatar_url).toBe("signed:url-m1");
+    expect(signed.families[0].photo_url).toBe("signed:url-f1");
+    expect(signed.hidden.map((p) => p.avatar_url)).toEqual(["signed:url-h1", null]);
   });
 });

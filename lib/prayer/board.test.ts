@@ -45,6 +45,7 @@ function chain(source: string, table: string, rows: () => unknown[]) {
   return c;
 }
 
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) =>

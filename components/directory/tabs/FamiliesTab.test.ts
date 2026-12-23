@@ -66,9 +66,11 @@ const inMiller = { id: "in-miller", first_name: "Ben", last_name: "Miller", fami
 // One value across renders, as the provider gives.
 const directory = {
   members: [],
+  listedMembers: [],
   families: [family, mockingham, hidden],
   memberships: [{ id: "g" }],
   profileMap: { [solo.id]: solo, [inMiller.id]: inMiller },
+  listedProfileMap: { [solo.id]: solo, [inMiller.id]: inMiller },
   familyMap: { [family.id]: family, [mockingham.id]: mockingham },
   basePath: "/directory",
   loading: false,
@@ -228,5 +230,20 @@ describe("FamiliesTab and people hidden from the directory", () => {
   it("leaves out a household whose people are all hidden", async () => {
     await open("");
     expect(host.textContent).not.toContain("Quietly");
+  });
+});
+
+describe("FamiliesTab and hidden people", () => {
+  it("does not list someone hidden as a person with no household", async () => {
+    const hana = { ...solo, id: "hana", first_name: "Hana", last_name: "Hidden", hidden: true } as DirectoryProfile;
+    const before = { members: directory.members, listedMembers: directory.listedMembers };
+    Object.assign(directory, { members: [solo, hana], listedMembers: [solo] });
+    try {
+      await open("");
+      expect(host.textContent).toContain("Ava Sampleton");
+      expect(host.textContent).not.toContain("Hana");
+    } finally {
+      Object.assign(directory, before);
+    }
   });
 });

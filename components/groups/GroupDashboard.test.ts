@@ -62,6 +62,7 @@ function rpc(fn: string) {
   return read;
 }
 
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query, rpc }) }));
 // The church's switch is read from the caller's own organizations row, which has no org_id to filter on.

@@ -348,6 +348,17 @@ describe("ProfileForm inline errors", () => {
     expect(document.body.textContent).not.toContain("Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves.");
   });
 
+  it("says what the directory setting leaves visible, in the words for whose profile it is", async () => {
+    await mount();
+    expect(document.body.textContent).toContain("Hide my details from the directory");
+    expect(document.body.textContent).toContain("People in your groups still see your name and photo");
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+    await mount({}, { editingOther: true });
+    expect(document.body.textContent).toContain("Hide details from the directory");
+    expect(document.body.textContent).toContain("People in their groups still see their name and photo");
+  });
+
   it("words the email setting for whoever the profile belongs to", async () => {
     await mount();
     expect(document.body.textContent).toContain("Hide my email from the directory");

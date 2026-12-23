@@ -23,6 +23,7 @@ describe("loadGroupHomeReads", () => {
       userId: "me",
       timeZone: "America/New_York",
       now: new Date("2026-06-01T12:00:00Z"),
+      hiddenPeople: [],
     });
 
     expect(reads.roster).toHaveLength(1001);

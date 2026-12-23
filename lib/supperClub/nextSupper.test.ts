@@ -6,6 +6,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import type { HiddenPerson } from "@/lib/people/hiddenPeople";
+import { hiddenPerson } from "@/lib/people/testPeople";
 
 vi.mock("@/lib/log", () => ({ logError: () => {}, logWarn: () => {}, stepOf: (s: string) => s }));
 
@@ -111,8 +113,8 @@ function fakeClient(rows: Record<string, Row[]>, failing?: string) {
   } as unknown as SupabaseClient<Database>;
 }
 
-const load = (rows: Record<string, Row[]>, failing?: string) =>
-  loadNextSupper(fakeClient(rows, failing), { orgId: ORG, groupId: "g1", userId: "me", now: NOW });
+const load = (rows: Record<string, Row[]>, failing?: string, hiddenPeople: HiddenPerson[] | null = []) =>
+  loadNextSupper(fakeClient(rows, failing), { orgId: ORG, groupId: "g1", userId: "me", now: NOW, hiddenPeople });
 
 describe("loadNextSupper", () => {
   it("is the soonest supper still to come at the member's table, with its host, address, reply and what they bring", async () => {
@@ -127,6 +129,13 @@ describe("loadNextSupper", () => {
         bringing: "Dessert",
       },
     });
+  });
+
+  it("names a hidden host, and is unavailable when hidden people couldn't be read", async () => {
+    const rows = seed();
+    rows.profiles = rows.profiles.filter((p) => p.id !== "chloe");
+    expect((await load(rows, undefined, [hiddenPerson("chloe")]))?.supper?.hostNames).toBe("Henry and Hana");
+    expect(await load(rows, undefined, null)).toBeNull();
   });
 
   it("tells the host it's theirs, with no list of what to bring", async () => {

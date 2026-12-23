@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
 import { ensureGroupCalendar } from "@/lib/groups/calendar";
 import { getGroupMemberships } from "@/lib/groups/server";
+import { inGroup } from "@/lib/people/hiddenPeople";
+import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { STORED_MEMBER_ROLES } from "@/lib/roles";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
@@ -29,7 +31,10 @@ async function listedLeaders(
   return new Set((data ?? []).map((row) => row.profile_id));
 }
 
-/** Null when the read failed. */
+/**
+ * Null when the read failed. The caller can't read the profile of someone
+ * hidden, so those are counted from the hidden people of this group.
+ */
 async function allAreMembers(
   supabase: RequestClient,
   orgId: string,
@@ -37,15 +42,19 @@ async function allAreMembers(
   profileIds: string[],
 ): Promise<boolean | null> {
   if (profileIds.length === 0) return true;
-  const { data, error } = await supabase
-    .from("group_members")
-    .select("profile_id, profiles!inner(role)")
-    .eq("org_id", orgId)
-    .eq("group_id", groupId)
-    .in("profile_id", profileIds)
-    .in("profiles.role", STORED_MEMBER_ROLES);
-  if (error) return null;
-  return (data ?? []).length === profileIds.length;
+  const [{ data, error }, hiddenPeople] = await Promise.all([
+    supabase
+      .from("group_members")
+      .select("profile_id, profiles!inner(role)")
+      .eq("org_id", orgId)
+      .eq("group_id", groupId)
+      .in("profile_id", profileIds)
+      .in("profiles.role", STORED_MEMBER_ROLES),
+    readHiddenPeople(),
+  ]);
+  if (error || !hiddenPeople) return null;
+  const members = new Set([...(data ?? []).map((m) => m.profile_id), ...inGroup(hiddenPeople, groupId).map((p) => p.id)]);
+  return profileIds.every((id) => members.has(id));
 }
 
 /** A blank field on an addition means "nothing entered", not "clear what is saved". */
