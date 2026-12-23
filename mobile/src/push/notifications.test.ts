@@ -87,9 +87,9 @@ describe("syncRegistration", () => {
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
   });
 
-  it("leaves the saved token unread in a build with no push devices", async () => {
-    allow("denied");
+  it("asks the phone nothing in a build with no push devices", async () => {
     await expect(syncRegistration(null)).resolves.toBe("off");
+    expect(notifications.getPermissionsAsync).not.toHaveBeenCalled();
     expect(store.getItemAsync).not.toHaveBeenCalled();
   });
 

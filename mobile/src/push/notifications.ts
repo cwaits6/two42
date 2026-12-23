@@ -108,8 +108,8 @@ export function registerIfAllowed(push: PushDevices | null): Promise<Registratio
  * and pauses it once they are off, so what would have come here can go by email. For each launch and return.
  */
 export async function syncRegistration(push: PushDevices | null): Promise<Registration> {
-  if ((await permission()) === "granted") return registerIfAllowed(push);
   if (!push) return "off";
+  if ((await permission()) === "granted") return registerIfAllowed(push);
   const token = await registeredToken();
   if (!token || stopping) return "off";
   const pausing = push.pause(token).then((): Registration => "off");
