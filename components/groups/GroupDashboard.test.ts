@@ -8,6 +8,7 @@ import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import { testKeys } from "@/lib/prayer/testKeys";
+import { placeLines, spotsLine, type DateSpots } from "@/lib/events/spots";
 
 type Read = { data: unknown; error: { code: string; message: string } | null; count?: number };
 
@@ -436,6 +437,36 @@ describe("GroupDashboard", () => {
       expect.objectContaining({ eventId: "e2", occurrenceDate: "2026-11-07", currentStatus: "yes", tone: "quiet" }),
     ]);
     expect(texts(tree).join("")).toContain("5:30 PM · The Okafors' home");
+  });
+
+  it("shows a full date's spots and the member's place on its waiting list", async () => {
+    reads.events = { data: [{ ...oneTimeEvent, spot_limit: 1, reply_by: null }], error: null };
+    reads.rsvps = {
+      data: [{ event_id: "e2", user_id: "user-1", status: "yes", occurrence_date: "2026-11-07", waiting_order: 4 }],
+      error: null,
+    };
+    reads.event_spots = { data: [{ event_id: "e2", occurrence_date: "2026-11-07", taken: 1, waiting: 1 }], error: null };
+    reads.my_waiting_positions = {
+      data: [{ event_id: "e2", occurrence_date: "2026-11-07", profile_id: "user-1", first_name: "Ann", position: 1, from_series: false }],
+      error: null,
+    };
+
+    const [{ isWaiting, spots }] = propsOf<{ isWaiting: boolean; spots: DateSpots }>(await render(), RsvpControl);
+
+    expect(isWaiting).toBe(true);
+    expect(spotsLine(spots.left!)).toBe("Full");
+    expect(placeLines(spots, { status: "yes", isWaiting }, "user-1").own).toBe("You're number 1 on the waiting list.");
+  });
+
+  it("keeps a closed date open to someone with Manage calendar, and asks who else hosts it", async () => {
+    reads.events = { data: [{ ...oneTimeEvent, spot_limit: null, reply_by: "2026-11-02T14:00:00Z" }], error: null };
+    reads.can_manage_event = { data: false, error: null };
+    const spotsFor = async (group: ActiveGroup) => propsOf<{ spots: DateSpots }>(await render(group), RsvpControl)[0].spots;
+
+    expect(await spotsFor(LEADER)).toMatchObject({ closed: true, isHost: true });
+    expect(await spotsFor(MEMBER)).toMatchObject({ closed: true, isHost: false });
+    reads.can_manage_event = { data: true, error: null };
+    expect(await spotsFor(MEMBER)).toMatchObject({ closed: true, isHost: true });
   });
 
   it("opens the event's page on Going where Going needs its form, or where that can't be read", async () => {

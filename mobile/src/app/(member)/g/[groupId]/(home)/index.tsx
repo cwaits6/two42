@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Alert, AppState, StyleSheet } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
@@ -10,7 +10,7 @@ import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyCha
 import { useServingChanges } from "@/member/servingChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { withTap } from "@/screens/calendar/goingTap";
-import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
+import { buildGroupHome, isLimited, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
 import { NoticeCard } from "@/screens/home/NoticeCard";
 import { StartingNow } from "@/screens/home/StartingNow";
@@ -88,6 +88,7 @@ function GroupHome() {
     "/g/[groupId]",
   );
   const reads = state.status === "ready" ? state.data : null;
+  const self = useId();
   const home = useMemo(
     () => (reads ? buildGroupHome(reads, { groupId: group.groupId, userId: viewer.userId, timeZone: viewer.timeZone, now }) : null),
     [reads, group.groupId, viewer.userId, viewer.timeZone, now],
@@ -111,6 +112,11 @@ function GroupHome() {
   // A reply saved here or on the event's page reaches the rows the same way.
   useReplyChanges((change) => {
     const { status } = change;
+    if (isLimited(reads?.events ?? null, change.eventId)) {
+      // The row that saved it here reads Home again itself.
+      if (change.from !== self) refresh();
+      return;
+    }
     if (status === undefined) return;
     updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, status) } : held));
   });
@@ -143,12 +149,20 @@ function GroupHome() {
       return open({ app: withTap(row.page, Date.now()) });
     }
     const result = await queueReplySave(row, () => backend.setReply(viewer, row.event, next));
-    setSaving(replyId(row), false);
-    if (!result.ok) {
-      Alert.alert("Not saved", result.message);
-      return;
+    const change = { eventId: row.eventId, date: row.date, status: next, from: self };
+    if (result.ok) publishReply(change);
+    // Only a new read tells a spot from the waiting list, or shows the limit or the closed replies that refused it.
+    if (row.spots.limited || row.spots.replyBy) {
+      try {
+        const read = await backend.groupHome(viewer, group.groupId);
+        updateData(() => read);
+      } catch {
+        // The answer shown is out of date now, so Home loads afresh and says so if it can't.
+        reload();
+      }
     }
-    publishReply({ eventId: row.eventId, date: row.date, status: next });
+    setSaving(replyId(row), false);
+    if (!result.ok) Alert.alert("Not saved", result.message);
   }
 
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);

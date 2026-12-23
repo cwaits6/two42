@@ -6,7 +6,9 @@ import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Card, styles as cardStyles } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
+import { AnswerPlace, SpotFacts } from "./AnswerStatus";
 import { ListReply } from "./ListReply";
+import type { RowReply } from "./listReplies";
 
 /**
  * A date in the List: its title, time and place open the event, and under
@@ -29,7 +31,7 @@ export function ListRow({
   selected?: boolean;
   onPress: () => void;
   /** Null when the date takes no replies. */
-  reply: { status: RsvpStatus | null; busy: boolean; onChoose: (status: RsvpStatus) => void } | null;
+  reply: (RowReply & { busy: boolean; onChoose: (status: RsvpStatus) => void }) | null;
   testID?: string;
 }) {
   const summary = eventSummary(event, zone);
@@ -49,7 +51,9 @@ export function ListRow({
       </Pressable>
       {reply ? (
         <View style={styles.reply}>
-          <ListReply status={reply.status} busy={reply.busy} onChoose={reply.onChoose} />
+          <SpotFacts spots={reply.spots} />
+          <ListReply status={reply.status} busy={reply.busy} off={reply.off} onChoose={reply.onChoose} />
+          <AnswerPlace lines={reply.place} />
         </View>
       ) : null}
     </Card>
@@ -59,5 +63,5 @@ export function ListRow({
 const styles = StyleSheet.create({
   card: { padding: 0, gap: 0, overflow: "hidden" },
   open: { minHeight: MIN_TARGET, padding: space.lg, gap: 2, justifyContent: "center" },
-  reply: { paddingHorizontal: space.lg, paddingBottom: space.lg },
+  reply: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.lg },
 });

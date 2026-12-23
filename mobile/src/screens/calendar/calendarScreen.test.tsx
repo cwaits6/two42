@@ -33,7 +33,7 @@ jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGro
 jest.mock("@/shared/store", () => ({ ...jest.requireActual("@/shared/store"), useStore: () => mockAll }));
 jest.mock("@/services", () => ({
   activeGroup: { allGroups: {} },
-  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), setReply: jest.fn() },
+  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), listSpots: jest.fn(async () => ({ settings: {}, read: { spots: [], positions: [], hostedIds: [] } })), setReply: jest.fn() },
 }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,

@@ -212,6 +212,46 @@ ${button(opts.eventUrl, "View event", opts.accent)}`,
   };
 }
 
+/** To someone who moved in from a waiting list, or to the household of someone without an account who did. */
+export function spotNoticeEmail(opts: {
+  orgName: string;
+  accent: string;
+  /** The recipient's own name, whoever moved in. */
+  name: string | null;
+  /** Who moved in: the recipient, or someone of their household by first name, null with none on record. */
+  moved: "recipient" | { firstName: string | null };
+  title: string;
+  dateLabel: string;
+  eventUrl: string;
+}): RenderedEmail {
+  const room = `There&#39;s now room at ${strong(opts.title)} on ${escapeHtml(opts.dateLabel)}`;
+  let headline: string;
+  let subject: string;
+  let body: string;
+  if (opts.moved === "recipient") {
+    headline = "You're off the waiting list";
+    subject = `${headline}: you're going to ${opts.title}`;
+    body = `${room}, so you&#39;re going. If you can&#39;t come, change your answer.`;
+  } else {
+    const { firstName } = opts.moved;
+    headline = `${firstName ?? "Someone in your household"} is off the waiting list`;
+    subject = `${headline}: they're going to ${opts.title}`;
+    body = firstName
+      ? `${room}, so ${escapeHtml(firstName)} is going. If ${escapeHtml(firstName)} can&#39;t come, change their answer.`
+      : `${room}, so someone in your household is going. If they can&#39;t come, change their answer.`;
+  }
+  return {
+    subject,
+    html: emailLayout(
+      opts.orgName,
+      `${heading(headline)}
+${paragraph(greeting(opts.name))}
+${paragraph(body)}
+${button(opts.eventUrl, "Open event", opts.accent)}`,
+    ),
+  };
+}
+
 export function supperReminderEmail(opts: {
   orgName: string;
   accent: string;

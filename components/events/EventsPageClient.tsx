@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Event } from "@/lib/types";
 import type { ReplyRow } from "@/lib/events/replies";
+import type { SpotsRead } from "@/lib/events/spots";
 
 export type CalendarGroup = {
   id: string;
@@ -47,6 +48,8 @@ interface EventsPageClientProps {
   replies: ReplyRow[];
   /** The events whose quick Going opens their page; null when they couldn't be read. */
   formEventIds: readonly string[] | null;
+  spotsRead: SpotsRead;
+  readAt: string;
   userId: string;
   /** The org's zone, resolved by the server; every view formats in it. */
   timeZone: string;
@@ -65,7 +68,16 @@ async function requestToken(): Promise<TokenResult> {
   }
 }
 
-export function EventsPageClient({ groups, allEvents, replies, formEventIds, userId, timeZone }: EventsPageClientProps) {
+export function EventsPageClient({
+  groups,
+  allEvents,
+  replies,
+  formEventIds,
+  spotsRead,
+  readAt,
+  userId,
+  timeZone,
+}: EventsPageClientProps) {
   const router = useRouter();
   const [viewState, dispatch] = useReducer(
     calendarViewReducer,
@@ -117,7 +129,7 @@ export function EventsPageClient({ groups, allEvents, replies, formEventIds, use
     );
   }
 
-  const seriesMeetings = useMemo(
+  const seriesById = useMemo(
     () => new Map(allEvents.map((e) => [e.id, e])),
     [allEvents]
   );
@@ -300,11 +312,13 @@ export function EventsPageClient({ groups, allEvents, replies, formEventIds, use
           events={upcomingVisible}
           replies={replies}
           formEventIds={formEventIds}
+          spotsRead={spotsRead}
+          readAt={readAt}
           userId={userId}
           createHref={listCreateHref}
           timeZone={timeZone}
           viewSwitch={viewSwitch}
-          seriesMeetings={seriesMeetings}
+          seriesById={seriesById}
         />
       )}
 

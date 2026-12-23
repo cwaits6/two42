@@ -67,3 +67,20 @@ describe("NotesAndAnswers", () => {
     expect(render([], false, details).innerHTML).toBe("");
   });
 });
+
+describe("NotesAndAnswers and the waiting list", () => {
+  it("shows a waiting person's choice, and never No answer for one who gave none", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderToStaticMarkup(
+      createElement(NotesAndAnswers, {
+        asks: { questions: [MEAL], foodNeeds: false },
+        details: { ...NO_HOST_DETAILS, choices: [{ profile_id: "Ada", question_id: "meal", choice_id: "chi" }] },
+        lists: { going: list(), maybe: list(), no: list(), noReply: list() },
+        waiting: { size: 1, entries: [{ key: "a", number: 1, people: [ADA, BEN], counts: null }] },
+        everyone: [ADA, BEN],
+      }),
+    );
+    expect(root.textContent).toContain("Ada Stone: Chicken");
+    expect(root.textContent).not.toContain("No answer");
+  });
+});

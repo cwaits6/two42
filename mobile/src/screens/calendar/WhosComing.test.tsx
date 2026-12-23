@@ -241,3 +241,36 @@ describe("Who's coming for a host", () => {
     expect(screen.queryByTestId("attendees-No reply yet")).toBeNull();
   });
 });
+
+describe("the waiting list", () => {
+  it("holds a member who waits, and Going doesn't", () => {
+    const read = replies({ going: 1, goingNames: [person("u2", "Ada", "Stone")], mine: "yes", waitingIds: ["u1"] });
+    expect(comingLists(read, viewer).going.map((p) => p.id)).toEqual(["u2"]);
+    expect(comingLists({ ...read, waitingIds: [] }, viewer).going.map((p) => p.id)).toEqual(["u2", "u1"]);
+  });
+
+  it("lists the answers in order, apart from who's going, and counts the ones with nobody to name", async () => {
+    await render(
+      <WhosComing
+        viewer={viewer}
+        replies={replies({
+          going: 1,
+          goingNames: [person("u2", "Ada", "Stone")],
+          waiting: {
+            size: 3,
+            entries: [
+              { key: "1-f", number: 1, people: [{ ...person("u3", "Ben", "Hart"), family_id: "f3" }, { ...person("u4", "Cy", "Hart"), family_id: "f3" }], counts: null },
+              { key: "3-u5", number: 3, people: [{ ...person("u5", "Dee", "Moss"), family_id: null }], counts: null },
+            ],
+          },
+        })}
+      />,
+    );
+    const list = within(screen.getByTestId("waiting-list"));
+    expect(list.getByText("Waiting list · 3")).toBeTruthy();
+    expect(list.getByText("1. Ben Hart, Cy Hart")).toBeTruthy();
+    expect(list.getByText("3. Dee Moss")).toBeTruthy();
+    expect(list.queryByText("Ada Stone")).toBeNull();
+    expect(screen.getByText("1 going")).toBeTruthy();
+  });
+});

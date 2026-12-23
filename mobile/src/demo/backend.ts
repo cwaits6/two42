@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 
 import type { AuthEvent, AuthPort } from "@/auth/session";
 import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
-import type { Backend } from "@/data/backend";
+import type { Backend, WriteResult } from "@/data/backend";
 import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import { hiddenDirectoryRow } from "@/data/hiddenPeople";
@@ -53,6 +53,7 @@ import {
 } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
 import { replyOpen } from "@/shared/replies";
+import { repliesClosed, waitingList, type SpotsRead } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
 
 import {
@@ -81,6 +82,7 @@ import { createDemoGroupSettingsStore } from "./groupSettings";
 import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoEventHosts } from "./eventHosts";
+import { createDemoSpots } from "./eventSpots";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
@@ -138,6 +140,8 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     meeting_lead_minutes: 15,
     reminder_days_before: 1,
     ask_food_needs: false,
+    spot_limit: null,
+    reply_by: null,
     ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   };
@@ -218,6 +222,28 @@ function seedEvents(): Event[] {
       others_limit: 3,
       ask_food_needs: true,
     }),
+    // Full, with two answers waiting: the seed has no event with a spot limit or a reply-by date either.
+    event({
+      id: CANOE,
+      group_id: GROUP_B,
+      title: "Canoe Trip",
+      description: "A morning on the water. Life jackets provided.",
+      location: "Sample Lake",
+      start_time: daysFromToday(5, "09:00"),
+      end_time: daysFromToday(5, "12:00"),
+      spot_limit: 3,
+      reply_by: daysFromToday(4, "17:00"),
+    }),
+    event({
+      id: CRAFTS,
+      group_id: GROUP_A,
+      title: "Craft Morning",
+      description: "Supplies are ordered by head count.",
+      location: "Room 242",
+      start_time: daysFromToday(6, "10:00"),
+      end_time: daysFromToday(6, "12:00"),
+      reply_by: daysFromToday(-1, "17:00"),
+    }),
     // Runs over three days around today, so Month and Week show one event on each day it covers.
     event({
       id: "e0000000-0000-0000-0000-000000000005",
@@ -236,6 +262,8 @@ const MEETING = "e0000000-0000-0000-0000-000000000001";
 const POTLUCK = "e0000000-0000-0000-0000-000000000003";
 const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 const DINNER = "e0000000-0000-0000-0000-00000000000b";
+const CANOE = "e0000000-0000-0000-0000-00000000000c";
+const CRAFTS = "e0000000-0000-0000-0000-00000000000d";
 const MEAL: EventQuestion = {
   id: "90000000-0000-0000-0000-000000000001",
   kind: "choice",
@@ -663,7 +691,7 @@ export function createDemoBackend(): Backend {
   const replyRows = (userId: string) =>
     [...(replies.get(userId) ?? [])].flatMap(([key, status]) => {
       const [event_id, occurrence_date] = key.split(":");
-      return status ? [{ event_id, user_id: userId, status, occurrence_date }] : [];
+      return status ? [{ event_id, user_id: userId, status, occurrence_date, waiting_order: spots.waitingOn(key).get(userId) ?? null }] : [];
     });
   /** Each household's head counts by date, under the date's reply id; a person with no household has their own. */
   const headCounts = new Map<string, Map<string, AnswerCounts>>();
@@ -883,15 +911,64 @@ export function createDemoBackend(): Backend {
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.series_occurrence_date ?? e.start_time, ZONE)}`;
-  /** Who is Going or Maybe on a date: three and two at the potluck, as the seed's rsvps insert sets them, and at the picnic, then what this phone saved. */
-  const repliesTo = (e: Event, date = replyId(e)) => {
+  /** Who said Going or Maybe to a date: three and two at the potluck, as the seed's rsvps insert sets them, and at the picnic, then what this phone saved. */
+  const saidTo = (e: Event, date = replyId(e)) => {
     const saved = new Map([...replies].flatMap(([id, held]) => (held.has(date) ? [[id, held.get(date) ?? null] as const] : [])));
     // Seeded names never repeat the member.
     const others = inGroup(e.group_id).filter((p) => p.relationship === "primary" && p.id !== state.session?.user.id);
     const seeded = (from: number, to: number) =>
-      e.id === POTLUCK || e.id === PICNIC || e.id === DINNER ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
+      [POTLUCK, PICNIC, DINNER, CANOE].includes(e.id) ? others.slice(from, to).map((p) => p.id).filter((id) => !saved.has(id)) : [];
     const savedBy = (status: RsvpStatus) => [...saved].filter(([, held]) => held === status).map(([id]) => id);
-    return { yes: [...seeded(0, 3), ...savedBy("yes")], maybe: [...seeded(3, 5), ...savedBy("maybe")] };
+    // Five at the canoe trip, two of them past its three spots.
+    const going = e.id === CANOE ? 5 : 3;
+    return { yes: [...seeded(0, going), ...savedBy("yes")], maybe: [...seeded(going, 5), ...savedBy("maybe")] };
+  };
+  const eventOf = (date: string) => events.find((e) => e.id === date.split(":")[0]);
+  const spots = createDemoSpots({
+    settings: (date) => eventOf(date) ?? { spot_limit: null, reply_by: null },
+    going: (date) => {
+      const e = eventOf(date);
+      return e ? saidTo(e, date).yes : [];
+    },
+    holderOf: (id) => setKey(id),
+    othersOf: (date, holder) => {
+      const e = eventOf(date);
+      const counts = e?.ask_head_counts && e.allow_others ? headCounts.get(date)?.get(holder) : undefined;
+      return counts ? counts.others_adults + counts.others_kids : 0;
+    },
+    seededWaiting: (date) => {
+      const e = eventOf(date);
+      return e?.id === CANOE ? saidTo(e, date).yes.slice(3, 5) : [];
+    },
+  });
+  /** The same with the waiting list told apart: `yes` is everyone with a spot. */
+  const repliesTo = (e: Event, date = replyId(e)) => {
+    const { yes, maybe } = saidTo(e, date);
+    const waiting = spots.waitingOn(date);
+    return { yes: yes.filter((id) => !waiting.has(id)), maybe, waiting };
+  };
+  /** The spots of every date someone is Going to, for the events in `roots`. */
+  const spotsFor = async (viewer: Viewer, roots: readonly Event[]): Promise<SpotsRead> => {
+    const limited = roots.filter((e) => e.spot_limit !== null);
+    const held = [...replies.values()].flatMap((dates) => [...dates.keys()]);
+    const dates = [...new Set([...limited.filter((e) => !e.recurrence_frequency).map((e) => replyId(e)), ...held])].filter((date) =>
+      limited.some((e) => date.startsWith(`${e.id}:`)),
+    );
+    const closing = roots.filter((e) => e.reply_by !== null);
+    const access = await Promise.all(closing.map((e) => eventHosts.eventAccess(viewer, e.group_id, e.id)));
+    return {
+      spots: dates.map((date) => {
+        const [event_id, occurrence_date] = date.split(":");
+        return { event_id, occurrence_date, taken: spots.taken(date), waiting: new Set(spots.waitingOn(date).values()).size };
+      }),
+      positions: dates.flatMap((date) => {
+        const [event_id, occurrence_date] = date.split(":");
+        return [...spots.positions(date)]
+          .filter(([id]) => setKey(id) === setKey(viewer.userId))
+          .map(([id, position]) => ({ event_id, occurrence_date, profile_id: id, first_name: named(id).first_name, position, from_series: false }));
+      }),
+      hostedIds: closing.filter((_, i) => access[i].canEdit).map((e) => e.id),
+    };
   };
   /**
    * What two of the people going to the dinner said, so a host sees it before anyone answers. Neither is
@@ -948,13 +1025,22 @@ export function createDemoBackend(): Backend {
   /** The date's head counts as the database gives them: totals for everyone, childcare and each household's set for a host. */
   const headCountsFor = (e: Event, settings: HeadCountSettings, viewerId: string, host: boolean): ReplySummary["headCounts"] => {
     if (!settings.ask_head_counts) return undefined;
-    const { yes } = repliesTo(e);
+    const { yes, waiting } = repliesTo(e);
     const sets = [...setsFor(e)].map(([key, counts]) => {
-      const own = yes.filter((id) => setKey(id) === key);
+      const placed = yes.filter((id) => setKey(id) === key);
+      const queued = [...waiting.keys()].filter((id) => setKey(id) === key);
+      const own = placed.length > 0 ? placed : queued;
       const family = key === viewerId || own.includes(key) ? null : key;
-      return { going: own, key, row: { ...counts, family_id: family, profile_id: family ? null : key }, shown: shownCounts(counts, settings, own.filter(isKid).length) };
+      return {
+        going: own,
+        key,
+        row: { ...counts, family_id: family, profile_id: family ? null : key },
+        shown: shownCounts(counts, settings, own.filter(isKid).length),
+        waiting_order: placed.length > 0 ? null : Math.min(...queued.map((id) => waiting.get(id)!)),
+      };
     }).filter((set) => set.going.length > 0);
-    const sum = (of: (counts: AnswerCounts) => number) => sets.reduce((total, set) => total + of(set.shown), 0);
+    // A household still waiting brings nobody yet.
+    const sum = (of: (counts: AnswerCounts) => number) => sets.filter((set) => set.waiting_order === null).reduce((total, set) => total + of(set.shown), 0);
     const kids = yes.filter(isKid).length;
     return {
       totals: {
@@ -965,16 +1051,16 @@ export function createDemoBackend(): Backend {
       },
       own: sets.find((set) => set.key === setKey(viewerId))?.row ?? NO_COUNTS,
       sets: host
-        ? sets.flatMap(({ going, key, shown }) => {
+        ? sets.flatMap(({ going, key, shown, waiting_order }) => {
             const place = placeOf(e.group_id, key, going);
-            return place ? [{ ...place, ...shown }] : [];
+            return place ? [{ ...place, ...shown, waiting_order }] : [];
           })
         : [],
     };
   };
   /** Clears or lowers a household's set, and clears what was said, once its answers have changed, as the database does. */
-  const settle = (e: Event, holder: string, date = replyId(e), cleared: string[] = []) => {
-    const { yes, maybe } = repliesTo(e, date);
+  const settle = (e: Event, holder: string, date = replyId(e), cleared: readonly string[] = []) => {
+    const { yes, maybe } = saidTo(e, date);
     const no = [...replies].flatMap(([id, held]) => (held.get(date) === "no" ? [id] : []));
     const ids = [...new Set([...everyone().map((p) => p.id), ...cleared])].filter((id) => setKey(id) === holder);
     eventAnswers.settle(date, cleared, {
@@ -986,9 +1072,55 @@ export function createDemoBackend(): Backend {
     const held = date === replyId(e) ? setsFor(e) : headCounts.get(date);
     const counts = held?.get(holder);
     if (!held || !counts) return;
-    const going = repliesTo(e, date).yes.filter((other) => setKey(other) === holder);
+    const going = yes.filter((other) => setKey(other) === holder);
     if (going.length === 0) held.delete(holder);
     else held.set(holder, settledCounts(counts, going.length, going.filter(isKid).length));
+  };
+
+  /** One answer for each of `ids`, all saved or none, with a Going answer's counts. */
+  const saveFor = async (viewer: Viewer, e: Event, chosen: readonly string[], status: RsvpStatus | null, counts?: AnswerCounts): Promise<WriteResult> => {
+    const settings = events.find((row) => row.id === eventRootId(e)) ?? e;
+    const date = replyId(e);
+    const holder = setKey(viewer.userId);
+    const isHostsOwn =
+      repliesClosed(settings, new Date()) &&
+      chosen.includes(viewer.userId) &&
+      (await eventHosts.eventAccess(viewer, e.group_id, settings.id)).canEdit;
+    // After the reply-by date a host's Going or Maybe is for them alone.
+    const ids = isHostsOwn && (status === "yes" || status === "maybe") ? [viewer.userId] : chosen;
+    const { yes, maybe } = saidTo(e);
+    const held = (id: string): RsvpStatus | null =>
+      yes.includes(id) ? "yes" : maybe.includes(id) ? "maybe" : (replies.get(id)?.get(date) ?? null);
+    const stored = setsFor(e).get(holder) ?? NO_COUNTS;
+    const next = status === "yes" && counts ? { ...stored, ...askedCounts(counts, settings) } : stored;
+    if (status === "yes" && counts) {
+      const going = new Set([...yes.filter((id) => setKey(id) === holder), ...ids]);
+      const refused = countErrors(counts, stored, settings, [...going].filter(isKid).length);
+      const message = refused.others ?? refused.childcare;
+      if (message) return { ok: false, message };
+    }
+    const others = (set: AnswerCounts) => set.others_adults + set.others_kids;
+    const message = spots.refusal(date, {
+      ids,
+      next: status,
+      held,
+      holder,
+      counts: {
+        othersFrom: others(stored),
+        othersTo: others(next),
+        rises: others(next) > others(stored) || next.childcare_kids > stored.childcare_kids,
+      },
+      isHostsOwn,
+    });
+    if (message) return { ok: false, message };
+    const added = status === "yes" ? ids.filter((id) => held(id) !== "yes") : [];
+    // Read before the answers change, so the people added are placed behind those already waiting.
+    spots.waitingOn(date);
+    if (next !== stored) setsFor(e).set(holder, next);
+    for (const id of ids) saveReply(id, date, status);
+    settle(e, holder, date, status ? [] : ids);
+    spots.place(date, added);
+    return { ok: true };
   };
 
   // What this file holds per account. Runs first, while the account's profile still names its household.
@@ -1533,14 +1665,17 @@ export function createDemoBackend(): Backend {
             others_limit: series.others_limit,
             ask_childcare: series.ask_childcare,
             ask_food_needs: series.ask_food_needs,
+            spot_limit: series.spot_limit,
+            reply_by: series.reply_by,
           }
         : shown;
       const mine = replies.get(viewer.userId)?.get(replyId(shown)) ?? null;
-      const { yes, maybe } = repliesTo(shown);
-      const answers = new Map<string, { status: RsvpStatus }>([
-        ...[...replies].flatMap(([id, held]) => (held.get(replyId(shown)) === "no" ? [[id, { status: "no" }] as const] : [])),
-        ...yes.map((id) => [id, { status: "yes" }] as const),
-        ...maybe.map((id) => [id, { status: "maybe" }] as const),
+      const { yes, maybe, waiting } = repliesTo(shown);
+      const answers = new Map<string, { status: RsvpStatus; waiting_order: number | null }>([
+        ...[...replies].flatMap(([id, held]) => (held.get(replyId(shown)) === "no" ? [[id, { status: "no", waiting_order: null }] as const] : [])),
+        ...yes.map((id) => [id, { status: "yes", waiting_order: null }] as const),
+        ...[...waiting].map(([id, waiting_order]) => [id, { status: "yes", waiting_order }] as const),
+        ...maybe.map((id) => [id, { status: "maybe", waiting_order: null }] as const),
       ]);
       // As event_group_people() returns them: a hidden person's household is left out.
       const people = inGroup(groupId)
@@ -1579,6 +1714,11 @@ export function createDemoBackend(): Backend {
               }
             : null,
           mine,
+          spots: await spotsFor(viewer, [series ?? anchor]),
+          waitingIds: [...waiting.keys()].filter((id) => setKey(id) === setKey(viewer.userId)),
+          waiting: namesHidden
+            ? { size: new Set(waiting.values()).size, entries: [] }
+            : waitingList(answers, [...people].sort(byLastName), counted?.sets),
           household: (open ? householdIn(groupId, viewer.userId) : []).map((id) => ({
             id,
             ...named(id),
@@ -1606,9 +1746,7 @@ export function createDemoBackend(): Backend {
     },
 
     async setReply(viewer, e, status) {
-      saveReply(viewer.userId, replyId(e), status);
-      settle(e, setKey(viewer.userId), replyId(e), status ? [] : [viewer.userId]);
-      return { ok: true };
+      return saveFor(viewer, e, [viewer.userId], status);
     },
 
     async setHouseholdReply(viewer, e, profileIds, status, counts) {
@@ -1616,19 +1754,7 @@ export function createDemoBackend(): Backend {
       if (profileIds.length === 0 || profileIds.some((id) => !offered.includes(id))) {
         return { ok: false, message: "Couldn't save your reply. Try again." };
       }
-      const settings = events.find((row) => row.id === (e.series_id ?? e.id)) ?? e;
-      if (status === "yes" && counts) {
-        const held = setsFor(e);
-        const stored = held.get(setKey(viewer.userId)) ?? NO_COUNTS;
-        const going = new Set([...repliesTo(e).yes.filter((id) => setKey(id) === setKey(viewer.userId)), ...profileIds]);
-        const refused = countErrors(counts, stored, settings, [...going].filter(isKid).length);
-        const message = refused.others ?? refused.childcare;
-        if (message) return { ok: false, message };
-        held.set(setKey(viewer.userId), { ...stored, ...askedCounts(counts, settings) });
-      }
-      for (const id of profileIds) saveReply(id, replyId(e), status);
-      settle(e, setKey(viewer.userId), replyId(e), status ? [] : profileIds);
-      return { ok: true };
+      return saveFor(viewer, e, profileIds, status, counts);
     },
 
     async saveAnswer(viewer, e, profileIds, status, form) {
@@ -1647,6 +1773,14 @@ export function createDemoBackend(): Backend {
 
     async formEventIds(_viewer, groupIds) {
       return formEventIds(groupIds);
+    },
+
+    async listSpots(viewer, dates) {
+      const roots = events.filter((e) => dates.some((date) => eventRootId(date) === e.id));
+      return {
+        settings: Object.fromEntries(roots.map(({ id, spot_limit, reply_by }) => [id, { spot_limit, reply_by }])),
+        read: await spotsFor(viewer, roots),
+      };
     },
 
     async ownReplies(viewer) {
@@ -2065,6 +2199,7 @@ export function createDemoBackend(): Backend {
         events: events.filter((e) => e.group_id === groupId),
         rsvps: replyRows(viewer.userId),
         formEventIds: formEventIds([groupId]),
+        spots: await spotsFor(viewer, events.filter((e) => e.group_id === groupId && !e.series_id)),
         lessonCount: fixtures ? 1 : 0,
         people: directory.people.map((p) =>
           p.id === fixtures?.birthday ? { ...p, birth_month: birthday.month, birth_day: birthday.day } : p,

@@ -119,7 +119,7 @@ export async function loadGroupHomeReads(
     /** The viewer's hidden_group_people(); null when they couldn't be read. */
     hiddenPeople: HiddenPerson[] | null;
   },
-): Promise<Omit<GroupHomeReads, "formEventIds">> {
+): Promise<Omit<GroupHomeReads, "formEventIds" | "spotsRead">> {
   const { orgId, groupId, isLeader, userId, timeZone, now, hiddenPeople } = opts;
   const hidden = hiddenById(hiddenPeople ?? []);
   const prayerKeys = loadPrayerKeys();

@@ -45,12 +45,14 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     async () => {
       // A failed reply read fails the list: it must not pass for the member having answered nothing.
-      const [events, replies, formEventIds] = await Promise.all([
-        readUpcomingAcross(backend, viewer, groups),
+      const upcoming = readUpcomingAcross(backend, viewer, groups);
+      const [events, spots, replies, formEventIds] = await Promise.all([
+        upcoming,
+        upcoming.then((dates) => backend.listSpots(viewer, dates)),
         backend.ownReplies(viewer),
         backend.formEventIds(viewer, groups.map((group) => group.groupId)),
       ]);
-      return { events, replies, formEventIds };
+      return { events, spots, replies, formEventIds };
     },
     [viewer.userId, groups.map((g) => g.groupId).join(",")],
     "/g/[groupId]/calendar",
@@ -60,6 +62,9 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const [shown, setShown] = useState(PAGE);
   const [saving, setSaving] = useState<ReadonlyMap<string, RsvpStatus | null>>(new Map());
   const data = state.status === "ready" ? state.data : null;
+  // The focus callback keeps the first render's readReplies, so it reads the loaded events from here.
+  const loadedEvents = useRef(data?.events ?? []);
+  loadedEvents.current = data?.events ?? [];
   const events = data ? visibleEvents(data.events, visibleGroupIds) : [];
   const selection = useEventSelection(routeGroup.groupId, events, groups, data);
   const zone = viewer.timeZone;
@@ -74,31 +79,54 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   const dropped = useRef(false);
   // Reads can land out of order, so only the one begun last is used.
   const reads = useRef(0);
+  // Rows whose saved answer may be on a waiting list, which only the next read tells; each shows as saving until then.
+  const unread = useRef(new Set<string>());
+  const settle = (names: Iterable<string>) =>
+    setSaving((held) => {
+      const rest = new Map(held);
+      for (const name of names) rest.delete(name);
+      return rest;
+    });
+  const settleUnread = () => {
+    settle([...unread.current]);
+    unread.current.clear();
+  };
   function readReplies() {
     const began = writes.current;
     const read = ++reads.current;
-    backend.ownReplies(viewer).then(
-      (replies) => {
+    Promise.all([backend.ownReplies(viewer), backend.listSpots(viewer, loadedEvents.current)]).then(
+      ([replies, spots]) => {
         if (reads.current !== read) return;
-        if (writes.current === began) updateData((loaded) => ({ ...loaded, replies }));
-        else if (rowsSaving.current === 0) readReplies();
+        if (writes.current === began) {
+          updateData((loaded) => ({ ...loaded, replies, spots }));
+          settleUnread();
+        } else if (rowsSaving.current === 0) readReplies();
         else dropped.current = true;
       },
-      // The read logged its own failure; the rows keep the answers they show.
-      () => {},
+      // The read logged its own failure; the rows keep the answers they show, unless one of them is out of date.
+      () => {
+        if (reads.current !== read || unread.current.size === 0) return;
+        settleUnread();
+        reload();
+      },
     );
   }
-  function wrote() {
+  /** After a reply was saved or refused; `again` reads the replies and spots again whatever was dropped. */
+  function wrote({ again = false } = {}) {
     writes.current += 1;
+    if (again) dropped.current = true;
     if (!dropped.current || rowsSaving.current > 0) return;
     dropped.current = false;
     readReplies();
   }
+  const isLimited = (eventId: string) => data?.spots.settings[eventId]?.spot_limit != null;
   const self = useId();
   // A reply saved elsewhere on the phone, on Home or an event's page, shows on its row.
   useReplyChanges((change) => {
     const { status } = change;
-    if (change.from === self || status === undefined) return;
+    if (change.from === self) return;
+    if (isLimited(change.eventId)) return wrote({ again: true });
+    if (status === undefined) return;
     updateData((loaded) => ({
       ...loaded,
       replies: withReply(loaded.replies, { eventId: change.eventId, date: change.date, editedId: null }, viewer.userId, status),
@@ -112,7 +140,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
         return;
       }
       readReplies();
-      // Runs on each return to the screen, with whatever the latest render holds.
+      // Runs on each return to the screen.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [viewer.userId]),
   );
@@ -124,16 +152,10 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     }
     const name = replyKeyName(key);
     const next = nextStatus(current, picked);
-    const settle = () =>
-      setSaving((held) => {
-        const rest = new Map(held);
-        rest.delete(name);
-        return rest;
-      });
     setSaving((held) => new Map(held).set(name, next));
     // Asked at the tap: a host may have added a required question since the list loaded.
     if (next === "yes" && opensForm(await backend.formEventIds(viewer, [event.group_id]), key.eventId)) {
-      settle();
+      settle([name]);
       selection.open(event, { answerGoing: true });
       return;
     }
@@ -141,14 +163,20 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     rowsSaving.current += 1;
     const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
     rowsSaving.current -= 1;
-    settle();
+    const again = isLimited(key.eventId);
     if (!result.ok) {
+      settle([name]);
       Alert.alert("Not saved", result.message);
-      wrote();
+      // The refusal may come from a limit or a reply-by date changed since the list loaded.
+      wrote({ again: again || !!event.reply_by });
       return;
     }
-    updateData((loaded) => ({ ...loaded, replies: withReply(loaded.replies, key, viewer.userId, next) }));
-    wrote();
+    if (again) unread.current.add(name);
+    else {
+      settle([name]);
+      updateData((loaded) => ({ ...loaded, replies: withReply(loaded.replies, key, viewer.userId, next) }));
+    }
+    wrote({ again });
     // Home, and the event beside the list when it is this one, read the answer from here.
     publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
   }
@@ -158,7 +186,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     const day = dayKey(event.start_time, zone);
     const firstOfDay = i === 0 || dayKey(visible[i - 1].start_time, zone) !== day;
     const key = occurrenceKey(event);
-    const mine = data ? listReply(event, data.replies, saving, viewer.userId, zone, now) : null;
+    const mine = data ? listReply(event, data.replies, saving, viewer.userId, zone, now, data.spots) : null;
     return (
       <Fragment key={`${event.group_id}|${key}`}>
         {firstOfDay ? (
@@ -175,7 +203,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
           onPress={() => selection.open(event)}
           reply={
             mine && {
-              status: mine.status,
+              ...mine,
               busy: saving.has(replyKeyName(mine.key)),
               onChoose: (picked) => void reply(event, mine.key, mine.status, picked),
             }
@@ -214,6 +242,8 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
                     occurrence={selection.shown.start_time}
                     manage="inline"
                     onReplied={(event, status) => {
+                      // A limited date is read again when the change above is heard.
+                      if (isLimited(replyKey(event, zone).eventId)) return;
                       updateData((loaded) => ({
                         ...loaded,
                         replies: withReply(loaded.replies, replyKey(event, zone), viewer.userId, status),

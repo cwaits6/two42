@@ -28,6 +28,8 @@ let countsKey: Record<string, string>;
 /** What people said, by table, as row security returns it. */
 let said: Record<string, Result>;
 let saidKeys: Record<string, Record<string, string>>;
+let spots: Result;
+let places: Result;
 let supperParties: Result;
 let supperPartiesAsked: string[] | null;
 let notesOrder: unknown[] | null;
@@ -117,6 +119,8 @@ function rpc(fn: string, args: unknown) {
     event_head_count_totals: totals,
     event_attendee_counts: hostSets,
     supper_my_party_ids: supperParties,
+    event_spots: spots,
+    my_waiting_positions: places,
     ...hostReads,
   }[fn];
   if (!result) throw new Error(`unexpected rpc ${fn}`);
@@ -251,6 +255,8 @@ beforeEach(() => {
     ].map((table) => [table, none]),
   );
   saidKeys = {};
+  spots = none;
+  places = none;
   supperParties = none;
   supperPartiesAsked = null;
   hostReads = { event_choice_totals: none, event_food_needs: none, event_attendee_choices: none };
@@ -757,5 +763,62 @@ describe("EventDetailPage what people say with an answer", () => {
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
     expect(types).not.toContain(EventAnswer);
+  });
+});
+
+describe("EventDetailPage spots", () => {
+  const LIMITED = { ...EVENT, spot_limit: 2, reply_by: null };
+  const waits = (user_id: string, waiting_order: number | null) => ({ ...GOING, user_id, waiting_order });
+  const props = async (type: unknown, id?: string) =>
+    (await render(id)).find((e) => e.type === type)?.props as Record<string, never> | undefined;
+  const day = dayKey(UPCOMING, "America/New_York");
+  const place = { event_id: "e1", occurrence_date: day, profile_id: "u1", first_name: "Henry", position: 2, from_series: false };
+
+  beforeEach(() => {
+    events.e1 = LIMITED;
+    people = { data: [PERSON, { ...PERSON, id: "u1", first_name: "Henry" }, { ...PERSON, id: "u3", first_name: "Ann" }], error: null };
+    rsvps = { data: [waits("u2", null), waits("u3", 4), waits("u1", 6)], error: null };
+    spots = { data: [{ event_id: "e1", occurrence_date: day, taken: 2, waiting: 2 }], error: null };
+    places = { data: [place], error: null };
+  });
+
+  it("gives the member their place, and Who's coming the list in order", async () => {
+    const answer = (await props(EventAnswer))!;
+    expect(answer.spots).toMatchObject({ limited: true, left: 0, positions: [place] });
+    expect(answer.waitingIds).toEqual(["u1"]);
+    const strip = (await props(AttendeeStrip))! as unknown as { lists: AttendeeLists; waiting: { size: number; entries: { people: { id: string }[] }[] } };
+    expect(strip.lists.going.count).toBe(1);
+    expect(strip.waiting.size).toBe(2);
+    expect(strip.waiting.entries.map((e) => e.people.map((p) => p.id))).toEqual([["u3"], ["u1"]]);
+  });
+
+  it("names nobody on the list while the setting is off, and still shows its size", async () => {
+    events.e1 = { ...LIMITED, show_attendee_list: false };
+    rsvps = { data: [waits("u1", 6)], error: null };
+    expect((await props(AttendeeStrip))!.waiting).toEqual({ size: 2, entries: [] });
+  });
+
+  it("takes the limit of the series for a date edited on its own", async () => {
+    events.s1 = { ...SERIES, spot_limit: 5 };
+    events.x1 = { ...EDITED, spot_limit: null };
+    rsvps = { data: [], error: null };
+    spots = { data: [{ event_id: "s1", occurrence_date: SUNDAY_DAY, taken: 1, waiting: 0 }], error: null };
+    places = { data: [], error: null };
+    expect((await props(EventAnswer, "x1"))!.spots).toMatchObject({ left: 4 });
+    expect(rpcCalls.find((c) => c.fn === "event_spots")?.args).toEqual({ _event_ids: ["s1"], _from: SUNDAY_DAY, _to: SUNDAY_DAY });
+  });
+
+  it("keeps the page when the spots can't be read, and claims none", async () => {
+    spots = { data: null, error: FAILED };
+    expect((await props(EventAnswer))!.spots).toMatchObject({ limited: true, left: null });
+  });
+
+  it("lets only a host answer once replies are closed", async () => {
+    events.e1 = { ...EVENT, reply_by: new Date(Date.now() - 1000).toISOString() };
+    expect((await props(EventAnswer))!.spots).toMatchObject({ closed: true, isHost: false });
+    access = "failed";
+    expect((await props(EventAnswer))!.spots).toMatchObject({ closed: true, isHost: false });
+    access = { canManage: true, canDelete: false };
+    expect((await props(EventAnswer))!.spots).toMatchObject({ closed: true, isHost: true });
   });
 });

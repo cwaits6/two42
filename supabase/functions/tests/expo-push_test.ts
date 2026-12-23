@@ -175,7 +175,22 @@ Deno.test("a phone with the kind's switch off gets nothing, and the other switch
   await pusher.push("org-a", "event_reminders", [notice("ann"), notice("bob")]);
 
   assertEquals(sends.flat().map((m) => m.to), ["ExponentPushToken[bob]"]);
-  assertEquals(queries[0].filters, ["org_id=org-a", "event_reminders=true", 'profile_id in ["ann","bob"]']);
+  assertEquals(queries[0].filters, ["org_id=org-a", 'profile_id in ["ann","bob"]', "event_reminders=true"]);
+});
+
+Deno.test("a push with no switch reaches a phone with every switch off, in its own church only", async () => {
+  const { client, queries } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann]", event_reminders: false, announcements: false },
+    { org: "org-b", profile: "ann", token: "ExponentPushToken[other]" },
+  ]);
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", null, [notice("ann")]);
+
+  assertEquals(sends.flat().map((m) => m.to), ["ExponentPushToken[ann]"]);
+  assertEquals(queries.every((q) => q.filters.includes("org_id=org-a")), true);
+  assertEquals(queries.some((q) => q.filters.some((f) => f.endsWith("=true"))), false);
 });
 
 Deno.test("nobody with a phone sends nothing", async () => {

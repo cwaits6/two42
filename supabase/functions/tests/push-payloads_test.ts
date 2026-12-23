@@ -7,6 +7,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import payloads from "../../../mobile/src/push/payloads.json" with { type: "json" };
 import { announcementNotice } from "../_shared/announcement-pushes.ts";
 import { eventReminderNotice } from "../_shared/event-reminders.ts";
+import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
 import type { PushData } from "../_shared/expo-push.ts";
 // Resolves only while routing.ts imports nothing; if it gains an import, move PushPayload to a file of its own.
@@ -54,6 +55,32 @@ Deno.test("an event reminder carries the example event_reminder payload", () => 
     "America/Chicago",
   );
   assertEquals<unknown>(notice.data, example);
+});
+
+Deno.test("a moved-in notice carries the payload installed apps open the event page for", () => {
+  const example = payloads.event_reminder;
+  for (const about_recipient of [true, false]) {
+    const notice = spotPushNotice(
+      {
+        notice_id: "n",
+        event_id: example.eventId,
+        occurrence_date: "2026-11-10",
+        edited_id: null,
+        group_id: example.groupId,
+        title: "Bible study",
+        starts_at: "2026-11-11T01:00:00+00:00",
+        about_recipient,
+        moved_first_name: "Sam",
+        moved_preferred_name: null,
+        recipient_id: "ann",
+        email: null,
+        first_name: null,
+        preferred_name: null,
+      },
+      "America/Chicago",
+    );
+    assertEquals<unknown>(notice.data, example);
+  }
 });
 
 Deno.test("an announcement carries the example announcement payload", () => {

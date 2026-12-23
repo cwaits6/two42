@@ -13,7 +13,8 @@ import { displayName } from "@/shared/names";
 import { prayerAuthorLabel } from "@/shared/prayer";
 import { opensForm, withGoingPicked } from "@/shared/questions";
 import { expandUpcomingEvents } from "@/shared/recurrence";
-import { replyFor, replyKey, type ReplyKey, type ReplyRow } from "@/shared/replies";
+import { isWaiting, replyFor, replyKey, type ReplyKey, type ReplyRow } from "@/shared/replies";
+import { dateSpots, placeLines, replyRules, type DateSpots, type PlaceLines, type SpotsRead } from "@/shared/spots";
 import { dayKey, formatEventTime, formatInZone, zoned } from "@/shared/zone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,6 +60,11 @@ export type WeekReply = {
   eventId: string;
   date: string;
   status: RsvpStatus | null;
+  spots: DateSpots;
+  /** Under the answer: the member's place on a full date's list, and their household's. */
+  place: PlaceLines;
+  /** The answers that can't be picked now. */
+  off: readonly RsvpStatus[];
   /** Where Going goes instead of saving, when the event needs its page first. */
   form: string | null;
   /** The same page, for an event found to need it only when Going is tapped. */
@@ -304,14 +310,28 @@ function repeatsOften(event: Event, anchors: Map<string, Event>): boolean {
   return frequency === "daily" || frequency === "weekly";
 }
 
-function dateReply(o: Event, rsvps: readonly ReplyRow[], formEventIds: readonly string[] | null, { groupId, userId, timeZone }: HomeContext): WeekReply {
+function dateReply(
+  o: Event,
+  anchors: Map<string, Event>,
+  rsvps: readonly ReplyRow[],
+  formEventIds: readonly string[] | null,
+  spotsRead: SpotsRead,
+  { groupId, userId, timeZone, now }: HomeContext,
+): WeekReply {
   const key = replyKey(o, timeZone);
+  const own = replyFor(rsvps, key, userId);
+  const status = own?.status ?? null;
+  // A date edited on its own follows its series' limit.
+  const spots = dateSpots((o.series_id && anchors.get(o.series_id)) || o, key, spotsRead, { now, timeZone });
   const page = withGoingPicked(occurrencePath(groupId, o));
   return {
     event: o,
     eventId: key.eventId,
     date: key.date,
-    status: replyFor(rsvps, key, userId)?.status ?? null,
+    status,
+    spots,
+    place: placeLines(spots, { status, isWaiting: isWaiting(own) }, userId),
+    off: replyRules(spots, userId, [userId], status).off,
     form: opensForm(formEventIds, key.eventId) ? page : null,
     page,
   };
@@ -328,6 +348,7 @@ export function weekRows(
   anchors: Map<string, Event>,
   rsvps: readonly ReplyRow[],
   formEventIds: readonly string[] | null,
+  spotsRead: SpotsRead,
   signups: ServingSignupRow[],
   skip: Event | null,
   ctx: HomeContext,
@@ -360,7 +381,7 @@ export function weekRows(
         place: quiet ? null : o.location,
         serving: myDates.has(day) && earliestListed.get(day) === o,
         open: occurrenceOpen(groupId, o),
-        reply: !quiet && o.is_rsvp_enabled ? dateReply(o, rsvps, formEventIds, ctx) : null,
+        reply: !quiet && o.is_rsvp_enabled ? dateReply(o, anchors, rsvps, formEventIds, spotsRead, ctx) : null,
       },
     };
   });
@@ -563,8 +584,12 @@ export function withReply(
   const others = rsvps.filter(
     (row) => !(row.user_id === userId && row.event_id === key.eventId && row.occurrence_date === key.date),
   );
-  return status ? [...others, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date }] : others;
+  return status ? [...others, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date, waiting_order: null }] : others;
 }
+
+/** Whether a reply to this event's dates is known only from a new read: one with a limit may have put it on the waiting list. */
+export const isLimited = (events: readonly Event[] | null, eventId: string): boolean =>
+  !!events?.some((e) => e.id === eventId && e.spot_limit !== null);
 
 /**
  * Dates from the lookback on, and any date that started earlier but ended within the grace, which can
@@ -594,7 +619,10 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
     starting = startingNowEvent(occurrences, anchors, ctx, reads.lessonCount > 0);
     eventsAhead = occurrences.some((o) => !hasEnded(o, now));
     // Replies pick the chosen button and signups the serving mark, so the rows fail with either.
-    rows = rsvps && signups ? weekRows(occurrences, anchors, rsvps, reads.formEventIds, signups, starting?.occurrence ?? null, ctx) : null;
+    rows =
+      rsvps && signups
+        ? weekRows(occurrences, anchors, rsvps, reads.formEventIds, reads.spots, signups, starting?.occurrence ?? null, ctx)
+        : null;
   }
 
   const celebrations = people && households && roster ? celebrationRows(people, households, roster, ctx) : null;

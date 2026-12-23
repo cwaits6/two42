@@ -89,6 +89,8 @@ async function mount({
         allEvents,
         replies: [],
         formEventIds: [],
+        spotsRead: { spots: [], positions: [], hostedIds: [] },
+        readAt: "2026-10-01T00:00:00Z",
         userId: "u1",
         timeZone: "America/Chicago",
       })

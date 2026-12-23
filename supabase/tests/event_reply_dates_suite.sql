@@ -158,8 +158,10 @@ select is((select count(*)::int from pg_constraint where conrelid = 'public.rsvp
              and pg_get_constraintdef(oid) !~ 'occurrence_date'), 0,
   'and no unique key leaves the date out: none per event');
 -- tgtype bit 2 is BEFORE: the only kind that can change the row being written.
+-- rsvps_admit weighs an answer against the spots, and rsvps_lock_date only waits.
 select is((select count(*)::int from pg_trigger
-            where tgrelid = 'public.rsvps'::regclass and not tgisinternal and tgtype & 2 = 2), 0,
+            where tgrelid = 'public.rsvps'::regclass and not tgisinternal and tgtype & 2 = 2
+              and tgname not in ('rsvps_admit', 'rsvps_lock_date')), 0,
   'no trigger fills in a date');
 select ok(to_regprocedure('public.event_reply_day(uuid, timestamptz)') is null, 'event_reply_day is gone');
 

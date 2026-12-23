@@ -13,7 +13,7 @@ export function kidsOf(replies: ReplySummary): string[] {
 }
 
 /**
- * The replies as they stand once each of `ids` holds `next`: their answers, the names under Who's coming,
+ * The replies to a date with no spot limit as they stand once each of `ids` holds `next`: their answers, the names under Who's coming,
  * every count and the household's own head counts, `counts` when they were saved with it, and what the member
  * said, `own` when it was saved with it. The date's totals, the households' sets and what a host sees of
  * everyone are only ever read.
@@ -59,6 +59,7 @@ export function withHouseholdReply(
     goingNames: namesHidden ? [] : names("yes", replies.goingNames),
     maybeNames: namesHidden ? [] : names("maybe", replies.maybeNames),
     mine: ids.includes(viewerId) ? next : replies.mine,
+    ...(replies.spots ? { spots: replies.spots } : {}),
     household: replies.household.map((p) => (ids.includes(p.id) ? { ...p, status: next } : p)),
     ...(replies.details ? { details: { ...replies.details, own: said(replies.details.own) } } : {}),
     ...(replies.headCounts

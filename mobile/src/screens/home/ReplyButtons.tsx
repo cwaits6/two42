@@ -16,11 +16,14 @@ const CHOICES: { status: RsvpStatus; label: string }[] = [
 export function ReplyButtons({
   status,
   saving,
+  off = [],
   onChoose,
   testID,
 }: {
   status: RsvpStatus | null;
   saving: boolean;
+  /** The answers that can't be picked now. */
+  off?: readonly RsvpStatus[];
   onChoose: (status: RsvpStatus) => void;
   testID?: string;
 }) {
@@ -28,16 +31,17 @@ export function ReplyButtons({
     <AdaptiveRow style={styles.choices}>
       {CHOICES.map((choice) => {
         const chosen = status === choice.status;
+        const disabled = saving || off.includes(choice.status);
         return (
           <Pressable
             key={choice.status}
             testID={testID ? `${testID}-${choice.status}` : undefined}
             accessibilityRole="button"
             accessibilityLabel={choice.label}
-            accessibilityState={{ selected: chosen, disabled: saving, busy: saving }}
-            disabled={saving}
+            accessibilityState={{ selected: chosen, disabled, busy: saving }}
+            disabled={disabled}
             onPress={() => onChoose(choice.status)}
-            style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || saving) && styles.dim]}
+            style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || disabled) && styles.dim]}
           >
             {chosen ? <Icon name="check" size={14} tintColor={colors.clayText} /> : null}
             <Text variant="label" color={colors.clayText}>

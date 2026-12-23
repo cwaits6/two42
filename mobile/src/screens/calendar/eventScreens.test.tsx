@@ -101,6 +101,8 @@ const series = {
   others_limit: 1,
   ask_childcare: false,
   ask_food_needs: false,
+  spot_limit: null,
+  reply_by: null,
   calendar_meeting_details: null,
   calendar_event_notes: null,
   calendar_event_location: null,
@@ -201,6 +203,29 @@ describe("Add event", () => {
     expect(screen.queryByLabelText("Ask for head counts")).toBeNull();
   });
 
+  it("asks for a spot limit and a reply-by date, which goes once the event repeats", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.changeText(screen.getByTestId("event-spot-limit"), "0");
+    await fireEvent(screen.getByLabelText("Reply by"), "valueChange", true);
+    expect(screen.getByTestId("event-reply-by-date")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByText("Enter a number of 1 or more.")).toBeTruthy();
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("event-spot-limit"), "12");
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(screen.queryByTestId("event-reply-by")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ spot_limit: 12, reply_by: null });
+  });
+
+  it("asks for neither with Ask for RSVPs off", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
+    expect(screen.queryByTestId("event-spot-limit")).toBeNull();
+    expect(screen.queryByTestId("event-reply-by")).toBeNull();
+  });
+
   it("shows what's missing and adds nothing", async () => {
     await open(leader, { groupId: "g1" });
     await fireEvent.press(screen.getByLabelText("Save"));
@@ -273,7 +298,7 @@ describe("Edit event", () => {
     await fireEvent(screen.getByLabelText("Ask for head counts"), "valueChange", true);
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toMatch(
-      / Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, questions or food needs are saved only for every date\.$/,
+      / Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
     );
     expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("ask_head_counts");
     expect(backend.saveEvent).not.toHaveBeenCalled();

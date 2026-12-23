@@ -141,7 +141,7 @@ function fakeClient(options: FakeOptions = {}) {
 }
 
 function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) => ({ sent: notices.length, failed: 0, unknown: 0 })) {
-  const pushes: Array<{ orgId: string; toggle: PushSwitch; notices: PushNotice[] }> = [];
+  const pushes: Array<{ orgId: string; toggle: PushSwitch | null; notices: PushNotice[] }> = [];
   const pusher: ExpoPusher = {
     totals: { sent: 0, failed: 0, unknown: 0, forgotten: 0 },
     push: (orgId, toggle, notices) => {

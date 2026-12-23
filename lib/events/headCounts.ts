@@ -29,7 +29,12 @@ export interface AnswerCounts {
 export const NO_COUNTS: AnswerCounts = { others_adults: 0, others_kids: 0, childcare_kids: 0 };
 
 /** A stored set: `profile_id` holds it only for a person with no household. */
-export type CountsRow = AnswerCounts & { family_id: string | null; profile_id: string | null };
+export type CountsRow = AnswerCounts & {
+  family_id: string | null;
+  profile_id: string | null;
+  /** In a host's list, the waiting answer it is shown under; null or left out for the household's Going entry. */
+  waiting_order?: number | null;
+};
 
 export const COUNTS_COLUMNS = "family_id, profile_id, others_adults, others_kids, childcare_kids";
 

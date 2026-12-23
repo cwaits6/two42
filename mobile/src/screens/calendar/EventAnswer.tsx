@@ -5,6 +5,7 @@ import { ANSWER_REQUIRED } from "@/shared/answerDetails";
 import { asksWithGoing, countsLines, type HeadCountSettings } from "@/shared/headCounts";
 import { firstName, householdOrder, householdSummary } from "@/shared/householdReply";
 import { displayName } from "@/shared/names";
+import { HOST_ONLY_LINE, placeLines, type DateSpots } from "@/shared/spots";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
@@ -12,6 +13,8 @@ import { Text } from "@/ui/Text";
 
 import { AnswerCounts } from "./AnswerCounts";
 import { AnswerDetails } from "./AnswerDetails";
+import { AnswerPlace, SpotFacts } from "./AnswerStatus";
+import { curly } from "./curly";
 import { heldStatuses } from "./householdReplies";
 import { useAnswerDraft, type SaveAnswer } from "./useAnswerDraft";
 
@@ -34,6 +37,7 @@ export function EventAnswer({
   chosenIds,
   saving,
   settings,
+  spots,
   goingPicked = false,
   onToggle,
   onChooseOnlySelf,
@@ -45,6 +49,7 @@ export function EventAnswer({
   /** The answer being saved, or none. */
   saving: RsvpStatus | null;
   settings: HeadCountSettings;
+  spots: DateSpots;
   /** Opened by a quick Going: it is picked and its fields are open, and nothing is saved. */
   goingPicked?: boolean;
   onToggle: (id: string) => void;
@@ -52,24 +57,37 @@ export function EventAnswer({
   onSave: SaveAnswer;
 }) {
   const statuses = heldStatuses(replies, viewerId);
-  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: !!saving, goingPicked, onSave, onChooseOnlySelf });
+  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: !!saving, goingPicked, spots, onSave, onChooseOnlySelf });
+  const { rules } = draft;
   const shown = draft.status;
   const nobody = chosenIds.length === 0;
   const off = !!saving || nobody;
-  const summary = householdSummary(statuses, viewerId, replies.household);
+  const waitingIds = replies.waitingIds ?? [];
+  const isWaiting = waitingIds.includes(viewerId);
+  const summary = householdSummary(
+    { ...statuses, ...Object.fromEntries(waitingIds.map((id) => [id, null])) },
+    viewerId,
+    replies.household,
+  );
+  const place = placeLines(spots, { status: replies.mine, isWaiting }, viewerId);
   const label = (status: RsvpStatus) => CHOICES.find((c) => c.status === status)!.label;
   const answerFor = householdOrder(replies.household, viewerId)
-    .filter((person) => chosenIds.includes(person.id))
+    .filter((person) => draft.describing.includes(person.id))
     .map((person) => ({ id: person.id, name: person.id === viewerId ? "You" : firstName(person) }));
+  const foldedLabel = place.own ? curly(place.own) : replies.mine && !isWaiting ? label(replies.mine) : null;
   if (draft.folded) {
     return (
       <View style={styles.stack} testID="answer-folded">
-        {replies.mine ? (
-          <View style={styles.foldedAnswer}>
-            <Icon name="check" size={18} tintColor={colors.clayText} />
-            <Text variant="bodyStrong">{label(replies.mine)}</Text>
+        <SpotFacts spots={spots} />
+        {foldedLabel ? (
+          <View style={styles.foldedAnswer} testID="folded-answer">
+            {isWaiting ? null : <Icon name="check" size={18} tintColor={colors.clayText} />}
+            <Text variant="bodyStrong" style={styles.name}>
+              {foldedLabel}
+            </Text>
           </View>
         ) : null}
+        <AnswerPlace lines={{ ...place, own: null }} />
         <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
           {summary.map(({ status, names }) => (
             <Text key={status} variant="callout">
@@ -88,6 +106,7 @@ export function EventAnswer({
   }
   return (
     <View style={styles.stack}>
+      <SpotFacts spots={spots} />
       {replies.household.length > 1 ? (
         <View style={styles.people} testID="reply-for">
           <Text variant="bodyStrong">Who is this reply for?</Text>
@@ -121,6 +140,7 @@ export function EventAnswer({
       <View style={styles.choices}>
         {CHOICES.map((choice) => {
           const chosen = shown === choice.status;
+          const disabled = off || rules.off.includes(choice.status);
           return (
             <Pressable
               key={choice.status}
@@ -128,10 +148,10 @@ export function EventAnswer({
               accessibilityRole="button"
               accessibilityLabel={choice.label}
               accessibilityHint={nobody ? "Choose who this reply is for." : undefined}
-              accessibilityState={{ selected: chosen, disabled: off, busy: saving === choice.status }}
-              disabled={off}
+              accessibilityState={{ selected: chosen, disabled, busy: saving === choice.status }}
+              disabled={disabled}
               onPress={() => draft.choose(choice.status)}
-              style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || off) && styles.dim]}
+              style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || disabled) && styles.dim]}
             >
               {chosen ? <Icon name="check" size={16} tintColor={colors.white} /> : null}
               <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
@@ -142,8 +162,17 @@ export function EventAnswer({
         })}
       </View>
       {nobody ? <Text variant="callout">Choose who this reply is for.</Text> : null}
+      {rules.hostOnly ? <Text variant="callout">{HOST_ONLY_LINE}</Text> : null}
+      <AnswerPlace lines={place} />
       {draft.fieldsOpen && shown === "yes" && asksWithGoing(draft.settings) ? (
-        <AnswerCounts settings={draft.settings} counts={draft.counts} errors={draft.errors} onChange={draft.setCounts} disabled={!!saving} />
+        <AnswerCounts
+          settings={draft.settings}
+          counts={draft.counts}
+          errors={draft.errors}
+          onChange={draft.setCounts}
+          disabled={!!saving}
+          ceiling={rules.lowerOnly ? draft.saved : null}
+        />
       ) : null}
       {draft.fieldsOpen ? (
         <AnswerDetails

@@ -10,11 +10,14 @@ import {
   type HostDetails,
 } from "@/lib/events/answerDetails";
 
+import type { WaitingList } from "@/lib/events/spots";
+
 interface NotesAndAnswersProps {
   asks: AnswerAsks;
   details: HostDetails;
   /** The attendee list these belong to. */
   lists: AttendeeLists;
+  waiting?: WaitingList<AttendeePerson>;
   /** Everyone who can be named, for a writer with no answer of their own. */
   everyone: AttendeePerson[];
 }
@@ -22,9 +25,11 @@ interface NotesAndAnswersProps {
 const TITLE = "font-serif text-xl font-medium tracking-tight text-foreground";
 
 /** What people told the hosts for one date. Only hosts are given it. */
-export function NotesAndAnswers({ asks, details, lists, everyone }: NotesAndAnswersProps) {
+export function NotesAndAnswers({ asks, details, lists, waiting, everyone }: NotesAndAnswersProps) {
   const going = lists.going.people;
-  const entries = saidEntries(asks.questions, details, going, [...lists.maybe.people, ...lists.no.people], everyone);
+  const waitingPeople = waiting?.entries.flatMap((entry) => entry.people) ?? [];
+  const answered = [...waitingPeople, ...lists.maybe.people, ...lists.no.people];
+  const entries = saidEntries(asks.questions, details, going, answered, everyone);
   const totals = asks.questions.flatMap((q) => {
     const line = choiceTotalsLine(q, details.totals);
     return line ? [{ id: q.id, prompt: q.prompt, line }] : [];

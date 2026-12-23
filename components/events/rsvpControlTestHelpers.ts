@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 export type WriteResult = {
   data: string | null;
-  error: { message: string; code?: string } | null;
+  error: { message: string; code?: string; details?: string } | null;
 };
 
 export type RsvpWrite = { fn: string; args: Record<string, unknown> };
@@ -59,12 +59,15 @@ export async function mountControl(element: ReactElement) {
       rows()
         .filter((b) => b.getAttribute("aria-checked") === "true")
         .map((b) => b.textContent?.trim()),
-    summary: () => Array.from(container.querySelectorAll('[aria-live="polite"] p')).map((p) => p.textContent),
+    summary: () => Array.from(container.querySelectorAll('[data-testid="household-summary"] p')).map((p) => p.textContent),
     /** The replies that cannot be picked. */
     off: () =>
       Array.from(container.querySelectorAll<HTMLButtonElement>('[role="group"] button'))
         .filter((b) => b.disabled)
         .map((b) => b.textContent?.trim()),
+    /** The spots left and the reply-by line, then the lines on the waiting list. */
+    facts: () => Array.from(container.querySelectorAll('[data-testid="spot-facts"] p')).map((p) => p.textContent),
+    place: () => Array.from(container.querySelectorAll('[data-testid="answer-place"] p')).map((p) => p.textContent),
     /** The numbers the steppers show, in order. */
     numbers: () => Array.from(container.querySelectorAll("output")).map((o) => Number(o.textContent)),
     alerts: () => Array.from(container.querySelectorAll('[role="alert"]')).map((p) => p.textContent),

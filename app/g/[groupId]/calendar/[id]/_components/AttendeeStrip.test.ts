@@ -152,3 +152,39 @@ describe("AttendeeStrip", () => {
     expect(render("names", { ...lists, going: list() }, { totals: TOTALS }).textContent).not.toContain("Head count");
   });
 });
+
+describe("AttendeeStrip's waiting list", () => {
+  const dana = person("Dana", "f1");
+  const waiting = {
+    size: 2,
+    entries: [
+      { key: "a", number: 1, people: [dana, person("Sam", "f1")], counts: { ...HOME, waiting_order: 5 } },
+      { key: "b", number: 1, people: [{ ...person("Hid"), avatar_url: "https://photos.example.test/hid" }], counts: null },
+    ],
+  };
+  const block = (root: HTMLElement) => root.querySelector('[data-testid="waiting-list"]');
+  const lines = (root: HTMLElement) => [...block(root)!.querySelectorAll("p")].map((p) => p.textContent);
+
+  it("gives a host each answer's line and what it brings, and a hidden person's own line with their photo", () => {
+    const root = render("host", lists, { waiting });
+    expect(block(root)!.querySelector("h3")!.textContent).toBe("Waiting list · 2");
+    expect(lines(root)).toEqual(["1. Dana Stone, Sam Stone", "Others coming: 1 adult, 2 kids · Childcare: 1 kid", "1. Hid Stone"]);
+    expect(block(root)!.querySelector("img")!.getAttribute("src")).toBe("https://photos.example.test/hid");
+    expect(block(root)!.querySelector("a")).toBeNull();
+  });
+
+  it("gives a member the same names, without what an answer brings", () => {
+    expect(lines(render("names", lists, { waiting }))).toEqual(["1. Dana Stone, Sam Stone", "1. Hid Stone"]);
+  });
+
+  it("gives a member who can't see names the size alone, also when nobody is going", () => {
+    const root = render("counts", { ...lists, going: list(), maybe: list() }, { waiting: { size: 3, entries: [] } });
+    expect(block(root)!.textContent).toBe("Waiting list · 3");
+    expect(root.querySelector("li")).toBeNull();
+  });
+
+  it("keeps a waiting household's counts off its Going entry", () => {
+    const root = render("host", lists, { householdCounts: [{ ...HOME, waiting_order: 5 }], waiting });
+    expect(root.querySelector('[data-testid="household-entry"] > p')).toBeNull();
+  });
+});

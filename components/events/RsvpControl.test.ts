@@ -9,6 +9,7 @@ import {
   writeSaved,
   type RsvpClientStub,
 } from "./rsvpControlTestHelpers";
+import { LATE_ANSWER, NO_DATE_SPOTS } from "@/lib/events/spots";
 
 let stub: RsvpClientStub;
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => stub.client }));
@@ -165,5 +166,42 @@ describe("RsvpControl", () => {
     stub = stubRsvpClient(writeSaved);
     const view = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: "maybe" }));
     expect(view.checked()).toEqual(["Maybe"]);
+  });
+});
+
+describe("RsvpControl on a date with a limit or a reply-by date", () => {
+  const position = { event_id: "event-1", occurrence_date: ids.occurrenceDate, profile_id: "user-1", first_name: "Ada", position: 2, from_series: false };
+  const full = { ...NO_DATE_SPOTS, limited: true, left: 0 };
+
+  it("shows the spots left and the member's place", async () => {
+    const view = await mountControl(
+      createElement(RsvpControl, { ...ids, currentStatus: "yes", isWaiting: true, spots: { ...full, positions: [position] } }),
+    );
+    expect([view.facts(), view.place()]).toEqual([["Full"], ["You're number 2 on the waiting list."]]);
+  });
+
+  it("claims no spot for a Going until the page is read again", async () => {
+    stub = stubRsvpClient(writeSaved);
+    const view = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: null, spots: full }));
+    await view.click("Going");
+    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.text()).not.toContain("You're going.");
+    await view.rerender(createElement(RsvpControl, { ...ids, currentStatus: "yes", isWaiting: true, spots: { ...full, positions: [position] } }));
+    expect(view.place()).toEqual(["You're number 2 on the waiting list."]);
+  });
+
+  it("leaves Can't go and the answer held once replies close", async () => {
+    const spots = { ...NO_DATE_SPOTS, replyBy: "Friday, October 31 at 5:00 PM", closed: true };
+    const maybe = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: "maybe", spots }));
+    expect(maybe.off()).toEqual(["Going"]);
+    const host = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: null, spots: { ...spots, isHost: true } }));
+    expect(host.off()).toEqual([]);
+  });
+
+  it("says replies are closed when the database refuses a late answer", async () => {
+    stub = stubRsvpClient(() => ({ data: null, error: { message: "closed", code: "RC001" } }));
+    const view = await mountControl(createElement(RsvpControl, { ...ids, currentStatus: null }));
+    await view.click("Maybe");
+    expect(view.text()).toContain(LATE_ANSWER);
   });
 });

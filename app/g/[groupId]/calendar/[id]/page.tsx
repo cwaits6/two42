@@ -39,8 +39,18 @@ import {
   type HeadCountSettings,
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
-import { replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
-import { orderedHosts } from "@/lib/events/coHosts";
+import { isWaiting, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
+import { getSpotsRead } from "@/lib/events/eventSpots";
+import {
+  dateSpots,
+  NO_DATE_SPOTS,
+  NO_WAITING_LIST,
+  waitingList,
+  type DateSpots,
+  type SpotSettings,
+  type WaitingList,
+} from "@/lib/events/spots";
+import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -205,13 +215,14 @@ export default async function EventDetailPage({
   // asked for live on the series; a moved date's own row holds none of them.
   let meetingSource: MeetingFields = event;
   let settings: HeadCountSettings = event;
+  let spotSettings: SpotSettings & Pick<Event, "id" | "is_rsvp_enabled"> = event;
   let showNames = event.show_attendee_list;
   let asksFoodNeeds = event.ask_food_needs;
   if (event.series_id) {
     const { data: series, error: seriesError } = await supabase
       .from("events")
       .select(
-        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs"
+        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by"
       )
       .eq("id", event.series_id)
       .eq("group_id", group.id)
@@ -219,6 +230,7 @@ export default async function EventDetailPage({
     if (series) {
       meetingSource = series;
       settings = series;
+      spotSettings = { ...series, id: event.series_id, is_rsvp_enabled: event.is_rsvp_enabled };
       showNames = series.show_attendee_list;
       asksFoodNeeds = series.ask_food_needs;
     } else {
@@ -230,8 +242,9 @@ export default async function EventDetailPage({
 
   // Replies and Who's coming are for the date shown. One read holds every
   // row that can answer it; repliesForDate() keeps one per person.
+  const now = new Date();
   const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
-  const takesReplies = event.is_rsvp_enabled && !!user && replyOpen(new Date(), displayStartTime, displayEndTime);
+  const takesReplies = event.is_rsvp_enabled && !!user && replyOpen(now, displayStartTime, displayEndTime);
   // Who the member can answer for, themselves included, and what each has answered.
   let household: HouseholdPerson[] = [];
   let householdStatuses: HeldStatuses = {};
@@ -247,6 +260,9 @@ export default async function EventDetailPage({
   let prefill: string | null = null;
   // Everyone the host lists can name, for what each said.
   let namedPeople: AttendeePerson[] = [];
+  let spots: DateSpots = NO_DATE_SPOTS;
+  let waitingIds: string[] = [];
+  let waiting: WaitingList<AttendeePerson> = NO_WAITING_LIST;
   if (event.is_rsvp_enabled) {
     const asksCounts = settings.ask_head_counts;
     const date = { _event_id: key.eventId, _occurrence_date: key.date };
@@ -258,11 +274,12 @@ export default async function EventDetailPage({
       [replyRead, householdRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead],
       [questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead],
       [choiceTotalsRead, foodListRead, othersRead],
+      spotsRead,
     ] = await Promise.all([Promise.all([
       fetchAll((from, to) =>
         supabase
           .from("rsvps")
-          .select("event_id, user_id, status, occurrence_date")
+          .select(REPLY_COLUMNS)
           .or(replyDateFilter(key))
           .order("id")
           .range(from, to),
@@ -366,7 +383,12 @@ export default async function EventDetailPage({
             supabase.rpc("event_attendee_choices", date).order("family_id").order("profile_id").order("choice_id").range(from, to),
           )
         : none,
-    ])]);
+    ]), getSpotsRead([{ ...spotSettings, series_id: null }], {
+      from: key.date,
+      to: key.date,
+      now,
+      isHost: () => canManage,
+    })]);
     const detailReads = [
       questionsRead, notesRead, shortRead, choicesRead, foodRead, ownOthersRead, choiceTotalsRead, foodListRead, othersRead,
     ];
@@ -463,6 +485,8 @@ export default async function EventDetailPage({
       };
     }
 
+    spots = dateSpots(spotSettings, key, spotsRead, { now, timeZone });
+    waitingIds = householdIds.filter((personId) => isWaiting(forDate.get(personId)));
     household = householdIds.map((personId) => {
       const p = byId.get(personId);
       return {
@@ -485,6 +509,8 @@ export default async function EventDetailPage({
         no: none,
         noReply: none,
       };
+      const size = spotsRead.spots?.[0]?.waiting ?? 0;
+      waiting = { size, entries: [] };
     } else {
       const others = (left ?? []).map(({ is_unlisted, ...p }) => ({ ...p, family_id: is_unlisted ? null : p.family_id }));
       namedPeople = [...members, ...others];
@@ -492,13 +518,16 @@ export default async function EventDetailPage({
       const shown = view === "host" ? all : { ...all, no: { count: 0, people: [] }, noReply: { count: 0, people: [] } };
       // Private buckets: exchange stored avatar URLs for signed URLs before
       // they reach AttendeeStrip's renders.
-      const people = Object.values(shown).flatMap((list) => list.people);
+      const listed = waitingList(forDate, [...namedPeople].sort(byLastName), householdCounts);
+      const people = [
+        ...Object.values(shown).flatMap((list) => list.people),
+        ...listed.entries.flatMap((entry) => entry.people),
+      ];
       const photos = await mintSignedUrls(people.map((p) => p.avatar_url));
       const photoOf = new Map(people.map((p, i) => [p.id, photos[i]]));
-      const signed = (list: AttendeeList): AttendeeList => ({
-        count: list.count,
-        people: list.people.map((p) => ({ ...p, avatar_url: photoOf.get(p.id) ?? null })),
-      });
+      const withPhotos = (held: AttendeePerson[]) => held.map((p) => ({ ...p, avatar_url: photoOf.get(p.id) ?? null }));
+      const signed = (list: AttendeeList): AttendeeList => ({ count: list.count, people: withPhotos(list.people) });
+      waiting = { size: listed.size, entries: listed.entries.map((entry) => ({ ...entry, people: withPhotos(entry.people) })) };
       lists = {
         going: signed(shown.going),
         maybe: signed(shown.maybe),
@@ -635,6 +664,8 @@ export default async function EventDetailPage({
                     details={ownDetails}
                     prefill={prefill}
                     goingPicked={goingPicked}
+                    spots={spots}
+                    waitingIds={waitingIds}
                   />
                 </>
               )}
@@ -659,11 +690,11 @@ export default async function EventDetailPage({
 
           {repliesFailed && <ErrorState thing="the replies" className="py-8" />}
 
-          {lists && !repliesFailed && (view === "host" || lists.going.count + lists.maybe.count > 0) && (
+          {lists && !repliesFailed && (view === "host" || lists.going.count + lists.maybe.count + waiting.size > 0) && (
             <div className="rounded-2xl border border-border bg-card p-6">
-              <AttendeeStrip lists={lists} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
+              <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
               {view === "host" && (
-                <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} everyone={namedPeople} />
+                <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} waiting={waiting} everyone={namedPeople} />
               )}
             </div>
           )}

@@ -42,10 +42,10 @@ Select an event to open its page. It shows:
 - **Date**, **Time** and **Where**, and a pill such as **Today**, **Tomorrow** or **In 3 days** when the date is within a week.
 - **About this event**, the description.
 - A map when the event has a location.
-- **Are you going?**, when the event asks for replies, with what your household has answered. See [Reply for your household](#reply-for-your-household).
+- **Are you going?**, when the event asks for replies, with what your household has answered, the spots left when the event has a limit, and the date to reply by when it has one. See [Reply for your household](#reply-for-your-household).
 - **Join online**, when the event has an online meeting: the meeting ID and passcode, and a button to join. Until the meeting opens, at the time the leader chose before the start, it says when one-tap join opens. While the event runs it shows **Live now**.
 - **Hosted by**, with the name and photo of the person who made the event and of each co-host. A host who hides their details from the directory is named too. A host's name doesn't open their page. An event with no host on record leaves it out.
-- **Who's coming**, listing the people who answered **Going** and then **Maybe**. A name shows with its suffix, such as Jr., when the person has added one to their profile. The list also names members of the group who [hide their details from the directory](/docs/use/directory#hide-my-details-from-the-directory). A host can hide who's coming from the group; you then see only the numbers, such as "3 going · 2 maybe", and no names. The event's hosts always see everyone's answer. See [Attendee list](/docs/administer/events#attendee-list).
+- **Who's coming**, listing the people who answered **Going** and then **Maybe**, and the [waiting list](#join-the-waiting-list) when there is one. A name shows with its suffix, such as Jr., when the person has added one to their profile. The list also names members of the group who [hide their details from the directory](/docs/use/directory#hide-my-details-from-the-directory). A host can hide who's coming from the group; you then see only the numbers, such as "3 going · 2 maybe", and no names. The event's hosts always see everyone's answer. See [Attendee list](/docs/administer/events#attendee-list).
 - **Head count**, when the event asks for it: how many adults and kids are coming. See [Say who else is coming](#say-who-else-is-coming).
 
 An event's hosts also see **Notes and answers** and **Food needs** there. See [See notes and answers](/docs/administer/events#see-notes-and-answers).
@@ -60,7 +60,8 @@ When a leader turns on **Ask for RSVPs** for an event, you can answer **Going**,
 
 - Answer on the event's page, in the **List** view, or in **This week** on [Home](/docs/use/group-home#this-week).
 - An answer is for one date. Answering one date of a repeating event says nothing about its other dates.
-- You can answer until the date's event ends.
+- You can answer until the date's event ends, unless the event has a date to reply by. See [Reply by a date](#reply-by-a-date).
+- An event can have a limit on spots. **Going** on a full date puts you on its waiting list. See [Join the waiting list](#join-the-waiting-list).
 - Select the answer you already gave to clear it. On the event's page, choose **Change answer** first. Clearing it also deletes your note, your food needs and your answers to the hosts' questions for that date.
 
 ### Reply for your household
@@ -73,6 +74,33 @@ On an event's page you can answer for other people in your household too. Under 
 - Below the answers, a line for each answer names who in your household gave it, such as "Going: You and Chloe".
 - Each person can still change their own answer, and the latest change is the one that counts.
 - It answers only the date the page shows. **List** and **This week** answer for you alone.
+
+### Join the waiting list
+
+An event with a limit shows how many spots each date has left, such as "3 spots left", or **Full**. A **Going** answer takes one spot for you, one for each person of your household on it, and one for each of the others you bring. **Maybe** takes none, and stays open on a full date.
+
+If your **Going** doesn't fit, it goes on that date's waiting list as a whole, and you see where you stand: "You're number 2 on the waiting list." You aren't counted as going until you have a spot.
+
+- You also see where each person of your household stands, whether or not the group can see who's coming.
+- To leave the list, change to **Maybe** or **Can't go**, or clear your answer.
+- When spots open, answers move in from the list in order. An answer moves in only as a whole. If the first one needs more spots than are open, it stays first, and the next one that fits moves in.
+- If your household has a spot and you add a person who doesn't fit, you keep your spots and that person waits alone. If your household is waiting, a person you add joins your answer and moves in with it.
+- If you have a spot and add more others than there is room for, nothing is saved, and a line says how many spots are left, such as "Only 1 spot is left." While you wait you can change how many others you bring and keep your number.
+
+When you move in, two42 sends you an email and a notification on your phone, within about 5 minutes: "You're off the waiting list". They come even with event reminders off, because the answer is yours to change if you can't come any more. When someone in your household without an account moves in, the people of the household who are in the group get them instead. Nobody on the waiting list gets an event reminder.
+
+The **Waiting list** under **Who's coming** shows its size and each answer in order. One number is one answer, however many people are on it. A member who hides their details from the directory has a line of their own, with the number of their answer. When a host has hidden who's coming, you see how many answers are waiting and no names.
+
+### Reply by a date
+
+An event that doesn't repeat can have a date and time to reply by, shown as "Reply by" over the answers. After it:
+
+- Nobody can give a new **Going** or **Maybe**, change **Maybe** to **Going**, or add a person to an answer.
+- You can still change to **Can't go**, clear your answer or leave the waiting list, for yourself and for your household.
+- On a **Going** answer, others coming and childcare can only go down. Your note, your food needs and your answers to the hosts' questions can still change.
+- A spot that opens still goes to the waiting list.
+
+The event's hosts can still answer **Going** or **Maybe** for themselves, and change their own household's numbers. With other people chosen too, that answer covers the host only.
 
 ### Add a note to the hosts
 
@@ -188,7 +216,7 @@ Turn on **Repeats**, then choose **How often** (**Daily**, **Weekly**, **Monthly
 
 Leaders, members with **Manage calendar** and the event's hosts see **Edit event** on its page. A co-host can edit the event but not delete it. See [Co-hosts](/docs/administer/events#co-hosts).
 
-To change a repeating event, open the date and select **Edit event**. Under **Repeating event**, choose **This date only** or **Every date**, make the change, and select **Save changes**. **Delete event** asks the same: **This date only**, or **All dates** followed by **Delete all dates**. A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** uses the repeating event's settings for who can see who's coming, head counts, questions and food needs, and its online meeting, reminder and calendar subscription settings, and deleting it deletes just that date. Members see moved and deleted dates in the next week as a notice on Home.
+To change a repeating event, open the date and select **Edit event**. Under **Repeating event**, choose **This date only** or **Every date**, make the change, and select **Save changes**. **Delete event** asks the same: **This date only**, or **All dates** followed by **Delete all dates**. A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** uses the repeating event's settings for who can see who's coming, head counts, the spot limit, questions and food needs, and its online meeting, reminder and calendar subscription settings, and deleting it deletes just that date. Members see moved and deleted dates in the next week as a notice on Home.
 
 ## In the iPhone app
 
@@ -198,6 +226,7 @@ To change a repeating event, open the date and select **Edit event**. Under **Re
 - On the event's page, **Who is this reply for?** answers for the people of your household in the group, as [on the web](#reply-for-your-household). You can unchoose yourself, and an answer shows as chosen only when everyone chosen has it.
 - When the event asks who else is coming or about childcare, set the numbers and tap **Save**, as [on the web](#say-who-else-is-coming). **Change answer** opens them again.
 - When the event has questions or asks about food needs, answer them and tap **Save**, as [on the web](#answer-the-hosts-questions). **Change answer** also opens **Note to the hosts** on any event. **Going** in **List** opens the event's page when it has a required question or asks about food needs.
+- **List** and the event's page show the spots left, your number on the waiting list and the date to reply by, as [on the web](#join-the-waiting-list). An answer to a date with a limit shows as saving until the app knows whether you have a spot.
 - **Add to calendar** on an event's page opens the iPhone's new-event form, filled in with the date.
 - **Subscribe** offers **All my groups** or one group, and on an event's page **This event**. As on the web, it makes a new link and your earlier subscriptions stop updating.
 - An event's page shows **Hosted by**, as on the web.

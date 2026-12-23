@@ -757,3 +757,54 @@ describe("an event with questions, food needs and a note", () => {
     expect(screen.queryByTestId("food-needs")).toBeNull();
   });
 });
+
+describe("an event with a spot limit", () => {
+  const canoe = { ...event, spot_limit: 3, reply_by: null } as Event;
+  const read = (mine: RsvpStatus | null, position: number | null, on: Event = canoe): EventDetailRead => {
+    const base = detail(mine);
+    const key = { event_id: "potluck", occurrence_date: date };
+    return {
+      ...base,
+      event: on,
+      replies: {
+        ...(base.replies as ReplySummary),
+        going: 3,
+        waitingIds: position === null ? [] : ["me"],
+        spots: {
+          spots: [{ ...key, taken: 3, waiting: position ?? 0 }],
+          positions: position === null ? [] : [{ ...key, profile_id: "me", first_name: "Henry", position, from_series: false }],
+          hostedIds: [],
+        },
+      },
+    };
+  };
+
+  it("shows a Going as saving until the page is read again, then its place, and never as going", async () => {
+    let land: (value: EventDetailRead) => void = () => {};
+    readEvent.mockResolvedValueOnce(read(null, null)).mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    setReply.mockResolvedValue({ ok: true });
+    await show();
+    // The press settles only once the read lands.
+    const pressed = fireEvent.press(screen.getByText("Going"));
+    await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("event-reply-yes").props.accessibilityState.busy).toBe(true);
+    await act(async () => land(read("yes", 1)));
+    await pressed;
+    expect(screen.getByText("You’re number 1 on the waiting list.")).toBeTruthy();
+    expect(screen.queryByText("You’re going.")).toBeNull();
+    expect(readEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the page again when replies closed while it was open", async () => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const message = "Replies are closed for this date. You can still change to Can't go.";
+    readEvent
+      .mockResolvedValueOnce(read(null, null))
+      .mockResolvedValue(read(null, null, { ...canoe, reply_by: "2020-01-01T00:00:00Z" } as Event));
+    setReply.mockResolvedValue({ ok: false, message });
+    await show();
+    await fireEvent.press(screen.getByText("Going"));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Not saved", message));
+    await waitFor(() => expect(screen.getByText(/^Replies closed on /)).toBeTruthy());
+  });
+});

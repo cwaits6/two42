@@ -101,6 +101,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
     events: [],
     rsvps: [],
     formEventIds: [],
+    spotsRead: { spots: [], positions: [], hostedIds: [] },
     lessonCount: 0,
     members: [],
     hiddenPeople: [],
@@ -385,10 +386,27 @@ describe("This week", () => {
     const status = (rsvps: Rsvp[]) =>
       buildGroupHome(reads({ events: [monthly], rsvps }), ctx()).weekRows?.[0]?.reply;
 
-    expect(status([reply("2026-12-07")])).toEqual({ eventId: "supper", date: "2026-11-07", status: null });
+    expect(status([reply("2026-12-07")])).toMatchObject({ eventId: "supper", date: "2026-11-07", status: null });
     expect(status([reply("2026-11-07", "someone-else")])?.status).toBeNull();
     expect(status([reply("2026-11-07")])?.status).toBe("no");
     expect(status([reply(null)])?.status).toBe("no");
+  });
+
+  it("shows the date's spots, on its series' limit for a moved date, and a place on the waiting list", () => {
+    const monthly = event({ id: "supper", start_time: "2026-10-07T22:30:00Z", recurrence_frequency: "monthly", spot_limit: 4 });
+    const exception = event({
+      id: "moved-supper",
+      start_time: "2026-11-08T23:00:00Z",
+      series_id: "supper",
+      series_occurrence_date: "2026-11-07T23:30:00.000Z",
+      spot_limit: null,
+    });
+    const at = { event_id: "supper", occurrence_date: "2026-11-07" };
+    const place = { ...at, profile_id: USER, first_name: "Me", position: 2, from_series: false };
+    const rsvps = [{ ...at, user_id: USER, status: "yes", waiting_order: 7 }] as Rsvp[];
+    const spotsRead = { spots: [{ ...at, taken: 4, waiting: 2 }], positions: [place], hostedIds: [] };
+    const [row] = buildGroupHome(reads({ events: [monthly, exception], rsvps, spotsRead }), ctx()).weekRows ?? [];
+    expect(row.reply).toMatchObject({ status: "yes", isWaiting: true, spots: { limited: true, left: 0, positions: [place] } });
   });
 
   it("saves a moved date of a monthly event against its series and its series day", () => {
@@ -402,7 +420,7 @@ describe("This week", () => {
     });
     const rsvps = [{ event_id: "moved-supper", user_id: USER, status: "yes", occurrence_date: "2026-11-07" }] as Rsvp[];
     const rows = buildGroupHome(reads({ events: [monthly, exception], rsvps }), ctx()).weekRows ?? [];
-    expect(rows.map((r) => r.reply)).toEqual([{ eventId: "supper", date: "2026-11-07", status: "yes" }]);
+    expect(rows.map((r) => r.reply)).toMatchObject([{ eventId: "supper", date: "2026-11-07", status: "yes" }]);
   });
 
   it("asks nothing when RSVPs are off", () => {

@@ -66,6 +66,10 @@ _Avoid_: meeting, gathering, calendar item, session, occurrence (in copy)
 A person going to a date of an event: a member, someone in a member's household, or a guest. On member screens say "Who's coming" and "Going"; use attendee where a noun is needed, such as in host tools and docs.
 _Avoid_: guest (for everyone at an event), participant, RSVP (as a person)
 
+**Spot**:
+Room for one attendee on a date of an event with a limit. A person going takes one, and so does each of the others coming with them. An answer that doesn't fit stands on the date's waiting list.
+_Avoid_: place, seat, capacity, ticket
+
 **Event reminder**:
 The email sent before a date of an event to the members who answered Yes or Maybe for that date. An answer is for one date: answering one date of a repeating event says nothing about its other dates. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
 _Avoid_: notification, alert, event email

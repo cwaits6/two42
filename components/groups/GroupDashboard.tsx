@@ -23,6 +23,7 @@ import { groupPath, type ActiveGroup } from "@/lib/groups/active";
 import { greetingName } from "@/lib/groups/greeting";
 import {
   buildGroupHome,
+  EVENTS_LOOKBACK_MS,
   tileAge,
   type CelebrationRow,
   type GroupHome,
@@ -46,7 +47,9 @@ import { HomePrayerCard } from "@/components/groups/home/HomePrayerCard";
 import { NextSupperCard } from "@/components/groups/home/NextSupperCard";
 import { StartingNowPanel } from "@/components/groups/home/StartingNowPanel";
 import { RsvpControl } from "@/components/events/RsvpControl";
+import { dayKey } from "@/lib/time/zone";
 import { getFormEventIds } from "@/lib/events/openingForm";
+import { getSpotsRead } from "@/lib/events/eventSpots";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { loadNextSupper } from "@/lib/supperClub/nextSupper";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -94,9 +97,18 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const isLeader = group.role === "leader";
   const context = { groupId: group.id, isLeader, userId: user.id, timeZone, now };
   const messagesOn = getMessagesOn();
-  const [reads, formEventIds, nextSupper, chatOn, teamChats] = await Promise.all([
-    readHiddenPeople().then((hiddenPeople) =>
-      loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id, hiddenPeople }),
+  const homeReads = readHiddenPeople().then((hiddenPeople) =>
+    loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id, hiddenPeople }),
+  );
+  const [reads, spotsRead, formEventIds, nextSupper, chatOn, teamChats] = await Promise.all([
+    homeReads,
+    homeReads.then(({ events }) =>
+      getSpotsRead(events ?? [], {
+        from: dayKey(new Date(now.getTime() - EVENTS_LOOKBACK_MS).toISOString(), timeZone),
+        to: dayKey(new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
+        now,
+        isHost: () => can(group, "calendar") || null,
+      }),
     ),
     getFormEventIds([group.id]),
     readHiddenPeople().then((hiddenPeople) =>
@@ -109,7 +121,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
       on && !can(group, "teams") ? getTeamChatsWithoutPage(supabase, viewer.org_id, group.id, user.id) : [],
     ),
   ]);
-  const home = buildGroupHome({ ...reads, formEventIds }, context);
+  const home = buildGroupHome({ ...reads, formEventIds, spotsRead }, context);
   const href = (path: string) => groupPath(group.id, path);
 
   // Its own card, never a row in This week: suppers stay off the group's events and calendar.
@@ -457,6 +469,8 @@ function WeekListRow({ row, userId }: { row: WeekRow; userId: string }) {
             occurrenceDate={row.reply.date}
             userId={userId}
             currentStatus={row.reply.status}
+            isWaiting={row.reply.isWaiting}
+            spots={row.reply.spots}
             tone="quiet"
             formHref={row.reply.formHref}
           />

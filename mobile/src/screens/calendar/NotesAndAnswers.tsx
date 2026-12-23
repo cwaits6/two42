@@ -26,7 +26,8 @@ export function NotesAndAnswers({ replies, viewer }: { replies: ReplySummary; vi
   const { asks, host, writers } = details;
   const lists = comingLists(replies, viewer);
   const going = placed(lists.going);
-  const entries = saidEntries(asks.questions, host, going, placed([...lists.maybe, ...lists.no]), placed(writers));
+  const waiting = replies.waiting?.entries.flatMap((entry) => entry.people) ?? [];
+  const entries = saidEntries(asks.questions, host, going, placed([...waiting, ...lists.maybe, ...lists.no]), placed(writers));
   const totals = asks.questions.flatMap((q) => {
     const line = choiceTotalsLine(q, host.totals);
     return line ? [{ id: q.id, prompt: q.prompt, line }] : [];

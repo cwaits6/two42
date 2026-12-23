@@ -12,6 +12,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { countArgs, countRefusal, type AnswerCounts } from "@/shared/headCounts";
 import { QUESTION_COLUMNS, questionsFrom, type QuestionRow } from "@/shared/questions";
 import { replyKey, type ReplyKey } from "@/shared/replies";
+import { spotsRefusal } from "@/shared/spots";
 
 import { ReadError, type WriteResult } from "./backend";
 import type { Event, RsvpStatus, Viewer } from "./types";
@@ -162,7 +163,10 @@ export async function saveAnswer(
   logError("Event answer failed", error, { route: ROUTE, ids: { event: key.eventId } });
   return {
     ok: false,
-    message: detailsRefusal(error.code) ?? countRefusal(error.code, event) ?? "Couldn't save your reply. Try again.",
+    message: detailsRefusal(error.code) ??
+      countRefusal(error.code, event) ??
+      spotsRefusal(error.code, error.details) ??
+      "Couldn't save your reply. Try again.",
   };
 }
 

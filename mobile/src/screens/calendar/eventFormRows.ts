@@ -10,6 +10,7 @@ import { NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/shared/headCou
 import { meetingFieldErrors } from "@/shared/meetingFields";
 import { questionsChanged, type EventQuestion } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
+import { NO_SPOT_DRAFT, spotColumns, spotDraftOf, spotErrors, type SpotDraft, type SpotSettings } from "@/shared/spots";
 import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
 
 export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
@@ -52,6 +53,7 @@ export type EventFormValues = {
   reminderDays: number;
   headCounts: HeadCountSettings;
   foodNeeds: boolean;
+  spots: SpotDraft;
   questions: EventQuestion[];
 };
 
@@ -61,7 +63,11 @@ export type EventFormErrors = {
   recurrence_count?: string;
   recurrence_until?: string;
   meeting_url?: string;
+  spot_limit?: string;
+  reply_by?: string;
 };
+
+const NO_SPOT_SETTINGS: SpotSettings = { spot_limit: null, reply_by: null };
 
 /** What Add event starts with; `date` ("YYYY-MM-DD") starts it at 9:00 that day, as the web's ?date= does. */
 export function newEventValues(zone: string, reminders: GroupReminders, date?: string | null, now?: Date): EventFormValues {
@@ -88,6 +94,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     reminderDays: reminders.defaultDays,
     headCounts: NO_HEAD_COUNT_SETTINGS,
     foodNeeds: false,
+    spots: NO_SPOT_DRAFT,
     questions: [],
   };
 }
@@ -119,6 +126,7 @@ export function editEventValues(
   event: EditableEvent,
   loaded: { start: string; end: string },
   groupSharing: CalendarSharing | null,
+  zone: string,
   questions: EventQuestion[] = [],
 ): EventFormValues {
   return {
@@ -143,6 +151,7 @@ export function editEventValues(
     reminderDays: event.reminder_days_before,
     headCounts: headCountSettings(event),
     foodNeeds: event.ask_food_needs,
+    spots: spotDraftOf(event, zone),
     questions,
   };
 }
@@ -154,8 +163,24 @@ export function withStart(values: EventFormValues, start: string, editing: boole
   return { ...values, start, end: follows ? addHour(start) : values.end };
 }
 
+/** The reply-by a form starts with once it is turned on: a day before the start, or an hour when that has passed. */
+export function firstReplyBy(start: string, zone: string, now = new Date()): string {
+  const at = DateTime.fromISO(start, { zone: "utc" });
+  const local = (value: DateTime) => value.toFormat("yyyy-MM-dd'T'HH:mm");
+  const dayBefore = local(at.minus({ days: 1 }));
+  return Date.parse(localToUTCISO(dayBefore, zone)) > now.getTime() ? dayBefore : local(at.minus({ hours: 1 }));
+}
+
+const newSpotForm = (values: EventFormValues, zone: string) => ({
+  startAt: localToUTCISO(values.start, zone),
+  repeats: values.repeats,
+  asks: values.rsvp,
+  timeZone: zone,
+  stored: NO_SPOT_SETTINGS,
+});
+
 /** Add event's checks, with the web's words. */
-export function newEventErrors(values: EventFormValues): EventFormErrors {
+export function newEventErrors(values: EventFormValues, zone: string): EventFormErrors {
   const found: EventFormErrors = {};
   if (!values.title.trim()) found.title = "Enter a title.";
   if (!isValidEndTime(values.start, values.end)) found.end_time = "Enter an end time after the start time.";
@@ -169,15 +194,43 @@ export function newEventErrors(values: EventFormValues): EventFormErrors {
       found.recurrence_until = "Enter a date on or after the first event.";
     }
   }
-  return { ...found, ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode) };
+  return {
+    ...found,
+    ...spotErrors(values.spots, newSpotForm(values, zone)),
+    ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode),
+  };
 }
 
-/** Edit event's checks; one date of a series, or a date moved on its own, saves no meeting, so its fields aren't checked. */
-export function editEventErrors(values: EventFormValues, oneDate: boolean): EventFormErrors {
+/** What Edit event was opened from: the stored row, its times as loaded, and its own first start when opened for one date. */
+export type EditedFrom = {
+  event: Pick<Event, "series_id" | "start_time" | "recurrence_frequency" | "spot_limit" | "reply_by">;
+  loaded: { start: string; end: string };
+  zone: string;
+  seriesStart: string | null;
+};
+
+const editSpotForm = (values: EventFormValues, { event, loaded, zone, seriesStart }: EditedFrom) => ({
+  startAt:
+    values.start === loaded.start
+      ? event.start_time
+      : localToUTCISO(seriesStart ? rebase(values.start, loaded.start, seriesStart) : values.start, zone),
+  repeats: isSeries(event),
+  asks: values.rsvp,
+  timeZone: zone,
+  stored: event,
+});
+
+/** Edit event's checks; one date of a series, or a date moved on its own, saves no meeting or spots, so `from` is null and they aren't checked. */
+export function editEventErrors(values: EventFormValues, from: EditedFrom | null): EventFormErrors {
   const found: EventFormErrors = {};
   if (!values.title.trim()) found.title = "Enter a title.";
   if (!isValidEndTime(values.start, values.end)) found.end_time = "Enter an end time after the start time.";
-  return oneDate ? found : { ...found, ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode) };
+  if (!from) return found;
+  return {
+    ...found,
+    ...spotErrors(values.spots, editSpotForm(values, from)),
+    ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode),
+  };
 }
 
 export const hasErrors = (errors: EventFormErrors) => Object.values(errors).some(Boolean);
@@ -209,6 +262,7 @@ export type EventInsert = {
   reminder_days_before: number;
   ask_food_needs: boolean;
 } & HeadCountSettings &
+  SpotSettings &
   SharingColumns;
 
 /**
@@ -241,6 +295,7 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
     reminder_days_before: values.reminderDays,
     ...values.headCounts,
     ask_food_needs: values.foodNeeds,
+    ...spotColumns(values.spots, newSpotForm(values, zone)),
     ...sharingColumns(values.ownSharing),
   };
 }
@@ -259,10 +314,10 @@ function rebase(local: string, from: string, onto: string): string {
  * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
  * its first date and its length. What calendar apps get is saved only once the leader changed it,
  * and a moved date follows its series for that, who sees who's coming, the reminder, the online
- * meeting, the head counts and food needs.
+ * meeting, the head counts, the spot limit and food needs.
  */
 export function eventUpdate(
-  event: Pick<Event, "series_id">,
+  event: EditedFrom["event"],
   values: EventFormValues,
   loaded: { start: string; end: string },
   zone: string,
@@ -289,6 +344,7 @@ export function eventUpdate(
           reminder_days_before: values.reminderDays,
           ...values.headCounts,
           ask_food_needs: values.foodNeeds,
+          ...spotColumns(values.spots, editSpotForm(values, { event, loaded, zone, seriesStart })),
           ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
         }),
   };
@@ -370,8 +426,8 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
 
 /**
  * What changes for this date only would leave behind: its times, who sees who's coming, online
- * meeting, reminder, calendar subscriptions, head counts, questions and food needs are saved only
- * for every date.
+ * meeting, reminder, calendar subscriptions, head counts, spot limit, questions and food needs are
+ * saved only for every date.
  */
 export function everyDateOnlyChanges(
   event: EditableEvent,
@@ -391,6 +447,7 @@ export function everyDateOnlyChanges(
     values.showAttendees !== initial.showAttendees ||
     JSON.stringify(values.headCounts) !== JSON.stringify(initial.headCounts) ||
     values.foodNeeds !== initial.foodNeeds ||
+    values.spots.limit !== initial.spots.limit ||
     questionsChanged(values.questions, initial.questions) ||
     sharingTouched
   );
