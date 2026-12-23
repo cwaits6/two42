@@ -8,7 +8,8 @@
 -- one function. The close is computed too, from the event's own times.
 --
 -- event_chat_people is only the list last told to the phones, so that a change
--- can be put into words for them. It never decides access.
+-- can be put into words for them, and where in the chat each person's stay began.
+-- It never decides access.
 
 -- ── 1. The setting ──────────────────────────────────────────────────────────
 alter table public.events
@@ -39,6 +40,7 @@ create table public.event_chat_people (
     references public.organizations (id) on delete cascade,
   conversation_id uuid not null,
   profile_id uuid not null,
+  since_seq bigint not null default 0,
   primary key (conversation_id, profile_id),
   constraint event_chat_people_conversation_fkey
     foreign key (conversation_id, org_id) references public.conversations (id, org_id) on delete cascade,
@@ -47,7 +49,10 @@ create table public.event_chat_people (
 );
 
 comment on table public.event_chat_people is
-  'Who the phones were last told is in an event''s chat. Only event_chat_reconcile() reads and writes it, to queue the difference. It never decides access: that is event_chat_entitled() and conversation_reader(). No client role reads or writes it.';
+  'Who the phones were last told is in an event''s chat. Only event_chat_reconcile() writes it, to queue the difference; event_chats() tells each person their own since_seq. It never decides access: that is event_chat_entitled() and conversation_reader(). No client role reads or writes it.';
+
+comment on column public.event_chat_people.since_seq is
+  'The conversation''s last_seq when the person last came into the chat. Their phone keeps nothing up to it, so someone who left and is back sees only what was sent from then on.';
 
 create index event_chat_people_profile_idx on public.event_chat_people (profile_id, org_id);
 create index event_chat_people_org_id_idx on public.event_chat_people (org_id);
@@ -415,7 +420,7 @@ declare
   _person uuid;
   _uncommitted boolean;
 begin
-  select c.id, c.org_id, c.epoch, e.group_id into _chat
+  select c.id, c.org_id, c.epoch, c.last_seq, e.group_id into _chat
   from public.conversations c
   join public.events e on e.id = c.event_id and e.org_id = c.org_id
   join public.organizations o on o.id = c.org_id
@@ -451,8 +456,8 @@ begin
   end loop;
 
   for _person in
-    insert into public.event_chat_people (org_id, conversation_id, profile_id)
-    select _chat.org_id, _chat.id, gm.profile_id
+    insert into public.event_chat_people (org_id, conversation_id, profile_id, since_seq)
+    select _chat.org_id, _chat.id, gm.profile_id, _chat.last_seq
     from public.group_members gm
     where gm.group_id = _chat.group_id and gm.org_id = _chat.org_id
       and (_profile_id is null or gm.profile_id = _profile_id)
@@ -618,22 +623,25 @@ create function public.event_chats() returns table (
   group_id uuid,
   event_title text,
   group_name text,
-  closes_at timestamptz
+  closes_at timestamptz,
+  since_seq bigint
 )
   language sql stable security definer
   set search_path = ''
 as $$
-  select c.id, e.id, e.group_id, e.title, g.name, public.event_chat_closes_at(e.id)
+  select c.id, e.id, e.group_id, e.title, g.name, public.event_chat_closes_at(e.id), x.since_seq
   from public.conversations c
   join public.events e on e.id = c.event_id and e.org_id = c.org_id
   join public.groups g on g.id = e.group_id and g.org_id = e.org_id
+  left join public.event_chat_people x
+    on x.conversation_id = c.id and x.org_id = c.org_id and x.profile_id = auth.uid()
   where c.org_id = public.app_current_org_id()
     and c.kind = 'event'
     and public.conversation_reader(c.id, auth.uid());
 $$;
 
 comment on function public.event_chats() is
-  'The event chats the caller is in, each with what it is called and when it closes. Never who answered what. Tenant anchor: the caller''s own org, which each conversation must be in; conversation_reader() decides which.';
+  'The event chats the caller is in, each with what it is called, when it closes and the last row stored before they came into it. Never who answered what. Tenant anchor: the caller''s own org, which each conversation must be in; conversation_reader() decides which.';
 
 create function public.event_chat_hosts(_conversation_id uuid, _profile_ids uuid[]) returns setof uuid
   language plpgsql stable security definer

@@ -78,6 +78,8 @@ export type ConversationFile = {
   of: string | null;
   /** When an event's chat closes, as the server last said; null for every other kind, and until then. */
   closesAt: string | null;
+  /** The newest row stored in an event's chat before the person last came into it, as the server last said. Nothing up to it is kept. */
+  since: number;
   /** Sent messages by sequence number, then those not stored on the server yet, oldest first. */
   messages: StoredMessage[];
   /** The newest server row this phone has dealt with. */
@@ -119,6 +121,7 @@ export function emptyConversation(kind: ConversationKind, now: string): Conversa
     kind,
     of: null,
     closesAt: null,
+    since: 0,
     messages: [],
     cursor: 0,
     serverEpoch: 0,
@@ -260,14 +263,22 @@ export function applyRemoval(file: ConversationFile, removal: Removal, confirmed
   return true;
 }
 
-/** Drops what was stored in the chat until now: someone who left it and is back sees only what is sent from then on. */
-export function startAgain(file: ConversationFile): void {
-  for (const m of file.messages) if (m.seq !== null) drop(file, m);
-  file.messages = file.messages.filter((m) => m.seq === null);
-  file.removals = [];
-  file.seen = {};
-  file.seenSent = null;
+/**
+ * Drops what was stored in an event's chat up to `since`: someone who left it and is back sees only
+ * what was sent from then on. Returns whether anything was dropped.
+ */
+export function startFrom(file: ConversationFile, since: number): boolean {
+  file.since = Math.max(file.since, since);
+  const before = file.messages.filter((m) => m.seq !== null && m.seq <= file.since);
+  if (before.length === 0) return false;
+  for (const m of before) drop(file, m);
+  file.messages = file.messages.filter((m) => !before.includes(m));
+  const kept = new Set(file.messages.map((m) => m.id));
+  file.removals = file.removals.filter((r) => kept.has(r.target));
+  file.seen = Object.fromEntries(Object.entries(file.seen).filter(([, target]) => kept.has(target)));
+  if (file.seenSent && !kept.has(file.seenSent)) file.seenSent = null;
   file.joinedLate = true;
+  return true;
 }
 
 function postedBodies(value: unknown): Record<string, Body> {
@@ -309,6 +320,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
     kind: f.kind,
     of: isShared(f.kind) && isUuid(f.of) ? f.of : null,
     closesAt: f.kind === "event" && typeof f.closesAt === "string" && !Number.isNaN(Date.parse(f.closesAt)) ? f.closesAt : null,
+    since: f.kind === "event" && typeof f.since === "number" ? f.since : 0,
     messages: f.messages.map(keptMessage),
     cursor: f.cursor,
     serverEpoch: typeof f.serverEpoch === "number" ? f.serverEpoch : 0,

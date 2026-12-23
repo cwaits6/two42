@@ -148,6 +148,41 @@ describe("leaving and joining an event's chat", () => {
     expect(textsOf(annSide)).toEqual(["Doors open at 6", "Welcome back"]);
   });
 
+  it("keeps what someone sent and read after they came back, when a phone takes them out later", async () => {
+    const { c, chat, ann, ben, cat, annSide, benSide, catSide } = await gathered();
+    c.leaveEvent(SUPPER, CAT);
+    annSide.send("While Cat was out", []);
+    await settled();
+    // Cat's phone still holds the keys the chat is using, and nobody has acted on either change.
+    c.joinEvent(SUPPER, CAT);
+    catSide.send("I am bringing salad", []);
+    await settled();
+    for (const p of [ann, ben, cat]) await reopened(p);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    annSide.send("Lovely", []);
+    await settled();
+    expect(textsOf(catSide)).toEqual(["I am bringing salad", "Lovely"]);
+    expect(catSide.get().messages[0]).toMatchObject({ mine: true, status: "sent" });
+    expect(catSide.get().joinedLate).toBe(true);
+    expect(fileOf(cat, chat).messages.map((m: { text: string }) => m.text)).toEqual(["I am bringing salad", "Lovely"]);
+    for (const side of [annSide, benSide]) {
+      expect(textsOf(side)).toEqual(["Doors open at 6", "While Cat was out", "I am bringing salad", "Lovely"]);
+    }
+  });
+
+  it("drops what is from before someone was back as soon as their phone learns they are back, with no phone having acted", async () => {
+    const { c, chat, ann, ben, cat, annSide, catSide } = await gathered();
+    for (const p of [ann, ben]) p.setActive(false);
+    c.leaveEvent(SUPPER, CAT);
+    annSide.send("While Cat was out", []);
+    await settled();
+    c.joinEvent(SUPPER, CAT);
+    await reopened(cat);
+    expect(c.conversations.get(chat)!.pending).toHaveLength(2);
+    expect(textsOf(catSide)).toEqual([]);
+    expect(fileOf(cat, chat).messages).toEqual([]);
+  });
+
   it("goes while a setting hides it and is back with its messages, and deletes nothing from the phone", async () => {
     const { c, chat, b, ben } = await gathered();
     c.events.get(SUPPER)!.chat = false;
@@ -280,10 +315,14 @@ describe("an event's chat after 7 days", () => {
     expect((await d.conversations(dan.viewer))[0].notJoinedFor).toBeNull();
   });
 
-  it("knows it is closed with no connection, and opens again when the event moves", async () => {
+  it("is still closed after a restart that can't read the events, and opens again when the event moves", async () => {
     const { c, chat, ann, ben, annSide } = await gathered();
     await clocksTo(c, START + 168 * HOUR, ann, ben);
     expect(fileOf(ann, chat).closesAt).toBe(CLOSES);
+    ben.eventsUnreadable.value = true;
+    const restarted = ben.restart();
+    await restarted.setUpMessages(ben.viewer);
+    expect((await restarted.openConversation(ben.viewer, chat)).get().closed).toBe(true);
     c.events.get(SUPPER)!.closesAt = new Date(START + 400 * HOUR).toISOString();
     await reopened(ann);
     expect(annSide.get().closed).toBe(false);

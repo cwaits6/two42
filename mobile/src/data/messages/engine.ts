@@ -4,7 +4,7 @@ import { decodeBody, encodeBody, isPhotoPath, notifies, type Body } from "./cont
 import { mlsCode, type Mls, type OpenDevice } from "./device";
 import type { MessageFiles } from "./files";
 import { fromBytea, groupIdOf, identityOf, readIdentity, toBytea } from "./identity";
-import { MESSAGES_ROUTE, type Claimed, type MessagesServer, type PendingChange, type Scope, type ServerRow, type Stored } from "./server";
+import { MESSAGES_ROUTE, type Claimed, type ChatEvent, type MessagesServer, type PendingChange, type Scope, type ServerRow, type Stored } from "./server";
 import {
   addOwn,
   applyBody,
@@ -17,7 +17,7 @@ import {
   markSent,
   NO_GROUP,
   setStatus,
-  startAgain,
+  startFrom,
   textBody,
   unsent,
   type Extras,
@@ -369,7 +369,9 @@ export function createEngine(deps: EngineDeps) {
       if (applied.kind === "removed") {
         file.group = { ...NO_GROUP };
         // They may be back in an event's chat already, with the messages from before still here.
-        if (file.kind === "event") startAgain(file);
+        // Not read, the server's list says the same later.
+        const event = file.kind === "event" ? await server.chatEvent(id) : null;
+        if (event) startFrom(file, event.since);
         return true;
       }
       file.group.epoch = Number(applied.epoch);
@@ -410,6 +412,13 @@ export function createEngine(deps: EngineDeps) {
   }
 
   async function open(id: string, file: ConversationFile, row: ServerRow, recheck: boolean): Promise<Taken> {
+    // Sent before the person came into the event's chat, though keys from an earlier stay could still open it.
+    if (row.seq <= file.since) {
+      markSent(file, row.id, row.seq, row.at);
+      delete file.posted[row.id];
+      file.joinedLate = true;
+      return startFrom(file, file.since);
+    }
     // This phone can't open what it sent; its text is already here.
     if (row.senderDeviceId === device.deviceId) {
       // A change whose send lost its answer: stored after all, so it applies here too.
@@ -1101,14 +1110,19 @@ export function createEngine(deps: EngineDeps) {
 
     /**
      * What the server's list says of the conversation: its epoch, for a phone that has read none of
-     * its rows, the group or team whose chat it is, and when an event's chat closes.
+     * its rows, the group or team whose chat it is, and when an event's chat closes and where the
+     * person's stay in it began.
      */
-    noteEpoch: (id: string, epoch: number, of: string | null = null, closesAt: string | null = null) => {
+    noteEpoch: (id: string, epoch: number, of: string | null = null, event: Pick<ChatEvent, "closesAt" | "since"> | null = null) => {
       const file = cache.get(id);
       if (!file) return;
       if (epoch > file.serverEpoch) file.serverEpoch = epoch;
       if (of && isShared(file.kind)) file.of = of;
-      if (closesAt && file.kind === "event") file.closesAt = closesAt;
+      if (!event || file.kind !== "event") return;
+      file.closesAt = event.closesAt;
+      if (!startFrom(file, event.since)) return;
+      void queued(id, () => save(id, file)).catch((error) => warn("Earlier messages not deleted", error, "since", id));
+      deps.onChange(id);
     },
 
     /** Stops every later file write and waits out the ones already started. */

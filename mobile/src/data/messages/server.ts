@@ -37,8 +37,11 @@ export type Listed = {
   event?: ChatEvent | null;
 };
 
-/** `closesAt`: from then on the server takes nothing more in the event's chat. */
-export type ChatEvent = { id: string; title: string; group: string; closesAt: string };
+/**
+ * `closesAt`: from then on the server takes nothing more in the event's chat.
+ * `since`: the newest row stored before the signed-in person last came into it.
+ */
+export type ChatEvent = { id: string; title: string; group: string; closesAt: string; since: number };
 
 /** What says whose a conversation's people are. */
 export type Scope = Pick<Listed, "id" | "kind" | "groupId" | "teamId">;
@@ -64,6 +67,8 @@ export type MessagesServer = {
   list(orgId: string): Promise<Listed[] | null>;
   /** Everyone in the conversation: the group's members, the team's, or the people the server lists for the other kinds. */
   people(orgId: string, conversation: Scope): Promise<string[] | null>;
+  /** The event whose chat this is; null when it couldn't be read, or the person isn't in it. */
+  chatEvent(conversationId: string): Promise<ChatEvent | null>;
   titles(orgId: string, groupIds: string[], teamIds: string[]): Promise<ChatTitles | null>;
   /**
    * Which of these people may remove anyone's message in the conversation now: the group's
@@ -204,6 +209,19 @@ const ROW_TYPES = new Set(["application", "commit", "welcome", "proposal"]);
 const KINDS = new Set(["direct", "chat", "group", "team", "event"]);
 
 export function createMessagesServer(client: SupabaseClient): MessagesServer {
+  /** The event chats the person is in, by conversation; empty when they couldn't be read. */
+  async function chatEvents(): Promise<Map<string, ChatEvent>> {
+    const { data, error } = await client.rpc("event_chats");
+    if (error) warn("Event chats read failed", error, "event_chats");
+    type Raw = { conversation_id: string; event_id: string; event_title: string; group_name: string; closes_at: string; since_seq: number | null };
+    return new Map(
+      ((data ?? []) as Raw[]).map((e) => [
+        e.conversation_id,
+        { id: e.event_id, title: e.event_title, group: e.group_name, closesAt: e.closes_at, since: Number(e.since_seq ?? 0) },
+      ]),
+    );
+  }
+
   return {
     async backupStored(orgId, profileId) {
       const { data, error } = await bounded((signal) =>
@@ -310,15 +328,7 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       type Raw = { conversation_id: string; kind: string; group_id: string | null; team_id: string | null; epoch: number; last_seq: number };
       const rows = (listed.data ?? []) as Raw[];
       // Read only by someone in one. A failed read leaves the chat listed, without its name or its close.
-      const events = new Map<string, ChatEvent>();
-      if (rows.some((r) => r.kind === "event")) {
-        const { data, error } = await client.rpc("event_chats");
-        if (error) warn("Event chats read failed", error, "event_chats");
-        type RawEvent = { conversation_id: string; event_id: string; event_title: string; group_name: string; closes_at: string };
-        for (const e of (data ?? []) as RawEvent[]) {
-          events.set(e.conversation_id, { id: e.event_id, title: e.event_title, group: e.group_name, closesAt: e.closes_at });
-        }
-      }
+      const events = rows.some((r) => r.kind === "event") ? await chatEvents() : new Map<string, ChatEvent>();
       return rows.flatMap((r) => {
         if (!KINDS.has(r.kind)) return [];
         const kind = r.kind as ConversationKind;
@@ -340,6 +350,8 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         ];
       });
     },
+
+    chatEvent: async (conversationId) => (await chatEvents()).get(conversationId) ?? null,
 
     async people(orgId, conversation) {
       if (conversation.kind === "group" || conversation.kind === "team") {

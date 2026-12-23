@@ -211,6 +211,9 @@ test.describe("the group's leader on the form", () => {
       await expect(card(page)).toHaveCount(0);
       await openForm(page);
       await expect(setting(page)).toHaveCount(0);
+      await page.goto(`/g/${GROUP_B}/calendar/new`);
+      await expect(page.getByRole("switch", { name: "Ask for RSVPs" })).toBeVisible();
+      await expect(setting(page)).toHaveCount(0);
     } finally {
       setMessages(true);
     }

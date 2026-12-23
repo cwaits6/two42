@@ -765,14 +765,14 @@ isOneToOne: false
                   ]
                 },"event_chat_people": {
                   Row: {
-                    "conversation_id": string,"org_id": string,"profile_id": string
+                    "conversation_id": string,"org_id": string,"profile_id": string,"since_seq": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"org_id"?: string,"profile_id": string
+                    "conversation_id": string,"org_id"?: string,"profile_id": string,"since_seq"?: number
                   }
                   Update: {
-                    "conversation_id"?: string,"org_id"?: string,"profile_id"?: string
+                    "conversation_id"?: string,"org_id"?: string,"profile_id"?: string,"since_seq"?: number
                   }
                   Relationships: [
                     {
@@ -4793,7 +4793,7 @@ isOneToOne: false
                            },
 "event_chats":
 { Args: Record<PropertyKey, never>; Returns: {
-              "closes_at": string,"conversation_id": string,"event_id": string,"event_title": string,"group_id": string,"group_name": string
+              "closes_at": string,"conversation_id": string,"event_id": string,"event_title": string,"group_id": string,"group_name": string,"since_seq": number
             }[]
                            },
 "event_choice_totals":

@@ -110,6 +110,11 @@ create function pg_temp.sees(_who text, _conversation text default 'ec') returns
     pg_temp.fx(_conversation)));
 $$;
 
+-- The last row stored before the person came into the chat, as their phone reads it.
+create function pg_temp.since(_who text) returns text language sql as $$
+  select pg_temp.ask(_who, format('select since_seq from public.event_chats() where conversation_id = %L', pg_temp.fx('ec')));
+$$;
+
 -- The changes waiting for a phone to commit, oldest first.
 create function pg_temp.queued() returns text language sql as $$
   select coalesce(string_agg(p.change || ' ' || f.key, ',' order by p.created_at, p.change desc, f.key), '')
@@ -226,8 +231,16 @@ select is(pg_temp.sees('lee'), '1/1/1/7/1', 'and stays in');
 
 select is(pg_temp.answer('goi', 'no'), 'rows:1', 'goi changes to Can''t go');
 select is(pg_temp.sees('goi'), '0/0/0/0/0', 'and is out at once');
+select is(pg_temp.since('goi'), null, 'with nothing said of where their stay began');
 select is(pg_temp.answer('goi', 'maybe'), 'rows:1', 'goi changes to Maybe');
 select is(pg_temp.sees('goi'), '1/1/1/7/1', 'and is back');
+select is(pg_temp.since('goi'), '1', 'from after the message already sent');
+savepoint stay;
+select is(pg_temp.answer('goi', 'yes'), 'rows:1', 'goi changes to Going');
+select is(pg_temp.post('goi', 'ec', 'm2'), '2', 'and posts');
+select is(pg_temp.answer('goi', 'maybe'), 'rows:1', 'then goes back to Maybe');
+select is(pg_temp.since('goi') || pg_temp.since('may'), '10', 'which moves nobody''s start');
+rollback to savepoint stay;
 delete from public.rsvps where event_id = pg_temp.fx('ev') and user_id = pg_temp.fx('may');
 select is(pg_temp.sees('may'), '0/0/0/0/0', 'a cleared answer is out at once');
 select is(pg_temp.answer('may', 'maybe'), 'rows:1', 'may answers again');
@@ -247,6 +260,9 @@ select is(
 select is(pg_temp.ask('goi', format('select string_agg(f, '','' order by f) from (select h::text as f from public.event_chat_hosts(%L, %L) h) x',
     pg_temp.fx('ec'), array[pg_temp.fx('coh'), pg_temp.fx('goi')])), pg_temp.fx('coh')::text, 'someone in the chat learns who of two people hosts');
 select is(pg_temp.ask('non', format('select count(*) from public.event_chat_hosts(%L, %L)', pg_temp.fx('ec'), array[pg_temp.fx('coh')])), 'MS006', 'someone outside it doesn''t');
+update public.profiles set role = 'pending' where id = pg_temp.fx('coh');
+select is(pg_temp.ask('goi', format('select count(*) from public.event_chat_hosts(%L, %L)', pg_temp.fx('ec'), array[pg_temp.fx('coh')])), '0', 'and a host who is Pending counts as none');
+update public.profiles set role = 'member' where id = pg_temp.fx('coh');
 delete from public.event_hosts where event_id = pg_temp.fx('ev');
 select is(pg_temp.sees('coh'), '0/0/0/0/0', 'a co-host taken off is out at once');
 insert into public.event_hosts (org_id, event_id, group_id, profile_id) values (pg_temp.fx('org'), pg_temp.fx('ev'), pg_temp.fx('g'), pg_temp.fx('coh'));
@@ -358,6 +374,38 @@ select pg_temp.settle();
 delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('wai');
 select is(pg_temp.queued(), 'remove wai', 'and leaving the group');
 select pg_temp.settle();
+delete from public.rsvps where event_id = pg_temp.fx('ev') and user_id = pg_temp.fx('cal');
+select is(pg_temp.queued(), '', 'a host who clears their answer moves nobody');
+delete from public.group_member_permissions where profile_id = pg_temp.fx('cal');
+select is(pg_temp.queued(), 'remove cal', 'and losing Manage calendar');
+select pg_temp.settle();
+insert into public.group_member_permissions (org_id, group_id, profile_id, permission) values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('cal'), 'calendar');
+select is(pg_temp.queued(), 'add cal', 'being given it lets them in');
+select pg_temp.settle();
+update public.group_members set role = 'leader' where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('non');
+select is(pg_temp.queued(), 'add non', 'so does becoming a leader');
+select pg_temp.settle();
+update public.group_members set role = 'member' where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('non');
+select is(pg_temp.queued(), 'remove non', 'and no longer being one takes them out');
+select pg_temp.settle();
+savepoint account;
+update public.profiles set has_login = true where id = pg_temp.fx('kid');
+select is(pg_temp.queued(), 'add kid', 'someone Going without an account is let in when they get one');
+rollback to savepoint account;
+savepoint spots;
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('wai')) on conflict do nothing;
+delete from public.rsvps where event_id = pg_temp.fx('ev') and user_id in (pg_temp.fx('wai'), pg_temp.fx('may'));
+select is(pg_temp.answer('may', 'maybe'), 'rows:1', 'may is Maybe');
+select pg_temp.put('spot_limit = (select public.event_spots_taken(id, ''2031-11-02'') from public.events where id = pg_temp.fx(''ev''))');
+select pg_temp.settle();
+select is(pg_temp.answer('wai', 'yes'), 'rows:1', 'wai answers Going on a full event');
+select is(pg_temp.queued(), '', 'and waits, so no phone is told');
+select is(pg_temp.answer('may', 'yes'), 'rows:1', 'may goes from Maybe to Going on it');
+select is(pg_temp.queued(), 'remove may', 'and is taken out to wait');
+select pg_temp.settle();
+select is(pg_temp.answer('goi', 'no'), 'rows:1', 'goi gives up their spot');
+select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'add wai,remove goi', 'which lets in the first in line');
+rollback to savepoint spots;
 insert into fx values ('goi.two', gen_random_uuid());
 insert into public.devices (id, org_id, profile_id, credential_key)
 values (pg_temp.fx('goi.two'), pg_temp.fx('org'), pg_temp.fx('goi'), decode(repeat('cd', 32), 'hex')),
@@ -369,6 +417,7 @@ select is(pg_temp.queued(), '', 'a move within the day keeps everyone');
 savepoint moved;
 select pg_temp.put('start_time = ''2031-11-09 23:00+00'', end_time = ''2031-11-10 01:00+00''');
 select is(pg_temp.readers(), 'cal,coh,lee,mak', 'answers are for a day, so a move to another leaves only the hosts');
+select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'remove goi,remove par', 'and the phones are told to take out everyone else');
 rollback to savepoint moved;
 select is((select count(*)::int from pg_policies where tablename = 'event_chat_people' and permissive = 'PERMISSIVE'), 0, 'nobody reads the list last told to the phones');
 select is(pg_temp.ask('mak', 'select count(*) from public.event_chat_people'), '42501', 'not even a host');

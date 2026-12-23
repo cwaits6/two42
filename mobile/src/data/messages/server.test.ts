@@ -495,10 +495,13 @@ describe("an event's chat on the server", () => {
     );
 
   it("is listed with its event, its group's name and when it closes, and a kind the app doesn't know is dropped", async () => {
-    const { server: s } = listed(ok([{ conversation_id: EVENT_CHAT, event_id: EVENT, group_id: GROUP, event_title: "Supper", group_name: "Thursday Group", closes_at: CLOSES }]));
+    const { server: s } = listed(ok([{ conversation_id: EVENT_CHAT, event_id: EVENT, group_id: GROUP, event_title: "Supper", group_name: "Thursday Group", closes_at: CLOSES, since_seq: 4 }]));
     const rows = await s.list(ORG);
     expect(rows?.map((r) => r.id)).toEqual([GROUP_CHAT, EVENT_CHAT]);
-    expect(rows?.[1]).toMatchObject({ kind: "event", event: { id: EVENT, title: "Supper", group: "Thursday Group", closesAt: CLOSES } });
+    expect(rows?.[1]).toMatchObject({ kind: "event", event: { id: EVENT, title: "Supper", group: "Thursday Group", closesAt: CLOSES, since: 4 } });
+    await expect(s.chatEvent(EVENT_CHAT)).resolves.toMatchObject({ id: EVENT, since: 4 });
+    await expect(s.chatEvent(GROUP_CHAT)).resolves.toBeNull();
+    await expect(server(() => failed()).server.chatEvent(EVENT_CHAT)).resolves.toBeNull();
   });
 
   it("is still listed, with the others, when the events can't be read", async () => {

@@ -45,7 +45,7 @@ The left column, table by table:
 | --- | --- |
 | `conversations` | kind, the group, team or event it belongs to, the pair of ids of a direct message, who started it, the current epoch and the newest sequence number. No name. |
 | `conversation_members` | who is in a direct message or chat, who added them, when they joined and left, their read point and mute |
-| `event_chat_people` | who the phones were last told is in an event's chat; no client reads it |
+| `event_chat_people` | who the phones were last told is in an event's chat, and the last row stored before each came into it; a client reads only its own, through `event_chats()` |
 | `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen |
 | `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
 | `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored, and the notify mark |
@@ -789,7 +789,11 @@ on each check. Its title is "<event> · <group>", from `event_chats()`, or
 chat closes, which each phone keeps and acts on by its own clock; the server's
 refusal is what holds. Someone can leave and come back within minutes, so a
 phone commits removals before adds here: a person added again joins with new
-keys and opens nothing sent while they were out.
+keys. Until another phone commits, theirs still holds the old keys, which would
+open what was sent while they were out. So the server keeps the newest row
+stored before each person last came in, `event_chats()` gives them their own,
+and their phone deletes every message up to it and opens none of those rows.
+What they send and read after it stays, whenever the commits land.
 
 **When Messages opens.** A phone that has set Messages up before opens its
 session when the app starts and each time it returns to the front, without

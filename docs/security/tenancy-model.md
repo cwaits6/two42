@@ -1072,7 +1072,9 @@ by `event_chat_entitled()`, from `group_members`, the event's hosts and
 `supabase/tests/event_chat_suite.sql` holds the two to one answer. A church
 admin who neither hosts nor answers is not in it. `event_chat_people` is only
 the list of who the phones were last told about, so the next change can queue
-an add or a remove: no client role reads it, and it grants nothing.
+an add or a remove, and where in the chat each person's stay began, which
+`event_chats()` tells that person alone: no client role reads the table, and it
+grants nothing.
 
 The chat closes 168 hours after the event ends (two hours after its start when
 it has no end). From that moment `can_post_conversation()` refuses, and a

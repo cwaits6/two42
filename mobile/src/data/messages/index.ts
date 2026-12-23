@@ -609,7 +609,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       listed.set(row.id, row);
       noteEvent(row);
       const wasClosed = isClosed(file, now());
-      s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event?.closesAt);
+      s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
       // Moving the event moves the close, and nothing in the chat says so.
       if (isClosed(file, now()) !== wasClosed) changed(row.id);
       const busy =
@@ -790,7 +790,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const pushed: SharedConversation[] = [];
       for (const row of rows) {
         let file = await s.engine.file(row.id, row.kind);
-        s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event?.closesAt);
+        s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
         if (row.lastSeq > file.cursor || unsent(file).length > 0 || file.nameToSend) {
           await s.engine.sync(row.id, row.kind);
           file = await s.engine.file(row.id, row.kind);
@@ -867,7 +867,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         if (session !== s) throw new ReadError(logError("Messages session changed", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
       }
       const file = await s.engine.file(row.id, row.kind);
-      s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event?.closesAt);
+      s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
       const syncing = s.engine.sync(row.id, row.kind).catch(() => undefined);
       // Rows the phone hasn't read yet are waited for a moment, so the conversation opens at the first new one.
       if (row.lastSeq > file.cursor) {

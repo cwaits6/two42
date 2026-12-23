@@ -245,8 +245,11 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   /** Each group and team, its chat switch, and who is in it: a leader or a team lead is `true`. */
   const groups = new Map<string, { name: string; chat: boolean; members: Map<string, boolean> }>();
   const teams = new Map<string, { name: string; groupId: string; chat: boolean; members: Map<string, boolean> }>();
-  /** Each event with a chat, whether it is on, and who is in it: a host is `true`, anyone Going or Maybe `false`. */
-  const events = new Map<string, { title: string; groupId: string; chat: boolean; closesAt: string; members: Map<string, boolean> }>();
+  /**
+   * Each event with a chat, whether it is on, who is in it (a host is `true`, anyone Going or Maybe `false`),
+   * and the chat's newest row when each person last came into it.
+   */
+  const events = new Map<string, { title: string; groupId: string; chat: boolean; closesAt: string; members: Map<string, boolean>; since: Map<string, number> }>();
 
   /** Who can read the conversation now, as the server works it out on every call. */
   function readers(c: Conversation): Set<string> {
@@ -318,7 +321,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
 
   /** Makes an event with its chat on; `members` maps each person in it to whether they host it. Returns the chat's id. */
   function addEvent(id: string, title: string, groupId: string, members: Record<string, boolean>, closesAt: string): string {
-    events.set(id, { title, groupId, chat: true, closesAt, members: new Map(Object.entries(members)) });
+    events.set(id, { title, groupId, chat: true, closesAt, members: new Map(Object.entries(members)), since: new Map() });
     const conversation = newId();
     conversations.set(conversation, { id: conversation, kind: "event", createdBy: null, members: new Set(), eventId: id, epoch: 0, rows: [], pending: [], removed: [] });
     return conversation;
@@ -327,7 +330,9 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   function joinEvent(id: string, profileId: string, hosts = false) {
     const had = events.get(id)!.members.has(profileId);
     events.get(id)!.members.set(profileId, hosts);
-    if (!had) moved("event", id, "add", profileId);
+    if (had) return;
+    events.get(id)!.since.set(profileId, chatOf("event", id).rows.at(-1)?.seq ?? 0);
+    moved("event", id, "add", profileId);
   }
 
   function leaveEvent(id: string, profileId: string) {
@@ -379,7 +384,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     const eventsUnreadable = { value: false };
     const eventOf = (c: Conversation): ChatEvent | null => {
       const e = eventsUnreadable.value ? undefined : events.get(c.eventId ?? "");
-      return e ? { id: c.eventId!, title: e.title, group: groups.get(e.groupId)?.name ?? "", closesAt: e.closesAt } : null;
+      return e ? { id: c.eventId!, title: e.title, group: groups.get(e.groupId)?.name ?? "", closesAt: e.closesAt, since: e.since.get(profileId) ?? 0 } : null;
     };
     const server: MessagesServer = {
       async backupStored(_orgId, owner) {
@@ -435,6 +440,10 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
             event: eventOf(c),
           }),
         );
+      },
+      async chatEvent(id) {
+        const c = conversations.get(id);
+        return online.value && mine(c) && c.kind === "event" ? eventOf(c) : null;
       },
       async people(_org, { id, kind, groupId, teamId }) {
         if (online.value) calls.push(`people:${id}`);

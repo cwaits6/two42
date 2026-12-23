@@ -7,6 +7,7 @@ import {
   applyRemovals,
   emptyConversation,
   firstUnreadId,
+  isClosed,
   markAllRead,
   markSent,
   parseConversation,
@@ -366,5 +367,19 @@ describe("a group's or team's chat on the phone", () => {
     // A removal or an owner that isn't an id is dropped, never trusted.
     const bad = parseConversation(JSON.stringify({ ...file, of: "x", removals: [{ target: "x", by: CAT }, null] }))!;
     expect(bad).toMatchObject({ of: null, removals: [] });
+  });
+
+  it("reads back who removed a message from an event's chat, when it closes and where the person's stay began", () => {
+    const file = chat("event");
+    file.closesAt = "2026-12-23T12:00:00+00:00";
+    file.since = 2;
+    applyBody(file, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    applyRemoval(file, file.removals[0], true);
+    const read = parseConversation(JSON.stringify(file))!;
+    expect(read).toMatchObject({ kind: "event", closesAt: "2026-12-23T12:00:00+00:00", since: 2 });
+    expect(read.messages[0].removedBy).toBe("host");
+    expect(isClosed(read, new Date("2026-12-23T12:00:00Z"))).toBe(true);
+    // What isn't a time or a number is dropped, never trusted.
+    expect(parseConversation(JSON.stringify({ ...file, closesAt: "soon", since: "2" }))).toMatchObject({ closesAt: null, since: 0 });
   });
 });

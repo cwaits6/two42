@@ -2524,7 +2524,7 @@ authenticated`):
 
 | Function | Who | Checks |
 |---|---|---|
-| `event_chats()` | anyone; returns only the chats the caller is in | the conversation is in the caller's org and `conversation_reader()` admits them. Returns each chat's event, group, their names and when it closes, never who answered what |
+| `event_chats()` | anyone; returns only the chats the caller is in | the conversation is in the caller's org and `conversation_reader()` admits them. Returns each chat's event, group, their names, when it closes and the last row stored before the caller came into it, never who answered what |
 | `event_chat_hosts(_conversation_id, _profile_ids)` | someone in the chat (`MS006` for anyone else, and while it is off) | the conversation and each person are in the caller's org. Returns which of the named people host the event, so a phone can apply only a host's removal |
 | `event_chat_mine(_conversation_id)` | anyone, about themselves | the conversation is in the caller's org. Whether they belong in the chat whatever its switches say, so a phone deletes its copy only when they are out |
 | `conversation_closed(_conversation_id)` | anyone; one yes or no | the conversation is in the caller's org. For the `message-photos` delete policy |
