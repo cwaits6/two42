@@ -91,13 +91,17 @@ describe("getEventHosts", () => {
     expect(await getEventHosts({ id: "g1" }, { id: "e1", series_id: null })).toBeNull();
   });
 
-  it("names a hidden host, and is null when hidden people couldn't be read", async () => {
+  it("names a hidden maker and co-host, and is null when hidden people couldn't be read", async () => {
     row = {
       data: { created_by: "u1", maker: null, event_hosts: [{ profile_id: "u2", person: null }] },
       error: null,
     };
-    hidden = [hiddenPerson("u2", { avatar_url: "h.jpg" })];
+    hidden = [hiddenPerson("u1", { avatar_url: "m.jpg" }), hiddenPerson("u2", { avatar_url: "h.jpg" })];
     const hosts = await getEventHosts({ id: "g1" }, { id: "e1", series_id: null });
+    expect(hosts?.maker).toEqual({
+      id: "u1",
+      person: expect.objectContaining({ first_name: "Hana", avatar_url: "signed:m.jpg" }),
+    });
     expect(hosts?.coHosts).toEqual([
       { id: "u2", person: expect.objectContaining({ first_name: "Hana", avatar_url: "signed:h.jpg" }) },
     ]);
