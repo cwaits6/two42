@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { Alert } from "react-native";
 
 import { NO_LIST_SPOTS, type ListSpots } from "@/data/eventSpots";
+import { NO_EVERY_DATE_READ } from "@/data/everyDate";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
@@ -21,7 +22,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/services", () => ({
-  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), listSpots: jest.fn(), setReply: jest.fn() },
+  backend: { upcomingEvents: jest.fn(), ownReplies: jest.fn(), formEventIds: jest.fn(), listSpots: jest.fn(), everyDateAnswers: jest.fn(), setReply: jest.fn(), setEveryDate: jest.fn() },
 }));
 jest.mock("@/screens/EventDetail", () => ({ EventDetail: () => null }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -84,13 +85,14 @@ beforeEach(() => {
   jest.mocked(backend.setReply).mockResolvedValue({ ok: true });
   jest.mocked(backend.formEventIds).mockResolvedValue([]);
   jest.mocked(backend.listSpots).mockResolvedValue(NO_LIST_SPOTS);
+  jest.mocked(backend.everyDateAnswers).mockResolvedValue(NO_EVERY_DATE_READ);
   mockFocus = null;
   replyChanges.set(null);
 });
 
 describe("the List for one group", () => {
   it("offers a reply on a date that takes replies, with the member's answer chosen", async () => {
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04", waiting_order: null }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
     expect(selected(studyRow, "maybe")).toBe(true);
     expect(selected(studyRow, "yes")).toBe(false);
     expect(within(screen.getByTestId(`list-row-p1|${picnic.start_time}`)).queryByTestId("list-reply-yes")).toBeNull();
@@ -146,7 +148,7 @@ describe("the List for one group", () => {
 
   it("still saves Maybe, and clears Going, from the row of an event that opens its form", async () => {
     jest.mocked(backend.formEventIds).mockResolvedValue(["s1"]);
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
     await act(async () => {});
     expect(backend.setReply).toHaveBeenLastCalledWith(viewer, study, null);
@@ -157,7 +159,7 @@ describe("the List for one group", () => {
   });
 
   it("clears the answer when it is chosen again", async () => {
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
     await act(async () => {});
     expect(backend.setReply).toHaveBeenCalledWith(viewer, study, null);
@@ -167,7 +169,7 @@ describe("the List for one group", () => {
   it("goes back to the earlier answer and says so when the save fails", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     jest.mocked(backend.setReply).mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
-    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04", waiting_order: null }]);
+    await renderList([a], [{ event_id: "s1", user_id: "u1", status: "maybe", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-no"));
     await act(async () => {});
     expect(alert).toHaveBeenCalledWith("Not saved", "Couldn't save your reply. Try again.");
@@ -185,7 +187,7 @@ describe("the List for one group", () => {
   it("reads the member's replies again when the screen comes back into view", async () => {
     await renderList();
     expect(selected(studyRow, "yes")).toBe(false);
-    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
     // The first focus is the screen opening, which its own read covers.
     await act(async () => mockFocus?.());
     expect(backend.ownReplies).toHaveBeenCalledTimes(1);
@@ -201,7 +203,7 @@ describe("the List for one group", () => {
     let land: (rows: ReplyRow[]) => void = () => {};
     jest.mocked(backend.ownReplies).mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
     await act(async () => mockFocus?.());
-    const saved: ReplyRow[] = [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }];
+    const saved: ReplyRow[] = [{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }];
     jest.mocked(backend.ownReplies).mockResolvedValue(saved);
 
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
@@ -221,7 +223,7 @@ describe("the List for one group", () => {
     let land: (rows: ReplyRow[]) => void = () => {};
     jest.mocked(backend.ownReplies).mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
     await act(async () => mockFocus?.());
-    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
     await act(async () => mockFocus?.());
     expect(selected(studyRow, "yes")).toBe(true);
 
@@ -237,7 +239,7 @@ describe("the List for one group", () => {
     await act(async () => mockFocus?.());
     let save: (result: { ok: true }) => void = () => {};
     jest.mocked(backend.setReply).mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
-    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null }]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([{ event_id: "s1", user_id: "u1", status: "yes", occurrence_date: "2099-03-04", waiting_order: null, from_series: false }]);
 
     await fireEvent.press(within(screen.getByTestId(studyRow)).getByTestId("list-reply-yes"));
     const reads = jest.mocked(backend.ownReplies).mock.calls.length;
@@ -323,7 +325,7 @@ describe("a date with a spot limit on the List", () => {
     expect(backend.setReply).toHaveBeenCalledWith(viewer, study, "yes");
     expect(busy()).toBe(true);
     expect(screen.queryByText("You’re going.")).toBeNull();
-    await act(async () => land([{ ...key, user_id: "u1", status: "yes", waiting_order: 1 }]));
+    await act(async () => land([{ ...key, user_id: "u1", status: "yes", waiting_order: 1, from_series: false }]));
     expect(busy()).toBe(false);
     expect(row().getByText("You’re number 1 on the waiting list.")).toBeTruthy();
     expect(screen.queryByText("You’re going.")).toBeNull();
@@ -337,5 +339,105 @@ describe("a date with a spot limit on the List", () => {
     await fireEvent.press(row().getByTestId("list-reply-yes"));
     await act(async () => {});
     expect(jest.mocked(backend.upcomingEvents).mock.calls.length).toBe(loads + 1);
+  });
+});
+
+describe("the choice for every date on a List row", () => {
+  const everyDate = (statuses: Record<string, string> = {}, askingIds: string[] = []) => ({
+    answers: Object.entries(statuses).map(([profile_id, status]) => ({ event_id: "s1", profile_id, first_name: "Chloe", status })),
+    repeatingIds: ["s1"],
+    askingIds,
+  });
+  const inRow = () => within(screen.getByTestId(studyRow));
+  const every = (status: string) => inRow().getByTestId(`every-date-${status}`);
+  const own = (status: "yes" | "no", from_series: boolean): ReplyRow => ({
+    event_id: "s1", user_id: "u1", status, occurrence_date: "2099-03-04", waiting_order: null, from_series,
+  });
+
+  beforeEach(() => {
+    jest.mocked(backend.setEveryDate).mockResolvedValue({ ok: true, refused: [] });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  });
+
+  it("shows only on a repeating event, and not when its answers couldn't be read", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ chloe: "yes" }));
+    await renderList([a, b]);
+    expect(screen.getAllByText("Every date")).toHaveLength(1);
+    expect(every("yes").props.accessibilityState.selected).toBe(false);
+    expect(inRow().getByText("Going to every date: Chloe")).toBeTruthy();
+    await screen.unmount();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
+    await renderList();
+    expect(screen.queryByText("Every date")).toBeNull();
+  });
+
+  it("saves for the member alone, then reads what every row says now", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate());
+    await renderList();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "yes" }));
+    jest.mocked(backend.ownReplies).mockResolvedValue([own("yes", true)]);
+    await fireEvent.press(every("yes"));
+    await act(async () => {});
+    expect(backend.setEveryDate).toHaveBeenCalledWith(viewer, study, ["u1"], "yes");
+    expect(every("yes").props.accessibilityState).toMatchObject({ selected: true, disabled: false });
+    expect(selected(studyRow, "yes")).toBe(true);
+    expect(inRow().getByText("From your answer for every date")).toBeTruthy();
+    expect(replyChanges.get()).toMatchObject({ eventId: "s1", date: null });
+  });
+
+  it("clears the member's own when it is selected", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "no", chloe: "no" }));
+    await renderList();
+    expect(inRow().getByText("Can’t go to every date: You and Chloe")).toBeTruthy();
+    await fireEvent.press(every("no"));
+    await act(async () => {});
+    expect(backend.setEveryDate).toHaveBeenCalledWith(viewer, study, ["u1"], null);
+  });
+
+  it("opens the event with Going to every date picked when it asks for anything, and saves Can't go at once", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({}, ["s1"]));
+    await renderList();
+    await fireEvent.press(every("yes"));
+    await act(async () => {});
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/s1?occurrence=${encodeURIComponent(study.start_time)}&answer=every`);
+    expect(backend.setEveryDate).not.toHaveBeenCalled();
+    await fireEvent.press(every("no"));
+    await act(async () => {});
+    expect(backend.setEveryDate).toHaveBeenCalledWith(viewer, study, ["u1"], "no");
+  });
+
+  it("says so when it isn't saved, and shows what it did before", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "no" }));
+    jest.mocked(backend.setEveryDate).mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
+    await renderList();
+    await fireEvent.press(every("yes"));
+    await act(async () => {});
+    expect(Alert.alert).toHaveBeenCalledWith("Not saved", "Couldn't save your reply. Try again.");
+    expect(every("no").props.accessibilityState).toMatchObject({ selected: true, disabled: false });
+  });
+
+  it("leaves a date it answered alone when that answer is tapped, and a cleared date goes back to it", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "yes" }));
+    await renderList([a], [own("yes", true)]);
+    await fireEvent.press(inRow().getByTestId("list-reply-yes"));
+    expect(backend.setReply).not.toHaveBeenCalled();
+    await screen.unmount();
+    await renderList([a], [own("no", false)]);
+    jest.mocked(backend.ownReplies).mockResolvedValue([own("yes", true)]);
+    await fireEvent.press(inRow().getByTestId("list-reply-no"));
+    await act(async () => {});
+    expect(backend.setReply).toHaveBeenCalledWith(viewer, study, null);
+    expect(selected(studyRow, "yes")).toBe(true);
+    expect(replyChanges.get()).toMatchObject({ eventId: "s1", date: null });
+  });
+
+  it("shows on a date the nightly fill hasn't reached, unless the event has a spot limit", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "yes" }));
+    await renderList();
+    expect(selected(studyRow, "yes")).toBe(true);
+    await screen.unmount();
+    jest.mocked(backend.listSpots).mockResolvedValue({ ...NO_LIST_SPOTS, settings: { s1: { spot_limit: 5, reply_by: null } } });
+    await renderList();
+    expect(selected(studyRow, "yes")).toBe(false);
   });
 });

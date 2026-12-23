@@ -38,7 +38,7 @@ function failed(error: unknown, step: string): never {
  * reads other parties' notes too, so this asks for their own parties only. A failed read leaves the
  * field empty.
  */
-async function supperFoodNote(client: SupabaseClient, viewer: Viewer): Promise<string | null> {
+export async function supperFoodNote(client: SupabaseClient, viewer: Viewer): Promise<string | null> {
   const { data: parties, error: partiesError } = await client.rpc("supper_my_party_ids");
   if (partiesError) logError("Supper club parties read failed", partiesError, { route: ROUTE, step: "supper_my_party_ids" });
   if (!parties?.length) return null;

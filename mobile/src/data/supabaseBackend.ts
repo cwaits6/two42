@@ -9,7 +9,7 @@ import { colorOrDefault } from "@/shared/groups";
 import { countArgs, countRefusal, COUNTS_COLUMNS, countsFor, NO_COUNTS, type CountsRow, type HeadCountTotals } from "@/shared/headCounts";
 import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
 import { expandOccurrences } from "@/shared/recurrence";
-import { isWaiting, repliesForDate, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, type ReplyRow } from "@/shared/replies";
+import { everyDateRow, isWaiting, repliesForDate, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, type ReplyRow } from "@/shared/replies";
 import { spotsRefusal, waitingList } from "@/shared/spots";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
@@ -20,6 +20,7 @@ import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { readListSpots, readSpots } from "./eventSpots";
+import { readEveryDate, readEveryDateSaved, saveEveryDate } from "./everyDate";
 import { createSupabaseChurchHouseholds } from "./churchAdminHouseholds";
 import { createSupabaseChurchAdmin } from "./churchAdminSupabase";
 import { createSupabaseChurchSettings } from "./churchSettingsSupabase";
@@ -214,13 +215,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     return (data ?? []).map((row) => row.profile_id as string);
   }
 
-  async function replySummary(viewer: Viewer, groupId: string, event: Event, isHost: boolean): Promise<ReplySummary> {
+  async function replySummary(viewer: Viewer, groupId: string, event: Event, isHost: boolean, repeats: boolean): Promise<ReplySummary> {
     const route = "/g/[groupId]/calendar/[id]";
     const key = replyKey(event, viewer.timeZone);
     const open = replyOpen(new Date(), event.start_time, event.end_time);
     const namesHidden = !isHost && !event.show_attendee_list;
     const asks = event.ask_head_counts;
-    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead, details, spots] = await Promise.all([
+    const [replyRead, offeredRead, membersRead, countsRead, totalsRead, ownSetsRead, hostSetsRead, details, spots, every] = await Promise.all([
       fetchAll((from, to) =>
         client
           .from("rsvps")
@@ -259,6 +260,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         : { data: [], error: null },
       readAnswerDetails(client, viewer, event, key, { isHost, open }),
       readSpots(client, [{ ...event, id: key.eventId }], route, { from: key.date, to: key.date, isHost }),
+      open && repeats ? readEveryDateSaved(client, viewer, event) : null,
     ]);
     if (replyRead.error) fail("Event replies read failed", replyRead.error, route, "rsvps");
     if (offeredRead.error) fail("Household reply list read failed", offeredRead.error, route, "my_household_profile_ids");
@@ -302,6 +304,19 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     }
     const kinOf = new Map(kin.map((person) => [person.id, person]));
 
+    // With a limit, only a date's own row says whether a person has a spot.
+    const everyStatuses = every && event.spot_limit == null ? every.statuses : {};
+    const answers = repliesForDate(
+      [
+        ...forDate.values(),
+        ...householdIds.flatMap((id) => {
+          const status = everyStatuses[id];
+          return status ? [everyDateRow(key.eventId, id, status)] : [];
+        }),
+      ],
+      key,
+    );
+
     const lists = attendeeLists(forDate, members, left);
     const sets = (hostSetsRead.data ?? []) as CountsRow[];
     const waiting = namesHidden
@@ -322,7 +337,18 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             noReplyNames: lists.noReply.people,
           }
         : null,
-      mine: forDate.get(viewer.userId)?.status ?? null,
+      mine: answers.get(viewer.userId)?.status ?? null,
+      fromSeriesIds: householdIds.filter((id) => answers.get(id)?.from_series),
+      ...(every
+        ? {
+            everyDate: {
+              statuses: every.statuses,
+              counts: countsFor(every.counts, viewer.userId, kinOf.get(viewer.userId)?.family_id ?? null) ?? NO_COUNTS,
+              details: every.details,
+              prefill: every.prefill,
+            },
+          }
+        : {}),
       spots,
       waitingIds: [...new Set([viewer.userId, ...householdIds])].filter((id) => isWaiting(forDate.get(id))),
       waiting,
@@ -337,7 +363,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           avatar_url: person?.avatar_url ?? null,
           family_id: person?.family_id ?? null,
           ...(asks ? { relationship: kinOf.get(id)?.relationship } : {}),
-          status: forDate.get(id)?.status ?? null,
+          status: answers.get(id)?.status ?? null,
         };
       }),
       ...(details
@@ -361,10 +387,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     groupId: string,
     event: Event,
     access: Promise<EventAccess>,
+    repeats: boolean,
   ): Promise<EventDetail["replies"]> {
     if (!event.is_rsvp_enabled) return null;
     try {
-      return await replySummary(viewer, groupId, event, (await access).canEdit);
+      return await replySummary(viewer, groupId, event, (await access).canEdit, repeats);
     } catch (error) {
       if (error instanceof ReadError) return "unavailable";
       throw error;
@@ -610,19 +637,25 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         event = replacement ?? shown;
       }
 
+      let repeats = !!event.recurrence_frequency;
       if (event.series_id && !event.recurrence_frequency) {
         // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
         // its answers are asked for.
         const { data: series, error: seriesError } = await client
           .from("events")
           .select(
-            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by",
+            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency",
           )
           .eq("org_id", viewer.orgId)
           .eq("id", event.series_id)
           .maybeSingle();
         if (seriesError) fail("Event series read failed", seriesError, route, "events");
-        if (series) event = { ...event, ...series };
+        if (series) {
+          // Left off the date itself, which doesn't repeat.
+          const { recurrence_frequency: frequency, ...shared } = series;
+          repeats = !!frequency;
+          event = { ...event, ...shared };
+        }
       }
 
       const { data: group, error: groupError } = await client
@@ -635,7 +668,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
       const accessRead = accessOrNone(event);
       const [replies, hosts, access] = await Promise.all([
-        repliesOrUnavailable(viewer, groupId, event, accessRead),
+        repliesOrUnavailable(viewer, groupId, event, accessRead, repeats),
         hostsOrUnavailable(viewer, groupId, event),
         accessRead,
       ]);
@@ -669,6 +702,10 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     },
 
     saveAnswer: (viewer, event, profileIds, status, form) => saveAnswer(client, viewer, event, profileIds, status, form),
+
+    setEveryDate: (_viewer, event, profileIds, status, form) => saveEveryDate(client, event, profileIds, status, form),
+
+    everyDateAnswers: (viewer, dates) => readEveryDate(client, viewer, dates),
 
     formEventIds: (_viewer, groupIds) => readFormEventIds(client, groupIds),
 

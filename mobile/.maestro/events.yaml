@@ -7,7 +7,10 @@
 # screenshot of the form, the menu, the co-hosts and the delete confirmation.
 # The leader then answers the picnic, which asks for others coming and
 # childcare: nothing saves until Save, the answer folds and Change answer opens
-# it with the saved counts. The member and the leader each have a spouse in the
+# it with the saved counts. On the monthly lunch in the List, Going to every date
+# opens the event with it picked and saves only once Save for every date is
+# tapped; on the weekly class it saves for both people chosen with one tap, and
+# each date then says where its answer comes from. The member and the leader each have a spouse in the
 # group and answer the event for both of them: the first answer saves with one
 # tap and folds, and Change answer opens the card, whose changes wait for Save.
 # The church admin has no household and gets no chooser. SHOT names the screenshots.
@@ -401,3 +404,90 @@ appId: app.two42.mobile
             id: "others-adults-increase"
           timeout: 10000
       - takeScreenshot: ${SHOT}-counts-4-reopened
+      - tapOn:
+          id: "BackButton"
+      - scrollUntilVisible:
+          element:
+            id: "every-date-yes"
+            childOf:
+              id: "list-row-e0000000-0000-0000-0000-00000000000e.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-every-1-list
+      - tapOn:
+          id: "every-date-yes"
+          childOf:
+            id: "list-row-e0000000-0000-0000-0000-00000000000e.*"
+      - extendedWaitUntil:
+          visible: "Event actions"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "every-date-yes"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible:
+          id: "every-date-yes"
+          selected: true
+      - takeScreenshot: ${SHOT}-every-2-picked
+      - scrollUntilVisible:
+          element:
+            id: "event-save-every-date"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Your note, answers and counts apply to every date.*"
+      - takeScreenshot: ${SHOT}-every-3-fields
+      - tapOn:
+          id: "event-save-every-date"
+      # The fields go once it saves, so the choice can be above the page's position.
+      - scrollUntilVisible:
+          element:
+            id: "every-date-summary"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Going to every date: You"
+      - assertVisible: "From your answer for every date"
+      - takeScreenshot: ${SHOT}-every-4-saved
+      - tapOn:
+          id: "BackButton"
+      - scrollUntilVisible:
+          element:
+            text: ".*Sunday Class.*"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: ".*Sunday Class.*"
+      - extendedWaitUntil:
+          visible: "Event actions"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "reply-for-other"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "reply-for-other"
+      - scrollUntilVisible:
+          element:
+            id: "every-date-yes"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "every-date-yes"
+      - extendedWaitUntil:
+          visible: "Going to every date: You and Caleb"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-every-5-both

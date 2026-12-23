@@ -57,10 +57,10 @@ describe("the event open beside the calendar", () => {
 
   it("opens with Going picked for a quick Going only, afresh for each one", async () => {
     const { result } = await renderHook(() => useEventSelection("g1", [klass], [a, b], [klass]));
-    await act(async () => result.current.open(klass, { answerGoing: true }));
+    await act(async () => result.current.open(klass, { answer: "yes" }));
     const first = result.current.goingPicked;
     expect(first).toBeGreaterThan(0);
-    await act(async () => result.current.open(klass, { answerGoing: true }));
+    await act(async () => result.current.open(klass, { answer: "yes" }));
     expect(result.current.goingPicked).toBeGreaterThan(first);
     await act(async () => result.current.open(klass));
     expect(result.current.goingPicked).toBe(0);
@@ -70,7 +70,7 @@ describe("the event open beside the calendar", () => {
     mockWidth = 390;
     const { result } = await renderHook(() => useEventSelection("g1", [klass], [a, b], [klass]));
     const href = `/g/g1/calendar/in/g2/c1?occurrence=${encodeURIComponent(klass.start_time)}`;
-    await act(async () => result.current.open(klass, { answerGoing: true }));
+    await act(async () => result.current.open(klass, { answer: "yes" }));
     expect(mockPush).toHaveBeenLastCalledWith(`${href}&answer=yes`);
     await act(async () => result.current.open(klass));
     expect(mockPush).toHaveBeenLastCalledWith(href);

@@ -119,9 +119,14 @@ export function questionsChanged(questions: readonly EventQuestion[], stored: re
   return JSON.stringify(sent(questions)) !== JSON.stringify(sent(stored));
 }
 
+const withAnswer = (href: string, answer: string) => `${href}${href.includes("?") ? "&" : "?"}${ANSWER_PARAM}=${answer}`;
+
 /** `answer=yes` on an event's address: Going is picked and its fields are open, and nothing is saved. */
 export const ANSWER_PARAM = "answer";
-export const withGoingPicked = (href: string) => `${href}${href.includes("?") ? "&" : "?"}${ANSWER_PARAM}=yes`;
+export const withGoingPicked = (href: string) => withAnswer(href, "yes");
+/** The same for Going to every date. */
+export const EVERY_DATE_ANSWER = "every";
+export const withEveryDatePicked = (href: string) => withAnswer(href, EVERY_DATE_ANSWER);
 
 /**
  * Whether a quick Going needs the event's page: a required question, or food

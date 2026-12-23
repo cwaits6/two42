@@ -2,12 +2,14 @@ import { useRouter } from "expo-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
+import type { AnswerForm } from "@/data/eventDetails";
 import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
+import { refusedDateLine, type EveryDateStatus } from "@/shared/everyDate";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { dateSpots, NO_SPOTS_READ } from "@/shared/spots";
 import { useLoad } from "@/shared/useLoad";
@@ -45,6 +47,7 @@ export function EventDetail({
   eventId,
   occurrence,
   goingPicked = 0,
+  everyDatePicked = 0,
   onReplied,
   manage,
 }: {
@@ -52,6 +55,8 @@ export function EventDetail({
   occurrence: string | null;
   /** The quick Going that opened this page, 0 for none: Going is picked, and nothing is saved. A new one starts the answer over. */
   goingPicked?: number;
+  /** The same for Going to every date. */
+  everyDatePicked?: number;
   /** Where Edit event and Delete event go for someone who may use them; none when left out. */
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
@@ -64,9 +69,10 @@ export function EventDetail({
     "/g/[groupId]/calendar/[id]",
   );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
+  const [savingEvery, setSavingEvery] = useState<EveryDateStatus | null>(null);
   // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was
   // for, so another opens with only the member and nothing saved yet.
-  const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}`;
+  const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}|${everyDatePicked}`;
   const [picked, setPicked] = useState({ asked, ids: [viewer.userId] });
   const [answered, setAnswered] = useState<string | null>(null);
   const self = useId();
@@ -85,7 +91,7 @@ export function EventDetail({
     if (!shown) return;
     const key = replyKey(shown.event, viewer.timeZone);
     // Even one that matches what is shown: a read still in flight may hold the answer before it.
-    if (key.eventId === change.eventId && key.date === change.date) refresh();
+    if (key.eventId === change.eventId && (change.date === null || key.date === change.date)) refresh();
   });
   // An add, edit or delete saved on this phone may have changed or removed this date.
   useEventChanges(() => refresh());
@@ -117,8 +123,20 @@ export function EventDetail({
     });
   }
 
+  async function readAgain() {
+    try {
+      const read = await backend.event(viewer, group.groupId, eventId, occurrence);
+      updateData(() => read);
+    } catch {
+      // The answer shown is out of date now, so the page loads afresh and says so if it can't.
+      reload();
+    }
+  }
+
   async function saveAnswer(ids: readonly string[], next: RsvpStatus | null, tapped: RsvpStatus, form?: SavedForm): Promise<boolean> {
     if (!replies || ids.length === 0) return false;
+    // Nothing of their own to clear: the date shows their answer for every date.
+    if (next === null && ids.every((id) => replies.fromSeriesIds?.includes(id))) return false;
     setSaving(tapped);
     const key = replyKey(event, zone);
     const result = await queueReplySave(key, () =>
@@ -135,16 +153,12 @@ export function EventDetail({
       Alert.alert("Not saved", result.message);
       return false;
     }
-    if (spots.limited) {
-      // Only a new read tells a spot from the waiting list, so the answer shows as saving until it lands.
-      try {
-        const read = await backend.event(viewer, group.groupId, eventId, occurrence);
-        updateData(() => read);
-      } catch {
-        // The answer shown is out of date now, so the page loads afresh and says so if it can't.
-        reload();
-      }
-    } else {
+    // Someone's date goes back to their answer for every date, with what they said there.
+    const fallsBack = next === null && ids.some((id) => replies.everyDate?.statuses[id]);
+    // Only a new read tells a spot from the waiting list, or what a date fell back to, so the answer shows as saving until it lands.
+    const reads = spots.limited || fallsBack;
+    if (reads) await readAgain();
+    else {
       updateData((held) =>
         held?.replies && held.replies !== "unavailable"
           ? { ...held, replies: withHouseholdReply(held.replies, viewer.userId, ids, next, form?.counts && askedCounts(form.counts, event), form?.own) }
@@ -158,13 +172,35 @@ export function EventDetail({
       since && since !== "unavailable" && ids.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
     // The date's totals, what a host sees of everyone, and the Supper club note a cleared answer goes back to are only ever read.
     const refills = next === null && replies.details?.asks.foodNeeds;
-    if (!spots.limited && (missed || event.ask_head_counts || form || replies.details?.host || refills)) refresh();
+    if (!reads && (missed || event.ask_head_counts || form || replies.details?.host || refills)) refresh();
     setAnswered(asked);
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = ids.includes(viewer.userId) ? next : undefined;
-    publishReply({ eventId: key.eventId, date: key.date, status: own, from: self });
-    if (own !== undefined) onReplied?.(event, own);
+    publishReply({ eventId: key.eventId, date: fallsBack ? null : key.date, status: own, from: self });
+    if (own !== undefined && !fallsBack) onReplied?.(event, own);
     return true;
+  }
+
+  async function saveEveryDate(
+    ids: readonly string[],
+    next: EveryDateStatus | null,
+    tapped: EveryDateStatus,
+    form?: AnswerForm,
+  ): Promise<readonly string[] | null> {
+    setSavingEvery(tapped);
+    const key = replyKey(event, zone);
+    const result = await queueReplySave(key, () => backend.setEveryDate(viewer, event, [...ids], next, form));
+    if (result.ok) {
+      await readAgain();
+      setAnswered(asked);
+      publishReply({ eventId: key.eventId, date: null, from: self });
+    }
+    setSavingEvery(null);
+    if (result.ok) return result.refused.map((date) => refusedDateLine(date.spots_left, formatEventDate(date.starts_at, zone)));
+    // A refusal may come from a question a host changed since this was read.
+    if (form) refresh();
+    Alert.alert("Not saved", result.message);
+    return null;
   }
 
   // The date as read, which a save on this phone may have moved from the one asked for.
@@ -220,12 +256,15 @@ export function EventDetail({
               viewerId={viewer.userId}
               chosenIds={chosenIds}
               saving={saving}
+              savingEvery={savingEvery}
               goingPicked={goingPicked > 0 && answered !== asked}
+              everyDatePicked={everyDatePicked > 0 && answered !== asked}
               onToggle={toggleChosen}
               onChooseOnlySelf={() => setPicked({ asked, ids: [viewer.userId] })}
               settings={event}
               spots={spots}
               onSave={saveAnswer}
+              onSaveEvery={saveEveryDate}
             />
           ) : (
             <Text variant="callout" color={colors.muted}>
