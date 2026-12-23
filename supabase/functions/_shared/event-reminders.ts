@@ -170,6 +170,7 @@ export interface EventRemindersSummary extends ReturnType<typeof summarize> {
   /** Event dates due in this cycle, whether or not anything was left to send. */
   due: number;
   budgetExhausted: boolean;
+  /** Emails stopped for the rest of the firing; pushes went on. */
   rateLimited: boolean;
 }
 
@@ -273,6 +274,7 @@ export async function runEventReminders(
 ): Promise<EventRemindersSummary> {
   let due = 0;
   let budgetExhausted = false;
+  // Stops the emails alone: pushes go through Expo, which this says nothing about.
   let rateLimited = false;
   const outOfTime = () => deps.elapsed() >= deps.budgetMs;
   const pushedNotices = new Map<PushNotice, Pushed>();
@@ -332,7 +334,7 @@ export async function runEventReminders(
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
     const none = { sent: 0, sendFailures: 0 };
-    if (budgetExhausted || rateLimited) return none;
+    if (budgetExhausted) return none;
 
     const rows = await readRows(supabase, org.id, deps.now);
     const { data: off, error } = await supabase
@@ -367,8 +369,8 @@ export async function runEventReminders(
       }));
 
       while (open.length > 0) {
-        if (!rateLimited && outOfTime()) budgetExhausted = true;
-        if (budgetExhausted || rateLimited) {
+        if (outOfTime()) budgetExhausted = true;
+        if (budgetExhausted) {
           released.push(...open.map((p) => p.row.profile_id));
           break;
         }
@@ -432,7 +434,7 @@ export async function runEventReminders(
           const { row, messages } = person;
           const id = row.profile_id;
           if (messages.length > 0 && canEmail(row, messages[0])) {
-            if (!rateLimited && outOfTime()) budgetExhausted = true;
+            if (outOfTime()) budgetExhausted = true;
             if (budgetExhausted || rateLimited) {
               released.push(id);
               continue;
@@ -475,8 +477,8 @@ export async function runEventReminders(
       };
       let after: string | null = null;
       for (;;) {
-        if (!rateLimited && outOfTime()) budgetExhausted = true;
-        if (budgetExhausted || rateLimited) break;
+        if (outOfTime()) budgetExhausted = true;
+        if (budgetExhausted) break;
         const { data, error: claimError }: { data: NoticeClaimRow[] | null; error: QueryError } =
           await supabase.rpc("event_notice_claim", {
             _org_id: org.id,
@@ -497,7 +499,7 @@ export async function runEventReminders(
         if (page.length < CLAIM_PAGE) break;
         after = page[page.length - 1].profile_id;
       }
-      if (budgetExhausted || rateLimited) break;
+      if (budgetExhausted) break;
     }
 
     return { sent, sendFailures, itemFailures };

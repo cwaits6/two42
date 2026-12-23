@@ -366,19 +366,26 @@ Deno.test("the time budget stops new sends and releases what was claimed", async
   assertEquals(summary.failed.length + summary.failedItems.length, 0);
 });
 
-Deno.test("a rate limit stops the firing and releases the rest", async () => {
+Deno.test("a rate limit stops the emails, and pushes go on to later pages, dates and churches", async () => {
+  const pushOnly = { email_reminders: false };
+  const first = [claim("ann"), claim("bob"), ...Array.from({ length: CLAIM_PAGE - 2 }, (_, i) => claim(`p${i}`, pushOnly))];
   const { client, queries } = fakeClient({
     events: { o: [event("e", 3), event("f", 4)], p: [event("g", 3)] },
-    claims: { e: [[claim("ann"), claim("bob")]], f: [[claim("dee")]], g: [[claim("eve")]] },
+    claims: { e: [first, [claim("cy", pushOnly)]], f: [[claim("dee", pushOnly), claim("eli")]], g: [[claim("eve", pushOnly)]] },
   });
-  const { deps: d, mailed } = deps({ outcomes: ["rate_limited"] });
+  const reached = [...first.slice(2).map((row) => row.profile_id), "cy", "dee", "eve"];
+  const { deps: d, mailed, pushed } = deps({
+    outcomes: ["rate_limited"],
+    phones: Object.fromEntries(reached.map((id) => [id, "reached" as const])),
+  });
   const summary = await runEventReminders(client, [church("o"), church("p")], d);
-  assertEquals(mailed.map((m) => m.profileId), ["ann"]);
-  assertEquals([summary.rateLimited, summary.emailsFailed, summary.emailsSent], [true, 0, 0]);
-  assertEquals([settles(queries).at(-1)!.values, settles(queries).at(-1)!.filters.at(-1)], [
-    { claimed_at: null }, 'profile_id in ["ann","bob"]',
-  ]);
-  assertEquals(queries.filter((q) => q.rpc === "event_notice_claim").length, 1);
+  assertEquals(mailed.map((m) => m.profileId), ["ann"], "no email is tried after the limit");
+  assertEquals([summary.rateLimited, summary.budgetExhausted, summary.emailsFailed, summary.emailsSent], [true, false, 0, 0]);
+  const ids = (key: string) =>
+    settles(queries).filter((q) => key in q.values!).flatMap((q) => JSON.parse(q.filters.at(-1)!.slice("profile_id in ".length)));
+  assertEquals(ids("sent_at"), reached);
+  assertEquals(ids("claimed_at"), ["ann", "bob", "eli"], "those who need an email are left for the next firing");
+  for (const id of ["cy", "dee", "eve"]) assertEquals(pushed.some((p) => p.notice.profileId === id), true, id);
 });
 
 Deno.test("a refused claim fails that event and the next date still goes out", async () => {

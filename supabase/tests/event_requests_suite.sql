@@ -161,6 +161,11 @@ update public.event_reminder_sends set claimed_at = null, sent_at = now()
   where event_id = pg_temp.id('retry') and profile_id = pg_temp.id('going');
 update public.events set is_rsvp_enabled = true where id = pg_temp.id('retry');
 select is(pg_temp.claim('retry', true, true), 'lead:request', 'a settled person is never handed out again');
+select pg_temp.release('retry');
+update public.profiles set role = 'pending' where id = pg_temp.id('lead');
+select is(pg_temp.claim('retry', true, true), '-', 'someone made pending since is dropped');
+update public.profiles set role = 'member' where id = pg_temp.id('lead');
+select is(pg_temp.claim('retry', true, true), 'lead:request', 'and asked once they are approved again');
 insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('noemail'));
 
 -- ── A reply-by date: two lists ──────────────────────────────────────────────
@@ -204,6 +209,12 @@ insert into ids select 'monthly', id from made;
 insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status)
   values (pg_temp.id('org_a'), pg_temp.id('monthly'), pg_temp.id('grp'), pg_temp.id('hidden'), 'no');
 select ok(pg_temp.claim('monthly', true, true) !~ 'hidden', 'someone whose answer covers every date is not asked');
+select pg_temp.release('monthly');
+insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status)
+  values (pg_temp.id('org_a'), pg_temp.id('monthly'), pg_temp.id('grp'), pg_temp.id('lead'), 'no');
+delete from public.rsvps where event_id = pg_temp.id('monthly') and user_id = pg_temp.id('lead');
+select matches(pg_temp.claim('monthly', true, true), '^(?!.*lead).*noemail:request',
+  'nor is someone on the list who has answered every date since');
 
 -- ── Pages ───────────────────────────────────────────────────────────────────
 select pg_temp.event('paged');
@@ -277,6 +288,26 @@ insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
   values (pg_temp.id('org_a'), pg_temp.id('held'), pg_temp.id('sam'), 'no', '2031-05-10');
 select is(pg_temp.left(), 'going:reminder', 'one that names someone who has answered is dropped');
 select pg_temp.hold('silent', 'request');
+select pg_temp.hold('waiting', 'household');
+delete from public.group_members where profile_id = pg_temp.id('waiting');
+select is(pg_temp.left(), 'going:reminder silent:request', 'one whose reader left the group is dropped');
+update public.profiles set role = 'pending' where id = pg_temp.id('silent');
+select is(pg_temp.left(), 'going:reminder', 'one whose reader was made pending is dropped');
+update public.profiles set role = 'member' where id = pg_temp.id('silent');
+select pg_temp.hold('silent', 'request');
+savepoint moved;
+update public.events set start_time = '2031-05-11 12:00-05' where id = pg_temp.id('held');
+select is(pg_temp.left(), '-', 'every one is dropped once the event moves to another day');
+rollback to moved;
+-- Only a date of a repeating event is cancelled; an event is deleted, and its emails go with it.
+insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at, event_id, event_date, event_message)
+  values (pg_temp.id('org_a'), pg_temp.id('silent'), '{}', 'held/monthly', now() + interval '1 day', pg_temp.id('monthly'), '2031-06-10', 'request');
+select pg_temp.left();
+select is((select count(*)::int from public.queued_emails where idempotency_key = 'held/monthly'), 1, 'one for a date that is held stays');
+insert into public.events (org_id, group_id, title, start_time, series_id, series_occurrence_date, is_cancelled)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), 'Monthly', '2031-06-10 12:00-05', pg_temp.id('monthly'), '2031-06-10 12:00-05', true);
+select pg_temp.left();
+select is((select count(*)::int from public.queued_emails where idempotency_key = 'held/monthly'), 0, 'and is dropped once that date is cancelled');
 update public.events set reply_by = now() - interval '1 minute' where id = pg_temp.id('held');
 select is(pg_temp.left(), 'going:reminder', 'a request is dropped once the reply-by date has passed');
 insert into public.group_settings (org_id, group_id, event_reminders_enabled) values (pg_temp.id('org_a'), pg_temp.id('grp'), false);

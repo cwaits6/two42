@@ -31,10 +31,8 @@ import {
   formatFromHeader,
   parseAddress,
   resolveEmailBranding,
-  type EmailBranding,
 } from "../_shared/branding.ts";
-import { householdClause, householdHeading, householdNote } from "../_shared/event-notice-text.ts";
-import { answerLink } from "../_shared/event-reply-link.ts";
+import { noticeExpiry, renderNotice } from "../_shared/event-notice-email.ts";
 import {
   type EventNotice,
   type EventRemindersClient,
@@ -42,14 +40,6 @@ import {
   runsDatesMode,
 } from "../_shared/event-reminders.ts";
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
-import { formatReminderDate } from "../_shared/event-time.ts";
-import {
-  eventHouseholdEmail,
-  eventReminderEmail,
-  eventRequestEmail,
-  greetingName,
-  type RenderedEmail,
-} from "../_shared/email-html.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
 import { eventNoticeIdempotencyKey } from "../_shared/resend.ts";
@@ -110,49 +100,6 @@ const SEND_SPACING_MS = 110;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// ── Email ─────────────────────────────────────────────────────────────────────
-
-function renderNotice(notice: EventNotice, org: Org, branding: EmailBranding): RenderedEmail {
-  const { date, message, about } = notice;
-  const eventUrl = `${SITE_URL}/g/${date.groupId}${date.linkPath}`;
-  const shared = {
-    orgName: branding.orgName,
-    accent: branding.accent,
-    name: greetingName(notice.preferredName, notice.firstName),
-    title: date.title,
-    dateLabel: formatReminderDate(date.startIso, org.timezone),
-    location: date.location,
-    settingsUrl: `${SITE_URL}/settings`,
-  };
-  const household = householdNote(about, eventUrl);
-  if (message === "reminder") return eventReminderEmail({ ...shared, eventUrl, household });
-  const replyByLabel = date.replyByIso ? formatReminderDate(date.replyByIso, org.timezone) : null;
-  if (message === "household" && household) {
-    return eventHouseholdEmail({
-      ...shared,
-      replyByLabel,
-      headline: householdHeading(about),
-      clause: householdClause(about),
-      household,
-    });
-  }
-  return eventRequestEmail({
-    ...shared,
-    replyByLabel,
-    answers: [
-      { label: "Going", url: answerLink(eventUrl, "yes") },
-      { label: "Maybe", url: answerLink(eventUrl, "maybe") },
-      { label: "Can't go", url: answerLink(eventUrl, "no") },
-    ],
-    household,
-  });
-}
-
-/** When a held-back email is no use any more: at the start, or for a request at the reply-by date before it. */
-function expiry({ date, message }: EventNotice): Date {
-  return new Date(message !== "reminder" && date.replyByIso ? date.replyByIso : date.startIso);
-}
-
 async function runDates(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
   const elapsed = () => Date.now() - startedAt;
@@ -184,7 +131,7 @@ async function runDates(supabase: ServiceClient, orgs: Org[]) {
         org.org_email_domains[0] ?? null,
       );
       return async (notice: EventNotice) => {
-        const email = renderNotice(notice, org, branding);
+        const email = renderNotice(notice, { siteUrl: SITE_URL, timeZone: org.timezone, branding });
         const wait = lastSendAt + SEND_SPACING_MS - Date.now();
         if (wait > 0) await sleep(wait);
         lastSendAt = Date.now();
@@ -196,7 +143,7 @@ async function runDates(supabase: ServiceClient, orgs: Org[]) {
         return await sendOrKeep(supabase as unknown as KeepClient, {
           orgId: org.id,
           profileId: notice.profileId,
-          expiresAt: expiry(notice),
+          expiresAt: noticeExpiry(notice),
           event: {
             eventId: key.eventId,
             occurrenceDate: key.occurrenceDate,

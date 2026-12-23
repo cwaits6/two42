@@ -2789,9 +2789,10 @@ flag enforcing anything (see
 
 `send-event-reminders` runs in the mode its cron body names
 (`{"mode":"dates"}`, `_shared/event-reminders.ts`). Per church from
-`listActiveOrgs()`, it makes three reads of `events` (repeating events,
-rows starting within a week, and dates edited or deleted on their own), a
-fourth by `id` for the series of a date it read whose series row starts
+`listActiveOrgs()`, it makes four reads of `events` (repeating events,
+rows starting within a week, dates edited or deleted on their own, and single
+events that start later than that week but whose `reply_by` falls inside it), a
+fifth by `id` for the series of a date it read whose series row starts
 later than that week, and one of `group_settings` (the groups that turned reminders off), each on
 `org_id`, bound to `org.id` from the `forEachOrg()` callback; works out the
 dates due in pure code (`_shared/event-reminder-due.ts`,
@@ -2812,7 +2813,7 @@ against a recording fake, and `tests/event-reminder-due_test.ts` the due rules
 on both sides of each bound and across both clock changes.
 
 A body that names no mode, names any other, or does not parse is refused
-with 400 and nothing is read or sent (`reminderMode()`). `send-serving-reminders` keeps its team loop,
+with 400 and nothing is read or sent (`runsDatesMode()`). `send-serving-reminders` keeps its team loop,
 reads `teams.group_id` with the team name, and resolves the serving link
 mode per group through `resolveGroupLinkMode()` (`group_settings`, on
 `org_id` + `group_id`, memoised per org run); every `serving_*` query is on
