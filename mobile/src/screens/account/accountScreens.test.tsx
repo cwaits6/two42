@@ -7,12 +7,14 @@ import DeleteAccount from "@/app/(member)/profile/delete-account";
 import SendFeedback from "@/app/(member)/profile/feedback";
 import Notifications from "@/app/(member)/profile/notifications";
 import Settings from "@/app/(member)/profile/settings";
-import { EMAIL_SETTING_ROWS, FEEDBACK_EMPTY, FEEDBACK_KINDS, FEEDBACK_SENT, reviewOf } from "@/data/accountWrites";
+import { FEEDBACK_EMPTY, FEEDBACK_KINDS, FEEDBACK_SENT, reviewOf } from "@/data/accountWrites";
 import { ReadError } from "@/data/backend";
 import { signOutHere } from "@/auth/signOutHere";
-import { backend, session } from "@/services";
+import { permission, registeredToken, syncRegistration } from "@/push/notifications";
+import { backend, pushDevices, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
+import { EVENT_NOTICES, OTHER_NOTICES, switchName, type NoticeChoices } from "@/shared/notificationChoices";
 import { appearance } from "@/theme/appearanceChoice";
 import { reactionUsage } from "@/ui/reactions/reactionUsage";
 
@@ -46,8 +48,8 @@ jest.mock("expo-router", () => {
 jest.mock("@/services", () => ({
   account: { signInEmail: jest.fn(async () => "henry@example.test") },
   backend: {
-    emailSettings: jest.fn(),
-    saveEmailSetting: jest.fn(),
+    noticeChoices: jest.fn(),
+    saveNoticeChoice: jest.fn(),
     sendFeedback: jest.fn(),
     exportOwnData: jest.fn(),
     deletionReview: jest.fn(),
@@ -58,14 +60,14 @@ jest.mock("@/services", () => ({
     forgetHere: jest.fn(async () => undefined),
     get: jest.fn(() => ({ status: "signedIn", userId: "u1", recovering: false })),
   },
-  pushDevices: null,
+  pushDevices: { settings: jest.fn(), saveSettings: jest.fn() },
 }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn(async () => undefined) }));
 jest.mock("@/ui/reactions/reactionUsage", () => ({ reactionUsage: { forget: jest.fn(async () => undefined) } }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "u1", orgId: "o1", role: "member" }) }));
 jest.mock("@/push/notifications", () => ({
   permission: jest.fn(async () => "undetermined"),
-  registerIfAllowed: jest.fn(),
+  syncRegistration: jest.fn(async () => "off"),
   registeredToken: jest.fn(),
   askAndRegister: jest.fn(),
 }));
@@ -374,66 +376,96 @@ describe("Delete my account", () => {
   });
 });
 
-describe("Email switches in Notifications", () => {
-  const ALL_ON = {
+describe("Notifications", () => {
+  const CHOICES: NoticeChoices = {
+    push_reminders: true,
+    email_reminders: false,
+    push_requests: true,
+    email_requests: false,
+    push_changes: true,
+    email_changes: true,
+    push_host_messages: true,
+    email_host_messages: true,
+    push_answers: true,
+    email_answers: false,
+    push_announcements: true,
     email_group_announcements: true,
     email_announcements: true,
-    email_event_reminders: true,
     email_supper_club: true,
   };
+  const NOT_LOADED = "Couldn’t load your notification settings. Pull down to try again.";
+  const value = (name: string) => screen.getByLabelText(name).props.value as boolean;
+  const phone = jest.mocked(pushDevices!);
 
-  it("lists the web's four settings with its labels, in its order", async () => {
-    const card = web("app/settings/NotificationsCard.tsx");
-    const rows = [...card.matchAll(/\{ key: "(\w+)", id: "[\w-]+", label: "([^"]+)" \}/g)].map(([, key, label]) => ({ key, label }));
-    expect(rows).toHaveLength(4);
-    expect(EMAIL_SETTING_ROWS).toEqual(rows);
-    expect(card).toContain("Saved as soon as you change it.");
-    mocked.emailSettings.mockResolvedValue(ALL_ON);
+  beforeEach(() => {
+    mocked.noticeChoices.mockReset().mockResolvedValue(CHOICES);
+    mocked.saveNoticeChoice.mockReset().mockResolvedValue({ ok: true });
+    jest.mocked(permission).mockResolvedValue("undetermined" as never);
+    jest.mocked(syncRegistration).mockResolvedValue("off");
+    jest.mocked(registeredToken).mockResolvedValue(null);
+  });
+
+  it("lists the web's rows with a Push and an Email switch, while the phone's notifications are off too", async () => {
     await render(<Notifications />);
-    for (const row of rows) expect(await screen.findByText(row.label)).toBeTruthy();
+    expect(await screen.findByText("Turn on notifications")).toBeTruthy();
+    for (const row of [...EVENT_NOTICES, ...OTHER_NOTICES]) {
+      expect(screen.getByText(row.label)).toBeTruthy();
+      expect(value(switchName(row, "Email"))).toBe(CHOICES[row.email]);
+      if (row.push) expect(value(switchName(row, "Push"))).toBe(CHOICES[row.push]);
+      else expect(screen.queryByLabelText(switchName(row, "Push"))).toBeNull();
+    }
     expect(screen.getByText("Saved as soon as you change it.")).toBeTruthy();
+    expect(screen.queryByLabelText("Messages")).toBeNull();
   });
 
   it("saves a switch as soon as it changes", async () => {
-    mocked.emailSettings.mockResolvedValue({ ...ALL_ON, email_supper_club: false });
-    mocked.saveEmailSetting.mockResolvedValue({ ok: true });
     await render(<Notifications />);
-    const supper = await screen.findByLabelText("Email me about Supper club suppers");
-    expect(supper.props.value).toBe(false);
-    await fireEvent(supper, "valueChange", true);
-    expect(mocked.saveEmailSetting).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "email_supper_club", true);
-    expect(screen.getByLabelText("Email me about Supper club suppers").props.value).toBe(true);
+    await fireEvent(await screen.findByLabelText("Reminders, Email"), "valueChange", true);
+    expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "email_reminders", true);
+    expect(value("Reminders, Email")).toBe(true);
+    expect(value("Reminders, Push")).toBe(true);
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it("puts the switch back and shows the web's sentence when the save fails", async () => {
-    const message = failureMessage("save your email setting");
-    mocked.emailSettings.mockResolvedValue(ALL_ON);
-    mocked.saveEmailSetting.mockResolvedValue({ ok: false, message });
+  it("puts the switch back and says so when the save fails", async () => {
+    const message = "Couldn't save your notification setting. Try again.";
+    mocked.saveNoticeChoice.mockResolvedValue({ ok: false, message });
     await render(<Notifications />);
-    await fireEvent(await screen.findByLabelText("Email me event reminders"), "valueChange", false);
+    await fireEvent(await screen.findByLabelText("Requests to answer, Push"), "valueChange", false);
     expect(alert).toHaveBeenCalledWith("Not saved", message);
-    expect(screen.getByLabelText("Email me event reminders").props.value).toBe(true);
+    expect(value("Requests to answer, Push")).toBe(true);
   });
 
-  it("keeps the email settings on screen when a refresh can't read them", async () => {
-    mocked.emailSettings.mockResolvedValueOnce({ ...ALL_ON, email_supper_club: false });
+  it("keeps the choices on screen when a refresh can't read them", async () => {
+    mocked.noticeChoices.mockResolvedValueOnce({ ...CHOICES, email_supper_club: false });
     await render(<Notifications />);
-    expect((await screen.findByLabelText("Email me about Supper club suppers")).props.value).toBe(false);
-    mocked.emailSettings.mockRejectedValueOnce(new ReadError("ref-2"));
+    await screen.findByLabelText("Supper club, Email");
+    mocked.noticeChoices.mockRejectedValueOnce(new ReadError("ref-2"));
     await act(async () => screen.root!.props.refreshControl.props.onRefresh());
-    const supper = screen.getByLabelText("Email me about Supper club suppers");
-    expect(supper.props.value).toBe(false);
-    expect(supper.props.disabled).toBe(false);
-    expect(screen.queryByText("Couldn’t load your email settings. Pull down to try again.")).toBeNull();
+    expect(value("Supper club, Email")).toBe(false);
+    expect(screen.getByLabelText("Supper club, Email").props.disabled).toBe(false);
+    expect(screen.queryByText(NOT_LOADED)).toBeNull();
   });
 
-  it("keeps the phone's controls when the email settings can't be read", async () => {
-    mocked.emailSettings.mockRejectedValue(new ReadError("ref-1"));
+  it("keeps the phone's controls when the choices can't be read", async () => {
+    mocked.noticeChoices.mockRejectedValue(new ReadError("ref-1"));
     await render(<Notifications />);
     expect(await screen.findByText("Turn on notifications")).toBeTruthy();
-    expect(screen.getByText("Couldn’t load your email settings. Pull down to try again.")).toBeTruthy();
-    expect(screen.getByLabelText("Email me event reminders").props.disabled).toBe(true);
+    expect(screen.getByText(NOT_LOADED)).toBeTruthy();
+    expect(screen.getByLabelText("Reminders, Push").props.disabled).toBe(true);
+  });
+
+  it("keeps Messages as this phone's own switch, once notifications are on", async () => {
+    jest.mocked(permission).mockResolvedValue("granted" as never);
+    jest.mocked(syncRegistration).mockResolvedValue("ok");
+    jest.mocked(registeredToken).mockResolvedValue("t");
+    phone.settings.mockResolvedValue({ messages: true });
+    phone.saveSettings.mockResolvedValue({ ok: true });
+    await render(<Notifications />);
+    await fireEvent(await screen.findByLabelText("Messages"), "valueChange", false);
+    expect(phone.saveSettings).toHaveBeenCalledWith("t", { messages: false });
+    expect(mocked.saveNoticeChoice).not.toHaveBeenCalled();
+    expect(value("Messages")).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Stack, Tabs, router, type Href } from "expo-router";
+import { Stack, Tabs, router, useLocalSearchParams, type Href } from "expo-router";
 import { act, renderRouter, screen } from "expo-router/testing-library";
 import { Text } from "react-native";
 
@@ -6,12 +6,21 @@ import EventScreen from "@/app/(member)/g/[groupId]/calendar/[eventId]";
 import { withGoingPicked } from "@/shared/questions";
 
 import { everyDateTap, goingTap, withTap } from "./goingTap";
+import type { EventLink } from "./useEventLink";
 
 jest.mock("@/ui/Screen", () => ({ Screen: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/screens/EventDetail", () => ({
-  EventDetail: (props: { eventId: string; goingPicked: number }) => mockDetail(props),
+  EventDetail: (props: MockProps) => mockDetail(props),
 }));
-const mockDetail = ({ eventId, goingPicked }: { eventId: string; goingPicked: number }) => <Text>{`${eventId} ${goingPicked}`}</Text>;
+type MockProps = { eventId: string; goingPicked: number; link: EventLink };
+let mockLink: EventLink;
+let mockParams: () => object;
+const mockDetail = ({ eventId, goingPicked, link }: MockProps) => {
+  mockLink = link;
+  const params = useLocalSearchParams();
+  mockParams = () => params;
+  return <Text>{`${eventId} ${goingPicked}`}</Text>;
+};
 
 describe("a quick Going from Home", () => {
   it("reaches an event left open in Calendar as a new tap, though the router keeps its screen", async () => {
@@ -52,5 +61,37 @@ describe("a quick Going from Home", () => {
   it("is told apart from Going to every date", () => {
     expect([goingTap({ answer: "every", tap: "5" }), everyDateTap({ answer: "every", tap: "5" })]).toEqual([0, 5]);
     expect(everyDateTap({ answer: "yes" })).toBe(0);
+  });
+});
+
+describe("an emailed link to an event", () => {
+  it("is taken once, leaves the address, and still says what it asked", async () => {
+    await renderRouter(
+      { _layout: () => <Stack />, index: () => <Text>Home</Text>, "g/[groupId]/calendar/[eventId]": EventScreen },
+      { initialUrl: "/g/g1/calendar/dinner?reply=maybe" },
+    );
+    expect(mockLink).toMatchObject({ opened: 1, reply: "maybe", people: [] });
+    let taken: boolean[] = [];
+    await act(async () => {
+      taken = [mockLink.take(), mockLink.take()];
+    });
+    expect(taken).toEqual([true, false]);
+    expect(mockParams()).toEqual({ groupId: "g1", eventId: "dinner" });
+    expect(mockLink).toMatchObject({ opened: 1, reply: "maybe" });
+
+    await act(async () => router.navigate("/g/g1/calendar/dinner?reply=maybe" as Href));
+    expect(mockLink).toMatchObject({ opened: 2, reply: "maybe" });
+    await act(async () => {
+      taken = [mockLink.take()];
+    });
+    expect(taken).toEqual([true]);
+  });
+
+  it("asks nothing with a made-up answer or people", async () => {
+    await renderRouter(
+      { _layout: () => <Stack />, "g/[groupId]/calendar/[eventId]": EventScreen },
+      { initialUrl: "/g/g1/calendar/dinner?reply=perhaps&for=me,../more" },
+    );
+    expect(mockLink).toMatchObject({ reply: null, people: [] });
   });
 });

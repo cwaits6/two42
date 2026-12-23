@@ -12,27 +12,20 @@ import {
   type DeletionSummary,
 } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
+import {
+  isOnProfile,
+  NOTICE_COLUMNS,
+  NOTICE_SAVE_ACTION,
+  PROFILE_NOTICE_COLUMNS,
+  type NoticeChoice,
+  type NoticeChoices,
+} from "@/shared/notificationChoices";
 
 import { ReadError, type WriteResult } from "./backend";
 import { callWeb, field, type WebAnswer } from "./householdWrites";
 import type { Viewer } from "./types";
 
 const ROUTE = "/settings";
-
-export type EmailSetting =
-  | "email_group_announcements"
-  | "email_announcements"
-  | "email_event_reminders"
-  | "email_supper_club";
-export type EmailSettings = Record<EmailSetting, boolean>;
-
-/** The web Settings page's email switches, in its order and words. */
-export const EMAIL_SETTING_ROWS: { key: EmailSetting; label: string }[] = [
-  { key: "email_group_announcements", label: "Email me announcements" },
-  { key: "email_announcements", label: "Email me serving reminders and open dates" },
-  { key: "email_event_reminders", label: "Email me event reminders" },
-  { key: "email_supper_club", label: "Email me about Supper club suppers" },
-];
 
 export type FeedbackKind = "idea" | "problem";
 
@@ -81,36 +74,39 @@ function goneOf(status: number): Gone | null {
 const statusOf = (answer: WebAnswer): number => (answer === "signedOut" ? 401 : answer.status);
 const bodyOf = (answer: WebAnswer): unknown => (answer === "signedOut" ? null : answer.body);
 
-export async function emailSettings(client: SupabaseClient, viewer: Viewer): Promise<EmailSettings> {
-  const { data, error } = await client
-    .from("profiles")
-    .select("email_group_announcements, email_announcements, email_event_reminders, email_supper_club")
-    .eq("id", viewer.userId)
-    .maybeSingle();
-  if (error || !data) {
+export async function noticeChoices(client: SupabaseClient, viewer: Viewer): Promise<NoticeChoices> {
+  const [choices, profile] = await Promise.all([
+    client.from("notification_choices").select(NOTICE_COLUMNS).eq("profile_id", viewer.userId).maybeSingle(),
+    client.from("profiles").select(PROFILE_NOTICE_COLUMNS).eq("id", viewer.userId).maybeSingle(),
+  ]);
+  const error = choices.error ?? profile.error;
+  if (error || !choices.data || !profile.data) {
     throw new ReadError(
-      logError("Email settings read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "email_settings" }),
+      logError("Notification choices read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "notification_choices" }),
     );
   }
+  const own = profile.data as unknown as Record<"email_group_announcements" | "email_announcements" | "email_supper_club", boolean | null>;
   return {
-    email_group_announcements: data.email_group_announcements ?? true,
-    email_announcements: data.email_announcements ?? true,
-    email_event_reminders: data.email_event_reminders ?? true,
-    email_supper_club: data.email_supper_club ?? true,
+    ...(choices.data as unknown as NoticeChoices),
+    email_group_announcements: own.email_group_announcements ?? true,
+    email_announcements: own.email_announcements ?? true,
+    email_supper_club: own.email_supper_club ?? true,
   };
 }
 
-export async function saveEmailSetting(
+export async function saveNoticeChoice(
   client: SupabaseClient,
   viewer: Viewer,
-  key: EmailSetting,
+  choice: NoticeChoice,
   value: boolean,
 ): Promise<WriteResult> {
-  const { data, error } = await client.from("profiles").update({ [key]: value }).eq("id", viewer.userId).select("id");
+  const { data, error } = isOnProfile(choice)
+    ? await client.from("profiles").update({ [choice]: value }).eq("id", viewer.userId).select("id")
+    : await client.from("notification_choices").update({ [choice]: value }).eq("profile_id", viewer.userId).select("profile_id");
   // A write the row-level security policy filters out matches no rows and reports no error.
   if (!error && data && data.length > 0) return { ok: true };
-  logError("Email setting save failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "email_settings" });
-  return { ok: false, message: failureMessage("save your email setting") };
+  logError("Notification choice save failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "notification_choices" });
+  return { ok: false, message: failureMessage(NOTICE_SAVE_ACTION) };
 }
 
 export async function sendFeedback(client: SupabaseClient, kind: FeedbackKind, message: string): Promise<FeedbackResult> {

@@ -19,7 +19,7 @@ jest.mock("expo-notifications", () => ({
   addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
 }));
 jest.mock("@/push/notifications", () => ({
-  registerIfAllowed: jest.fn(async () => undefined),
+  syncRegistration: jest.fn(async () => "off"),
   shouldExplain: jest.fn(async () => false),
 }));
 jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));

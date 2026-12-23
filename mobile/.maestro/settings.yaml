@@ -1,4 +1,4 @@
-# Signs in to the demo build as EMAIL and takes a screenshot of the Email switches in
+# Signs in to the demo build as EMAIL and takes a screenshot of the switches in
 # Notifications, of Settings, the Send feedback form, Export my messages and the share
 # sheet holding its file, the share sheet holding the data file, and the Delete my
 # account review with its confirmation, which it cancels.
@@ -18,13 +18,17 @@ appId: app.two42.mobile
 - tapOn: "Notifications"
 - scrollUntilVisible:
     element:
-      text: "Email me about Supper club suppers"
+      text: "Supper club"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- assertVisible: "Email me serving reminders and open dates"
-- assertVisible: "Email me event reminders"
-- takeScreenshot: ${SHOT}-1-notifications-email
+- assertVisible: "Requests to answer"
+- assertVisible: "Serving reminders and open dates"
+- assertVisible:
+    id: "notice-push_requests"
+- assertVisible:
+    id: "notice-email_requests"
+- takeScreenshot: ${SHOT}-1-notifications
 - tapOn:
     id: "BackButton"
 - extendedWaitUntil:

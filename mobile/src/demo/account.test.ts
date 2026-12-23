@@ -1,4 +1,4 @@
-import { EMAIL_SETTING_ROWS, FEEDBACK_EMPTY } from "@/data/accountWrites";
+import { FEEDBACK_EMPTY } from "@/data/accountWrites";
 import type { Backend } from "@/data/backend";
 import { LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 
@@ -31,12 +31,13 @@ async function signedIn(email: string) {
 }
 
 describe("demo account settings", () => {
-  it("starts with every email on and keeps a change", async () => {
+  it("starts with every push on and event email off where a push comes, and keeps a change", async () => {
     const { backend, viewer } = await signedIn(MEMBER);
-    const all = Object.fromEntries(EMAIL_SETTING_ROWS.map((row) => [row.key, true]));
-    await expect(backend.emailSettings(viewer)).resolves.toEqual(all);
-    await expect(backend.saveEmailSetting(viewer, "email_supper_club", false)).resolves.toEqual({ ok: true });
-    await expect(backend.emailSettings(viewer)).resolves.toEqual({ ...all, email_supper_club: false });
+    const first = await backend.noticeChoices(viewer);
+    const off = Object.entries(first).filter(([, on]) => !on).map(([choice]) => choice);
+    expect(off).toEqual(["email_reminders", "email_requests", "email_answers"]);
+    await expect(backend.saveNoticeChoice(viewer, "push_reminders", false)).resolves.toEqual({ ok: true });
+    await expect(backend.noticeChoices(viewer)).resolves.toEqual({ ...first, push_reminders: false });
   });
 
   it("takes feedback under the web's rules", async () => {

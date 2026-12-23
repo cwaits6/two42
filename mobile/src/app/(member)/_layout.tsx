@@ -1,11 +1,12 @@
 import * as Notifications from "expo-notifications";
 import { Stack, usePathname, useRouter, type Href } from "expo-router";
 import { useEffect } from "react";
+import { AppState } from "react-native";
 
 import { logWarn } from "@/log";
 import { MemberProvider, useMember } from "@/member/MemberContext";
 import { needsSetup } from "@/member/needsSetup";
-import { registerIfAllowed, shouldExplain } from "@/push/notifications";
+import { shouldExplain, syncRegistration } from "@/push/notifications";
 import { openTap } from "@/push/routing";
 import { activeGroup, pushDevices } from "@/services";
 import { pendingLinks } from "@/shared/pendingLinks";
@@ -48,10 +49,17 @@ function useRegistration(ready: boolean) {
   useEffect(() => {
     // The notification introduction waits for first-time setup, whose screens it would cover.
     if (!ready) return;
-    registerIfAllowed(pushDevices).catch((error: unknown) =>
-      logWarn("Push registration failed", error, { route: "/" }),
-    );
-    if (!pushDevices) return;
+    const sync = () =>
+      void syncRegistration(pushDevices).catch((error: unknown) => logWarn("Push registration failed", error, { route: "/" }));
+    sync();
+    // The phone's Settings app is where notifications are turned off and on again.
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") sync();
+    });
+    return () => subscription.remove();
+  }, [ready]);
+  useEffect(() => {
+    if (!ready || !pushDevices) return;
     shouldExplain()
       .then((explain) => {
         if (explain) router.push("/notifications-intro");

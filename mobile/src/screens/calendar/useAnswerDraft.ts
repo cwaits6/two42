@@ -50,6 +50,7 @@ export function useAnswerDraft({
   chosenIds,
   saving,
   goingPicked,
+  startUnfolded,
   spots,
   onSave,
   onChooseOnlySelf,
@@ -61,6 +62,8 @@ export function useAnswerDraft({
   saving: boolean;
   /** Opened by a quick Going: it is picked for the member alone, and nothing is asked about others. */
   goingPicked: boolean;
+  /** Opened for others in the household: the block starts unfolded, and one tap still saves. */
+  startUnfolded: boolean;
   spots: DateSpots;
   onSave: SaveAnswer;
   onChooseOnlySelf: () => void;
@@ -73,6 +76,7 @@ export function useAnswerDraft({
   const [errorsShown, setErrorsShown] = useState(false);
   // Null follows what the member has saved: open until there is something.
   const [open, setOpen] = useState<boolean | null>(quick ? true : null);
+  const [unfolded, setUnfolded] = useState(startUnfolded);
 
   const on = asksSomething(settings, asks) || open === true;
   // A quick Going leaves the counts to the event's own form, so it asks for none and sends none.
@@ -92,7 +96,7 @@ export function useAnswerDraft({
   const answered = Object.values(statuses).some(Boolean);
   const ownSaved = !!replies.mine || hasOwnWords(own);
   // Not while a save is under way: it may be refused, and the fields hold what was typed.
-  const folded = answered && !saving && !(open ?? !ownSaved);
+  const folded = answered && !saving && !unfolded && !(open ?? !ownSaved);
   const saved = shownCounts(replies.headCounts?.own ?? NO_COUNTS, settings, goingOnceSaved(statuses, kidIds).kids);
   const counts = edited ?? saved;
   const details = editedDetails ?? draftOf(own, viewerId, prefill);
@@ -102,6 +106,7 @@ export function useAnswerDraft({
   const wrong = status === "yes" ? detailsErrors(details, asks.questions, describing, viewerId, othersComing) : NO_ERRORS;
 
   const settle = () => {
+    setUnfolded(false);
     setPicked(null);
     setEdited(null);
     setEditedDetails(null);
@@ -125,6 +130,18 @@ export function useAnswerDraft({
       settle();
       setOpen(null);
     }
+  };
+
+  /**
+   * Saves an emailed link's answer for the member alone, whoever is chosen. Theirs
+   * already, or one the date no longer takes, changes nothing: `choose` would clear it.
+   */
+  const answerFromLink = async (next: RsvpStatus) => {
+    const mine = statuses[viewerId] ?? null;
+    if (mine === next || replyRules(spots, viewerId, [viewerId], mine).off.includes(next)) return;
+    if (!(await onSave([viewerId], next, next))) return;
+    settle();
+    setOpen(false);
   };
 
   const save = async () => {
@@ -165,6 +182,7 @@ export function useAnswerDraft({
     missing: errorsShown ? wrong.missing : [],
     othersErrors: errorsShown ? wrong.others : {},
     choose,
+    answerFromLink,
     setCounts: (next: AnswerCounts) => {
       setErrorsShown(false);
       setEdited(next);

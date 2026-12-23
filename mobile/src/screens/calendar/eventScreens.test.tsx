@@ -185,6 +185,13 @@ describe("Add event", () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
+  it("says when a reminder asks, once there is a reply-by date to ask before", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.queryByTestId("reminder-reply-by-help")).toBeNull();
+    await fireEvent(screen.getByLabelText("Reply by"), "valueChange", true);
+    expect(screen.getByText("Members who haven’t answered are asked this long before the reply-by date.")).toBeTruthy();
+  });
+
   it("asks for head counts, others and childcare, each shown only once it applies", async () => {
     await open(leader, { groupId: "g1", date: "2027-03-10" });
     expect(screen.queryByText("Co-hosts and other event settings are set on the whole event.")).toBeNull();

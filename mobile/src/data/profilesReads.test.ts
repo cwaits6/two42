@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "fs";
 import { pathToFileURL } from "url";
 
+import { PROFILE_NOTICE_COLUMNS } from "@/shared/notificationChoices";
+
 import { PROFILE_COLUMNS } from "./profileColumns";
 
 const SRC = new URL("../", pathToFileURL(`${__dirname}/`));
@@ -26,6 +28,7 @@ function profileSelects(text: string): string[] {
     const argument = /\.select\(\s*([^)]*?)\s*\)/.exec(next)?.[1]?.replace(/,\s*\{[^}]*\}$/, "");
     if (argument === undefined) continue;
     if (argument === "PROFILE_COLUMNS") selects.push(PROFILE_COLUMNS);
+    else if (argument === "PROFILE_NOTICE_COLUMNS") selects.push(PROFILE_NOTICE_COLUMNS);
     else {
       const literal = /^["'`]([^"'`]*)["'`]$/.exec(argument)?.[1];
       if (literal === undefined) throw new Error(`profiles select this test can't read: ${argument}`);

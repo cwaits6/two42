@@ -12,6 +12,13 @@ describe("pushTarget", () => {
     );
   });
 
+  it("opens the date of a repeating event the reminder names, and the event alone for a made-up one", () => {
+    const at = (occurrence: unknown) => pushTarget({ kind: "event_reminder", groupId: GROUP, eventId: EVENT, occurrence });
+    expect(at("2026-12-06T18:00:00.000Z")).toBe(`/g/${GROUP}/calendar/${EVENT}?occurrence=2026-12-06T18%3A00%3A00.000Z`);
+    expect(at("../more")).toBe(`/g/${GROUP}/calendar/${EVENT}`);
+    expect(at(7)).toBe(`/g/${GROUP}/calendar/${EVENT}`);
+  });
+
   it("opens the announcement for an announcement", () => {
     expect(pushTarget({ kind: "announcement", groupId: GROUP, announcementId: ANNOUNCEMENT })).toBe(
       `/g/${GROUP}/announcements/${ANNOUNCEMENT}`,

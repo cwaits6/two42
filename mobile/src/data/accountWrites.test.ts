@@ -2,17 +2,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
+import { isOnProfile, NOTICE_COLUMNS, PROFILE_NOTICE_COLUMNS, type NoticeChoice } from "@/shared/notificationChoices";
 import { LAST_CHURCH_ADMIN_MESSAGE, PLATFORM_OPERATOR_MESSAGE, type DeletionSummary } from "@/shared/deletionCopy";
 
 import {
   deleteOwnAccount,
   deletionReview,
-  emailSettings,
   exportOwnData,
   FEEDBACK_EMPTY,
-  saveEmailSetting,
+  noticeChoices,
+  saveNoticeChoice,
   sendFeedback,
-  type EmailSetting,
 } from "./accountWrites";
 import { ReadError } from "./backend";
 import { failed, has, ok, recordingClient } from "./recordingClient";
@@ -54,55 +54,58 @@ const SUMMARY: DeletionSummary = {
 
 beforeEach(() => jest.mocked(logError).mockClear());
 
-describe("emailSettings", () => {
-  it("reads the member's own four settings by name, and a setting never chosen as on", async () => {
-    const { client, statements } = recordingClient(() =>
-      ok({ email_group_announcements: true, email_announcements: false, email_event_reminders: null, email_supper_club: true }),
+describe("noticeChoices", () => {
+  const OWN = { push_reminders: true, email_reminders: false };
+
+  it("reads the member's own choices from both tables, and a profile setting never chosen as on", async () => {
+    const { client, statements } = recordingClient(({ table }) =>
+      ok(table === "profiles" ? { email_group_announcements: false, email_announcements: null, email_supper_club: true } : OWN),
     );
-    await expect(emailSettings(client, viewer)).resolves.toEqual({
-      email_group_announcements: true,
-      email_announcements: false,
-      email_event_reminders: true,
+    await expect(noticeChoices(client, viewer)).resolves.toEqual({
+      ...OWN,
+      email_group_announcements: false,
+      email_announcements: true,
       email_supper_club: true,
     });
-    expect(statements).toHaveLength(1);
-    expect(statements[0].table).toBe("profiles");
-    expect(statements[0].columns).toBe(
-      "email_group_announcements, email_announcements, email_event_reminders, email_supper_club",
-    );
-    expect(has(statements[0], "eq", "id", "u1")).toBe(true);
+    expect(statements.map(({ table, columns }) => [table, columns])).toEqual([
+      ["notification_choices", NOTICE_COLUMNS],
+      ["profiles", PROFILE_NOTICE_COLUMNS],
+    ]);
+    expect(has(statements[0], "eq", "profile_id", "u1")).toBe(true);
+    expect(has(statements[1], "eq", "id", "u1")).toBe(true);
   });
 
   it.each([
-    ["an error", failed()],
-    ["no row", ok(null)],
-  ])("fails on %s", async (_, result) => {
-    const { client } = recordingClient(() => result);
-    await expect(emailSettings(client, viewer)).rejects.toBeInstanceOf(ReadError);
+    ["an error", "notification_choices", failed()],
+    ["no row", "notification_choices", ok(null)],
+    ["an error", "profiles", failed()],
+    ["no row", "profiles", ok(null)],
+  ])("fails on %s from %s", async (_, from, result) => {
+    const { client } = recordingClient(({ table }) => (table === from ? result : ok({})));
+    await expect(noticeChoices(client, viewer)).rejects.toBeInstanceOf(ReadError);
   });
 });
 
-describe("saveEmailSetting", () => {
-  it.each<EmailSetting>(["email_group_announcements", "email_announcements", "email_event_reminders", "email_supper_club"])(
-    "writes %s on the member's own profile, as the web's switch does",
-    async (key) => {
-      const { client, statements } = recordingClient(() => ok([{ id: "u1" }]));
-      await expect(saveEmailSetting(client, viewer, key, false)).resolves.toEqual({ ok: true });
-      expect(statements).toHaveLength(1);
-      expect(statements[0]).toMatchObject({ table: "profiles", op: "update", values: { [key]: false }, columns: "id" });
-      expect(has(statements[0], "eq", "id", "u1")).toBe(true);
-    },
-  );
+describe("saveNoticeChoice", () => {
+  const EVERY = `${NOTICE_COLUMNS}, ${PROFILE_NOTICE_COLUMNS}`.split(", ") as NoticeChoice[];
+
+  it.each(EVERY)("writes %s on the member's own row", async (choice) => {
+    const { client, statements } = recordingClient(() => ok([{}]));
+    await expect(saveNoticeChoice(client, viewer, choice, false)).resolves.toEqual({ ok: true });
+    const [table, person] = isOnProfile(choice) ? ["profiles", "id"] : ["notification_choices", "profile_id"];
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ table, op: "update", values: { [choice]: false }, columns: person });
+    expect(has(statements[0], "eq", person, "u1")).toBe(true);
+  });
 
   it.each([
     ["an error", failed()],
     ["a write that matched no row", ok([])],
   ])("reports %s with the web's sentence", async (_, result) => {
     const { client } = recordingClient(() => result);
-    await expect(saveEmailSetting(client, viewer, "email_supper_club", true)).resolves.toEqual({
-      ok: false,
-      message: "Couldn't save your email setting. Try again.",
-    });
+    const refused = { ok: false, message: "Couldn't save your notification setting. Try again." };
+    await expect(saveNoticeChoice(client, viewer, "push_reminders", true)).resolves.toEqual(refused);
+    await expect(saveNoticeChoice(client, viewer, "email_supper_club", true)).resolves.toEqual(refused);
   });
 });
 

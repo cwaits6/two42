@@ -3,7 +3,7 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 
 import type { PushDevices, PushOutcome } from "./devices";
-import { forgetThisDevice, registerIfAllowed, resumeRegistration, unregisterThisDevice } from "./notifications";
+import { forgetThisDevice, registerIfAllowed, resumeRegistration, syncRegistration, unregisterThisDevice } from "./notifications";
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(),
@@ -52,6 +52,49 @@ describe("unregisterThisDevice", () => {
     await expect(unregisterThisDevice(push)).resolves.toBe(true);
     expect(push.unregister).not.toHaveBeenCalled();
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncRegistration", () => {
+  const phone = () =>
+    ({
+      register: jest.fn(async () => "ok"),
+      pause: jest.fn(async () => "ok"),
+      unregister: jest.fn(async () => "ok"),
+    }) as unknown as PushDevices & { register: jest.Mock; pause: jest.Mock };
+  const allow = (status: string) =>
+    notifications.getPermissionsAsync.mockResolvedValue({ status } as Notifications.NotificationPermissionsStatus);
+
+  beforeEach(() => {
+    constants.expoConfig = { extra: { eas: { projectId: "project-1" } } };
+    notifications.getExpoPushTokenAsync.mockResolvedValue({ type: "expo", data: "ExponentPushToken[abc]" });
+  });
+
+  it("registers the phone while notifications are allowed, which ends a pause", async () => {
+    allow("granted");
+    const push = phone();
+    await expect(syncRegistration(push)).resolves.toBe("ok");
+    expect(push.register).toHaveBeenCalledWith("ExponentPushToken[abc]", "ios");
+    expect(push.pause).not.toHaveBeenCalled();
+  });
+
+  it("pauses the phone once notifications are off, and keeps its token for when they are on again", async () => {
+    allow("denied");
+    const push = phone();
+    await expect(syncRegistration(push)).resolves.toBe("off");
+    expect(push.pause).toHaveBeenCalledWith("ExponentPushToken[abc]");
+    expect(push.register).not.toHaveBeenCalled();
+    expect(store.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to pause on a phone that never registered, or once sign-out has begun", async () => {
+    allow("denied");
+    const push = phone();
+    store.getItemAsync.mockResolvedValueOnce(null);
+    await expect(syncRegistration(push)).resolves.toBe("off");
+    await unregisterThisDevice(push);
+    await expect(syncRegistration(push)).resolves.toBe("off");
+    expect(push.pause).not.toHaveBeenCalled();
   });
 });
 
