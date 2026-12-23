@@ -206,6 +206,7 @@ describe("Edit member without an account", () => {
     const page = await renderFor(SOMEONE_ELSE);
     expect(find(page, MemberRole)).toBeNull();
     expect(find(page, ProfileForm)?.props.withoutAccount).toBe(true);
+    expect(JSON.stringify(page)).toContain("They cannot sign in, so they have no church role here.");
   });
 
   it("offers every account that can sign in, whatever its stored role", async () => {

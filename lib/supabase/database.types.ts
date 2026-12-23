@@ -4572,7 +4572,7 @@ isOneToOne: false
             }[]
                            },
 "member_without_account_link_confirm":
-{ Args: { "_token_hash": string }; Returns: {
+{ Args: { "_household_id"?: string,"_token_hash": string }; Returns: {
               "photo_keys": (string)[],"request_group_id": string
             }[]
                            },
@@ -4581,7 +4581,7 @@ isOneToOne: false
                            },
 "member_without_account_link_preview":
 { Args: { "_token_hash": string }; Returns: {
-              "group_name": string,"member_name": string,"requester_name": string
+              "group_name": string,"household_id": string,"household_name": string,"member_name": string,"requester_name": string
             }[]
                            },
 "member_without_account_link_request":
@@ -4672,6 +4672,9 @@ isOneToOne: false
                            },
 "photo_url_in_folder":
 { Args: { "_id": string,"_kind": string,"_org": string,"_url": string }; Returns: boolean
+                           },
+"place_member_as_listing":
+{ Args: { "_household_id": string,"_listing_id": string,"_member_id": string,"_relationship": string }; Returns: undefined
                            },
 "prayer_content_report":
 { Args: { "_kind": string,"_note"?: string,"_reporter": string,"_target_id": string }; Returns: string

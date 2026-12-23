@@ -38,6 +38,8 @@ begin
     (pending_a, 'pending-a@own-household.example.test');
 
   update public.profiles set role = 'pending' where id = pending_a;
+  -- Left over from a household they were taken out of.
+  update public.profiles set relationship = 'child' where id = member_a;
 
   insert into public.family_units (org_id, family_name)
     values (org_a, 'Existing Family') returning id into other_family;
@@ -133,6 +135,10 @@ select is(
   current_setting('ownhh.family')::uuid,
   'the member is in the household they added');
 select is(
+  (select relationship from public.profiles where id = current_setting('ownhh.member_a')::uuid),
+  'primary',
+  'the member is its primary, whatever an earlier household left');
+select is(
   (select family_name from public.family_units where id = current_setting('ownhh.family')::uuid),
   'Member Family',
   'the household carries the trimmed name');
@@ -149,6 +155,10 @@ select is(
   (select family_name from public.family_units where id = current_setting('ownhh.family')::uuid),
   'Member Family',
   'the member can see the household they added');
+select lives_ok(
+  format($$ insert into public.family_members (family_id, first_name, relationship) values (%L, 'Lily', 'child') $$,
+    current_setting('ownhh.family')),
+  'the member can list someone in it');
 reset role;
 
 select is(pg_temp.create_as(current_setting('ownhh.member_a'), 'Member Family'), 'HH001',
@@ -177,6 +187,7 @@ select is(
 select set_config('request.jwt.claims',
   json_build_object('sub', current_setting('ownhh.member_a'))::text, true);
 set local role authenticated;
+delete from public.family_members where family_id = current_setting('ownhh.family')::uuid;
 update public.profiles set family_id = current_setting('ownhh.other_family')::uuid
  where id = current_setting('ownhh.member_a')::uuid;
 reset role;

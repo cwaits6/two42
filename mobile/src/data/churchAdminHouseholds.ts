@@ -28,7 +28,7 @@ const HOUSEHOLD = "/profile/admin/households/[id]";
 
 const HOUSEHOLD_COLUMNS =
   "id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year";
-const PERSON_COLUMNS = "id, first_name, last_name, relationship, birth_month, birth_day, birth_year, claimed_profile_id";
+const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, claimed_profile_id";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
   throw new ReadError(logError(what, error, { route, step }));
@@ -99,7 +99,16 @@ export async function readAdminHousehold(
   if (people.error) fail("Household people read failed", people.error, HOUSEHOLD, "family_members");
   if (!household.data) return null;
   const [withPeople] = withMembers([household.data as HouseholdRow], (members.data ?? []) as MemberRow[]);
-  return { household: withPeople, people: (people.data ?? []) as ListedPerson[] };
+  const listed = (people.data ?? []) as ListedPerson[];
+  const tiedTo = listed.flatMap((p) => p.claimed_profile_id ?? []);
+  if (tiedTo.length === 0) return { household: withPeople, people: listed };
+  const withoutAccount = await client.from("profiles").select("id").eq("org_id", viewer.orgId).eq("has_login", false).in("id", tiedTo);
+  if (withoutAccount.error) fail("Household people read failed", withoutAccount.error, HOUSEHOLD, "profiles");
+  const ids = new Set((withoutAccount.data ?? []).map((p) => p.id as string));
+  return {
+    household: withPeople,
+    people: listed.map((p) => ({ ...p, isMemberWithoutAccount: !!p.claimed_profile_id && ids.has(p.claimed_profile_id) })),
+  };
 }
 
 export async function saveAdminHousehold(

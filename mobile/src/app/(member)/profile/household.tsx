@@ -53,6 +53,7 @@ export default function Household() {
       : "";
   const withAccount = household?.people.filter((p) => !p.noAccount) ?? [];
   const others = household?.people.filter((p) => p.noAccount) ?? [];
+  const hasMemberWithoutAccount = others.some((p) => p.isMember);
   const open = (screen: string) => router.push(`/profile/${screen}` as Href);
 
   function confirmRemove(person: HouseholdPerson) {
@@ -135,7 +136,7 @@ export default function Household() {
                   label={displayName(p)}
                   detail={[
                     RELATIONSHIP[p.relationship ?? ""],
-                    monthDay(p.birth_month, p.birth_day) ? `Birthday ${monthDay(p.birth_month, p.birth_day)}` : null,
+                    p.isMember ? "No account" : monthDay(p.birth_month, p.birth_day) ? `Birthday ${monthDay(p.birth_month, p.birth_day)}` : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -149,16 +150,18 @@ export default function Household() {
                           testID={`edit-person-${p.first_name}`}
                           accessibilityLabel={`Edit ${displayName(p)}`}
                           disabled={!!removing}
-                          onPress={() => open(`household-member/${p.id}?kind=person`)}
+                          onPress={() => open(p.isMember ? `household-member/${p.id}` : `household-member/${p.id}?kind=person`)}
                         />
-                        <Button
-                          kind="plain"
-                          label="Remove"
-                          accessibilityLabel={`Remove ${displayName(p)}`}
-                          busy={removing === p.id}
-                          disabled={!!removing}
-                          onPress={() => confirmRemove(p)}
-                        />
+                        {p.isMember ? null : (
+                          <Button
+                            kind="plain"
+                            label="Remove"
+                            accessibilityLabel={`Remove ${displayName(p)}`}
+                            busy={removing === p.id}
+                            disabled={!!removing}
+                            onPress={() => confirmRemove(p)}
+                          />
+                        )}
                       </AdaptiveRow>
                     ) : undefined
                   }
@@ -171,6 +174,11 @@ export default function Household() {
                 ? "Children, parents and anyone else who doesn’t have their own account. If they already have one, use Add a member instead."
                 : "Children, parents and anyone else who doesn’t have their own account."}
             </Text>
+            {household.canEdit && hasMemberWithoutAccount ? (
+              <Text variant="callout" color={colors.muted}>
+                Only a church admin can take a member marked No account out of the household.
+              </Text>
+            ) : null}
             {failure ? (
               <Text variant="callout" color={colors.danger} accessibilityRole="alert">
                 {failure}

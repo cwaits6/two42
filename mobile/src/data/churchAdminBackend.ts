@@ -7,7 +7,7 @@ import type { WriteResult } from "./backend";
 import type { ChurchGroup, ChurchGroupRow } from "./churchAdminGroups";
 import type { MemberDeleted, MemberDeletionReview } from "./churchAdminDeletion";
 import type { JoinRequest, ReviewResult } from "./peopleBackend";
-import type { OwnProfile, ProfileUpdate, UserRole, Viewer } from "./types";
+import type { FamilyMemberRelationship, OwnProfile, ProfileUpdate, UserRole, Viewer } from "./types";
 
 /** The profile columns the Members list shows; the address comes from admin_member_emails(). */
 export type Profile = NameParts & { id: string; email: string | null; role: UserRole };
@@ -64,8 +64,14 @@ export type ChurchMemberDetail = {
 
 export type HouseholdChoice = { id: string; family_name: string };
 
+/** Where a church admin's save puts someone; the relationship goes with it for a member without an account. */
+export type MemberPlace = { family_id?: string | null; relationship?: FamilyMemberRelationship };
+
 /** A church admin's save of someone's profile: their email and household too. */
-export type MemberSave = ProfileUpdate & { email?: string | null; family_id?: string | null };
+export type MemberSave = ProfileUpdate & MemberPlace & { email?: string | null };
+
+/** The listing a member without an account is the same person as: they go in its household, and the listing becomes theirs. */
+export type SamePerson = { listingId: string; householdId: string; relationship: FamilyMemberRelationship };
 
 /** `field` puts the message under that field instead of at the end of the form. */
 export type MemberSaved = { ok: true } | { ok: false; message: string; field?: "email" };
@@ -87,7 +93,8 @@ export type ChurchAdminBackend = {
   churchHouseholds(viewer: Viewer): Promise<HouseholdChoice[]>;
   /** `changed` marks a refusal after which the role should be read again. */
   setChurchRole(viewer: Viewer, memberId: string, role: UserRole): Promise<WriteResult>;
-  saveChurchMember(viewer: Viewer, memberId: string, save: MemberSave): Promise<MemberSaved>;
+  /** With `same`, the details are saved first, so a refused one leaves the household as it was. */
+  saveChurchMember(viewer: Viewer, memberId: string, save: MemberSave, same?: SamePerson): Promise<MemberSaved>;
   /** Sends the web's invite email through the web route. */
   invitePerson(input: InvitePersonInput): Promise<InviteSent>;
   churchGroups(viewer: Viewer): Promise<ChurchGroupRow[]>;

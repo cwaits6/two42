@@ -678,6 +678,8 @@ export function createDemoBackend(): Backend {
   /** Household and key of each person setup added, so a repeated save adds no one twice. */
   const setupKeys = new Set<string>();
   const removedPeople = new Set<string>();
+  /** The member each listing was tied to when a church admin said they are the same person. */
+  const claims = new Map<string, string>();
   const setupFinished = new Set<string>();
   const addedHouseholds = new Map<string, string>();
   /** Households a church admin deleted. */
@@ -772,20 +774,22 @@ export function createDemoBackend(): Backend {
     managesIn(groupId) || (savedGrants.get(`${groupId}:${me().id}`) ?? []).includes(permission);
   // A seeded person signs in when the seed gave them an address; anyone added since, when they were given a login, address or not.
   const signsIn = (p: Person) => newAccounts.has(p.id) || (ACCOUNTS.includes(p) && !!p.email);
-  /** The accounts in a household: those whose profile's family_id names it now, the one record of where an account belongs. */
-  const accountsIn = (householdId: string) =>
-    [...new Set([...everyone().filter(signsIn).map((p) => p.id), ...churchAdmin.ownAccounts()])].filter(
+  const memberSignsIn = (id: string) => churchAdmin.ownAccounts().includes(id) || everyone().some((p) => p.id === id && signsIn(p));
+  /** The members in a household, with and without an account: those whose profile's family_id names it now, the one record of where a member belongs. */
+  const membersIn = (householdId: string) =>
+    [...new Set([...everyone().filter((p) => signsIn(p) || newMembers.includes(p)).map((p) => p.id), ...churchAdmin.ownMembers()])].filter(
       (id) => profileOf(id).family_id === householdId,
     );
-  const peopleIn = (householdId: string) => {
-    const accounts = accountsIn(householdId);
+  /** Its members and everyone it lists, those tied to a member included. */
+  const recordsIn = (householdId: string) => {
+    const members = membersIn(householdId);
     return [
-      ...DEMO_PEOPLE.filter((p) => (p.email ? accounts.includes(p.id) : p.family_id === householdId)).map((p) => ({
+      ...DEMO_PEOPLE.filter((p) => (p.email ? members.includes(p.id) : p.family_id === householdId)).map((p) => ({
         ...householdPerson(p, photoOf(p.id)),
         // The demo church could not give this child's grade, so the entry shows its notice until the household sets one.
         ...(p.id === DEMO_UNAVAILABLE_GRADE ? { graduation_year: null } : {}),
       })),
-      ...accounts
+      ...members
         .filter((id) => !DEMO_PEOPLE.some((p) => p.id === id))
         .map((id): HouseholdPerson => ({ id, first_name: null, last_name: null, preferred_name: null, relationship: profileOf(id).relationship, noAccount: false, is_class_member: true, avatar_url: photoOf(id) })),
       ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
@@ -798,16 +802,18 @@ export function createDemoBackend(): Backend {
         relationship: relationshipEdits.get(p.id) ?? personEdits.get(p.id)?.relationship ?? p.relationship,
       }));
   };
-  /** Deletes a household: its accounts are left without one and the people listed in it go. */
+  /** As a household read lists them: someone tied to a member is that member. */
+  const peopleIn = (householdId: string) => recordsIn(householdId).filter((p) => !claims.has(p.id));
+  /** Deletes a household: its members are left without one and the people listed in it go. */
   const removeHousehold = (id: string) => {
-    for (const account of accountsIn(id)) profileEdits.set(account, { ...profileEdits.get(account), family_id: null });
-    for (const p of peopleIn(id)) if (p.noAccount) removedPeople.add(p.id);
+    for (const member of membersIn(id)) profileEdits.set(member, { ...profileEdits.get(member), family_id: null });
+    for (const p of recordsIn(id)) if (p.noAccount) removedPeople.add(p.id);
     deletedHouseholds.add(id);
   };
   /** A member's profile as a profile read returns it: the seeded values with their edits over them. */
   const profileOf = (id: string): OwnProfile => {
     const held = churchAdmin.ownAccount(id)?.profile;
-    if (held) return { ...held, ...profileEdits.get(id) };
+    if (held) return { ...held, relationship: relationshipEdits.get(id) ?? held.relationship, ...profileEdits.get(id) };
     const seeded = anyone(id);
     const household = DEMO_HOUSEHOLDS.find((h) => h.id === seeded.family_id);
     return {
@@ -1011,7 +1017,8 @@ export function createDemoBackend(): Backend {
       aboutPages.set(groupId, { ...page, leaders: page.leaders.filter((l) => l.profile_id !== id) });
     }
     for (const label of labels) label.members = label.members.filter((member) => member !== id);
-    if (home && !accountsIn(home).length) removeHousehold(home);
+    for (const [listing, member] of claims) if (member === id) removedPeople.add(listing);
+    if (home && !membersIn(home).length) removeHousehold(home);
   });
 
   const supperStore = seedDemoSupper();
@@ -1060,7 +1067,17 @@ export function createDemoBackend(): Backend {
         const found = household(id);
         return found ? { address_line1: found.address_line1, city: found.city, ...householdEdits.get(id) } : null;
       },
-      saveProfile: (id, save) => profileEdits.set(id, { ...profileEdits.get(id), ...save }),
+      saveProfile(id, { relationship, ...save }) {
+        profileEdits.set(id, { ...profileEdits.get(id), ...save });
+        if (relationship) relationshipEdits.set(id, relationship);
+      },
+      placeAsListing(id, listingId, home, relationship) {
+        if (!peopleIn(home).some((p) => p.id === listingId && p.noAccount)) return false;
+        claims.set(listingId, id);
+        profileEdits.set(id, { ...profileEdits.get(id), family_id: home });
+        relationshipEdits.set(id, relationship);
+        return true;
+      },
       groups: () => allGroups().map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? g.name })),
       // The demo's join requests are held per group, whoever reads them.
       joinRequests: async (groupId) => (demoPeople ? (await demoPeople.joinRequests({ orgId: ORG } as Viewer, groupId)).requests : []),
@@ -1319,19 +1336,21 @@ export function createDemoBackend(): Backend {
               };
               return { id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year };
             }),
-        accountsIn: (householdId) => accountsIn(householdId).map((id) => ({ id, ...named(id) })),
+        membersIn: (householdId) => membersIn(householdId).map((id) => ({ id, ...named(id) })),
         listedIn: (householdId) =>
-          peopleIn(householdId)
+          recordsIn(householdId)
             .filter((p) => p.noAccount)
             .map((p) => ({
               id: p.id,
               first_name: p.first_name ?? "",
               last_name: p.last_name,
+              preferred_name: p.preferred_name,
               relationship: (p.relationship ?? "other") as FamilyMemberRelationship,
               birth_month: p.birth_month ?? null,
               birth_day: p.birth_day ?? null,
               birth_year: p.birth_year ?? null,
-              claimed_profile_id: null,
+              claimed_profile_id: claims.get(p.id) ?? null,
+              isMemberWithoutAccount: claims.has(p.id) && !memberSignsIn(claims.get(p.id)!),
             })),
         add(payload) {
           const id = `f1000000-0000-0000-0000-${String(addedHouseholds.size + 1).padStart(12, "0")}`;
@@ -1749,7 +1768,9 @@ export function createDemoBackend(): Backend {
     async ownHousehold(viewer, profile) {
       const own = household(profile.family_id);
       if (!own) return null;
-      const people = peopleIn(own.id).filter((p) => p.id !== viewer.userId);
+      const people = peopleIn(own.id)
+        .filter((p) => p.id !== viewer.userId)
+        .map((p) => (p.noAccount || memberSignsIn(p.id) ? p : { ...p, noAccount: true, isMember: true }));
       const anniversary = anniversaries.get(own.id) ?? DEMO_ANNIVERSARIES[own.id];
       const details = {
         ...own,
@@ -1839,6 +1860,12 @@ export function createDemoBackend(): Backend {
       const households = DEMO_HOUSEHOLDS.filter((h) => !deletedHouseholds.has(h.id) && visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
           const inHousehold = DEMO_PEOPLE.filter((p) => p.family_id === h.id);
+          // The church admin's own people are on no seeded roster; one placed here still shows in this entry.
+          const placed = churchAdmin.ownMembers().filter((id) => {
+            const { family_id, is_unlisted } = profileOf(id);
+            return family_id === h.id && !is_unlisted && churchAdmin.roleOf(id) !== "pending";
+          });
+          const shown = new Set([...visibleIds, ...placed]);
           const anniversary = anniversaries.get(h.id) ?? DEMO_ANNIVERSARIES[h.id];
           return {
             ...h,
@@ -1853,8 +1880,7 @@ export function createDemoBackend(): Backend {
             ...(h.id === DEMO_RECORDS_HOUSEHOLD && !anniversaryEdited(h.id)
               ? { anniversary_month: null, anniversary_day: null, anniversary_year: null }
               : {}),
-            members: inHousehold
-              .filter((p) => visibleIds.has(p.id))
+            members: [...inHousehold.filter((p) => visibleIds.has(p.id)), ...placed.map((id) => ({ id, relationship: profileOf(id).relationship }))]
               .map((p) => ({
                 id: p.id,
                 ...named(p.id),
@@ -1881,7 +1907,7 @@ export function createDemoBackend(): Backend {
                 claimed_profile_id: null,
                 graduation_year: p.graduation_year ?? null,
               })),
-            people: peopleIn(h.id).filter((p) => visibleIds.has(p.id) || p.noAccount),
+            people: peopleIn(h.id).filter((p) => shown.has(p.id) || p.noAccount),
           };
         },
       );
@@ -2105,6 +2131,7 @@ export function createDemoBackend(): Backend {
       const id = `f1000000-0000-0000-0000-${String(addedHouseholds.size + 1).padStart(12, "0")}`;
       addedHouseholds.set(id, familyName);
       profileEdits.set(self.id, { ...profileEdits.get(self.id), family_id: id });
+      relationshipEdits.set(self.id, "primary");
       return { ok: true, id };
     },
 
@@ -2223,7 +2250,7 @@ export function createDemoBackend(): Backend {
     },
 
     async householdMemberProfile(_viewer, householdId, memberId) {
-      return accountsIn(householdId).includes(memberId) && !state.deletedAccounts.has(memberId) ? profileOf(memberId) : null;
+      return membersIn(householdId).includes(memberId) && !state.deletedAccounts.has(memberId) ? profileOf(memberId) : null;
     },
 
     async saveHouseholdMemberProfile(_viewer, memberId, update) {

@@ -1250,7 +1250,8 @@ begin
   returning id into _family_id;
 
   update public.profiles
-     set family_id = _family_id
+     set family_id = _family_id,
+         relationship = 'primary'
    where id = _uid
      and org_id = _org;
 
@@ -1262,7 +1263,7 @@ $$;
 ALTER FUNCTION "public"."create_own_household"("_family_name" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."create_own_household"("_family_name" "text") IS 'Creates a household for the signed-in member and puts their profile in it, returning its id. Tenant anchor: org from auth.uid()''s own profile. Refuses anyone who is not a member or church admin, and anyone already in a household.';
+COMMENT ON FUNCTION "public"."create_own_household"("_family_name" "text") IS 'Creates a household for the signed-in member and puts their profile in it as its primary, returning its id. Tenant anchor: org from auth.uid()''s own profile. Refuses anyone who is not a member or church admin, and anyone already in a household.';
 
 
 
@@ -2295,8 +2296,11 @@ CREATE OR REPLACE FUNCTION "public"."family_directory_people"("_family_id" "uuid
     'id', fm.id,
     -- The card shows a preferred name, so a child's other first name would be a
     -- stored detail beyond what's shown.
+    -- A tie to a member without an account leaves a child one without an account.
     'first_name', case
-      when public.is_child_without_account(fm.relationship, fm.claimed_profile_id)
+      when public.is_child_without_account(fm.relationship, (
+        select c.id from public.profiles c
+         where c.id = fm.claimed_profile_id and c.org_id = fm.org_id and c.has_login))
         then coalesce(nullif(btrim(fm.preferred_name), ''), fm.first_name)
       else fm.first_name
     end,
@@ -2325,7 +2329,7 @@ CREATE OR REPLACE FUNCTION "public"."family_directory_people"("_family_id" "uuid
                where p.family_id = _family_id
                  and p.org_id = (select public.app_current_org_id())
                  and p.role = any (array['member'::text, 'admin'::text])
-              having bool_and(p.is_unlisted)), '{}'::uuid[])))), '[]'::jsonb)
+              having coalesce(bool_and(p.is_unlisted) filter (where p.has_login), bool_and(p.is_unlisted))), '{}'::uuid[])))), '[]'::jsonb)
   from public.family_members fm
   where fm.family_id = _family_id
     and fm.org_id = (select public.app_current_org_id());
@@ -4955,7 +4959,7 @@ COMMENT ON FUNCTION "public"."member_without_account_invite"("_group_id" "uuid",
 
 
 
-CREATE OR REPLACE FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") RETURNS TABLE("request_group_id" "uuid", "photo_keys" "text"[])
+CREATE OR REPLACE FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("request_group_id" "uuid", "photo_keys" "text"[])
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -5055,6 +5059,21 @@ begin
   where t.org_id = _org and t.profile_id = _member
   on conflict on constraint class_teachers_group_id_profile_id_key do nothing;
 
+  -- _household_id is the household the account holder was shown. It is only
+  -- compared with the member's own, so it can never choose one.
+  update public.profiles p
+     set family_id = m.family_id,
+         relationship = m.relationship
+    from public.profiles m
+   where p.id = _account and p.org_id = _org and p.family_id is null
+     and m.id = _member and m.org_id = _org and m.family_id = _household_id;
+
+  -- Before the delete, whose foreign key would clear the tie and list the
+  -- person a second time.
+  update public.family_members fm
+     set claimed_profile_id = _account
+   where fm.org_id = _org and fm.claimed_profile_id = _member;
+
   select coalesce(array_agg(o.name), '{}') into _keys
   from storage.objects o
   where o.bucket_id = 'avatars'
@@ -5068,10 +5087,10 @@ end;
 $$;
 
 
-ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
@@ -5096,7 +5115,7 @@ COMMENT ON FUNCTION "public"."member_without_account_link_decline"("_token_hash"
 
 
 
-CREATE OR REPLACE FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") RETURNS TABLE("member_name" "text", "group_name" "text", "requester_name" "text")
+CREATE OR REPLACE FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") RETURNS TABLE("member_name" "text", "group_name" "text", "requester_name" "text", "household_id" "uuid", "household_name" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -5110,7 +5129,15 @@ begin
          from public.profiles p where p.id = _row.member_id and p.org_id = _row.org_id),
       (select g.name from public.groups g where g.id = _row.group_id and g.org_id = _row.org_id),
       (select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)
-         from public.profiles p where p.id = _row.created_by and p.org_id = _row.org_id);
+         from public.profiles p where p.id = _row.created_by and p.org_id = _row.org_id),
+      f.id,
+      f.family_name
+    from (values (1)) as one_row
+    left join public.family_units f
+      on f.org_id = _row.org_id
+     and f.id = (select m.family_id from public.profiles m where m.id = _row.member_id and m.org_id = _row.org_id)
+     and exists (select 1 from public.profiles a
+                  where a.id = _row.account_id and a.org_id = _row.org_id and a.family_id is null);
 end;
 $$;
 
@@ -5118,7 +5145,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") IS 'The member, the group and who asked, for the account holder deciding on a link request. Same anchor and the same ML001 answer as member_without_account_link_confirm(); returns nothing to anyone else.';
+COMMENT ON FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") IS 'The member, the group and who asked, for the account holder deciding on a link request, and the member''s household when the account has none and would join it. Same anchor and the same ML001 answer as member_without_account_link_confirm(); returns nothing to anyone else.';
 
 
 
@@ -6159,6 +6186,65 @@ ALTER FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_ki
 
 
 COMMENT ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") IS 'True when a stored photo address is null or a public avatars URL under <org>/<kind>/<id>/ with one plain file segment.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."place_member_as_listing"("_member_id" "uuid", "_listing_id" "uuid", "_household_id" "uuid", "_relationship" "text") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_request_org_id();
+  _family uuid;
+begin
+  if public.is_admin() is not true then
+    raise exception 'only a church admin can put a member in a household' using errcode = '42501';
+  end if;
+  if _relationship is null or _relationship = 'primary' then
+    raise exception 'a member needs a relationship other than primary' using errcode = '22023';
+  end if;
+
+  -- The member before the listing, the order
+  -- member_without_account_link_confirm() takes them in.
+  perform 1 from public.profiles p
+  where p.id = _member_id and p.org_id = _org and p.has_login = false
+  for update;
+  if not found then
+    raise exception 'no such member without an account' using errcode = 'HP004';
+  end if;
+
+  select fm.family_id into _family
+  from public.family_members fm
+  where fm.id = _listing_id and fm.org_id = _org and fm.claimed_profile_id is null
+  for update;
+  if not found then
+    raise exception 'no such listing, or it is already someone''s' using errcode = 'HP004';
+  end if;
+  if _family is distinct from _household_id then
+    raise exception 'the listing has moved to another household' using errcode = 'HP004';
+  end if;
+
+  update public.profiles p
+     set family_id = _family, relationship = _relationship
+   where p.id = _member_id and p.org_id = _org;
+  if not found then
+    raise exception 'the member did not save' using errcode = 'HP004';
+  end if;
+
+  update public.family_members fm
+     set claimed_profile_id = _member_id
+   where fm.id = _listing_id and fm.org_id = _org;
+  if not found then
+    raise exception 'the listing did not save' using errcode = 'HP004';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."place_member_as_listing"("_member_id" "uuid", "_listing_id" "uuid", "_household_id" "uuid", "_relationship" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."place_member_as_listing"("_member_id" "uuid", "_listing_id" "uuid", "_household_id" "uuid", "_relationship" "text") IS 'A church admin says a member without an account is the person a household lists: the member joins the listing''s household with the relationship given, and the listing is tied to them, in one transaction. SECURITY INVOKER, org from app_request_org_id(). Raises 42501 for anyone but a church admin, 22023 for no relationship or primary, HP004 for a member with an account, a listing that is already tied or no longer in _household_id, or either in another church.';
 
 
 
@@ -11719,14 +11805,14 @@ CREATE OR REPLACE FUNCTION "public"."unlisted_household_ids"() RETURNS "uuid"[]
            and p.family_id is not null
            and p.role = any (array['member'::text, 'admin'::text])
          group by p.family_id
-        having bool_and(p.is_unlisted)) h;
+        having coalesce(bool_and(p.is_unlisted) filter (where p.has_login), bool_and(p.is_unlisted))) h;
 $$;
 
 
 ALTER FUNCTION "public"."unlisted_household_ids"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."unlisted_household_ids"() IS 'The caller''s church''s households that have a member or church admin with an account, every one unlisted. Pending accounts don''t count. Org from app_current_org_id(). Read by the family_units policy and families_directory_full; family_directory_people() states the same rule for one household.';
+COMMENT ON FUNCTION "public"."unlisted_household_ids"() IS 'The caller''s church''s households where every member or church admin with an account is unlisted. A member without an account counts only where nobody in the household has one; pending accounts never count. Org from app_current_org_id(). Read by the family_units policy and families_directory_full; family_directory_people() states the same rule for one household.';
 
 
 
@@ -20725,9 +20811,9 @@ GRANT ALL ON FUNCTION "public"."member_without_account_invite"("_group_id" "uuid
 
 
 
-REVOKE ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") TO "service_role";
 
 
 
@@ -20893,6 +20979,12 @@ GRANT ALL ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "
 REVOKE ALL ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."photo_url_in_folder"("_url" "text", "_org" "uuid", "_kind" "text", "_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."place_member_as_listing"("_member_id" "uuid", "_listing_id" "uuid", "_household_id" "uuid", "_relationship" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."place_member_as_listing"("_member_id" "uuid", "_listing_id" "uuid", "_household_id" "uuid", "_relationship" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."place_member_as_listing"("_member_id" "uuid", "_listing_id" "uuid", "_household_id" "uuid", "_relationship" "text") TO "service_role";
 
 
 

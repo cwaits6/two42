@@ -117,15 +117,17 @@ begin
     values (org_a, g1, 'Weekly', '2030-01-06 10:00Z', 'weekly', 'never') returning id into weekly;
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values
     (org_a, weekly, ned, 'yes', '2030-01-06'), (org_a, weekly, ned, 'yes', '2030-01-13'),
-    (org_a, weekly, pat, 'no', '2030-01-13');
+    (org_a, weekly, pat, 'no', '2030-01-13'), (org_a, weekly, lena, 'yes', '2030-01-06');
   insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs) values
-    (org_a, weekly, '2030-01-06', ned, 'No milk'), (org_a, weekly, '2030-01-13', ned, 'No eggs');
+    (org_a, weekly, '2030-01-06', ned, 'No milk'), (org_a, weekly, '2030-01-13', ned, 'No eggs'),
+    (org_a, weekly, '2030-01-06', lena, 'Not the member''s');
   insert into public.event_questions (org_id, event_id, kind, prompt, position)
     values (org_a, weekly, 'choice', 'Meal', 1) returning id into question;
   insert into public.event_question_choices (org_id, question_id, label, position)
     values (org_a, question, 'Chicken', 1) returning id into choice;
   insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
-    select org_a, weekly, question, choice, d, ned from unnest(array['2030-01-06', '2030-01-13']::date[]) d;
+    select org_a, weekly, question, choice, d, ned from unnest(array['2030-01-06', '2030-01-13']::date[]) d
+    union all select org_a, weekly, question, choice, '2030-01-06', lena;
 
   insert into public.group_labels (org_id, group_id, name) values (org_a, g1, 'Newcomer') returning id into label;
   select gm.id into ned_g1 from public.group_members gm where gm.group_id = g1 and gm.profile_id = ned;
@@ -325,7 +327,7 @@ select is(pg_temp.try('lena', 'select 1 from public.member_account_requests'), '
 select ok(
   not has_function_privilege('anon', 'public.member_without_account_invite(uuid, uuid, text)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_request(uuid, uuid, uuid, text)', 'execute')
-    and not has_function_privilege('anon', 'public.member_without_account_link_confirm(text)', 'execute')
+    and not has_function_privilege('anon', 'public.member_without_account_link_confirm(text, uuid)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_decline(text)', 'execute')
     and not has_function_privilege('anon', 'public.member_account_request_withdraw(uuid)', 'execute')
     and not has_function_privilege('anon', 'public.member_account_invite_complete(uuid, uuid, uuid)', 'execute')

@@ -107,6 +107,30 @@ describe("readAdminHousehold", () => {
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
   });
 
+  it("marks a listing tied to a member without an account, and only that one", async () => {
+    const listing = (id: string, claimed_profile_id: string | null) => ({ id, first_name: "Sam", last_name: "Lee", preferred_name: null, relationship: "child", birth_month: null, birth_day: null, birth_year: null, claimed_profile_id });
+    const { client, statements } = pagingClient((s) =>
+      s.table === "family_units"
+        ? ok(row("h1", "Lee"))
+        : s.table === "family_members"
+          ? ok([listing("f1", "p1"), listing("f2", "p2"), listing("f3", null)])
+          : ok(s.columns === "id" ? [{ id: "p1" }] : []),
+    );
+    const detail = await readAdminHousehold(client, viewer, "h1");
+    expect(detail?.people.map((p) => [p.id, p.isMemberWithoutAccount])).toEqual([["f1", true], ["f2", false], ["f3", false]]);
+    const tied = statements.find((s) => s.table === "profiles" && s.columns === "id")!;
+    expect(has(tied, "eq", "org_id", "o1")).toBe(true);
+    expect(has(tied, "eq", "has_login", false)).toBe(true);
+    expect(has(tied, "in", "id", ["p1", "p2"])).toBe(true);
+  });
+
+  it("throws when who a listing is tied to can't be read, so a delete never counts them twice", async () => {
+    const { client } = pagingClient((s) =>
+      s.table === "family_units" ? ok(row("h1", "Lee")) : s.table === "family_members" ? ok([{ id: "f1", claimed_profile_id: "p1" }]) : s.columns === "id" ? failed() : ok([]),
+    );
+    await expect(readAdminHousehold(client, viewer, "h1")).rejects.toBeInstanceOf(ReadError);
+  });
+
   it("is null for a household the church doesn't have", async () => {
     const { client } = pagingClient((s) => (s.table === "family_units" ? ok(null) : ok([])));
     expect(await readAdminHousehold(client, viewer, "h9")).toBeNull();

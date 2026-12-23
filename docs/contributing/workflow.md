@@ -11,10 +11,23 @@ Linear (team `T42`) holds every ticket. Its status says how far the ticket has c
 | Status | Means | Who moves it here |
 |---|---|---|
 | **Triage** | A raw idea or report. It can be one line. Nothing is decided. | Anyone: the maintainer, an agent, a run's follow-up, a GitHub issue. |
-| **Backlog** | Written up (Problem, Proposal, Acceptance), but not ready: a question is open, it isn't a priority yet, or it waits on something. | Whoever shapes it with the maintainer. |
+| **Backlog** | Kept, but not ready. It can still be a short idea waiting to be shaped, or it is shaped and a question is open, it isn't a priority yet, or it waits on something. | The maintainer, when sorting Triage, or whoever shapes it. |
 | **Design review** | Only for tickets that add a screen or change one visibly. The ticket is complete and a mockup waits for the maintainer's approval. | Whoever made the mockup, with it linked. |
 | **Todo** | Ready. It may be built and merged to `main` without asking again. | The maintainer, or the rules under "Skipping Backlog". |
 | **In Progress**, **In Review**, **Done** | Set by the run and its pull request. | Automatic. |
+
+---
+
+## Capture, sort, shape
+
+An idea is captured when someone has it, and shaped only when it is about to be built. A short idea stays true for months, because it says only what someone wants. The details about code are what go stale, so they are written last.
+
+1. **Capture, any time.** A sentence or two in Triage: what is wanted, why, and anything already decided. No research and no questions.
+2. **Sort, about once a week.** The maintainer goes through Triage and keeps, drops or puts off each idea. One that is kept moves to Backlog, still short, and into a project only if it fits that project's `Done when`.
+3. **Shape, just before building.** Shaping writes the full ticket: decisions, copy, acceptance, and what the code needs. Shape one milestone, or about five separate tickets, at a time. Start when about half of the batch before it has merged.
+4. **Check again before Todo.** A shaped ticket is checked against `main` again when it has waited more than two weeks, or when something it relies on has changed since.
+
+Bugs, and the small fixes under "Skipping Backlog", don't wait for the weekly sort.
 
 ---
 

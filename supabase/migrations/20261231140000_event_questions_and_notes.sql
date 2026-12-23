@@ -978,7 +978,7 @@ comment on function public.event_ids_opening_form(uuid[]) is
 -- ── Linking a member without an account ─────────────────────────────────────
 -- As before, and an event reply that moves takes its food needs and choices.
 -- Where both answered one date the account's reply is kept with its own.
-create or replace function public.member_without_account_link_confirm(_token_hash text)
+create or replace function public.member_without_account_link_confirm(_token_hash text, _household_id uuid default null)
   returns table (request_group_id uuid, photo_keys text[])
   language plpgsql security definer set search_path = ''
 as $$
@@ -1098,6 +1098,21 @@ begin
   where t.org_id = _org and t.profile_id = _member
   on conflict on constraint class_teachers_group_id_profile_id_key do nothing;
 
+  -- _household_id is the household the account holder was shown. It is only
+  -- compared with the member's own, so it can never choose one.
+  update public.profiles p
+     set family_id = m.family_id,
+         relationship = m.relationship
+    from public.profiles m
+   where p.id = _account and p.org_id = _org and p.family_id is null
+     and m.id = _member and m.org_id = _org and m.family_id = _household_id;
+
+  -- Before the delete, whose foreign key would clear the tie and list the
+  -- person a second time.
+  update public.family_members fm
+     set claimed_profile_id = _account
+   where fm.org_id = _org and fm.claimed_profile_id = _member;
+
   select coalesce(array_agg(o.name), '{}') into _keys
   from storage.objects o
   where o.bucket_id = 'avatars'
@@ -1110,8 +1125,8 @@ begin
 end;
 $$;
 
-comment on function public.member_without_account_link_confirm(text) is
-  'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+comment on function public.member_without_account_link_confirm(text, uuid) is
+  'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 -- ── Who can call what ───────────────────────────────────────────────────────
 revoke execute on function

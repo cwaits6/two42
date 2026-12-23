@@ -10,14 +10,17 @@ Use the words in [`CONTEXT.md`](../../CONTEXT.md) in titles and bodies — the t
 
 ## Projects
 
-A project is a body of work with an end state. Name it so it is recognizable months later from the name alone.
+A project is a body of work with an end state, and about four or more tickets. Fewer than that is just tickets. Name it so it is recognizable months later from the name alone.
 
 - **Name the outcome or the system**, the way you'd say it out loud: 2–5 words, sentence case. `App-wide polish`, `Group model v2`, `Self-hosting kit`.
 - **Never** put ticket ids, dates, phase numbers, or catch-alls (`Misc`, `Cleanup`, `Stuff`) in the name.
 - Add `v2`, `v3` only when the project replaces an existing system wholesale.
 - **Summary** (the one-line field): `Done when …` — one sentence.
 - **Description** sections: `Goal`, `Scope`, `Out of scope`, `Milestones`, `Done when`.
-- **Milestones** are ordered checkpoints, named `<n>. <noun phrase>` — `1. Shared foundations`, `2. Per-area polish`.
+- **Milestones** are ordered checkpoints, named `<n>. <noun phrase>` — `1. Shared foundations`, `2. Per-area polish`. A milestone is about three to eight tickets, and it is useful to people even if the work stopped there. A project with one step needs no milestones.
+- **Adding to a project:** a ticket joins only when the project's `Done when` can't be met without it. A new idea on the same subject becomes a ticket of its own, or part of a later project.
+- **Status:** `Backlog` until its first ticket starts, then `In Progress`.
+- **Closing a project:** it is `Completed` when its `Done when` is true and every ticket in it is done, canceled or moved out. The merge of its last open ticket is the cue to check. A completed project gets no new tickets.
 
 A ticket that doesn't advance any project's end state stays project-less; don't invent a project to hold it.
 

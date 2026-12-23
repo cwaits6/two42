@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   families: [] as Record<string, unknown>[],
   profiles: [] as Record<string, unknown>[],
   invites: [] as { id: string }[],
+  membersError: null as { code: string } | null,
 }));
 
 const FAMILY = {
@@ -33,6 +34,7 @@ const TABLES = { family_units: "families", family_members: "members", profiles: 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) => {
+      const filters: [string, unknown][] = [];
       const chain = {
         select: () => chain,
         order: () => chain,
@@ -43,13 +45,21 @@ vi.mock("@/lib/supabase/client", () => ({
           householdUpdate(values);
           return { eq: async () => ({ error: null }) };
         },
-        is: () => chain,
+        is: (column: string, value: unknown) => {
+          filters.push([column, value]);
+          return chain;
+        },
         maybeSingle: async () => ({ data: null, error: null }),
         limit: async () => ({ data: state.invites, error: null }),
         then: (resolve: (value: unknown) => void) =>
           resolve({
-            data: table in TABLES ? state[TABLES[table as keyof typeof TABLES]] : [],
-            error: state.loadError,
+            data:
+              table in TABLES
+                ? state[TABLES[table as keyof typeof TABLES]].filter((row) =>
+                    filters.every(([column, value]) => row[column] === value),
+                  )
+                : [],
+            error: state.loadError ?? (table === "family_members" ? state.membersError : null),
           }),
       };
       return chain;
@@ -104,6 +114,7 @@ beforeEach(() => {
   state.families = [FAMILY];
   state.profiles = [];
   state.invites = [];
+  state.membersError = null;
   fetchMock.mockClear();
   householdUpdate.mockClear();
   vi.stubGlobal("fetch", fetchMock);
@@ -217,21 +228,50 @@ describe("HouseholdsManager", () => {
     });
   });
 
-  it("says where the directory's birthday is kept, only for a person with an account", async () => {
-    const note = "The directory shows the birthday on Liam's profile. Change that one in Edit member.";
-    state.members = [LIAM];
-    await mount();
-    await click("Edit Test");
-    await click("Edit Liam");
-    expect(dialogTexts()).not.toContain(note);
-    await act(async () => root.unmount());
-    document.body.innerHTML = "";
+  describe("a listing tied to a person", () => {
+    beforeEach(() => {
+      state.profiles = [
+        { id: "eli", first_name: "Eli", last_name: "Test", preferred_name: null, family_id: "f1", has_login: false },
+        { id: "nora", first_name: "Nora", last_name: "Test", preferred_name: null, family_id: "f1", has_login: true },
+      ];
+      state.members = [
+        LIAM,
+        { ...LIAM, id: "m2", first_name: "Elijah", claimed_profile_id: "eli" },
+        { ...LIAM, id: "m3", first_name: "Honora", claimed_profile_id: "nora" },
+        { ...LIAM, id: "m4", first_name: "Moved", claimed_profile_id: "elsewhere" },
+      ];
+    });
 
-    state.members = [{ ...LIAM, claimed_profile_id: "p1" }];
+    it("isn't listed or counted a second time, with an account or without", async () => {
+      await mount();
+      expect(host.querySelector('a[href="/admin/members/eli"]')?.textContent).toBe("Eli Test");
+      expect(host.querySelector('a[href="/admin/members/nora"]')?.textContent).toBe("Nora Test");
+      await click("Edit Test");
+      expect(dialogTexts()).toContain("Liam Test");
+      for (const name of ["Elijah", "Honora", "Moved"]) expect(dialogTexts()).not.toContain(name);
+      await click("Delete household");
+      expect(dialogTexts()).toContain(
+        "Its 2 members are left without a household. The 1 person listed without an account is deleted.",
+      );
+    });
+
+    it("leaves the list empty when everyone it held is tied", async () => {
+      state.members = state.members.slice(1);
+      await mount();
+      await click("Edit Test");
+      expect(dialogTexts()).toContain("No one is listed without an account yet.");
+      await click("Delete household");
+      expect(dialogTexts()).toContain("Its 2 members are left without a household. This can't be undone.");
+    });
+  });
+
+  it("keeps Delete disabled when the people listed can't be read", async () => {
+    state.membersError = { code: "08006" };
     await mount();
     await click("Edit Test");
-    await click("Edit Liam");
-    expect(dialogTexts()).toContain(note);
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete household")!;
+    expect(button.disabled).toBe(true);
+    expect(toast.error).toHaveBeenCalledWith("Couldn't load the household's members. Try again.");
   });
 
   it("clears the year's validation error when the year field goes", async () => {

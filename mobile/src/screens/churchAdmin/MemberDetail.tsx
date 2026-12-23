@@ -126,7 +126,7 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
         <Card>
           <Text variant="bodyStrong">{STATUS_LABELS.noAccount}</Text>
           <Text variant="body" color={colors.muted}>
-            A leader added this member. They cannot sign in, so they have no church role or household here.
+            A leader added this member. They cannot sign in, so they have no church role here.
           </Text>
           <RowGroup>
             <Row

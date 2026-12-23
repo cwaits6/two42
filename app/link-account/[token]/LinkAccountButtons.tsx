@@ -19,9 +19,11 @@ const KNOWN_FAILURES = { 404: LINK_INVALID_TEXT, 429: LINK_TRIES_TEXT };
 interface LinkAccountButtonsProps {
   token: string;
   memberName: string;
+  /** The household the page said they would join, sent back so they never join another. */
+  householdId: string | null;
 }
 
-export function LinkAccountButtons({ token, memberName }: LinkAccountButtonsProps) {
+export function LinkAccountButtons({ token, memberName, householdId }: LinkAccountButtonsProps) {
   const router = useRouter();
   const [busy, setBusy] = useState<LinkAnswer | null>(null);
   const [declined, setDeclined] = useState(false);
@@ -37,7 +39,7 @@ export function LinkAccountButtons({ token, memberName }: LinkAccountButtonsProp
       response = await fetch("/api/account/link-member", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, action }),
+        body: JSON.stringify({ token, action, householdId }),
       });
       body = (await response.json()) as LinkMemberResponse;
     } catch {

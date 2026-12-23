@@ -6,7 +6,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { MyProfileView } from "@/components/profile/MyProfileView";
 import { HouseholdClient } from "@/components/household/HouseholdClient";
 import { HOUSEHOLD_TAB } from "@/lib/profileTabs";
-import type { HouseholdSummary } from "@/lib/household";
+import type { HasLogin, HouseholdSummary } from "@/lib/household";
 import type { FamilyMember, FamilyUnit, Profile } from "@/lib/types";
 import { NOTICE_FIELDS, onHousehold, type LabelField, type ProfileRecords } from "@/lib/integrations/records/labels";
 import type { SuggestedChild } from "@/lib/integrations/records/profileRecords";
@@ -14,7 +14,7 @@ import type { SuggestedChild } from "@/lib/integrations/records/profileRecords";
 interface ProfileHouseholdTabsProps {
   profile: Profile;
   family: FamilyUnit | null;
-  householdProfiles: (Profile | HouseholdSummary)[];
+  householdProfiles: ((Profile & HasLogin) | HouseholdSummary)[];
   familyMembers: FamilyMember[];
   /** The church's calendar date, YYYY-MM-DD, for working out a child's grade. */
   today: string;

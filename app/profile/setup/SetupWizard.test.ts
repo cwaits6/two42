@@ -54,6 +54,7 @@ const PROFILE = {
   first_name: "Ada",
   last_name: "Lovelace",
   family_id: "f1",
+  relationship: "primary",
   birth_month: 12,
   birth_day: 10,
   birth_year: 1990,
@@ -176,6 +177,37 @@ describe("adding a household in the setup wizard", () => {
 
     expect(writes.find((w) => w.table === "profiles")!.values).toMatchObject({ family_id: "f-new" });
     expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("lets whoever adds it list people, whatever relationship an earlier household left", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ matches: [] })));
+    await mount({ ...PROFILE, family_id: null, relationship: "child" });
+    for (let step = 0; step < 3; step++) await click("Continue");
+    await click("Find my household");
+    await click("Add household");
+    expect(document.body.textContent).toContain("People in your household");
+  });
+});
+
+describe("the people in a household someone else placed them in", () => {
+  const offered = () => document.body.textContent!.includes("People in your household");
+
+  it.each(["child", "parent", "sibling", "other"] as const)("offers a %s nobody to add, and setup finishes", async (relationship) => {
+    await mount({ ...PROFILE, relationship });
+    for (let step = 0; step < 3; step++) await click("Continue");
+    expect(document.body.textContent).toContain("You're in this household.");
+    expect(offered()).toBe(false);
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim().startsWith("Add "))).toBe(false);
+    await click("Continue");
+    await click("Finish setup");
+    expect(upserts).toHaveLength(0);
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("offers it to a spouse", async () => {
+    await mount({ ...PROFILE, relationship: "spouse" });
+    for (let step = 0; step < 3; step++) await click("Continue");
+    expect(offered()).toBe(true);
   });
 });
 

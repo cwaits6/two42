@@ -21,7 +21,7 @@ import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
 import { householdNotice } from "./householdNotice";
-import { deleteHouseholdConsequence, householdFormOf } from "./householdRules";
+import { deleteHouseholdConsequence, householdFormOf, untiedPeople } from "./householdRules";
 
 const ROUTE = "/profile/admin/households/form";
 const HOUSEHOLDS = "/profile/admin/households" as Href;
@@ -97,7 +97,7 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
 
   function confirmDelete() {
     if (!editing || !detail) return;
-    Alert.alert(`Delete ${editing.family_name}?`, deleteHouseholdConsequence(editing.members.length, detail.people.length), [
+    Alert.alert(`Delete ${editing.family_name}?`, deleteHouseholdConsequence(editing.members.length, untiedPeople(detail.people).length), [
       { text: "Cancel", style: "cancel" },
       { text: "Delete household", style: "destructive", onPress: () => void remove() },
     ]);

@@ -106,6 +106,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/roles.ts": "lib/roles.ts",
   "shared/roleShortcuts.ts": "lib/groups/roleShortcuts.ts",
   "shared/rosterFilter.ts": "components/directory/rosterFilter.ts",
+  "shared/samePerson.ts": "lib/households/samePerson.ts",
   "shared/servingCards.ts": "lib/groups/groupHome.ts",
   "shared/servingDates.ts": "lib/serving/dates.ts",
   "shared/servingDisplay.ts": "lib/serving/display.ts",
