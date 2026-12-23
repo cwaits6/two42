@@ -18,7 +18,9 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select * from no_plan();
 
-create temporary table tenancy_leak_results (line text) on commit drop;
+-- seq keeps the TAP lines in order: an unordered read can return them out of
+-- sequence, which fails the run even when every test passes.
+create temporary table tenancy_leak_results (line text, seq bigint generated always as identity) on commit drop;
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 -- seed_org_fixture(): one row in EVERY org-owned table for the given org.
@@ -1179,6 +1181,6 @@ begin
     select ok(plain_visible_count = 0, 'a non-admin cannot see platform_admins rows');
 end $$;
 
-select line from tenancy_leak_results;
+select line from tenancy_leak_results order by seq;
 select * from finish();
 rollback;
