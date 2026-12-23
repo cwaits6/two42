@@ -564,6 +564,7 @@ export function ProfileForm({
           ? await supabase.rpc("place_member_as_listing", {
               _member_id: profile.id,
               _listing_id: listingId,
+              _household_id: familyId!,
               _relationship: relationship,
             })
           : null;

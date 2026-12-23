@@ -147,13 +147,23 @@ describe("demo church admin households", () => {
     expect((await backend.adminHousehold(viewer, FAKEWORTH))?.household.members.map((m) => m.id)).toEqual([DEMO_NO_ACCOUNT_PERSON]);
   });
 
+  it("keeps a tied member in their household's directory entry", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const same = { listingId: LILY, householdId: SAMPLETON, relationship: "child" as const };
+    expect(await backend.saveChurchMember(viewer, DEMO_NO_ACCOUNT_PERSON, {}, same)).toEqual({ ok: true });
+    const entry = (await backend.directory(viewer, [])).households.find((h) => h.id === SAMPLETON)!;
+    expect(entry.members.map((m) => m.id)).toContain(DEMO_NO_ACCOUNT_PERSON);
+    expect(entry.people.filter((p) => p.id === DEMO_NO_ACCOUNT_PERSON)).toHaveLength(1);
+    expect(entry.people.some((p) => p.id === LILY)).toBe(false);
+  });
+
   it("shows a member tied to a listing once, and deletes the listing with them", async () => {
     const { backend, viewer } = await signIn(ADMIN);
     const lily = { first_name: "Lily", last_name: "Sampleton" };
-    expect(await backend.saveChurchMember(viewer, DEMO_NO_ACCOUNT_PERSON, lily, { listingId: LILY, relationship: "child" })).toEqual({ ok: true });
+    expect(await backend.saveChurchMember(viewer, DEMO_NO_ACCOUNT_PERSON, lily, { listingId: LILY, householdId: SAMPLETON, relationship: "child" })).toEqual({ ok: true });
     const detail = (await backend.adminHousehold(viewer, SAMPLETON))!;
     expect(detail.people.find((p) => p.id === LILY)).toMatchObject({ claimed_profile_id: DEMO_NO_ACCOUNT_PERSON, isMemberWithoutAccount: true });
-    expect(await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, {}, { listingId: LILY, relationship: "child" })).toMatchObject({ ok: false });
+    expect(await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, {}, { listingId: LILY, householdId: SAMPLETON, relationship: "child" })).toMatchObject({ ok: false });
     await backend.auth.signOut();
     await backend.auth.signInWithPassword({ email: AVA, password: SEED_PASSWORD });
     const ava = (await backend.viewer())!;

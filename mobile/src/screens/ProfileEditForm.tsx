@@ -377,7 +377,7 @@ export function ProfileEditForm({
           return;
         }
         if (answer !== "different") {
-          same = { listingId: answer.listingId, relationship };
+          same = { listingId: answer.listingId, householdId: place.family_id, relationship };
           update = { ...result.update, ...emailPart };
         }
       }

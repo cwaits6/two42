@@ -320,6 +320,7 @@ export async function saveChurchMember(
     const { error } = await client.rpc("place_member_as_listing", {
       _member_id: memberId,
       _listing_id: same.listingId,
+      _household_id: same.householdId,
       _relationship: same.relationship,
     });
     if (error) {

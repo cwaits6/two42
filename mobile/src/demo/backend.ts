@@ -999,11 +999,8 @@ export function createDemoBackend(): Backend {
         profileEdits.set(id, { ...profileEdits.get(id), ...save });
         if (relationship) relationshipEdits.set(id, relationship);
       },
-      placeAsListing(id, listingId, relationship) {
-        const home = [...DEMO_HOUSEHOLDS.map((h) => h.id), ...addedHouseholds.keys()].find((h) =>
-          peopleIn(h).some((p) => p.id === listingId && p.noAccount),
-        );
-        if (!home) return false;
+      placeAsListing(id, listingId, home, relationship) {
+        if (!peopleIn(home).some((p) => p.id === listingId && p.noAccount)) return false;
         claims.set(listingId, id);
         profileEdits.set(id, { ...profileEdits.get(id), family_id: home });
         relationshipEdits.set(id, relationship);
@@ -1753,6 +1750,12 @@ export function createDemoBackend(): Backend {
       const households = DEMO_HOUSEHOLDS.filter((h) => !deletedHouseholds.has(h.id) && visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
           const inHousehold = DEMO_PEOPLE.filter((p) => p.family_id === h.id);
+          // The church admin's own people are on no seeded roster; one placed here still shows in this entry.
+          const placed = churchAdmin.ownMembers().filter((id) => {
+            const { family_id, is_unlisted } = profileOf(id);
+            return family_id === h.id && !is_unlisted && churchAdmin.roleOf(id) !== "pending";
+          });
+          const shown = new Set([...visibleIds, ...placed]);
           const anniversary = anniversaries.get(h.id) ?? DEMO_ANNIVERSARIES[h.id];
           return {
             ...h,
@@ -1767,8 +1770,7 @@ export function createDemoBackend(): Backend {
             ...(h.id === DEMO_RECORDS_HOUSEHOLD && !anniversaryEdited(h.id)
               ? { anniversary_month: null, anniversary_day: null, anniversary_year: null }
               : {}),
-            members: inHousehold
-              .filter((p) => visibleIds.has(p.id))
+            members: [...inHousehold.filter((p) => visibleIds.has(p.id)), ...placed.map((id) => ({ id, relationship: profileOf(id).relationship }))]
               .map((p) => ({
                 id: p.id,
                 ...named(p.id),
@@ -1795,7 +1797,7 @@ export function createDemoBackend(): Backend {
                 claimed_profile_id: null,
                 graduation_year: p.graduation_year ?? null,
               })),
-            people: peopleIn(h.id).filter((p) => visibleIds.has(p.id) || p.noAccount),
+            people: peopleIn(h.id).filter((p) => shown.has(p.id) || p.noAccount),
           };
         },
       );
@@ -2017,7 +2019,8 @@ export function createDemoBackend(): Backend {
       const self = me();
       const id = `f1000000-0000-0000-0000-${String(addedHouseholds.size + 1).padStart(12, "0")}`;
       addedHouseholds.set(id, familyName);
-      profileEdits.set(self.id, { ...profileEdits.get(self.id), family_id: id, relationship: "primary" });
+      profileEdits.set(self.id, { ...profileEdits.get(self.id), family_id: id });
+      relationshipEdits.set(self.id, "primary");
       return { ok: true, id };
     },
 

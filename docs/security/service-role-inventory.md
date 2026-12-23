@@ -476,14 +476,16 @@ retied to the account either way, before the delete would clear it. It
 returns the member's photo keys, which the route removes through
 `removeAvatarObjects()` under the caller's own org.
 
-**`place_member_as_listing(_member_id, _listing_id, _relationship)`** — EXECUTE:
+**`place_member_as_listing(_member_id, _listing_id, _household_id,
+_relationship)`** — EXECUTE:
 `authenticated`; `SECURITY INVOKER`, so the caller's own policies apply to every
 statement. Refuses unless the caller is a church admin (`42501`), then locks a
 `has_login = false` profile and an untied `family_members` row, both
 `where org_id = app_request_org_id()`, takes the household from the listing,
+which must still be `_household_id`, the one the church admin was asked about,
 and writes the member's household and relationship and the listing's tie
 together. If either row is missing or the listing is someone's, it raises
-`HP004` and neither changes.
+`HP004` and neither changes, as it does when the listing has moved.
 
 **Setting up from an invite: `member_account_invite_claim(_request_id,
 _org_id, _token_hash)`, `member_account_invite_complete(_request_id, _org_id,

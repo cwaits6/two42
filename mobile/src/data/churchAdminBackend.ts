@@ -71,7 +71,7 @@ export type MemberPlace = { family_id?: string | null; relationship?: FamilyMemb
 export type MemberSave = ProfileUpdate & MemberPlace & { email?: string | null };
 
 /** The listing a member without an account is the same person as: they go in its household, and the listing becomes theirs. */
-export type SamePerson = { listingId: string; relationship: FamilyMemberRelationship };
+export type SamePerson = { listingId: string; householdId: string; relationship: FamilyMemberRelationship };
 
 /** `field` puts the message under that field instead of at the end of the form. */
 export type MemberSaved = { ok: true } | { ok: false; message: string; field?: "email" };

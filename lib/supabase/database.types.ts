@@ -4412,7 +4412,7 @@ isOneToOne: false
 { Args: { "_id": string,"_kind": string,"_org": string,"_url": string }; Returns: boolean
                            },
 "place_member_as_listing":
-{ Args: { "_listing_id": string,"_member_id": string,"_relationship": string }; Returns: undefined
+{ Args: { "_household_id": string,"_listing_id": string,"_member_id": string,"_relationship": string }; Returns: undefined
                            },
 "prayer_content_report":
 { Args: { "_kind": string,"_note"?: string,"_reporter": string,"_target_id": string }; Returns: string

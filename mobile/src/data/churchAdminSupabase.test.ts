@@ -332,7 +332,7 @@ describe("saveChurchMember", () => {
   });
 
   describe("as someone the household lists", () => {
-    const same = { listingId: "f1", relationship: "child" as const };
+    const same = { listingId: "f1", householdId: "h1", relationship: "child" as const };
     const withRpc = (reply: Parameters<typeof pagingClient>[0], error: unknown = null) => {
       const paging = pagingClient(reply);
       const rpc = jest.fn(async () => ({ data: null, error }));
@@ -343,7 +343,7 @@ describe("saveChurchMember", () => {
       const { client, statements, rpc } = withRpc(() => ok([{ id: "p1" }]));
       expect(await saveChurchMember(client, viewer, "p1", { first_name: "Eli" }, same)).toEqual({ ok: true });
       expect(statements[0].values).toEqual({ first_name: "Eli" });
-      expect(rpc).toHaveBeenCalledWith("place_member_as_listing", { _member_id: "p1", _listing_id: "f1", _relationship: "child" });
+      expect(rpc).toHaveBeenCalledWith("place_member_as_listing", { _member_id: "p1", _listing_id: "f1", _household_id: "h1", _relationship: "child" });
     });
 
     it("writes no details when only the household changed", async () => {

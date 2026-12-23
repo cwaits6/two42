@@ -39,7 +39,7 @@ export type DemoChurchAdminHooks = {
   /** Writes any account's profile changes, for the backend's other reads of it. */
   saveProfile: (id: string, save: MemberSave) => void;
   /** Puts a member in the household that lists someone as the person it lists; false when no household lists them. */
-  placeAsListing: (id: string, listingId: string, relationship: FamilyMemberRelationship) => boolean;
+  placeAsListing: (id: string, listingId: string, householdId: string, relationship: FamilyMemberRelationship) => boolean;
   groups: () => { id: string; name: string }[];
   joinRequests: (groupId: string) => Promise<JoinRequest[]>;
   /** Requests for a new group that members sent, oldest first. */
@@ -241,7 +241,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
       }
       const { email: _, ...profile } = save;
       hooks.saveProfile(memberId, profile);
-      if (same && !hooks.placeAsListing(memberId, same.listingId, same.relationship)) return { ok: false, message: failureMessage("save the profile") };
+      if (same && !hooks.placeAsListing(memberId, same.listingId, same.householdId, same.relationship)) return { ok: false, message: failureMessage("save the profile") };
       return { ok: true };
     },
 

@@ -250,7 +250,7 @@ describe("the same-person question", () => {
     expect(writes.mock.calls.map(([name]) => name)).toEqual(["profiles", "place_member_as_listing"]);
     expect(writes.mock.calls[0][1]).not.toHaveProperty("family_id");
     expect(writes.mock.calls[0][1]).not.toHaveProperty("relationship");
-    expect(writes.mock.calls[1][1]).toEqual({ _member_id: "eli", _listing_id: "l1", _relationship: "child" });
+    expect(writes.mock.calls[1][1]).toEqual({ _member_id: "eli", _listing_id: "l1", _household_id: "okafor", _relationship: "child" });
     expect(toast.success).toHaveBeenCalledWith("Profile saved. Elijah is listed once in the household.");
   });
 

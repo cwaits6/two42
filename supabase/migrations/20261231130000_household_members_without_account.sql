@@ -38,8 +38,11 @@ as $$
     'id', fm.id,
     -- The card shows a preferred name, so a child's other first name would be a
     -- stored detail beyond what's shown.
+    -- A tie to a member without an account leaves a child one without an account.
     'first_name', case
-      when public.is_child_without_account(fm.relationship, fm.claimed_profile_id)
+      when public.is_child_without_account(fm.relationship, (
+        select c.id from public.profiles c
+         where c.id = fm.claimed_profile_id and c.org_id = fm.org_id and c.has_login))
         then coalesce(nullif(btrim(fm.preferred_name), ''), fm.first_name)
       else fm.first_name
     end,
@@ -75,9 +78,11 @@ as $$
 $$;
 
 -- ── The same person ─────────────────────────────────────────────────────────
+-- _household_id is the household the church admin was asked about.
 -- SECURITY INVOKER, so the church admin's own policies bound both writes. One
 -- function, because the household and the tie save together or not at all.
-create function public.place_member_as_listing(_member_id uuid, _listing_id uuid, _relationship text)
+create function public.place_member_as_listing(
+  _member_id uuid, _listing_id uuid, _household_id uuid, _relationship text)
   returns void
   language plpgsql volatile security invoker set search_path = ''
 as $$
@@ -108,6 +113,9 @@ begin
   if not found then
     raise exception 'no such listing, or it is already someone''s' using errcode = 'HP004';
   end if;
+  if _family is distinct from _household_id then
+    raise exception 'the listing has moved to another household' using errcode = 'HP004';
+  end if;
 
   update public.profiles p
      set family_id = _family, relationship = _relationship
@@ -125,11 +133,11 @@ begin
 end;
 $$;
 
-revoke execute on function public.place_member_as_listing(uuid, uuid, text) from public, anon;
-grant execute on function public.place_member_as_listing(uuid, uuid, text) to authenticated;
+revoke execute on function public.place_member_as_listing(uuid, uuid, uuid, text) from public, anon;
+grant execute on function public.place_member_as_listing(uuid, uuid, uuid, text) to authenticated;
 
-comment on function public.place_member_as_listing(uuid, uuid, text) is
-  'A church admin says a member without an account is the person a household lists: the member joins the listing''s household with the relationship given, and the listing is tied to them, in one transaction. SECURITY INVOKER, org from app_request_org_id(). Raises 42501 for anyone but a church admin, 22023 for no relationship or primary, HP004 for a member with an account, a listing that is already tied, or either in another church.';
+comment on function public.place_member_as_listing(uuid, uuid, uuid, text) is
+  'A church admin says a member without an account is the person a household lists: the member joins the listing''s household with the relationship given, and the listing is tied to them, in one transaction. SECURITY INVOKER, org from app_request_org_id(). Raises 42501 for anyone but a church admin, 22023 for no relationship or primary, HP004 for a member with an account, a listing that is already tied or no longer in _household_id, or either in another church.';
 
 -- ── Linking a member without an account ─────────────────────────────────────
 -- A RETURNS TABLE function changes its row type only through drop and create,

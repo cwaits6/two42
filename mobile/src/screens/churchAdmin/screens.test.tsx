@@ -641,7 +641,7 @@ describe("Edit member", () => {
       const alert = answerAlerts("Same person");
       await choose();
       await save();
-      await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", {}, { listingId: "l1", relationship: "child" }));
+      await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", {}, { listingId: "l1", householdId: "f1", relationship: "child" }));
       expect(alert.mock.calls[0].slice(0, 2)).toEqual([
         "Is this the same Ann?",
         "Ann Lee is already listed in the household named Sampleton without an account. If this is the same person, they show once, with the details on this profile. Nothing is deleted.",
@@ -663,7 +663,7 @@ describe("Edit member", () => {
           admin,
           "p1",
           { first_name: "Theodore", last_name: "Marsh", preferred_name: "Theo" },
-          { listingId: "l1", relationship: "child" },
+          { listingId: "l1", householdId: "f1", relationship: "child" },
         ),
       );
       expect(alert.mock.calls[0][0]).toBe("Is this the same Theo?");
@@ -697,7 +697,7 @@ describe("Edit member", () => {
       const dismissed = dismissSheet();
       await fireEvent.press(screen.getByLabelText("Same person"));
       await act(async () => dismissed());
-      await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", {}, { listingId: "l2", relationship: "child" }));
+      await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", {}, { listingId: "l2", householdId: "f1", relationship: "child" }));
     });
   });
 });

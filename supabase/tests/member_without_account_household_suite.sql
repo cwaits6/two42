@@ -8,14 +8,14 @@
 -- leads group one. Pat has an account and no household, Quin an account in the
 -- Nash household. Org B has its own church admin and household.
 --
--- Run locally through a stack's container (never `supabase test db`):
+-- Run locally through the branch's own stack (never `supabase test db`):
 --
---   docker exec -i supabase_db_small-group-hub \
+--   docker exec -i supabase_db_<project_id> \
 --     psql -U postgres -d postgres -f - < supabase/tests/member_without_account_household_suite.sql
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(61);
+select plan(64);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, service_role;
@@ -114,8 +114,10 @@ $$;
 create function pg_temp.out_sql() returns text language sql stable as $$
   select format('update public.profiles set family_id = null where id = %L', pg_temp.id('eli'));
 $$;
-create function pg_temp.same_sql(_member text, _listing text, _relationship text) returns text language sql stable as $$
-  select format('select public.place_member_as_listing(%L, %L, %L)', pg_temp.id(_member), pg_temp.id(_listing), _relationship);
+create function pg_temp.same_sql(_member text, _listing text, _relationship text, _household text default 'okafor')
+  returns text language sql stable as $$
+  select format('select public.place_member_as_listing(%L, %L, %L, %L)',
+    pg_temp.id(_member), pg_temp.id(_listing), pg_temp.id(_household), _relationship);
 $$;
 
 -- household:relationship of a person.
@@ -162,9 +164,9 @@ select is(pg_temp.place('eli'), '-:child', 'which leaves them in no household');
 select is(pg_temp.holdings('eli'), current_setting('mh.before'), 'with their group, team, serving date and event reply');
 
 -- ── The same person ─────────────────────────────────────────────────────────
-select ok(not has_function_privilege('anon', 'public.place_member_as_listing(uuid, uuid, text)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.place_member_as_listing(uuid, uuid, uuid, text)', 'execute'),
   'a signed-out visitor cannot call place_member_as_listing()');
-select ok(not (select prosecdef from pg_proc where oid = 'public.place_member_as_listing(uuid, uuid, text)'::regprocedure),
+select ok(not (select prosecdef from pg_proc where oid = 'public.place_member_as_listing(uuid, uuid, uuid, text)'::regprocedure),
   'which runs under the caller''s own policies');
 select is(pg_temp.try('lena', pg_temp.same_sql('eli', 'l_eli', 'child')), '42501', 'a leader cannot say who a listing is');
 select is(pg_temp.try('pia', pg_temp.same_sql('eli', 'l_eli', 'child')), '42501', 'nor can the Primary');
@@ -177,6 +179,10 @@ select is(pg_temp.try('owner_a', pg_temp.same_sql('eli', 'l_eli', null)), '22023
 select is(pg_temp.try('owner_a', pg_temp.same_sql('eli', 'l_eli', 'primary')), '22023', 'and so is Primary');
 select is(pg_temp.try('owner_a', pg_temp.same_sql('eli', 'l_other', 'child'), true), 'HP004', 'a listing already tied to a person is refused');
 select is(pg_temp.place('eli') || ' ' || pg_temp.tie('l_other'), '-:child sam', 'and changes neither the household nor the tie');
+
+select is(pg_temp.try('owner_a', pg_temp.same_sql('eli', 'l_eli', 'child', 'nash'), true), 'HP004',
+  'a listing that has left the household asked about is refused');
+select is(pg_temp.place('eli') || ' ' || pg_temp.tie('l_eli'), '-:child -', 'and places the member nowhere');
 
 -- The tie is the second write, so a failure there must take the first back.
 create function pg_temp.refuse() returns trigger language plpgsql as $$
@@ -297,6 +303,20 @@ begin
 end $$;
 select is(pg_temp.after_decline(), 'okafor:sibling -:primary eli', 'Don''t link changes neither person nor the listing');
 select is(pg_temp.holdings('eli'), current_setting('mh.before'), 'and leaves the member everything they hold');
+
+-- The listing is tied by now, but the member it is tied to still has no account.
+update public.family_members set first_name = 'Elijah', preferred_name = 'Eli' where id = pg_temp.id('l_eli');
+create function pg_temp.sent_name() returns text language plpgsql as $$
+declare r text;
+begin
+  perform pg_temp.enter('pia');
+  select e ->> 'first_name' into r
+    from jsonb_array_elements(public.family_directory_people(pg_temp.id('okafor'))) e
+   where (e ->> 'id')::uuid = pg_temp.id('l_eli');
+  set local role none;
+  return r;
+end $$;
+select is(pg_temp.sent_name(), 'Eli', 'a tied child without an account is still sent by the preferred name only');
 
 -- ── Leaving, coming back and being deleted ──────────────────────────────────
 select is(pg_temp.try('owner_a', pg_temp.out_sql(), true), 'rows:1', 'the member is taken out of the household');
