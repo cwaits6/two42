@@ -65,10 +65,10 @@ beforeEach(() => {
 
 describe("POST /api/platform/organizations/[id]/invite-owner", () => {
   it("sends the member invite, scoped to the church in the route", async () => {
-    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.example" }] });
+    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.church" }] });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await sendInvite("admin@hillside.example");
+    const res = await sendInvite("admin@hillside.church");
 
     expect(res.status).toBe(200);
     expect(send).toHaveBeenCalledTimes(1);
@@ -77,22 +77,22 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
   });
 
   it("finds a first admin whose email was saved in mixed case", async () => {
-    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "Admin@Hillside.example" }] });
+    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "Admin@Hillside.church" }] });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await sendInvite("admin@hillside.example");
+    const res = await sendInvite("admin@hillside.church");
 
     expect(res.status).toBe(200);
-    expect(send.mock.calls[0][0].to).toBe("admin@hillside.example");
+    expect(send.mock.calls[0][0].to).toBe("admin@hillside.church");
   });
 
   it("answers 404 for a first admin request a church admin denied, and approves nothing", async () => {
     const fake = fakeFirstAdminService({
-      rows: [{ id: "ar-1", email: "admin@hillside.example", status: "denied" }],
+      rows: [{ id: "ar-1", email: "admin@hillside.church", status: "denied" }],
     });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await sendInvite("admin@hillside.example");
+    const res = await sendInvite("admin@hillside.church");
 
     expect(res.status).toBe(404);
     expect(fake.calls.filter((c) => c.op === "update")).toEqual([]);
@@ -102,13 +102,13 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
   it("sends to the approved request when an older denied one shares its address", async () => {
     const fake = fakeFirstAdminService({
       rows: [
-        { id: "ar-old", email: "Admin@Hillside.example", status: "denied" },
-        { id: "ar-kept", email: "admin@hillside.example", status: "approved" },
+        { id: "ar-old", email: "Admin@Hillside.church", status: "denied" },
+        { id: "ar-kept", email: "admin@hillside.church", status: "approved" },
       ],
     });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await sendInvite("admin@hillside.example");
+    const res = await sendInvite("admin@hillside.church");
 
     expect(res.status).toBe(200);
     const update = fake.calls.find((c) => c.op === "update");
@@ -120,18 +120,18 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
     const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "someone@else.example" }] });
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await sendInvite("admin@hillside.example");
+    const res = await sendInvite("admin@hillside.church");
 
     expect(res.status).toBe(404);
     expect(send).not.toHaveBeenCalled();
   });
 
   it("rolls the token back and answers 500 when the send fails", async () => {
-    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.example" }] });
+    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.church" }] });
     createServiceClient.mockResolvedValue(fake.client);
     send.mockResolvedValue({ data: null, error: { message: "provider down" } });
 
-    const res = await sendInvite("admin@hillside.example");
+    const res = await sendInvite("admin@hillside.church");
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "Couldn't send the invite. Try again." });
@@ -141,12 +141,12 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
   });
 
   it("sends the invite on a retry after a failed send", async () => {
-    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.example" }] });
+    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.church" }] });
     createServiceClient.mockResolvedValue(fake.client);
     send.mockResolvedValueOnce({ data: null, error: { message: "provider down" } });
 
-    expect((await sendInvite("admin@hillside.example")).status).toBe(500);
-    const retry = await sendInvite("admin@hillside.example");
+    expect((await sendInvite("admin@hillside.church")).status).toBe(500);
+    const retry = await sendInvite("admin@hillside.church");
 
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual({ success: true });
@@ -160,12 +160,12 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
 
   it("does not report a send when the token update wrote nothing", async () => {
     const fake = fakeFirstAdminService({
-      rows: [{ id: "ar-1", email: "admin@hillside.example" }],
+      rows: [{ id: "ar-1", email: "admin@hillside.church" }],
       updated: 0,
     });
     createServiceClient.mockResolvedValue(fake.client);
 
-    expect((await sendInvite("admin@hillside.example")).status).toBe(500);
+    expect((await sendInvite("admin@hillside.church")).status).toBe(500);
     expect(send).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,7 @@ sources:
   - "lib/email/resend.ts"
   - "lib/email/send.ts"
   - "supabase/functions/_shared/resend.ts"
+  - "supabase/functions/_shared/reserved-address.ts"
   - "supabase/functions/_shared/rate-limit.ts"
   - "supabase/templates/**"
   - "lib/email/queue.ts"
@@ -36,6 +37,14 @@ Neither sender uses `SUPPORT_EMAIL`. It is only the address the **Help** and **C
 Both sending addresses default to `two42 <noreply@two42.io>`, which Resend refuses for any account but the hosted service's. Locally the app runs without Resend, and invite emails fail with "We couldn't send the email".
 
 The variables are listed in [Environment variables](/docs/run/environment).
+
+## Test without sending email
+
+Sample people need an address, and every email to one counts toward Resend's plan limit. two42 never asks Resend to send to an address nobody can own: one that ends in `.test`, `.example`, `.invalid`, `.localhost` or `.local`, or is at `example.com`, `example.net`, `example.org` or the seed's `local.dev`. The app and the reminder jobs count that email as sent. Use such an address, for example `sam@example.test`, for every sample person. A made-up address at a real domain still uses your limit, and can bounce.
+
+This covers the emails that go through Resend's API. Supabase Auth sends password-reset and email-change emails itself, so those still go out.
+
+To stop the app from sending anything from a computer with a real `RESEND_API_KEY`, add `RESEND_BASE_URL=http://127.0.0.1:9` to its `.env.local`. The Resend library then asks an address that never answers, and each email counts as failed. The end-to-end tests always run the app this way. The edge functions don't read this setting, so keep the real key out of their environment when you run them locally.
 
 ## What an email looks like
 

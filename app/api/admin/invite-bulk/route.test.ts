@@ -72,7 +72,7 @@ describe("POST /api/admin/invite-bulk", () => {
     const fake = fakeServiceClient();
     createServiceClient.mockResolvedValue(fake.client);
 
-    const res = await POST(bulkRequest(["new-member@example.com"]));
+    const res = await POST(bulkRequest(["new-member@hillside.church"]));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ sent: 1, skipped: 0, errors: [] });
@@ -86,8 +86,8 @@ describe("POST /api/admin/invite-bulk", () => {
   it("skips members and earlier invites, and reports a failed send without its provider text", async () => {
     const fake = fakeServiceClient({
       existing: {
-        profiles: [{ email: "member@example.com" }],
-        access_requests: [{ email: "invited@example.com" }],
+        profiles: [{ email: "member@hillside.church" }],
+        access_requests: [{ email: "invited@hillside.church" }],
       },
     });
     createServiceClient.mockResolvedValue(fake.client);
@@ -95,18 +95,18 @@ describe("POST /api/admin/invite-bulk", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const res = await POST(
-      bulkRequest(["Member@example.com", "invited@example.com", "new@example.com"])
+      bulkRequest(["Member@hillside.church", "invited@hillside.church", "new@hillside.church"])
     );
 
     expect(await res.json()).toEqual({
       sent: 0,
       skipped: 2,
-      errors: ["new@example.com: the invite couldn't be sent"],
+      errors: ["new@hillside.church: the invite couldn't be sent"],
     });
   });
 
   it("refuses more addresses than one request may carry before reading, writing or sending", async () => {
-    const emails = Array.from({ length: MAX_BULK_INVITES + 1 }, (_, i) => `p${i}@example.com`);
+    const emails = Array.from({ length: MAX_BULK_INVITES + 1 }, (_, i) => `p${i}@hillside.church`);
 
     const res = await POST(bulkRequest(emails));
 
@@ -119,14 +119,14 @@ describe("POST /api/admin/invite-bulk", () => {
   it("sends only to the new addresses and counts the rest as skipped", async () => {
     const fake = fakeServiceClient({
       existing: {
-        profiles: [{ email: "member@example.com" }],
-        access_requests: [{ email: "invited@example.com" }],
+        profiles: [{ email: "member@hillside.church" }],
+        access_requests: [{ email: "invited@hillside.church" }],
       },
     });
     createServiceClient.mockResolvedValue(fake.client);
 
     const res = await POST(
-      bulkRequest(["member@example.com", "invited@example.com", "a@example.com", "b@example.com"])
+      bulkRequest(["member@hillside.church", "invited@hillside.church", "a@hillside.church", "b@hillside.church"])
     );
 
     expect(await res.json()).toEqual({ sent: 2, skipped: 2, errors: [] });
@@ -135,7 +135,7 @@ describe("POST /api/admin/invite-bulk", () => {
 
   it("accepts exactly the most addresses one request may carry", async () => {
     createServiceClient.mockResolvedValue(fakeServiceClient().client);
-    const emails = Array.from({ length: MAX_BULK_INVITES }, (_, i) => `p${i}@example.com`);
+    const emails = Array.from({ length: MAX_BULK_INVITES }, (_, i) => `p${i}@hillside.church`);
 
     const res = await POST(bulkRequest(emails));
 
