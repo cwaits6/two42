@@ -1,7 +1,7 @@
 // The payloads the push sender writes into a notification's data, shared with
 // the backend that sends them.
 export type PushPayload =
-  | { kind: "event_reminder"; groupId: string; eventId: string }
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };

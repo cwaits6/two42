@@ -332,7 +332,7 @@ select is(pg_temp.every('sid', array['sid'], 'yes', 'remind'), '', 'one person i
 select is(pg_temp.every('sol', array['sol'], 'yes', 'remind'), '', 'one waits on every date');
 select is(pg_temp.every('pat', array['pat'], 'no', 'remind'), '', 'and one can''t go');
 set local role service_role;
-select is((select string_agg(first_name, ' ') from public.event_reminder_claim(pg_temp.id('org_a'), pg_temp.id('remind'), pg_temp.day(1), null)), 'sid',
+select is((select string_agg(first_name, ' ') from public.event_notice_claim(pg_temp.id('org_a'), pg_temp.id('remind'), pg_temp.day(1), null, true, false, null, 100)), 'sid',
   'only the one Going with a spot is reminded');
 reset role;
 

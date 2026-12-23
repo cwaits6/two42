@@ -12,7 +12,9 @@ import {
   supperTablesEmail,
   emailLayout,
   escapeHtml,
+  eventHouseholdEmail,
   eventReminderEmail,
+  eventRequestEmail,
   greeting,
   greetingName,
   openDatesEmail,
@@ -41,6 +43,8 @@ const reminders = [
     dateLabel: "Monday, November 9 at 7:00 PM",
     location: "Hall <u>B</u>",
     eventUrl: "https://two42.example/g/g1/calendar/e1",
+    household: { line: "Sam <u>R</u> hasn't answered yet.", linkLabel: "Answer for Sam <u>R</u>", url: "https://x?a&for=s" },
+    settingsUrl: "https://two42.example/settings",
   }),
   supperReminderEmail({
     ...BASE,
@@ -80,7 +84,31 @@ const reminders = [
       eventUrl: "https://two42.example/g/g1/calendar/e1",
     })
   ),
+  eventRequestEmail({
+    ...BASE,
+    title: "Fall <u>potluck</u>",
+    dateLabel: "Monday, November 9 at 7:00 PM",
+    location: "Hall <u>B</u>",
+    replyByLabel: "Friday, November 6 at 9:00 PM",
+    answers: [{ label: "Going", url: "https://two42.example/g/g1/calendar/e1?reply=yes" }],
+    household: null,
+    settingsUrl: "https://two42.example/settings",
+  }),
+  eventHouseholdEmail({
+    ...BASE,
+    title: "Fall <u>potluck</u>",
+    dateLabel: "Monday, November 9 at 7:00 PM",
+    location: "Hall <u>B</u>",
+    replyByLabel: null,
+    headline: "Is Sam <u>R</u> going?",
+    clause: "Sam <u>R</u> hasn't answered",
+    household: { line: "", linkLabel: "Answer for Sam <u>R</u>", url: "https://two42.example/g/g1/calendar/e1?for=s" },
+    settingsUrl: "https://two42.example/settings",
+  }),
 ];
+
+/** The words a reader sees. */
+const plain = (html: string) => html.replace(/<br \/>/g, "\n").replace(/<[^>]+>/g, "").replace(/&#39;/g, "'");
 
 Deno.test("escapeHtml neutralizes markup-significant characters", () => {
   assertEquals(
@@ -150,8 +178,68 @@ Deno.test("the event reminder leaves out the place when the event has none", () 
     dateLabel: "Monday, November 9 at 7:00 PM",
     location: null,
     eventUrl: "https://two42.example/g/g1/calendar/e1",
+    household: null,
+    settingsUrl: "https://two42.example/settings",
   });
   assert(!html.includes("Where:"));
+});
+
+const EVENT = {
+  orgName: "Hillside",
+  accent: "#B85C38",
+  name: "Dana" as string | null,
+  title: "Potluck",
+  dateLabel: "Monday, November 9 at 7:00 PM",
+  location: "Fellowship hall",
+  settingsUrl: "https://two42.example/settings",
+};
+const NOTE = { line: "Sam hasn't answered yet.", linkLabel: "Answer for Sam", url: "https://two42.example/e?for=sam" };
+
+Deno.test("the request to answer asks, lists the reply-by date, and has the three answers", () => {
+  const page = "https://two42.example/g/g1/calendar/e1?occurrence=x";
+  const { subject, html } = eventRequestEmail({
+    ...EVENT,
+    replyByLabel: "Friday, November 6 at 9:00 PM",
+    answers: [["Going", "yes"], ["Maybe", "maybe"], ["Can't go", "no"]].map(([label, reply]) => ({ label, url: `${page}&reply=${reply}` })),
+    household: NOTE,
+  });
+  const text = plain(html);
+  assertEquals(subject, "Are you going? Potluck on Monday, November 9 at 7:00 PM");
+  assertStringIncludes(text, "Hi Dana, you haven't answered for Potluck yet.");
+  assertStringIncludes(text, "When: Monday, November 9 at 7:00 PM\nWhere: Fellowship hall\nReply by: Friday, November 6 at 9:00 PM");
+  for (const [label, reply] of [["Going", "yes"], ["Maybe", "maybe"], ["Can&#39;t go", "no"]]) {
+    assert(new RegExp(`href="[^"]*&amp;reply=${reply}"[^>]*>${label}</a>`).test(html), label);
+  }
+  assertStringIncludes(text, "Sam hasn't answered yet.\nAnswer for Sam");
+  assertStringIncludes(text, "To stop these emails, turn off Email for Requests to answer in Settings.");
+  assertStringIncludes(html, 'href="https://two42.example/settings"');
+});
+
+Deno.test("with no name on record the request greets without one, and leaves out what it does not know", () => {
+  const { html } = eventRequestEmail({ ...EVENT, name: null, location: null, replyByLabel: null, answers: [], household: null });
+  assertStringIncludes(plain(html), "Hi, you haven't answered for Potluck yet.");
+  assert(!/Where:|Reply by:|Answer for/.test(html));
+});
+
+Deno.test("a message about the household alone has one button, which answers for them", () => {
+  const { subject, html } = eventHouseholdEmail({
+    ...EVENT,
+    replyByLabel: null,
+    headline: "Is Sam going?",
+    clause: "Sam hasn't answered",
+    household: NOTE,
+  });
+  assertEquals(subject, "Is Sam going? Potluck on Monday, November 9 at 7:00 PM");
+  assertStringIncludes(plain(html), "Hi Dana, Sam hasn't answered for Potluck yet.");
+  assert(/href="https:\/\/two42.example\/e\?for=sam"[^>]*>Answer for Sam<\/a>/.test(html));
+  assert(!/>(Going|Maybe)</.test(html));
+  assertStringIncludes(plain(html), "turn off Email for Requests to answer in Settings.");
+});
+
+Deno.test("the event reminder can name the household, and says which switch stops it", () => {
+  const { html } = eventReminderEmail({ ...EVENT, eventUrl: "https://two42.example/e", household: NOTE });
+  assertStringIncludes(plain(html), "Sam hasn't answered yet.\nAnswer for Sam");
+  assertStringIncludes(plain(html), "To stop these emails, turn off Email for Reminders in Settings.");
 });
 
 Deno.test("the moved-in email names who moved in, and greets who receives it", () => {
@@ -211,7 +299,7 @@ Deno.test("a greeting with no name leaves no dangling comma or double space", ()
   for (const { html } of [
     servingReminderEmail({ ...BASE, name: null, teamName: "Hospitality", dateLabel: "Monday", cancelUrl: "https://x" }),
     openDatesEmail({ ...BASE, name: null, teamName: "Hospitality", dates: [], scheduleUrl: "https://x" }),
-    eventReminderEmail({ ...BASE, name: null, title: "Potluck", dateLabel: "Monday", location: null, eventUrl: "https://x" }),
+    eventReminderEmail({ ...BASE, name: null, title: "Potluck", dateLabel: "Monday", location: null, eventUrl: "https://x", household: null, settingsUrl: "https://x" }),
   ]) {
     assertStringIncludes(html, ">Hi, ");
     assert(!html.includes("Hi ,"));
@@ -295,7 +383,7 @@ Deno.test("an announcement email escapes its title, group and body, and says how
   assertStringIncludes(email.html, "Noon &amp; after");
   assertStringIncludes(email.html, "&bull; Chairs");
   assertStringIncludes(email.html, "View announcements");
-  assertStringIncludes(email.html, "turn off Email me announcements");
+  assertStringIncludes(plain(email.html), "To stop these emails, turn off Email for Announcements in Settings.");
 });
 
 Deno.test("an announcement body reads as paragraphs from editor blocks and from older HTML", () => {

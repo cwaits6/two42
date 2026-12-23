@@ -1,0 +1,155 @@
+-- notification_choices: the starting values, what people chose before carried
+-- over, who can read and change a row, and the old switches of installed app
+-- versions kept equal to it.
+--
+--   docker exec -i supabase_db_small-group-hub \
+--     psql -U postgres -d postgres -f - < supabase/tests/notification_choices_suite.sql
+
+begin;
+create extension if not exists pgtap with schema extensions;
+select * from no_plan();
+
+create temp table ids (name text primary key, id uuid not null);
+create function pg_temp.id(_name text) returns uuid language sql stable as $$ select id from ids where name = _name $$;
+
+do $$
+declare org_a uuid; org_b uuid; who text; _id uuid; fam uuid;
+begin
+  org_a := public.provision_organization('Choices Org A', 'owner-a@choices.example.test');
+  org_b := public.provision_organization('Choices Org B', 'owner-b@choices.example.test');
+  insert into ids values ('org_a', org_a), ('org_b', org_b);
+  foreach who in array array['ann', 'bob', 'cam', 'dot', 'admin', 'far'] loop
+    _id := gen_random_uuid();
+    insert into public.access_requests (org_id, name, email, status)
+      values (case who when 'far' then org_b else org_a end, who, who || '@choices.example.test', 'approved');
+    insert into auth.users (id, email) values (_id, who || '@choices.example.test');
+    insert into ids values (who, _id);
+  end loop;
+  update public.profiles set role = 'admin' where id = pg_temp.id('admin');
+  insert into public.family_units (org_id, family_name) values (org_a, 'Home') returning id into fam;
+  update public.profiles set family_id = fam, relationship = 'primary' where id = pg_temp.id('ann');
+  update public.profiles set family_id = fam, relationship = 'spouse' where id = pg_temp.id('bob');
+end $$;
+
+-- Runs one statement as a person: the rows it touched, or the SQLSTATE.
+create function pg_temp.run_as(_who text, _sql text) returns text language plpgsql as $$
+declare n bigint; out text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.id(_who), 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    execute _sql;
+    get diagnostics n = row_count;
+    out := n::text;
+  exception when others then out := sqlstate;
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  return out;
+end $$;
+
+-- Push then Email, in the order Settings shows the five rows, then the announcement push.
+create function pg_temp.choices(_who text) returns text language sql stable as $$
+  select concat_ws(' ',
+    concat(push_reminders::int, push_requests::int, push_changes::int, push_host_messages::int, push_answers::int),
+    concat(email_reminders::int, email_requests::int, email_changes::int, email_host_messages::int, email_answers::int),
+    push_announcements::int)
+  from public.notification_choices where profile_id = pg_temp.id(_who);
+$$;
+
+-- What an installed app version sees: the email switch, then each phone's two.
+create function pg_temp.old_switches(_who text) returns text language sql stable as $$
+  select concat_ws(' ', p.email_event_reminders::int,
+    (select string_agg(concat(d.event_reminders::int, d.announcements::int), ' ' order by d.expo_push_token)
+       from public.push_devices d where d.profile_id = p.id))
+  from public.profiles p where p.id = pg_temp.id(_who);
+$$;
+
+create function pg_temp.phone(_who text, _name text) returns text language sql as $$
+  select pg_temp.run_as(_who, format('select public.register_push_device(%L, ''ios'')', 'ExponentPushToken[choices-' || _name || ']'));
+$$;
+
+-- ── Starting values and who reaches them ────────────────────────────────────
+select is(pg_temp.choices('ann'), '11111 00110 1', 'a new member starts with every push on and email for changes and hosts'' messages');
+select is(pg_temp.old_switches('ann'), '0', 'and an installed app shows event reminder email off');
+
+select is(pg_temp.run_as('ann', format('select 1 from public.notification_choices where profile_id = %L', pg_temp.id('ann'))), '1', 'a person reads their own');
+select is(pg_temp.run_as('ann', 'select 1 from public.notification_choices'), '1', 'and nobody else''s');
+select is(pg_temp.run_as('admin', format('select 1 from public.notification_choices where profile_id = %L', pg_temp.id('ann'))), '0', 'nor does a church admin');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set push_changes = false where profile_id = %L', pg_temp.id('ann'))), '1', 'a person changes their own');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set push_changes = false where profile_id = %L', pg_temp.id('bob'))), '0', 'not their household''s');
+select is(pg_temp.run_as('admin', format('update public.notification_choices set push_changes = false where profile_id = %L', pg_temp.id('bob'))), '0', 'a church admin changes no one''s');
+select is(pg_temp.run_as('far', format('update public.notification_choices set push_changes = false where profile_id = %L', pg_temp.id('bob'))), '0', 'nor does another church');
+select is(pg_temp.choices('bob'), '11111 00110 1', 'and theirs is unchanged');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set profile_id = %L where profile_id = %L', pg_temp.id('cam'), pg_temp.id('ann'))), '42501', 'a row cannot be given to someone else');
+select is(pg_temp.run_as('ann', format('delete from public.notification_choices where profile_id = %L', pg_temp.id('ann'))), '42501', 'or deleted');
+select is(pg_temp.run_as('ann', format('insert into public.notification_choices (profile_id) values (%L)', pg_temp.id('ann'))), '42501', 'or made by hand');
+select ok(not has_table_privilege('anon', 'public.notification_choices', 'select'), 'no one signed out reads any');
+
+-- ── A new choice reaches the old switches, on every phone ───────────────────
+select is(pg_temp.phone('bob', 'b1') || pg_temp.phone('bob', 'b2'), '11', 'bob has two phones');
+select is(pg_temp.old_switches('bob'), '0 11 11', 'both on');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_reminders = false, email_reminders = true where profile_id = %L', pg_temp.id('bob'))), '1', 'bob swaps push for email on the web');
+select is(pg_temp.old_switches('bob'), '1 01 01', 'an installed app shows both changes, on both phones');
+select is(pg_temp.choices('bob'), '01111 10110 1', 'and nothing else moved');
+
+-- ── An old switch reaches the choices, and the other phone ──────────────────
+select is(pg_temp.run_as('bob', $$update public.push_devices set event_reminders = true, announcements = false where expo_push_token = 'ExponentPushToken[choices-b1]'$$), '1', 'an installed app saves its switches on one phone');
+select is(pg_temp.choices('bob'), '11111 10110 0', 'which changes the person''s choices for Reminders and Announcements only');
+select is(pg_temp.old_switches('bob'), '1 10 10', 'and the other phone follows');
+select is(pg_temp.run_as('bob', format('update public.profiles set email_event_reminders = false where id = %L', pg_temp.id('bob'))), '1', 'the old email switch goes off');
+select is(pg_temp.choices('bob'), '11111 00110 0', 'and so does Email for Reminders');
+select is(pg_temp.run_as('admin', format('update public.profiles set email_event_reminders = true where id = %L', pg_temp.id('bob'))), '42501', 'a church admin still cannot change it through the old column');
+
+-- ── Registering a phone changes nobody's choice ─────────────────────────────
+select is(pg_temp.phone('bob', 'b1') || pg_temp.phone('bob', 'b3'), '11', 'one phone registers again and a third for the first time');
+select is(pg_temp.old_switches('bob') || ' / ' || pg_temp.choices('bob'), '0 10 10 10 / 11111 00110 0', 'every phone carries the person''s choices, which are unchanged');
+select is(pg_temp.phone('cam', 'b3'), '1', 'cam signs in on bob''s third phone');
+select is(pg_temp.old_switches('cam') || ' / ' || pg_temp.choices('cam'), '0 11 / 11111 00110 1', 'the phone takes cam''s choices');
+select is(pg_temp.choices('bob'), '11111 00110 0', 'and bob''s stay');
+
+-- ── A phone with notifications off ──────────────────────────────────────────
+select is(pg_temp.run_as('bob', $$update public.push_devices set is_paused = true, messages = false where expo_push_token = 'ExponentPushToken[choices-b1]'$$), '1', 'the app pauses its own phone');
+select is(pg_temp.run_as('ann', $$update public.push_devices set is_paused = true where expo_push_token = 'ExponentPushToken[choices-b2]'$$), '0', 'and no one else''s');
+select is(pg_temp.phone('bob', 'b1'), '1', 'notifications come back on');
+select is((select concat(is_paused::int, messages::int) from public.push_devices where expo_push_token = 'ExponentPushToken[choices-b1]'), '00', 'the phone is counted again and keeps its own choice for messages');
+
+-- ── What people chose before ────────────────────────────────────────────────
+-- Rows set back to how they stood before the migration, then carried over again.
+do $$
+begin
+  delete from public.push_devices where profile_id in (select id from ids);
+  delete from public.notification_choices where profile_id in (select id from ids);
+  alter table public.profiles disable trigger profiles_keep_has_login;
+  update public.profiles set email_event_reminders = (id <> pg_temp.id('ann') and id <> pg_temp.id('dot')),
+    email_group_announcements = false, email_supper_club = (id <> pg_temp.id('bob'))
+  where id in (select id from ids);
+  -- dot has no account: the switch was turned off for them, which is no choice.
+  update public.profiles set has_login = false, email = null where id = pg_temp.id('dot');
+  alter table public.profiles enable trigger profiles_keep_has_login;
+  insert into public.push_devices (org_id, profile_id, expo_push_token, platform, event_reminders, announcements) values
+    (pg_temp.id('org_a'), pg_temp.id('bob'), 'ExponentPushToken[old-b1]', 'ios', true, true),
+    (pg_temp.id('org_a'), pg_temp.id('bob'), 'ExponentPushToken[old-b2]', 'ios', false, true),
+    (pg_temp.id('org_a'), pg_temp.id('cam'), 'ExponentPushToken[old-c1]', 'ios', true, false),
+    (pg_temp.id('org_a'), pg_temp.id('cam'), 'ExponentPushToken[old-c2]', 'ios', true, true);
+  perform private.notification_choices_backfill();
+end $$;
+select is(pg_temp.choices('ann'), '11111 00000 1', 'the old event email off: every event email starts off, pushes at their starting values');
+select is(pg_temp.choices('bob'), '00000 00110 1', 'event reminders off on one phone: every event push starts off');
+select is(pg_temp.choices('cam'), '11111 00110 0', 'announcements off on one phone: that push starts off');
+select is(pg_temp.choices('admin'), '11111 00110 1', 'both left on: the starting values, so no reminder email');
+select is(pg_temp.choices('dot'), '11111 00110 1', 'someone without an account gets the starting values');
+select is(pg_temp.old_switches('bob') || ' / ' || pg_temp.old_switches('cam') || ' / ' || pg_temp.old_switches('admin'), '0 01 01 / 0 10 10 / 0', 'the old switches show the same');
+select is(
+  (select string_agg(concat(email_group_announcements::int, email_supper_club::int), ' ' order by email)
+     from public.profiles where id in (pg_temp.id('ann'), pg_temp.id('bob'))), '01 00',
+  'the email choices for announcements and Supper club keep their values');
+
+-- ── Gone with the person ────────────────────────────────────────────────────
+do $$ begin
+  perform public.delete_person(_org_id => pg_temp.id('org_a'), _person_id => pg_temp.id('cam'));
+end $$;
+select is((select count(*)::int from public.notification_choices where profile_id = pg_temp.id('cam')), 0, 'deleting a person deletes their choices');
+
+select * from finish();
+rollback;

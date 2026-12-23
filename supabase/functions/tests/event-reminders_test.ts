@@ -1,18 +1,20 @@
-// The event reminder run against a recording fake: the org every chain and
-// call carries, and how the sent record, the time budget and
-// Resend's answers decide what goes out.
+// The event notice run against a recording fake: the org every chain and call
+// carries, who gets the push, the email, both or nothing, and how the sent
+// record, the time budget and each service's answer decide what goes out.
 
 import { assertEquals } from "jsr:@std/assert@1";
 import { logged } from "./logged.ts";
 import type { ReminderEventRow } from "../_shared/event-reminder-due.ts";
 import {
-  type EventClaimRow,
-  type EventReminder,
+  CLAIM_PAGE,
+  type EventNotice,
+  eventPushNotice,
   type EventRemindersClient,
-  eventReminderNotice,
-  reminderMode,
+  type NoticeClaimRow,
   runEventReminders,
+  runsDatesMode,
 } from "../_shared/event-reminders.ts";
+import type { PushNotice, PushOutcome, UndeliveredPush } from "../_shared/expo-push.ts";
 import type { Org } from "../_shared/orgs.ts";
 import type { SendOutcome } from "../_shared/serving-hourly.ts";
 
@@ -41,15 +43,27 @@ const event = (id: string, hoursAhead: number, rest: Partial<ReminderEventRow> =
   series_occurrence_date: null,
   is_cancelled: false,
   reminder_days_before: 1,
+  is_rsvp_enabled: true,
+  reply_by: null,
   ...rest,
 });
 
-const claim = (profile_id: string): EventClaimRow => ({
+/** A person with every event switch of both channels on, unless said otherwise. */
+const claim = (profile_id: string, rest: Partial<NoticeClaimRow> = {}): NoticeClaimRow => ({
   profile_id,
+  message: "reminder",
   email: `${profile_id}@example.test`,
   first_name: profile_id,
   preferred_name: null,
+  about: [],
+  was_pushed: false,
+  push_reminders: true,
+  email_reminders: true,
+  push_requests: true,
+  email_requests: true,
+  ...rest,
 });
+const SAM = [{ id: "sam", name: "Sam" }];
 
 interface Recorded {
   table?: string;
@@ -62,12 +76,14 @@ interface Recorded {
 interface FakeOptions {
   /** Per org, the rows the single-event read returns. */
   events?: Record<string, ReminderEventRow[]>;
+  /** Per org, events past the horizon whose reply-by date is inside it. */
+  closing?: Record<string, ReminderEventRow[]>;
   /** Per org, rows only a read by id returns: series starting past the horizon. */
   byId?: Record<string, ReminderEventRow[]>;
   /** Per org, the groups that are off. */
   groupsOff?: Record<string, string[]>;
   /** Per event id, what each claim call returns in turn; an Error is a refused call. */
-  claims?: Record<string, Array<EventClaimRow[] | Error>>;
+  claims?: Record<string, Array<NoticeClaimRow[] | Error>>;
   failEvents?: boolean;
   failGroupSettings?: boolean;
   failSettle?: boolean;
@@ -111,6 +127,9 @@ function fakeClient(options: FakeOptions = {}) {
             return resolve({ data: (options.byId?.[org] ?? []).filter((row) => wanted.includes(row.id)), error: null });
           }
           const single = recorded.filters.includes("recurrence_frequency is null");
+          if (recorded.filters.some((f) => f.startsWith("reply_by>"))) {
+            return resolve({ data: options.closing?.[org] ?? [], error: null });
+          }
           return resolve({ data: single ? options.events?.[org] ?? [] : [], error: null });
         }
         if (table === "group_settings") {
@@ -141,29 +160,69 @@ function fakeClient(options: FakeOptions = {}) {
   return { client, queries };
 }
 
+/** `phones` answers each push by person: no_phone unless named. */
 function deps(
-  outcomes: Array<SendOutcome | Error> = [],
-  budget: { budgetMs: number; elapsed: () => number } = { budgetMs: 90_000, elapsed: () => 0 },
+  opts: {
+    outcomes?: Array<SendOutcome | Error>;
+    phones?: Record<string, PushOutcome>;
+    pushError?: Error;
+    /** People whose push the receipts say reached nobody. */
+    undelivered?: Record<string, UndeliveredPush["outcome"]>;
+    elapsed?: () => number;
+  } = {},
 ) {
-  const mailed: EventReminder[] = [];
-  const pushed: string[][] = [];
-  const answers = [...outcomes];
+  const mailed: EventNotice[] = [];
+  const pushed: Array<{ org: string; toggle: string | null; notice: PushNotice }> = [];
+  const answers = [...(opts.outcomes ?? [])];
   return {
     mailed,
     pushed,
     deps: {
       now: NOW,
-      ...budget,
-      sender: () => (reminder: EventReminder) => {
-        mailed.push(reminder);
+      elapsed: opts.elapsed ?? (() => 0),
+      budgetMs: 90_000,
+      receiptBudgetMs: 100_000,
+      sender: () => (notice: EventNotice) => {
+        mailed.push(notice);
         const answer = answers.shift() ?? "sent";
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
       },
-      push: (org: Org, sent: EventReminder[]) => {
-        pushed.push(sent.map((r) => `${org.id}:${r.date.recordEventId}:${r.profileId}`));
-        return Promise.resolve({ sent: sent.length, failed: 0, unknown: 0 });
+      pusher: {
+        pushEach: (org: string, toggle: string | null, notices: PushNotice[]) => {
+          if (opts.pushError) return Promise.reject(opts.pushError);
+          pushed.push(...notices.map((notice) => ({ org, toggle, notice })));
+          return Promise.resolve(notices.map((n) => opts.phones?.[n.profileId] ?? "no_phone" as const));
+        },
+        finish: () =>
+          Promise.resolve(pushed.flatMap(({ notice }) => {
+            const outcome = opts.undelivered?.[notice.profileId];
+            return outcome ? [{ notice, outcome }] : [];
+          })),
       },
     },
+  };
+}
+
+/** One run over one due event, and who it pushed to, mailed, settled and left for later. */
+async function runOne(people: NoticeClaimRow[], opts: Parameters<typeof deps>[0] = {}, fake: FakeOptions = {}) {
+  const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [people] }, ...fake });
+  const d = deps(opts);
+  const summary = await runEventReminders(client, [church("o")], d.deps);
+  const writes = settles(queries);
+  const who = (key: string, isNull: boolean) =>
+    writes.filter((w) => key in w.values! && (w.values![key] === null) === isNull)
+      .flatMap((w) => JSON.parse(w.filters.find((f) => f.startsWith("profile_id in "))!.slice(14)) as string[]);
+  return {
+    summary,
+    queries,
+    pushed: d.pushed.map((p) => p.notice.profileId),
+    bodies: d.pushed.map((p) => p.notice.body),
+    toggles: d.pushed.map((p) => p.toggle),
+    mailed: d.mailed.map((m) => `${m.profileId}:${m.message}${m.about.map((a) => `>${a.name}`).join("")}`),
+    settled: who("sent_at", false),
+    released: who("claimed_at", true),
+    unpushed: who("pushed_at", true),
+    reopened: who("sent_at", true),
   };
 }
 
@@ -191,12 +250,16 @@ Deno.test("every chain and every call carries the church being run", async () =>
   assertEquals(queries.slice(0, firstB).every((q) => orgOf(q) === "org-a"), true);
   assertEquals(queries.slice(firstB).every((q) => orgOf(q) === "org-b"), true);
 
-  const claimCall = queries.find((q) => q.rpc === "event_reminder_claim" && q.args!._event_id === "b1")!;
+  const claimCall = queries.find((q) => q.rpc === "event_notice_claim" && q.args!._event_id === "b1")!;
   assertEquals(claimCall.args, {
     _org_id: "org-b",
     _event_id: "b1",
     _occurrence_date: "2026-11-05",
-    _reply_event_id: null,
+    _edited_id: null,
+    _remind: true,
+    _ask: true,
+    _after: null,
+    _limit: CLAIM_PAGE,
   });
 });
 
@@ -227,34 +290,26 @@ Deno.test("a series already read is not read again by id", async () => {
   assertEquals(queries.some((q) => q.filters.some((f) => f.startsWith("id in "))), false);
 });
 
-Deno.test("a body runs the mode it names, the earlier schedule's body runs without the record, and anything else runs nothing", () => {
-  assertEquals(reminderMode('{"mode":"dates"}'), "dates");
-  assertEquals(reminderMode("{}"), "before-dates");
-  assertEquals(reminderMode(""), "before-dates");
-  assertEquals(reminderMode('{"mode":"daily"}'), null);
-  assertEquals(reminderMode('{"mode":'), null);
-  assertEquals(reminderMode("[]"), null);
-  assertEquals(reminderMode("null"), null);
+Deno.test("only a body that names the dates mode runs", () => {
+  assertEquals(runsDatesMode('{"mode":"dates"}'), true);
+  for (const body of ["{}", "", '{"mode":"daily"}', '{"mode":', "[]", "null", '"dates"']) {
+    assertEquals(runsDatesMode(body), false, body);
+  }
 });
 
-Deno.test("an accepted send is settled as sent, under the date's own key", async () => {
-  const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
-  await runEventReminders(client, [church("o")], deps().deps);
+Deno.test("an accepted email is settled as sent, under the date's own key and list", async () => {
+  const { queries } = await runOne([claim("ann", { push_reminders: false })]);
   assertEquals(settles(queries), [{
     values: { sent_at: NOW.toISOString() },
-    filters: ["org_id=o", "event_id=e", "occurrence_date=2026-11-05", 'profile_id in ["ann"]'],
+    filters: ["org_id=o", "event_id=e", "occurrence_date=2026-11-05", "kind=reminder", 'profile_id in ["ann"]'],
   }]);
 });
 
-Deno.test("a refused send is released and never recorded as sent", async () => {
-  const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann"), claim("bob")]] } });
-  const summary = await runEventReminders(client, [church("o")], deps(["retry", "sent"]).deps);
-  assertEquals([summary.emailsSent, summary.emailsFailed], [1, 1]);
-  assertEquals(settles(queries).map((s) => [s.values, s.filters.at(-1)]), [
-    [{ sent_at: NOW.toISOString() }, 'profile_id in ["bob"]'],
-    [{ claimed_at: null }, 'profile_id in ["ann"]'],
-  ]);
-  assertEquals(summary.failedItems, []);
+Deno.test("a refused email is released and never recorded as sent", async () => {
+  const run = await runOne([claim("ann"), claim("bob")], { outcomes: ["retry", "sent"] });
+  assertEquals([run.summary.emailsSent, run.summary.emailsFailed], [1, 1]);
+  assertEquals([run.settled, run.released], [["bob"], ["ann"]]);
+  assertEquals(run.summary.failedItems, []);
 });
 
 Deno.test("a second firing whose claim returns nothing sends nothing", async () => {
@@ -266,7 +321,7 @@ Deno.test("a second firing whose claim returns nothing sends nothing", async () 
   assertEquals(first.mailed.length, 1);
   assertEquals(second.mailed.length, 0);
   assertEquals([summary.due, summary.emailsSent], [1, 0]);
-  assertEquals(settles(queries).length, 1);
+  assertEquals(settles(queries).filter((q) => q.values!.sent_at).length, 1);
 });
 
 Deno.test("a group that is off makes no claim", async () => {
@@ -277,7 +332,7 @@ Deno.test("a group that is off makes no claim", async () => {
   });
   const { deps: d, mailed } = deps();
   await runEventReminders(client, [church("o")], d);
-  assertEquals(queries.filter((q) => q.rpc === "event_reminder_claim").map((q) => q.args!._event_id), ["f"]);
+  assertEquals(queries.filter((q) => q.rpc === "event_notice_claim").map((q) => q.args!._event_id), ["f"]);
   assertEquals(mailed.map((m) => m.profileId), ["bob"]);
   assertEquals(
     queries.find((q) => q.table === "group_settings")!.filters,
@@ -291,23 +346,23 @@ Deno.test("the time budget stops new sends and releases what was claimed", async
     events: { o: [event("e", 3), event("f", 4)] },
     claims: { e: [[claim("ann"), claim("bob"), claim("cy")]], f: [[claim("dee")]] },
   });
-  const { deps: d, mailed } = deps([], { budgetMs: 90_000, elapsed: () => elapsed });
+  const { deps: d, mailed } = deps({ elapsed: () => elapsed });
   const send = d.sender;
   d.sender = () => {
     const inner = send();
-    return (reminder) => {
+    return (notice) => {
       elapsed = 90_000;
-      return inner(reminder);
+      return inner(notice);
     };
   };
   const summary = await runEventReminders(client, [church("o")], d);
   assertEquals(mailed.map((m) => m.profileId), ["ann"]);
   assertEquals(summary.budgetExhausted, true);
-  assertEquals(settles(queries).map((s) => [s.values, s.filters.at(-1)]), [
+  assertEquals(settles(queries).slice(-2).map((s) => [s.values, s.filters.at(-1)]), [
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
     [{ claimed_at: null }, 'profile_id in ["bob","cy"]'],
   ]);
-  assertEquals(queries.filter((q) => q.rpc === "event_reminder_claim").length, 1, "the next date is not started");
+  assertEquals(queries.filter((q) => q.rpc === "event_notice_claim").length, 1, "the next date is not started");
   assertEquals(summary.failed.length + summary.failedItems.length, 0);
 });
 
@@ -316,14 +371,14 @@ Deno.test("a rate limit stops the firing and releases the rest", async () => {
     events: { o: [event("e", 3), event("f", 4)], p: [event("g", 3)] },
     claims: { e: [[claim("ann"), claim("bob")]], f: [[claim("dee")]], g: [[claim("eve")]] },
   });
-  const { deps: d, mailed } = deps(["rate_limited"]);
+  const { deps: d, mailed } = deps({ outcomes: ["rate_limited"] });
   const summary = await runEventReminders(client, [church("o"), church("p")], d);
   assertEquals(mailed.map((m) => m.profileId), ["ann"]);
   assertEquals([summary.rateLimited, summary.emailsFailed, summary.emailsSent], [true, 0, 0]);
-  assertEquals(settles(queries).map((s) => [s.values, s.filters.at(-1)]), [
-    [{ claimed_at: null }, 'profile_id in ["ann","bob"]'],
+  assertEquals([settles(queries).at(-1)!.values, settles(queries).at(-1)!.filters.at(-1)], [
+    { claimed_at: null }, 'profile_id in ["ann","bob"]',
   ]);
-  assertEquals(queries.filter((q) => q.rpc === "event_reminder_claim").length, 1);
+  assertEquals(queries.filter((q) => q.rpc === "event_notice_claim").length, 1);
 });
 
 Deno.test("a refused claim fails that event and the next date still goes out", async () => {
@@ -334,18 +389,14 @@ Deno.test("a refused claim fails that event and the next date still goes out", a
   const { deps: d, mailed } = deps();
   const summary = await runEventReminders(client, [church("o")], d);
   assertEquals(mailed.map((m) => m.profileId), ["dee"]);
-  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "event_reminder_claim failed: claim refused" }]);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "event_notice_claim failed: claim refused" }]);
 });
 
-Deno.test("a sender that throws releases that reminder and records the event once", async () => {
-  const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann"), claim("bob"), claim("cy")]] } });
-  const summary = await runEventReminders(client, [church("o")], deps([new Error("boom"), new Error("boom")]).deps);
-  assertEquals(summary.emailsSent, 1);
-  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "send failed: boom" }]);
-  assertEquals(settles(queries).map((s) => [s.values, s.filters.at(-1)]), [
-    [{ sent_at: NOW.toISOString() }, 'profile_id in ["cy"]'],
-    [{ claimed_at: null }, 'profile_id in ["ann","bob"]'],
-  ]);
+Deno.test("a sender that throws releases that person and records the event once", async () => {
+  const run = await runOne([claim("ann"), claim("bob"), claim("cy")], { outcomes: [new Error("boom"), new Error("boom")] });
+  assertEquals(run.summary.emailsSent, 1);
+  assertEquals(run.summary.failedItems, [{ org: "o", item: "e", error: "send failed: boom" }]);
+  assertEquals([run.settled, run.released], [["cy"], ["ann", "bob"]]);
 });
 
 Deno.test("a failed read fails that church and the next still runs", async () => {
@@ -365,99 +416,196 @@ Deno.test("a failed read logs the database's code before it becomes the church's
 });
 
 Deno.test("a settle that fails is reported, so the firing is not a clean 200", async () => {
-  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, failSettle: true });
-  const summary = await runEventReminders(client, [church("o")], deps().deps);
-  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "event_reminder_sends update failed: settle refused" }]);
+  const run = await runOne([claim("ann", { push_reminders: false })], {}, { failSettle: true });
+  assertEquals(run.summary.failedItems, [{ org: "o", item: "e", error: "event_reminder_sends update failed: settle refused" }]);
 });
 
-Deno.test("a long list is settled in parts", async () => {
-  const people = Array.from({ length: 150 }, (_, i) => claim(`p${i}`));
-  const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [people] } });
-  await runEventReminders(client, [church("o")], deps().deps);
-  assertEquals(settles(queries).length, 2);
+Deno.test("a long list is claimed a page at a time, each page after the last person", async () => {
+  const page = Array.from({ length: CLAIM_PAGE }, (_, i) => claim(`p${String(i).padStart(3, "0")}`));
+  const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [page, [claim("q")]] } });
+  const { deps: d, mailed } = deps();
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(mailed.length, CLAIM_PAGE + 1);
+  assertEquals(queries.filter((q) => q.rpc).map((q) => q.args!._after), [null, page.at(-1)!.profile_id]);
 });
 
-Deno.test("each date's reminders that were sent and recorded go to the phones, and nothing else does", async () => {
-  const { client } = fakeClient({
-    events: { o: [event("e", 3), event("f", 4)] },
-    claims: { e: [[claim("ann"), claim("bob")]], f: [[claim("cat")]] },
+// ── A reply-by date ─────────────────────────────────────────────────────────
+
+Deno.test("an event months away is read once its reply-by date is near, and asks from its own list", async () => {
+  const far = event("far", 60 * 24, { reply_by: event("x", 3).start_time });
+  const { client, queries } = fakeClient({
+    closing: { o: [far] },
+    claims: { far: [[claim("ann", { message: "request", push_requests: false })]] },
   });
-  const { deps: d, pushed } = deps(["sent", "retry", "sent"]);
+  const { deps: d, mailed } = deps();
   await runEventReminders(client, [church("o")], d);
-  assertEquals(pushed, [["o:e:ann"], ["o:f:cat"]]);
+  assertEquals(mailed.map((m) => [m.message, m.date.replyByIso]), [["request", far.reply_by]]);
+  const call = queries.find((q) => q.rpc)!;
+  assertEquals([call.args!._remind, call.args!._ask], [false, true]);
+  assertEquals(settles(queries)[0].filters.includes("kind=request"), true);
 });
 
-Deno.test("a second firing whose claim returns nothing pushes nothing new", async () => {
-  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")], []] } });
-  const first = deps();
-  await runEventReminders(client, [church("o")], first.deps);
-  const second = deps();
-  await runEventReminders(client, [church("o")], second.deps);
-  assertEquals(first.pushed, [["o:e:ann"]]);
-  assertEquals(second.pushed.flat(), []);
-});
+// ── Push first ──────────────────────────────────────────────────────────────
 
-Deno.test("a reminder whose sent record failed to settle is not pushed, so a later firing cannot push it twice", async () => {
-  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, failSettle: true });
-  const { deps: d, pushed } = deps();
-  await runEventReminders(client, [church("o")], d);
-  assertEquals(pushed.flat(), []);
-});
+for (const message of ["reminder", "request", "household"] as const) {
+  const about = message === "household" ? SAM : [];
+  const kind = message === "reminder" ? "reminders" : "requests";
+  const other = message === "reminder" ? "requests" : "reminders";
+  /** The other kind's switches say the opposite, so a wrong one shows. */
+  const person = (push: boolean, email: boolean, rest: Partial<NoticeClaimRow> = {}) =>
+    claim("ann", {
+      message, about, [`push_${kind}`]: push, [`email_${kind}`]: email,
+      ...(message === "reminder" ? { [`push_${other}`]: !push, [`email_${other}`]: !email } : {}), ...rest,
+    });
 
-Deno.test("a reminder for an event deleted before it settled is not pushed", async () => {
-  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, deletedEvents: ["e"] });
-  const { deps: d, pushed } = deps();
-  await runEventReminders(client, [church("o")], d);
-  assertEquals(pushed.flat(), []);
-});
-
-Deno.test("a push that fails is recorded for its event and the emails still count", async () => {
-  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
-  const { deps: d } = deps();
-  d.push = () => Promise.reject(new Error("push_devices query failed"));
-  const summary = await runEventReminders(client, [church("o")], d);
-  assertEquals(summary.emailsSent, 1);
-  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: push_devices query failed" }]);
-});
-
-Deno.test("pushes Expo did not accept are recorded for their event", async () => {
-  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
-  const { deps: d } = deps();
-  d.push = () => Promise.resolve({ sent: 0, failed: 2, unknown: 0 });
-  const summary = await runEventReminders(client, [church("o")], d);
-  assertEquals(summary.emailsSent, 1);
-  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: 2 push(es) failed, 0 unconfirmed" }]);
-});
-
-Deno.test("a reminder notification opens a date edited on its own, or else the event its record is kept under", () => {
-  const reminder = (replyEventId: string | null, location: string | null): EventReminder => ({
-    orgId: "o",
-    profileId: "ann",
-    email: "ann@example.test",
-    firstName: "Ann",
-    preferredName: null,
-    date: {
-      groupId: "g1",
-      recordEventId: "series",
-      occurrenceDate: "2026-11-10",
-      replyEventId,
-      linkPath: "/events/series?date=2026-11-10",
-      startIso: "2026-11-11T01:00:00Z",
-      title: "Bible study",
-      location,
-    },
+  Deno.test(`${message}: a phone that takes the push means no email`, async () => {
+    const run = await runOne([person(true, true)], { phones: { ann: "reached" } });
+    assertEquals([run.pushed, run.mailed, run.settled], [["ann"], [], ["ann"]]);
+    assertEquals(run.toggles, [message === "reminder" ? "event_reminders" : null]);
   });
 
-  assertEquals(eventReminderNotice(reminder(null, "Fellowship hall"), "America/Chicago"), {
+  Deno.test(`${message}: Push off and Email on sends the email and no push`, async () => {
+    const run = await runOne([person(false, true)], { phones: { ann: "reached" } });
+    assertEquals([run.pushed, run.mailed.length, run.settled], [[], 1, ["ann"]]);
+  });
+
+  Deno.test(`${message}: with both off, or no phone and Email off, nothing goes and nothing is tried again`, async () => {
+    for (const run of [await runOne([person(false, false)], { phones: { ann: "reached" } }), await runOne([person(true, false)])]) {
+      assertEquals([run.mailed, run.settled, run.released], [[], ["ann"], []]);
+    }
+  });
+
+  Deno.test(`${message}: a push that reached nobody is followed by the email`, async () => {
+    for (const outcome of ["no_phone", "gone", "refused", "unknown"] as const) {
+      const run = await runOne([person(true, true)], { phones: { ann: outcome } });
+      assertEquals([run.mailed.length, run.settled, run.released], [1, ["ann"], []], outcome);
+    }
+  });
+
+  Deno.test(`${message}: refused everywhere with Email off waits for the next firing, unknown never goes again`, async () => {
+    const refused = await runOne([person(true, false)], { phones: { ann: "refused" } });
+    assertEquals([refused.mailed, refused.released, refused.unpushed], [[], ["ann"], ["ann"]]);
+    const unknown = await runOne([person(true, false)], { phones: { ann: "unknown" } });
+    assertEquals([unknown.settled, unknown.released, unknown.unpushed], [["ann"], [], []]);
+  });
+
+  Deno.test(`${message}: someone an earlier firing may have pushed to gets only the email`, async () => {
+    const run = await runOne([person(true, true, { was_pushed: true })], { phones: { ann: "reached" } });
+    assertEquals([run.pushed, run.mailed.length], [[], 1]);
+  });
+
+  Deno.test(`${message}: a member with no email address still gets the push`, async () => {
+    const run = await runOne([person(true, true, { email: null })], { phones: { ann: "reached" } });
+    assertEquals([run.pushed, run.mailed, run.settled], [["ann"], [], ["ann"]]);
+  });
+}
+
+Deno.test("the push is recorded before it goes out, and only a person whose record took it is pushed", async () => {
+  const run = await runOne([claim("ann")], { phones: { ann: "reached" } });
+  assertEquals(settles(run.queries)[0], {
+    values: { pushed_at: NOW.toISOString() },
+    filters: ["org_id=o", "event_id=e", "occurrence_date=2026-11-05", "kind=reminder", 'profile_id in ["ann"]', "pushed_at is null"],
+  });
+  const deleted = await runOne([claim("ann")], {}, { deletedEvents: ["e"] });
+  assertEquals([deleted.pushed, deleted.mailed], [[], []]);
+  const failed = await runOne([claim("ann")], {}, { failSettle: true });
+  assertEquals([failed.pushed, failed.mailed], [[], []]);
+});
+
+Deno.test("phones that could not be read count as not reached", async () => {
+  const run = await runOne([claim("ann"), claim("bob", { email_reminders: false })], { pushError: new Error("push_devices query failed") });
+  assertEquals([run.mailed, run.settled, run.released], [["ann:reminder"], ["ann"], ["bob"]]);
+  assertEquals(run.summary.failedItems, [{ org: "o", item: "e", error: "push failed: push_devices query failed" }]);
+});
+
+// ── A household ─────────────────────────────────────────────────────────────
+
+Deno.test("a household name is added to the message the reader gets anyway", async () => {
+  const people = [claim("ann", { about: SAM }), claim("bob", { message: "request", about: SAM })];
+  const mail = await runOne(people);
+  assertEquals(mail.mailed, ["ann:reminder>Sam", "bob:request>Sam"]);
+  const push = await runOne(people, { phones: { ann: "reached", bob: "reached" } });
+  assertEquals(push.bodies, [
+    "Thursday, November 5 at 12:00 PM · Sam hasn't answered yet",
+    "Are you going? Thursday, November 5 at 12:00 PM · Sam hasn't answered yet",
+  ]);
+});
+
+Deno.test("a reader whose reminder switches are off hears about the household alone", async () => {
+  const off = { about: SAM, push_reminders: false, email_reminders: false };
+  const push = await runOne([claim("ann", off)], { phones: { ann: "reached" } });
+  assertEquals([push.bodies, push.mailed], [["Sam hasn't answered yet. Thursday, November 5 at 12:00 PM"], []]);
+  const mail = await runOne([claim("ann", { ...off, push_requests: false })]);
+  assertEquals(mail.mailed, ["ann:household>Sam"]);
+});
+
+Deno.test("a reminder that can reach nobody gives way to the household message, never with a second push", async () => {
+  const pushOnly = await runOne([claim("ann", { about: SAM, email_reminders: false })]);
+  assertEquals([pushOnly.pushed, pushOnly.mailed, pushOnly.settled], [["ann"], ["ann:household>Sam"], ["ann"]]);
+  // Email for Reminders is on but there is no address, so nothing was pushed yet.
+  const noAddress = await runOne([claim("ann", { about: SAM, push_reminders: false, email: null })], { phones: { ann: "reached" } });
+  assertEquals(noAddress.bodies, ["Sam hasn't answered yet. Thursday, November 5 at 12:00 PM"]);
+});
+
+Deno.test("a reminder whose email failed is tried again whole, not replaced", async () => {
+  const run = await runOne([claim("ann", { about: SAM, push_reminders: false })], { outcomes: ["retry"] });
+  assertEquals([run.mailed, run.released], [["ann:reminder>Sam"], ["ann"]]);
+});
+
+// ── Receipts ────────────────────────────────────────────────────────────────
+
+Deno.test("a push its receipts say nobody got is followed by the email, once", async () => {
+  const run = await runOne([claim("ann"), claim("bob")], { phones: { ann: "reached", bob: "reached" }, undelivered: { ann: "refused" } });
+  assertEquals([run.mailed, run.reopened, run.summary.emailsSent], [["ann:reminder"], [], 1]);
+});
+
+Deno.test("with Email off, a refused push is opened again and one to a phone that is gone is not", async () => {
+  const off = { email_reminders: false };
+  const run = await runOne([claim("ann", off), claim("bob", off)], {
+    phones: { ann: "reached", bob: "reached" }, undelivered: { ann: "refused", bob: "gone" },
+  });
+  assertEquals([run.mailed, run.reopened], [[], ["ann"]]);
+});
+
+Deno.test("an email that fails after its receipt opens the person again for the next firing", async () => {
+  const run = await runOne([claim("ann")], { phones: { ann: "reached" }, undelivered: { ann: "gone" }, outcomes: ["retry"] });
+  assertEquals([run.reopened, run.summary.emailsFailed], [["ann"], 1]);
+});
+
+Deno.test("a household name whose reminder push nobody got still goes by email", async () => {
+  const run = await runOne([claim("ann", { about: SAM, email_reminders: false })], { phones: { ann: "reached" }, undelivered: { ann: "gone" } });
+  assertEquals(run.mailed, ["ann:household>Sam"]);
+});
+
+// ── What a tap opens ────────────────────────────────────────────────────────
+
+Deno.test("a notification opens a date edited on its own, or else the event on its date", () => {
+  const notice = (replyEventId: string | null, occurrenceIso: string | null) =>
+    eventPushNotice({
+      message: "reminder",
+      profileId: "ann",
+      about: [],
+      date: {
+        groupId: "g1",
+        recordEventId: "series",
+        occurrenceDate: "2026-11-10",
+        replyEventId,
+        linkPath: "",
+        startIso: "2026-11-11T01:00:00Z",
+        title: "Bible study",
+        location: "Fellowship hall",
+        remind: true,
+        ask: false,
+        replyByIso: null,
+        occurrenceIso,
+      },
+    }, "America/Chicago");
+
+  assertEquals(notice(null, "2026-11-11T01:00:00.000Z"), {
     profileId: "ann",
     title: "Bible study",
     body: "Tuesday, November 10 at 7:00 PM · Fellowship hall",
-    data: { kind: "event_reminder", groupId: "g1", eventId: "series" },
+    data: { kind: "event_reminder", groupId: "g1", eventId: "series", occurrence: "2026-11-11T01:00:00.000Z" },
   });
-  assertEquals(eventReminderNotice(reminder("edited-date", null), "America/Chicago"), {
-    profileId: "ann",
-    title: "Bible study",
-    body: "Tuesday, November 10 at 7:00 PM",
-    data: { kind: "event_reminder", groupId: "g1", eventId: "edited-date" },
-  });
+  assertEquals(notice("edited-date", null).data, { kind: "event_reminder", groupId: "g1", eventId: "edited-date" });
 });

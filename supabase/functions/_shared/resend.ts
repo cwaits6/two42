@@ -42,9 +42,16 @@ export function servingReminderIdempotencyKey(r: { teamId: string; sendDate: str
   return `serving-reminder/${r.teamId}/${r.sendDate}/${r.profileId}`;
 }
 
-/** The key under which Resend deduplicates one person's reminder for one date of an event. */
-export function eventReminderIdempotencyKey(r: { eventId: string; occurrenceDate: string; profileId: string }): string {
-  return `event-reminder/${r.eventId}/${r.occurrenceDate}/${r.profileId}`;
+/**
+ * The key under which Resend deduplicates one person's message about one date
+ * of an event. Each message has its own, so a request to answer never stands
+ * in for the reminder that follows it.
+ */
+export function eventNoticeIdempotencyKey(
+  message: "reminder" | "request" | "household",
+  r: { eventId: string; occurrenceDate: string; profileId: string },
+): string {
+  return `event-${message}/${r.eventId}/${r.occurrenceDate}/${r.profileId}`;
 }
 
 /** The key under which Resend deduplicates one person's reminder for one supper on one date. */

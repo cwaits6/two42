@@ -28,12 +28,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 /** What the phone app opens when the notification is tapped. */
 export type PushData =
-  | { kind: "event_reminder"; groupId: string; eventId: string }
+  /** `occurrence` is the date's start, for one date of a repeating event. */
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };
 
-/** The phone switch a kind of notification honours. */
+/** The phone switch a kind of notification honours. The two event and announcement ones mirror the person's own choices. */
 export type PushSwitch = "event_reminders" | "announcements" | "messages";
 
 /** One notification for every phone a person has with the switch on. */
@@ -91,6 +92,20 @@ export interface PushResult {
   unknown: number;
 }
 
+/**
+ * What became of one notice across every phone it went to. reached: Expo took
+ * it for at least one. unknown: it took none for sure, and may have taken
+ * one. refused: it took none, and a phone is still there to try. gone: every
+ * phone is no longer registered. no_phone: there was none to send to.
+ */
+export type PushOutcome = "reached" | "unknown" | "refused" | "gone" | "no_phone";
+
+/** A notice Expo first took, whose receipts say no phone got it. */
+export interface UndeliveredPush {
+  notice: PushNotice;
+  outcome: "unknown" | "refused" | "gone";
+}
+
 export interface PushTotals extends PushResult {
   /** Phones forgotten because Expo reported them no longer registered. */
   forgotten: number;
@@ -99,7 +114,10 @@ export interface PushTotals extends PushResult {
 export interface ExpoPusher {
   /** Pushes to the phones with `toggle` on, or to every phone when it is null. */
   push(orgId: string, toggle: PushSwitch | null, notices: PushNotice[]): Promise<PushResult>;
-  finish(): Promise<void>;
+  /** As push(), answering for each notice in turn instead of in total. */
+  pushEach(orgId: string, toggle: PushSwitch | null, notices: PushNotice[]): Promise<PushOutcome[]>;
+  /** Reads the receipts, and answers with the notices that reached nobody after all. */
+  finish(): Promise<UndeliveredPush[]>;
   readonly totals: PushTotals;
 }
 
@@ -137,8 +155,18 @@ export function createExpoPusher(
   const remaining = () => opts.remainingMs?.() ?? Infinity;
   const totals: PushTotals = { sent: 0, failed: 0, unknown: 0, forgotten: 0 };
   // Every phone a ticket or receipt can still report gone, by church.
-  const pending = new Map<string, { orgId: string; token: string }>();
+  const pending = new Map<string, { orgId: string; token: string; notice: PushNotice }>();
   const gone = new Map<string, Set<string>>();
+  // How each notice's messages stand: taken by Expo, or not and why.
+  type Tally = { taken: number; unknown: number; refused: number; gone: number };
+  const tallies = new Map<PushNotice, Tally>();
+  const tally = (notice: PushNotice): Tally => {
+    const found = tallies.get(notice) ?? { taken: 0, unknown: 0, refused: 0, gone: 0 };
+    tallies.set(notice, found);
+    return found;
+  };
+  const outcome = ({ taken, unknown, refused, gone }: Tally): PushOutcome =>
+    taken > 0 ? "reached" : unknown > 0 ? "unknown" : refused > 0 ? "refused" : gone > 0 ? "gone" : "no_phone";
 
   const forget = (orgId: string, token: string) => {
     const tokens = gone.get(orgId) ?? new Set<string>();
@@ -187,6 +215,7 @@ export function createExpoPusher(
           .from("push_devices")
           .select("id, profile_id, expo_push_token")
           .eq("org_id", orgId)
+          .eq("is_paused", false)
           .in("profile_id", part);
         if (toggle) query = query.eq(toggle, true);
         if (after !== null) query = query.gt("id", after);
@@ -203,7 +232,7 @@ export function createExpoPusher(
   }
 
   /** The profile each of these phones belongs to now, among those in the
-   * church with the switch, if there is one, still on. */
+   * church that still take notifications, with the switch, if there is one, on. */
   async function currentOwners(orgId: string, toggle: PushSwitch | null, tokens: string[]): Promise<Map<string, string>> {
     const owners = new Map<string, string>();
     let after: string | null = null;
@@ -212,6 +241,7 @@ export function createExpoPusher(
         .from("push_devices")
         .select("id, profile_id, expo_push_token")
         .eq("org_id", orgId)
+        .eq("is_paused", false)
         .in("expo_push_token", tokens);
       if (toggle) query = query.eq(toggle, true);
       if (after !== null) query = query.gt("id", after);
@@ -225,77 +255,93 @@ export function createExpoPusher(
     }
   }
 
+  async function send(orgId: string, toggle: PushSwitch | null, notices: PushNotice[]): Promise<PushResult> {
+    const result: PushResult = { sent: 0, failed: 0, unknown: 0 };
+    if (notices.length === 0) return result;
+    const devices = await readDevices(orgId, toggle, [...new Set(notices.map((n) => n.profileId))]);
+    const tokensOf = new Map<string, string[]>();
+    for (const device of devices) {
+      tokensOf.set(device.profile_id, [...(tokensOf.get(device.profile_id) ?? []), device.expo_push_token]);
+    }
+    const messages = notices.flatMap((notice) =>
+      (tokensOf.get(notice.profileId) ?? []).map((to) => ({
+        notice,
+        message: {
+          to,
+          ...(notice.title ? { title: notice.title } : {}),
+          body: notice.body,
+          data: notice.data,
+          sound: "default" as const,
+          ...(notice.mutableContent ? { mutableContent: true as const } : {}),
+          ...(notice.threadId ? { threadId: notice.threadId } : {}),
+        } satisfies Message,
+      }))
+    );
+
+    for (const addressed of chunk(messages, SEND_BATCH)) {
+      // A phone can move to another person or church, or turn the switch
+      // off, while earlier batches are sent; a sent push cannot be recalled.
+      let owners: Map<string, string>;
+      try {
+        owners = await currentOwners(orgId, toggle, [...new Set(addressed.map((a) => a.message.to))]);
+      } catch {
+        result.failed += addressed.length;
+        for (const a of addressed) tally(a.notice).refused++;
+        continue;
+      }
+      const batch = addressed.filter((a) => owners.get(a.message.to) === a.notice.profileId);
+      if (batch.length === 0) continue;
+      const tickets = await post<Ticket[]>(SEND_URL, batch.map((a) => a.message));
+      if (tickets === "refused" || tickets === "late") {
+        result.failed += batch.length;
+        for (const a of batch) tally(a.notice).refused++;
+        continue;
+      }
+      if (tickets === "unknown" || !Array.isArray(tickets) || tickets.length !== batch.length) {
+        result.unknown += batch.length;
+        for (const a of batch) tally(a.notice).unknown++;
+        continue;
+      }
+      tickets.forEach((ticket, i) => {
+        const { notice, message } = batch[i];
+        // A malformed ticket may still stand for an accepted message.
+        if (!isTicket(ticket)) {
+          result.unknown++;
+          tally(notice).unknown++;
+        } else if (ticket.status === "ok") {
+          result.sent++;
+          tally(notice).taken++;
+          pending.set(ticket.id, { orgId, token: message.to, notice });
+        } else if (unregistered(ticket)) {
+          forget(orgId, message.to);
+          tally(notice).gone++;
+        } else {
+          result.failed++;
+          tally(notice).refused++;
+        }
+      });
+    }
+    totals.sent += result.sent;
+    totals.failed += result.failed;
+    totals.unknown += result.unknown;
+    return result;
+  }
+
   return {
     totals,
 
-    async push(orgId, toggle, notices) {
-      const result: PushResult = { sent: 0, failed: 0, unknown: 0 };
-      if (notices.length === 0) return result;
-      const devices = await readDevices(orgId, toggle, [...new Set(notices.map((n) => n.profileId))]);
-      const tokensOf = new Map<string, string[]>();
-      for (const device of devices) {
-        tokensOf.set(device.profile_id, [...(tokensOf.get(device.profile_id) ?? []), device.expo_push_token]);
-      }
-      const messages = notices.flatMap((notice) =>
-        (tokensOf.get(notice.profileId) ?? []).map((to) => ({
-          profileId: notice.profileId,
-          message: {
-            to,
-            ...(notice.title ? { title: notice.title } : {}),
-            body: notice.body,
-            data: notice.data,
-            sound: "default" as const,
-            ...(notice.mutableContent ? { mutableContent: true as const } : {}),
-            ...(notice.threadId ? { threadId: notice.threadId } : {}),
-          } satisfies Message,
-        }))
-      );
+    push: send,
 
-      for (const addressed of chunk(messages, SEND_BATCH)) {
-        // A phone can move to another person or church, or turn the switch
-        // off, while earlier batches are sent; a sent push cannot be recalled.
-        let owners: Map<string, string>;
-        try {
-          owners = await currentOwners(orgId, toggle, [...new Set(addressed.map((a) => a.message.to))]);
-        } catch {
-          result.failed += addressed.length;
-          continue;
-        }
-        const batch = addressed.filter((a) => owners.get(a.message.to) === a.profileId).map((a) => a.message);
-        if (batch.length === 0) continue;
-        const tickets = await post<Ticket[]>(SEND_URL, batch);
-        if (tickets === "refused" || tickets === "late") {
-          result.failed += batch.length;
-          continue;
-        }
-        if (tickets === "unknown" || !Array.isArray(tickets) || tickets.length !== batch.length) {
-          result.unknown += batch.length;
-          continue;
-        }
-        tickets.forEach((ticket, i) => {
-          // A malformed ticket may still stand for an accepted message.
-          if (!isTicket(ticket)) {
-            result.unknown++;
-          } else if (ticket.status === "ok") {
-            result.sent++;
-            pending.set(ticket.id, { orgId, token: batch[i].to });
-          } else if (unregistered(ticket)) {
-            forget(orgId, batch[i].to);
-          } else {
-            result.failed++;
-          }
-        });
-      }
-      totals.sent += result.sent;
-      totals.failed += result.failed;
-      totals.unknown += result.unknown;
-      return result;
+    async pushEach(orgId, toggle, notices) {
+      await send(orgId, toggle, notices);
+      return notices.map((notice) => outcome(tally(notice)));
     },
 
     async finish() {
       let undelivered = 0;
       let goneAfterSend = 0;
       let unread = 0;
+      const doubted = new Set<PushNotice>();
       for (const ids of chunk([...pending.keys()], RECEIPT_BATCH)) {
         const answer = await post<Record<string, Receipt>>(RECEIPTS_URL, { ids });
         if (typeof answer === "string") {
@@ -309,7 +355,17 @@ export function createExpoPusher(
           if (unregistered(receipt)) {
             forget(ticket.orgId, ticket.token);
             goneAfterSend++;
-          } else if (receipt?.status === "error") undelivered++;
+            const t = tally(ticket.notice);
+            t.taken--;
+            t.gone++;
+            doubted.add(ticket.notice);
+          } else if (receipt?.status === "error") {
+            undelivered++;
+            const t = tally(ticket.notice);
+            t.taken--;
+            t.refused++;
+            doubted.add(ticket.notice);
+          }
         }
       }
       pending.clear();
@@ -342,6 +398,13 @@ export function createExpoPusher(
         }
       }
       gone.clear();
+
+      const reachedNobody = [...doubted].flatMap((notice): UndeliveredPush[] => {
+        const result = outcome(tally(notice));
+        return result === "reached" || result === "no_phone" ? [] : [{ notice, outcome: result }];
+      });
+      tallies.clear();
+      return reachedNobody;
     },
   };
 }
