@@ -6,6 +6,7 @@ sources:
   - "app/g/[groupId]/calendar/[id]/edit/**"
   - "components/events/NewEventForm.tsx"
   - "components/events/HeadCountFields.tsx"
+  - "components/events/SpotFields.tsx"
   - "components/events/QuestionsSection.tsx"
   - "components/events/EventTimeFields.tsx"
   - "components/events/ReminderField.tsx"
@@ -18,12 +19,16 @@ sources:
   - "lib/events/coHosts.ts"
   - "lib/events/attendees.ts"
   - "lib/events/questions.ts"
+  - "lib/events/spots.ts"
+  - "app/g/[groupId]/calendar/[id]/_components/WaitingList.tsx"
   - "app/g/[groupId]/calendar/[id]/_components/NotesAndAnswers.tsx"
   - "lib/calendar/sharing.ts"
   - "mobile/src/app/(member)/g/[groupId]/calendar/new.tsx"
   - "mobile/src/app/(member)/g/[groupId]/calendar/edit/**"
   - "mobile/src/screens/calendar/EventForm.tsx"
   - "mobile/src/screens/calendar/HeadCountFields.tsx"
+  - "mobile/src/screens/calendar/SpotFields.tsx"
+  - "mobile/src/screens/calendar/WaitingList.tsx"
   - "mobile/src/screens/calendar/QuestionsSection.tsx"
   - "mobile/src/screens/calendar/NotesAndAnswers.tsx"
   - "mobile/src/screens/calendar/EventManage.tsx"
@@ -53,7 +58,7 @@ Every event time is entered and shown in the church's time zone, set by a church
 1. Choose **Add event**. It is on the Calendar page and on the group's Home. If you lead more than one group shown on the calendar, choose the group under **Add to**. If you lead one, you can also choose a date on the calendar to start an event on it.
 2. Enter a **Title**, and if you like a **Description** and a **Location**.
 3. Set the **Start time** and, if you like, the **End time**.
-4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts). To ask about meals, supplies or allergies, see [Ask questions](#ask-questions).
+4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts). To ask about meals, supplies or allergies, see [Ask questions](#ask-questions). To take only so many people, or to stop replies before the event, see [Limit spots](#limit-spots) and [Set a date to reply by](#set-a-date-to-reply-by).
 5. Choose when to **Send a reminder**. See [Set a reminder](#set-a-reminder).
 6. Fill in the optional sections below if you need them.
 7. Choose **Save event**.
@@ -70,6 +75,25 @@ Two more settings then appear:
 - **Ask about childcare** asks **Need childcare?** and for how many kids. A household can't ask for more kids than it has coming.
 
 All of these start off. They are set for the whole event, so a repeating event asks the same on every date. If you turn one off after people have answered, its question and total are hidden and the numbers are kept; turn it on again to bring them back.
+
+### Limit spots
+
+With **Ask for RSVPs** on, enter a number in **Limit spots** to set the most attendees one date can take. Leave it empty for no limit. It counts everyone a **Going** answer brings: each person on it and each of the others coming. **Maybe** takes no spot.
+
+When a **Going** answer doesn't fit, it goes on that date's waiting list. When spots open, answers move in from the list in order, and the people who move in get an email and a phone notification. See [Join the waiting list](/docs/use/calendar#join-the-waiting-list) for what members see.
+
+- A repeating event has one limit for every date. Each date has its own count and its own waiting list.
+- If you raise the limit, answers move in at once. If you clear it, everyone on the list moves in.
+- If you lower the limit, or set one after people have answered, nobody loses their spot. New answers wait until there is room.
+- If you turn off **Ask for RSVPs**, the limit and the list are kept and nobody moves in. Turn it on again and answers move in as spots allow.
+- Nobody moves in once the date has started. Someone who left the group, or whose account is waiting for approval, is skipped.
+- Head counts, childcare, choices and food needs count only people with a spot.
+
+### Set a date to reply by
+
+On an event that doesn't repeat, set **Reply by** to a date and time before the event starts. After it, members can't answer **Going** or **Maybe** or add people. They can still change to **Can't go** or lower their numbers. Hosts can still answer for themselves.
+
+**Reply by** isn't offered on a repeating event, and turning on **Repeats** clears it.
 
 ### Ask questions
 
@@ -129,7 +153,7 @@ Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-funct
 2. For a repeating event opened from one of its dates, choose whether to save the changes for **This date only** or **Every date**.
 3. Choose **Save changes**.
 
-A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no **Let the group see who's coming**, head count settings, **Questions**, **Ask about food needs**, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of **Let the group see who's coming**, the head count settings and the questions, the form says "Co-hosts and other event settings are set on the whole event."
+A time changed for **Every date** applies to every date, so the event keeps its first date. A date saved for **This date only** has no **Let the group see who's coming**, head count settings, **Limit spots**, **Questions**, **Ask about food needs**, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of **Let the group see who's coming**, the head count settings, the spot limit and the questions, the form says "Co-hosts and other event settings are set on the whole event."
 
 ## Attendee list
 
@@ -142,11 +166,13 @@ Everyone who can edit an event sees its full attendee list under **Who's coming*
 
 A list with nobody on it is left out.
 
+When the event has a [spot limit](#limit-spots) and answers are waiting, **Waiting list** follows with its size and each answer in order, such as "1. Dana Reyes, Sam Reyes". One number is one answer. A line under it shows its others coming and childcare. People on the waiting list aren't under **Going** and aren't in any total.
+
 - Under **Going** and **Maybe**, the people of one household who gave the same answer sit together. When the event asks for head counts, one line under each household that is going shows its others coming and childcare. See [Ask for head counts](#ask-for-head-counts).
 - Members who are [hidden from the directory](/docs/use/directory#hide-me-from-the-directory) are named too, each on their own and never with their household. Only their name and photo show. When some of a household are hidden, its others coming and childcare show under the people who aren't.
 - Someone who answered and then left the group still counts. Their name shows only if you can still see them in the directory.
 
-Members who aren't hosts see **Going** and **Maybe** only. With **Let the group see who's coming** off, they see the numbers and no names; hosts still see the whole list. The setting belongs to the whole event, so a repeating event has one for every date, and the form for one date doesn't show it.
+Members who aren't hosts see **Going**, **Maybe** and the waiting list only. With **Let the group see who's coming** off, they see the numbers and no names; hosts still see the whole list. The setting belongs to the whole event, so a repeating event has one for every date, and the form for one date doesn't show it.
 
 ### See notes and answers
 
@@ -189,10 +215,10 @@ Deleting a date saved for **This date only** deletes just that date. Deleting ca
 
 The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit and delete events there too, and hosts work on their own events:
 
-- **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Questions** and **Ask about food needs** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
+- **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions** and **Ask about food needs** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
 - An event's **…** button has **Edit event** and **Delete event**. For a repeating event they ask **This date only** or **Every date** (**All dates** when deleting), as on the web. A co-host has only **Edit event**.
 - An event's page shows hosts the same [attendee list](#attendee-list), and the same [notes and answers](#see-notes-and-answers).
-- **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
+- **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
 
 Members get the same reminders whichever one the change was made in. A leader also sets the group's **Event reminders** and **Calendar subscriptions** in the app, in **Group settings** › **Details**. See [iPhone app](/docs/run/iphone-app#add-edit-and-delete-events).

@@ -350,6 +350,12 @@ would say whose a hidden person is: `event_attendee_counts()` hands a host the
 sets, naming no household a hidden person is in. Everyone who can see the event
 gets the date's totals from `event_head_count_totals()`, which gives the
 childcare number to those who `can_manage_event()` alone.
+On a date with a spot limit, an answer that waits is an ordinary `rsvps` row
+under that same policy, so with the setting off a member reads none but their
+own household's. `my_waiting_positions()` gives them their household's numbers
+and `event_spots()` the spots taken and the size of the list, never a name
+(`20261231160000_event_spots.sql`, `supabase/tests/event_spots_suite.sql`).
+`waiting_order` is written by triggers alone: what a client sends is ignored.
 What people say with an answer is narrower still
 (`20261231140000_event_questions_and_notes.sql`,
 `supabase/tests/event_questions_suite.sql`): `event_answer_notes`,
@@ -621,6 +627,17 @@ an `occurrence_date` older than 35 days through
 `event_reminder_passes_prune()`, at most 500 per call, and the sends go with
 them. `event_reminder_suite.sql` pins the grants, the claim, the cascades and
 the cut-over.
+
+### Moved-in notices
+
+`event_spot_notices` (`20261231160000_event_spots.sql`) holds one row for each
+person moved in from a waiting list and each person to tell. It is built the
+same way: `org_id` with the fail-closed default, the restrictive isolation
+floor, composite foreign keys to `events` and `profiles` that cascade, and **no
+permissive policy or client grant**. `event_fill_spots()` writes it with the
+event's own `org_id`; only the service key reads and settles it, through
+`event_spot_notices_claim()` and the job's updates, every chain carrying the
+church's id.
 
 ### Usage counts
 

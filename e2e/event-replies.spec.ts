@@ -15,7 +15,10 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // in their household, is added for it and starts outside Group B.
 //
 // Head counts are asked for on their own upcoming event, Harvest picnic, which
-// is on the calendar only while the last block runs. Nell is the household's kid there.
+// is on the calendar only while its block runs. Nell is the household's kid there.
+//
+// The last block sets Canoe trip up again for each test, with a spot limit and
+// the answers that fill it.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
@@ -23,6 +26,7 @@ const SUNDAY_CLASS = "e0000000-0000-0000-0000-000000000002";
 const PAST_ONCE = "e2180000-0000-0000-0000-000000000001";
 const PAST_SERIES = "e2180000-0000-0000-0000-000000000002";
 const PICNIC = "e2380000-0000-0000-0000-000000000001";
+const CANOE = "e2190000-0000-0000-0000-000000000001";
 const CALENDAR = `/g/${GROUP_B}/calendar`;
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 900 };
@@ -31,7 +35,7 @@ const NELL = "Nell Mockingham";
 const { oneGroup, leadsB, householdPrimary: henry, spouse: chloe } = PERSONAS;
 
 const CLEAR_SQL = `
-  delete from public.events where id in ('${PAST_ONCE}', '${PAST_SERIES}', '${PICNIC}');
+  delete from public.events where id in ('${PAST_ONCE}', '${PAST_SERIES}', '${PICNIC}', '${CANOE}');
   delete from public.rsvps where event_id = '${SUNDAY_CLASS}'
     and user_id in (select id from public.profiles
       where email in ('${oneGroup.email}', '${leadsB.email}', '${henry.email}', '${chloe.email}'));
@@ -552,6 +556,142 @@ test.describe("an event that asks for others coming and childcare", () => {
           await expect(summary(page)).toHaveText(["Going: You", "Others coming: 1 adult"]);
           await expect(entries(page)).toHaveCount(0);
           await expect(page.getByText(/need(s)? childcare$/)).toHaveCount(0);
+        });
+      });
+    });
+  }
+});
+
+test.describe("an event with a spot limit", () => {
+  const canoePage = `/g/${GROUP_B}/calendar/${CANOE}`;
+  const facts = (page: Page) => page.getByTestId("spot-facts").locator("p");
+  const places = (page: Page) => page.getByTestId("answer-place").locator("p");
+  const waiting = (page: Page) => page.getByRole("heading", { name: /^Waiting list · / });
+  const waitingOrders = () =>
+    sql(`select string_agg(coalesce(waiting_order::text, 'going'), ' ' order by waiting_order nulls first)
+      from public.rsvps where event_id = '${CANOE}' and status = 'yes'`);
+
+  /** The event two days from now, with `columns` set on it and a Going from each of `going`, in order. */
+  const setUp = (columns: string, going: { email: string }[] = []) =>
+    sql(`delete from public.events where id = '${CANOE}';
+      insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time)
+        select '${CANOE}', org_id, group_id, calendar_id, 'Canoe trip', now() + interval '2 days', now() + interval '2 days 2 hours'
+        from public.events where id = '${SUNDAY_CLASS}';
+      update public.events set ${columns} where id = '${CANOE}';
+      ${going
+        .map(
+          ({ email }) => `insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+            select p.org_id, e.id, p.id, 'yes', (e.start_time at time zone o.timezone)::date
+            from public.profiles p join public.events e on e.id = '${CANOE}' join public.organizations o on o.id = p.org_id
+            where p.email = '${email}';`,
+        )
+        .join("\n")}`);
+  test.afterAll(() => {
+    sql(`delete from public.events where id = '${CANOE}'`);
+  });
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    test.describe(`at ${viewport.width}`, () => {
+      test.use({ viewport });
+
+      test.describe("the household's primary", () => {
+        test.use({ persona: "householdPrimary" });
+
+        test("sees the date is full, waits with their spouse, and moves in when a spot opens", async ({ page }) => {
+          setUp("spot_limit = 2", [leadsB, oneGroup]);
+          await page.goto(canoePage);
+          await expect(facts(page)).toHaveText(["Full"]);
+          await expect(places(page)).toHaveText(["This date is full. Answer Going to join the waiting list."]);
+          await person(page, chloe.name).click();
+          await answer(page, reply(page), "Going");
+          await expect(page.getByText("You're number 1 on the waiting list.")).toBeVisible();
+          await expect(places(page)).toHaveText(["Chloe is number 1 on the waiting list."]);
+          await expect(page.getByText("You're going.")).toHaveCount(0);
+          await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+          expect((await whosComing(page)).sort()).toEqual([leadsB.name, oneGroup.name].sort());
+
+          sql(`delete from public.rsvps where event_id = '${CANOE}'
+            and user_id in (select id from public.profiles where email in ('${leadsB.email}', '${oneGroup.email}'))`);
+          await page.reload();
+          await expect(page.getByText("You're going.")).toBeVisible();
+          await expect(places(page)).toHaveCount(0);
+          expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
+        });
+
+        test("and another member answering at the same moment never share the last spot", async ({ page, browser, baseURL }) => {
+          setUp("spot_limit = 2", [leadsB]);
+          const other = await openAs(browser, baseURL!, "oneGroup");
+          try {
+            await Promise.all([page.goto(canoePage), other.page.goto(canoePage)]);
+            await expect(facts(page)).toHaveText(["1 spot left"]);
+            await expect(facts(other.page)).toHaveText(["1 spot left"]);
+            await Promise.all([page, other.page].map((each) => answer(each, reply(each), "Going")));
+            expect(waitingOrders()).toMatch(/^going going \d+$/);
+            await Promise.all([page.reload(), other.page.reload()]);
+            const line = page.getByText(/^You're (going|number 1 on the waiting list)\.$/);
+            const otherLine = other.page.getByText(/^You're (going|number 1 on the waiting list)\.$/);
+            const lines = [await line.textContent(), await otherLine.textContent()];
+            expect(lines.sort()).toEqual(["You're going.", "You're number 1 on the waiting list."]);
+          } finally {
+            await other.context.close();
+          }
+        });
+      });
+
+      test.describe("a member with a spot", () => {
+        test.use({ persona: "oneGroup" });
+
+        test("is told how many spots are left when their others don't fit", async ({ page }) => {
+          setUp("spot_limit = 3, ask_head_counts = true, allow_others = true, others_limit = 3", [leadsB, oneGroup]);
+          await page.goto(canoePage);
+          await expect(facts(page)).toHaveText(["1 spot left"]);
+          await changeAnswer(page);
+          for (let added = 0; added < 2; added++) await page.getByRole("button", { name: "Increase Adults" }).click();
+          await page.getByRole("button", { name: "Save", exact: true }).click();
+          await expect(page.getByText("Only 1 spot is left.")).toBeVisible();
+          expect(sql(`select count(*) from public.event_answer_counts where event_id = '${CANOE}' and others_adults > 0`)).toBe("0");
+        });
+
+        test("reads the size of the waiting list and nobody's name while names are kept from the group", async ({ page }) => {
+          setUp("spot_limit = 1, show_attendee_list = false", [leadsB, henry, chloe]);
+          const session = page.waitForRequest((r) => r.url().includes("/rest/v1/"));
+          await page.goto(canoePage);
+          // The couple waits as one answer.
+          await expect(waiting(page)).toHaveText("Waiting list · 1");
+          for (const { name } of [leadsB, henry, chloe]) await expect(page.locator("main").getByText(name)).toHaveCount(0);
+
+          await answer(page, reply(page), "Going");
+          await expect(page.getByText("You're number 2 on the waiting list.")).toBeVisible();
+          const request = await session;
+          const api = new URL(request.url()).origin;
+          const headers = { apikey: request.headers().apikey, authorization: request.headers().authorization };
+          const rows = await page.request.get(`${api}/rest/v1/rsvps?select=user_id&event_id=eq.${CANOE}`, { headers });
+          expect(rows.ok()).toBe(true);
+          expect(await rows.json()).toHaveLength(1);
+        });
+
+        test("can only answer Can't go once replies are closed", async ({ page }) => {
+          setUp("reply_by = now() - interval '1 hour'");
+          await page.goto(canoePage);
+          await expect(facts(page)).toHaveText([/^Replies closed on .*\. You can still change to Can't go or lower your numbers\.$/]);
+          await expect(reply(page).getByRole("button", { name: "Going" })).toBeDisabled();
+          await expect(reply(page).getByRole("button", { name: "Maybe" })).toBeDisabled();
+          await answer(page, reply(page), "Can't go");
+          await expect(summary(page)).toHaveText(["Can't go: You"]);
+        });
+      });
+
+      test.describe("the group's leader", () => {
+        test.use({ persona: "leadsB" });
+
+        test("sees who waits, in order, with names kept from the group", async ({ page }) => {
+          setUp("spot_limit = 1, show_attendee_list = false", [leadsB, oneGroup, henry]);
+          await page.goto(canoePage);
+          await expect(waiting(page)).toHaveText("Waiting list · 2");
+          await expect(page.getByTestId("waiting-list").getByRole("listitem")).toContainText([
+            `1. ${oneGroup.name}`,
+            `2. ${henry.name}`,
+          ]);
         });
       });
     });
