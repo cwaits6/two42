@@ -1868,11 +1868,15 @@ CREATE OR REPLACE FUNCTION "public"."event_answer_counts_check"() RETURNS "trigg
     AS $$
 declare
   _event record;
+  _date record;
   _was_adults smallint := 0;
   _was_kids smallint := 0;
   _was_childcare smallint := 0;
   _going int;
   _going_kids int;
+  _yes_kids int;
+  _has_spot boolean;
+  _free int;
   _others_rise boolean;
   _childcare_rise boolean;
 begin
@@ -1883,9 +1887,11 @@ begin
   end if;
   _others_rise := new.others_adults > _was_adults or new.others_kids > _was_kids;
   _childcare_rise := new.childcare_kids > _was_childcare;
+  perform public.event_date_lock(new.event_id, new.occurrence_date);
 
-  select count(*), count(*) filter (where g.is_child) into _going, _going_kids
-  from public.event_going_people(new.event_id, new.occurrence_date) g
+  select count(*), count(*) filter (where g.is_child), coalesce(bool_or(g.waiting_order is null), false)
+    into _going, _going_kids, _has_spot
+  from public.event_set_people(new.event_id, new.occurrence_date) g
   where case when new.family_id is null then g.profile_id = new.profile_id and g.family_id is null
              else g.family_id = new.family_id end;
 
@@ -1906,13 +1912,37 @@ begin
     if _childcare_rise and not (_event.ask_head_counts and _event.ask_childcare) then
       raise exception 'this event does not ask about childcare' using errcode = '22023';
     end if;
+
+    select * into _date from public.event_date_facts(new.event_id, new.occurrence_date);
+    if (_others_rise or _childcare_rise)
+       and _date.reply_by <= pg_catalog.now()
+       and ((new.family_id = public.current_family_id() or new.profile_id = auth.uid())
+            and public.can_manage_event(new.event_id)) is not true then
+      raise exception 'replies are closed, so counts can only go down' using errcode = 'RC002';
+    end if;
+
     if new.others_adults + new.others_kids > _event.others_limit
        and new.others_adults + new.others_kids > _was_adults + _was_kids then
       raise exception 'more others than this event allows' using errcode = 'HC001';
     end if;
+    -- Every kid who answered Going, so an answer saves before its kids are known
+    -- to have spots; the line below lowers it to those who count.
+    select count(*) into _yes_kids
+    from public.event_yes_people(new.event_id, new.occurrence_date) g
+    where g.is_child
+      and case when new.family_id is null then g.profile_id = new.profile_id and g.family_id is null
+               else g.family_id = new.family_id end;
     if _childcare_rise
-       and new.childcare_kids > _going_kids + (case when _event.allow_others then new.others_kids else 0 end) then
+       and new.childcare_kids > _yes_kids + (case when _event.allow_others then new.others_kids else 0 end) then
       raise exception 'more kids in childcare than are coming' using errcode = 'HC002';
+    end if;
+
+    if _has_spot and _date.spot_limit is not null and _date.rsvps_on
+       and new.others_adults + new.others_kids > _was_adults + _was_kids then
+      _free := _date.spot_limit - public.event_spots_taken(new.event_id, new.occurrence_date);
+      if new.others_adults + new.others_kids - (_was_adults + _was_kids) > _free then
+        raise exception 'more others than spots left' using errcode = 'SP001', detail = greatest(_free, 0)::text;
+      end if;
     end if;
   end if;
 
@@ -1925,7 +1955,7 @@ $$;
 ALTER FUNCTION "public"."event_answer_counts_check"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_answer_counts_check"() IS 'Every check on an event_answer_counts row, on every write path; a later check is added here, not in a second trigger. Raises HC001 for more others than others_limit, HC002 for more childcare than kids coming, 22023 for a count the event does not ask for, a set with nobody Going or a date edited on its own. Lowers childcare_kids to the kids coming when a write that raises nothing leaves it above them. Everything is read for the row''s own event_id and org_id.';
+COMMENT ON FUNCTION "public"."event_answer_counts_check"() IS 'Every check on an event_answer_counts row, on every write path; a later check is added here, not in a second trigger. Raises HC001 for more others than others_limit, HC002 for more childcare than kids coming, SP001 (the spots left as its detail) for more others than fit beside a household that has a spot, RC002 for any rise past the event''s reply_by outside a host''s own household, 22023 for a count the event does not ask for, a set with nobody Going or a date edited on its own. Lowers childcare_kids to the kids who count when a write leaves it above them. Everything is read for the row''s own event_id and org_id.';
 
 
 
@@ -1933,13 +1963,15 @@ CREATE OR REPLACE FUNCTION "public"."event_answer_counts_lock"("_event_id" "uuid
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtext('public.event_answer_counts:' || _event_id || ':' || _occurrence_date),
-    pg_catalog.hashtext(_holder::text));
+  select public.event_date_lock(_event_id, _occurrence_date);
 $$;
 
 
 ALTER FUNCTION "public"."event_answer_counts_lock"("_event_id" "uuid", "_occurrence_date" "date", "_holder" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_answer_counts_lock"("_event_id" "uuid", "_occurrence_date" "date", "_holder" "uuid") IS 'Internal: event_date_lock(). _holder is no longer read.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") RETURNS "void"
@@ -1953,7 +1985,7 @@ begin
   perform public.event_answer_counts_lock(_event_id, _occurrence_date, coalesce(_family_id, _profile_id));
 
   select count(*), count(*) filter (where g.is_child) into _going, _going_kids
-  from public.event_going_people(_event_id, _occurrence_date) g
+  from public.event_set_people(_event_id, _occurrence_date) g
   where case when _family_id is null then g.profile_id = _profile_id and g.family_id is null
              else g.family_id = _family_id end;
 
@@ -1975,7 +2007,7 @@ $$;
 ALTER FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") IS 'Internal: deletes one household''s or person''s counts for a date when nobody they cover is Going, else lowers childcare_kids to the kids coming. Called only by the triggers on rsvps and profiles, which pass the org and household of their own rows.';
+COMMENT ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") IS 'Internal: deletes one household''s or person''s counts for a date when nobody they cover is Going, else lowers childcare_kids to the kids who count. A household that only waits keeps its counts. Called only by the triggers on rsvps and profiles, which pass the org and household of their own rows.';
 
 
 
@@ -2023,6 +2055,41 @@ COMMENT ON FUNCTION "public"."event_answered_questions"("_event_id" "uuid") IS '
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_current_org_id();
+begin
+  if not exists (
+    select 1 from public.events e
+    where e.id = _event_id and e.org_id = _org and public.is_group_member(e.group_id)
+  ) then
+    raise exception 'event % not found', _event_id using errcode = '42501';
+  end if;
+
+  -- Waits out a member_without_account_link_confirm() of anyone named, which
+  -- would otherwise delete a reply saved after it copied theirs. Members without
+  -- an account are locked first, the order that function locks in.
+  perform 1
+  from public.profiles p
+  where p.org_id = _org and p.id = any (_profile_ids)
+  order by p.has_login, p.id
+  for key share;
+
+  perform public.event_date_lock(_event_id, _occurrence_date);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) IS 'Takes every lock a saved answer needs, in the one order, before it writes. SECURITY DEFINER because rsvp_set() runs as the caller, who may not lock an events row; it reads and writes nothing else. Tenant anchor: the events row, whose org must equal app_current_org_id() and whose group the caller must be an active member of, else 42501.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("family_id" "uuid", "profile_id" "uuid", "choice_id" "uuid", "people" smallint)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -2042,7 +2109,7 @@ COMMENT ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occu
 
 
 
-CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("family_id" "uuid", "profile_id" "uuid", "others_adults" smallint, "others_kids" smallint, "childcare_kids" smallint)
+CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("family_id" "uuid", "profile_id" "uuid", "others_adults" smallint, "others_kids" smallint, "childcare_kids" smallint, "waiting_order" integer)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -2053,7 +2120,8 @@ CREATE OR REPLACE FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", 
     case when e.allow_others then c.others_kids else 0 end::smallint,
     case when e.ask_childcare
       then least(c.childcare_kids, s.going_kids + case when e.allow_others then c.others_kids else 0 end)
-      else 0 end::smallint
+      else 0 end::smallint,
+    s.waiting_order
   from public.event_attendee_sets(_event_id, _occurrence_date) s
   join public.event_answer_counts c on c.id = s.counts_id
   join public.events e on e.id = c.event_id and e.org_id = c.org_id;
@@ -2063,11 +2131,11 @@ $$;
 ALTER FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") IS 'The others coming and childcare of each household Going to one date, as they count now, for someone who can manage the event; no rows for anyone else, for an event that does not ask for head counts or for a date edited on its own. Each set comes once: under its household when someone of it who is not hidden has a row in the caller''s list, else under one hidden person''s profile_id with no household, and not at all when nobody of it has a row. Org resolved from auth.uid() only.';
+COMMENT ON FUNCTION "public"."event_attendee_counts"("_event_id" "uuid", "_occurrence_date" "date") IS 'The others coming and childcare of each household Going to one date, as they count now, for someone who can manage the event; no rows for anyone else, for an event that does not ask for head counts or for a date edited on its own. Each set comes once: under its household when someone of it who is not hidden has a row in the caller''s list, else under one hidden person''s profile_id with no household, and not at all when nobody of it has a row. waiting_order says which waiting answer it goes under, null for the household''s Going entry. Org resolved from auth.uid() only.';
 
 
 
-CREATE OR REPLACE FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("counts_id" "uuid", "family_id" "uuid", "profile_id" "uuid", "going_kids" integer)
+CREATE OR REPLACE FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("counts_id" "uuid", "family_id" "uuid", "profile_id" "uuid", "going_kids" integer, "waiting_order" integer)
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -2081,7 +2149,7 @@ CREATE OR REPLACE FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_
       and e.ask_head_counts
   ),
   going as (
-    select g.family_id, g.profile_id, g.is_child, p.is_unlisted, p.last_name, p.first_name,
+    select g.family_id, g.profile_id, g.is_child, g.waiting_order, p.is_unlisted, p.last_name, p.first_name,
       -- Who has a row in the caller's list: the group's people, and whoever
       -- else the profiles policy lets the caller read.
       (p.role <> 'pending' and exists (
@@ -2093,14 +2161,15 @@ CREATE OR REPLACE FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_
       or (not p.is_unlisted and p.role in ('member', 'admin')
           and (public.org_directory_visible() or public.shares_group_with(p.id))) as has_row
     from event
-    cross join public.event_going_people(_event_id, _occurrence_date) g
+    cross join public.event_set_people(_event_id, _occurrence_date) g
     join public.profiles p on p.id = g.profile_id and p.org_id = event.org_id
   )
   select
     c.id,
     case when under.is_unlisted then null else c.family_id end,
     case when under.is_unlisted then under.profile_id else c.profile_id end,
-    behind.kids
+    behind.kids,
+    under.waiting_order
   from event
   join public.event_answer_counts c
     on c.org_id = event.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
@@ -2111,12 +2180,12 @@ CREATE OR REPLACE FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_
                else g.family_id = c.family_id end
   ) behind
   cross join lateral (
-    select g.profile_id, g.is_unlisted
+    select g.profile_id, g.is_unlisted, g.waiting_order
     from going g
     where g.has_row
       and case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
                else g.family_id = c.family_id end
-    order by g.is_unlisted, g.last_name, g.first_name, g.profile_id
+    order by g.waiting_order, g.is_unlisted, g.last_name, g.first_name, g.profile_id
     limit 1
   ) under;
 $$;
@@ -2125,7 +2194,26 @@ $$;
 ALTER FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: each household''s set for one date with the entry of the caller''s list it goes under, for someone who can manage the event. Read by event_attendee_counts() and event_attendee_choices(), so the two always agree.';
+COMMENT ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: each household''s set for one date with the entry of the caller''s list it goes under, for someone who can manage the event: the household''s people with a spot, or while they all wait the first of its waiting answers. waiting_order is that answer''s number, null under people with a spot. Read by event_attendee_counts() and event_attendee_choices(), so the two always agree.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.profiles p
+    join public.group_members gm on gm.org_id = p.org_id and gm.profile_id = p.id
+    where p.id = _profile_id and p.org_id = _org_id and p.role <> 'pending' and gm.group_id = _group_id);
+$$;
+
+
+ALTER FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") IS 'Internal: whether the waiting list moves this person in: in the event''s group and not Pending. Anyone else is skipped and takes no spot.';
 
 
 
@@ -2174,6 +2262,221 @@ COMMENT ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurre
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("org_id" "uuid", "group_id" "uuid", "edited_id" "uuid", "title" "text", "spot_limit" integer, "asks_others" boolean, "reply_by" timestamp with time zone, "rsvps_on" boolean, "is_held" boolean, "starts_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select e.org_id, e.group_id, x.id, coalesce(x.title, e.title),
+    e.spot_limit,
+    e.ask_head_counts and e.allow_others,
+    e.reply_by,
+    coalesce(x.is_rsvp_enabled, e.is_rsvp_enabled) and (x.id is not null or public.event_falls_on(e.id, _occurrence_date)),
+    case when x.id is not null then not x.is_cancelled else public.event_falls_on(e.id, _occurrence_date) end,
+    case
+      when x.id is not null then x.start_time
+      when e.recurrence_frequency is null then e.start_time
+      else (_occurrence_date + (e.start_time at time zone o.timezone)::time) at time zone o.timezone
+    end
+  from public.events e
+  join public.organizations o on o.id = e.org_id
+  left join lateral (
+    select d.id, d.title, d.is_rsvp_enabled, d.is_cancelled, d.start_time
+    from public.events d
+    where d.series_id = e.id and d.org_id = e.org_id
+      and (coalesce(d.series_occurrence_date, d.start_time) at time zone o.timezone)::date = _occurrence_date
+    order by d.is_cancelled, d.created_at, d.id
+    limit 1
+  ) x on true
+  where e.id = _event_id and e.series_id is null;
+$$;
+
+
+ALTER FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: what one date of an event is held to. The limit, whether it asks for others and the reply-by time are the event''s own; whether it asks for RSVPs, its start and whether it is held at all are the date''s, when that date was edited on its own. A day the event no longer falls on is not held, and with a limit takes no new replies. No row for a date edited on its own named directly.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform 1 from public.events e where e.id = _event_id for share;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.event_answer_counts:' || _event_id || ':' || _occurrence_date), 0);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: holds the event''s row and one of its dates until the transaction ends, so one answer at a time is weighed against the free spots.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(case
+    when s.frequency is null then _day = s.first_at::date
+    else s.steps >= 0
+      and (s.first_at + pg_catalog.make_interval(
+            days => case s.frequency when 'daily' then 1 when 'weekly' then 7 else 0 end * s.steps,
+            months => case s.frequency when 'monthly' then 1 when 'yearly' then 12 else 0 end * s.steps))::date = _day
+      and pg_catalog.mod(s.steps, nullif(s.every, 0)) = 0
+      and (s.end_mode is distinct from 'count' or s.steps / nullif(s.every, 0) < coalesce(s.dates, 1))
+      and (s.end_mode is distinct from 'until' or s.until is null
+           or (_day + s.first_at::time) at time zone s.timezone <= s.until)
+    end, false)
+  from (
+    select e.start_time at time zone o.timezone as first_at, o.timezone,
+      e.recurrence_frequency as frequency, e.recurrence_interval as every,
+      e.recurrence_end_mode as end_mode, e.recurrence_count as dates, e.recurrence_until as until,
+      case e.recurrence_frequency
+        when 'daily' then _day - (e.start_time at time zone o.timezone)::date
+        when 'weekly' then (_day - (e.start_time at time zone o.timezone)::date) / 7
+        else ((extract(year from _day) * 12 + extract(month from _day))
+              - (extract(year from e.start_time at time zone o.timezone) * 12
+                 + extract(month from e.start_time at time zone o.timezone)))::integer
+             / case e.recurrence_frequency when 'yearly' then 12 else 1 end
+      end as steps
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    where e.id = _event_id
+  ) s;
+$$;
+
+
+ALTER FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") IS 'Internal: whether an event''s own start and repeat rule still put it on a day. Moving an event leaves the old days'' answers behind. Says nothing of a date edited on its own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_fill_person_dates"("_org_id" "uuid", "_profile_id" "uuid", "_group_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _date record;
+begin
+  for _date in
+    select r.event_id, r.occurrence_date
+    from public.rsvps r
+    join public.events e on e.id = r.event_id and e.org_id = r.org_id
+    where r.org_id = _org_id and r.user_id = _profile_id and r.status = 'yes'
+      and (_group_id is null or e.group_id = _group_id)
+      and exists (
+        select 1 from public.rsvps w
+        where w.event_id = r.event_id and w.occurrence_date = r.occurrence_date and w.waiting_order > 0)
+    order by r.event_id, r.occurrence_date
+  loop
+    perform public.event_fill_spots(_date.event_id, _date.occurrence_date);
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_fill_person_dates"("_org_id" "uuid", "_profile_id" "uuid", "_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_fill_person_dates"("_org_id" "uuid", "_profile_id" "uuid", "_group_id" "uuid") IS 'Internal: event_fill_spots() for each date with a waiting list that one person is Going to, in one group or in all of them. Called only by the triggers on profiles and group_members, which pass their own row''s org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_fill_spots"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _date record;
+  _free integer;
+  _next integer;
+  _in uuid[];
+begin
+  if not exists (
+    select 1 from public.rsvps r
+    where r.event_id = _event_id and r.occurrence_date = _occurrence_date and r.waiting_order > 0
+  ) then
+    return;
+  end if;
+  perform public.event_date_lock(_event_id, _occurrence_date);
+
+  select * into _date from public.event_date_facts(_event_id, _occurrence_date);
+  if not found or not _date.rsvps_on or not _date.is_held or _date.starts_at <= pg_catalog.now() then
+    return;
+  end if;
+
+  loop
+    _free := _date.spot_limit - public.event_spots_taken(_event_id, _occurrence_date);
+
+    -- From the front each time: once one person of a household has a spot, its
+    -- next answer no longer needs room for the others coming.
+    with everyone as (
+      select y.profile_id, y.waiting_order, coalesce(y.family_id, y.profile_id) as home
+      from public.event_yes_people(_event_id, _occurrence_date) y
+    ),
+    movable as (
+      select w.profile_id, w.waiting_order, w.home
+      from everyone w
+      where w.waiting_order > 0 and public.event_can_move_in(_date.org_id, _date.group_id, w.profile_id)
+    ),
+    answers as (
+      select m.waiting_order, pg_catalog.array_agg(m.profile_id) as people, pg_catalog.array_agg(distinct m.home) as homes
+      from movable m
+      group by m.waiting_order
+    )
+    select a.waiting_order, a.people into _next, _in
+    from answers a
+    where _free is null
+       or pg_catalog.cardinality(a.people) + (
+         select coalesce(sum(c.others_adults + c.others_kids), 0)
+         from public.event_answer_counts c
+         where _date.asks_others
+           and c.org_id = _date.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+           and coalesce(c.family_id, c.profile_id) = any (a.homes)
+           and not exists (
+             select 1 from everyone held
+             where held.home = coalesce(c.family_id, c.profile_id) and held.waiting_order is null)
+       ) <= _free
+    order by a.waiting_order
+    limit 1;
+    exit when not found;
+
+    -- One statement for the whole answer, or its childcare would be lowered to
+    -- the kids who moved first.
+    update public.rsvps r
+       set waiting_order = null
+     where r.org_id = _date.org_id and r.event_id = _event_id and r.occurrence_date = _occurrence_date
+       and r.waiting_order = _next and r.user_id = any (_in);
+    exit when not found;
+
+    insert into public.event_spot_notices (org_id, event_id, occurrence_date, profile_id, recipient_id)
+    select _date.org_id, _event_id, _occurrence_date, moved.id, told.id
+    from public.profiles moved
+    join public.profiles told
+      on told.org_id = moved.org_id
+     and case when moved.has_login then told.id = moved.id else told.family_id = moved.family_id end
+    where moved.org_id = _date.org_id and moved.id = any (_in)
+      and told.has_login and public.event_can_move_in(_date.org_id, _date.group_id, told.id)
+    on conflict (event_id, occurrence_date, profile_id, recipient_id) where attempted_at is null do nothing;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_fill_spots"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_fill_spots"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: moves answers in from one date''s waiting list, in order, each only as a whole, and writes the notices owed: to the person, or to their household when they have no account. An answer too big for the free spots stays in front. Skips people who left the group or are Pending; they keep their number. Does nothing while RSVPs are off, once the date starts, is cancelled or is one the event no longer falls on. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Called only by triggers.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("profile_id" "uuid", "food_needs" "text")
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -2204,19 +2507,16 @@ CREATE OR REPLACE FUNCTION "public"."event_going_people"("_event_id" "uuid", "_o
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select p.id, p.family_id, p.relationship is not distinct from 'child'
-  from public.rsvps r
-  join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
-  where r.event_id = _event_id
-    and r.occurrence_date = _occurrence_date
-    and r.status = 'yes';
+  select y.profile_id, y.family_id, y.is_child
+  from public.event_yes_people(_event_id, _occurrence_date) y
+  where y.waiting_order is null;
 $$;
 
 
 ALTER FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: the people who count on one date of an event, with their household and whether they are a child. Read by the counts check, the settling step and event_head_count_totals().';
+COMMENT ON FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: the people who count on one date of an event, with their household and whether they are a child. Someone on the waiting list does not count. Read by every total.';
 
 
 
@@ -2333,6 +2633,134 @@ ALTER FUNCTION "public"."event_is_root"("_event_id" "uuid") OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."event_is_root"("_event_id" "uuid") IS 'True when the event is in the caller''s church and is not one date of a repeating event. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_place_answers"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _date record;
+  _home record;
+  _person uuid;
+  _free integer;
+  _last integer;
+  _stored integer;
+  _others integer;
+  _sent integer := nullif(pg_catalog.current_setting('app.event_answer_others', true), '')::integer;
+  _sender uuid := coalesce(public.current_family_id(), auth.uid());
+  _converted text := coalesce(pg_catalog.current_setting('app.event_answers_converted', true), '');
+  _has_spot boolean;
+  _own_waits boolean;
+  _join integer;
+  _need integer;
+  _in uuid[] := '{}';
+  _waits uuid[] := '{}';
+  _orders integer[] := '{}';
+begin
+  if not exists (
+    select 1 from public.rsvps r
+    where r.event_id = _event_id and r.occurrence_date = _occurrence_date and r.waiting_order = 0
+  ) then
+    return;
+  end if;
+
+  select * into _date from public.event_date_facts(_event_id, _occurrence_date);
+  _free := _date.spot_limit - public.event_spots_taken(_event_id, _occurrence_date);
+  select coalesce(max(r.waiting_order), 0) into _last
+  from public.rsvps r
+  where r.event_id = _event_id and r.occurrence_date = _occurrence_date;
+
+  for _home in
+    select coalesce(y.family_id, y.profile_id) as id, y.from_series,
+           pg_catalog.array_agg(y.profile_id order by y.is_child, y.answered_at, y.profile_id) as people
+    from public.event_yes_people(_event_id, _occurrence_date) y
+    where y.waiting_order = 0
+    group by 1, 2
+    order by min(y.answered_at), 1, 2
+  loop
+    select coalesce(bool_or(y.waiting_order is null or y.profile_id = any (_in)), false),
+           coalesce(bool_or(y.waiting_order > 0 and (not y.from_series or pg_catalog.strpos(
+             _converted, pg_catalog.format('%s %s %s;', _event_id, _occurrence_date, y.profile_id)) > 0)), false),
+           min(y.waiting_order) filter (where y.waiting_order > 0 and (y.from_series or not _home.from_series))
+      into _has_spot, _own_waits, _join
+    from public.event_yes_people(_event_id, _occurrence_date) y
+    where coalesce(y.family_id, y.profile_id) = _home.id;
+
+    _stored := 0;
+    _others := 0;
+    if _date.asks_others then
+      select coalesce(sum(c.others_adults + c.others_kids), 0) into _stored
+      from public.event_answer_counts c
+      where c.org_id = _date.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+        and coalesce(c.family_id, c.profile_id) = _home.id;
+      _others := case when _home.id = _sender then coalesce(_sent, _stored) else _stored end;
+    end if;
+
+    if _has_spot then
+      -- A rise in others is weighed first: when it does not fit, nothing is saved.
+      if _others > _stored and _others - _stored > _free then
+        raise exception 'more others than spots left' using errcode = 'SP001', detail = greatest(_free, 0)::text;
+      end if;
+      -- Spots this save gives up go to the front of the list, when there is one.
+      if _others > _stored or _last = 0 then
+        _free := _free - (_others - _stored);
+      end if;
+    end if;
+
+    if _has_spot or (_home.from_series and _own_waits) then
+      -- Each person alone.
+      foreach _person in array _home.people loop
+        _need := 1 + case when _has_spot then 0 else _others end;
+        if _need <= _free then
+          _in := _in || _person;
+          _free := _free - _need;
+          _has_spot := true;
+        else
+          _last := _last + 1;
+          _waits := _waits || _person;
+          _orders := _orders || _last;
+        end if;
+      end loop;
+    else
+      _need := pg_catalog.cardinality(_home.people) + _others;
+      -- An answer that waits because everyone on it is skipped takes no spots,
+      -- so whoever joins it is weighed as if it were theirs alone.
+      if _need <= _free and not exists (
+        select 1 from public.event_yes_people(_event_id, _occurrence_date) y
+        where y.waiting_order = _join and public.event_can_move_in(_date.org_id, _date.group_id, y.profile_id)
+      ) then
+        _in := _in || _home.people;
+        _free := _free - _need;
+      else
+        if _join is null then
+          _last := _last + 1;
+          _join := _last;
+        end if;
+        _waits := _waits || _home.people;
+        _orders := _orders || pg_catalog.array_fill(_join, array[pg_catalog.cardinality(_home.people)]);
+      end if;
+    end if;
+  end loop;
+
+  update public.rsvps r
+     set waiting_order = placed.number
+    from (
+      select u.person, null::integer as number from pg_catalog.unnest(_in) as u (person)
+      union all
+      select u.person, u.number from unnest(_waits, _orders) as u (person, number)
+    ) placed
+   where r.org_id = _date.org_id and r.event_id = _event_id and r.occurrence_date = _occurrence_date
+     and r.user_id = placed.person and r.waiting_order = 0;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_place_answers"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_place_answers"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: gives each new Going on one date a spot or a number. A household with a spot keeps it, and each person it adds is weighed alone; one that waits is joined by whoever it adds, who has a spot instead when only skipped people wait there and there is room. Otherwise its people and their others fit together or wait together at the end. Answers for every date join only a waiting answer for every date, and are weighed one person at a time beside anyone''s own Going, so write one household''s rows for a date in one statement. Raises SP001, with the spots left as its detail, when a household with a spot adds more others than fit. SECURITY DEFINER because it writes other people''s answers. Tenant anchor: the events row''s own org_id. Called only by rsvps_place().';
 
 
 
@@ -2597,6 +3025,7 @@ begin
      and r.occurrence_date = _occurrence_date
      and r.user_id = p.id
      and r.status in ('yes', 'maybe')
+     and r.waiting_order is null
     where p.org_id = _org_id
       and p.email is not null
       and p.role <> 'pending'
@@ -2667,7 +3096,7 @@ CREATE OR REPLACE FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_d
     SET "search_path" TO ''
     AS $$
   select
-    (count(r.id) filter (where r.status = 'yes'))::integer,
+    (count(r.id) filter (where r.status = 'yes' and r.waiting_order is null))::integer,
     (count(r.id) filter (where r.status = 'maybe'))::integer
   from public.events e
   left join public.rsvps r
@@ -2682,7 +3111,143 @@ $$;
 ALTER FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") IS 'How many people answered Going and Maybe to one date of an event, for a non-pending member of its group; no row for anyone else. _event_id is the one-time event or the series. Never says how many answered Can''t go. Org resolved from auth.uid() only.';
+COMMENT ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") IS 'How many people are Going, the waiting list left out, and Maybe to one date of an event, for a non-pending member of its group; no row for anyone else. _event_id is the one-time event or the series. Never says how many answered Can''t go. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("profile_id" "uuid", "family_id" "uuid", "is_child" boolean, "waiting_order" integer)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select y.profile_id, y.family_id, y.is_child, y.waiting_order
+  from (
+    select p.*, bool_or(p.waiting_order is null) over (partition by coalesce(p.family_id, p.profile_id)) as has_spot
+    from public.event_yes_people(_event_id, _occurrence_date) p
+  ) y
+  where y.waiting_order is null or not y.has_spot;
+$$;
+
+
+ALTER FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: the people a household''s others coming and childcare stand on: those with a spot, or everyone waiting while none of them has one. So a household that only waits keeps what it saved.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") RETURNS TABLE("notice_id" "uuid", "event_id" "uuid", "occurrence_date" "date", "edited_id" "uuid", "group_id" "uuid", "title" "text", "starts_at" timestamp with time zone, "about_recipient" boolean, "moved_first_name" "text", "moved_preferred_name" "text", "recipient_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text")
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  delete from public.event_spot_notices n
+  where n.org_id = _org_id and n.attempted_at < pg_catalog.now() - interval '35 days';
+
+  -- What is no longer true, or no longer theirs to hear, is dropped unsent.
+  delete from public.event_spot_notices n
+  where n.org_id = _org_id and n.attempted_at is null
+    and not exists (
+      select 1
+      from public.event_date_facts(n.event_id, n.occurrence_date) f
+      join public.rsvps r
+        on r.org_id = _org_id and r.event_id = n.event_id and r.occurrence_date = n.occurrence_date
+       and r.user_id = n.profile_id and r.status = 'yes' and r.waiting_order is null
+      where f.org_id = _org_id and f.is_held and f.starts_at > pg_catalog.now()
+        and public.event_can_move_in(_org_id, f.group_id, n.recipient_id)
+    );
+
+  return query
+  with claimed as (
+    update public.event_spot_notices n
+       set claimed_at = pg_catalog.now()
+     where n.org_id = _org_id
+       and n.attempted_at is null
+       -- Its email is in the queue. Past a day the email's key no longer stops a second copy.
+       and (n.emailed_at is null or n.created_at > pg_catalog.now() - interval '20 hours')
+       and (n.claimed_at is null or n.claimed_at < pg_catalog.now() - interval '10 minutes')
+       -- The API returns at most 1000 rows; the rest wait for the next firing.
+       and n.id in (
+         select o.id from public.event_spot_notices o
+         where o.org_id = _org_id and o.attempted_at is null
+           and (o.emailed_at is null or o.created_at > pg_catalog.now() - interval '20 hours')
+           and (o.claimed_at is null or o.claimed_at < pg_catalog.now() - interval '10 minutes')
+         order by o.created_at, o.id
+         limit 500)
+    returning n.id, n.event_id, n.occurrence_date, n.profile_id, n.recipient_id, n.created_at
+  )
+  select c.id, c.event_id, c.occurrence_date, f.edited_id, f.group_id, f.title, f.starts_at,
+         c.profile_id = c.recipient_id, moved.first_name, moved.preferred_name,
+         c.recipient_id, told.email, told.first_name, told.preferred_name
+  from claimed c
+  cross join lateral public.event_date_facts(c.event_id, c.occurrence_date) f
+  join public.profiles moved on moved.id = c.profile_id and moved.org_id = _org_id
+  join public.profiles told on told.id = c.recipient_id and told.org_id = _org_id
+  order by c.created_at, c.id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") IS 'Claims one church''s unsent moved-in notices, at most 500, and returns what each says and to whom; one claimed over 10 minutes ago and never attempted is claimed again, until 20 hours after the move-in once its email is queued. Drops a notice once its date starts, is cancelled or is one the event no longer falls on, the person no longer has the spot, or the recipient left the group or is Pending, and those attempted over 35 days ago. Tenant anchor: _org_id, matched on every row and against the event''s own org. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "date", "_to" "date") RETURNS TABLE("event_id" "uuid", "occurrence_date" "date", "taken" integer, "waiting" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select e.id, d.day, public.event_spots_taken(e.id, d.day), d.waiting
+  from public.events e
+  cross join lateral (
+    select r.occurrence_date as day,
+           count(distinct r.waiting_order)::integer as waiting
+    from public.rsvps r
+    where r.org_id = e.org_id and r.event_id = e.id
+      and r.occurrence_date between _from and _to and r.status = 'yes'
+    group by r.occurrence_date
+  ) d
+  where e.id = any (_event_ids)
+    and e.org_id = public.app_request_org_id()
+    and e.series_id is null
+    and e.spot_limit is not null
+    and public.is_group_member(e.group_id);
+$$;
+
+
+ALTER FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "date", "_to" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "date", "_to" "date") IS 'The spots taken and the answers waiting on each date of these events in a range of days, for a non-pending member of their group; no row for an event without a limit, for a date nobody is Going to, or for anyone else. SECURITY DEFINER because a member may not read who holds the spots; it returns the numbers only. Org resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") RETURNS integer
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  with going as (
+    select g.profile_id, g.family_id from public.event_going_people(_event_id, _occurrence_date) g
+  )
+  select ((select count(*) from going) + (
+    select coalesce(sum(c.others_adults + c.others_kids), 0)
+    from public.event_answer_counts c
+    join public.events e on e.id = c.event_id and e.org_id = c.org_id
+    where c.event_id = _event_id and c.occurrence_date = _occurrence_date
+      and e.ask_head_counts and e.allow_others
+      and exists (
+        select 1 from going g
+        where case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+                   else g.family_id = c.family_id end)
+  ))::integer;
+$$;
+
+
+ALTER FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: the spots taken on one date: each person with one, and the others coming of each household that has one.';
 
 
 
@@ -2722,6 +3287,61 @@ ALTER FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid
 
 
 COMMENT ON FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") IS 'Internal: deletes the notes and short answers of one household, or one person with none, for a date once nobody of it has an answer left. Called only by the triggers on rsvps and profiles, which pass the org and household of their own rows.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("profile_id" "uuid", "family_id" "uuid", "is_child" boolean, "waiting_order" integer, "from_series" boolean, "answered_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select p.id, p.family_id, p.relationship is not distinct from 'child', r.waiting_order, r.from_series, r.created_at
+  from public.rsvps r
+  join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
+  where r.event_id = _event_id
+    and r.occurrence_date = _occurrence_date
+    and r.status = 'yes';
+$$;
+
+
+ALTER FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: everyone who answered Going to one date, with a spot or waiting. Not who counts: that is event_going_people().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_free_spots"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _event public.events := case when tg_op = 'DELETE' then old else new end;
+  _date date;
+begin
+  if _event.series_id is not null then
+    select (coalesce(_event.series_occurrence_date, _event.start_time) at time zone o.timezone)::date into _date
+    from public.organizations o
+    where o.id = _event.org_id;
+    perform public.event_fill_spots(_event.series_id, _date);
+    return null;
+  end if;
+  for _date in
+    select distinct r.occurrence_date
+    from public.rsvps r
+    where r.org_id = _event.org_id and r.event_id = _event.id and r.waiting_order > 0
+    order by r.occurrence_date
+  loop
+    perform public.event_fill_spots(_event.id, _date);
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_free_spots"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_free_spots"() IS 'After a host changes a limit, what counts against it, whether RSVPs are asked for, when a date starts or how the event repeats, moves in whoever now fits: on every date with a waiting list for an event''s own row, on that one date for a date edited on its own. SECURITY DEFINER because event_fill_spots() is granted to nobody. The org is the events row''s own.';
 
 
 
@@ -3923,6 +4543,28 @@ ALTER FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid"
 
 
 COMMENT ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") IS 'Sets the name, email and mobile phone of a member without an account. A person hidden from the directory keeps the email and phone they have, whatever is sent. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."group_members_free_spots"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op = 'DELETE' then
+    perform public.event_fill_person_dates(old.org_id, old.profile_id, old.group_id);
+  else
+    perform public.event_fill_person_dates(new.org_id, new.profile_id, new.group_id);
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."group_members_free_spots"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."group_members_free_spots"() IS 'After someone joins or leaves a group, moves in whoever now fits on its dates they are Going to. SECURITY DEFINER because event_fill_spots() is granted to nobody. The org is the group_members row''s own.';
 
 
 
@@ -5608,17 +6250,21 @@ begin
   where r.org_id = _org and r.profile_id = _member
   on conflict on constraint supper_replies_pkey do nothing;
 
+  -- The account takes the member's spot or number, and is not a late answer.
+  perform pg_catalog.set_config('app.event_answer_copy', _member::text, true);
   with moved as (
     insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
     select _org, r.event_id, _account, r.status, r.occurrence_date
     from public.rsvps r
     where r.org_id = _org and r.user_id = _member
+    order by r.event_id, r.occurrence_date
     on conflict (event_id, user_id, occurrence_date) do nothing
     returning event_id, occurrence_date
   )
   select coalesce(array_agg(m.event_id), '{}'), coalesce(array_agg(m.occurrence_date), '{}')
     into _moved_events, _moved_dates
   from moved m;
+  perform pg_catalog.set_config('app.event_answer_copy', '', true);
 
   insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
   select _org, f.event_id, f.occurrence_date, _account, f.food_needs
@@ -6480,6 +7126,34 @@ COMMENT ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") IS '
 
 
 
+CREATE OR REPLACE FUNCTION "public"."my_waiting_positions"("_event_ids" "uuid"[]) RETURNS TABLE("event_id" "uuid", "occurrence_date" "date", "profile_id" "uuid", "first_name" "text", "position" integer, "from_series" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select w.event_id, w.occurrence_date, w.user_id, coalesce(nullif(pg_catalog.btrim(p.preferred_name), ''), p.first_name),
+         w.place::integer, w.from_series
+  from public.events e
+  cross join lateral (
+    select r.event_id, r.occurrence_date, r.user_id, r.from_series,
+           dense_rank() over (partition by r.occurrence_date order by r.waiting_order) as place
+    from public.rsvps r
+    where r.org_id = e.org_id and r.event_id = e.id and r.waiting_order > 0
+  ) w
+  join public.profiles p on p.id = w.user_id and p.org_id = e.org_id
+  where e.id = any (_event_ids)
+    and e.org_id = public.app_request_org_id()
+    and e.series_id is null
+    and w.user_id = any (public.my_household_profile_ids(e.group_id));
+$$;
+
+
+ALTER FUNCTION "public"."my_waiting_positions"("_event_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."my_waiting_positions"("_event_ids" "uuid"[]) IS 'Where the caller and the people of their household stand on the waiting lists of these events, counting every answer in front, someone the list skips included. Whose the other answers are is never said. SECURITY DEFINER because a member may not read those answers. Tenant anchor: the events row, whose org must equal app_request_org_id(), and my_household_profile_ids() of its group, empty for anyone who is not an active member.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."named_group_members"("_profile_id" "uuid" DEFAULT NULL::"uuid", "_group_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("group_id" "uuid", "profile_id" "uuid")
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -7073,6 +7747,24 @@ $$;
 
 
 ALTER FUNCTION "public"."profiles_email_by_owner_or_admin"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."profiles_free_spots"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.event_fill_person_dates(new.org_id, new.id, null);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_free_spots"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profiles_free_spots"() IS 'After someone becomes or stops being Pending, or changes household, moves in whoever now fits on the dates they are Going to. SECURITY DEFINER because event_fill_spots() is granted to nobody. The org is the profiles row''s own.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."profiles_keep_has_login"() RETURNS "trigger"
@@ -9966,6 +10658,7 @@ declare
   _said text := nullif(pg_catalog.btrim(_note, E' \t\r\n'), '');
   _counts_id uuid;
   _others int;
+  _choosers uuid[] := _profile_ids;
 begin
   if _status is null then
     raise exception 'clearing a reply says nothing with it' using errcode = '22023';
@@ -9987,6 +10680,18 @@ begin
   select e.ask_food_needs, e.ask_head_counts and e.allow_others into _asks_food, _asks_others
   from public.events e
   where e.id = _event_id and e.org_id = _org;
+
+  -- Once replies are closed only the caller's own food needs and choices change.
+  if exists (
+    select 1 from public.events e
+    where e.id = _event_id and e.org_id = _org and e.reply_by <= pg_catalog.now()
+  ) then
+    _people := (
+      select coalesce(pg_catalog.jsonb_agg(p), '[]')
+      from pg_catalog.jsonb_array_elements(_people) p
+      where (p ->> 'profile_id')::uuid = _me);
+    _choosers := array(select _me where _me = any (_profile_ids));
+  end if;
 
   -- Holds off a host's change to what is asked until this is saved.
   perform 1 from public.event_questions q
@@ -10066,7 +10771,7 @@ begin
           select 1 from public.event_short_answers a
           where a.question_id = q.id and a.occurrence_date = _occurrence_date and a.profile_id = _me)
         else exists (
-          select 1 from pg_catalog.unnest(_profile_ids) as person
+          select 1 from pg_catalog.unnest(_choosers) as person
           where not exists (
             select 1 from public.event_choice_answers a
             where a.question_id = q.id and a.occurrence_date = _occurrence_date and a.profile_id = person))
@@ -10136,7 +10841,7 @@ $$;
 ALTER FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") IS 'Saves an answer through rsvp_set_for(), which makes every check on the caller, the event and the people named, and with it what is said to the hosts: the caller''s own note and short answers as given, named or not; the caller''s own food needs and choices as given when named; anyone else''s only when filled in; and the others'' choices when sent. Only the questions sent are replaced: one sent with an empty answer, a null choice_id or no people is emptied, and one left out keeps what is stored. All of it or none. Tenant anchor: the caller''s own profiles row; every row read or written carries that org_id. Raises EA001 for Going without a required answer, EA002 for too few others'' choices on a required question, EA003 for too many on any, 42501 for values for someone not named, 22023 for no status, and what rsvp_set_for() raises. An answer to a question or choice deleted since is dropped. The only path that writes any of these answer tables.';
+COMMENT ON FUNCTION "public"."rsvp_answer_set"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") IS 'Saves an answer through rsvp_set_for(), which makes every check on the caller, the event and the people named, and with it what is said to the hosts: the caller''s own note and short answers as given, named or not; the caller''s own food needs and choices as given when named; anyone else''s only when filled in, and not at all past the event''s reply_by; and the others'' choices when sent. Only the questions sent are replaced: one sent with an empty answer, a null choice_id or no people is emptied, and one left out keeps what is stored. All of it or none. Tenant anchor: the caller''s own profiles row; every row read or written carries that org_id. Raises EA001 for Going without a required answer, EA002 for too few others'' choices on a required question, EA003 for too many on any, 42501 for values for someone not named, 22023 for no status, and what rsvp_set_for() raises. An answer to a question or choice deleted since is dropped. The only path that writes any of these answer tables.';
 
 
 
@@ -10163,6 +10868,9 @@ begin
     raise exception 'a reply names the series, not a date edited on its own' using errcode = '22023';
   end if;
 
+  -- Before the write: a move-in holds the date first, then the answers on it.
+  perform public.event_answers_lock(_event_id, _occurrence_date, array[_me]);
+
   if _status is null then
     delete from public.rsvps r
     where r.user_id = _me and r.event_id = _event_id and r.occurrence_date = _occurrence_date;
@@ -10180,7 +10888,7 @@ $$;
 ALTER FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") IS 'Sets the signed-in person''s reply to one date of an event, or clears it when _status is null or left out. SECURITY INVOKER: tenant anchor is auth.uid() under the rsvps policies and their restrictive org isolation; an event the caller cannot see raises 42501.';
+COMMENT ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") IS 'Sets the signed-in person''s reply to one date of an event, or clears it when _status is null or left out. SECURITY INVOKER: tenant anchor is auth.uid() under the rsvps policies and their restrictive org isolation; an event the caller cannot see raises 42501. Raises what rsvps_admit() raises.';
 
 
 
@@ -10197,6 +10905,8 @@ declare
   _counted boolean := num_nonnulls(_others_adults, _others_kids, _childcare_kids) > 0;
   _asks_others boolean;
   _asks_childcare boolean;
+  _reply_by timestamptz;
+  _held public.event_answer_counts;
 begin
   if _me is null or _org is null then
     raise exception 'a reply needs a signed-in person' using errcode = '42501';
@@ -10222,14 +10932,7 @@ begin
     raise exception 'a reply names the series, not a date edited on its own' using errcode = '22023';
   end if;
 
-  -- Waits out a member_without_account_link_confirm() of anyone named, which
-  -- would otherwise delete a reply saved after it copied theirs. Members without
-  -- an account are locked first, the order that function locks in.
-  perform 1
-  from public.profiles p
-  where p.org_id = _org and p.id = any (_profile_ids)
-  order by p.has_login, p.id
-  for key share;
+  perform public.event_answers_lock(_event_id, _occurrence_date, _profile_ids);
 
   -- After the lock, so a member linked while it waited is no longer offered.
   if (_profile_ids operator(pg_catalog.<@) public.my_household_profile_ids(_group)) is not true then
@@ -10245,24 +10948,46 @@ begin
     return;
   end if;
 
+  _family := public.current_family_id();
+  select c.* into _held
+  from public.event_answer_counts c
+  where c.org_id = _org and c.event_id = _event_id and c.occurrence_date = _occurrence_date
+    and case when _family is null then c.profile_id = _me else c.family_id = _family end;
+
+  -- Once replies are closed a host answers for themselves only: the others named
+  -- keep their answers, and a host who is not named is held to everyone's rule.
+  select e.reply_by into _reply_by from public.events e where e.id = _event_id and e.org_id = _org;
+  if _reply_by <= pg_catalog.now() and _status in ('yes', 'maybe') and public.can_manage_event(_event_id) then
+    if _me = any (_profile_ids) then
+      _profile_ids := array[_me];
+    elsif _others_adults > coalesce(_held.others_adults, 0)
+       or _others_kids > coalesce(_held.others_kids, 0)
+       or _childcare_kids > coalesce(_held.childcare_kids, 0) then
+      raise exception 'replies are closed, so counts can only go down' using errcode = 'RC002';
+    end if;
+  end if;
+
+  -- The fit check weighs the whole answer, and these are only stored below.
+  if num_nonnulls(_others_adults, _others_kids) > 0 then
+    perform pg_catalog.set_config('app.event_answer_others',
+      (coalesce(_others_adults, _held.others_adults, 0) + coalesce(_others_kids, _held.others_kids, 0))::text, true);
+  end if;
+
   -- distinct: one insert cannot update the same row twice.
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
   select distinct _org, _event_id, person, _status, _occurrence_date
   from pg_catalog.unnest(_profile_ids) as person
   on conflict (event_id, user_id, occurrence_date) do update set status = excluded.status;
+  perform pg_catalog.set_config('app.event_answer_others', '', true);
 
   if not _counted then
     return;
   end if;
 
-  _family := public.current_family_id();
-  -- After the replies, the order the settling triggers take the two in.
-  perform public.event_answer_counts_lock(_event_id, _occurrence_date, coalesce(_family, _me));
-
   -- Only here is a number known to have been sent: the trigger cannot tell a
   -- lowered one from one it should lower itself, and would store fewer unasked.
   if _asks_childcare and _childcare_kids > (
-    select count(*) from public.event_going_people(_event_id, _occurrence_date) g
+    select count(*) from public.event_yes_people(_event_id, _occurrence_date) g
     where g.is_child and case when _family is null then g.profile_id = _me else g.family_id = _family end
   ) + (case when _asks_others then coalesce(_others_kids, (
     select c.others_kids from public.event_answer_counts c
@@ -10294,7 +11019,104 @@ $$;
 ALTER FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) IS 'Sets or clears (no _status) the reply of each named person to one date of an event, and on a Going reply the others coming and childcare of the caller''s own household, or of the caller when they have none; a count left out keeps its value. All of it is saved or none. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for no people, no date, counts on another answer or a date edited on its own, HC002 for a sent childcare number above the kids coming, and what event_answer_counts_check() raises. The only path that writes another person''s rsvps row or any counts.';
+COMMENT ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[], "_status" "text", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint) IS 'Sets or clears (no _status) the reply of each named person to one date of an event, and on a Going reply the others coming and childcare of the caller''s own household, or of the caller when they have none; a count left out keeps its value. All of it is saved or none. Past the event''s reply_by, a host''s Going or Maybe is saved for the host alone, whoever else is named. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for no people, no date, counts on another answer or a date edited on its own, HC002 for a sent childcare number above the kids coming, and what rsvps_admit(), event_place_answers() and event_answer_counts_check() raise. The only path that writes another person''s rsvps row or any counts, except the move-in from the waiting list.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvps_admit"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _date record;
+  _write text := coalesce(pg_catalog.current_setting('app.event_series_write', true), '');
+  _copied_from uuid := nullif(pg_catalog.current_setting('app.event_answer_copy', true), '')::uuid;
+  _was text;
+  _source record;
+begin
+  -- An answer moved to another date or event is a new one there.
+  if tg_op = 'UPDATE' and (old.event_id, old.occurrence_date, old.user_id) = (new.event_id, new.occurrence_date, new.user_id) then
+    _was := old.status;
+    -- Only event_place_answers() and event_fill_spots() write a number, from inside a trigger.
+    if pg_catalog.pg_trigger_depth() > 1 and old.status = 'yes' and new.status = 'yes'
+       and new.waiting_order is distinct from old.waiting_order then
+      new.from_series := old.from_series;
+      return new;
+    end if;
+  end if;
+
+  perform public.event_date_lock(new.event_id, new.occurrence_date);
+
+  new.from_series := new.status = 'yes'
+    and (_write in ('series', 'convert')
+         or (_write = 'keep' and tg_op = 'INSERT' and pg_catalog.pg_trigger_depth() > 1));
+
+  -- Both save functions insert first and update on conflict. The update is the
+  -- real write, and refusing here would refuse saving the same answer again.
+  if tg_op = 'INSERT' and exists (
+    select 1 from public.rsvps r
+    where r.event_id = new.event_id and r.occurrence_date = new.occurrence_date and r.user_id = new.user_id
+  ) then
+    new.waiting_order := case when new.status = 'yes' then 0 end;
+    return new;
+  end if;
+
+  -- member_without_account_link_confirm() copies the member's answers to their account.
+  if tg_op = 'INSERT' and _copied_from is not null then
+    select r.waiting_order, r.from_series into _source
+    from public.rsvps r
+    join public.member_account_requests q
+      on q.org_id = r.org_id and q.member_id = r.user_id and q.account_id = new.user_id
+    where r.org_id = new.org_id and r.user_id = _copied_from and r.event_id = new.event_id
+      and r.occurrence_date = new.occurrence_date and r.status = new.status
+    limit 1;
+    if found then
+      new.waiting_order := _source.waiting_order;
+      new.from_series := _source.from_series;
+      return new;
+    end if;
+  end if;
+
+  if new.status = 'yes' and _was = 'yes' then
+    new.waiting_order := old.waiting_order;
+    -- For the rest of the transaction event_place_answers() still sees that this
+    -- was the person's own answer, so nobody chosen with them joins it.
+    if new.from_series and not old.from_series then
+      perform pg_catalog.set_config('app.event_answers_converted',
+        coalesce(pg_catalog.current_setting('app.event_answers_converted', true), '')
+          || pg_catalog.format('%s %s %s;', new.event_id, new.occurrence_date, new.user_id), true);
+    end if;
+    return new;
+  end if;
+
+  select * into _date from public.event_date_facts(new.event_id, new.occurrence_date);
+
+  if _date.reply_by <= pg_catalog.now()
+     and new.status in ('yes', 'maybe')
+     and _was is distinct from new.status and _was is distinct from 'yes'
+     and (new.user_id = auth.uid() and public.can_manage_event(new.event_id)) is not true then
+    raise exception 'replies are closed for this date' using errcode = 'RC001';
+  end if;
+
+  if _date.spot_limit is not null and not _date.is_held and new.status in ('yes', 'maybe') and _was is distinct from new.status then
+    raise exception 'the event does not fall on this date' using errcode = 'RC003';
+  end if;
+
+  new.waiting_order := case
+    when new.status <> 'yes' then null
+    when _date.spot_limit is null or not _date.rsvps_on then null
+    when _write = 'keep' and new.from_series then null
+    else 0
+  end;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvps_admit"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvps_admit"() IS 'Every answer passes here, on every write path. Overwrites waiting_order and from_series whatever the writer sent. An answer that stays Going keeps its spot or number; a new Going on a date with a limit gets 0, for event_place_answers(). Past the event''s reply_by raises RC001 for a new Going or Maybe, except a host''s own, and RC003 for a new or changed Going or Maybe on an event with a limit, for a date that is cancelled or the event no longer falls on. Reads app.event_series_write: series and convert mark an answer for every date, and keep, honoured only for an insert made inside a trigger, also skips the fit check. app.event_answer_copy skips both checks only when a member_account_requests row of the same org ties the two people. SECURITY DEFINER because it reads other people''s answers; everything is read for the row''s own event.';
 
 
 
@@ -10330,6 +11152,60 @@ ALTER FUNCTION "public"."rsvps_clear_words"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."rsvps_clear_words"() IS 'After an answer is cleared, by any path, deletes that person''s note and short answers for the date, and those of their household once nobody in it has an answer left. SECURITY DEFINER because it deletes rows of other people that no member can. The org is the rsvps row''s own, the household the profiles row''s in that org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvps_free_spots"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.event_fill_spots(old.event_id, old.occurrence_date);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvps_free_spots"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvps_free_spots"() IS 'After an answer leaves Going, or the waiting list, by any path, moves in whoever now fits. SECURITY DEFINER because event_fill_spots() is granted to nobody. The event and org_id are the row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvps_lock_date"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.event_date_lock(old.event_id, old.occurrence_date);
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvps_lock_date"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvps_lock_date"() IS 'Holds the date of an answer being deleted. SECURITY DEFINER because a member may not lock an events row. The event is the row''s own (org_id shared through the foreign key).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvps_place"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.event_place_answers(new.event_id, new.occurrence_date);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvps_place"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvps_place"() IS 'After a statement with a new Going, places everyone it left at 0: the first row''s call places them all. SECURITY DEFINER because event_place_answers() is granted to nobody. The event and org_id are the row''s own.';
 
 
 
@@ -13426,6 +14302,27 @@ COMMENT ON TABLE "public"."event_short_answers" IS 'Answers to short-answer ques
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_spot_notices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "recipient_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "claimed_at" timestamp with time zone,
+    "emailed_at" timestamp with time zone,
+    "attempted_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."event_spot_notices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_spot_notices" IS 'One email and push owed to recipient_id because profile_id moved in from a date''s waiting list. Written by event_fill_spots(), sent and settled by send-announcement-pushes on the service key. No client role reads or writes it.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."events" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "title" "text" NOT NULL,
@@ -13462,12 +14359,16 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "ask_childcare" boolean DEFAULT false NOT NULL,
     "show_attendee_list" boolean DEFAULT true NOT NULL,
     "ask_food_needs" boolean DEFAULT false NOT NULL,
+    "spot_limit" integer,
+    "reply_by" timestamp with time zone,
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
     CONSTRAINT "events_meeting_lead_minutes_check" CHECK ((("meeting_lead_minutes" >= 0) AND ("meeting_lead_minutes" <= 1440))),
     CONSTRAINT "events_others_limit_check" CHECK ((("others_limit" >= 1) AND ("others_limit" <= 9))),
     CONSTRAINT "events_recurrence_end_mode_check" CHECK (("recurrence_end_mode" = ANY (ARRAY['never'::"text", 'count'::"text", 'until'::"text"]))),
     CONSTRAINT "events_recurrence_frequency_check" CHECK (("recurrence_frequency" = ANY (ARRAY['daily'::"text", 'weekly'::"text", 'monthly'::"text", 'yearly'::"text"]))),
-    CONSTRAINT "events_reminder_days_before_check" CHECK (("reminder_days_before" = ANY (ARRAY[0, 1, 2, 7])))
+    CONSTRAINT "events_reminder_days_before_check" CHECK (("reminder_days_before" = ANY (ARRAY[0, 1, 2, 7]))),
+    CONSTRAINT "events_reply_by_check" CHECK ((("reply_by" IS NULL) OR (("series_id" IS NULL) AND ("recurrence_frequency" IS NULL) AND ("reply_by" < "start_time")))),
+    CONSTRAINT "events_spot_limit_check" CHECK ((("spot_limit" IS NULL) OR (("spot_limit" >= 1) AND ("series_id" IS NULL))))
 );
 
 
@@ -13511,6 +14412,14 @@ COMMENT ON COLUMN "public"."events"."show_attendee_list" IS 'Whether the group s
 
 
 COMMENT ON COLUMN "public"."events"."ask_food_needs" IS 'Ask each person for food needs with their answer. Read only from the row answers name: a series'' own row, never a date edited on its own.';
+
+
+
+COMMENT ON COLUMN "public"."events"."spot_limit" IS 'Most people who can be Going to one date, others coming included; null for no limit. On the row answers name: a series'' own row, for each of its dates, never a date edited on its own.';
+
+
+
+COMMENT ON COLUMN "public"."events"."reply_by" IS 'After this, a new Going or Maybe is refused and counts only go down. Only on an event that does not repeat.';
 
 
 
@@ -15031,7 +15940,10 @@ CREATE TABLE IF NOT EXISTS "public"."rsvps" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "occurrence_date" "date" NOT NULL,
-    CONSTRAINT "rsvps_status_check" CHECK (("status" = ANY (ARRAY['yes'::"text", 'no'::"text", 'maybe'::"text"])))
+    "waiting_order" integer,
+    "from_series" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "rsvps_status_check" CHECK (("status" = ANY (ARRAY['yes'::"text", 'no'::"text", 'maybe'::"text"]))),
+    CONSTRAINT "rsvps_waiting_order_check" CHECK ((("waiting_order" IS NULL) OR (("waiting_order" >= 0) AND ("status" = 'yes'::"text"))))
 );
 
 
@@ -15039,6 +15951,14 @@ ALTER TABLE "public"."rsvps" OWNER TO "postgres";
 
 
 COMMENT ON COLUMN "public"."rsvps"."occurrence_date" IS 'The calendar day, in the church''s zone, of the date this reply answers; for a date edited on its own, the day it stood on in the series, on the series'' event_id. Keyed like event_reminder_passes.';
+
+
+
+COMMENT ON COLUMN "public"."rsvps"."waiting_order" IS 'Null for an answer that has its spot or is not Going. Otherwise where it stands on the date''s waiting list, lowest first; everyone on one answer shares a number. 0 means not placed yet, and exists only inside a statement. Written by the triggers only: what a writer sends is ignored.';
+
+
+
+COMMENT ON COLUMN "public"."rsvps"."from_series" IS 'The answer was filled in from an answer for every date. Written by rsvps_admit() only: what a writer sends is ignored.';
 
 
 
@@ -15935,6 +16855,11 @@ ALTER TABLE ONLY "public"."event_short_answers"
 
 ALTER TABLE ONLY "public"."event_short_answers"
     ADD CONSTRAINT "event_short_answers_writer_key" UNIQUE ("question_id", "occurrence_date", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_spot_notices"
+    ADD CONSTRAINT "event_spot_notices_pkey" PRIMARY KEY ("id");
 
 
 
@@ -16944,6 +17869,26 @@ CREATE INDEX "event_short_answers_profile_id_idx" ON "public"."event_short_answe
 
 
 
+CREATE INDEX "event_spot_notices_event_idx" ON "public"."event_spot_notices" USING "btree" ("event_id", "org_id");
+
+
+
+CREATE INDEX "event_spot_notices_org_idx" ON "public"."event_spot_notices" USING "btree" ("org_id", "created_at");
+
+
+
+CREATE INDEX "event_spot_notices_profile_idx" ON "public"."event_spot_notices" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "event_spot_notices_recipient_idx" ON "public"."event_spot_notices" USING "btree" ("recipient_id", "org_id");
+
+
+
+CREATE UNIQUE INDEX "event_spot_notices_unsent_key" ON "public"."event_spot_notices" USING "btree" ("event_id", "occurrence_date", "profile_id", "recipient_id") WHERE ("attempted_at" IS NULL);
+
+
+
 CREATE INDEX "events_calendar_id_idx" ON "public"."events" USING "btree" ("calendar_id");
 
 
@@ -17460,6 +18405,10 @@ CREATE INDEX "rsvps_user_id_idx" ON "public"."rsvps" USING "btree" ("user_id");
 
 
 
+CREATE INDEX "rsvps_waiting_idx" ON "public"."rsvps" USING "btree" ("event_id", "occurrence_date", "waiting_order") WHERE ("waiting_order" IS NOT NULL);
+
+
+
 CREATE INDEX "serving_broadcasts_org_id_idx" ON "public"."serving_broadcasts" USING "btree" ("org_id");
 
 
@@ -17765,6 +18714,14 @@ CREATE OR REPLACE TRIGGER "event_answer_counts_check" BEFORE INSERT OR UPDATE ON
 
 
 
+CREATE OR REPLACE TRIGGER "event_answer_counts_free_spots_on_delete" AFTER DELETE ON "public"."event_answer_counts" FOR EACH ROW WHEN ((("old"."others_adults" + "old"."others_kids") > 0)) EXECUTE FUNCTION "public"."rsvps_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "event_answer_counts_free_spots_on_update" AFTER UPDATE ON "public"."event_answer_counts" FOR EACH ROW WHEN ((("new"."others_adults" + "new"."others_kids") < ("old"."others_adults" + "old"."others_kids"))) EXECUTE FUNCTION "public"."rsvps_free_spots"();
+
+
+
 CREATE OR REPLACE TRIGGER "event_answer_counts_trim_choices" AFTER UPDATE ON "public"."event_answer_counts" FOR EACH ROW WHEN ((("new"."others_adults" + "new"."others_kids") < ("old"."others_adults" + "old"."others_kids"))) EXECUTE FUNCTION "public"."event_answer_counts_trim_choices"();
 
 
@@ -17774,6 +18731,18 @@ CREATE OR REPLACE TRIGGER "event_question_choices_lock" BEFORE DELETE ON "public
 
 
 CREATE OR REPLACE TRIGGER "event_questions_lock" BEFORE UPDATE ON "public"."event_questions" FOR EACH ROW WHEN ((("new"."kind" <> "old"."kind") OR ("new"."is_required" AND (NOT "old"."is_required")))) EXECUTE FUNCTION "public"."event_questions_lock"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_free_spots_on_delete" AFTER DELETE ON "public"."events" FOR EACH ROW WHEN (("old"."series_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_free_spots_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN (("new"."series_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_free_spots_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN (((((((((((("old"."spot_limit" IS DISTINCT FROM "new"."spot_limit") OR ("old"."is_rsvp_enabled" IS DISTINCT FROM "new"."is_rsvp_enabled")) OR ("old"."ask_head_counts" IS DISTINCT FROM "new"."ask_head_counts")) OR ("old"."allow_others" IS DISTINCT FROM "new"."allow_others")) OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."is_cancelled" IS DISTINCT FROM "new"."is_cancelled")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until"))) EXECUTE FUNCTION "public"."events_free_spots"();
 
 
 
@@ -17850,6 +18819,10 @@ CREATE OR REPLACE TRIGGER "group_members_leave_teams" AFTER DELETE OR UPDATE OF 
 
 
 CREATE OR REPLACE TRIGGER "group_members_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_group_member"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_members_spots" AFTER INSERT OR DELETE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_free_spots"();
 
 
 
@@ -17953,6 +18926,10 @@ CREATE OR REPLACE TRIGGER "profiles_settle_counts_on_update" AFTER UPDATE OF "fa
 
 
 
+CREATE OR REPLACE TRIGGER "profiles_spots_on_update" AFTER UPDATE OF "role", "family_id" ON "public"."profiles" FOR EACH ROW WHEN (((("old"."role" = 'pending'::"text") IS DISTINCT FROM ("new"."role" = 'pending'::"text")) OR ("old"."family_id" IS DISTINCT FROM "new"."family_id"))) EXECUTE FUNCTION "public"."profiles_free_spots"();
+
+
+
 CREATE OR REPLACE TRIGGER "profiles_touch_updated_at" BEFORE UPDATE ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."touch_updated_at"();
 
 
@@ -18033,7 +19010,27 @@ CREATE OR REPLACE TRIGGER "reported_messages_queue_photo_cleanup" BEFORE DELETE 
 
 
 
+CREATE OR REPLACE TRIGGER "rsvps_admit" BEFORE INSERT OR UPDATE ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."rsvps_admit"();
+
+
+
 CREATE OR REPLACE TRIGGER "rsvps_clear_words" AFTER DELETE ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."rsvps_clear_words"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_delete" AFTER DELETE ON "public"."rsvps" FOR EACH ROW WHEN (("old"."status" = 'yes'::"text")) EXECUTE FUNCTION "public"."rsvps_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_update" AFTER UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((("old"."status" = 'yes'::"text") AND (("new"."status" <> 'yes'::"text") OR ((("old"."event_id" IS DISTINCT FROM "new"."event_id") OR ("old"."occurrence_date" IS DISTINCT FROM "new"."occurrence_date")) OR ("old"."user_id" IS DISTINCT FROM "new"."user_id"))))) EXECUTE FUNCTION "public"."rsvps_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_lock_date" BEFORE DELETE ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."rsvps_lock_date"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_place" AFTER INSERT OR UPDATE ON "public"."rsvps" FOR EACH ROW WHEN (("new"."waiting_order" = 0)) EXECUTE FUNCTION "public"."rsvps_place"();
 
 
 
@@ -18588,6 +19585,26 @@ ALTER TABLE ONLY "public"."event_short_answers"
 
 ALTER TABLE ONLY "public"."event_short_answers"
     ADD CONSTRAINT "event_short_answers_question_fkey" FOREIGN KEY ("question_id", "event_id", "org_id") REFERENCES "public"."event_questions"("id", "event_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_spot_notices"
+    ADD CONSTRAINT "event_spot_notices_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_spot_notices"
+    ADD CONSTRAINT "event_spot_notices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_spot_notices"
+    ADD CONSTRAINT "event_spot_notices_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_spot_notices"
+    ADD CONSTRAINT "event_spot_notices_recipient_fkey" FOREIGN KEY ("recipient_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -20875,6 +21892,9 @@ ALTER TABLE "public"."event_reminder_sends" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_short_answers" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_spot_notices" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."events" ENABLE ROW LEVEL SECURITY;
 
 
@@ -21061,6 +22081,10 @@ CREATE POLICY "org isolation" ON "public"."event_reminder_sends" AS RESTRICTIVE 
 
 
 CREATE POLICY "org isolation" ON "public"."event_short_answers" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_spot_notices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -21866,6 +22890,12 @@ GRANT ALL ON FUNCTION "public"."event_answered_questions"("_event_id" "uuid") TO
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_attendee_choices"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
@@ -21883,9 +22913,39 @@ GRANT ALL ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occur
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_fill_person_dates"("_org_id" "uuid", "_profile_id" "uuid", "_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_fill_person_dates"("_org_id" "uuid", "_profile_id" "uuid", "_group_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_fill_spots"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_fill_spots"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
 
 
@@ -21921,6 +22981,11 @@ GRANT ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) T
 REVOKE ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_place_answers"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_place_answers"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
 
 
@@ -21961,8 +23026,39 @@ GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" 
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "date", "_to" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "date", "_to" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "date", "_to" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_words_settle"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_family_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_free_spots"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_free_spots"() TO "service_role";
 
 
 
@@ -22101,6 +23197,11 @@ GRANT ALL ON FUNCTION "public"."group_member_without_account_rename"("_group_id"
 REVOKE ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."group_members_free_spots"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_members_free_spots"() TO "service_role";
 
 
 
@@ -22443,6 +23544,12 @@ GRANT ALL ON FUNCTION "public"."my_household_profile_ids"("_group_id" "uuid") TO
 
 
 
+REVOKE ALL ON FUNCTION "public"."my_waiting_positions"("_event_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_waiting_positions"("_event_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."my_waiting_positions"("_event_ids" "uuid"[]) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."named_group_members"("_profile_id" "uuid", "_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."named_group_members"("_profile_id" "uuid", "_group_id" "uuid") TO "service_role";
 
@@ -22554,6 +23661,11 @@ GRANT ALL ON FUNCTION "public"."profiles_clear_words"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."profiles_email_by_owner_or_admin"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profiles_email_by_owner_or_admin"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profiles_free_spots"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_free_spots"() TO "service_role";
 
 
 
@@ -22937,8 +24049,28 @@ GRANT ALL ON FUNCTION "public"."rsvp_set_for"("_event_id" "uuid", "_occurrence_d
 
 
 
+REVOKE ALL ON FUNCTION "public"."rsvps_admit"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvps_admit"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."rsvps_clear_words"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rsvps_clear_words"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."rsvps_free_spots"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvps_free_spots"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."rsvps_lock_date"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvps_lock_date"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."rsvps_place"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvps_place"() TO "service_role";
 
 
 
@@ -23434,6 +24566,10 @@ GRANT ALL ON TABLE "public"."event_reminder_sends" TO "service_role";
 
 GRANT ALL ON TABLE "public"."event_short_answers" TO "service_role";
 GRANT SELECT ON TABLE "public"."event_short_answers" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."event_spot_notices" TO "service_role";
 
 
 
