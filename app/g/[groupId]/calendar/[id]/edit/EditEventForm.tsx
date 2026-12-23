@@ -44,8 +44,9 @@ import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import type { HeadCountSettings } from "@/lib/events/headCounts";
+import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { countUpcomingOccurrences, occurrenceEndTime } from "@/lib/recurrence";
-import { formatEventDate, isoToLocalInput } from "@/lib/time/zone";
+import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
 import {
   DELETE_QUESTION_FAILED,
@@ -382,7 +383,14 @@ export function EditEventForm({
     }
 
     toast.success("Event saved.");
-    router.replace(detailHref);
+    if (isRecurringSeries && occurrenceISO && timeChanges.start_time) {
+      // The date the form was opened for has moved with the series, and its old day may no longer be one of the dates.
+      const movedTo = localToUTCISO(startTime, timeZone);
+      const isHeld = seriesHeldOn({ ...event, start_time: timeChanges.start_time }, movedTo, timeZone);
+      router.replace(groupPath(groupId, `/calendar/${eventId}${isHeld ? `?occurrence=${encodeURIComponent(movedTo)}` : ""}`));
+    } else {
+      router.replace(detailHref);
+    }
     router.refresh();
   };
 

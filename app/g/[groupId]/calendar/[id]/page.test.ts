@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { AttendeeLists } from "@/lib/events/attendees";
 import type { EventHosts } from "@/lib/events/coHosts";
+import { addRecurrenceInterval } from "@/lib/recurrence";
 
 type Result = { data: unknown; error: { code: string; message: string } | null };
 
@@ -219,7 +220,7 @@ async function replyProps(id: string, occurrence?: string) {
 // A weekly series of Sunday mornings in New York, with the 8 days-out Sunday
 // moved to Monday evening on its own.
 const SERIES_START = new Date(Date.now() + 86400000);
-const SUNDAY = new Date(SERIES_START.getTime() + 7 * 86400000).toISOString();
+const SUNDAY = addRecurrenceInterval(SERIES_START.toISOString(), "weekly", 1, "America/New_York");
 const SERIES = {
   ...EVENT,
   id: "s1",
@@ -623,6 +624,7 @@ describe("EventDetailPage reply date", () => {
   });
 
   it("leaves a late-evening date alone when the edited row is on the next day in the church's zone", async () => {
+    events.s1 = { ...SERIES, start_time: LATE_EVENING };
     edited = { data: [{ id: "x1", series_occurrence_date: "2030-01-06T15:00:00.000Z" }], error: null };
     await expect(render("s1", LATE_EVENING)).resolves.toBeDefined();
   });
@@ -631,6 +633,14 @@ describe("EventDetailPage reply date", () => {
     edited = { data: [{ id: "x1", series_occurrence_date: SERIES_START.toISOString() }], error: null };
     expect(await replyProps("s1", SUNDAY)).toMatchObject({ eventId: "s1", occurrenceDate: SUNDAY_DAY });
     expect(replyFilter).not.toContain("x1");
+  });
+
+  it("has no page for a date that was cancelled, or that the series no longer falls on", async () => {
+    edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY, is_cancelled: true }], error: null };
+    await expect(render("s1", SUNDAY)).rejects.toThrow("not found");
+    await expect(render("s1", addRecurrenceInterval(SUNDAY, "weekly", 1, "America/New_York"))).resolves.toBeDefined();
+    edited = { data: [], error: null };
+    await expect(render("s1", addRecurrenceInterval(SUNDAY, "daily", 1, "America/New_York"))).rejects.toThrow("not found");
   });
 
   it("shows the replies as unavailable when the series' edited dates can't be read", async () => {
@@ -903,6 +913,20 @@ describe("EventDetailPage what people say with an answer", () => {
       edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
       await expect(opened("s1", { occurrence: SUNDAY, reply: "no" })).rejects.toThrow("redirect /g/g1/calendar/x1?reply=no");
       await expect(opened("s1", { occurrence: SUNDAY, for: SAM })).rejects.toThrow(`redirect /g/g1/calendar/x1?for=${SAM}`);
+    });
+
+    it("gives no answer block to save in on a date cancelled or moved off the schedule since", async () => {
+      edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY, is_cancelled: true }], error: null };
+      await expect(opened("s1", { occurrence: SUNDAY, reply: "yes" })).rejects.toThrow("not found");
+      edited = { data: [], error: null };
+      const monday = addRecurrenceInterval(SUNDAY, "daily", 1, "America/New_York");
+      await expect(opened("s1", { occurrence: monday, reply: "yes" })).rejects.toThrow("not found");
+      expect(answer(await opened("s1", { occurrence: SUNDAY, reply: "yes" }))).toMatchObject({ linkReply: "yes" });
+    });
+
+    it("drops the answer when a series opens on its first date and that one is cancelled", async () => {
+      edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time, is_cancelled: true }], error: null };
+      expect(answer(await opened("s1", { reply: "yes" }))).toMatchObject({ linkReply: null });
     });
 
     it("saves nothing itself, and gives no answer block on a date that takes none", async () => {

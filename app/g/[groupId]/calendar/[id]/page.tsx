@@ -66,6 +66,7 @@ import {
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { getEventChatOpen } from "@/lib/messages/web";
+import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -148,7 +149,7 @@ export default async function EventDetailPage({
   const group = await requireActiveGroup(groupId);
   const lecturesHref = groupPath(group.id, "/lectures");
   const { occurrence, [ANSWER_PARAM]: answer, [REPLY_PARAM]: reply, [FOR_PARAM]: askedFor } = await searchParams;
-  const linkReply = linkAnswer(reply);
+  let linkReply = linkAnswer(reply);
   const linkFor = linkPeople(askedFor);
   const goingPicked = answer === "yes";
   const everyDatePicked = answer === EVERY_DATE_ANSWER;
@@ -176,6 +177,7 @@ export default async function EventDetailPage({
   // start/end times to that occurrence's date while preserving the event duration.
   let displayStartTime = event.start_time;
   let displayEndTime = event.end_time;
+  let dateAsked = false;
 
   if (occurrence && event.recurrence_frequency && !event.series_id) {
     try {
@@ -183,6 +185,7 @@ export default async function EventDetailPage({
       const parsedOccurrence = new Date(occurrenceISO);
       if (!isNaN(parsedOccurrence.getTime())) {
         displayStartTime = occurrenceISO;
+        dateAsked = true;
         if (event.end_time) {
           const duration =
             new Date(event.end_time).getTime() - new Date(event.start_time).getTime();
@@ -206,14 +209,13 @@ export default async function EventDetailPage({
     const day = dayKey(displayStartTime, timeZone);
     const { data: edited, error: editedError } = await supabase
       .from("events")
-      .select("id, series_occurrence_date")
+      .select("id, series_occurrence_date, is_cancelled")
       .eq("series_id", event.id)
       .eq("group_id", group.id)
-      .eq("is_cancelled", false)
       .order("created_at")
       .order("id");
     const match = (edited ?? []).find(
-      (e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
+      (e) => !e.is_cancelled && e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
     );
     if (match) {
       const page = groupPath(group.id, `/calendar/${match.id}`);
@@ -224,6 +226,17 @@ export default async function EventDetailPage({
     if (editedError) {
       logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
+    } else {
+      const cancelledDays = new Set(
+        (edited ?? []).flatMap((e) =>
+          e.is_cancelled && e.series_occurrence_date ? [dayKey(e.series_occurrence_date, timeZone)] : [],
+        ),
+      );
+      if (!seriesHeldOn(event, displayStartTime, timeZone, cancelledDays)) {
+        if (dateAsked) notFound();
+        // The series' own page still opens when its first date is cancelled, but a link must not answer that date.
+        linkReply = null;
+      }
     }
   }
 
