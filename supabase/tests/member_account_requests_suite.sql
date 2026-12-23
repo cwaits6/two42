@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(144);
+select plan(163);
 
 do $$
 declare
@@ -46,6 +46,10 @@ declare
   question uuid;
   choice uuid;
   weekly uuid;
+  both_host uuid;
+  made uuid;
+  away uuid;
+  other_church uuid;
 begin
   org_a := public.provision_organization('Member Account Org A', 'owner-a@macct.example.test');
   org_b := public.provision_organization('Member Account Org B', 'owner-b@macct.example.test');
@@ -81,7 +85,7 @@ begin
   insert into public.group_members (org_id, group_id, profile_id, role) values
     (org_a, g1, lena, 'leader'), (org_a, g1, mona, 'member'), (org_a, g1, pat, 'member'),
     (org_a, g2, otto, 'leader'), (org_a, g1, leo, 'leader'), (org_a, g2, leo, 'leader'),
-    (org_b, gb, owner_b, 'leader');
+    (org_b, gb, owner_b, 'leader'), (org_b, gb, bea, 'member');
   insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
     values (org_a, g1, mona, 'members');
 
@@ -129,6 +133,24 @@ begin
     select org_a, weekly, question, choice, d, ned from unnest(array['2030-01-06', '2030-01-13']::date[]) d
     union all select org_a, weekly, question, choice, '2030-01-06', lena;
 
+  -- Ned co-hosts four events: the weekly one, one Pat co-hosts too, one Pat made,
+  -- and one in group two, where Pat is not a member. Each place has its own
+  -- time, because now() is the same for the whole transaction.
+  insert into public.events (org_id, group_id, title, start_time, created_by)
+    values (org_a, g1, 'Both co-host', '2030-01-07 10:00Z', lena) returning id into both_host;
+  insert into public.events (org_id, group_id, title, start_time, created_by)
+    values (org_a, g1, 'Pat made', '2030-01-08 10:00Z', pat) returning id into made;
+  insert into public.events (org_id, group_id, title, start_time, created_by)
+    values (org_a, g2, 'Away', '2030-01-09 10:00Z', otto) returning id into away;
+  insert into public.events (org_id, group_id, title, start_time, created_by)
+    values (org_b, gb, 'Other church', '2030-01-10 10:00Z', owner_b) returning id into other_church;
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id, created_at) values
+    (org_a, weekly, g1, mona, '2029-12-01Z'), (org_a, weekly, g1, ned, '2029-12-02Z'), (org_a, weekly, g1, leo, '2029-12-03Z'),
+    (org_a, both_host, g1, ned, '2029-12-01Z'), (org_a, both_host, g1, mona, '2029-12-02Z'), (org_a, both_host, g1, pat, '2029-12-03Z'),
+    (org_a, made, g1, ned, '2029-12-01Z'), (org_a, made, g1, mona, '2029-12-02Z'),
+    (org_a, away, g2, ned, '2029-12-01Z'),
+    (org_b, other_church, gb, bea, '2029-12-01Z');
+
   insert into public.group_labels (org_id, group_id, name) values (org_a, g1, 'Newcomer') returning id into label;
   select gm.id into ned_g1 from public.group_members gm where gm.group_id = g1 and gm.profile_id = ned;
   insert into public.group_member_labels (org_id, group_id, group_member_id, label_id)
@@ -153,6 +175,10 @@ begin
   perform set_config('ma.ushers', ushers::text, true);
   perform set_config('ma.alone', alone::text, true);
   perform set_config('ma.shared', shared::text, true);
+  perform set_config('ma.weekly', weekly::text, true);
+  perform set_config('ma.both', both_host::text, true);
+  perform set_config('ma.made', made::text, true);
+  perform set_config('ma.away', away::text, true);
 end $$;
 
 create function pg_temp.id(_name text) returns uuid language sql stable as $$
@@ -307,8 +333,30 @@ create function pg_temp.holdings(_who text) returns text language sql stable as 
     'groups:' || (select count(*) from public.group_members where profile_id = pg_temp.id(_who)),
     'teams:' || (select count(*) from public.team_members where profile_id = pg_temp.id(_who)),
     'dates:' || (select count(*) from public.serving_signup_attendees where profile_id = pg_temp.id(_who)),
-    'booked:' || (select count(*) from public.serving_signups where created_by = pg_temp.id(_who)));
+    'booked:' || (select count(*) from public.serving_signups where created_by = pg_temp.id(_who)),
+    'co-hosts:' || (select count(*) from public.event_hosts where profile_id = pg_temp.id(_who)));
 $$;
+
+-- An event's co-hosts in the order they are shown.
+create function pg_temp.co_hosts(_event text) returns uuid[] language sql stable as $$
+  select array_agg(profile_id order by created_at, profile_id) from public.event_hosts where event_id = pg_temp.id(_event);
+$$;
+
+-- Every co-host place in both churches, or every one that is neither Ned's nor Pat's.
+create function pg_temp.places(_others_only boolean default false) returns text language sql stable as $$
+  select string_agg(h::text, ' ' order by h.event_id, h.profile_id) from public.event_hosts h
+  where not _others_only or h.profile_id not in (pg_temp.id('ned'), pg_temp.id('pat'));
+$$;
+
+-- What _who may do to an event: can_manage_event(), then can_delete_event().
+create function pg_temp.event_rights(_who text, _event text) returns text language plpgsql as $$
+declare r text;
+begin
+  perform pg_temp.enter(_who);
+  select row(public.can_manage_event(pg_temp.id(_event)), public.can_delete_event(pg_temp.id(_event)))::text into r;
+  set local role none;
+  return r;
+end $$;
 
 create function pg_temp.requests() returns bigint language sql stable as $$
   select count(*) from public.member_account_requests where org_id = pg_temp.id('org_a');
@@ -608,6 +656,8 @@ select is(pg_temp.requests(), 1::bigint, 'no refusal leaves a request behind');
 -- ── A link request moves nothing ────────────────────────────────────────────
 select set_config('ma.ned_before', pg_temp.holdings('ned'), true);
 select set_config('ma.pat_before', pg_temp.holdings('pat'), true);
+select set_config('ma.places_before', pg_temp.places(), true);
+select set_config('ma.others_before', pg_temp.places(true), true);
 select is(pg_temp.try('owner_a', pg_temp.link_sql('g1', 'ned', 'quin', 'l-admin')), 'rows:1',
   'a church admin can ask');
 select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'pat', 'l-first'), true), 'rows:1',
@@ -666,6 +716,7 @@ update public.member_account_requests set expires_at = now() + interval '7 days'
 
 select is(pg_temp.holdings('ned'), current_setting('ma.ned_before'), 'no refusal moved anything off the member');
 select is(pg_temp.holdings('pat'), current_setting('ma.pat_before'), 'or onto the account');
+select is(pg_temp.places(), current_setting('ma.places_before'), 'and asking, a refusal and an expired link leave every co-host in place');
 
 -- ── Declining ───────────────────────────────────────────────────────────────
 select is(
@@ -673,6 +724,7 @@ select is(
   'rows:1', 'the account holder can decline');
 select is(pg_temp.try('pat', pg_temp.confirm_sql('l-first')), 'ML001', 'a declined link cannot be confirmed afterwards');
 select is(pg_temp.holdings('ned'), current_setting('ma.ned_before'), 'declining moves nothing');
+select is(pg_temp.places(), current_setting('ma.places_before'), 'and leaves every co-host in place');
 
 -- ── Confirming ──────────────────────────────────────────────────────────────
 select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'pat', 'l-old'), true), 'rows:1', 'the leader asks again');
@@ -731,6 +783,46 @@ select is(
 select is(
   (select array_agg(a.occurrence_date) from public.event_choice_answers a where a.profile_id = pg_temp.id('pat')),
   array['2030-01-06'::date], 'and so does its choice');
+
+-- ── Co-host places ──────────────────────────────────────────────────────────
+select is(pg_temp.co_hosts('weekly'), array[pg_temp.id('mona'), pg_temp.id('pat'), pg_temp.id('leo')],
+  'the account co-hosts the repeating event in the member''s place');
+select is(
+  (select created_at from public.event_hosts where event_id = pg_temp.id('weekly') and profile_id = pg_temp.id('pat')),
+  '2029-12-02Z'::timestamptz, 'which keeps the time the member became a co-host');
+select is(pg_temp.co_hosts('both'), array[pg_temp.id('mona'), pg_temp.id('pat')],
+  'where both were co-hosts the account is one once, in its own place');
+select is(
+  (select created_at from public.event_hosts where event_id = pg_temp.id('both') and profile_id = pg_temp.id('pat')),
+  '2029-12-03Z'::timestamptz, 'which keeps its own time');
+select is(pg_temp.co_hosts('made'), array[pg_temp.id('mona')],
+  'an event the account made does not list its maker as a co-host');
+select is((select created_by from public.events where id = pg_temp.id('made')), pg_temp.id('pat'),
+  'and the account is still who made it');
+select is(pg_temp.co_hosts('away'), array[pg_temp.id('pat')],
+  'the account co-hosts the event in the group only the member was in');
+select is(pg_temp.places(true), current_setting('ma.others_before'),
+  'nobody else''s place changes, in this church or another');
+
+select is(pg_temp.event_rights('pat', 'weekly'), '(t,f)', 'the account edits the repeating event and cannot delete it');
+select is(pg_temp.event_rights('pat', 'away'), '(t,f)', 'nor the event in the other group');
+select is(pg_temp.event_rights('pat', 'made'), '(t,t)', 'and still does both with the event they made');
+select is(pg_temp.try('pat', format('update public.events set title = %L where id = %L', 'Saved', pg_temp.id(e))), 'rows:1',
+  'the account saves a change to the event: ' || e)
+from unnest(array['weekly', 'away']) e;
+select is(pg_temp.try('pat', format(
+  'insert into public.events (org_id, group_id, title, start_time, series_id, series_occurrence_date) values (%L, %L, %L, %L, %L, %L)',
+  pg_temp.id('org_a'), pg_temp.id('g1'), 'One date', '2030-01-13 11:00Z', pg_temp.id('weekly'), '2030-01-13 10:00Z')), 'rows:1',
+  'and saves one date of the repeating event');
+select is(pg_temp.try('pat', format('delete from public.events where id = %L', pg_temp.id('weekly'))), 'rows:0',
+  'but deletes nothing');
+select is(pg_temp.try('pat', format(
+  'insert into public.event_hosts (org_id, event_id, group_id, profile_id) values (%L, %L, %L, %L)',
+  pg_temp.id('org_a'), pg_temp.id('weekly'), pg_temp.id('g1'), pg_temp.id('lena'))), '42501',
+  'adds no co-host');
+select is(pg_temp.try('pat', format('delete from public.event_hosts where event_id = %L and profile_id = %L',
+  pg_temp.id('weekly'), pg_temp.id('mona'))), 'rows:0', 'and removes none');
+
 select is(pg_temp.try('pat', pg_temp.confirm_sql('l-second')), 'ML001', 'a confirmed link cannot be used again');
 select is(
   (select count(*) from public.member_account_requests where kind = 'link'), 0::bigint,

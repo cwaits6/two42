@@ -356,7 +356,7 @@ On a date with a spot limit, an answer that waits is an ordinary `rsvps` row
 under that same policy, so with the setting off a member reads none but their
 own household's. `my_waiting_positions()` gives them their household's numbers
 and `event_spots()` the spots taken and the size of the list, never a name
-(`20261231160000_event_spots.sql`, `supabase/tests/event_spots_suite.sql`).
+(`20261231180000_event_spots.sql`, `supabase/tests/event_spots_suite.sql`).
 `waiting_order` is written by triggers alone: what a client sends is ignored.
 What people say with an answer is narrower still
 (`20261231140000_event_questions_and_notes.sql`,
@@ -643,7 +643,7 @@ the cut-over.
 
 ### Moved-in notices
 
-`event_spot_notices` (`20261231160000_event_spots.sql`) holds one row for each
+`event_spot_notices` (`20261231180000_event_spots.sql`) holds one row for each
 person moved in from a waiting list and each person to tell. It is built the
 same way: `org_id` with the fail-closed default, the restrictive isolation
 floor, composite foreign keys to `events` and `profiles` that cascade, and **no

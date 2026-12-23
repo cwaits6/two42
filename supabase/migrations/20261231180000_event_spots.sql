@@ -1476,6 +1476,17 @@ begin
   join unnest(_moved_events, _moved_dates) as moved (event_id, occurrence_date) using (event_id, occurrence_date)
   where a.org_id = _org and a.profile_id = _member;
 
+  -- created_at orders the hosts, so the account takes the member's place. The
+  -- person who made an event has no row here; the policy that says so doesn't
+  -- apply to this function.
+  insert into public.event_hosts (org_id, event_id, group_id, profile_id, created_at)
+  select _org, h.event_id, h.group_id, _account, h.created_at
+  from public.event_hosts h
+  join public.events e on e.id = h.event_id and e.org_id = _org
+  where h.org_id = _org and h.profile_id = _member
+    and e.created_by is distinct from _account
+  on conflict on constraint event_hosts_pkey do nothing;
+
   insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
   select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
   from public.class_teachers t
