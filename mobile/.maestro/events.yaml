@@ -454,7 +454,13 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - assertVisible: "Going to every date: You"
-      - assertVisible: "From your answer for every date"
+      - scrollUntilVisible:
+          element:
+            text: "From your answer for every date"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
       - takeScreenshot: ${SHOT}-every-4-saved
       - tapOn:
           id: "BackButton"
