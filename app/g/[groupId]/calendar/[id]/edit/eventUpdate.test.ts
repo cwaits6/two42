@@ -188,6 +188,16 @@ describe("oneDateTimes", () => {
       end_time: "2027-11-07T07:30:00.000Z",
     });
   });
+
+  it("keeps a typed end in a repeat shorter than an hour", () => {
+    const second = "2027-04-03T15:05:00.000Z";
+    const autumn = { start_time: second, end_time: "2027-04-03T15:10:00.000Z" };
+    const at = { start: "2027-04-04T01:35", end: "2027-04-04T01:40", startAt: second, endAt: autumn.end_time };
+    expect(oneDateTimes({ ...at, end: "2027-04-04T01:50" }, at, at.end, "Australia/Lord_Howe", autumn, second)).toEqual({
+      start_time: second,
+      end_time: "2027-04-03T15:20:00.000Z",
+    });
+  });
 });
 
 describe("rebase", () => {

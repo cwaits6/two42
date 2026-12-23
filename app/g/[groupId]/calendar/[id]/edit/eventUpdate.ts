@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { occurrenceEndTime } from "@/lib/recurrence";
-import { isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
+import { isoToLocalInput, localToUTCISO, localToUTCISOAfter } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 
 type Times = { start: string; end: string };
@@ -48,9 +48,10 @@ export function everyDateTimeChanges(
   const instant = (typed: string, changed: boolean, stored: string | null | undefined) =>
     new Date(!changed && stored ? stored : localToUTCISO(typed, timeZone)).getTime();
   const elapsed = (end: string) => {
-    const length = instant(end, endChanged, loaded.endAt) - instant(values.start, startChanged, loaded.startAt);
-    // The form only takes a later end, so this is a typed end in the repeated autumn hour read as its first.
-    return length > 0 ? length : length + 3_600_000;
+    const from = instant(values.start, startChanged, loaded.startAt);
+    const to = instant(end, endChanged, loaded.endAt);
+    // The form only takes a later end, so an earlier instant is a typed end in an autumn repeat read as its first.
+    return (to > from ? to : Date.parse(localToUTCISOAfter(end, timeZone, from))) - from;
   };
   return {
     ...(startChanged ? { start_time: startTime } : {}),

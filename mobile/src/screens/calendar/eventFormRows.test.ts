@@ -319,6 +319,15 @@ describe("Edit event", () => {
       const autumn = { ...series, start_time: second, end_time: "2027-11-07T07:20:00.000Z" };
       expect(save({ end: "2027-11-07T01:30" }, autumn, second)).toEqual([second, "2027-11-07T07:30:00.000Z"]);
     });
+
+    it("keep a typed end in a repeat shorter than an hour", () => {
+      const second = "2027-04-03T15:05:00.000Z";
+      const autumn = { ...series, start_time: second, end_time: "2027-04-03T15:10:00.000Z" };
+      const zone = "Australia/Lord_Howe";
+      const initial = editEventValues(autumn, loadedTimes(autumn, second, zone), null, zone);
+      const row = dateOnlyRow(autumn, second, { ...initial, end: "2027-04-04T01:50" }, "g1", zone);
+      expect(row.end_time).toBe("2027-04-03T15:20:00.000Z");
+    });
   });
 
   it("checks the meeting only when it is saved", () => {

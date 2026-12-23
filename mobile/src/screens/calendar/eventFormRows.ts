@@ -11,7 +11,7 @@ import { meetingFieldErrors } from "@/shared/meetingFields";
 import { questionsChanged, type EventQuestion } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
 import { NO_SPOT_DRAFT, spotColumns, spotDraftOf, spotErrors, type SpotDraft, type SpotSettings } from "@/shared/spots";
-import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
+import { isoToLocalInput, localToUTCISO, localToUTCISOAfter } from "@/shared/zone";
 
 export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
 export type RecurrenceEndMode = "never" | "count" | "until";
@@ -390,8 +390,8 @@ function dateOnlyTimes(
   if (!startChanged && !endChanged) return { start_time: start, end_time: storedEnd };
   if (!values.end) return { start_time: start, end_time: null };
   const end = !endChanged && ownEnd && storedEnd ? storedEnd : localToUTCISO(values.end, zone);
-  // The form only takes a later end, so an earlier instant is a typed end in the repeated autumn hour read as its first.
-  const later = Date.parse(end) > Date.parse(start) ? end : new Date(Date.parse(end) + 3_600_000).toISOString();
+  // The form only takes a later end, so an earlier instant is a typed end in an autumn repeat read as its first.
+  const later = Date.parse(end) > Date.parse(start) ? end : localToUTCISOAfter(values.end, zone, Date.parse(start));
   return { start_time: start, end_time: later };
 }
 

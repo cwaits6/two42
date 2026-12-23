@@ -626,18 +626,22 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         // A date asked for by name is that date or nothing: once cancelled, another date would
         // take its replies and calendar export.
         const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
+        const showing = (date: Event) => {
+          const day = dayKey(date.start_time, viewer.timeZone);
+          const replacement = editedRows.find(
+            (row) =>
+              !row.is_cancelled &&
+              row.series_occurrence_date &&
+              dayKey(row.series_occurrence_date, viewer.timeZone) === day,
+          );
+          return replacement ?? date;
+        };
+        // The next date is judged by the time it shows: one moved into the past is over.
         const shown = wanted
           ? dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)
-          : (dates.find((date) => new Date(date.start_time) >= now) ?? event);
+          : (dates.find((date) => new Date(showing(date).start_time) >= now) ?? event);
         if (!shown) return null;
-        const shownDay = dayKey(shown.start_time, viewer.timeZone);
-        const replacement = editedRows.find(
-          (row) =>
-            !row.is_cancelled &&
-            row.series_occurrence_date &&
-            dayKey(row.series_occurrence_date, viewer.timeZone) === shownDay,
-        );
-        event = replacement ?? shown;
+        event = showing(shown);
       }
 
       // Every date is answered for the series, so the series must ask for RSVPs too.

@@ -33,11 +33,25 @@ export function zoned(iso: string, zone: string): DateTime {
  * repeat takes its first occurrence.
  */
 export function localToUTCISO(local: string, zone: string): string {
+  return new Date(Math.min(...readings(local, zone))).toISOString();
+}
+
+/**
+ * `local` as the first instant after `after`, for an end typed in an autumn repeat, which is not
+ * always an hour long. A start typed in a spring-forward gap can leave no such reading: an hour on.
+ */
+export function localToUTCISOAfter(local: string, zone: string, after: number): string {
+  const all = readings(local, zone);
+  const later = all.filter((instant) => instant > after);
+  return new Date(later.length ? Math.min(...later) : Math.min(...all) + 3_600_000).toISOString();
+}
+
+/** Every instant that reads as `local` in `zone`. */
+function readings(local: string, zone: string): number[] {
   const dt = zoned(local, zone);
   if (!dt.isValid) throw new RangeError(`Not a datetime-local value in ${zone}: ${local}`);
-  // Luxon picks between the two using the zone's offset when it's called, so its answer varies by season.
-  const earliest = Math.min(...dt.getPossibleOffsets().map((candidate) => candidate.toMillis()));
-  return new Date(earliest).toISOString();
+  // Luxon picks between two using the zone's offset when it's called, so its answer varies by season.
+  return dt.getPossibleOffsets().map((candidate) => candidate.toMillis());
 }
 
 /** The datetime-local value (`YYYY-MM-DDTHH:mm`) that shows an instant's wall-clock time in `zone`. */

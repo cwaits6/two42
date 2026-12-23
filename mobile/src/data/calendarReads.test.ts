@@ -308,6 +308,18 @@ describe("answering for the household", () => {
   });
 });
 
+describe("an event opened without a date", () => {
+  it("skips a date moved into the past", async () => {
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const weekly = { ...event, start_time: at(1), end_time: null, recurrence_frequency: "weekly", recurrence_interval: 1 } as Event;
+    const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: weekly.start_time, start_time: at(-1), end_time: null } as Event;
+    const { client } = recordingClient({ events: [ok(weekly), ok([moved]), ok(weekly)] });
+    const detail = await createSupabaseBackend(client).event(viewer, "g1", "e1", null);
+    expect(detail?.event.id).toBe("e1");
+    expect(Date.parse(detail!.event.start_time)).toBeGreaterThan(Date.now() + 6 * 86_400_000);
+  });
+});
+
 describe("the events coming up", () => {
   it("leaves out the day a date stood on once it moved more than a year ahead", async () => {
     const DAY = 24 * 60 * 60 * 1000;

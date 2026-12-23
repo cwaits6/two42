@@ -1701,12 +1701,13 @@ export function createDemoBackend(): Backend {
       const cancelledDays = new Set([...editedOn].flatMap(([day, e]) => (e.is_cancelled ? [day] : [])));
       const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, cancelledDays, span.to, span.from) : [anchor];
       const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
+      // A date edited on its own is its own row, shown in place of the series date.
+      const showing = (d: Event) => (anchor.recurrence_frequency && editedOn.get(dayKey(d.start_time, ZONE))) || d;
       const date = wanted
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
-        : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
+        : (dates.find((d) => new Date(showing(d).start_time) >= now) ?? anchor);
       if (!date) return null;
-      // A date edited on its own is its own row, shown in place of the series date.
-      const shown = (anchor.recurrence_frequency && editedOn.get(dayKey(date.start_time, ZONE))) || date;
+      const shown = showing(date);
       // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
       // its answers are asked for.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;
