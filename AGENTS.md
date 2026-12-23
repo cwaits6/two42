@@ -120,6 +120,7 @@ Full rationale, the helper inventory, and the deviations register: [`docs/securi
   3. If the CLI has no reviews left, comment `@kody start-review` on the PR.
 
   Before a merge, every review thread on the PR is resolved.
+- Sign off every commit (`git commit -s`): the DCO check fails a pull request with a commit that has no `Signed-off-by` line. How to fix commits already pushed: [`CONTRIBUTING.md`](CONTRIBUTING.md#license-and-sign-off).
 - Do not include Claude/AI session links in PR titles or bodies.
 - Do not compare two42 with other products in tickets, commits, PR titles or bodies, or code comments.
 - **Docs ship with the change.** A change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/` in the same PR, using the app's own copy; a change nobody can see gets the `docs-not-needed` label instead. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](docs-site/README.md) explains it.
@@ -150,3 +151,11 @@ Full rationale, the helper inventory, and the deviations register: [`docs/securi
 
 - Code comments and test titles must not carry planning/tracking tags — `Phase N`, `PR N`, `CWA-NN`, `T42-NN`, `#NNN`, `decision Dn`, `§n` — keep the explanation, drop the tag. Tracking context belongs in commit messages and PR bodies, not in code that outlives the ticket.
 - A comment earns its place only by telling a future reader something the code cannot: a non-obvious constraint, a why, or the condition under which a workaround can be removed. Do not narrate what the code does, how a decision was reached, or the history of a change — that belongs in the commit message and PR body. One or two lines, matching the density of the surrounding file.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
