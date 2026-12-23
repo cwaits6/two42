@@ -7,9 +7,9 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // The seed has nobody without an account in a household, so the hooks add two
 // members without an account to Group B: Elijah Mockingham, who goes by Eli and
 // whom the Mockingham household also lists without an account, and Nia Newell,
-// in a household of her own that the church admin's account, which has none, is
-// asked to link to. They are removed afterwards, and the admin's account and
-// Chloe's relationship are put back.
+// in a household that lists her too, whom the church admin's account, which has
+// no household, is asked to link to. They are removed afterwards, and the
+// admin's account and Chloe's relationship are put back.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
@@ -19,6 +19,7 @@ const ELI = "Eli Mockingham";
 const MOCKINGHAM = "f0000000-0000-0000-0000-000000000005";
 const NEWELL = "f0000000-0000-0000-0000-0000000e2e06";
 const ELI_LISTING = "d0000000-0000-0000-0000-0000000e2e06";
+const NIA_LISTING = "d0000000-0000-0000-0000-0000000e2e07";
 const CHLOE = "a0000000-0000-0000-0000-000000000112";
 const TOKEN = "e2".repeat(32);
 const { admin, leadsB } = PERSONAS;
@@ -28,7 +29,7 @@ const EDIT_ELI = `/admin/members/${ELI_ID}`;
 const LISTED_ONCE = "Profile saved. Elijah is listed once in the household.";
 
 const DROP_SQL = `
-  delete from public.family_members where id = '${ELI_LISTING}';
+  delete from public.family_members where id in ('${ELI_LISTING}', '${NIA_LISTING}');
   delete from public.member_without_account_adds where id in ('${ELI_ID}', '${NIA_ID}');
   delete from auth.users where id in ('${ELI_ID}', '${NIA_ID}');
   update public.profiles set family_id = null, relationship = 'primary' where email = '${admin.email}';
@@ -53,6 +54,8 @@ const SETUP_SQL = `
     values ('${ELI_LISTING}', ${ORG}, '${MOCKINGHAM}', 'Eli', 'Mockingham', 'child', 5, 3);
   insert into public.family_units (id, org_id, family_name) values ('${NEWELL}', ${ORG}, 'The Newell Family');
   update public.profiles set family_id = '${NEWELL}', relationship = 'sibling' where id = '${NIA_ID}';
+  insert into public.family_members (id, org_id, family_id, first_name, last_name, relationship, claimed_profile_id)
+    values ('${NIA_LISTING}', ${ORG}, '${NEWELL}', 'Nia', 'Newell', 'sibling', '${NIA_ID}');
   insert into public.member_account_requests (org_id, kind, member_id, group_id, account_id, token_hash, expires_at, armed_at, created_by)
     select g.org_id, 'link', '${NIA_ID}', g.id, a.id, '${createHash("sha256").update(TOKEN).digest("hex")}', now() + interval '7 days', now(), l.id
     from public.groups g
@@ -230,5 +233,18 @@ test.describe("an account with no household asked to link", () => {
     await openHousehold(page);
     await expect(page.getByText("The Newell Family").first()).toBeVisible();
     await expect(page.getByText("Nia Newell")).toHaveCount(0);
+  });
+
+  test("is not listed a second time on Households after linking", async ({ page }) => {
+    await page.goto("/admin/families");
+    await page.getByRole("button", { name: "Edit The Newell Family" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("No one is listed without an account yet.")).toBeVisible();
+    await expect(dialog.getByText("Nia Newell")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Delete household" }).click();
+    await expect(
+      page.getByText("Its 1 member is left without a household. This can't be undone."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).last().click();
   });
 });

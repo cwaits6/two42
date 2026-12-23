@@ -21,7 +21,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { householdNotice } from "./householdNotice";
-import { addressLine, listedDetail, listedPeople } from "./householdRules";
+import { addressLine, listedDetail, listedPeople, untiedPeople } from "./householdRules";
 import { editMemberHref, memberHref } from "./MemberDetail";
 
 const ROUTE = "/profile/admin/households/[id]";
@@ -108,7 +108,7 @@ export function HouseholdDetail({
   const { household } = detail;
   const people = listedPeople(detail.people);
   const address = addressLine(household);
-  const unclaimed = people.filter((p) => !p.claimed_profile_id);
+  const unclaimed = untiedPeople(people);
   const claimed = people.filter((p) => p.claimed_profile_id);
   const listedLine = (person: ListedPerson) => (
     <ListedLine

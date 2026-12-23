@@ -232,28 +232,22 @@ export function HouseholdsManager() {
   async function loadFamilyMembers(familyId: string) {
     const requestId = ++membersRequestRef.current;
     setMembersFamilyId(null);
+    // A listing tied to a person is that person, who is changed in Edit member
+    // and may have left the household since.
     const { data, error } = await supabase
       .from("family_members")
       .select("*")
       .eq("family_id", familyId)
+      .is("claimed_profile_id", null)
       .order("relationship");
-    const listed = (data || []) as FamilyMember[];
-    // A listing tied to a member without an account is that member, who shows
-    // among the household's members and may have left it since.
-    const claimedIds = listed.flatMap((fm) => fm.claimed_profile_id ?? []);
-    const { data: withoutAccount, error: withoutAccountError } =
-      error || claimedIds.length === 0
-        ? { data: [], error: null }
-        : await supabase.from("profiles").select("id").in("id", claimedIds).eq("has_login", false);
 
     if (membersRequestRef.current !== requestId) return;
-    if (error || withoutAccountError) {
-      logError("Failed to load the household's members", error ?? withoutAccountError, { route: "/admin/families" });
+    if (error) {
+      logError("Failed to load the household's members", error, { route: "/admin/families" });
       toast.error(failureMessage("load the household's members"));
       return;
     }
-    const shownAsMembers = new Set(withoutAccount.map((p) => p.id));
-    setFamilyMembers(listed.filter((fm) => !fm.claimed_profile_id || !shownAsMembers.has(fm.claimed_profile_id)));
+    setFamilyMembers((data || []) as FamilyMember[]);
     setMembersFamilyId(familyId);
   }
 
@@ -519,10 +513,7 @@ export function HouseholdsManager() {
     setShowMemberForm(true);
   }
 
-  const memberIsChildWithoutAccount = isChildWithoutAccount({
-    relationship: memberForm.relationship,
-    claimed_profile_id: editingMember?.claimed_profile_id,
-  });
+  const memberIsChildWithoutAccount = isChildWithoutAccount({ relationship: memberForm.relationship });
   const relabel = useRelabelToChild({
     member: editingMember,
     relationship: memberForm.relationship,
@@ -1131,12 +1122,7 @@ export function HouseholdsManager() {
                           onValueChange={(v) => {
                             const relationship = v as FamilyMemberRelationship;
                             setMemberForm({ ...memberForm, relationship });
-                            if (
-                              isChildWithoutAccount({
-                                relationship,
-                                claimed_profile_id: editingMember?.claimed_profile_id,
-                              })
-                            ) {
+                            if (isChildWithoutAccount({ relationship })) {
                               setMemberBirthErrors((prev) =>
                                 birthdayErrorsWithoutYear(prev, {
                                   month: memberForm.birth_month,
@@ -1161,12 +1147,6 @@ export function HouseholdsManager() {
 
                       <div>
                         <Label>Birthday</Label>
-                        {editingMember?.claimed_profile_id && (
-                          <p className="text-base text-muted-foreground mt-1">
-                            The directory shows the birthday on {editingMember.first_name}&apos;s profile. Change that
-                            one in Edit member.
-                          </p>
-                        )}
                         <div className={`grid gap-2 mt-1 ${memberIsChildWithoutAccount ? "grid-cols-2" : "grid-cols-3"}`}>
                           <MonthSelect
                             id="fm_birth_month"

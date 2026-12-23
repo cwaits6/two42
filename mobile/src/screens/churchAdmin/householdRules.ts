@@ -52,6 +52,11 @@ export function listedPeople(people: ListedPerson[]): ListedPerson[] {
   return people.filter((p) => !p.isMemberWithoutAccount);
 }
 
+/** The listings tied to nobody. A tied one is already counted as a member, so a delete leaves it out. */
+export function untiedPeople(people: ListedPerson[]): ListedPerson[] {
+  return people.filter((p) => !p.claimed_profile_id);
+}
+
 /** The web's consequence sentence for deleting a household. */
 export function deleteHouseholdConsequence(memberCount: number, withoutAccountCount: number): string {
   const parts: string[] = [];

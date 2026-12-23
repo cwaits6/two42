@@ -279,6 +279,16 @@ describe("Add and Edit household", () => {
     expect(b.deleteAdminHousehold).toHaveBeenCalledWith(admin, "h1");
   });
 
+  it("doesn't count someone listed who has since made an account a second time", async () => {
+    b.adminHousehold.mockResolvedValue(detail({ people: [sam, { ...sam, id: "f2", claimed_profile_id: "p1", isMemberWithoutAccount: false }] }));
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<HouseholdForm householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Delete household"));
+    expect(alert.mock.calls[0][1]).toBe(
+      "Its 1 member is left without a household. The 1 person listed without an account is deleted. This can't be undone.",
+    );
+  });
+
   it("never reads a failed delete as done", async () => {
     b.adminHousehold.mockResolvedValue(detail());
     b.deleteAdminHousehold.mockResolvedValue({ ok: false, message: "Couldn't delete the household. Try again." });
