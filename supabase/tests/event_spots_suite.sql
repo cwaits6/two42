@@ -43,6 +43,7 @@ begin
   insert into public.groups (org_id, name) values (org_a, 'group two') returning id into grp_2;
   insert into public.group_members (org_id, group_id, profile_id, role) values (org_a, grp, lee, 'leader');
   perform set_config('sp.grp', grp::text, true);
+  perform set_config('sp.grp_2', grp_2::text, true);
 
   foreach who in array array['henry', 'chloe', 'dana', 'ramon', 'sol', 'sid', 'pat', 'maker', 'cohost', 'otto',
                              'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9'] loop
@@ -339,6 +340,25 @@ select is(pg_temp.state('skips'), 'dana sam | 1 sol', 'no longer Pending, one mo
 insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('sol'));
 select is(pg_temp.state('skips'), 'dana sam sol', 'and back in the group, so does the other');
 
+-- ── Someone who left for another group ──────────────────────────────────────
+insert into public.group_members (org_id, group_id, profile_id)
+  select pg_temp.id('org_a'), pg_temp.id('grp_2'), pg_temp.id(w) from unnest(array['sol', 'ramon', 'dana']) w;
+select pg_temp.event('moved_on', 1);
+select is(pg_temp.answer('n1', 'yes', 'moved_on'), '1', 'full');
+select is(pg_temp.answer('sol', 'yes', 'moved_on'), '1', 'one waits');
+delete from public.group_members where profile_id = pg_temp.id('sol') and group_id = pg_temp.id('grp');
+select is(pg_temp.answer('n1', 'no', 'moved_on'), '1', 'a spot opens once they are only in another group');
+select is(pg_temp.state('moved_on') || ', ' || pg_temp.notices('moved_on'), ' | 1 sol, ', 'and they don''t move in and are not told');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('sol'));
+
+select pg_temp.event('told_here', 1);
+select is(pg_temp.answer('n1', 'yes', 'told_here'), '1', 'full');
+select is(pg_temp.save('dana', array['sam'], 'yes', 'told_here'), '1', 'Sam, who has no account, waits');
+delete from public.group_members where profile_id = pg_temp.id('ramon') and group_id = pg_temp.id('grp');
+select is(pg_temp.answer('n1', 'no', 'told_here'), '1', 'a spot opens with one of the household only in another group');
+select is(pg_temp.state('told_here') || ', ' || pg_temp.notices('told_here'), 'sam, sam>dana', 'and the one in this group is told');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('ramon'));
+
 -- ── Counts and totals ───────────────────────────────────────────────────────
 select pg_temp.event('totals', 2);
 update public.events set ask_food_needs = true where id = pg_temp.id('totals');
@@ -417,6 +437,15 @@ select is(pg_temp.wrote('lee', format('update public.events set spot_limit = 6 w
 select is(pg_temp.state('list'), 'sol | 1 chloe+henry+kit', 'too few for 3 people and 2 others');
 select is(pg_temp.wrote('lee', format('update public.events set spot_limit = 8 where id = %L', pg_temp.id('list'))), '1', 'and then enough');
 select is(pg_temp.state('list') || ', ' || pg_temp.sets('list'), 'chloe henry kit sol, 1/1/2', 'it moves in as a whole, childcare and all');
+
+select pg_temp.event('joins_whole', 5);
+select pg_temp.crowd('joins_whole', 4);
+select is(pg_temp.save('henry', array['henry', 'chloe'], 'yes', 'joins_whole'), '1', 'a household of 2 answers with 1 spot free');
+select is(pg_temp.state('joins_whole'), ' | 1 chloe+henry', 'and waits beside it');
+select is(pg_temp.save('henry', array['kit'], 'yes', 'joins_whole'), '1', 'it adds a kid, who alone would fit');
+select is(pg_temp.state('joins_whole') || ', ' || pg_temp.notices('joins_whole'), ' | 1 chloe+henry+kit, ', 'who waits with them, and nobody is told anything');
+select is(pg_temp.answer('n1', 'no', 'joins_whole') || pg_temp.answer('n2', 'no', 'joins_whole'), '11', 'two more spots open');
+select is(pg_temp.state('joins_whole'), 'chloe henry kit', 'and all three move in');
 
 -- A household with two answers on the list and others coming.
 select pg_temp.event('twice', 3);
@@ -560,9 +589,10 @@ select is(pg_temp.state('others') || ', ' || pg_temp.sets('others') || ', ' || p
 select pg_temp.event('joins_left', 3);
 select pg_temp.event('joins_pending', 3);
 select pg_temp.crowd(e, 3), pg_temp.answer('henry', 'yes', e) from unnest(array['joins_left', 'joins_pending']) e;
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp_2'), pg_temp.id('henry'));
 delete from public.group_members where profile_id = pg_temp.id('henry') and group_id = pg_temp.id('grp');
 select pg_temp.answer('n' || n, null, 'joins_left') from generate_series(1, 3) n;
-select is(pg_temp.state('joins_left') || ', ' || pg_temp.spots('joins_left'), ' | 1 henry, 0 taken, 1 waiting', 'someone who left the group waits beside free spots');
+select is(pg_temp.state('joins_left') || ', ' || pg_temp.spots('joins_left'), ' | 1 henry, 0 taken, 1 waiting', 'someone who left the group for another waits beside free spots');
 select is(pg_temp.save('chloe', array['chloe'], 'yes', 'joins_left', array[3, 0, 0]), '1', 'their household answers with too many others');
 select is(pg_temp.state('joins_left'), ' | 1 chloe+henry', 'and joins them');
 select is(pg_temp.answer('chloe', null, 'joins_left'), '1', 'answers again');
@@ -764,7 +794,7 @@ end $$;
 delete from public.event_spot_notices;
 select is(pg_temp.stale('stale_none', 'select 1'), 'dana>dana / edited dana > dana t dana@spots.example.test / 1', 'someone who moved in is told');
 delete from public.event_spot_notices;
-select is(pg_temp.stale('stale_left', format('delete from public.group_members where profile_id = %L', pg_temp.id('dana'))), 'dana>dana /  / 0', 'unless they left the group');
+select is(pg_temp.stale('stale_left', format('delete from public.group_members where profile_id = %L and group_id = %L', pg_temp.id('dana'), pg_temp.id('grp'))), 'dana>dana /  / 0', 'unless they left the group, though still in another');
 select is(pg_temp.stale('stale_pending', format('update public.profiles set role = ''pending'' where id = %L', pg_temp.id('dana'))), 'dana>dana /  / 0', 'are Pending');
 select is(pg_temp.stale('stale_cancelled', 'update public.events set is_cancelled = true where series_id = $event'), 'dana>dana /  / 0', 'the date was cancelled');
 select is(pg_temp.stale('stale_started', 'update public.events set start_time = now() - interval ''1 second'' where series_id = $event'), 'dana>dana /  / 0', 'it started');
