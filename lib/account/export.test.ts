@@ -66,21 +66,25 @@ function setup() {
       { id: "s1", org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-08", answer: "Amazing Grace", event_questions: { prompt: "Favorite song", events: { group_id: "g-grace", title: "Picnic" } } },
       { id: "s2", org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-15", answer: "Hymn 12", event_questions: { prompt: "Old song", events: { group_id: "g-left", title: "Old picnic" } } },
       { id: "s3", org_id: ORG, profile_id: "ben", occurrence_date: "2026-11-08", answer: "Bens song", event_questions: { prompt: "Favorite song", events: { group_id: "g-grace", title: "Picnic" } } },
+      { id: "s4", org_id: OTHER_ORG, profile_id: "ada", occurrence_date: "2026-11-08", answer: "Other church song", event_questions: { prompt: "Far song", events: { group_id: "g-far", title: "Far" } } },
     ],
     event_choice_answers: [
       { id: "c1", org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-08", event_question_choices: { label: "Chicken" }, event_questions: { prompt: "Meal", events: { group_id: "g-grace", title: "Picnic" } } },
       { id: "c2", org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-15", event_question_choices: { label: "Old choice" }, event_questions: { prompt: "Old meal", events: { group_id: "g-left", title: "Old picnic" } } },
+      { id: "c3", org_id: ORG, profile_id: "ben", occurrence_date: "2026-11-08", event_question_choices: { label: "Bens choice" }, event_questions: { prompt: "Meal", events: { group_id: "g-grace", title: "Picnic" } } },
+      { id: "c4", org_id: OTHER_ORG, profile_id: "ada", occurrence_date: "2026-11-08", event_question_choices: { label: "Other church choice" }, event_questions: { prompt: "Far meal", events: { group_id: "g-far", title: "Far" } } },
     ],
     event_answer_food_needs: [
       { id: "f1", org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-08", food_needs: "No nuts", rsvps: { events: { group_id: "g-grace", title: "Picnic" } } },
       { id: "f2", org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-15", food_needs: null, rsvps: { events: { group_id: "g-grace", title: "Picnic" } } },
       { id: "f3", org_id: ORG, profile_id: "ben", occurrence_date: "2026-11-08", food_needs: "Bens needs", rsvps: { events: { group_id: "g-grace", title: "Picnic" } } },
+      { id: "f4", org_id: OTHER_ORG, profile_id: "ada", occurrence_date: "2026-11-08", food_needs: "Other church needs", rsvps: { events: { group_id: "g-far", title: "Far" } } },
     ],
     event_answer_counts: [
       { id: "h2", org_id: ORG, family_id: null, profile_id: "ada", occurrence_date: "2026-11-15", others_adults: 2, others_kids: 0, childcare_kids: 0, events: { group_id: "g-left", title: "Old picnic" }, event_others_choices: [{ people: 2, event_question_choices: { label: "Old choice", event_questions: { prompt: "Old meal" } } }] },
       { id: "h1", org_id: ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 1, others_kids: 0, childcare_kids: 1, events: { group_id: "g-grace", title: "Picnic" }, event_others_choices: [{ people: 1, event_question_choices: { label: "Chicken", event_questions: { prompt: "Meal" } } }] },
-      { id: "h3", org_id: ORG, family_id: "f-ben", profile_id: null, occurrence_date: "2026-12-01", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-grace", title: "Bens event" } },
-      { id: "h4", org_id: OTHER_ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-far", title: "Other church" } },
+      { id: "h3", org_id: ORG, family_id: "f-ben", profile_id: null, occurrence_date: "2026-12-01", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-grace", title: "Bens event" }, event_others_choices: [{ people: 9, event_question_choices: { label: "Bens choice", event_questions: { prompt: "Meal" } } }] },
+      { id: "h4", org_id: OTHER_ORG, family_id: "f1", profile_id: null, occurrence_date: "2026-11-08", others_adults: 9, others_kids: 0, childcare_kids: 0, events: { group_id: "g-far", title: "Other church" }, event_others_choices: [{ people: 9, event_question_choices: { label: "Other church choice", event_questions: { prompt: "Meal" } } }] },
     ],
     serving_signup_attendees: [
       { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { group_id: "g-grace", name: "Set-up" } } },
