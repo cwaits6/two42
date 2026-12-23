@@ -77,18 +77,7 @@ appId: app.two42.mobile
             id: "composer-input"
           timeout: 30000
       - assertVisible: ".*Removed by a host.*"
-      - tapOn:
-          id: "composer-input"
-      - inputText: "Gates open at 11"
-      - tapOn:
-          id: "composer-send"
-      - extendedWaitUntil:
-          visible: ".*Gates open at 11.*"
-          timeout: 30000
-      - extendedWaitUntil:
-          notVisible: "Sending…"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-4-chat
+      # Before the keyboard is up, which would push the message and the top of Details under the header.
       - longPressOn: ".*What time should we be there to set up\\?.*"
       - extendedWaitUntil:
           visible:
@@ -104,7 +93,7 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "PEOPLE IN THIS CHAT"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-5-details
+      - takeScreenshot: ${SHOT}-4-details
       - scrollUntilVisible:
           element:
             id: "details-mute"
@@ -114,6 +103,18 @@ appId: app.two42.mobile
           id: "details-leave"
       - tapOn:
           id: "BackButton"
+      - tapOn:
+          id: "composer-input"
+      - inputText: "Gates open at 11"
+      - tapOn:
+          id: "composer-send"
+      - extendedWaitUntil:
+          visible: ".*Gates open at 11.*"
+          timeout: 30000
+      - extendedWaitUntil:
+          notVisible: "Sending…"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-5-chat
       # Back from the chat lands on the Messages list, whose first open offers the backup.
       - tapOn:
           id: "BackButton"
@@ -187,6 +188,13 @@ appId: app.two42.mobile
           timeout: 30000
       - assertNotVisible: ".*We can bring a cooler.*"
       - takeScreenshot: ${SHOT}-3-joined-late
+      # The tab bar is hidden in a conversation.
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "backup-offer"
+          timeout: 60000
       - runFlow:
           file: open-tab.yaml
           env:
@@ -199,13 +207,25 @@ appId: app.two42.mobile
           id: "event-change-answer"
       - tapOn:
           id: "event-reply-no"
-      - runFlow:
-          when:
-            visible:
-              id: "event-save-answer"
-          commands:
-            - tapOn:
-                id: "event-save-answer"
+      # A changed answer waits for Save, below the note.
+      - scrollUntilVisible:
+          element:
+            id: "event-save-answer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-save-answer"
+      - extendedWaitUntil:
+          notVisible:
+            id: "event-save-answer"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Potluck Dinner"
+          direction: UP
+          timeout: 30000
       - extendedWaitUntil:
           notVisible:
             id: "event-chat"
