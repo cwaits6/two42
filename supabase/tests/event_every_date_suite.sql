@@ -417,6 +417,14 @@ select is(pg_temp.state('words', 1) || ', ' || pg_temp.told(1), 'henry kit*, hen
 select is(pg_temp.told(2), pg_temp.told(0), 'and no other');
 select is(pg_temp.answer('henry', null, 'words', 1), '1', 'cleared there');
 select is(pg_temp.state('words', 1) || ', ' || pg_temp.told(1), 'henry* kit*, ' || pg_temp.told(0), 'it is back to what every date has');
+-- What an app sends for a form with the other person's fields, and the member's own food needs, left empty.
+select is(pg_temp.every('henry', array['henry', 'kit'], 'yes', 'words', array[1, 0, 0],
+    pg_temp.form('Hi', 'Hymn', jsonb_build_object('henry', jsonb_build_array('', pg_temp.id('soup')), 'kit', jsonb_build_array('', '')), 1)), '',
+  'saved again with the other person''s fields empty');
+select is(pg_temp.told(0), 'henry: Hi* | henry Hymn* | henry -, kit No milk | henry Soup, kit Bread | 1 Soup', 'a date keeps what they had, and the member''s own is cleared');
+select is((select string_agg(p.first_name || ' ' || coalesce(f.food_needs, '-'), ', ' order by p.first_name) from public.event_series_food_needs f join public.profiles p on p.id = f.profile_id where f.event_id = pg_temp.id('words'))
+    || ' | ' || (select string_agg(p.first_name || ' ' || c.label, ', ' order by p.first_name) from public.event_series_choice_answers a join public.profiles p on p.id = a.profile_id join public.event_question_choices c on c.id = a.choice_id where a.event_id = pg_temp.id('words')),
+  'henry -, kit No milk | henry Soup, kit Bread', 'as does the answer for every date');
 select is(pg_temp.every('henry', array['henry', 'kit'], 'no', 'words'), '', 'neither can go');
 select is(pg_temp.told(0) || pg_temp.sets('words', 0) || pg_temp.every_sets('words')
     || (select count(*) from public.event_series_notes where event_id = pg_temp.id('words'))
@@ -591,6 +599,7 @@ select is(pg_temp.every('dana', array['dana'], 'yes', 'later', array[1, 0, 0]), 
 -- One transaction has one now(), so the order they answered in is set here.
 update public.event_series_answers a set created_at = now() - interval '1 hour' + interval '1 minute' * case p.first_name when 'dana' then 9 else substr(p.first_name, 2)::int end
   from public.profiles p where p.id = a.profile_id and a.event_id = pg_temp.id('later');
+select is(pg_temp.every('n1', array['n1'], 'yes', 'later'), '', 'the first saves Going again');
 select is(pg_temp.wrote('lee', format('update public.events set spot_limit = 5, recurrence_count = 3 where id = %L', pg_temp.id('later'))), '1', 'one save sets a limit of 5 and adds a date');
 select is(pg_temp.totals('later', 0) || ' ' || pg_temp.totals('later', 1), '7/8/0/0 7/8/0/0', 'all 8 stay on the dates it had');
 select is((select string_agg(p.first_name || coalesce(r.waiting_order::text, ''), ' ' order by p.first_name)
@@ -649,6 +658,61 @@ update public.events set recurrence_frequency = null, recurrence_end_mode = null
 select is((select count(*) from public.event_series_answers where event_id = pg_temp.id('moves')) || ' ' || (select string_agg(r.status || r.from_series, ' ') from public.rsvps r where r.event_id = pg_temp.id('moves') and r.user_id = pg_temp.id('sol') and r.occurrence_date = pg_temp.day(0) + 1),
   '0 yesfalse', 'an event that stops repeating leaves each person their own answer');
 
+-- A date that takes no replies while the answers for every date change.
+select pg_temp.event('paused', null, 3);
+select is(pg_temp.every('henry', array['henry', 'chloe'], 'yes', 'paused', array[1, 0, 0], pg_temp.said('Old')), '', 'two of a household with 1 other');
+select is(pg_temp.answer('sol', 'maybe', 'paused', 1), '1', 'someone says Maybe to one date');
+insert into public.events (org_id, group_id, title, start_time, end_time, series_id, series_occurrence_date, is_rsvp_enabled) values
+  (pg_temp.id('org_a'), pg_temp.id('grp'), 'paused', pg_temp.at(1), pg_temp.at(1) + interval '1 hour', pg_temp.id('paused'), pg_temp.at(1), false);
+select is(pg_temp.every('henry', array['henry'], 'yes', 'paused', array[2, 0, 0], pg_temp.said('New')), '', 'one saves again with 2 while that date takes no replies');
+select is(pg_temp.every('sol', array['sol'], 'yes', 'paused'), '', 'and the other is Going to every date');
+update public.events set is_rsvp_enabled = true where series_id = pg_temp.id('paused');
+select is(pg_temp.state('paused', 1), 'chloe* henry* sol*', 'when it takes replies again, the old Maybe is gone');
+select is(pg_temp.sets('paused', 1) || ' ' || pg_temp.notes('paused', 1), '2/0/0 henry: New*', 'and it has the others and the note saved last');
+select is(pg_temp.sets('paused', 0) || ' ' || pg_temp.notes('paused', 0), pg_temp.sets('paused', 1) || ' ' || pg_temp.notes('paused', 1), 'as every other date does');
+
+-- A whole group's answers move within one request, which gets 8 seconds. This
+-- allows more for a slow runner; one household at a time took far longer.
+do $$
+declare person uuid; ev text;
+begin
+  for n in 1..40 loop
+    person := gen_random_uuid();
+    insert into public.access_requests (org_id, name, email, status) values (pg_temp.id('org_a'), 'many' || n, 'many' || n || '@every.example.test', 'approved');
+    insert into auth.users (id, email) values (person, 'many' || n || '@every.example.test');
+    update public.profiles set family_id = null, first_name = 'many' || n where id = person;
+    insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), person);
+  end loop;
+  foreach ev in array array['many', 'many_full'] loop
+    perform pg_temp.event(ev, case ev when 'many_full' then 30 end);
+    insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status, created_at)
+      select p.org_id, pg_temp.id(ev), pg_temp.id('grp'), p.id, 'yes', now() + substr(p.first_name, 5)::int * interval '1 second'
+      from public.profiles p where p.org_id = pg_temp.id('org_a') and p.first_name ~ '^many';
+    insert into public.event_series_counts (org_id, event_id, profile_id, others_adults, others_kids, childcare_kids)
+      select a.org_id, a.event_id, a.profile_id, 1, 0, 0 from public.event_series_answers a where a.event_id = pg_temp.id(ev);
+    perform public.event_series_fill(pg_temp.id(ev));
+  end loop;
+end $$;
+analyze public.rsvps, public.profiles, public.event_answer_counts, public.event_series_answers, public.event_series_counts;
+create function pg_temp.moved(_event text) returns text language sql as $$
+  select pg_temp.wrote('lee', format(
+    'update public.events set start_time = start_time + interval ''1 day'', end_time = end_time + interval ''1 day'', recurrence_end_mode = ''never'', recurrence_count = null where id = %L', pg_temp.id(_event)));
+$$;
+create function pg_temp.many(_event text) returns text language sql stable as $$
+  select concat_ws(' ', count(*), count(*) filter (where r.waiting_order is null), count(distinct r.occurrence_date) = (select count(*) from public.event_open_dates(pg_temp.id(_event))),
+    (select sum(c.others_adults) from public.event_answer_counts c where c.event_id = pg_temp.id(_event) and c.occurrence_date = pg_temp.day(3) + 1))
+  from public.rsvps r where r.event_id = pg_temp.id(_event) and r.occurrence_date in (select occurrence_date from public.event_open_dates(pg_temp.id(_event)));
+$$;
+set local statement_timeout = '20s';
+select is(pg_temp.moved('many'), '1', '40 people''s answers for every date move to another day, for 2 years');
+select is(pg_temp.moved('many_full'), '1', 'and with a spot limit');
+set local statement_timeout = 0;
+select is(pg_temp.many('many'), (select concat_ws(' ', 40 * count(*), 40 * count(*), true, 40) from public.event_open_dates(pg_temp.id('many'))), 'everyone is on every date with their other');
+select is(pg_temp.many('many_full'), (select concat_ws(' ', 40 * count(*), 15 * count(*), true, 40) from public.event_open_dates(pg_temp.id('many_full'))), 'or 15 with a spot and the rest waiting');
+select is((select string_agg(substr(p.first_name, 5), ' ' order by substr(p.first_name, 5)::int) from public.rsvps r join public.profiles p on p.id = r.user_id
+           where r.event_id = pg_temp.id('many_full') and r.occurrence_date = pg_temp.day(3) + 1 and r.waiting_order is null),
+  (select string_agg(n::text, ' ' order by n) from generate_series(1, 15) n), 'the first who answered');
+
 -- ── What is refused ─────────────────────────────────────────────────────────
 select pg_temp.event('refuse', null, 2);
 create function pg_temp.nothing_saved() returns text language sql stable as $$
@@ -677,7 +741,7 @@ select is((select string_agg(pg_temp.wrote('henry', q), ' ') from unnest(array[
     format('insert into public.event_series_answers (event_id, group_id, profile_id, status) values (%L, %L, %L, ''yes'')', pg_temp.id('refuse'), pg_temp.id('grp'), pg_temp.id('henry')),
     'update public.event_series_answers set status = ''no''', 'delete from public.event_series_answers',
     format('insert into public.event_series_notes (event_id, profile_id, note) values (%L, %L, ''x'')', pg_temp.id('refuse'), pg_temp.id('henry')),
-    format('select public.event_series_apply(%L, ''{}'', %L, ''{}'', ''replace'')', pg_temp.id('refuse'), pg_temp.id('henry')),
+    format('select public.event_series_apply(%L, ''{}'', ''{}'', ''replace'')', pg_temp.id('refuse')),
     format('select public.event_series_restore(%L, %L, ''{}'')', pg_temp.id('refuse'), pg_temp.day(0)),
     format('select public.event_series_fill(%L)', pg_temp.id('refuse'))]) q),
   '42501 42501 42501 42501 42501 42501 42501 42501', 'no member writes any of it directly');

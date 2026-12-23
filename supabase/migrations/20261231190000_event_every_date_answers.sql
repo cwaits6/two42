@@ -217,6 +217,9 @@ comment on column public.event_answer_counts.series_childcare is
 comment on column public.rsvps.from_series is
   'The answer was filled in from the person''s answer for every date. Written by rsvps_admit() only: what a writer sends is ignored.';
 
+-- Every total, spot and fill reads one date of one event.
+create index rsvps_event_date_idx on public.rsvps (event_id, occurrence_date);
+
 -- ── Who reads ───────────────────────────────────────────────────────────────
 do $$
 declare t text;
@@ -318,20 +321,24 @@ comment on function public.my_household_every_date(uuid[]) is
 -- ── Which dates an event has ────────────────────────────────────────────────
 create function public.event_date_times(_event_id uuid, _occurrence_date date)
   returns table (starts_at timestamptz, ends_at timestamptz, is_open boolean)
-  language sql stable set search_path = ''
+  language plpgsql stable set search_path = ''
 as $$
-  select t.starts_at, t.ends_at,
-    e.recurrence_frequency is not null and t.is_held and t.rsvps_on and t.ends_at > pg_catalog.now()
-  from public.events e
-  cross join lateral (
-    select f.starts_at, f.is_held, f.rsvps_on,
-      -- With no end, the 2 hours of DEFAULT_EVENT_DURATION_MS in lib/meetings.ts.
-      case when x.id is not null then coalesce(x.end_time, x.start_time + interval '2 hours')
-           else f.starts_at + coalesce(e.end_time - e.start_time, interval '2 hours') end as ends_at
-    from public.event_date_facts(_event_id, _occurrence_date) f
-    left join public.events x on x.id = f.edited_id and x.org_id = f.org_id
-  ) t
-  where e.id = _event_id;
+#variable_conflict use_column
+begin
+  return query
+    select t.starts_at, t.ends_at,
+      e.recurrence_frequency is not null and t.is_held and t.rsvps_on and t.ends_at > pg_catalog.now()
+    from public.events e
+    cross join lateral (
+      select f.starts_at, f.is_held, f.rsvps_on,
+        -- With no end, the 2 hours of DEFAULT_EVENT_DURATION_MS in lib/meetings.ts.
+        case when x.id is not null then coalesce(x.end_time, x.start_time + interval '2 hours')
+             else f.starts_at + coalesce(e.end_time - e.start_time, interval '2 hours') end as ends_at
+      from public.event_date_facts(_event_id, _occurrence_date) f
+      left join public.events x on x.id = f.edited_id and x.org_id = f.org_id
+    ) t
+    where e.id = _event_id;
+end;
 $$;
 
 comment on function public.event_date_times(uuid, date) is
@@ -433,19 +440,28 @@ comment on function public.event_series_hold(uuid, uuid[]) is
 
 -- ── Writing it onto the dates ───────────────────────────────────────────────
 create function public.event_series_apply(
-  _event_id uuid, _dates date[], _home uuid, _people uuid[], _mode text, _writer uuid default null)
+  _event_id uuid, _dates date[], _people uuid[], _mode text, _writer uuid default null)
   returns date[]
   language plpgsql volatile security definer set search_path = ''
 as $$
 declare
   _event record;
-  _counts public.event_series_counts;
-  _others integer;
   _going uuid[];
-  _takes date[] := '{}';
-  _refused date[] := '{}';
+  -- One entry for each household on each date it is written to, all in step:
+  -- whether the date takes its counts for every date, how many others those
+  -- bring, their row, and the date's own, by an id made here when it has none.
+  -- Joined by id: the planner takes these lists for a handful of rows, and a
+  -- household has no index to be found by.
+  _homes uuid[];
+  _days date[];
+  _takes boolean[];
+  _others integer[];
+  _every_ids uuid[];
+  _held_ids uuid[];
+  _is_held boolean[];
+  _refused date[];
+  _slice record;
   _date date;
-  _fits boolean;
   _word_days date[];
   _word_writers uuid[];
   _mark text := coalesce(pg_catalog.current_setting('app.event_series_write', true), '');
@@ -460,36 +476,57 @@ begin
   _going := array(
     select a.profile_id from public.event_series_answers a
     where a.org_id = _event.org_id and a.event_id = _event_id and a.profile_id = any (_people) and a.status = 'yes');
-  select c.* into _counts
-  from public.event_series_counts c
-  where c.org_id = _event.org_id and c.event_id = _event_id and coalesce(c.family_id, c.profile_id) = _home;
-  _others := coalesce(_counts.others_adults + _counts.others_kids, 0);
 
-  -- The dates that take the counts for every date, and those where a household
-  -- with a spot would bring more others than there is room for.
-  select coalesce(pg_catalog.array_agg(w.day) filter (where not w.too_many), '{}'),
-         coalesce(pg_catalog.array_agg(w.day) filter (where w.too_many), '{}')
-    into _takes, _refused
-  from (
-    select d.day,
-      _event.asks_others and _event.spot_limit is not null
-        and _others > coalesce(c.others_adults + c.others_kids, 0)
-        and exists (
-          select 1 from public.event_going_people(_event_id, d.day) g where coalesce(g.family_id, g.profile_id) = _home)
-        and _others - coalesce(c.others_adults + c.others_kids, 0)
-              > _event.spot_limit - public.event_spots_taken(_event_id, d.day) as too_many
-    from pg_catalog.unnest(_dates) as d (day)
+  -- A household with a spot that would bring more others than there is room for keeps the counts it has.
+  with homes as (
+    select coalesce(p.family_id, p.id) as home, pg_catalog.array_agg(p.id) as people, bool_or(p.id = any (_going)) as goes
+    from public.profiles p
+    where p.org_id = _event.org_id and p.id = any (_people)
+    group by 1
+  ),
+  written as (
+    select h.home, d.day, s.id as every_id, c.id as held_id, h.goes,
+      coalesce(s.others_adults + s.others_kids, 0) as others,
+      coalesce(c.others_adults + c.others_kids, 0) as had
+    from homes h
+    cross join pg_catalog.unnest(_dates) as d (day)
+    left join public.event_series_counts s
+      on s.org_id = _event.org_id and s.event_id = _event_id and coalesce(s.family_id, s.profile_id) = h.home
     left join public.event_answer_counts c
       on c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = d.day
-     and coalesce(c.family_id, c.profile_id) = _home
-    where case _mode
-      when 'replace' then pg_catalog.cardinality(_going) > 0
-      when 'missing' then c.id is null and _counts.id is not null and pg_catalog.cardinality(_going) > 0
-      else not exists (
-        select 1 from public.event_yes_people(_event_id, d.day) y
-        where coalesce(y.family_id, y.profile_id) = _home and not y.from_series and y.profile_id <> all (_people))
-      end
-  ) w;
+     and coalesce(c.family_id, c.profile_id) = h.home
+    where _mode <> 'missing' or (
+      select count(*) from public.rsvps r
+      where r.org_id = _event.org_id and r.event_id = _event_id and r.occurrence_date = d.day and r.user_id = any (h.people)
+    ) < pg_catalog.cardinality(h.people)
+  ),
+  weighed as (
+    select w.home, w.day, w.others, w.every_id, w.held_id,
+      case _mode
+        when 'replace' then w.goes
+        when 'missing' then w.held_id is null and w.every_id is not null and w.goes
+        else not exists (
+          select 1 from public.event_yes_people(_event_id, w.day) y
+          where coalesce(y.family_id, y.profile_id) = w.home and not y.from_series and y.profile_id <> all (_people))
+      end as would_take,
+      case when _event.asks_others and _event.spot_limit is not null and w.others > w.had and exists (
+             select 1 from public.event_going_people(_event_id, w.day) g where coalesce(g.family_id, g.profile_id) = w.home)
+           then w.others - w.had > _event.spot_limit - public.event_spots_taken(_event_id, w.day)
+           else false end as too_many
+    from written w
+  )
+  select pg_catalog.array_agg(w.home order by w.day, w.home), pg_catalog.array_agg(w.day order by w.day, w.home),
+         pg_catalog.array_agg(w.would_take and not w.too_many order by w.day, w.home),
+         pg_catalog.array_agg(w.others order by w.day, w.home),
+         pg_catalog.array_agg(w.every_id order by w.day, w.home),
+         pg_catalog.array_agg(coalesce(w.held_id, pg_catalog.gen_random_uuid()) order by w.day, w.home),
+         pg_catalog.array_agg(w.held_id is not null order by w.day, w.home),
+         coalesce(pg_catalog.array_agg(w.day order by w.day) filter (where w.would_take and w.too_many), '{}')
+    into _homes, _days, _takes, _others, _every_ids, _held_ids, _is_held, _refused
+  from weighed w;
+  if _homes is null then
+    return '{}';
+  end if;
 
   -- An answer that is replaced takes along what its person said with it.
   if _mode <> 'missing' then
@@ -518,76 +555,76 @@ begin
   end if;
 
   perform pg_catalog.set_config('app.event_series_write', 'series', true);
-  perform pg_catalog.set_config('app.event_answer_home', _home::text, true);
 
-  -- One statement for all of a household's people on a date, so
-  -- event_place_answers() weighs them together. First the dates that take the
-  -- counts, weighed with them, then the rest, weighed with what they have.
-  foreach _fits in array array[true, false] loop
-    perform pg_catalog.set_config('app.event_answer_others', case when _fits then _others::text else '' end, true);
+  -- One statement for everyone on a date with a limit, so event_place_answers()
+  -- weighs each household's people together, with the counts the date takes, in
+  -- the order they answered. Without a limit nothing is weighed.
+  for _slice in
+    select pg_catalog.array_agg(w.home) as homes, pg_catalog.array_agg(w.day) as days,
+           case when _event.spot_limit is not null
+                then pg_catalog.jsonb_object_agg(w.home, w.others) filter (where w.takes) end as others
+    from unnest(_homes, _days, _takes, _others) as w (home, day, takes, others)
+    group by case when _event.spot_limit is not null then w.day end
+    order by min(w.day)
+  loop
+    perform pg_catalog.set_config('app.event_series_others', coalesce(_slice.others::text, ''), true);
     insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date, created_at)
-    select _event.org_id, _event_id, a.profile_id, a.status, d.day, a.created_at
-    from pg_catalog.unnest(_dates) as d (day)
-    cross join public.event_series_answers a
-    where a.org_id = _event.org_id and a.event_id = _event_id and a.profile_id = any (_people)
-      and (d.day = any (_takes)) = _fits
-    order by d.day, a.created_at, a.profile_id
+    select _event.org_id, _event_id, a.profile_id, a.status, w.day, a.created_at
+    from unnest(_slice.homes, _slice.days) as w (home, day)
+    join public.profiles p on coalesce(p.family_id, p.id) = w.home and p.org_id = _event.org_id and p.id = any (_people)
+    join public.event_series_answers a on a.org_id = p.org_id and a.event_id = _event_id and a.profile_id = p.id
+    order by w.day, a.created_at, a.profile_id
     on conflict (event_id, user_id, occurrence_date) do update set status = excluded.status
       where _mode <> 'missing';
   end loop;
-  perform pg_catalog.set_config('app.event_answer_others', '', true);
-  perform pg_catalog.set_config('app.event_answer_home', '', true);
+  perform pg_catalog.set_config('app.event_series_others', '', true);
 
-  if _counts.id is null then
-    delete from public.event_answer_counts c
-    where c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = any (_takes)
-      and coalesce(c.family_id, c.profile_id) = _home;
-  else
-    update public.event_answer_counts c
-       set others_adults = _counts.others_adults, others_kids = _counts.others_kids,
-           childcare_kids = _counts.childcare_kids, series_childcare = _counts.childcare_kids
-     where c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = any (_takes)
-       and coalesce(c.family_id, c.profile_id) = _home;
-    insert into public.event_answer_counts
-      (org_id, event_id, occurrence_date, family_id, profile_id, others_adults, others_kids, childcare_kids, series_childcare)
-    select _event.org_id, _event_id, d.day, _counts.family_id, _counts.profile_id,
-           _counts.others_adults, _counts.others_kids, _counts.childcare_kids, _counts.childcare_kids
-    from pg_catalog.unnest(_takes) as d (day)
-    where exists (
-        select 1 from public.event_yes_people(_event_id, d.day) y where coalesce(y.family_id, y.profile_id) = _home)
-      and not exists (
-        select 1 from public.event_answer_counts c
-        where c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = d.day
-          and coalesce(c.family_id, c.profile_id) = _home)
-    order by d.day;
-    delete from public.event_others_choices o
-    using public.event_answer_counts c
-    where c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = any (_takes)
-      and coalesce(c.family_id, c.profile_id) = _home
-      and o.org_id = c.org_id and o.counts_id = c.id;
-    insert into public.event_others_choices (org_id, counts_id, question_id, choice_id, people)
-    select _event.org_id, c.id, s.question_id, s.choice_id, s.people
-    from public.event_series_others_choices s
-    join public.event_answer_counts c
-      on c.org_id = _event.org_id and c.event_id = _event_id and c.occurrence_date = any (_takes)
-     and coalesce(c.family_id, c.profile_id) = _home
-    where s.org_id = _event.org_id and s.counts_id = _counts.id;
-  end if;
+  delete from public.event_answer_counts c
+  using unnest(_takes, _every_ids, _held_ids) as w (takes, every_id, held_id)
+  where w.takes and w.every_id is null and c.id = w.held_id and c.org_id = _event.org_id;
+  update public.event_answer_counts c
+     set others_adults = s.others_adults, others_kids = s.others_kids,
+         childcare_kids = s.childcare_kids, series_childcare = s.childcare_kids
+    from unnest(_takes, _every_ids, _held_ids) as w (takes, every_id, held_id)
+    join public.event_series_counts s on s.id = w.every_id and s.org_id = _event.org_id
+   where w.takes and c.id = w.held_id and c.org_id = _event.org_id;
+  insert into public.event_answer_counts
+    (id, org_id, event_id, occurrence_date, family_id, profile_id, others_adults, others_kids, childcare_kids, series_childcare)
+  select w.held_id, _event.org_id, _event_id, w.day, s.family_id, s.profile_id,
+         s.others_adults, s.others_kids, s.childcare_kids, s.childcare_kids
+  from unnest(_homes, _days, _takes, _every_ids, _held_ids, _is_held) as w (home, day, takes, every_id, held_id, is_held)
+  join public.event_series_counts s on s.id = w.every_id and s.org_id = _event.org_id
+  where w.takes and not w.is_held and exists (
+    select 1 from public.event_yes_people(_event_id, w.day) y where coalesce(y.family_id, y.profile_id) = w.home)
+  order by w.day, w.home;
+  delete from public.event_others_choices o
+  using unnest(_takes, _held_ids, _is_held) as w (takes, held_id, is_held)
+  where w.takes and w.is_held and o.counts_id = w.held_id and o.org_id = _event.org_id;
+  insert into public.event_others_choices (org_id, counts_id, question_id, choice_id, people)
+  select _event.org_id, c.id, o.question_id, o.choice_id, o.people
+  from unnest(_takes, _every_ids, _held_ids) as w (takes, every_id, held_id)
+  join public.event_series_others_choices o on o.counts_id = w.every_id and o.org_id = _event.org_id
+  join public.event_answer_counts c on c.id = w.held_id and c.org_id = _event.org_id
+  where w.takes;
 
   insert into public.event_answer_food_needs (org_id, event_id, occurrence_date, profile_id, food_needs)
   select _event.org_id, _event_id, r.occurrence_date, f.profile_id, f.food_needs
   from public.event_series_food_needs f
+  join public.profiles p on p.id = f.profile_id and p.org_id = f.org_id
+  join unnest(_homes, _days) as w (home, day) on w.home = coalesce(p.family_id, p.id)
   join public.rsvps r
     on r.org_id = f.org_id and r.event_id = f.event_id and r.user_id = f.profile_id
-   and r.occurrence_date = any (_dates) and r.from_series
+   and r.occurrence_date = w.day and r.from_series
   where f.org_id = _event.org_id and f.event_id = _event_id and f.profile_id = any (_going)
   on conflict (event_id, occurrence_date, profile_id) do update set food_needs = excluded.food_needs;
   insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
   select _event.org_id, _event_id, a.question_id, a.choice_id, r.occurrence_date, a.profile_id
   from public.event_series_choice_answers a
+  join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
+  join unnest(_homes, _days) as w (home, day) on w.home = coalesce(p.family_id, p.id)
   join public.rsvps r
     on r.org_id = a.org_id and r.event_id = a.event_id and r.user_id = a.profile_id
-   and r.occurrence_date = any (_dates) and r.from_series
+   and r.occurrence_date = w.day and r.from_series
   where a.org_id = _event.org_id and a.event_id = _event_id and a.profile_id = any (_going)
   on conflict (question_id, occurrence_date, profile_id) do update set choice_id = excluded.choice_id;
 
@@ -597,10 +634,12 @@ begin
   select coalesce(pg_catalog.array_agg(d.day), '{}'), coalesce(pg_catalog.array_agg(w.writer_id), '{}')
     into _word_days, _word_writers
   from (
-    select distinct f.writer_id from public.event_series_written_for f
+    select distinct f.writer_id, coalesce(p.family_id, p.id) as home
+    from public.event_series_written_for f
+    join public.profiles p on p.id = f.profile_id and p.org_id = f.org_id
     where f.org_id = _event.org_id and f.event_id = _event_id and f.profile_id = any (_going)
   ) w
-  cross join pg_catalog.unnest(_dates) as d (day)
+  join unnest(_homes, _days) as d (home, day) on d.home = w.home
   where w.writer_id is not distinct from _writer
     or not exists (
       select 1 from public.rsvps r
@@ -618,7 +657,7 @@ begin
       select 1 from public.rsvps r
       join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
       where r.org_id = _event.org_id and r.event_id = _event_id and r.occurrence_date = d.day
-        and coalesce(p.family_id, p.id) = _home and not r.from_series));
+        and coalesce(p.family_id, p.id) = w.home and not r.from_series));
 
   delete from public.event_answer_notes n
   using unnest(_word_days, _word_writers) as w (day, writer)
@@ -640,8 +679,8 @@ begin
 end;
 $$;
 
-comment on function public.event_series_apply(uuid, date[], uuid, uuid[], text, uuid) is
-  'Internal: writes one household''s answers for every date onto the dates given, in order and all open, as ordinary marked rows: the answers, counts, food needs, choices and words. _home is the household, or the person with none; _people are of it. _mode: replace, a save, overwrites what the date had; missing, a fill, adds only the answers and counts the date lacks; clear puts back an answer cleared on one date, and the counts too when nobody else of the household has a Going of their own there. A household with a spot whose others would not fit keeps the counts it has; those dates are returned. _writer''s words overwrite theirs. SECURITY DEFINER because it writes rows of other people. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Granted to nobody.';
+comment on function public.event_series_apply(uuid, date[], uuid[], text, uuid) is
+  'Internal: writes these people''s answers for every date onto the dates given, all open, as ordinary marked rows: the answers, counts, food needs, choices and words. The people of several households take spots in the order they answered. _mode: replace, a save, overwrites what the date had; missing, a fill, adds only the answers and counts the date lacks; clear puts back an answer cleared on one date, and the counts too when nobody else of the household has a Going of their own there. A household with a spot whose others would not fit keeps the counts it has; those dates are returned. _writer''s words overwrite theirs. SECURITY DEFINER because it writes rows of other people. Tenant anchor: the events row''s own org_id, on every row it reads and writes. Granted to nobody.';
 
 create function public.event_series_fill(_event_id uuid)
   returns void
@@ -649,8 +688,9 @@ create function public.event_series_fill(_event_id uuid)
 as $$
 declare
   _open date[];
-  _missing date[];
   _saved record;
+  _homes uuid[] := '{}';
+  _people uuid[] := '{}';
 begin
   if not exists (select 1 from public.event_series_answers a where a.event_id = _event_id) then
     return;
@@ -660,7 +700,9 @@ begin
     select a.profile_id from public.event_series_answers a where a.event_id = _event_id));
   _open := array(select d.occurrence_date from public.event_open_dates(_event_id) d order by 1);
 
-  -- One save at a time, in the order they were made: that is who comes first on a date with a limit.
+  -- In the order they were saved: that is who comes first on a date with a
+  -- limit. Written together up to a household's next save, which stands beside
+  -- its earlier one and so has to find it there.
   for _saved in
     select coalesce(p.family_id, p.id) as home, pg_catalog.array_agg(a.profile_id) as people
     from public.event_series_answers a
@@ -669,18 +711,15 @@ begin
     group by 1, a.created_at
     order by a.created_at, 1
   loop
-    _missing := array(
-      select d.day
-      from pg_catalog.unnest(_open) as d (day)
-      where (
-        select count(*) from public.rsvps r
-        where r.event_id = _event_id and r.occurrence_date = d.day and r.user_id = any (_saved.people)
-      ) < pg_catalog.cardinality(_saved.people)
-      order by 1);
-    if pg_catalog.cardinality(_missing) > 0 then
-      perform public.event_series_apply(_event_id, _missing, _saved.home, _saved.people, 'missing');
+    if _saved.home = any (_homes) then
+      perform public.event_series_apply(_event_id, _open, _people, 'missing');
+      _homes := '{}';
+      _people := '{}';
     end if;
+    _homes := _homes || _saved.home;
+    _people := _people || _saved.people;
   end loop;
+  perform public.event_series_apply(_event_id, _open, _people, 'missing');
 end;
 $$;
 
@@ -724,16 +763,15 @@ create function public.event_series_restore(_event_id uuid, _occurrence_date dat
 as $$
 declare
   _back uuid[];
-  _home uuid;
 begin
-  select pg_catalog.array_agg(p.id), (pg_catalog.array_agg(coalesce(p.family_id, p.id)))[1] into _back, _home
+  select pg_catalog.array_agg(p.id) into _back
   from public.event_series_answers a
   join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
   join public.rsvps r on r.org_id = a.org_id and r.event_id = a.event_id and r.user_id = a.profile_id
   where a.event_id = _event_id and a.profile_id = any (_profile_ids)
     and r.occurrence_date = _occurrence_date and not r.from_series;
   if _back is not null and (select t.is_open from public.event_date_times(_event_id, _occurrence_date) t) then
-    perform public.event_series_apply(_event_id, array[_occurrence_date], _home, _back, 'clear');
+    perform public.event_series_apply(_event_id, array[_occurrence_date], _back, 'clear');
   end if;
 end;
 $$;
@@ -757,6 +795,10 @@ create function public.rsvps_restore_every_date()
   language plpgsql security definer set search_path = ''
 as $$
 begin
+  -- events_fill_every_date() takes answers only off days the event no longer falls on.
+  if old.from_series and pg_catalog.current_setting('app.event_series_write', true) = 'moved' then
+    return old;
+  end if;
   -- Gone already when the answer for every date, the person, the event or the
   -- church is what is being deleted, and then the row goes too.
   if not exists (
@@ -1033,8 +1075,10 @@ begin
   foreach _date in array _dates loop
     perform public.event_date_lock(_root, _date);
   end loop;
+  perform pg_catalog.set_config('app.event_series_write', 'moved', true);
   delete from public.rsvps r
   where r.org_id = _event.org_id and r.event_id = _root and r.from_series and r.occurrence_date = any (_dates);
+  perform pg_catalog.set_config('app.event_series_write', '', true);
 
   perform public.event_series_fill(_root);
   return null;
@@ -1353,16 +1397,21 @@ begin
       cross join pg_catalog.jsonb_array_elements(coalesce(p -> 'choices', '[]')) given
       where (p ->> 'profile_id')::uuid = _me);
   _refused := public.event_series_apply(
-    _event_id, _dates, _home,
+    _event_id, _dates,
     array(select distinct person from pg_catalog.unnest(_profile_ids) as person),
     'replace', case when _saves_words then _me end);
 
   -- A coming date that takes no replies now, or lies past the window: with no
-  -- answer of its own it is filled when its turn comes.
+  -- answer or counts of its own it is filled, with what was said last, when its
+  -- turn comes.
   delete from public.rsvps r
   where r.org_id = _org and r.event_id = _event_id and r.user_id = any (_profile_ids)
-    and r.occurrence_date <> all (_dates) and not (r.from_series and r.status = _status)
+    and r.occurrence_date <> all (_dates)
     and (select t.ends_at from public.event_date_times(_event_id, r.occurrence_date) t) > pg_catalog.now();
+  delete from public.event_answer_counts c
+  where _status = 'yes' and c.org_id = _org and c.event_id = _event_id and coalesce(c.family_id, c.profile_id) = _home
+    and c.occurrence_date <> all (_dates)
+    and (select t.ends_at from public.event_date_times(_event_id, c.occurrence_date) t) > pg_catalog.now();
 
   return query
   select d.day, t.starts_at, greatest(_event.spot_limit - public.event_spots_taken(_event_id, d.day), 0)
@@ -1376,6 +1425,159 @@ comment on function public.rsvp_set_every_date(uuid, uuid[], text, boolean, text
   'Sets or clears (no _status) the answer of each named person for every date of a repeating event, with what a Going answer says, and writes it onto every date that has not ended. All of it or none. _saves_words false leaves the caller''s note and short answers alone; true saves them as given, named or not. Counts left out keep their value. Returns each date that kept the household''s earlier others coming because the new number does not fit, with the spots left there. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of, and every row read or written carries that org_id. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for nobody named, an event that does not repeat or ask for replies, or more said than Going takes, and HC001, HC002, EA001, EA002 and EA003 as rsvp_answer_set() does. The only client path that writes an answer for every date.';
 
 -- ── What changes in what was there ──────────────────────────────────────────
+-- The same questions as before, in plpgsql: it keeps their plans, where a SQL
+-- function plans its query on each call, and filling a group's dates asks them thousands of times.
+create or replace function public.event_falls_on(_event_id uuid, _day date)
+  returns boolean
+  language plpgsql stable set search_path = ''
+as $$
+begin
+  return (
+    select coalesce(case
+      when s.frequency is null then _day = s.first_at::date
+      else s.steps >= 0
+        and (s.first_at + pg_catalog.make_interval(
+              days => case s.frequency when 'daily' then 1 when 'weekly' then 7 else 0 end * s.steps,
+              months => case s.frequency when 'monthly' then 1 when 'yearly' then 12 else 0 end * s.steps))::date = _day
+        and pg_catalog.mod(s.steps, nullif(s.every, 0)) = 0
+        and (s.end_mode is distinct from 'count' or s.steps / nullif(s.every, 0) < coalesce(s.dates, 1))
+        and (s.end_mode is distinct from 'until' or s.until is null
+             or (_day + s.first_at::time) at time zone s.timezone <= s.until)
+      end, false)
+    from (
+      select e.start_time at time zone o.timezone as first_at, o.timezone,
+        e.recurrence_frequency as frequency, e.recurrence_interval as every,
+        e.recurrence_end_mode as end_mode, e.recurrence_count as dates, e.recurrence_until as until,
+        case e.recurrence_frequency
+          when 'daily' then _day - (e.start_time at time zone o.timezone)::date
+          when 'weekly' then (_day - (e.start_time at time zone o.timezone)::date) / 7
+          else ((extract(year from _day) * 12 + extract(month from _day))
+                - (extract(year from e.start_time at time zone o.timezone) * 12
+                   + extract(month from e.start_time at time zone o.timezone)))::integer
+               / case e.recurrence_frequency when 'yearly' then 12 else 1 end
+        end as steps
+      from public.events e
+      join public.organizations o on o.id = e.org_id
+      where e.id = _event_id
+    ) s);
+end;
+$$;
+
+create or replace function public.event_date_facts(_event_id uuid, _occurrence_date date)
+  returns table (
+    org_id uuid,
+    group_id uuid,
+    edited_id uuid,
+    title text,
+    spot_limit integer,
+    asks_others boolean,
+    reply_by timestamptz,
+    rsvps_on boolean,
+    is_held boolean,
+    starts_at timestamptz
+  )
+  language plpgsql stable set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  return query
+    select e.org_id, e.group_id, x.id, coalesce(x.title, e.title),
+      e.spot_limit,
+      e.ask_head_counts and e.allow_others,
+      e.reply_by,
+      coalesce(x.is_rsvp_enabled, e.is_rsvp_enabled) and (x.id is not null or f.falls_on),
+      case when x.id is not null then not x.is_cancelled else f.falls_on end,
+      case
+        when x.id is not null then x.start_time
+        when e.recurrence_frequency is null then e.start_time
+        else (_occurrence_date + (e.start_time at time zone o.timezone)::time) at time zone o.timezone
+      end
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    left join lateral (
+      select d.id, d.title, d.is_rsvp_enabled, d.is_cancelled, d.start_time
+      from public.events d
+      where d.series_id = e.id and d.org_id = e.org_id
+        and (coalesce(d.series_occurrence_date, d.start_time) at time zone o.timezone)::date = _occurrence_date
+      order by d.is_cancelled, d.created_at, d.id
+      limit 1
+    ) x on true
+    -- offset 0: asked once, not once for each place it is read.
+    cross join lateral (
+      select x.id is null and public.event_falls_on(e.id, _occurrence_date) as falls_on offset 0
+    ) f
+    where e.id = _event_id and e.series_id is null;
+end;
+$$;
+
+create or replace function public.event_yes_people(_event_id uuid, _occurrence_date date)
+  returns table (profile_id uuid, family_id uuid, is_child boolean, waiting_order integer, from_series boolean, answered_at timestamptz)
+  language plpgsql stable set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  return query
+    select p.id, p.family_id, p.relationship is not distinct from 'child', r.waiting_order, r.from_series, r.created_at
+    from public.rsvps r
+    join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
+    where r.event_id = _event_id
+      and r.occurrence_date = _occurrence_date
+      and r.status = 'yes';
+end;
+$$;
+
+create or replace function public.event_going_people(_event_id uuid, _occurrence_date date)
+  returns table (profile_id uuid, family_id uuid, is_child boolean)
+  language plpgsql stable set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  return query
+    select y.profile_id, y.family_id, y.is_child
+    from public.event_yes_people(_event_id, _occurrence_date) y
+    where y.waiting_order is null;
+end;
+$$;
+
+create or replace function public.event_set_people(_event_id uuid, _occurrence_date date)
+  returns table (profile_id uuid, family_id uuid, is_child boolean, waiting_order integer)
+  language plpgsql stable set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  return query
+    select y.profile_id, y.family_id, y.is_child, y.waiting_order
+    from (
+      select p.*, bool_or(p.waiting_order is null) over (partition by coalesce(p.family_id, p.profile_id)) as has_spot
+      from public.event_yes_people(_event_id, _occurrence_date) p
+    ) y
+    where y.waiting_order is null or not y.has_spot;
+end;
+$$;
+
+create or replace function public.event_spots_taken(_event_id uuid, _occurrence_date date)
+  returns integer
+  language plpgsql stable set search_path = ''
+as $$
+begin
+  return (
+    with going as (
+      select g.profile_id, g.family_id from public.event_going_people(_event_id, _occurrence_date) g
+    )
+    select ((select count(*) from going) + (
+      select coalesce(sum(c.others_adults + c.others_kids), 0)
+      from public.event_answer_counts c
+      join public.events e on e.id = c.event_id and e.org_id = c.org_id
+      where c.event_id = _event_id and c.occurrence_date = _occurrence_date
+        and e.ask_head_counts and e.allow_others
+        and exists (
+          select 1 from going g
+          where case when c.family_id is null then g.profile_id = c.profile_id and g.family_id is null
+                     else g.family_id = c.family_id end)
+    ))::integer);
+end;
+$$;
+
 create or replace function public.rsvps_admit()
   returns trigger
   language plpgsql security definer set search_path = ''
@@ -1434,7 +1636,8 @@ begin
 
   select * into _date from public.event_date_facts(new.event_id, new.occurrence_date);
 
-  if _date.reply_by <= pg_catalog.now()
+  -- A null here would not stop the rest from being read.
+  if coalesce(_date.reply_by <= pg_catalog.now(), false)
      and new.status in ('yes', 'maybe')
      and _was is distinct from new.status and _was is distinct from 'yes'
      and (new.user_id = auth.uid() and public.can_manage_event(new.event_id)) is not true then
@@ -1470,9 +1673,9 @@ declare
   _stored integer;
   _others integer;
   _sent integer := nullif(pg_catalog.current_setting('app.event_answer_others', true), '')::integer;
-  -- A date filled later is nobody's own save, so the household is named.
-  _sender uuid := coalesce(
-    nullif(pg_catalog.current_setting('app.event_answer_home', true), '')::uuid, public.current_family_id(), auth.uid());
+  _sender uuid := coalesce(public.current_family_id(), auth.uid());
+  -- By household, from event_series_apply(): the others its answer for every date brings.
+  _every jsonb := nullif(pg_catalog.current_setting('app.event_series_others', true), '')::jsonb;
   _has_spot boolean;
   _waits_already boolean;
   _join integer;
@@ -1516,7 +1719,9 @@ begin
       from public.event_answer_counts c
       where c.org_id = _date.org_id and c.event_id = _event_id and c.occurrence_date = _occurrence_date
         and coalesce(c.family_id, c.profile_id) = _home.id;
-      _others := case when _home.id = _sender then coalesce(_sent, _stored) else _stored end;
+      _others := coalesce(
+        (_every ->> _home.id::text)::integer,
+        case when _home.id = _sender then coalesce(_sent, _stored) else _stored end);
     end if;
 
     if _has_spot then
@@ -2343,7 +2548,7 @@ revoke execute on function
   public.event_open_dates(uuid),
   public.event_series_lock(uuid),
   public.event_series_hold(uuid, uuid[]),
-  public.event_series_apply(uuid, date[], uuid, uuid[], text, uuid),
+  public.event_series_apply(uuid, date[], uuid[], text, uuid),
   public.event_series_fill(uuid),
   public.event_series_restore(uuid, date, uuid[]),
   public.event_series_yes_people(uuid),

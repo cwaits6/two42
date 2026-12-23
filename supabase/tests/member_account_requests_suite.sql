@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(163);
+select plan(165);
 
 do $$
 declare

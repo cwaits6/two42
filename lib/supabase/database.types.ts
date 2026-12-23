@@ -4801,7 +4801,7 @@ isOneToOne: false
             }[]
                            },
 "event_series_apply":
-{ Args: { "_dates": (string)[],"_event_id": string,"_home": string,"_mode": string,"_people": (string)[],"_writer"?: string }; Returns: (string)[]
+{ Args: { "_dates": (string)[],"_event_id": string,"_mode": string,"_people": (string)[],"_writer"?: string }; Returns: (string)[]
                            },
 "event_series_counts_settle":
 { Args: { "_event_id": string,"_home": string }; Returns: undefined
