@@ -101,7 +101,7 @@ _Avoid_: collection, donation page; steward and co-collector (for the person it 
 ### Messages
 
 **Messages**:
-Where members write to each other in the phone app: direct messages, chats, group chats and team chats. Also the church setting that turns all of it on.
+Where members write to each other in the phone app: direct messages, chats, group chats, team chats and event chats. Also the church setting that turns all of it on.
 _Avoid_: messaging, inbox, DMs (as the name of the place)
 
 **Direct message**:
@@ -109,7 +109,7 @@ A conversation between two members. There is one per pair.
 _Avoid_: DM, private message, private chat, one-on-one
 
 **Chat**:
-A conversation a member started with the people they chose. A group's own conversation is its **group chat** and a team's is its **team chat**; their people are the group's or team's current members. A chat a person started is "a chat", never "a group chat", because group means the church's groups.
+A conversation a member started with the people they chose. A group's own conversation is its **group chat** and a team's is its **team chat**; their people are the group's or team's current members. An event's is its **event chat**; its people are the event's hosts and everyone whose own answer is Going or Maybe, and it closes 7 days after the event. A chat a person started is "a chat", never "a group chat", because group means the church's groups.
 _Avoid_: group chat (for a chat a person started), thread, channel, room
 
 **End-to-end encrypted**:

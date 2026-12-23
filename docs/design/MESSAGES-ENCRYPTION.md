@@ -43,8 +43,9 @@ The left column, table by table:
 
 | Table | Holds |
 | --- | --- |
-| `conversations` | kind, the group or team it belongs to, the pair of ids of a direct message, who started it, the current epoch and the newest sequence number. No name. |
+| `conversations` | kind, the group, team or event it belongs to, the pair of ids of a direct message, who started it, the current epoch and the newest sequence number. No name. |
 | `conversation_members` | who is in a direct message or chat, who added them, when they joined and left, their read point and mute |
+| `event_chat_people` | who the phones were last told is in an event's chat; no client reads it |
 | `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen |
 | `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
 | `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored, and the notify mark |
@@ -68,7 +69,8 @@ church admins and, in a group chat, that group's leaders. An earlier message's
 photo is not copied, only noted. The server cannot check any copy against the
 ciphertext, so a report is one person's account of a conversation, not proof
 of it. The earlier-message copies and the photos are deleted with the
-reporter's account and with the conversation.
+reporter's account and with the conversation. A report from an event's chat is
+the exception: it and its copies stay when the event is deleted.
 
 A church admin can remove a reported message. The server cannot change or open
 the row, so a removal is a row in `message_removals`, written only for a
@@ -650,8 +652,8 @@ the same rule, so a phone always catches up before it sends. A commit, its
 welcomes and the pending changes it settles are stored in one transaction.
 
 **Group size.** A person may have five devices. A chat holds at most 100
-people. A group's or team's chat follows the group or team and has no cap of
-its own.
+people. A group's or team's chat follows the group or team, and an event's
+chat its hosts and answers; none has a cap of its own.
 
 **Key packages.** A device keeps at most 100 unclaimed. Each is handed out
 once, to someone who can post in a conversation the device's owner can read.
@@ -779,6 +781,16 @@ removed by hand, and there is no leaving. Its title is the group's name, or
 row on first use, since for these kinds that row holds only their read point
 and mute. A message from someone who has since left keeps their name.
 
+**Event chats.** An event's chat works like a group's: listed before anyone has
+written, with no adding by hand and no leaving. Its people are the event's
+hosts and everyone whose own answer is Going or Maybe, computed on the server
+on each check. Its title is "<event> · <group>", from `event_chats()`, or
+"Event chat" when the event can't be read. That call also gives the time the
+chat closes, which each phone keeps and acts on by its own clock; the server's
+refusal is what holds. Someone can leave and come back within minutes, so a
+phone commits removals before adds here: a person added again joins with new
+keys and opens nothing sent while they were out.
+
 **When Messages opens.** A phone that has set Messages up before opens its
 session when the app starts and each time it returns to the front, without
 the Messages tab being shown, so the membership changes the server queued
@@ -870,7 +882,12 @@ catch-up. The leader's own phone confirms the same way before it shows the
 removal. In a direct message or a chat people made, a delete from anyone but
 the sender is ignored with no read at all.
 
-**Seen in a group's or team's chat.** A phone that has read to the newest
+In an event's chat every host can remove a message until the chat closes, and
+it reads "Removed by a host". The phone asks `event_chat_hosts()`, which
+answers for people in the chat only. A phone that catches up after the close
+still applies a removal sent before it.
+
+**Seen in a group's, team's or event's chat.** A phone that has read to the newest
 message sends its read point inside the chat, as one more application row,
 never marked for a notification, once per newest message. The sender's
 latest message shows Seen once anyone else's read point is at or after it,
@@ -886,6 +903,10 @@ server's list no longer names and has read that the person's own
 `group_members` or `team_members` row is gone. With the row still there the
 chat is only switched off, and what was read stays for when it is back on.
 A failed read deletes nothing.
+
+For an event's chat the phone asks `event_chat_mine()` instead, which looks past
+the switches: false means the person is out or the event is gone, and the
+phone deletes the chat. True means it is only hidden, and it stays.
 
 **A commit whose answer is lost.** The phone saves a commit's request before
 it sends it. With no answer, the commit stays staged; a catch-up merges it
