@@ -192,6 +192,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   const watchers = new Set<() => void>();
   const open = new Map<string, Set<() => void>>();
   const names = new Map<string, ChatPerson>();
+  /** Which name refresh each held name came from, so a slow older one can't put a name back. */
+  const namedBy = new Map<string, number>();
+  let nameRefreshes = 0;
   const peopleOf = new Map<string, People>();
   const listed = new Map<string, Listed>();
   // A group's name, or "<team> · <group>", by conversation.
@@ -211,6 +214,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     stopLive?.();
     stopLive = null;
     names.clear();
+    namedBy.clear();
     peopleOf.clear();
     listed.clear();
     titles.clear();
@@ -559,10 +563,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
    */
   async function refreshNames(s: Session, ids: string[]): Promise<boolean> {
     let changed = false;
+    const refresh = ++nameRefreshes;
     const read = async (some: string[]) => {
       const found = await server.profiles(s.orgId, some).catch(() => null);
       if (!found || session !== s) return;
       for (const id of some) {
+        if ((namedBy.get(id) ?? 0) > refresh) continue;
+        namedBy.set(id, refresh);
         const [was, now] = [names.get(id), found.get(id) ?? gone(id)];
         if (was && was.name === now.name && was.photo === now.photo && was.deleted === now.deleted) continue;
         names.set(id, now);

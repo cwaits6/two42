@@ -160,6 +160,15 @@ describe("the directory read", () => {
     expect(read.people.filter((p) => p.hidden)).toHaveLength(1);
   });
 
+  it("lists someone once, as their name and photo, when both reads return them", async () => {
+    const before = await createSupabaseBackend(stubClient(tables()).client).directory(viewer, ["g1"]);
+    const { id } = before.people[0];
+    const { client } = stubClient(tables(), ok([]), [hiddenPerson(id, "Rita", "Quill")]);
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
+    expect(read.people.filter((p) => p.id === id)).toEqual([expect.objectContaining({ hidden: true })]);
+    expect(read.people).toHaveLength(before.people.length);
+  });
+
   it("fails when the hidden people can't be read", async () => {
     const { client } = stubClient(tables(), ok([]), failed);
     await expect(createSupabaseBackend(client).directory(viewer, ["g1"])).rejects.toBeInstanceOf(ReadError);

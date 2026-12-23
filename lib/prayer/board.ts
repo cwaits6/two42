@@ -119,12 +119,11 @@ async function readThreads(opts: {
     logError("Failed to read prayer comment writers", names.error, { route: "/g/[groupId]/prayer" });
     return "unavailable";
   }
-  if (!opts.hidden) return "unavailable";
   const byId = new Map(names.data.map((n) => [n.id, n]));
   const threads: PrayerThreads = {};
   for (const { view, writerId } of opened) {
     const name = writerId ? byId.get(writerId) : undefined;
-    const hidden = writerId && !name ? opts.hidden.get(writerId) : undefined;
+    const hidden = writerId && !name ? opts.hidden?.get(writerId) : undefined;
     (threads[view.request_id] ??= []).push({
       ...view,
       first_name: name?.first_name ?? null,

@@ -168,7 +168,8 @@ test.describe("someone who shares no group with her", () => {
         expect(body).not.toContain(chloe.email);
       }
       const refused = await page.request.post("/api/reports", { data: { kind: "profile", id: CHLOE, note: null } });
-      expect(refused.ok()).toBe(false);
+      expect(refused.status()).toBe(404);
+      expect(await refused.json()).toEqual({ error: "Not found" });
       await page.goto(`/g/${GROUP_C}/directory`);
       await expect(row(page, amelia.name)).toBeVisible();
       await expect(page.getByText(/Chloe/)).toHaveCount(0);

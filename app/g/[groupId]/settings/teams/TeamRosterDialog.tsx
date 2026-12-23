@@ -70,6 +70,8 @@ export function TeamRosterDialog({
   // stale data from a previously opened team and must render as loading.
   const [loadedTeamId, setLoadedTeamId] = useState<string | null>(null);
   const [mode, setMode] = useState<"roster" | "add">("roster");
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const supabase = useMemo(() => createClient(), []);
@@ -82,6 +84,7 @@ export function TeamRosterDialog({
     async function load(teamId: string) {
       setMode("roster");
       setQuery("");
+      setLoadError(false);
       try {
         const [{ data: members, error: mErr }, { data: rows, error: rErr }, { data: hidden, error: hErr }] =
           await Promise.all([
@@ -109,6 +112,7 @@ export function TeamRosterDialog({
         if (cancelled) return;
         if (mErr || rErr || hErr) {
           toast.error(failureMessage("load the roster"));
+          setLoadError(true);
           return;
         }
         const memberRows = (rows || []) as { profile_id: string; is_leader: boolean }[];
@@ -135,6 +139,7 @@ export function TeamRosterDialog({
         if (cancelled) return;
         logError("TeamRosterDialog load failed", err, { route: "/g/[groupId]/settings/teams" });
         toast.error(failureMessage("load the roster"));
+        setLoadError(true);
       }
     }
 
@@ -142,7 +147,7 @@ export function TeamRosterDialog({
     return () => {
       cancelled = true;
     };
-  }, [teamId, groupId, supabase]);
+  }, [teamId, groupId, supabase, attempt]);
 
   const loading = !team || loadedTeamId !== team.id;
 
@@ -321,7 +326,14 @@ export function TeamRosterDialog({
         )}
 
         <div className="overflow-y-auto flex-1 -mx-1 px-1">
-          {loading ? (
+          {loading && loadError ? (
+            <div className="py-6 text-center">
+              <p className="text-base text-muted-foreground">{failureMessage("load the roster")}</p>
+              <Button variant="outline" className="mt-3" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </Button>
+            </div>
+          ) : loading ? (
             <p className="text-base text-muted-foreground py-4 text-center">
               Loading members…
             </p>

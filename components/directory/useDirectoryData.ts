@@ -123,7 +123,9 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
           hiddenResult.data ?? [],
         );
         if (cancelled) return;
-        setMembers(signed.members);
+        // Someone who hid their details between the two reads is in both; the name-and-photo row wins.
+        const hiddenIds = new Set(signed.hidden.map((p) => p.id));
+        setMembers(signed.members.filter((m) => !hiddenIds.has(m.id)));
         setHidden(signed.hidden.map(hiddenDirectoryRow));
         setFamilies(signed.families);
         setRosterRows((rostersResult.data || []) as RosterRow[]);

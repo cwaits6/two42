@@ -45,7 +45,8 @@ function chain(source: string, table: string, rows: () => unknown[]) {
   return c;
 }
 
-vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => [] }));
+let hiddenPeople: [] | null = [];
+vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hiddenPeople }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) =>
@@ -65,6 +66,7 @@ const read = async () => {
 };
 
 beforeEach(() => {
+  hiddenPeople = [];
   // The viewer asked this anonymous request, so its private comments are read on the service key.
   wall = [
     {
@@ -87,6 +89,13 @@ beforeEach(() => {
 });
 
 describe("readPrayerBoard", () => {
+  it("keeps the comments when the hidden people can't be read", async () => {
+    const all = await read();
+    hiddenPeople = null;
+    expect(all.length).toBeGreaterThan(0);
+    expect(await read()).toEqual(all);
+  });
+
   it("leaves out a private comment by someone the viewer blocked from the service-key read", async () => {
     expect(await read()).toEqual([`from ${OTHER}`]);
     expect(filters).toContainEqual(["request", "blocked_people", "org_id", ORG]);

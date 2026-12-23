@@ -124,9 +124,12 @@ export async function readDirectory(
   if (own.error) logWarn("Own household read failed", own.error, { route: ROUTE, step: "profiles" });
   const viewerFamilyId = (own.error ? null : (own.data as { family_id?: string | null } | null)?.family_id) ?? null;
 
+  // Someone who hid their details between the two reads is in both; the name-and-photo row wins.
+  const hiddenIds = new Set((hidden.data ?? []).map((person) => person.id));
+
   return {
     people: [
-      ...(people as DirectoryPerson[]).map((person) => ({
+      ...(people as DirectoryPerson[]).filter((person) => !hiddenIds.has(person.id)).map((person) => ({
         ...person,
         groups: Array.isArray(person.groups) ? person.groups : [],
       })),
