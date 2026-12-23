@@ -580,6 +580,22 @@ describe("an event with questions, food needs and a note", () => {
     expect(sent()).toMatchObject({ counts: { others_adults: 1 }, details: { _others_choices: [{ choice_id: "chi", people: 1 }] } });
   });
 
+  it("asks for a choice for a kid coming as for an adult", async () => {
+    await open(read({ questions: [meal], on: withOthers }));
+    await press("Going");
+    await press("Chicken");
+    await press("Increase Kids");
+    await press("Save");
+    expect(screen.getByText("Choose for each of your others coming.")).toBeTruthy();
+    expect(saveAnswer).not.toHaveBeenCalled();
+    await press("Increase Vegetarian");
+    await press("Save");
+    expect(sent()).toMatchObject({
+      counts: { others_adults: 0, others_kids: 1 },
+      details: { _others_choices: [{ choice_id: "veg", people: 1 }] },
+    });
+  });
+
   it("shows the refusal a spouse's missing choice gets, reads again and keeps what was typed", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await open(read({ questions: [meal] }));

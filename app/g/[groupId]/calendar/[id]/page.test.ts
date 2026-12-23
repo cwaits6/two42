@@ -708,10 +708,16 @@ describe("EventDetailPage what people say with an answer", () => {
   });
 
   it("reads a moved date's words and settings by its series and its series day", async () => {
-    events.s1 = { ...SERIES, ask_food_needs: true };
+    events.s1 = { ...SERIES, ask_food_needs: true, ask_head_counts: true, allow_others: true, others_limit: 3 };
     expect(answer(await render("x1")).asks).toMatchObject({ foodNeeds: true });
     expect(saidKeys.event_questions).toEqual({ event_id: "s1" });
-    expect(saidKeys.event_answer_notes).toEqual({ event_id: "s1", occurrence_date: SUNDAY_DAY });
+    for (const table of ["event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs"]) {
+      expect(saidKeys[table], table).toEqual({ event_id: "s1", occurrence_date: SUNDAY_DAY });
+    }
+    expect(saidKeys.event_others_choices).toEqual({
+      "event_answer_counts.event_id": "s1",
+      "event_answer_counts.occurrence_date": SUNDAY_DAY,
+    });
   });
 
   it("shows notes and answers to hosts alone, naming a writer who left the group", async () => {

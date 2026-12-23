@@ -519,6 +519,27 @@ describe("EventAnswer choices for others coming", () => {
     ]);
   });
 
+  it("needs a choice for a kid as for an adult", async () => {
+    const view = await mountControl(questioned({ asks, settings: ASKS }));
+    await view.click("Going");
+    await view.click("Chicken");
+    await view.click("Increase Kids");
+    await view.click("Save");
+    expect(stub.writes).toEqual([]);
+    expect(view.alerts()).toEqual([TOO_FEW]);
+    await view.click("Increase Vegetarian");
+    await view.click("Save");
+    expect(stub.writes).toEqual([
+      savedFrom(["me"], "yes", {
+        _others_adults: 0,
+        _others_kids: 1,
+        _childcare_kids: 0,
+        _people: [named("me", "", "chi")],
+        _others_choices: [{ choice_id: "veg", people: 1 }],
+      }),
+    ]);
+  });
+
   it("refuses more choices than are coming once others go down", async () => {
     const view = await mountControl(
       questioned({

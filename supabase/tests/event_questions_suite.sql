@@ -141,7 +141,7 @@ $$;
 create function pg_temp.answer(
   _who text, _event text, _day date, _named text, _status text,
   _note text default null, _song text default null, _people text default '',
-  _adults int default null, _others text default null) returns text language sql as $$
+  _adults int default null, _others text default null, _kids int default 0) returns text language sql as $$
   select pg_temp.wrote(_who, format(
     'select public.rsvp_answer_set(%L, %L, %L, %L, %L, %L, %L, %L::smallint, %L::smallint, null, %L)',
     pg_temp.id(_event), _day,
@@ -153,7 +153,7 @@ create function pg_temp.answer(
         'choices', (select coalesce(jsonb_agg(jsonb_build_object('question_id', pg_temp.id(split_part(c, '=', 1)), 'choice_id', pg_temp.id(split_part(c, '=', 2)))), '[]')
                     from unnest(string_to_array(nullif(split_part(p, '/', 3), ''), ',')) c))), '[]')
      from unnest(string_to_array(nullif(_people, ''), ';')) p),
-    _adults, case when _adults is null then null else 0 end,
+    _adults, case when _adults is null then null else _kids end,
     case when _others is null then null else
       (select coalesce(jsonb_agg(jsonb_build_object('choice_id', pg_temp.id(split_part(o, '=', 1)), 'people', split_part(o, '=', 2)::int)), '[]')
        from unnest(string_to_array(nullif(_others, ''), ',')) o) end));
@@ -552,6 +552,19 @@ select is(pg_temp.others('weekly', '2031-11-02'), '3 Chicken,3 Salad,1 Vegetaria
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'maybe', null, null, 'chloe//'), '1', 'she goes to Maybe with no choice');
 select is(pg_temp.held('chloe', 'weekly', '2031-11-02') || ' / ' || pg_temp.held('chloe', 'counts', '2031-11-02'), 'answer maybe / answer yes|chose Fish',
   'and keeps her choice for the other event');
+
+-- ── Kids among the others coming need choices as adults do ──────────────────
+select is(pg_temp.answer('chloe', 'weekly', '2031-12-28', 'chloe', 'yes', null, null, 'chloe//side=bread', 0, '', 1), 'EA002', 'one other kid with no side is refused');
+select is(pg_temp.answer('chloe', 'weekly', '2031-12-28', 'chloe', 'yes', null, null, 'chloe//side=bread', 0, 'bread=2', 1), 'EA003', 'and so are two sides for one kid');
+select is(pg_temp.answer('chloe', 'weekly', '2031-12-28', 'chloe', 'yes', null, null, 'chloe//side=bread', 0, 'bread=2', 2), '1', 'two kids with two sides are saved');
+select is(pg_temp.others('weekly', '2031-12-28'), '2 Bread', 'with both sides');
+select is(pg_temp.answer('chloe', 'weekly', '2031-12-28', 'chloe', 'yes', null, null, 'chloe//side=bread', 2, 'bread=3,veg=2', 1), '1', 'two adults and a kid have three sides and two meals');
+select is(pg_temp.wrote('chloe', format('select public.rsvp_set_for(%L, ''2031-12-28'', %L, ''yes'', 1::smallint, 1::smallint)',
+  pg_temp.id('weekly'), array[pg_temp.id('chloe')])), '1', 'an older app lowers them to one adult and a kid');
+select is(pg_temp.others('weekly', '2031-12-28'), '2 Vegetarian', 'the sides go, and the two meals still fit');
+select is(pg_temp.wrote('chloe', format('select public.rsvp_set_for(%L, ''2031-12-28'', %L, ''yes'', 1::smallint, 0::smallint)',
+  pg_temp.id('weekly'), array[pg_temp.id('chloe')])), '1', 'then takes the kid off');
+select is(pg_temp.others('weekly', '2031-12-28'), '', 'and the meals no longer do');
 
 -- ── Supper club's note is never someone else's ──────────────────────────────
 -- Lee manages Supper club and can read both notes; the prefill asks for his own parties only.

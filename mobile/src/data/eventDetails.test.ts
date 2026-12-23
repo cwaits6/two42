@@ -67,6 +67,13 @@ describe("what was said with an event's answers", () => {
         expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "event_id", "e1"], ["eq", "occurrence_date", "2099-02-28"]]),
       );
     }
+    expect(queries.event_others_choices[0]).toEqual(
+      expect.arrayContaining([
+        ["eq", "org_id", "o1"],
+        ["eq", "event_answer_counts.event_id", "e1"],
+        ["eq", "event_answer_counts.occurrence_date", "2099-02-28"],
+      ]),
+    );
   });
 
   it("reads nothing for a member once the date is over", async () => {
