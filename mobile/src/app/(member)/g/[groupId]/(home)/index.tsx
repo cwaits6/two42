@@ -111,14 +111,14 @@ function GroupHome() {
 
   // A reply saved here or on the event's page reaches the rows the same way.
   useReplyChanges((change) => {
-    const { status } = change;
-    if (isLimited(reads?.events ?? null, change.eventId)) {
+    const { status, date } = change;
+    if (date === null || isLimited(reads?.events ?? null, change.eventId)) {
       // The row that saved it here reads Home again itself.
       if (change.from !== self) refresh();
       return;
     }
     if (status === undefined) return;
-    updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, status) } : held));
+    updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, { eventId: change.eventId, date }, viewer.userId, status) } : held));
   });
   // A date taken or cancelled on a team's page changes this week's serving marks.
   useServingChanges(refresh);
@@ -140,6 +140,8 @@ function GroupHome() {
   };
   async function reply(row: WeekReply, chosen: RsvpStatus) {
     if (chosen === "yes" && row.status !== "yes" && row.form) return open({ app: withTap(row.form, Date.now()) });
+    // Nothing of its own to clear: the date shows the answer for every date.
+    if (row.fromSeries && row.status === chosen) return;
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
     setSaving(replyId(row), true);
@@ -149,10 +151,12 @@ function GroupHome() {
       return open({ app: withTap(row.page, Date.now()) });
     }
     const result = await queueReplySave(row, () => backend.setReply(viewer, row.event, next));
-    const change = { eventId: row.eventId, date: row.date, status: next, from: self };
+    // Clearing one date of a repeating event may go back to an answer for every date.
+    const mayFallBack = next === null && !!(row.event.series_id || row.event.recurrence_frequency);
+    const change = { eventId: row.eventId, date: mayFallBack ? null : row.date, status: next, from: self };
     if (result.ok) publishReply(change);
-    // Only a new read tells a spot from the waiting list, or shows the limit or the closed replies that refused it.
-    if (row.spots.limited || row.spots.replyBy) {
+    // Only a new read tells a spot from the waiting list, shows the limit or the closed replies that refused it, or tells what a cleared date says now.
+    if (row.spots.limited || row.spots.replyBy || (result.ok && mayFallBack)) {
       try {
         const read = await backend.groupHome(viewer, group.groupId);
         updateData(() => read);

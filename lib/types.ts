@@ -220,6 +220,8 @@ export interface Rsvp {
   occurrence_date: string | null;
   /** Where a Going answer stands on the date's waiting list; null when it has a spot, and on any other answer. */
   waiting_order: number | null;
+  /** Filled in from the person's answer for every date. */
+  from_series: boolean;
   created_at: string;
 }
 

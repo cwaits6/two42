@@ -1,10 +1,15 @@
 import type { Event, RsvpStatus } from "@/data/types";
 import type { ListSpots } from "@/data/eventSpots";
-import { isWaiting, replyFor, replyKey, replyOpen, type ReplyKey, type ReplyRow } from "@/shared/replies";
-import { dateSpots, NO_DATE_SPOTS, placeLines, replyRules, type DateSpots, type PlaceLines } from "@/shared/spots";
+import type { EveryDateRead } from "@/data/everyDate";
+import { everyDateStatuses } from "@/shared/everyDate";
+import type { HeldStatuses, HouseholdPerson } from "@/shared/householdReply";
+import { everyDateRow, isWaiting, replyFor, replyKey, replyOpen, type ReplyKey, type ReplyRow } from "@/shared/replies";
+import { dateSpots, NO_DATE_SPOTS, NO_NAME, placeLines, replyRules, type DateSpots, type PlaceLines } from "@/shared/spots";
 
 /** One name per date a reply can answer, for holding a reply while it saves. */
 export const replyKeyName = (key: ReplyKey) => `${key.eventId}|${key.date}`;
+/** The same for an event's answer for every date. */
+export const everyDateName = (eventId: string) => `${eventId}|every`;
 
 /** What a List row's reply control shows. */
 export type RowReply = {
@@ -14,6 +19,10 @@ export type RowReply = {
   spots: DateSpots;
   /** Under the answer, as it was last read. */
   place: PlaceLines;
+  /** The answer came from the member's answer for every date. */
+  fromSeries: boolean;
+  /** The household's answers for every date; null on an event with one date, and where they couldn't be read. */
+  everyDate: { statuses: HeldStatuses; people: readonly HouseholdPerson[]; asks: boolean } | null;
   /** The answers that can't be picked now. */
   off: readonly RsvpStatus[];
 };
@@ -30,20 +39,39 @@ export function listReply(
   zone: string,
   now: Date,
   listSpots: ListSpots,
+  everyDateRead: EveryDateRead,
 ): RowReply | null {
   if (!event.is_rsvp_enabled || !replyOpen(now, event.start_time, event.end_time)) return null;
   const key = replyKey(event, zone);
   const name = replyKeyName(key);
-  const own = replyFor(rows, key, userId);
-  const held = own?.status ?? null;
   const settings = listSpots.settings[key.eventId];
+  const everyDate = everyDateOf(everyDateRead, key.eventId, userId);
+  const everyOwn = everyDate?.statuses[userId];
+  // With a limit, only the date's own row says whether they have a spot.
+  const own = replyFor(everyOwn && settings?.spot_limit == null ? [...rows, everyDateRow(key.eventId, userId, everyOwn)] : rows, key, userId);
+  const held = own?.status ?? null;
+  const fromSeries = own?.from_series ?? false;
   const spots = settings ? dateSpots(settings, key, listSpots.read, { now, timeZone: zone }) : NO_DATE_SPOTS;
   return {
     key,
     status: saving.has(name) ? (saving.get(name) ?? null) : held,
     spots,
-    place: placeLines(spots, { status: held, isWaiting: isWaiting(own) }, userId),
+    place: placeLines(spots, { status: held, isWaiting: isWaiting(own), fromSeries }, userId),
+    fromSeries,
+    everyDate,
     off: replyRules(spots, userId, [userId], held).off,
+  };
+}
+
+function everyDateOf(read: EveryDateRead, eventId: string, userId: string): RowReply["everyDate"] {
+  if (!read.answers || !read.repeatingIds.includes(eventId)) return null;
+  const answers = read.answers.filter((a) => a.event_id === eventId);
+  const named = (id: string, first_name: string | null) => ({ id, first_name, last_name: null, preferred_name: null, suffix: null });
+  return {
+    statuses: everyDateStatuses(answers, eventId),
+    // The member is named "You", so they need no name of their own.
+    people: [named(userId, null), ...answers.filter((a) => a.profile_id !== userId).map((a) => named(a.profile_id, a.first_name?.trim() || NO_NAME))],
+    asks: read.askingIds.includes(eventId),
   };
 }
 
@@ -67,5 +95,5 @@ export function withReply(
         (key.editedId !== null && row.event_id === key.editedId)
       ),
   );
-  return status ? [...kept, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date, waiting_order: null }] : kept;
+  return status ? [...kept, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date, waiting_order: null, from_series: false }] : kept;
 }

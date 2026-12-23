@@ -63,6 +63,8 @@ export type WeekReply = {
   spots: DateSpots;
   /** Under the answer: the member's place on a full date's list, and their household's. */
   place: PlaceLines;
+  /** The answer came from the member's answer for every date. */
+  fromSeries: boolean;
   /** The answers that can't be picked now. */
   off: readonly RsvpStatus[];
   /** Where Going goes instead of saving, when the event needs its page first. */
@@ -330,7 +332,8 @@ function dateReply(
     date: key.date,
     status,
     spots,
-    place: placeLines(spots, { status, isWaiting: isWaiting(own) }, userId),
+    place: placeLines(spots, { status, isWaiting: isWaiting(own), fromSeries: own?.from_series }, userId),
+    fromSeries: own?.from_series ?? false,
     off: replyRules(spots, userId, [userId], status).off,
     form: opensForm(formEventIds, key.eventId) ? page : null,
     page,
@@ -584,7 +587,7 @@ export function withReply(
   const others = rsvps.filter(
     (row) => !(row.user_id === userId && row.event_id === key.eventId && row.occurrence_date === key.date),
   );
-  return status ? [...others, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date, waiting_order: null }] : others;
+  return status ? [...others, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date, waiting_order: null, from_series: false }] : others;
 }
 
 /** Whether a reply to this event's dates is known only from a new read: one with a limit may have put it on the waiting list. */

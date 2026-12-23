@@ -16,6 +16,10 @@ interface RsvpControlProps {
   currentStatus: RsvpStatus | null;
   /** Their Going is on the date's waiting list. */
   isWaiting?: boolean;
+  /** Their reply came from their answer for every date. */
+  fromSeries?: boolean;
+  /** Their answer for every date of the event. */
+  everyDateStatus?: RsvpStatus | null;
   spots?: DateSpots;
   tone?: ReplyTone;
   /** The event's page with Going picked, for an event whose Going needs more than a tap. */
@@ -29,6 +33,8 @@ export function RsvpControl({
   userId,
   currentStatus,
   isWaiting = false,
+  fromSeries = false,
+  everyDateStatus = null,
   spots = NO_DATE_SPOTS,
   tone = "default",
   formHref,
@@ -39,6 +45,8 @@ export function RsvpControl({
     occurrenceDate,
     userId,
     initialStatuses: { [userId]: currentStatus },
+    fromSeriesIds: fromSeries ? [userId] : [],
+    everyDate: { [userId]: everyDateStatus },
     limited: spots.limited,
   });
   const factsId = useId();
@@ -60,7 +68,7 @@ export function RsvpControl({
         tone={tone}
         describedBy={off.length > 0 ? factsId : undefined}
       />
-      <AnswerPlace lines={placeLines(spots, { status: currentStatus, isWaiting }, userId)} tone={tone} />
+      <AnswerPlace lines={placeLines(spots, { status: currentStatus, isWaiting, fromSeries }, userId)} tone={tone} />
     </div>
   );
 }

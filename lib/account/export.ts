@@ -30,6 +30,10 @@ type PrayerRow = Pick<
 
 type EventEmbed = { group_id: string; title: string };
 type QuestionEmbed = { prompt: string; events: EventEmbed | null };
+type OthersChoiceEmbed = {
+  people: number;
+  event_question_choices: { label: string; event_questions: { prompt: string } | null } | null;
+};
 
 type AnnouncementEmbed = { group_id: string; title: string; groups: { name: string } | null };
 
@@ -69,7 +73,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -85,11 +89,16 @@ export async function buildAccountExport(orgId: string, personId: string) {
       .select("is_leader, assigned_at, teams(group_id, name)")
       .eq("org_id", orgId)
       .eq("profile_id", personId),
-    service
-      .from("rsvps")
-      .select("status, occurrence_date, waiting_order, created_at, events(group_id, title, start_time)")
-      .eq("org_id", orgId)
-      .eq("user_id", personId),
+    // Paged: an answer for every date of an event holds up to 500 of these.
+    fetchAll((from, to) =>
+      service
+        .from("rsvps")
+        .select("status, occurrence_date, waiting_order, from_series, created_at, events(group_id, title, start_time)")
+        .eq("org_id", orgId)
+        .eq("user_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
     service
       .from("serving_signup_attendees")
       .select("serving_signups(service_date, teams(group_id, name))")
@@ -262,6 +271,63 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      service
+        .from("event_series_answers")
+        .select("status, created_at, events(group_id, title)")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("event_id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_series_counts")
+        .select(
+          "others_adults, others_kids, childcare_kids, events(group_id, title), event_series_others_choices(people, event_question_choices(label, event_questions(prompt)))",
+        )
+        .eq("org_id", orgId)
+        .or(familyId ? `profile_id.eq.${personId},family_id.eq.${familyId}` : `profile_id.eq.${personId}`)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_series_notes")
+        .select("note, events(group_id, title)")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("event_id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_series_short_answers")
+        .select("answer, event_questions(prompt, events(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("question_id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_series_choice_answers")
+        .select("event_question_choices(label), event_questions(prompt, events(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("question_id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("event_series_food_needs")
+        .select("food_needs, event_series_answers(events(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .not("food_needs", "is", null)
+        .order("event_id")
+        .range(from, to),
+    ),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -280,6 +346,12 @@ export async function buildAccountExport(orgId: string, personId: string) {
       ? { group: named(a.groups), announcement: a.title }
       : { group: null, announcement: null };
   const eventOf = (e: EventEmbed | null | undefined) => (e && inCurrentGroup(e) ? e.title : null);
+  const othersChoicesOf = (event: EventEmbed | null, choices: OthersChoiceEmbed[]) =>
+    choices.map((o) => ({
+      question: inCurrentGroup(event) ? (o.event_question_choices?.event_questions?.prompt ?? null) : null,
+      choice: inCurrentGroup(event) ? (o.event_question_choices?.label ?? null) : null,
+      people: o.people,
+    }));
   const byDate = (a: { occurrence_date: string }, b: { occurrence_date: string }) =>
     a.occurrence_date.localeCompare(b.occurrence_date);
   // A choice's words are the group's, unlike a short answer's.
@@ -323,6 +395,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       status: string;
       occurrence_date: string;
       waiting_order: number | null;
+      from_series: boolean;
       created_at: string;
       events: { group_id: string; title: string; start_time: string } | null;
     }>(rsvps, "rsvps").map((r) => ({
@@ -331,6 +404,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       date: r.occurrence_date,
       status: r.status,
       on_waiting_list: r.waiting_order !== null,
+      from_answer_for_every_date: r.from_series,
       answered_at: r.created_at,
     })),
     event_head_counts: rowsOf<{
@@ -339,7 +413,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       others_kids: number;
       childcare_kids: number;
       events: EventEmbed | null;
-      event_others_choices: { people: number; event_question_choices: { label: string; event_questions: { prompt: string } | null } | null }[];
+      event_others_choices: OthersChoiceEmbed[];
     }>(headCounts, "event head counts")
       .sort(byDate)
       .map((c) => ({
@@ -348,11 +422,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
         others_coming_adults: c.others_adults,
         others_coming_kids: c.others_kids,
         kids_needing_childcare: c.childcare_kids,
-        others_coming_choices: c.event_others_choices.map((o) => ({
-          question: inCurrentGroup(c.events) ? (o.event_question_choices?.event_questions?.prompt ?? null) : null,
-          choice: inCurrentGroup(c.events) ? (o.event_question_choices?.label ?? null) : null,
-          people: o.people,
-        })),
+        others_coming_choices: othersChoicesOf(c.events, c.event_others_choices),
       })),
     event_notes: rowsOf<{ occurrence_date: string; note: string; events: EventEmbed | null }>(eventNotes, "event notes")
       .sort(byDate)
@@ -369,6 +439,46 @@ export async function buildAccountExport(orgId: string, personId: string) {
     )
       .sort(byDate)
       .map((f) => ({ event: eventOf(f.rsvps?.events), date: f.occurrence_date, food_needs: f.food_needs })),
+    // What was said for every date of a repeating event, kept apart from the dates it fills.
+    event_every_date_answers: rowsOf<{ status: string; created_at: string; events: EventEmbed | null }>(
+      everyAnswers,
+      "answers for every date",
+    ).map((a) => ({ event: eventOf(a.events), status: a.status, answered_at: a.created_at })),
+    event_every_date_head_counts: rowsOf<{
+      others_adults: number;
+      others_kids: number;
+      childcare_kids: number;
+      events: EventEmbed | null;
+      event_series_others_choices: OthersChoiceEmbed[];
+    }>(everyCounts, "head counts for every date").map((c) => ({
+      event: eventOf(c.events),
+      others_coming_adults: c.others_adults,
+      others_coming_kids: c.others_kids,
+      kids_needing_childcare: c.childcare_kids,
+      others_coming_choices: othersChoicesOf(c.events, c.event_series_others_choices),
+    })),
+    event_every_date_notes: rowsOf<{ note: string; events: EventEmbed | null }>(everyNotes, "notes for every date").map((n) => ({
+      event: eventOf(n.events),
+      note: n.note,
+    })),
+    event_every_date_question_answers: [
+      ...rowsOf<{ answer: string; event_questions: QuestionEmbed | null }>(everyShorts, "short answers for every date"),
+      ...rowsOf<{ event_question_choices: { label: string } | null; event_questions: QuestionEmbed | null }>(
+        everyChoices,
+        "choice answers for every date",
+      ).map(({ event_question_choices: choice, event_questions: q }) => ({
+        event_questions: q,
+        answer: eventOf(q?.events) === null ? null : (choice?.label ?? null),
+      })),
+    ].map(({ event_questions: q, answer }) => ({
+      event: eventOf(q?.events),
+      question: inCurrentGroup(q?.events) ? (q?.prompt ?? null) : null,
+      answer,
+    })),
+    event_every_date_food_needs: rowsOf<{ food_needs: string; event_series_answers: { events: EventEmbed | null } | null }>(
+      everyFood,
+      "food needs for every date",
+    ).map((f) => ({ event: eventOf(f.event_series_answers?.events), food_needs: f.food_needs })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
         group_id: string;

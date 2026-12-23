@@ -470,6 +470,7 @@ function WeekListRow({ row, userId }: { row: WeekRow; userId: string }) {
             userId={userId}
             currentStatus={row.reply.status}
             isWaiting={row.reply.isWaiting}
+            fromSeries={row.reply.fromSeries}
             spots={row.reply.spots}
             tone="quiet"
             formHref={row.reply.formHref}

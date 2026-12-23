@@ -1,22 +1,23 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { ReplySummary, RsvpStatus } from "@/data/types";
-import { ANSWER_REQUIRED } from "@/shared/answerDetails";
-import { asksWithGoing, countsLines, type HeadCountSettings } from "@/shared/headCounts";
-import { firstName, householdOrder, householdSummary } from "@/shared/householdReply";
-import { displayName } from "@/shared/names";
+import { EVERY_DATE_HELP, SAVE_EVERY_DATE, type EveryDateStatus } from "@/shared/everyDate";
+import { countsLines, type HeadCountSettings } from "@/shared/headCounts";
+import { householdSummary } from "@/shared/householdReply";
 import { HOST_ONLY_LINE, placeLines, type DateSpots } from "@/shared/spots";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
 
-import { AnswerCounts } from "./AnswerCounts";
-import { AnswerDetails } from "./AnswerDetails";
+import { AnswerFields } from "./AnswerFields";
 import { AnswerPlace, SpotFacts } from "./AnswerStatus";
 import { curly } from "./curly";
+import { EveryDateChoice } from "./EveryDateChoice";
+import { CHOOSE_WHO, HouseholdChooser } from "./HouseholdChooser";
 import { heldStatuses } from "./householdReplies";
 import { useAnswerDraft, type SaveAnswer } from "./useAnswerDraft";
+import { useEveryDate, type SaveEveryDate } from "./useEveryDate";
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
   { status: "yes", label: "Going" },
@@ -29,182 +30,192 @@ const CHOICES: { status: RsvpStatus; label: string }[] = [
  * else to choose, the reply itself, and what the household has answered. The
  * chosen answer carries a check mark, never color alone. When the event asks
  * for anything, or once the block is opened again, an answer waits for Save.
- * The block folds once the member has answered.
+ * The block folds once the member has answered. A repeating event adds a choice
+ * for every date under it, for the same chosen people; only one of the two has
+ * its fields open.
  */
 export function EventAnswer({
   replies,
   viewerId,
   chosenIds,
   saving,
+  savingEvery = null,
   settings,
   spots,
   goingPicked = false,
+  everyDatePicked = false,
   onToggle,
   onChooseOnlySelf,
   onSave,
+  onSaveEvery,
 }: {
   replies: ReplySummary;
   viewerId: string;
   chosenIds: string[];
   /** The answer being saved, or none. */
   saving: RsvpStatus | null;
+  /** The same for every date. */
+  savingEvery?: EveryDateStatus | null;
   settings: HeadCountSettings;
   spots: DateSpots;
   /** Opened by a quick Going: it is picked and its fields are open, and nothing is saved. */
   goingPicked?: boolean;
+  /** The same for Going to every date. */
+  everyDatePicked?: boolean;
   onToggle: (id: string) => void;
   onChooseOnlySelf: () => void;
   onSave: SaveAnswer;
+  onSaveEvery: SaveEveryDate;
 }) {
   const statuses = heldStatuses(replies, viewerId);
-  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: !!saving, goingPicked, spots, onSave, onChooseOnlySelf });
+  // The two write the same dates.
+  const busy = !!saving || !!savingEvery;
+  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: busy, goingPicked, spots, onSave, onChooseOnlySelf });
+  const every = useEveryDate({ settings, replies, viewerId, chosenIds, saving: busy, startPicked: everyDatePicked, onSave: onSaveEvery });
   const { rules } = draft;
   const shown = draft.status;
   const nobody = chosenIds.length === 0;
-  const off = !!saving || nobody;
+  const off = busy || nobody;
   const waitingIds = replies.waitingIds ?? [];
   const isWaiting = waitingIds.includes(viewerId);
+  const fromSeries = !!replies.fromSeriesIds?.includes(viewerId);
   const summary = householdSummary(
     { ...statuses, ...Object.fromEntries(waitingIds.map((id) => [id, null])) },
     viewerId,
     replies.household,
   );
-  const place = placeLines(spots, { status: replies.mine, isWaiting }, viewerId);
+  const place = placeLines(spots, { status: replies.mine, isWaiting, fromSeries }, viewerId);
   const label = (status: RsvpStatus) => CHOICES.find((c) => c.status === status)!.label;
-  const answerFor = householdOrder(replies.household, viewerId)
-    .filter((person) => draft.describing.includes(person.id))
-    .map((person) => ({ id: person.id, name: person.id === viewerId ? "You" : firstName(person) }));
-  const foldedLabel = place.own ? curly(place.own) : replies.mine && !isWaiting ? label(replies.mine) : null;
-  if (draft.folded) {
-    return (
-      <View style={styles.stack} testID="answer-folded">
-        <SpotFacts spots={spots} />
-        {foldedLabel ? (
-          <View style={styles.foldedAnswer} testID="folded-answer">
-            {isWaiting ? null : <Icon name="check" size={18} tintColor={colors.clayText} />}
-            <Text variant="bodyStrong" style={styles.name}>
-              {foldedLabel}
-            </Text>
-          </View>
-        ) : null}
-        <AnswerPlace lines={{ ...place, own: null }} />
-        <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
-          {summary.map(({ status, names }) => (
-            <Text key={status} variant="callout">
-              {`${label(status)}: ${names}`}
-            </Text>
-          ))}
-          {countsLines(draft.saved).map((line) => (
-            <Text key={line} variant="callout">
-              {line}
-            </Text>
-          ))}
-        </View>
-        <Button kind="secondary" label="Change answer" onPress={draft.reopen} testID="event-change-answer" />
+  // An answer given for every date is named by its choice, and where it came from shows under it.
+  const placeLabel = fromSeries && !isWaiting ? null : place.own;
+  const foldedLabel = placeLabel ? curly(placeLabel) : replies.mine && !isWaiting ? label(replies.mine) : null;
+  const chooser =
+    replies.household.length > 1 ? (
+      <HouseholdChooser people={replies.household} viewerId={viewerId} chosenIds={chosenIds} onToggle={onToggle} disabled={busy} />
+    ) : null;
+  const summaryLines = [
+    ...summary.map(({ status, names }) => `${label(status)}: ${names}`),
+    ...(draft.folded ? countsLines(draft.saved) : []),
+  ];
+  const summaryBlock =
+    draft.folded || summaryLines.length > 0 ? (
+      <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
+        {summaryLines.map((line) => (
+          <Text key={line} variant="callout">
+            {line}
+          </Text>
+        ))}
       </View>
-    );
-  }
+    ) : null;
   return (
     <View style={styles.stack}>
-      <SpotFacts spots={spots} />
-      {replies.household.length > 1 ? (
-        <View style={styles.people} testID="reply-for">
-          <Text variant="bodyStrong">Who is this reply for?</Text>
-          {householdOrder(replies.household, viewerId).map((person) => {
-            const chosen = chosenIds.includes(person.id);
-            const name = person.id === viewerId ? "You" : displayName(person);
-            return (
-              <Pressable
-                key={person.id}
-                testID={person.id === viewerId ? "reply-for-you" : "reply-for-other"}
-                accessibilityRole="checkbox"
-                accessibilityLabel={name}
-                accessibilityState={{ checked: chosen, disabled: !!saving }}
-                disabled={!!saving}
-                onPress={() => onToggle(person.id)}
-                style={({ pressed }) => [styles.person, chosen && styles.personChosen, (pressed || !!saving) && styles.dim]}
-              >
-                <Icon
-                  name={chosen ? "checkboxChecked" : "checkbox"}
-                  size={24}
-                  tintColor={chosen ? colors.clayText : colors.muted}
-                />
-                <Text variant="body" style={styles.name}>
-                  {name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-      <View style={styles.choices}>
-        {CHOICES.map((choice) => {
-          const chosen = shown === choice.status;
-          const disabled = off || rules.off.includes(choice.status);
-          return (
-            <Pressable
-              key={choice.status}
-              testID={`event-reply-${choice.status}`}
-              accessibilityRole="button"
-              accessibilityLabel={choice.label}
-              accessibilityHint={nobody ? "Choose who this reply is for." : undefined}
-              accessibilityState={{ selected: chosen, disabled, busy: saving === choice.status }}
-              disabled={disabled}
-              onPress={() => draft.choose(choice.status)}
-              style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || disabled) && styles.dim]}
-            >
-              {chosen ? <Icon name="check" size={16} tintColor={colors.white} /> : null}
-              <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
-                {choice.label}
+      {draft.folded ? (
+        <View style={styles.stack} testID="answer-folded">
+          <SpotFacts spots={spots} />
+          {foldedLabel ? (
+            <View style={styles.foldedAnswer} testID="folded-answer">
+              {isWaiting ? null : <Icon name="check" size={18} tintColor={colors.clayText} />}
+              <Text variant="bodyStrong" style={styles.name}>
+                {foldedLabel}
               </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {nobody ? <Text variant="callout">Choose who this reply is for.</Text> : null}
-      {rules.hostOnly ? <Text variant="callout">{HOST_ONLY_LINE}</Text> : null}
-      <AnswerPlace lines={place} />
-      {draft.fieldsOpen && shown === "yes" && asksWithGoing(draft.settings) ? (
-        <AnswerCounts
-          settings={draft.settings}
-          counts={draft.counts}
-          errors={draft.errors}
-          onChange={draft.setCounts}
-          disabled={!!saving}
-          ceiling={rules.lowerOnly ? draft.saved : null}
-        />
-      ) : null}
-      {draft.fieldsOpen ? (
-        <AnswerDetails
-          asks={draft.asks}
-          details={draft.details}
-          onChange={draft.setDetails}
-          people={answerFor}
-          viewerId={viewerId}
-          othersComing={draft.othersComing}
-          going={shown === "yes"}
-          prefilled={draft.prefilled}
-          missing={draft.missing}
-          othersErrors={draft.othersErrors}
-          disabled={!!saving}
-        />
-      ) : null}
-      {/* The question itself may be scrolled away, so what stops Save is said beside it too. */}
-      {draft.missing.length > 0 ? (
-        <Text variant="callout" color={colors.danger}>
-          {ANSWER_REQUIRED}
-        </Text>
-      ) : null}
-      {draft.fieldsOpen ? (
-        <Button label="Save" busy={!!saving} disabled={!shown} onPress={draft.save} testID="event-save-answer" />
-      ) : null}
-      {summary.length > 0 ? (
-        <View style={styles.summary} testID="household-summary" accessibilityLiveRegion="polite">
-          {summary.map(({ status, names }) => (
-            <Text key={status} variant="callout">
-              {`${label(status)}: ${names}`}
-            </Text>
-          ))}
+            </View>
+          ) : null}
+          <AnswerPlace lines={placeLabel ? { ...place, own: null } : place} />
+          {summaryBlock}
+          <Button
+            kind="secondary"
+            label="Change answer"
+            disabled={busy}
+            onPress={() => {
+              every.close();
+              draft.reopen();
+            }}
+            testID="event-change-answer"
+          />
+        </View>
+      ) : (
+        <>
+          <SpotFacts spots={spots} />
+          {chooser}
+          <View style={styles.choices}>
+            {CHOICES.map((choice) => {
+              const chosen = shown === choice.status;
+              const disabled = off || rules.off.includes(choice.status);
+              return (
+                <Pressable
+                  key={choice.status}
+                  testID={`event-reply-${choice.status}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={choice.label}
+                  accessibilityHint={nobody ? CHOOSE_WHO : undefined}
+                  accessibilityState={{ selected: chosen, disabled, busy: saving === choice.status }}
+                  disabled={disabled}
+                  onPress={() => {
+                    every.close();
+                    void draft.choose(choice.status);
+                  }}
+                  style={({ pressed }) => [styles.choice, chosen && styles.chosen, (pressed || disabled) && styles.dim]}
+                >
+                  {chosen ? <Icon name="check" size={16} tintColor={colors.white} /> : null}
+                  <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
+                    {choice.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {nobody ? <Text variant="callout">{CHOOSE_WHO}</Text> : null}
+          {rules.hostOnly ? <Text variant="callout">{HOST_ONLY_LINE}</Text> : null}
+          <AnswerPlace lines={place} />
+          {draft.fieldsOpen && !every.fieldsOpen ? (
+            <AnswerFields
+              form={draft}
+              people={replies.household}
+              viewerId={viewerId}
+              going={shown === "yes"}
+              ceiling={rules.lowerOnly ? draft.saved : null}
+              saving={busy}
+              canSave={!!shown}
+              saveLabel="Save"
+              onSave={draft.save}
+              testID="event-save-answer"
+            />
+          ) : null}
+          {summaryBlock}
+        </>
+      )}
+      {replies.everyDate ? (
+        <View style={styles.every}>
+          {draft.folded ? chooser : null}
+          <EveryDateChoice
+            shown={every.shown}
+            busy={savingEvery}
+            disabled={busy}
+            nobody={nobody}
+            onChoose={(tapped) => {
+              draft.drop();
+              void every.choose(tapped);
+            }}
+            statuses={every.statuses}
+            people={replies.household}
+            viewerId={viewerId}
+            refusedLines={every.refusedLines}
+          >
+            {every.fieldsOpen ? (
+              <AnswerFields
+                form={every.form}
+                people={replies.household}
+                viewerId={viewerId}
+                going
+                saving={busy}
+                canSave
+                saveLabel={SAVE_EVERY_DATE}
+                help={EVERY_DATE_HELP}
+                onSave={every.save}
+                testID="event-save-every-date"
+              />
+            ) : null}
+          </EveryDateChoice>
         </View>
       ) : null}
     </View>
@@ -213,20 +224,7 @@ export function EventAnswer({
 
 const styles = StyleSheet.create({
   stack: { gap: space.md },
-  people: { gap: space.sm },
-  person: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  personChosen: { borderColor: colors.clayText },
+  every: { gap: space.md, paddingTop: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
   // Wraps inside the row, so a long name grows the row instead of leaving it.
   name: { flexShrink: 1 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

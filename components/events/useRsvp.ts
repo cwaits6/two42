@@ -25,33 +25,54 @@ interface UseRsvpArgs {
   initialStatuses: HeldStatuses;
   /** Everyone the member can answer for, themselves included; left out where a reply is only their own. */
   householdIds?: readonly string[];
+  /** Whose answers here came from their answer for every date. */
+  fromSeriesIds?: readonly string[];
+  /** The household's answers for every date: what clearing an answer here goes back to. */
+  everyDate?: HeldStatuses;
   /** The date has a spot limit: only the re-read after a save tells a spot from the waiting list. */
   limited?: boolean;
 }
 
 /** The answers as text, so two reads of the same answers compare equal. */
-const contentOf = (statuses: HeldStatuses) =>
-  JSON.stringify(
+const contentOf = (statuses: HeldStatuses, fromSeriesIds: readonly string[]) =>
+  JSON.stringify([
     Object.entries(statuses)
       .filter(([, status]) => status)
       .sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
+    [...fromSeriesIds].sort(),
+  ]);
+
+const NOBODY: readonly string[] = [];
+const NO_STATUSES: HeldStatuses = {};
 
 /**
  * Holds the replies of the people a member can answer for to one date of an
  * event, and who the next answer is for: the member alone until they choose
- * others. Choosing the answer shown clears it. The picked reply shows at once;
+ * others. Choosing the answer shown clears it, back to the person's answer for
+ * every date when they have one; on a date filled from that it does nothing. The
+ * picked reply shows at once;
  * a failed write puts every chosen person's previous reply back and sets
  * `error`. A saved write re-reads the page, and the replies follow what the
  * read returns. `saving` lasts through that read on a date with a limit.
  */
-export function useRsvp({ eventId, occurrenceDate, userId, initialStatuses, householdIds, limited = false }: UseRsvpArgs) {
+export function useRsvp({
+  eventId,
+  occurrenceDate,
+  userId,
+  initialStatuses,
+  householdIds,
+  fromSeriesIds = NOBODY,
+  everyDate = NO_STATUSES,
+  limited = false,
+}: UseRsvpArgs) {
   const [statuses, setStatuses] = useState<HeldStatuses>(initialStatuses);
-  const readContent = contentOf(initialStatuses);
+  const [filledIds, setFilledIds] = useState(fromSeriesIds);
+  const readContent = contentOf(initialStatuses, fromSeriesIds);
   const [heldContent, setHeldContent] = useState(readContent);
   if (heldContent !== readContent) {
     setHeldContent(readContent);
     setStatuses(initialStatuses);
+    setFilledIds(fromSeriesIds);
   }
   const [picked, setPicked] = useState<readonly string[]>([userId]);
   const router = useRouter();
@@ -105,13 +126,18 @@ export function useRsvp({ eventId, occurrenceDate, userId, initialStatuses, hous
     ids: readonly string[] = chosenIds,
   ): Promise<boolean> => {
     if (saving || ids.length === 0) return false;
+    if (next === null && ids.every((id) => !statuses[id] || filledIds.includes(id))) return false;
     const withChosen = (statusOf: (id: string) => RsvpStatus | null) => (held: HeldStatuses) => ({
       ...held,
       ...Object.fromEntries(ids.map((id) => [id, statusOf(id)])),
     });
     setWriting(true);
     setError(null);
-    setStatuses(withChosen(() => next));
+    setStatuses(withChosen((id) => next ?? everyDate[id] ?? null));
+    setFilledIds([
+      ...filledIds.filter((id) => !ids.includes(id)),
+      ...(next === null ? ids.filter((id) => everyDate[id]) : []),
+    ]);
     try {
       const refused = await writeReply(ids, next, counts, details);
       if (!refused) {
@@ -121,6 +147,7 @@ export function useRsvp({ eventId, occurrenceDate, userId, initialStatuses, hous
         return true;
       }
       setStatuses(withChosen((id) => statuses[id] ?? null));
+      setFilledIds(filledIds);
       const line = refusal?.(refused.code) ?? spotsRefusal(refused.code, refused.details);
       setError(line ?? RSVP_SAVE_FAILED);
       // What the event asks, its spots or its replies closing may have changed since the page was read.

@@ -62,6 +62,7 @@ async function show(spots: DateSpots, { mine = null, sam = null, chosen = ["me"]
       onToggle={jest.fn()}
       onChooseOnlySelf={jest.fn()}
       onSave={onSave}
+      onSaveEvery={jest.fn()}
     />,
   );
 }

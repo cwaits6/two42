@@ -17,6 +17,9 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // Head counts are asked for on their own upcoming event, Harvest picnic, which
 // is on the calendar only while its block runs. Nell is the household's kid there.
 //
+// Then the household answers every date of Sunday Class at once, and one test
+// keeps who's coming from the group; the hooks put both back.
+//
 // The last block sets Canoe trip up again for each test, with a spot limit and
 // the answers that fill it.
 test.describe.configure({ mode: "serial" });
@@ -36,6 +39,8 @@ const { oneGroup, leadsB, householdPrimary: henry, spouse: chloe } = PERSONAS;
 
 const CLEAR_SQL = `
   delete from public.events where id in ('${PAST_ONCE}', '${PAST_SERIES}', '${PICNIC}', '${CANOE}');
+  update public.events set show_attendee_list = true where id = '${SUNDAY_CLASS}';
+  delete from public.event_series_answers where event_id = '${SUNDAY_CLASS}';
   delete from public.rsvps where event_id = '${SUNDAY_CLASS}'
     and user_id in (select id from public.profiles
       where email in ('${oneGroup.email}', '${leadsB.email}', '${henry.email}', '${chloe.email}'));
@@ -291,7 +296,8 @@ test.describe("a member answering for their household", () => {
       test("unchooses themselves and answers for the spouse alone", async ({ page }) => {
         await page.goto(third);
         await person(page, "You").click();
-        await expect(page.getByText("Choose who this reply is for.")).toBeVisible();
+        // Under the date's answers, and under the ones for every date.
+        await expect(page.getByText("Choose who this reply is for.")).toHaveCount(2);
         for (const name of ["Going", "Maybe", "Can't go"]) {
           await expect(reply(page).getByRole("button", { name })).toBeDisabled();
         }
@@ -379,6 +385,142 @@ test.describe("a member answering for their household", () => {
     await expect(summary(page)).toHaveText(["Going: You and Nell", "Can't go: Chloe"]);
     await expect(page.getByText("2 going", { exact: true })).toBeVisible();
     expect(await whosComing(page)).toContain(NELL);
+  });
+});
+
+test.describe("a household answering every date of a repeating event", () => {
+  const FROM = "From your answer for every date";
+  const GOING = "Going to every date";
+  const CANT_GO = "Can't go to every date";
+  const everyDate = (page: Page) => page.getByRole("group", { name: "Every date" });
+  const choice = (page: Page, name: string) => everyDate(page).getByRole("button", { name });
+  const everySummary = (page: Page) => page.getByTestId("every-date-summary").locator("p");
+  /** Every-date answers go first: an answer deleted while one stands comes back from it. */
+  const clear = () =>
+    sql(`delete from public.event_series_answers where event_id = '${SUNDAY_CLASS}';
+      delete from public.rsvps where event_id = '${SUNDAY_CLASS}'`);
+  const letGroupSee = (on: boolean) => sql(`update public.events set show_attendee_list = ${on} where id = '${SUNDAY_CLASS}'`);
+  const datesFrom = async (page: Page, viewport: typeof PHONE) => {
+    await page.setViewportSize(PHONE);
+    const dates = await twoDates(page, 2);
+    await page.setViewportSize(viewport);
+    return dates;
+  };
+
+  test.beforeEach(clear);
+  test.afterAll(() => {
+    clear();
+    letGroupSee(true);
+  });
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    test.describe(`at ${viewport.width}`, () => {
+      test.use({ persona: "householdPrimary", viewport });
+
+      test("puts everyone chosen on each date, and one changed date changes alone", async ({ page }) => {
+        const [third, fourth] = await datesFrom(page, viewport);
+        await page.goto(third);
+        await person(page, chloe.name).click();
+        await answer(page, everyDate(page), GOING);
+        await expect(everySummary(page)).toHaveText([`${GOING}: You and Chloe`]);
+        for (const date of [third, fourth]) {
+          await page.goto(date);
+          await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+          expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
+          await expect(page.getByText(FROM, { exact: true })).toBeVisible();
+        }
+
+        await changeAnswer(page);
+        await saveChanged(page, "Can't go");
+        await expect(summary(page)).toHaveText(["Going: Chloe", "Can't go: You"]);
+        await expect(page.getByText(FROM, { exact: true })).toHaveCount(0);
+        await page.goto(third);
+        expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
+        await page.goto(fourth);
+        await changeAnswer(page);
+        await answer(page, reply(page), "Can't go");
+        await expect(page.getByText(FROM, { exact: true })).toBeVisible();
+        expect((await whosComing(page)).sort()).toEqual([chloe.name, henry.name]);
+      });
+
+      test("clears it for the member alone, and the spouse stays on every date", async ({ page }) => {
+        const [third, fourth] = await datesFrom(page, viewport);
+        await page.goto(third);
+        await person(page, chloe.name).click();
+        await answer(page, everyDate(page), GOING);
+        await page.goto(third);
+        await expect(choice(page, GOING)).toHaveAttribute("aria-pressed", "true");
+        await answer(page, everyDate(page), GOING);
+        await expect(everySummary(page)).toHaveText([`${GOING}: Chloe`]);
+        await page.goto(fourth);
+        expect(await whosComing(page)).toEqual([chloe.name]);
+        await expect(choice(page, GOING)).toHaveAttribute("aria-pressed", "false");
+      });
+    });
+  }
+
+  test.describe("in the list", () => {
+    test.use({ persona: "householdPrimary", viewport: PHONE });
+
+    test("answers for the member alone, on every date listed", async ({ page }) => {
+      await page.goto(CALENDAR);
+      await answer(page, everyDate(page).nth(1), CANT_GO);
+      await page.reload();
+      for (const date of [0, 1, 2]) {
+        await expect(chosen(page, date)).toHaveText("Can't go");
+        await expect(everySummary(page).nth(date)).toHaveText(`${CANT_GO}: You`);
+      }
+    });
+  });
+
+  test.describe("another member", () => {
+    test.use({ persona: "oneGroup", viewport: PHONE });
+
+    test("reads the household's Going while the group can see who's coming, and never their Can't go", async ({ page, browser, baseURL }) => {
+      const answersAs = async (persona: "householdPrimary" | "spouse", name: string) => {
+        const other = await openAs(browser, baseURL!, persona);
+        try {
+          const [third] = await twoDates(other.page, 2);
+          await other.page.goto(third);
+          await answer(other.page, everyDate(other.page), name);
+          return third;
+        } finally {
+          await other.context.close();
+        }
+      };
+      const third = await answersAs("householdPrimary", GOING);
+      await answersAs("spouse", CANT_GO);
+
+      await page.goto(CALENDAR);
+      const session = page.waitForRequest((r) => r.url().includes("/rpc/rsvp_set_every_date"));
+      await answer(page, everyDate(page).nth(0), GOING);
+      const request = await session;
+      const api = new URL(request.url()).origin;
+      const headers = { apikey: request.headers().apikey, authorization: request.headers().authorization };
+      const held = async () => {
+        const rows = await page.request.get(`${api}/rest/v1/event_series_answers?select=status,profiles(first_name)&event_id=eq.${SUNDAY_CLASS}`, { headers });
+        expect(rows.ok()).toBe(true);
+        return ((await rows.json()) as { status: string; profiles: { first_name: string } }[]).map((r) => `${r.profiles.first_name} ${r.status}`).sort();
+      };
+      expect(await held()).toEqual(["Henry yes", "Isaac yes"]);
+      await page.goto(third);
+      await expect(everySummary(page)).toHaveText([`${GOING}: You`]);
+      expect((await whosComing(page)).sort()).toEqual([henry.name, oneGroup.name]);
+
+      letGroupSee(false);
+      expect(await held()).toEqual(["Isaac yes"]);
+      await page.reload();
+      await expect(page.getByText("2 going", { exact: true })).toBeVisible();
+      await expect(page.getByText(henry.name)).toHaveCount(0);
+
+      const primary = await openAs(browser, baseURL!, "householdPrimary");
+      try {
+        await primary.page.goto(third);
+        await expect(everySummary(primary.page)).toHaveText([`${GOING}: You`, `${CANT_GO}: Chloe`]);
+      } finally {
+        await primary.context.close();
+      }
+    });
   });
 });
 

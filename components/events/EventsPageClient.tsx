@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Event } from "@/lib/types";
+import type { EveryDateRead } from "@/lib/events/everyDateReads";
 import type { ReplyRow } from "@/lib/events/replies";
 import type { SpotsRead } from "@/lib/events/spots";
 
@@ -48,6 +49,7 @@ interface EventsPageClientProps {
   replies: ReplyRow[];
   /** The events whose quick Going opens their page; null when they couldn't be read. */
   formEventIds: readonly string[] | null;
+  everyDateRead: EveryDateRead;
   spotsRead: SpotsRead;
   readAt: string;
   userId: string;
@@ -73,6 +75,7 @@ export function EventsPageClient({
   allEvents,
   replies,
   formEventIds,
+  everyDateRead,
   spotsRead,
   readAt,
   userId,
@@ -312,6 +315,7 @@ export function EventsPageClient({
           events={upcomingVisible}
           replies={replies}
           formEventIds={formEventIds}
+          everyDateRead={everyDateRead}
           spotsRead={spotsRead}
           readAt={readAt}
           userId={userId}

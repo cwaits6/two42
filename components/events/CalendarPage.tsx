@@ -8,8 +8,10 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import type { Event } from "@/lib/types";
 import { getFormEventIds } from "@/lib/events/openingForm";
+import { getEveryDateRead } from "@/lib/events/everyDateReads";
 import { getSpotsRead } from "@/lib/events/eventSpots";
 import { REPLY_COLUMNS, type ReplyRow } from "@/lib/events/replies";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { dayKey } from "@/lib/time/zone";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -60,7 +62,14 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
       )
       .order("start_time", { ascending: true })
       .limit(500),
-    supabase.from("rsvps").select(REPLY_COLUMNS).eq("user_id", user.id),
+    fetchAll((from, to) =>
+      supabase
+        .from("rsvps")
+        .select(REPLY_COLUMNS)
+        .eq("user_id", user.id)
+        .order("id")
+        .range(from, to),
+    ),
     getFormEventIds(groups.map((g) => g.id)),
     getOrgTimeZone(),
   ]);
@@ -77,13 +86,16 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
 
   const allEvents = (allEventsRaw ?? []) as Event[];
   const managed = new Set(groups.filter((g) => g.canManage).map((g) => g.id));
-  const spotsRead = await getSpotsRead(allEvents, {
-    // Far enough back for an event that runs over several days.
-    from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
-    to: dayKey(oneYearAhead, timeZone),
-    now,
-    isHost: (eventId) => managed.has(allEvents.find((e) => e.id === eventId)?.group_id ?? "") || null,
-  });
+  const [everyDateRead, spotsRead] = await Promise.all([
+    getEveryDateRead(allEvents),
+    getSpotsRead(allEvents, {
+      // Far enough back for an event that runs over several days.
+      from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
+      to: dayKey(oneYearAhead, timeZone),
+      now,
+      isHost: (eventId) => managed.has(allEvents.find((e) => e.id === eventId)?.group_id ?? "") || null,
+    }),
+  ]);
 
   return (
     <PageContainer size="wide">
@@ -92,6 +104,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
         allEvents={allEvents}
         replies={(replies ?? []) as ReplyRow[]}
         formEventIds={formEventIds}
+        everyDateRead={everyDateRead}
         spotsRead={spotsRead}
         readAt={now.toISOString()}
         userId={user.id}

@@ -165,12 +165,15 @@ export async function loadGroupHomeReads(
       .order("start_time", { ascending: true })
       .limit(500)
       .then((read) => readList(read, "Home events") as Event[] | null),
-    client
-      .from("rsvps")
-      .select("*")
-      .eq("org_id", orgId)
-      .eq("user_id", userId)
-      .then((read) => readList(read, "the viewer's RSVPs") as Rsvp[] | null),
+    fetchAll((from, to) =>
+      client
+        .from("rsvps")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("user_id", userId)
+        .order("id")
+        .range(from, to),
+    ).then((read) => readList(read, "the viewer's RSVPs") as Rsvp[] | null),
     // A failed count reads as no lessons, which drops the recording link and the ended panel.
     client
       .from("lectures")

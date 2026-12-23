@@ -171,6 +171,12 @@ export function useAnswerDraft({
     },
     setDetails: setEditedDetails,
     save,
+    /** Drops what was picked or typed and not saved. */
+    drop: () => {
+      settle();
+      setQuick(false);
+      setOpen((was) => (was && answered ? false : null));
+    },
     reopen: () => {
       // Someone with no answer of their own starts from themselves, not from who they last answered for.
       if (!replies.mine) onChooseOnlySelf();

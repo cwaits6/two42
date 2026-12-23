@@ -5,10 +5,11 @@ import { createStore } from "@/shared/store";
 
 /**
  * A reply the member saved: the date it answers, keyed as replyKey() names it, and the member's own answer after
- * the save, left out when the save was only for others in their household.
+ * the save, left out when the save was only for others in their household. `date` is null when any date of the
+ * event may have changed, which only a new read tells: an answer for every date, or a cleared one that goes back to it.
  * `from` names the screen that saved it, for one that already shows its own save.
  */
-export type ReplyChange = { eventId: string; date: string; status?: RsvpStatus | null; from?: string };
+export type ReplyChange = { eventId: string; date: string | null; status?: RsvpStatus | null; from?: string };
 
 /** The last reply saved on this phone, so Home's rows and an open event page show each other's. */
 export const replyChanges = createStore<ReplyChange | null>(null);
@@ -21,12 +22,11 @@ export function publishReply(change: ReplyChange): void {
 const saving = new Map<string, Promise<unknown>>();
 
 /**
- * Runs `save` once every earlier save of the same date on this phone has settled. Nothing orders two requests
+ * Runs `save` once every earlier save to the same event on this phone has settled. Nothing orders two requests
  * in flight, so without this the one sent first could land last and leave both screens showing the answer
- * the database no longer holds.
+ * the database no longer holds. By event and not by date, as an answer for every date writes them all.
  */
-export function queueReplySave<T>(key: Pick<ReplyChange, "eventId" | "date">, save: () => Promise<T>): Promise<T> {
-  const id = `${key.eventId}|${key.date}`;
+export function queueReplySave<T>({ eventId: id }: Pick<ReplyChange, "eventId">, save: () => Promise<T>): Promise<T> {
   const run = (saving.get(id) ?? Promise.resolve()).then(save);
   const settled = run.then(
     () => undefined,

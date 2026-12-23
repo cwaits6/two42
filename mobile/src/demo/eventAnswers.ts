@@ -129,6 +129,21 @@ export function createDemoEventAnswers(seed: { questions: Record<string, EventQu
         said.others.set(holder, Object.fromEntries(details._others_choices.filter((o) => o.people > 0).map((o) => [o.choice_id, o.people])));
       }
     },
+    /** Puts what was said on one date on another: `writer`'s words, and the food needs and choices of `ids`. */
+    copy(from: string, to: string, { ids, writer, holder, others }: { ids: readonly string[]; writer: string; holder: string; others: boolean }) {
+      const [source, target] = [on(from), on(to)];
+      const put = <T>(held: Map<string, T>, into: Map<string, T>, key: string) => {
+        if (held.has(key)) into.set(key, held.get(key)!);
+        else into.delete(key);
+      };
+      put(source.notes, target.notes, writer);
+      put(source.shortAnswers, target.shortAnswers, writer);
+      for (const id of ids) {
+        put(source.foodNeeds, target.foodNeeds, id);
+        put(source.choices, target.choices, id);
+      }
+      if (others) put(source.others, target.others, holder);
+    },
     /**
      * After answers for a date went: `cleared` people keep nothing, a household with no answer left keeps no
      * words, and one with nobody going no longer has choices for others.

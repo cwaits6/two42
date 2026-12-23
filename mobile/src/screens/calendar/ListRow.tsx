@@ -2,11 +2,13 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import type { Event, RsvpStatus } from "@/data/types";
 import { eventSummary } from "@/screens/EventRow";
+import type { EveryDateStatus } from "@/shared/everyDate";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Card, styles as cardStyles } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
 import { AnswerPlace, SpotFacts } from "./AnswerStatus";
+import { EveryDateChoice } from "./EveryDateChoice";
 import { ListReply } from "./ListReply";
 import type { RowReply } from "./listReplies";
 
@@ -22,6 +24,7 @@ export function ListRow({
   selected,
   onPress,
   reply,
+  viewerId,
   testID,
 }: {
   event: Event;
@@ -31,7 +34,16 @@ export function ListRow({
   selected?: boolean;
   onPress: () => void;
   /** Null when the date takes no replies. */
-  reply: (RowReply & { busy: boolean; onChoose: (status: RsvpStatus) => void }) | null;
+  reply:
+    | (RowReply & {
+        busy: boolean;
+        onChoose: (status: RsvpStatus) => void;
+        /** The answer for every date being saved, or none. */
+        savingEvery: EveryDateStatus | null;
+        onChooseEvery: (status: EveryDateStatus) => void;
+      })
+    | null;
+  viewerId: string;
   testID?: string;
 }) {
   const summary = eventSummary(event, zone);
@@ -54,6 +66,19 @@ export function ListRow({
           <SpotFacts spots={reply.spots} />
           <ListReply status={reply.status} busy={reply.busy} off={reply.off} onChoose={reply.onChoose} />
           <AnswerPlace lines={reply.place} />
+          {reply.everyDate ? (
+            <View style={styles.every}>
+              <EveryDateChoice
+                shown={(reply.everyDate.statuses[viewerId] as EveryDateStatus | undefined) ?? null}
+                busy={reply.savingEvery}
+                disabled={reply.busy}
+                onChoose={reply.onChooseEvery}
+                statuses={reply.everyDate.statuses}
+                people={reply.everyDate.people}
+                viewerId={viewerId}
+              />
+            </View>
+          ) : null}
         </View>
       ) : null}
     </Card>
@@ -64,4 +89,5 @@ const styles = StyleSheet.create({
   card: { padding: 0, gap: 0, overflow: "hidden" },
   open: { minHeight: MIN_TARGET, padding: space.lg, gap: 2, justifyContent: "center" },
   reply: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.lg },
+  every: { paddingTop: space.md },
 });

@@ -11,7 +11,7 @@ export const RSVP_OPTIONS: { value: RsvpStatus; label: string }[] = [
 /** `primary` sits on a Clay fill (the event card); `default` on a light card; `quiet` on a light card that keeps its Clay for something else. */
 export type ReplyTone = "default" | "primary" | "quiet";
 
-const TONES = {
+export const REPLY_TONES = {
   default: {
     chosen: "border-primary bg-primary text-primary-foreground",
     open: "border-border bg-card text-foreground hover:bg-muted",
@@ -44,7 +44,7 @@ interface ReplyButtonsProps {
 
 /** Going, Maybe and Can't go. The chosen reply carries a check and aria-pressed, never color alone. */
 export function ReplyButtons({ shown, onChoose, disabled, off = [], error, tone, describedBy }: ReplyButtonsProps) {
-  const styles = TONES[tone];
+  const styles = REPLY_TONES[tone];
   return (
     <div>
       <div role="group" aria-label="Your reply" aria-describedby={describedBy} className="grid grid-cols-3 gap-2">

@@ -71,7 +71,7 @@ Room for one attendee on a date of an event with a limit. A person going takes o
 _Avoid_: place, seat, capacity, ticket
 
 **Event reminder**:
-The email sent before a date of an event to the members who answered Yes or Maybe for that date. An answer is for one date: answering one date of a repeating event says nothing about its other dates. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
+The email sent before a date of an event to the members who answered Yes or Maybe for that date. An answer is for one date, or for every date of a repeating event: an every-date answer counts for each date still to come that has no answer of its own. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
 _Avoid_: notification, alert, event email
 
 **Team**:

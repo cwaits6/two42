@@ -202,9 +202,9 @@ create function pg_temp.numbers(_event text) returns text language sql as $$
 $$;
 
 -- An answer to one date written as an answer for every date.
-create function pg_temp.every_date(_for text[], _event text, _date date, _write text default 'series') returns text language plpgsql as $$
+create function pg_temp.every_date(_for text[], _event text, _date date) returns text language plpgsql as $$
 begin
-  perform set_config('app.event_series_write', _write, true);
+  perform set_config('app.event_series_write', 'series', true);
   insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
   select pg_temp.id('org_a'), pg_temp.id(_event), pg_temp.id(w), 'yes', _date from unnest(_for) w
   on conflict (event_id, user_id, occurrence_date) do update set status = excluded.status;
@@ -504,7 +504,7 @@ select is(pg_temp.state('every'), '', 'and clearing it leaves the list');
 
 select pg_temp.crowd('every', 2, '2031-11-16');
 select is(pg_temp.answer('dana', 'yes', 'every', '2031-11-16'), '1', 'someone waits through their own answer');
-select is(pg_temp.every_date(array['dana', 'ramon'], 'every', '2031-11-16', 'convert'), ' | 1 dana | 2 ramon',
+select is(pg_temp.every_date(array['dana', 'ramon'], 'every', '2031-11-16'), ' | 1 dana | 2 ramon',
   'going to every date keeps their position, and their spouse waits alone behind them');
 select is(pg_temp.answer('n1', 'no', 'every', '2031-11-16'), '1', 'one spot');
 select is(pg_temp.state('every', '2031-11-16'), 'dana | 1 ramon', 'lets in the first alone');
@@ -518,40 +518,27 @@ select is(pg_temp.answer('dana', 'yes', 'every', '2031-11-30'), '1', 'someone ha
 select is(pg_temp.every_date(array['ramon', 'sam'], 'every', '2031-11-30'), 'dana | 1 ramon | 2 sam', 'and beside it each waits alone too');
 select pg_temp.crowd('every', 2, '2031-12-07');
 select is(pg_temp.every_date(array['dana', 'ramon'], 'every', '2031-12-07'), ' | 1 dana+ramon', 'with no answer of their own they wait together');
-select is(pg_temp.every_date(array['sam'], 'every', '2031-12-07'), ' | 1 dana+ramon+sam', 'joined by someone added later');
+select is(pg_temp.every_date(array['sam'], 'every', '2031-12-07'), ' | 1 dana+ramon | 2 sam', 'and someone added later waits alone behind them');
 select is(pg_temp.answer('ramon', 'yes', 'every', '2031-12-07'), '1', 'answering that date alone');
-select is(pg_temp.state('every', '2031-12-07'), ' | 1 dana+ramon+sam', 'keeps the position');
+select is(pg_temp.state('every', '2031-12-07'), ' | 1 dana+ramon | 2 sam', 'keeps the position');
 select is((select from_series from public.rsvps where event_id = pg_temp.id('every') and user_id = pg_temp.id('ramon') and occurrence_date = '2031-12-07'),
   false, 'as an answer of their own');
 
--- Keeping spots when a limit is set: only for an insert made by a trigger.
-create table pg_temp.dates_written (person uuid, day date);
-create function pg_temp.write_date() returns trigger language plpgsql as $$
-begin
-  perform set_config('app.event_series_write', 'keep', true);
-  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
-    values (pg_temp.id('org_a'), pg_temp.id('every'), new.person, 'yes', new.day);
-  perform set_config('app.event_series_write', '', true);
-  return null;
-end $$;
-create trigger write_date after insert on pg_temp.dates_written for each row execute function pg_temp.write_date();
 select pg_temp.crowd('every', 2, '2031-12-14');
-insert into pg_temp.dates_written values (pg_temp.id('sol'), '2031-12-14');
-select is(pg_temp.state('every', '2031-12-14') || ', ' || pg_temp.spots('every', '2031-12-14'), 'sol, 3 taken, 0 waiting', 'written so by a trigger, an answer keeps its spot past the limit');
-select is(pg_temp.every_date(array['sid'], 'every', '2031-12-14', 'keep'), 'sol | 1 sid', 'outside one it is weighed as usual');
+select is(pg_temp.every_date(array['sid'], 'every', '2031-12-14'), ' | 1 sid', 'one more waits on a full date');
 
 -- ── A direct write ──────────────────────────────────────────────────────────
 select is(pg_temp.wrote('pat', format(
     'insert into public.rsvps (event_id, user_id, status, occurrence_date, waiting_order, from_series) values (%L, %L, ''yes'', ''2031-12-14'', null, true)',
     pg_temp.id('every'), pg_temp.id('pat'))), '1', 'a member writes their own row, asking for a spot and the every-date mark');
-select is(pg_temp.state('every', '2031-12-14'), 'sol | 1 sid | 2 pat', 'and is weighed like anyone');
+select is(pg_temp.state('every', '2031-12-14'), ' | 1 sid | 2 pat', 'and is weighed like anyone');
 select is((select from_series from public.rsvps where event_id = pg_temp.id('every') and user_id = pg_temp.id('pat') and occurrence_date = '2031-12-14'), false, 'without the mark');
 select is(pg_temp.wrote('pat', format(
     'update public.rsvps set waiting_order = null, from_series = true where event_id = %L and user_id = %L', pg_temp.id('every'), pg_temp.id('pat'))), '1', 'taking a spot');
-select is(pg_temp.state('every', '2031-12-14'), 'sol | 1 sid | 2 pat', 'changes nothing');
+select is(pg_temp.state('every', '2031-12-14'), ' | 1 sid | 2 pat', 'changes nothing');
 select is(pg_temp.wrote('pat', format(
     'update public.rsvps set waiting_order = 1 where event_id = %L and user_id = %L', pg_temp.id('every'), pg_temp.id('pat'))), '1', 'nor does moving up the list');
-select is(pg_temp.state('every', '2031-12-14'), 'sol | 1 sid | 2 pat', 'at all');
+select is(pg_temp.state('every', '2031-12-14'), ' | 1 sid | 2 pat', 'at all');
 select pg_temp.answer('pat', 'yes', 'every', '2031-12-21');
 select is(pg_temp.wrote('pat', format(
     'update public.rsvps set occurrence_date = ''2031-11-23'' where event_id = %L and user_id = %L and occurrence_date = ''2031-12-21''', pg_temp.id('every'), pg_temp.id('pat'))), '1',

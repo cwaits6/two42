@@ -442,7 +442,7 @@ describe("GroupDashboard", () => {
   it("shows a full date's spots and the member's place on its waiting list", async () => {
     reads.events = { data: [{ ...oneTimeEvent, spot_limit: 1, reply_by: null }], error: null };
     reads.rsvps = {
-      data: [{ event_id: "e2", user_id: "user-1", status: "yes", occurrence_date: "2026-11-07", waiting_order: 4 }],
+      data: [{ event_id: "e2", user_id: "user-1", status: "yes", occurrence_date: "2026-11-07", waiting_order: 4, from_series: false }],
       error: null,
     };
     reads.event_spots = { data: [{ event_id: "e2", occurrence_date: "2026-11-07", taken: 1, waiting: 1 }], error: null };

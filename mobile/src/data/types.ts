@@ -5,6 +5,7 @@ import type { AnswerAsks, HostDetails, SavedDetails } from "@/shared/answerDetai
 import type { GroupRosters } from "@/shared/directoryScope";
 import type { AnswerCounts, CountsRow, HeadCountTotals } from "@/shared/headCounts";
 import type { AttendeePerson } from "@/shared/attendees";
+import type { HeldStatuses } from "@/shared/householdReply";
 import type { SpotsRead, WaitingList } from "@/shared/spots";
 import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/shared/socialProfiles";
 
@@ -68,6 +69,8 @@ export interface Rsvp {
   created_at: string;
   /** Set while a Going answer waits for a spot: people with the same number joined together. */
   waiting_order: number | null;
+  /** The answer came from the person's answer for every date, not from one of its own. */
+  from_series: boolean;
 }
 
 export type PrayerAudience = "group" | "prayer_team";
@@ -236,6 +239,17 @@ export interface ReplySummary {
   spots?: SpotsRead;
   /** Which of the household, the member included, have their Going on the waiting list. */
   waitingIds?: string[];
+  /** Whose answers to the date, of the household, came from their answer for every date. */
+  fromSeriesIds?: string[];
+  /** On a repeating event, what the household has said for every date; left out on any other. */
+  everyDate?: {
+    statuses: HeldStatuses;
+    counts: AnswerCounts;
+    /** The member's own words and choices. */
+    details: SavedDetails;
+    /** Their Supper club food note, for food needs never saved for every date. */
+    prefill: string | null;
+  };
   /** The answers with no spot yet, as far as the member can name them. */
   waiting?: WaitingList<AttendeePerson>;
   /** Left out when the event doesn't ask for head counts. */
