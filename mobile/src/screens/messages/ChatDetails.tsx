@@ -133,7 +133,7 @@ export function ChatDetails({
       <View style={styles.encrypted} testID="details-encrypted">
         <Icon name="lock" size={16} tintColor={colors.subtle} />
         <Text variant="callout" color={colors.subtle} style={styles.grow}>
-          End-to-end encrypted with OpenMLS
+          End-to-end encrypted
         </Text>
       </View>
       <RowGroup title={peopleTitle(view.kind)}>

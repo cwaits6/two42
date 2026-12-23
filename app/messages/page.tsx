@@ -42,8 +42,8 @@ export default async function MessagesPage() {
       <div className="space-y-8">
         <div className="space-y-4 text-lg text-foreground">
           <p>
-            Messages is in the two42 iPhone app. Your messages are end-to-end encrypted with OpenMLS: only the people in each chat can
-            read them, not your church and not two42.
+            Messages is in the two42 iPhone app. Your messages are end-to-end encrypted: only the people in each
+            chat can read them, not your church and not two42.
           </p>
           <p className="text-base text-muted-foreground">
             two42 does store who is in each conversation and when each message was sent. If you report a message, your
