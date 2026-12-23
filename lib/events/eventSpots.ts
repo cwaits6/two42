@@ -1,17 +1,20 @@
-import { NO_SPOTS_READ, repliesClosed, type PositionRow, type SpotsRead, type SpotsRow } from "@/lib/events/spots";
+import { NO_SPOTS_READ, repliesClosed, spotDays, type PositionRow, type SpotsRead, type SpotsRow } from "@/lib/events/spots";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
+import { getOrgTimeZone } from "@/lib/time/orgZone";
 import type { Event } from "@/lib/types";
 
 /** The settings of an event as stored on its own row or its series, never on a date edited on its own. */
-type SpotEvent = Pick<Event, "id" | "series_id" | "is_rsvp_enabled" | "spot_limit" | "reply_by">;
+type SpotEvent = Pick<Event, "id" | "series_id" | "is_rsvp_enabled" | "spot_limit" | "reply_by"> &
+  Partial<Pick<Event, "start_time" | "series_occurrence_date">>;
 
 /**
  * The spots, the household's waiting positions and the host checks that the
  * dates from `from` to `to` are shown with, read as the signed-in person. A
- * host check that fails says nothing, so its event is a member's; spots that
- * couldn't be read are null and show no line.
+ * date edited on its own that shows in those days brings the spots of the day
+ * it stood on, however far away. A host check that fails says nothing, so its
+ * event is a member's; spots that couldn't be read are null and show no line.
  */
 export async function getSpotsRead(
   events: readonly SpotEvent[],
@@ -29,13 +32,17 @@ export async function getSpotsRead(
   const closed = roots.filter((e) => e.is_rsvp_enabled && repliesClosed(e, opts.now)).map((e) => e.id);
   if (limited.length === 0 && closed.length === 0) return NO_SPOTS_READ;
 
+  const moved = events.flatMap(({ start_time, series_occurrence_date }) =>
+    start_time && series_occurrence_date ? [{ start_time, series_occurrence_date }] : [],
+  );
+  const days = moved.length > 0 ? spotDays(moved, opts, await getOrgTimeZone()) : opts;
   const supabase = await createClient();
   const [spots, positions, hosted] = await Promise.all([
     limited.length === 0
       ? { data: [], error: null }
       : fetchAll((from, to) =>
           supabase
-            .rpc("event_spots", { _event_ids: limited, _from: opts.from, _to: opts.to })
+            .rpc("event_spots", { _event_ids: limited, _from: days.from, _to: days.to })
             .order("event_id")
             .order("occurrence_date")
             .range(from, to),

@@ -10,7 +10,6 @@ import type { Event } from "@/lib/types";
 import { getFormEventIds } from "@/lib/events/openingForm";
 import { getEveryDateRead } from "@/lib/events/everyDateReads";
 import { getSpotsRead } from "@/lib/events/eventSpots";
-import { spotDays } from "@/lib/events/spots";
 import { REPLY_COLUMNS, type ReplyRow } from "@/lib/events/replies";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -93,14 +92,8 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
     getEveryDateRead(allEvents),
     getSpotsRead(allEvents, {
       // Far enough back for an event that runs over several days.
-      ...spotDays(
-        allEvents,
-        {
-          from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
-          to: dayKey(oneYearAhead, timeZone),
-        },
-        timeZone,
-      ),
+      from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
+      to: dayKey(oneYearAhead, timeZone),
       now,
       isHost: (eventId) => managed.has(allEvents.find((e) => e.id === eventId)?.group_id ?? "") || null,
     }),
