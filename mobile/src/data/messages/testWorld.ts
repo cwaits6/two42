@@ -356,8 +356,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   }
 
   /** The server as one signed-in member's phone reaches it. `online.value = false` drops every call. */
-  /** `<conversation>:<person>` for each mute. */
-  const mutedBy = new Set<string>();
+  /** `<conversation>:<person>` for each mute saved. In a shared chat this is also whether the person has a row of their own. */
+  const mutes = new Map<string, boolean>();
   /** Each person's stored backup, as the server holds it: sealed bytes only. */
   const backups = new Map<string, Uint8Array>();
   /** The id of the key each stored backup is sealed with. */
@@ -506,13 +506,15 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       async muted(id) {
         const c = conversations.get(id);
-        return online.value && mine(c) ? mutedBy.has(`${id}:${profileId}`) : null;
+        return online.value && mine(c) ? (mutes.get(`${id}:${profileId}`) ?? false) : null;
       },
-      async setMuted(id, _profileId, muted) {
+      async setMuted(id, _profileId, muted, own = false) {
         const c = conversations.get(id);
         if (!online.value || !mine(c)) return false;
-        if (muted) mutedBy.add(`${id}:${profileId}`);
-        else mutedBy.delete(`${id}:${profileId}`);
+        const key = `${id}:${profileId}`;
+        // An update alone matches no row for someone who has none yet.
+        if (!own && !c.members.has(profileId) && !mutes.has(key)) return false;
+        mutes.set(key, muted);
         return true;
       },
       async registerDevice(deviceId, key) {

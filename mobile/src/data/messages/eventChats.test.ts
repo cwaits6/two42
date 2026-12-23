@@ -86,6 +86,15 @@ describe("an event's chat", () => {
     await expect(b.leaveChat(ben.viewer, chat)).resolves.toEqual({ ok: false, message: "Only a chat can be left." });
   });
 
+  it("mutes for someone who never muted it before, and for them alone", async () => {
+    const { chat, a, b, ann, ben } = await gathered();
+    await expect(b.muteConversation(ben.viewer, chat, true)).resolves.toEqual({ ok: true });
+    await expect(b.conversationMuted(ben.viewer, chat)).resolves.toBe(true);
+    await expect(a.conversationMuted(ann.viewer, chat)).resolves.toBe(false);
+    await expect(b.muteConversation(ben.viewer, chat, false)).resolves.toEqual({ ok: true });
+    await expect(b.conversationMuted(ben.viewer, chat)).resolves.toBe(false);
+  });
+
   it("follows the event's title", async () => {
     const { c, b, ben } = await gathered();
     c.events.get(SUPPER)!.title = "Harvest Dinner";
@@ -146,6 +155,53 @@ describe("leaving and joining an event's chat", () => {
     expect(fileOf(cat, chat).messages.map((m: { text: string }) => m.text)).toEqual(["Welcome back"]);
     await reopened(ann);
     expect(textsOf(annSide)).toEqual(["Doors open at 6", "Welcome back"]);
+  });
+
+  it("lets someone who left and came back stay when another person joins before any phone acted", async () => {
+    const { c, chat, ann, ben, cat, dan, d, benSide, catSide } = await gathered();
+    for (const p of [ann, ben, cat, dan]) p.setActive(false);
+    c.leaveEvent(SUPPER, CAT);
+    c.joinEvent(SUPPER, CAT);
+    c.joinEvent(SUPPER, DAN);
+    await reopened(ben);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    benSide.send("Welcome, both", []);
+    await settled();
+    await reopened(cat);
+    await reopened(dan);
+    const danSide = await d.openConversation(dan.viewer, chat);
+    await settled();
+    expect(textsOf(catSide)).toEqual(["Welcome, both"]);
+    expect(textsOf(danSide)).toEqual(["Welcome, both"]);
+  });
+
+  it("lets someone stay who left before they had a phone set up, and came back with one", async () => {
+    const c = fakeChurch({ [ANN]: { first: "Ann", last: "Lee" }, [BEN]: { first: "Ben", last: "Ortiz" }, [DAN]: { first: "Dan", last: "Park" } });
+    c.addGroup(GROUP, "Thursday Group", { [ANN]: true, [BEN]: false, [DAN]: false });
+    const chat = c.addEvent(SUPPER, "Harvest Supper", GROUP, { [ANN]: true, [BEN]: false, [DAN]: false }, CLOSES);
+    const [ann, ben, dan] = [ANN, BEN, DAN].map((id, i) => phone(c, id, i + 1));
+    const [a, b, d] = [ann, ben, dan].map((p) => p.start());
+    for (const [messages, p] of [[a, ann], [b, ben]] as const) {
+      await messages.setUpMessages(p.viewer);
+      messages.watchMessages(p.viewer, () => undefined);
+    }
+    const annSide = await a.openConversation(ann.viewer, chat);
+    annSide.send("Doors open at 6", []);
+    await settled();
+
+    // None of Dan's phones is in the group, so this removal has nothing to take out.
+    c.leaveEvent(SUPPER, DAN);
+    await d.setUpMessages(dan.viewer);
+    d.watchMessages(dan.viewer, () => undefined);
+    c.joinEvent(SUPPER, DAN);
+    expect(c.conversations.get(chat)!.pending.map((p) => p.change)).toEqual(["remove", "add"]);
+    for (let round = 0; round < 3; round += 1) for (const p of [ben, ann, dan]) await reopened(p);
+    expect(c.conversations.get(chat)!.pending).toEqual([]);
+    annSide.send("Good, Dan", []);
+    await settled();
+    const danSide = await d.openConversation(dan.viewer, chat);
+    await settled();
+    expect(textsOf(danSide)).toEqual(["Good, Dan"]);
   });
 
   it("keeps what someone sent and read after they came back, when a phone takes them out later", async () => {
