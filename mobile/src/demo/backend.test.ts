@@ -572,8 +572,8 @@ describe("demo calendar", () => {
       return { backend, viewer, groupId, read, spouse, first, meal: first.details.asks.questions[0] };
     }
     const none = { others_adults: 0, others_kids: 0, childcare_kids: 0 };
-    const people = (ids: string[], choice: { question_id: string; choice_id: string } | null, food_needs = "") =>
-      ids.map((profile_id) => ({ profile_id, food_needs, choices: choice ? [choice] : [] }));
+    const people = (ids: string[], choice: { question_id: string; choice_id: string | null }, food_needs = "") =>
+      ids.map((profile_id) => ({ profile_id, food_needs, choices: [choice] }));
 
     it("saves nothing until everyone named has a meal, their others included", async () => {
       const { backend, viewer, first, meal, spouse, read } = await dinner("zoe.dummyfield@example.test");
@@ -584,7 +584,7 @@ describe("demo calendar", () => {
           details: { _note: "Late.", _short_answers: [], _people, _others_choices: chosen ? [{ choice_id: chicken.choice_id, people: chosen }] : [] },
         });
       const [mine] = people([viewer.userId], chicken);
-      const [theirs] = people([spouse], null);
+      const [theirs] = people([spouse], { question_id: meal.id, choice_id: null });
       expect(await save(none, [mine, theirs], 0)).toEqual({ ok: false, message: "Answer every required question." });
       const both = people([viewer.userId, spouse], chicken);
       const one = { ...none, others_adults: 1 };

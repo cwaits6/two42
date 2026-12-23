@@ -139,7 +139,8 @@ create function pg_temp.ask(_who text, _event text, _q text, _stored uuid[] defa
       join public.event_questions q on q.id = c.question_id where q.event_id = pg_temp.id(_event)))));
 $$;
 
--- Saves an answer. _people: "henry/No nuts/meal=chicken,side=salad;kit//…"; a "-" for food needs sends none at all.
+-- Saves an answer. _people: "henry/No nuts/meal=chicken,side=;kit//…", where "side=" is a question shown and left empty;
+-- a "-" for food needs, or for the song, sends none at all.
 create function pg_temp.answer(
   _who text, _event text, _day date, _named text, _status text,
   _note text default null, _song text default null, _people text default '',
@@ -148,11 +149,11 @@ create function pg_temp.answer(
     'select public.rsvp_answer_set(%L, %L, %L, %L, %L, %L, %L, %L::smallint, %L::smallint, null, %L)',
     pg_temp.id(_event), _day,
     (select array_agg(pg_temp.id(n)) from unnest(string_to_array(_named, ',')) n), _status, _note,
-    case when _song is null then '[]'::jsonb
-         else jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('song'), 'answer', _song)) end,
+    case when _song = '-' then '[]'::jsonb
+         else jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('song'), 'answer', coalesce(_song, ''))) end,
     (select coalesce(jsonb_agg(jsonb_build_object(
         'profile_id', pg_temp.id(split_part(p, '/', 1)),
-        'choices', (select coalesce(jsonb_agg(jsonb_build_object('question_id', pg_temp.id(split_part(c, '=', 1)), 'choice_id', pg_temp.id(split_part(c, '=', 2)))), '[]')
+        'choices', (select coalesce(jsonb_agg(jsonb_build_object('question_id', pg_temp.id(split_part(c, '=', 1)), 'choice_id', pg_temp.id(nullif(split_part(c, '=', 2), '')))), '[]')
                     from unnest(string_to_array(nullif(split_part(p, '/', 3), ''), ',')) c))
         || case split_part(p, '/', 2) when '-' then '{}' else jsonb_build_object('food_needs', split_part(p, '/', 2)) end), '[]')
      from unnest(string_to_array(nullif(_people, ''), ';')) p),
@@ -249,7 +250,7 @@ select is(pg_temp.held('kit', 'weekly', '2031-11-02'), 'answer yes|food No milk|
   'Kit has food needs and a choice, and no note');
 select is(pg_temp.others('weekly', '2031-11-02'), '1 Chicken', 'and the other has a choice');
 select is(pg_temp.answer('henry', 'weekly', '2031-11-02', 'henry,kit', 'yes', 'See you there', 'Abide with me',
-  'henry/No nuts/meal=chicken', 1, ''), 'EA002', 'an other with no choice is refused on a required question');
+  'henry/No nuts/meal=chicken', 1, 'chicken=0,veg=0'), 'EA002', 'an other with no choice is refused on a required question');
 select is(pg_temp.answer('henry', 'weekly', '2031-11-02', 'henry,kit', 'yes', 'See you there', 'Abide with me',
   'henry/No nuts/meal=chicken', 1, 'chicken=1,veg=1'), 'EA003', 'more choices than others is refused');
 select is(pg_temp.answer('henry', 'weekly', '2031-11-02', 'henry,kit', 'yes', 'See you there', 'Abide with me',
@@ -265,8 +266,29 @@ select is(pg_temp.wrote('henry', format('select public.rsvp_set_for(%L, ''2031-1
   pg_temp.id('weekly'), array[pg_temp.id('henry')])), '1', 'an older app lowers the others');
 select is(pg_temp.others('weekly', '2031-11-02'), '1 Salad', 'and only the question that no longer fits loses its choices');
 select is(pg_temp.answer('henry', 'weekly', '2031-11-02', 'henry', 'yes', 'See you there', 'Abide with me',
-  'henry/No nuts/meal=chicken', 1, 'chicken=1'), '1', 'Henry puts it back');
+  'henry/No nuts/meal=chicken', 1, 'chicken=1,salad=0'), '1', 'Henry puts it back');
 select is(pg_temp.answer('henry', 'weekly', '2031-11-02', 'henry', 'maybe', null, null, '', null, 'chicken=1'), '22023', 'Maybe brings no others');
+
+-- An older app saved others with no choice, and the quick form never shows them.
+select is(pg_temp.wrote('henry', format('select public.rsvp_set_for(%L, ''2031-11-16'', %L, ''yes'', 1::smallint, 0::smallint)',
+  pg_temp.id('weekly'), array[pg_temp.id('henry')])), '1', 'an older app brings one other, with no choice');
+select is(pg_temp.answer('henry', 'weekly', '2031-11-16', 'henry', 'yes', null, null, 'henry//meal=chicken'), '1',
+  'a save that sends no counts is not refused over them');
+
+-- A form opened before the song and the side were asked sends neither.
+select is(pg_temp.answer('henry', 'weekly', '2031-12-07', 'henry', 'yes', 'Hi', 'Doxology', 'henry//meal=chicken,side=salad', 1, 'chicken=1,salad=1'), '1',
+  'Henry answers every question');
+select is(pg_temp.answer('henry', 'weekly', '2031-12-07', 'henry', 'yes', 'Hi again', '-', 'henry//meal=veg', 1, 'chicken=0,veg=1'), '1',
+  'and saves again from a form that shows only the meal');
+select is(pg_temp.held('henry', 'weekly', '2031-12-07') || ' / ' || pg_temp.others('weekly', '2031-12-07'),
+  'answer yes|note Hi again|short Doxology|food (empty)|chose Salad,Vegetarian / 1 Salad,1 Vegetarian', 'which replaces the meals and keeps the rest');
+select is(pg_temp.answer('henry', 'weekly', '2031-12-07', 'henry', 'yes', null, null, 'henry//meal=veg,side=', 1, 'chicken=0,veg=1,salad=0,bread=0'), '1',
+  'a form that shows them all, left empty');
+select is(pg_temp.held('henry', 'weekly', '2031-12-07') || ' / ' || pg_temp.others('weekly', '2031-12-07'),
+  'answer yes|food (empty)|chose Vegetarian / 1 Vegetarian', 'empties them');
+select is(pg_temp.answer('henry', 'weekly', '2031-12-07', 'henry', 'yes', null, null, 'henry//meal=', 1, 'veg=1'), 'EA001', 'but a required one can''t be left empty');
+select is(pg_temp.wrote('henry', format('select public.rsvp_set(%L, %L, null)', pg_temp.id('weekly'), d)), '1', format('Henry clears %s', d))
+from unnest(array['2031-11-16', '2031-12-07']) d;
 
 -- ── Answering again for a household ─────────────────────────────────────────
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'henry,chloe', 'yes', 'I am bringing pie', null,
@@ -395,7 +417,7 @@ select is(pg_temp.read_as('henry', format('select (select count(*) from public.e
 select is(pg_temp.wrote('henry', format('select public.rsvp_set(%L, ''2031-11-23'', null)', pg_temp.id('weekly'))), '1', 'Henry clears his answer');
 select is(pg_temp.held('chloe', 'weekly', '2031-11-23'), 'answer none', 'and her words go with the household''s last answer');
 
-select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'henry', 'yes', 'Ask him about chairs', null, ''), '1', 'on Maybe with a note, she answers for Henry again');
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'henry', 'yes', 'Ask him about chairs', null, 'henry//meal=veg'), '1', 'on Maybe with a note, she answers for Henry again');
 select is(pg_temp.held('chloe', 'weekly', '2031-11-02'), 'answer maybe|note Ask him about chairs|food Vegan|chose Vegetarian',
   'her Maybe, food needs and choice stay, and only the note is new');
 
@@ -469,7 +491,7 @@ select is(pg_temp.ask('lee', 'counts', 'side:choice:optional:Side:salad=Salad,br
 select is(pg_temp.answer('sol', 'counts', '2031-11-02', 'sol', 'yes', null, null, 'sol//side=salad'), '1', 'Sol picks one and brings nobody');
 select is(pg_temp.locks(), 'EQ001 EQ001 EQ002', 'his choice alone keeps the choices, optional, and the question');
 select is(pg_temp.held('sol', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes|chose Salad / ', 'and is still there');
-select is(pg_temp.answer('sol', 'counts', '2031-11-02', 'sol', 'yes', null, null, 'sol//', 1, 'salad=1'), '1', 'he brings one other, who picks one, and picks none himself');
+select is(pg_temp.answer('sol', 'counts', '2031-11-02', 'sol', 'yes', null, null, 'sol//side=', 1, 'salad=1'), '1', 'he brings one other, who picks one, and picks none himself');
 select is(pg_temp.locks(), 'EQ001 EQ001 EQ002', 'the others'' choice alone keeps them too');
 select is(pg_temp.held('sol', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes / 1 Salad', 'and is still there');
 select is(pg_temp.wrote('lee', format('delete from public.event_questions where id = %L', pg_temp.id('side'))), '1', 'the question goes once confirmed');
@@ -599,7 +621,8 @@ select is(pg_temp.answer('sol', 'weekly', '2031-11-02', 'sol', 'yes', null, null
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//meal=veg'), 'EA001', 'a meal does not count for the side');
 select is(pg_temp.answer('chloe', 'counts', '2031-11-02', 'chloe', 'yes', null, 'Doxology', 'chloe//more=fish,side=salad', 1, 'fish=1,salad=2'), '1',
   'answers to another event''s questions are dropped, and what it requires is not asked');
-select is(pg_temp.held('chloe', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes|chose Fish / 1 Fish', 'only this event''s are stored');
+select is(pg_temp.held('chloe', 'counts', '2031-11-02') || ' / ' || pg_temp.others('counts', '2031-11-02'), 'answer yes|short Other song|chose Fish / 1 Fish',
+  'only this event''s are stored, beside the short answer she gave it before');
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//side=bread', 1, ''), 'EA002', 'Sol''s others do not count for hers');
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//side=bread', 1, 'veg=1'), 'EA002', 'nor their meal for the side');
 select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, null, 'chloe//side=bread', 3, 'bread=3,veg=1'), '1',
@@ -607,8 +630,8 @@ select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'yes', null, 
 select is(pg_temp.wrote('chloe', format('select public.rsvp_set_for(%L, ''2031-11-02'', %L, ''yes'', 2::smallint, 0::smallint)',
   pg_temp.id('weekly'), array[pg_temp.id('chloe')])), '1', 'an older app lowers hers to two');
 select is(pg_temp.others('weekly', '2031-11-02'), '3 Chicken,3 Salad,1 Vegetarian', 'her sides go, her one meal still fits, and Sol''s stay');
-select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'maybe', null, null, 'chloe//'), '1', 'she goes to Maybe with no choice');
-select is(pg_temp.held('chloe', 'weekly', '2031-11-02') || ' / ' || pg_temp.held('chloe', 'counts', '2031-11-02'), 'answer maybe / answer yes|chose Fish',
+select is(pg_temp.answer('chloe', 'weekly', '2031-11-02', 'chloe', 'maybe', null, null, 'chloe//side='), '1', 'she goes to Maybe with no choice');
+select is(pg_temp.held('chloe', 'weekly', '2031-11-02') || ' / ' || pg_temp.held('chloe', 'counts', '2031-11-02'), 'answer maybe / answer yes|short Other song|chose Fish',
   'and keeps her choice for the other event');
 
 -- ── Kids among the others coming need choices as adults do ──────────────────

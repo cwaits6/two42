@@ -566,9 +566,12 @@ begin
     on conflict (event_id, occurrence_date, profile_id) do update set note = excluded.note;
   end if;
 
+  -- Only the questions sent: a form read before one was added never showed its answer.
   delete from public.event_short_answers a
   where a.org_id = _org and a.event_id = _event_id
-    and a.occurrence_date = _occurrence_date and a.profile_id = _me;
+    and a.occurrence_date = _occurrence_date and a.profile_id = _me
+    and a.question_id in (
+      select (given ->> 'question_id')::uuid from pg_catalog.jsonb_array_elements(_short_answers) given);
   insert into public.event_short_answers (org_id, event_id, question_id, occurrence_date, profile_id, answer)
   select distinct on (q.id) _org, _event_id, q.id, _occurrence_date, _me,
          pg_catalog.btrim(a ->> 'answer', E' \t\r\n')
@@ -593,11 +596,14 @@ begin
     on conflict (event_id, occurrence_date, profile_id) do update set food_needs = excluded.food_needs;
   end if;
 
-  if exists (select 1 from pg_catalog.jsonb_array_elements(_people) p where (p ->> 'profile_id')::uuid = _me) then
-    delete from public.event_choice_answers a
-    where a.org_id = _org and a.event_id = _event_id
-      and a.occurrence_date = _occurrence_date and a.profile_id = _me;
-  end if;
+  delete from public.event_choice_answers a
+  where a.org_id = _org and a.event_id = _event_id
+    and a.occurrence_date = _occurrence_date and a.profile_id = _me
+    and a.question_id in (
+      select (given ->> 'question_id')::uuid
+      from pg_catalog.jsonb_array_elements(_people) p
+      cross join pg_catalog.jsonb_array_elements(coalesce(p -> 'choices', '[]')) given
+      where (p ->> 'profile_id')::uuid = _me);
   insert into public.event_choice_answers (org_id, event_id, question_id, choice_id, occurrence_date, profile_id)
   select distinct on (c.question_id, (p ->> 'profile_id')::uuid)
          _org, _event_id, c.question_id, c.id, _occurrence_date, (p ->> 'profile_id')::uuid
@@ -656,7 +662,12 @@ begin
   end if;
 
   if _others_choices is not null and _counts_id is not null then
-    delete from public.event_others_choices o where o.org_id = _org and o.counts_id = _counts_id;
+    delete from public.event_others_choices o
+    where o.org_id = _org and o.counts_id = _counts_id
+      and o.question_id in (
+        select c.question_id
+        from pg_catalog.jsonb_array_elements(_others_choices) given
+        join public.event_question_choices c on c.id = (given ->> 'choice_id')::uuid and c.org_id = _org);
     insert into public.event_others_choices (org_id, counts_id, question_id, choice_id, people)
     select _org, _counts_id, q.id, c.id, (given ->> 'people')::smallint
     from pg_catalog.jsonb_array_elements(_others_choices) given
@@ -680,7 +691,7 @@ end;
 $$;
 
 comment on function public.rsvp_answer_set(uuid, date, uuid[], text, text, jsonb, jsonb, smallint, smallint, smallint, jsonb) is
-  'Saves an answer through rsvp_set_for(), which makes every check on the caller, the event and the people named, and with it what is said to the hosts: the caller''s own note and short answers as given, named or not; the caller''s own food needs and choices as given when named; anyone else''s only when filled in; and the others'' choices when sent. All of it or none. Tenant anchor: the caller''s own profiles row; every row read or written carries that org_id. Raises EA001 for Going without a required answer, EA002 for too few others'' choices on a required question, EA003 for too many on any, 42501 for values for someone not named, 22023 for no status, and what rsvp_set_for() raises. An answer to a question or choice deleted since is dropped. The only path that writes any of these answer tables.';
+  'Saves an answer through rsvp_set_for(), which makes every check on the caller, the event and the people named, and with it what is said to the hosts: the caller''s own note and short answers as given, named or not; the caller''s own food needs and choices as given when named; anyone else''s only when filled in; and the others'' choices when sent. Only the questions sent are replaced: one sent with an empty answer, a null choice_id or no people is emptied, and one left out keeps what is stored. All of it or none. Tenant anchor: the caller''s own profiles row; every row read or written carries that org_id. Raises EA001 for Going without a required answer, EA002 for too few others'' choices on a required question, EA003 for too many on any, 42501 for values for someone not named, 22023 for no status, and what rsvp_set_for() raises. An answer to a question or choice deleted since is dropped. The only path that writes any of these answer tables.';
 
 -- ── Clearing ────────────────────────────────────────────────────────────────
 -- A set lowered by an app version that sends no choices keeps none past it.

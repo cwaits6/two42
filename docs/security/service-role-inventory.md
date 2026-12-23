@@ -657,7 +657,8 @@ outside the caller's own household or the event's group. The writer is always
 `auth.uid()`. Each question and choice must belong to the event under its own
 `org_id`. It refuses a missing required answer (`EA001`) and others' choices
 that don't add up (`EA002`, `EA003`). It never returns what is saved for
-someone else; an empty field for another person keeps it.
+someone else; an empty field for another person keeps it. A question the form
+does not send keeps its saved answer.
 
 **`event_answered_questions(_event_id)`** — EXECUTE: `authenticated`. Read
 only. The ids of the questions someone has answered, for a caller who

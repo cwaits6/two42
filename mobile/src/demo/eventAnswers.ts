@@ -92,7 +92,7 @@ export function createDemoEventAnswers(seed: { questions: Record<string, EventQu
             ? details._short_answers.some((a) => a.question_id === question.id && a.answer)
             : details._people.every(
                 (p) =>
-                  p.choices.some((c) => c.question_id === question.id) ||
+                  p.choices.some((c) => c.question_id === question.id && c.choice_id) ||
                   // Only the member's own fields say what is there; anyone else's left empty keep what is saved.
                   (p.profile_id !== viewerId && !!said.choices.get(p.profile_id)?.[question.id]),
               );
@@ -111,18 +111,22 @@ export function createDemoEventAnswers(seed: { questions: Record<string, EventQu
       const said = on(date);
       if (details._note) said.notes.set(viewerId, details._note);
       else said.notes.delete(viewerId);
+      // A question not sent keeps its answer, and one sent empty loses it.
+      const replaced = (held: Record<string, string> = {}, given: [string, string | null][]) =>
+        Object.fromEntries(Object.entries({ ...held, ...Object.fromEntries(given) }).flatMap(([id, value]) => (value ? [[id, value]] : [])));
       said.shortAnswers.set(
         viewerId,
-        Object.fromEntries(details._short_answers.filter((a) => a.answer).map((a) => [a.question_id, a.answer])),
+        replaced(said.shortAnswers.get(viewerId), details._short_answers.map((a) => [a.question_id, a.answer])),
       );
       for (const { profile_id: id, food_needs, choices } of details._people) {
         const own = id === viewerId;
-        const picked = Object.fromEntries(choices.map((c) => [c.question_id, c.choice_id]));
-        said.choices.set(id, own ? picked : { ...said.choices.get(id), ...picked });
+        // Anyone else's left empty keeps what is saved: the form never shows it.
+        const given = choices.filter((c) => own || c.choice_id);
+        said.choices.set(id, replaced(said.choices.get(id), given.map((c) => [c.question_id, c.choice_id])));
         if (asksFoodNeeds && (food_needs || (own && food_needs !== undefined))) said.foodNeeds.set(id, food_needs || null);
       }
       if ("_others_choices" in details && details._others_choices) {
-        said.others.set(holder, Object.fromEntries(details._others_choices.map((o) => [o.choice_id, o.people])));
+        said.others.set(holder, Object.fromEntries(details._others_choices.filter((o) => o.people > 0).map((o) => [o.choice_id, o.people])));
       }
     },
     /**

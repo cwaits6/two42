@@ -389,7 +389,7 @@ const REQUIRED = "Answer every required question.";
 const named = (id: string, food_needs: string | null, choice_id?: string) => ({
   profile_id: id,
   ...(food_needs === null ? {} : { food_needs }),
-  choices: choice_id ? [{ question_id: "meal", choice_id }] : [],
+  choices: [{ question_id: "meal", choice_id: choice_id ?? null }],
 });
 
 describe("EventAnswer on an event with questions", () => {
@@ -412,7 +412,7 @@ describe("EventAnswer on an event with questions", () => {
     await view.click("Chicken");
     await view.click("Chicken");
     await view.click("Save");
-    expect(stub.writes).toEqual([savedFrom(["me"], "yes")]);
+    expect(stub.writes).toEqual([savedFrom(["me"], "yes", { _people: [named("me", null)] })]);
   });
 
   it("asks each named person for food needs and a choice, one note, and saves what each has", async () => {
@@ -515,7 +515,7 @@ describe("EventAnswer choices for others coming", () => {
         _others_kids: 0,
         _childcare_kids: 0,
         _people: [named("me", null, "chi")],
-        _others_choices: [{ choice_id: "veg", people: 1 }],
+        _others_choices: [{ choice_id: "chi", people: 0 }, { choice_id: "veg", people: 1 }],
       }),
     ]);
   });
@@ -536,7 +536,7 @@ describe("EventAnswer choices for others coming", () => {
         _others_kids: 1,
         _childcare_kids: 0,
         _people: [named("me", null, "chi")],
-        _others_choices: [{ choice_id: "veg", people: 1 }],
+        _others_choices: [{ choice_id: "chi", people: 0 }, { choice_id: "veg", people: 1 }],
       }),
     ]);
   });

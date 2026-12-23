@@ -141,8 +141,9 @@ export function EventDetail({
     const since = latest.current.status === "ready" ? latest.current.data?.replies : null;
     const missed =
       since && since !== "unavailable" && chosenIds.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
-    // The date's totals, and what a host sees of everyone, are only ever read.
-    if (missed || event.ask_head_counts || form || replies.details?.host) refresh();
+    // The date's totals, what a host sees of everyone, and the Supper club note a cleared answer goes back to are only ever read.
+    const refills = next === null && replies.details?.asks.foodNeeds;
+    if (missed || event.ask_head_counts || form || replies.details?.host || refills) refresh();
     setAnswered(asked);
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = chosenIds.includes(viewer.userId) ? next : undefined;

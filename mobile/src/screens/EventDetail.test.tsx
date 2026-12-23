@@ -550,7 +550,7 @@ describe("an event with questions, food needs and a note", () => {
     expect(screen.getAllByText("Leave empty to keep what is saved.")).toHaveLength(2);
     // Whether Chloe already has a choice is only the database's to say.
     await press("Save");
-    expect(sent().details._people[1]).toEqual({ profile_id: "spouse", food_needs: "", choices: [] });
+    expect(sent().details._people[1]).toEqual({ profile_id: "spouse", food_needs: "", choices: [{ question_id: "meal", choice_id: null }] });
   });
 
   it("fills the member's own food needs in from Supper club, and never over a saved one", async () => {
@@ -566,6 +566,18 @@ describe("an event with questions, food needs and a note", () => {
     expect(screen.getByLabelText("Food needs or allergies").props.value).toBe("");
   });
 
+  it("fills food needs in from Supper club again once the answer is cleared", async () => {
+    const own = { ...NO_DETAILS, foodNeeds: "No dairy" };
+    await open(read({ mine: "yes", foodNeeds: true, own }), { then: read({ foodNeeds: true, prefill: "No shellfish" }) });
+    await press("Change answer");
+    await press("Going");
+    expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["me"], null);
+    await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
+    await press("Going");
+    expect(screen.getByLabelText("Food needs or allergies").props.value).toBe("No shellfish");
+    expect(screen.getByText("Filled in from Supper club. Changes here stay with this event.")).toBeTruthy();
+  });
+
   it("asks for a choice for each of the others coming, no fewer and no more", async () => {
     await open(read({ questions: [meal], on: withOthers }));
     await press("Going");
@@ -577,7 +589,7 @@ describe("an event with questions, food needs and a note", () => {
     await press("Increase Vegetarian");
     expect(screen.getByText("Choose for no more people than are coming.")).toBeTruthy();
     await press("Save");
-    expect(sent()).toMatchObject({ counts: { others_adults: 1 }, details: { _others_choices: [{ choice_id: "chi", people: 1 }] } });
+    expect(sent()).toMatchObject({ counts: { others_adults: 1 }, details: { _others_choices: [{ choice_id: "chi", people: 1 }, { choice_id: "veg", people: 0 }] } });
   });
 
   it("asks for a choice for a kid coming as for an adult", async () => {
@@ -592,7 +604,7 @@ describe("an event with questions, food needs and a note", () => {
     await press("Save");
     expect(sent()).toMatchObject({
       counts: { others_adults: 0, others_kids: 1 },
-      details: { _others_choices: [{ choice_id: "veg", people: 1 }] },
+      details: { _others_choices: [{ choice_id: "chi", people: 0 }, { choice_id: "veg", people: 1 }] },
     });
   });
 

@@ -76,13 +76,21 @@ describe("detailsArgs", () => {
     const draft = { ...draftOf(NO_DETAILS, "me", "No nuts"), others: { chi: 1 } };
     expect(detailsArgs(draft, asks, ["me"], null)).not.toHaveProperty("_others_choices");
     expect(detailsArgs(draft, asks, ["me"], 0)._others_choices).toEqual([]);
-    expect(detailsArgs(draft, asks, ["me"], 1)._others_choices).toEqual([{ choice_id: "chi", people: 1 }]);
-    expect(detailsArgs(draft, asks, ["me"], null)._people).toEqual([{ profile_id: "me", food_needs: "No nuts", choices: [] }]);
+    expect(detailsArgs(draft, asks, ["me"], 1)._others_choices).toEqual([{ choice_id: "chi", people: 1 }, { choice_id: "veg", people: 0 }]);
+    expect(detailsArgs(draft, asks, ["me"], null)._people).toMatchObject([{ profile_id: "me", food_needs: "No nuts" }]);
+  });
+
+  it("sends every question it shows, empty ones too, and no other", () => {
+    const draft = { ...draftOf(NO_DETAILS, "me", null), shortAnswers: { added: "Elsewhere" } };
+    const args = detailsArgs(draft, { questions: [MEAL, SONG], foodNeeds: false }, ["me", "c"], null);
+    expect(args._short_answers).toEqual([{ question_id: "song", answer: "" }]);
+    const empty = [{ question_id: "meal", choice_id: null }];
+    expect(args._people).toEqual([{ profile_id: "me", choices: empty }, { profile_id: "c", choices: empty }]);
   });
 
   it("sends no food needs at all when the form didn't ask, so none count as saved empty", () => {
     const draft = draftOf(NO_DETAILS, "me", null);
-    expect(detailsArgs(draft, { ...asks, foodNeeds: false }, ["me"], null)._people).toEqual([{ profile_id: "me", choices: [] }]);
+    expect(detailsArgs(draft, { ...asks, foodNeeds: false }, ["me"], null)._people[0]).not.toHaveProperty("food_needs");
   });
 });
 

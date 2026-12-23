@@ -122,7 +122,11 @@ export function detailsErrors(
 
 export const hasErrors = (errors: DetailsErrors) => errors.missing.length > 0 || Object.keys(errors.others).length > 0;
 
-/** The fields as `rsvp_answer_set()` takes them, beside the people, the answer and the counts. */
+/**
+ * The fields as `rsvp_answer_set()` takes them, beside the people, the answer
+ * and the counts. Every question shown is sent, empty ones too: one left out
+ * keeps what is stored, as for a question added since this form was read.
+ */
 export function detailsArgs(
   draft: DetailsDraft,
   asks: AnswerAsks,
@@ -141,7 +145,7 @@ export function detailsArgs(
         profile_id: id,
         // Left out when not asked: sent empty, it would count as saved empty.
         ...(asks.foodNeeds ? { food_needs: foodNeeds.trim() } : {}),
-        choices: choiceQuestions.flatMap((q) => (choices[q.id] ? [{ question_id: q.id, choice_id: choices[q.id] }] : [])),
+        choices: choiceQuestions.map((q) => ({ question_id: q.id, choice_id: choices[q.id] || null })),
       };
     }),
     ...(othersComing === null
@@ -150,9 +154,7 @@ export function detailsArgs(
           _others_choices:
             othersComing === 0
               ? []
-              : choiceQuestions.flatMap((q) =>
-                  q.choices.flatMap((c) => (draft.others[c.id] ? [{ choice_id: c.id, people: draft.others[c.id] }] : [])),
-                ),
+              : choiceQuestions.flatMap((q) => q.choices.map((c) => ({ choice_id: c.id, people: draft.others[c.id] ?? 0 }))),
         }),
   };
 }
