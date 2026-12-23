@@ -94,6 +94,10 @@ Check, in order:
 4. **The church's status.** A suspended church gets no reminders. Reactivate it on its platform page; see [Suspend a church](/docs/run/add-a-church#suspend-a-church).
 5. **Resend's quota.** When the Resend account's daily or monthly quota is reached, the reminders wait in the queue and go out after the reset at midnight UTC, unless their date has passed by then. Resend's dashboard shows the account's usage. See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
 
+## A sample person never gets an email
+
+Expected when their address is one nobody can own, such as `sam@example.test` or `admin@local.dev`: two42 counts the email as sent and never asks Resend to send it. Use a real inbox to see an email arrive. See [Test without sending email](/docs/run/email#test-without-sending-email).
+
 ## Some people got an email a day late
 
 Resend's daily quota was reached. Every email after that is kept and sent after the quota resets at midnight UTC, by the `send-announcement-pushes` job. If this happens often, raise your Resend plan. See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
