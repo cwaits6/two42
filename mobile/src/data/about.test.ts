@@ -1,6 +1,8 @@
 import { aboutCandidates, ENTRY_REMOVED, groupAbout, NOT_A_MEMBER, saveAbout } from "./about";
 import { ReadError } from "./backend";
+import type { HiddenPerson } from "./hiddenPeople";
 import { failed, has, ok, recordingClient, type Result, type Statement } from "./recordingClient";
+import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import type { Viewer } from "./types";
 
 const viewer: Viewer = {
@@ -31,6 +33,21 @@ const person = (id: string, first: string, last: string) => ({
 describe("groupAbout", () => {
   const read = (byTable: Record<string, Result>) =>
     recordingClient((statement) => byTable[statement.table] ?? ok(null));
+
+  it("names a hidden person on the Leadership list without their title, whoever is looking", async () => {
+    const rows = [
+      { profile_id: "h1", title: "Leader", bio: "Hosts.", profiles: null },
+      { profile_id: "h2", title: null, bio: null, profiles: { ...person("h2", "Rita", "Quill"), title: "Dr." } },
+      { profile_id: "p1", title: null, bio: null, profiles: { ...person("p1", "Ava", "Sampleton"), title: "Dr." } },
+    ];
+    const { client } = recordingClient((s) => (s.table === "class_teachers" ? ok(rows) : ok(null)), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+      hiddenPerson("h2", "Rita", "Quill"),
+    ]);
+    const { leaders } = await groupAbout(client, viewer, "g1");
+    expect(leaders[0]).toMatchObject({ title: "Leader", bio: "Hosts.", person: { first_name: "Ruth", avatar_url: "stored/h1.jpg" } });
+    expect(leaders.map((l) => l.person?.title)).toEqual([null, null, "Dr."]);
+  });
 
   it("reads the summary, the meeting line and the Leadership list in page order, each inside the member's church", async () => {
     const { client, statements } = read({
@@ -81,6 +98,14 @@ describe("aboutCandidates", () => {
     expect(has(statements[0], "in", "profiles.role", ["member", "admin", "content_editor"])).toBe(true);
   });
 
+  it("offers the group's hidden people too, and not those of another group", async () => {
+    const { client } = recordingClient(() => ok([{ profiles: { ...person("p1", "Ava", "Sampleton"), role: "member" } }]), [
+      hiddenPerson("h1", "Ruth", "Fixtureton"),
+      hiddenPerson("h2", "Rita", "Quill", { group_ids: ["g2"] }),
+    ]);
+    expect((await aboutCandidates(client, viewer, "g1")).map((p) => p.id)).toEqual(["h1", "p1"]);
+  });
+
   it("fails when the members can't be read", async () => {
     await expect(aboutCandidates(recordingClient(() => failed()).client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
   });
@@ -88,7 +113,12 @@ describe("aboutCandidates", () => {
 
 describe("saveAbout", () => {
   /** A group whose Leadership list holds `listed`, with `members` its approved members; `over` answers first. */
-  function group(listed: string[], members: string[], over: (statement: Statement) => Result | undefined = () => undefined) {
+  function group(
+    listed: string[],
+    members: string[],
+    over: (statement: Statement) => Result | undefined = () => undefined,
+    hidden: HiddenPerson[] = [],
+  ) {
     return recordingClient((statement) => {
       const special = over(statement);
       if (special) return special;
@@ -106,7 +136,7 @@ describe("saveAbout", () => {
       if (statement.table === "about_page") return ok([{ group_id: "g1" }]);
       if (statement.op === "update") return ok([{ id: "row" }]);
       return ok(null);
-    });
+    }, hidden);
   }
   const writes = (statements: Statement[]) => statements.filter((s) => s.op !== "select");
   const scoped = (statement: Statement) => has(statement, "eq", "org_id", "o1") && has(statement, "eq", "group_id", "g1");
@@ -166,6 +196,15 @@ describe("saveAbout", () => {
     const check = statements.find((s) => s.table === "group_members")!;
     expect(scoped(check)).toBe(true);
     expect(has(check, "in", "profiles.role", ["member", "admin", "content_editor"])).toBe(true);
+  });
+
+  it("lists a hidden member of the group, and refuses one of another group", async () => {
+    const add = (groupIds: string[]) =>
+      saveAbout(group([], [], undefined, [hiddenPerson("h1", "Ruth", "Fixtureton", { group_ids: groupIds })]).client, viewer, "g1", {
+        leaders: { removed: [], edited: [], added: [{ profile_id: "h1", title: "Host", bio: "" }], order: ["h1"] },
+      });
+    await expect(add(["g1"])).resolves.toEqual({ ok: true });
+    await expect(add(["g2"])).resolves.toEqual({ ok: false, message: NOT_A_MEMBER });
   });
 
   it("keeps the saved fields of someone already listed whom this addition left blank, and inserts no second row", async () => {

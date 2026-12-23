@@ -6,6 +6,7 @@ import { toDiscoverableGroup, type DiscoverableGroup } from "@/shared/joining";
 import type { RosterIndex } from "@/shared/rosterFilter";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, hiddenDirectoryRow } from "./hiddenPeople";
 import type { DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/directory";
@@ -41,7 +42,8 @@ export type HouseholdRow = Omit<DirectoryHouseholdFull, "people">;
 
 /**
  * Everyone the member may read: RLS on profiles_directory and families_directory_full decides who, as it
- * does on the web, and the "Show people from" choice filters within that on the device.
+ * does on the web, and the "Show people from" choice filters within that on the device. The hidden people
+ * in the member's groups follow, as rows of a name and photo.
  */
 export async function readDirectory(
   client: SupabaseClient,
@@ -50,7 +52,7 @@ export async function readDirectory(
   peopleColumns: string,
   householdColumns: string,
 ): Promise<Omit<DirectoryRead, "households"> & { households: HouseholdRow[] }> {
-  const [people, households, roster, settings, own] = await Promise.all([
+  const [people, households, roster, settings, own, hidden] = await Promise.all([
     allRows(
       (from, to) =>
         client
@@ -99,7 +101,9 @@ export async function readDirectory(
       .eq("id", viewer.orgId)
       .maybeSingle(),
     client.from("profiles").select("family_id").eq("org_id", viewer.orgId).eq("id", viewer.userId).maybeSingle(),
+    fetchHiddenPeople(client),
   ]);
+  if (hidden.error) fail("Hidden people read failed", hidden.error, "hidden_group_people");
 
   const rosters: Record<string, Set<string>> = {};
   for (const row of roster as { group_id: string; profile_id: string }[]) {
@@ -121,10 +125,13 @@ export async function readDirectory(
   const viewerFamilyId = (own.error ? null : (own.data as { family_id?: string | null } | null)?.family_id) ?? null;
 
   return {
-    people: (people as DirectoryPerson[]).map((person) => ({
-      ...person,
-      groups: Array.isArray(person.groups) ? person.groups : [],
-    })),
+    people: [
+      ...(people as DirectoryPerson[]).map((person) => ({
+        ...person,
+        groups: Array.isArray(person.groups) ? person.groups : [],
+      })),
+      ...(hidden.data ?? []).map(hiddenDirectoryRow),
+    ],
     households: (households as HouseholdRow[]).map((household) => ({
       ...household,
       members: Array.isArray(household.members) ? household.members : [],

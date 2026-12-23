@@ -449,7 +449,7 @@ export function joinedNames(people: readonly DirectoryPerson[]): string {
 
 /**
  * Who joined, excluding the viewer. A roster row with no directory row is
- * someone unlisted, who stays out. People from one household who joined on the
+ * someone who can't be named, who stays out. People from one household who joined on the
  * same day in the church's zone share a tile.
  */
 function joinedTiles(roster: RosterRow[], people: DirectoryPerson[], cutoff: number, ctx: HomeContext): NewTile[] {

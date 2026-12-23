@@ -9,6 +9,7 @@ import { dayKey } from "@/shared/zone";
 
 import { ReadError, type WriteResult } from "./backend";
 import { readStewardsCanManage, type PaymentMethodKey } from "./giving";
+import { fetchHiddenPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
 import type { Viewer } from "./types";
 
 /** Someone the fund form may name as a recipient or second person; `photo` is the stored value. */
@@ -79,8 +80,7 @@ type PickerProfile = {
   preferred_name: string | null;
   suffix: string | null;
   avatar_url: string | null;
-  role: string;
-  is_unlisted: boolean;
+  role?: string;
   has_login?: boolean;
 };
 
@@ -90,14 +90,18 @@ function byLastThenFirstName(a: PickerProfile, b: PickerProfile): number {
 
 /**
  * The web's picker options: the group's members with an account, whoever is
- * asking. A hidden profile, a pending person and an unlisted one are left out,
- * since Give drops a fund whose recipient members can't read.
+ * asking. Someone who can't be named and a pending person are left out, since
+ * Give drops a fund whose recipient members can't see.
  */
-export function fundMembers(rows: { profiles: PickerProfile | null }[]): FundMember[] {
+export function fundMembers(
+  rows: { profile_id: string; profiles: PickerProfile | null }[],
+  hidden: HiddenById = NO_HIDDEN_PEOPLE,
+): FundMember[] {
   return rows
-    .flatMap((m) =>
-      m.profiles && m.profiles.role !== "pending" && !m.profiles.is_unlisted && m.profiles.has_login !== false ? [m.profiles] : [],
-    )
+    .flatMap((m) => {
+      const person = fillPerson(m.profiles, m.profile_id, hidden);
+      return person && person.role !== "pending" && person.has_login !== false ? [person] : [];
+    })
     .sort(byLastThenFirstName)
     .map((p) => ({ id: p.id, name: displayName(p), initials: initials(p), photo: p.avatar_url }));
 }
@@ -110,10 +114,10 @@ export async function readFundForm(
   now: Date = new Date(),
 ): Promise<FundFormRead> {
   const route = fundId ? EDIT_ROUTE : NEW_ROUTE;
-  const [members, fund, methods, setting] = await Promise.all([
+  const [members, fund, methods, setting, hiddenPeople] = await Promise.all([
     client
       .from("group_members")
-      .select("profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, role, is_unlisted, has_login)")
+      .select("profile_id, profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, role, has_login)")
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId),
     fundId
@@ -134,14 +138,21 @@ export async function readFundForm(
           .eq("fund_id", fundId)
       : Promise.resolve({ data: [], error: null }),
     readStewardsCanManage(client, viewer, route),
+    fetchHiddenPeople(client),
   ]);
   // A partial read must not reach the form: saving prunes every method it doesn't show.
   if (fund.error) throw new ReadError(logError("Fund read failed", fund.error, { route, step: "giving_funds" }));
   if (methods.error) throw new ReadError(logError("Fund methods read failed", methods.error, { route, step: "giving_fund_methods" }));
   if (members.error) throw new ReadError(logError("Fund form members read failed", members.error, { route, step: "group_members" }));
+  if (hiddenPeople.error) {
+    throw new ReadError(logError("Fund form members read failed", hiddenPeople.error, { route, step: "hidden_group_people" }));
+  }
   const row = fund.data as Omit<EditableFund, "methods"> | null;
   return {
-    members: fundMembers((members.data ?? []) as unknown as { profiles: PickerProfile | null }[]),
+    members: fundMembers(
+      (members.data ?? []) as unknown as { profile_id: string; profiles: PickerProfile | null }[],
+      hiddenById(hiddenPeople.data),
+    ),
     fund: row ? { ...row, methods: (methods.data ?? []) as EditableFund["methods"] } : null,
     stewardsCanManage: setting,
     today: dayKey(now.toISOString(), viewer.timeZone),

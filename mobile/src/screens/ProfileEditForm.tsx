@@ -597,10 +597,16 @@ export function ProfileEditForm({
       ) : null}
       <Card>
         <SwitchRow
-          label={editingOther ? "Hide from the directory" : "Hide me from the directory"}
+          label={editingOther ? "Hide details from the directory" : "Hide my details from the directory"}
           value={form.is_unlisted}
           onChange={set("is_unlisted")}
+          testID="hide-details"
         />
+        <Text variant="caption" color={colors.muted}>
+          {editingOther
+            ? "People in their groups still see their name and photo, and that they're in the group. Nothing else from their profile shows in the directory. When everyone in the household who has an account and isn't pending is hidden, the household leaves the directory too."
+            : "People in your groups still see your name and photo, and that you're in the group. Nothing else from your profile shows in the directory. When everyone in your household who has an account and isn't pending is hidden, the household leaves the directory too."}
+        </Text>
       </Card>
       {locks.name ? null : (
         <Text variant="caption" color={colors.muted}>

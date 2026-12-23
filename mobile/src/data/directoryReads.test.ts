@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
 import { directoryOrgName } from "./directoryReads";
+import type { HiddenPerson } from "./hiddenPeople";
 import { createSupabaseBackend } from "./supabaseBackend";
+import { HIDDEN_RPC, hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { OwnProfile, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
@@ -12,7 +14,7 @@ type Range = [from: number, to: number];
  * A client whose every query on a table resolves to that table's result, or to the result for the range it
  * asked for, recording what it selected and each range.
  */
-function stubClient(results: Record<string, Result | ((range: Range) => Result)>, rpc: Result = ok([])) {
+function stubClient(results: Record<string, Result | ((range: Range) => Result)>, rpc: Result = ok([]), hidden?: HiddenPerson[] | Result) {
   const selected: Record<string, string> = {};
   const ranges: Record<string, Range[]> = {};
   const query = (table: string, range: Range = [0, 0]): unknown =>
@@ -38,7 +40,7 @@ function stubClient(results: Record<string, Result | ((range: Range) => Result)>
         },
       },
     );
-  const client = { from: (table: string) => query(table), rpc: async () => rpc } as unknown as SupabaseClient;
+  const client = { from: (table: string) => query(table), rpc: (name: string) => (name === HIDDEN_RPC ? hiddenRpc(hidden) : Promise.resolve(rpc)) } as unknown as SupabaseClient;
   return { client, selected, ranges };
 }
 
@@ -138,6 +140,29 @@ describe("the directory read", () => {
       const { client } = stubClient(tables({ [table]: failed }));
       await expect(createSupabaseBackend(client).directory(viewer, ["g1"])).rejects.toBeInstanceOf(ReadError);
     }
+  });
+
+  it("adds the hidden people of the member's groups as rows of a name and photo, and nothing else", async () => {
+    const { client } = stubClient(tables(), ok([]), [hiddenPerson("h9", "Rita", "Quill", { preferred_name: "Ri", has_login: false })]);
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
+    const row = read.people.find((p) => p.id === "h9")!;
+    const { groups, relationship, ...rest } = row;
+    expect(Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== null))).toEqual({
+      id: "h9",
+      first_name: "Rita",
+      last_name: "Quill",
+      preferred_name: "Ri",
+      avatar_url: "stored/h9.jpg",
+      has_login: false,
+      hidden: true,
+    });
+    expect([groups, relationship]).toEqual([[], "primary"]);
+    expect(read.people.filter((p) => p.hidden)).toHaveLength(1);
+  });
+
+  it("fails when the hidden people can't be read", async () => {
+    const { client } = stubClient(tables(), ok([]), failed);
+    await expect(createSupabaseBackend(client).directory(viewer, ["g1"])).rejects.toBeInstanceOf(ReadError);
   });
 
   it("reads past the row limit a page at a time, so a large church loses no one", async () => {

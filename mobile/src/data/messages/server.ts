@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logWarn } from "@/log";
+import { byLastName } from "@/shared/coHosts";
 import { fetchAll } from "@/shared/fetchAll";
 import { displayName } from "@/shared/names";
 
+import { fetchHiddenPeople, fillPeople, hiddenById } from "../hiddenPeople";
 import { fromBytea, toBytea } from "./identity";
 import type { ChatPerson, ConversationKind } from "./types";
 
@@ -742,12 +744,15 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     async profiles(orgId, ids) {
       const found = new Map<string, ChatPerson>();
       if (ids.length === 0) return found;
-      const { data, error } = await client.from("profiles_directory").select(NAME_COLUMNS).eq("org_id", orgId).in("id", ids);
-      if (error) {
-        warn("Conversation names read failed", error, "profiles_directory");
+      const [{ data, error }, hidden] = await Promise.all([
+        client.from("profiles_directory").select(NAME_COLUMNS).eq("org_id", orgId).in("id", ids),
+        fetchHiddenPeople(client),
+      ]);
+      if (error || hidden.error) {
+        warn("Conversation names read failed", error ?? hidden.error, error ? "profiles_directory" : "hidden_group_people");
         return null;
       }
-      for (const row of (data ?? []) as unknown as NameRow[]) found.set(row.id, person(row));
+      for (const row of fillPeople((data ?? []) as unknown as NameRow[], ids, hiddenById(hidden.data))) found.set(row.id, person(row));
       return found;
     },
 
@@ -769,21 +774,33 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       );
       if (ids.length === 0) return [];
       // The server decides again when a conversation starts; this is only who to offer.
-      const { data, error } = await client
-        .from("profiles_directory")
-        .select(NAME_COLUMNS)
-        .eq("org_id", orgId)
-        .eq("has_login", true)
-        .in("role", ["member", "admin"])
-        .in("id", ids)
-        .order("last_name")
-        .order("first_name")
-        .order("id");
-      if (error) {
-        warn("People to message read failed", error, "profiles_directory");
+      const [{ data, error }, hidden] = await Promise.all([
+        client
+          .from("profiles_directory")
+          .select(NAME_COLUMNS)
+          .eq("org_id", orgId)
+          .eq("has_login", true)
+          .in("role", ["member", "admin"])
+          .in("id", ids)
+          .order("last_name")
+          .order("first_name")
+          .order("id"),
+        fetchHiddenPeople(client),
+      ]);
+      if (error || hidden.error) {
+        warn("People to message read failed", error ?? hidden.error, error ? "profiles_directory" : "hidden_group_people");
         return null;
       }
-      return ((data ?? []) as unknown as NameRow[]).map(person);
+      const read = (data ?? []) as unknown as NameRow[];
+      const unlisted = (hidden.data ?? []).filter((p) => p.has_login && ids.includes(p.id));
+      if (unlisted.length === 0) return read.map(person);
+      return fillPeople(
+        read,
+        unlisted.map((p) => p.id),
+        hiddenById(unlisted),
+      )
+        .sort(byLastName)
+        .map(person);
     },
 
     subscribe(profileId, onRows, onJoined) {

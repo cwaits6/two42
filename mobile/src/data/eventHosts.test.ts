@@ -1,5 +1,6 @@
 import { ReadError } from "./backend";
 import { createSupabaseEventHosts } from "./eventHosts";
+import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import { ok, recordingClient, refused } from "./testing/recordingClient";
 import type { Viewer } from "./types";
 
@@ -20,6 +21,17 @@ describe("an event's hosts", () => {
       coHosts: [{ id: "u2", person: person("u2", "Seedly") }],
     });
     expect(queries.events[0]).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "group_id", "g1"], ["eq", "id", "s1"]]));
+  });
+
+  it("name a hidden host and co-host", async () => {
+    const { client } = recordingClient(
+      { events: ok({ created_by: "h1", maker: null, event_hosts: [{ profile_id: "h2", person: null }] }) },
+      { hidden: [hiddenPerson("h1", "Ruth", "Fixtureton"), hiddenPerson("h2", "Rita", "Quill")] },
+    );
+    expect(await createSupabaseEventHosts(client).eventHosts(viewer, "g1", "s1")).toMatchObject({
+      maker: { id: "h1", person: { first_name: "Ruth", avatar_url: "stored/h1.jpg" } },
+      coHosts: [{ id: "h2", person: { first_name: "Rita" } }],
+    });
   });
 
   it("throw when they couldn't be read", async () => {
@@ -50,6 +62,14 @@ it("lists the group's members by last name", async () => {
   });
   expect(await createSupabaseEventHosts(client).coHostCandidates(viewer, "g1")).toEqual([person("b", "Adams"), person("a", "Young")]);
   expect(queries.group_members[0]).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "group_id", "g1"]]));
+});
+
+it("offers the group's hidden people as co-hosts, and not those of another group", async () => {
+  const { client } = recordingClient(
+    { group_members: [ok([{ profiles: { ...person("a", "Young"), role: "member" } }]), ok([])] },
+    { hidden: [hiddenPerson("h1", "Ruth", "Fixtureton"), hiddenPerson("h2", "Rita", "Quill", { group_ids: ["g2"] })] },
+  );
+  expect((await createSupabaseEventHosts(client).coHostCandidates(viewer, "g1")).map((p) => p.id)).toEqual(["h1", "a"]);
 });
 
 describe("changing co-hosts", () => {

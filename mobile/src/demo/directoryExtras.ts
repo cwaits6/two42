@@ -32,6 +32,9 @@ const GRACE = "a0000000-0000-0000-0000-000000000109";
 const HENRY = "a0000000-0000-0000-0000-000000000111";
 const CHLOE = "a0000000-0000-0000-0000-000000000112";
 
+/** Ruth hides her details, so her group sees her name and photo alone. The seed hides nobody. */
+export const DEMO_HIDDEN_PERSON = "a0000000-0000-0000-0000-000000000120";
+
 type DemoTeam = { id: string; groupId: string; name: string; color: string | null; icon: string | null; members: string[] };
 export type DemoLabel = { id: string; groupId: string; name: string; color: string | null; members: string[] };
 

@@ -15,7 +15,8 @@ import { saveContact } from "./saveContact";
 
 /**
  * The directory with the details the church shows live from its records filled in; `live` is null for a
- * church that shows none. `held` is the people and households as two42 holds them, without those details.
+ * church that shows none. `held` is the people and households as two42 holds them, without those details
+ * and without the hidden people, who never reach a saved contact.
  */
 export type Directory = DirectoryRead & {
   live: LiveDirectoryOn | null;
@@ -53,8 +54,16 @@ export function useDirectory(route: string) {
   const read = base.state.status === "ready" ? base.state.data : null;
   const data = useMemo<Directory | null>(() => {
     if (!read) return null;
-    const { members, families } = applyLiveDetails(read.people, read.households, live);
-    return { ...read, people: members, households: families, live, held: { people: read.people, households: read.households } };
+    // The viewer's own live details are private too, so none is filled in on a hidden row, their own included.
+    const listed = read.people.filter((p) => !p.hidden);
+    const { members, families } = applyLiveDetails(listed, read.households, live);
+    return {
+      ...read,
+      people: [...members, ...read.people.filter((p) => p.hidden)],
+      households: families,
+      live,
+      held: { people: listed, households: read.households },
+    };
   }, [read, live]);
 
   const change = useStore(liveChanges);

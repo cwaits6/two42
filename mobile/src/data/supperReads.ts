@@ -9,6 +9,7 @@ import { formatAddress, partyName } from "@/shared/supperParty";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
+import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
 import {
   ADDRESS_COLUMNS,
   PARTY_COLUMNS,
@@ -179,7 +180,7 @@ type NameRow = {
   preferred_name: string | null;
   suffix: string | null;
   family_id: string | null;
-  role: string | null;
+  role?: string | null;
 };
 
 export function personOf(p: NameRow): Person {
@@ -206,14 +207,18 @@ export async function byIdChunks<T>(ids: string[], read: (chunk: string[]) => Pr
 }
 
 export async function loadPeople(client: SupabaseClient, viewer: Viewer, ids: string[]): Promise<Person[]> {
-  const read = await byIdChunks<NameRow>(ids, (chunk) =>
-    client
-      .from("profiles")
-      .select("id, first_name, last_name, preferred_name, suffix, family_id, role")
-      .eq("org_id", viewer.orgId)
-      .in("id", chunk),
-  );
-  return read
+  if (ids.length === 0) return [];
+  const [read, hidden] = await Promise.all([
+    byIdChunks<NameRow>(ids, (chunk) =>
+      client
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name, suffix, family_id, role")
+        .eq("org_id", viewer.orgId)
+        .in("id", chunk),
+    ),
+    fetchHiddenPeople(client),
+  ]);
+  return fillPeople(read, ids, hiddenById(rows(hidden, "hidden_group_people")))
     .filter((p) => p.role !== "pending")
     .map(personOf)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -444,9 +449,14 @@ export async function readNextSupper(
 
   let hostNames: string | null = null;
   if (!isHost && hostIds.length > 0) {
-    const hosts = home<{ first_name: string | null; preferred_name: string | null }>(
-      await client.from("profiles").select("id, first_name, preferred_name").eq("org_id", org).in("id", hostIds),
-      "profiles",
+    const [read, hidden] = await Promise.all([
+      client.from("profiles").select("id, first_name, last_name, preferred_name").eq("org_id", org).in("id", hostIds),
+      fetchHiddenPeople(client),
+    ]);
+    const hosts = fillPeople(
+      home<{ id: string; first_name: string | null; last_name: string | null; preferred_name: string | null }>(read, "profiles"),
+      hostIds,
+      hiddenById(home(hidden, "hidden_group_people")),
     );
     hostNames = partyName(hosts.map((p) => p.preferred_name?.trim() || p.first_name?.trim() || "").filter(Boolean)) || null;
   }

@@ -256,8 +256,8 @@ describe("Details' draft", () => {
 
   it("counts the team members a leader can't see as the web words them", () => {
     expect(hiddenLine(0)).toBeNull();
-    expect(hiddenLine(1)).toBe("1 more person not listed in the directory");
-    expect(hiddenLine(3)).toBe("3 more people not listed in the directory");
+    expect(hiddenLine(1)).toBe("1 more person whose name you can't see");
+    expect(hiddenLine(3)).toBe("3 more people whose names you can't see");
   });
 });
 

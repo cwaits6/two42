@@ -10,7 +10,7 @@ import type { DirectoryPerson, GroupChip, OwnProfile, Viewer } from "./types";
 
 const ROUTE = "/profile/preview";
 
-/** The member's entry as the directory shows it to others, or that they are hidden from it. */
+/** The member's entry as the directory shows it to others, or that their details are hidden from it. */
 export type OwnDirectoryEntry<Household = HouseholdRow> =
   | { unlisted: true }
   | { unlisted: false; person: DirectoryPerson; household: Household | null };

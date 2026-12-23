@@ -100,7 +100,7 @@ export default function Profile() {
               {socials.map((social) => (
                 <Row key={social.service} label={social.username} detail={social.name} />
               ))}
-              {profile.is_unlisted ? <Row label="Hidden from the directory" /> : null}
+              {profile.is_unlisted ? <Row label="Details hidden from the directory" /> : null}
             </RowGroup>
             <RowGroup>
               <Row

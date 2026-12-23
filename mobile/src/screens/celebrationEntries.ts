@@ -32,7 +32,7 @@ export interface AnniversaryEntry {
 
 /**
  * Everyone with a birthday on record. A hidden or blank birthday reaches the app as no month and day, and
- * an unlisted person not at all. A claimed household record is skipped: the profile speaks for that person.
+ * a hidden person as a name and photo with none. A claimed household record is skipped: the profile speaks for that person.
  */
 export function birthdayEntries(
   people: readonly DirectoryPerson[],

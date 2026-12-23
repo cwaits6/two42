@@ -43,6 +43,13 @@ describe("membersList", () => {
     expect(membersList({ ...base, query: "zz" }).list).toEqual([]);
   });
 
+  it("finds a hidden person by name, and not under Male or Female", () => {
+    const withHidden = { ...base, people: [...people, { ...person("ruth", "Ruth", "Fixtureton", null), hidden: true as const }] };
+    expect(ids(membersList(withHidden).list)).toEqual(["ana", "ruth", "henry", "olivia", "sam"]);
+    expect(ids(membersList({ ...withHidden, query: "ruth fix" }).list)).toEqual(["ruth"]);
+    for (const gender of ["male", "female"] as const) expect(ids(membersList({ ...withHidden, gender }).list)).not.toContain("ruth");
+  });
+
   it("finds a person by the name the list shows", () => {
     expect(ids(membersList({ ...base, query: "Hank Mockingham" }).list)).toEqual(["henry"]);
     expect(ids(membersList({ ...base, query: "henry mockingham" }).list)).toEqual(["henry"]);

@@ -24,6 +24,7 @@ import type {
   PrayerTeamOption,
   PrayerTeamSetting,
 } from "./groupSettingsBackend";
+import { fetchHiddenPeople, fillPerson, hiddenById } from "./hiddenPeople";
 import { readDiscoveryOn } from "./homeReads";
 import type { Viewer } from "./types";
 
@@ -174,7 +175,7 @@ export async function saveGroupDetails(client: SupabaseClient, viewer: Viewer, g
 type TeamRow = { id: string; name: string; team_members: { profile_id: string; profiles: NameColumns | null }[] };
 
 export async function readPrayerTeamSetting(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<PrayerTeamSetting> {
-  const [settings, teams] = await Promise.all([
+  const [settings, teams, hiddenPeople] = await Promise.all([
     client.from("group_settings").select("prayer_team_id").eq("org_id", viewer.orgId).eq("group_id", groupId).maybeSingle(),
     client
       .from("teams")
@@ -182,12 +183,20 @@ export async function readPrayerTeamSetting(client: SupabaseClient, viewer: View
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId)
       .order("display_order"),
+    fetchHiddenPeople(client),
   ]);
   if (settings.error) fail("Prayer team read failed", settings.error, DETAILS, "group_settings");
   if (teams.error) fail("Group teams read failed", teams.error, DETAILS, "teams");
+  if (hiddenPeople.error) fail("Group teams read failed", hiddenPeople.error, DETAILS, "hidden_group_people");
+  const hidden = hiddenById(hiddenPeople.data);
   const options: PrayerTeamOption[] = ((teams.data ?? []) as unknown as TeamRow[]).map((t) => {
-    // An unlisted member's profile embeds as null for a leader who isn't a church admin.
-    const memberNames = t.team_members.flatMap((m) => (m.profiles ? [displayName(m.profiles)] : [])).sort();
+    // A member the leader can't read or see by name is counted instead.
+    const memberNames = t.team_members
+      .flatMap((m) => {
+        const person = fillPerson(m.profiles, m.profile_id, hidden);
+        return person ? [displayName(person)] : [];
+      })
+      .sort();
     return { id: t.id, name: t.name, memberNames, hiddenCount: t.team_members.length - memberNames.length };
   });
   const teamId = (settings.data as { prayer_team_id: string | null } | null)?.prayer_team_id ?? null;
@@ -332,7 +341,7 @@ async function readPermissionTeams(client: SupabaseClient, viewer: Viewer, group
 
 export async function readGroupPermissions(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<PermissionPerson[]> {
   // The rows only show the ticks; who may do what is decided by has_group_permission().
-  const [members, grants, teams] = await Promise.all([
+  const [members, grants, teams, hiddenPeople] = await Promise.all([
     client
       .from("group_members")
       .select("profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)")
@@ -341,11 +350,14 @@ export async function readGroupPermissions(client: SupabaseClient, viewer: Viewe
     client.from("group_member_permissions").select("profile_id, permission").eq("org_id", viewer.orgId).eq("group_id", groupId),
     // A source that can't be read would show a team's permission as no permission at all.
     readPermissionTeams(client, viewer, groupId),
+    fetchHiddenPeople(client),
   ]);
   if (members.error) fail("Permissions members read failed", members.error, PERMISSIONS, "group_members");
   if (grants.error) fail("Permissions read failed", grants.error, PERMISSIONS, "group_member_permissions");
+  if (hiddenPeople.error) fail("Permissions members read failed", hiddenPeople.error, PERMISSIONS, "hidden_group_people");
+  const hidden = hiddenById(hiddenPeople.data);
   return permissionPeople(
-    (members.data ?? []) as unknown as PermissionMemberRow[],
+    ((members.data ?? []) as unknown as PermissionMemberRow[]).map((m) => ({ ...m, profiles: fillPerson(m.profiles, m.profile_id, hidden) })),
     (grants.data ?? []) as { profile_id: string; permission: string }[],
     teams,
   );
