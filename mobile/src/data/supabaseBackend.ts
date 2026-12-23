@@ -514,7 +514,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const recentFrom = lookbackStart(now, endedGraceMs).toISOString();
       const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
       // Older rows are read apart so a long history can't push upcoming dates past the row limit:
-      // live series anchors, and edited dates whose series date is still ahead. A series that ended
+      // live series anchors, and edited dates whose series date is still ahead. One moved more than a year
+      // ahead is read here too, since its row takes the series date off. A series that ended
       // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
       const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
         const rows: Event[] = [];
@@ -524,7 +525,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             .select(EVENT_COLUMNS)
             .eq("org_id", viewer.orgId)
             .eq("group_id", groupId)
-            .lt("start_time", recentFrom)
+            .or(`start_time.lt.${recentFrom},start_time.gt.${yearAhead.toISOString()}`)
             .or(
               `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
             )

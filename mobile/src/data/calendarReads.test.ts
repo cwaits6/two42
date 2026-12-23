@@ -307,6 +307,23 @@ describe("answering for the household", () => {
   });
 });
 
+describe("the events coming up", () => {
+  it("leaves out the day a date stood on once it moved more than a year ahead", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+    const weekly = { ...event, start_time: at(-10), end_time: null, recurrence_frequency: "weekly", recurrence_interval: 1, recurrence_end_mode: "never" } as Event;
+    const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: at(4), start_time: at(500), end_time: null } as Event;
+    const { client, calls } = recordingClient({ events: [ok([]), ok([weekly, moved])] });
+    const listed = await createSupabaseBackend(client).upcomingEvents(viewer, "g1");
+    const days = listed.map((e) => Math.round((Date.parse(e.start_time) - Date.now()) / DAY));
+    expect(days).not.toContain(4);
+    expect(days).toContain(11);
+    const [outside, which] = calls.filter((call) => call.method === "or").map((call) => String(call.args[0]));
+    expect(outside).toMatch(/^start_time\.lt\.[^,]+,start_time\.gt\.[^,]+$/);
+    expect(which).toContain("series_occurrence_date.gte.");
+  });
+});
+
 describe("the member's own replies", () => {
   it("are read as the member, in their church, a page at a time until one comes back short", async () => {
     const full = Array.from({ length: 500 }, (_, i) => reply("u1", i % 2 ? "yes" : "no"));

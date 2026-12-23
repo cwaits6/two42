@@ -39,7 +39,7 @@ import { creationActionFor, groupCreationErrorMessage } from "@/shared/groupCrea
 import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
-import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import { expandOccurrences } from "@/shared/recurrence";
 import { attendeeLists } from "@/shared/attendees";
 import {
   askedCounts,
@@ -1640,14 +1640,18 @@ export function createDemoBackend(): Backend {
       if (!anchor) return null;
       const now = new Date();
       const span = occurrenceWindow(occurrence, now);
-      const dates = anchor.recurrence_frequency
-        ? expandOccurrences(anchor, ZONE, buildExceptionMap(events, ZONE).get(anchor.id), span.to, span.from)
-        : [anchor];
+      const editedOn = new Map(
+        events.flatMap((e) => (e.series_id === anchor.id && e.series_occurrence_date ? [[dayKey(e.series_occurrence_date, ZONE), e] as const] : [])),
+      );
+      const cancelledDays = new Set([...editedOn].flatMap(([day, e]) => (e.is_cancelled ? [day] : [])));
+      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, cancelledDays, span.to, span.from) : [anchor];
       const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
-      const shown = wanted
+      const date = wanted
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
         : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
-      if (!shown) return null;
+      if (!date) return null;
+      // A date edited on its own is its own row, shown in place of the series date.
+      const shown = (anchor.recurrence_frequency && editedOn.get(dayKey(date.start_time, ZONE))) || date;
       // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
       // its answers are asked for.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;

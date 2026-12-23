@@ -158,9 +158,11 @@ export async function loadGroupHomeReads(
       .select("*")
       .eq("org_id", orgId)
       .eq("group_id", groupId)
+      // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
       .or(
         `start_time.gte.${eventsSince},` +
-          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince}))`,
+          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince})),` +
+          `series_occurrence_date.gte.${eventsSince}`,
       )
       .order("start_time", { ascending: true })
       .limit(500)

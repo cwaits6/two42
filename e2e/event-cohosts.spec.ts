@@ -133,19 +133,29 @@ test.describe("the co-host, with no permission", () => {
     await expect(page.getByRole("heading", { name: "Porch potluck" })).toBeVisible();
   });
 
-  test("saves one date, whose form points to the whole event", async ({ page }) => {
-    await page.goto(`${eventUrl(HOSTED)}/edit?occurrence=${encodeURIComponent(secondDate())}`);
+  test("saves one date at a new time, whose form points to the whole event", async ({ page }) => {
+    const second = secondDate();
+    await page.goto(`${eventUrl(HOSTED)}/edit?occurrence=${encodeURIComponent(second)}`);
     await expect(page.getByRole("heading", { name: "Co-hosts" })).toBeVisible();
     await page.getByRole("combobox", { name: "Save changes for" }).click();
     await page.getByRole("option", { name: "This date only" }).click();
     await expect(page.getByRole("heading", { name: "Co-hosts" })).toHaveCount(0);
     await expect(page.getByText("Co-hosts and other event settings are set on the whole event.")).toBeVisible();
     await page.getByLabel("Title").fill("Porch breakfast");
+    const day = (await page.getByLabel("Start time").inputValue()).split("T")[0];
+    await page.getByLabel("Start time").fill(`${day}T08:00`);
+    await page.getByLabel("End time").fill(`${day}T09:30`);
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL((url) => url.pathname === `/g/${GROUP_B}/calendar`);
 
-    const date = sql(`select id from public.events where series_id = '${HOSTED}' and title = 'Porch breakfast'`);
+    const [date, kept, length] = sql(
+      `select id, series_occurrence_date = '${second}', end_time - start_time
+       from public.events where series_id = '${HOSTED}' and title = 'Porch breakfast'`
+    ).split("|");
+    expect([kept, length]).toEqual(["t", "01:30:00"]);
     await page.goto(eventUrl(date));
+    await expect(page.getByText("8:00 AM", { exact: true })).toBeVisible();
+    await expect(page.getByText("Until 9:30 AM", { exact: true })).toBeVisible();
     await expect(editButton(page)).toBeVisible();
     expect(await hostNames(page)).toEqual([twoGroups.name, oneGroup.name]);
   });

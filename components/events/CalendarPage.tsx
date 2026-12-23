@@ -43,7 +43,9 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
   const oneYearAhead = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
   // A bounded window: non-recurring events starting in it, plus recurring
-  // anchors whose series overlaps it (the anchor may start years earlier).
+  // anchors whose series overlaps it (the anchor may start years earlier), plus
+  // dates saved on their own, whose row takes the series date off the calendar
+  // however far the date itself moved.
   // The viewer's replies are one read that serves every date the list shows.
   const [{ data: allEventsRaw, error: allEventsError }, { data: replies, error: rsvpsError }, formEventIds, timeZone] = await Promise.all([
     supabase
@@ -53,10 +55,10 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
         "group_id",
         groups.map((g) => g.id)
       )
-      .lte("start_time", oneYearAhead)
       .or(
-        `start_time.gte.${oneYearAgo},` +
-          `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${oneYearAgo}))`
+        `and(start_time.gte.${oneYearAgo},start_time.lte.${oneYearAhead}),` +
+          `and(recurrence_frequency.not.is.null,start_time.lte.${oneYearAhead},or(recurrence_until.is.null,recurrence_until.gte.${oneYearAgo})),` +
+          `series_occurrence_date.gte.${oneYearAgo}`
       )
       .order("start_time", { ascending: true })
       .limit(500),

@@ -355,7 +355,7 @@ function EventFormBody({
     if (!event || !occurrence) return;
     setSaving(true);
     setFailure(null);
-    await finish(await backend.saveEventDate(viewer, dateOnlyRow(event, occurrence, values, group.groupId)));
+    await finish(await backend.saveEventDate(viewer, dateOnlyRow(event, occurrence, values, group.groupId, zone)));
   }
 
   function save() {
@@ -366,7 +366,7 @@ function EventFormBody({
     setErrors(found);
     if (hasErrors(found)) return;
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to the time, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date."
+      ? " Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date."
       : "";
     showActionSheet(
       {

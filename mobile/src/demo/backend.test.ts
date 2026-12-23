@@ -416,6 +416,20 @@ describe("demo calendar", () => {
     expect(named.map((p) => p.id)).not.toContain(viewer.userId);
   });
 
+  it("opens a date saved on its own at its new time, with the answer given before it moved", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const MEETING = "e0000000-0000-0000-0000-000000000001";
+    const date = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.id === MEETING)[1];
+    await backend.setReply(viewer, date, "maybe");
+    const [start, end] = [24, 25].map((hours) => new Date(Date.parse(date.start_time) + hours * 60 * 60 * 1000).toISOString());
+    const row = { title: date.title, group_id: group.groupId, start_time: start, end_time: end, series_id: MEETING, series_occurrence_date: date.start_time };
+    await backend.saveEventDate(viewer, row as Parameters<typeof backend.saveEventDate>[1]);
+
+    const detail = await backend.event(viewer, group.groupId, MEETING, date.start_time);
+    expect(detail).toMatchObject({ event: { start_time: start, end_time: end, series_id: MEETING }, replies: { mine: "maybe" } });
+  });
+
   it("gives a reply from the List back on the event's page and in the member's replies, and clears it", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
     const [group] = await backend.memberships(viewer);

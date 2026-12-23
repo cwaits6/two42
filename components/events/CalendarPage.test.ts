@@ -12,6 +12,8 @@ import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 type Read = { data: unknown; error: null };
 let reads: Record<string, unknown>;
 let asked: string[];
+/** The `or()` filters each read was given. */
+let filters: Record<string, string[]>;
 let group: ActiveGroup;
 
 /** Every call chains; a page past the first is empty. */
@@ -27,6 +29,7 @@ function query(name: string) {
         }
         return (...args: unknown[]) => {
           if (prop === "range") from = args[0] as number;
+          if (prop === "or") (filters[name] ??= []).push(args[0] as string);
           return builder;
         };
       },
@@ -84,6 +87,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-11-03T14:00:00Z"), toFake: ["Date"] });
   group = MEMBER;
   asked = [];
+  filters = {};
   reads = { events: [potluck], event_ids_opening_form: [] };
 });
 afterEach(async () => {
@@ -105,6 +109,16 @@ describe("CalendarPage", () => {
 
     expect(text).toContain("Full");
     expect(text).toContain("You're number 1 on the waiting list.");
+  });
+
+  it("reads a date saved on its own by its series date too, however far it moved", async () => {
+    await show();
+    const [ago, ahead] = ["2025-11-03T14:00:00.000Z", "2027-11-03T14:00:00.000Z"];
+    expect(filters.events).toEqual([
+      `and(start_time.gte.${ago},start_time.lte.${ahead}),` +
+        `and(recurrence_frequency.not.is.null,start_time.lte.${ahead},or(recurrence_until.is.null,recurrence_until.gte.${ago})),` +
+        `series_occurrence_date.gte.${ago}`,
+    ]);
   });
 
   it("leaves Going open to someone with Manage calendar once replies close", async () => {

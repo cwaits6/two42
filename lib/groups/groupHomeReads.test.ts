@@ -5,6 +5,7 @@ import { hasEq, orderOf, pagedTestClient, rowsOf } from "@/lib/supabase/pagedTes
 import { hiddenPerson } from "@/lib/people/testPeople";
 import { encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import { testKeys } from "@/lib/prayer/testKeys";
+import { EVENTS_LOOKBACK_MS } from "./groupHome";
 import { loadGroupHomeReads } from "./groupHomeReads";
 
 vi.mock("@/lib/log", () => ({ logError: vi.fn(), stepOf: (what: string) => what }));
@@ -39,6 +40,22 @@ describe("loadGroupHomeReads", () => {
     for (const page of pages) expect(hasEq(page, "org_id", "org")).toBe(true);
     for (const page of fake.readsOf("group_members")) expect(orderOf(page)).toEqual(["profile_id"]);
     for (const page of fake.readsOf("serving_signups")) expect(orderOf(page)).toEqual(["service_date", "id"]);
+  });
+
+  it("reads a date moved into the past by the day it stood on", async () => {
+    const fake = pagedTestClient({ tables: {} });
+    await loadGroupHomeReads(fake.client as unknown as SupabaseClient<Database>, {
+      orgId: "org",
+      groupId: "group",
+      isLeader: false,
+      userId: "me",
+      timeZone: "America/New_York",
+      now: new Date("2026-06-01T12:00:00Z"),
+      hiddenPeople: [],
+    });
+    const [read] = fake.readsOf("events");
+    const filter = read.calls.find(([method]) => method === "or")?.[1] as string;
+    expect(filter.split(",").at(-1)).toBe(`series_occurrence_date.gte.${new Date(Date.parse("2026-06-01T12:00:00Z") - EVENTS_LOOKBACK_MS).toISOString()}`);
   });
 
   it("names a hidden person on their open and answered prayer requests, and hands them on for who joined", async () => {

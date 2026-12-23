@@ -370,17 +370,42 @@ export type DateOnlyRow = {
 };
 
 /**
- * This date only: a row of its own for the date, which the series then skips. It keeps the date's
- * own times and inherits the series' group, calendar and meeting, as the web's does.
+ * The start and end This date only saves, as the web's does. A time the leader left alone keeps the
+ * date's own instant: read back, an autumn hour that repeats is its first occurrence. The hour the form
+ * suggests for a date with no later end of its own counts as typed only once the start changes with it.
  */
-export function dateOnlyRow(series: Event, occurrence: string, values: EventFormValues, groupId: string): DateOnlyRow {
-  const start = new Date(occurrence).toISOString();
+function dateOnlyTimes(
+  series: Event,
+  occurrence: string,
+  values: Pick<EventFormValues, "start" | "end">,
+  zone: string,
+): Pick<DateOnlyRow, "start_time" | "end_time"> {
+  const loaded = loadedTimes(series, occurrence, zone);
+  const ownEnd = isValidEndTime(loaded.start, loaded.end);
+  const shownEnd = ownEnd ? loaded.end : addHour(loaded.start);
+  const startChanged = values.start !== loaded.start;
+  const endChanged = values.end !== shownEnd;
+  const start = startChanged ? localToUTCISO(values.start, zone) : new Date(occurrence).toISOString();
+  const storedEnd = occurrenceEndTime(series, occurrence);
+  if (!startChanged && !endChanged) return { start_time: start, end_time: storedEnd };
+  if (!values.end) return { start_time: start, end_time: null };
+  const end = !endChanged && ownEnd && storedEnd ? storedEnd : localToUTCISO(values.end, zone);
+  // The form only takes a later end, so an earlier instant is a typed end in the repeated autumn hour read as its first.
+  const later = Date.parse(end) > Date.parse(start) ? end : new Date(Date.parse(end) + 3_600_000).toISOString();
+  return { start_time: start, end_time: later };
+}
+
+/**
+ * This date only: a row of its own for the date, which the series then skips. It takes the form's
+ * start and end, keeps the day and time it had in the series on record, and inherits the series'
+ * group, calendar and meeting, as the web's does.
+ */
+export function dateOnlyRow(series: Event, occurrence: string, values: EventFormValues, groupId: string, zone: string): DateOnlyRow {
   return {
     title: values.title,
     description: values.description || null,
     location: orNull(values.location),
-    start_time: start,
-    end_time: occurrenceEndTime(series, occurrence),
+    ...dateOnlyTimes(series, occurrence, values, zone),
     group_id: groupId,
     calendar_id: series.calendar_id,
     is_rsvp_enabled: values.rsvp,
@@ -390,7 +415,7 @@ export function dateOnlyRow(series: Event, occurrence: string, values: EventForm
     recurrence_count: null,
     recurrence_until: null,
     series_id: series.id,
-    series_occurrence_date: start,
+    series_occurrence_date: new Date(occurrence).toISOString(),
   };
 }
 
@@ -425,9 +450,9 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
   !!event.recurrence_frequency && !event.series_id;
 
 /**
- * What changes for this date only would leave behind: its times, who sees who's coming, online
- * meeting, reminder, calendar subscriptions, head counts, spot limit, questions and food needs are
- * saved only for every date.
+ * What changes for this date only would leave behind: who sees who's coming, online meeting,
+ * reminder, calendar subscriptions, head counts, spot limit, questions and food needs are saved
+ * only for every date.
  */
 export function everyDateOnlyChanges(
   event: EditableEvent,
@@ -436,8 +461,6 @@ export function everyDateOnlyChanges(
   sharingTouched: boolean,
 ): boolean {
   return (
-    values.start !== initial.start ||
-    values.end !== initial.end ||
     values.meetingUrl !== (event.meeting_url ?? "") ||
     values.meetingId !== (event.meeting_id ?? "") ||
     values.passcode !== (event.meeting_passcode ?? "") ||
