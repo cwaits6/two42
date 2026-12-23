@@ -268,7 +268,7 @@ export type Backend = {
   aboutCandidates(viewer: Viewer, groupId: string): Promise<AboutPerson[]>;
   /** Saves only what the leader changed on the About page. */
   saveAbout(viewer: Viewer, groupId: string, changes: AboutChanges): Promise<WriteResult>;
-  /** Which emails the member gets; a setting never chosen reads as on. */
+  /** Which notices the member gets by push and by email. */
   noticeChoices(viewer: Viewer): Promise<NoticeChoices>;
   saveNoticeChoice(viewer: Viewer, choice: NoticeChoice, value: boolean): Promise<WriteResult>;
   sendFeedback(kind: FeedbackKind, message: string): Promise<FeedbackResult>;

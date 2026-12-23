@@ -1,12 +1,13 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { renderRouter } from "expo-router/testing-library";
-import { Pressable, Text } from "react-native";
+import { AppState, Pressable, Text } from "react-native";
 
 import MemberLayout from "@/app/(member)/_layout";
 import Landing from "@/app/(member)/index";
 import Pending from "@/app/(member)/pending";
 import SetupLayout from "@/app/(member)/setup/_layout";
 import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
+import { syncRegistration } from "@/push/notifications";
 import { useSetup } from "@/screens/setup/SetupContext";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
@@ -154,6 +155,29 @@ describe("first-time setup comes before everything else", () => {
     });
     expect(await screen.findByText("Group tabs")).toBeTruthy();
     expect(screen.queryByText("Setup screens")).toBeNull();
+  });
+});
+
+describe("this phone's notification setting", () => {
+  it("is told to two42 once the member is ready, and again on each return to the app", async () => {
+    const listen = jest.spyOn(AppState, "addEventListener");
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    await open("/");
+    await screen.findByText("Group tabs");
+    expect(syncRegistration).toHaveBeenCalledTimes(1);
+    const change = async (next: "active" | "background") =>
+      act(async () => listen.mock.calls.filter(([type]) => type === "change").forEach(([, handler]) => handler(next)));
+    await change("background");
+    expect(syncRegistration).toHaveBeenCalledTimes(1);
+    await change("active");
+    expect(syncRegistration).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits until first-time setup is finished", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", false));
+    await open("/");
+    await screen.findByText("Setup screens");
+    expect(syncRegistration).not.toHaveBeenCalled();
   });
 });
 

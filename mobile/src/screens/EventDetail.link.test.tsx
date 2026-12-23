@@ -134,6 +134,16 @@ describe("an emailed answer", () => {
   });
 });
 
+describe("an emailed answer for an event already open", () => {
+  it("is compared with the answer as it is now, not as the screen last read it", async () => {
+    await open(read({ mine: "yes" }), { ...link(null), opened: 0 });
+    // Changed on the web since.
+    readEvent.mockResolvedValue(read({ mine: "no" }));
+    await screen.rerender(page(link("yes")));
+    await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["me"], "yes"));
+  });
+});
+
 describe("a link to answer for the household", () => {
   it("chooses the people it names, open to answer, and saves nothing itself", async () => {
     await open(read({ mine: "yes" }), link(null, ["chloe", "a-stranger"]));

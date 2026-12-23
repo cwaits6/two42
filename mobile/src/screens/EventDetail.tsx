@@ -70,7 +70,8 @@ export function EventDetail({
   const { viewer, group } = useGroup();
   const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
-    [group.groupId, eventId, occurrence],
+    // A link opened over an event already on screen is compared with the answer as it is now, not as it was read.
+    [group.groupId, eventId, occurrence, link.opened],
     "/g/[groupId]/calendar/[id]",
   );
   // The id of the event's chat; a failed read shows no row, as an answer of none does.

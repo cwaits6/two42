@@ -190,6 +190,19 @@ describe("Add event", () => {
     expect(screen.queryByTestId("reminder-reply-by-help")).toBeNull();
     await fireEvent(screen.getByLabelText("Reply by"), "valueChange", true);
     expect(screen.getByText("Members who haven’t answered are asked this long before the reply-by date.")).toBeTruthy();
+    chooseFromSheet("No reminder");
+    await fireEvent.press(screen.getByTestId("event-reminder"));
+    expect(screen.queryByTestId("reminder-reply-by-help")).toBeNull();
+    chooseFromSheet("1 week before");
+    await fireEvent.press(screen.getByTestId("event-reminder"));
+    expect(screen.getByTestId("reminder-reply-by-help")).toBeTruthy();
+    for (const label of ["Ask for RSVPs", "Repeats"]) {
+      const on = label === "Ask for RSVPs";
+      await fireEvent(screen.getByLabelText(label), "valueChange", !on);
+      expect(screen.queryByTestId("reminder-reply-by-help")).toBeNull();
+      await fireEvent(screen.getByLabelText(label), "valueChange", on);
+      expect(screen.getByTestId("reminder-reply-by-help")).toBeTruthy();
+    }
   });
 
   it("asks for head counts, others and childcare, each shown only once it applies", async () => {
