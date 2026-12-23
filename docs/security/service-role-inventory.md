@@ -471,10 +471,13 @@ member's profile before the request, the order the request function takes
 them in, then re-checks, under row locks, that the member is still `has_login = false` and the account
 still a `has_login` profile in that org, then copies the member's
 `group_members` (with labels), `team_members`, `serving_signup_attendees`,
-`supper_party_members`, `supper_replies`, `rsvps` and `class_teachers` rows onto the
-account with `on conflict do nothing`, so a group, team, date or event reply both hold keeps
-one row, the account's; repoints `serving_signups.created_by`, which would
-otherwise cascade; and deletes the member's `auth.users` row, which takes the
+`supper_party_members`, `supper_replies`, `rsvps`, `event_hosts` and `class_teachers` rows onto the
+account with `on conflict do nothing`, so a group, team, date, event reply or co-host place both hold keeps
+one row, the account's (`event_hosts` since
+`20261231170000_link_keeps_co_hosts.sql`). It skips `event_hosts` on an event
+the account made: the insert policy that keeps the maker out of that table
+doesn't apply to this function, so it keeps the rule itself. It also repoints
+`serving_signups.created_by`, which would otherwise cascade, and deletes the member's `auth.users` row, which takes the
 profile, what is left on it and the request. `group_member_permissions`,
 reminder send logs and church records links are not moved. The household and
 relationship move only when the account has none and `_household_id` is the
