@@ -71,8 +71,12 @@ Room for one attendee on a date of an event with a limit. A person going takes o
 _Avoid_: place, seat, capacity, ticket
 
 **Event reminder**:
-The email sent before a date of an event to the members who answered Yes or Maybe for that date. An answer is for one date, or for every date of a repeating event: an every-date answer counts for each date still to come that has no answer of its own. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
+The message sent before a date of an event to the members who answered Going or Maybe for that date. It goes as a push, and by email only to someone it can't reach on a phone. An answer is for one date, or for every date of a repeating event: an every-date answer counts for each date still to come that has no answer of its own. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
 _Avoid_: notification, alert, event email
+
+**Request to answer**:
+The message that asks a member who hasn't answered for a date, "Are you going?". It goes for events that happen once or repeat less often than weekly, on the same choice as the event reminder, counted back from the reply-by date when there is one. A person without an account can't be asked, so their household is told.
+_Avoid_: nudge, invitation, second reminder
 
 **Team**:
 A set of members within a group who take turns serving at its events.

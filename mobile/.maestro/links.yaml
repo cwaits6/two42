@@ -1,6 +1,7 @@
 # Opens the demo build's invite and account setup links, signed out and then
 # signed in as EMAIL, and takes a screenshot of each screen they open. Signed
-# in, it joins the open group when the link offers it. ROLE is "member",
+# in, it joins the open group when the link offers it, and an event link that
+# carries an answer saves it. ROLE is "member",
 # "leader" or "admin". SHOT names the screenshots. The links use the app's
 # own scheme; the fixed tokens are the demo backend's (src/demo/links.ts).
 appId: app.two42.mobile
@@ -87,3 +88,19 @@ appId: app.two42.mobile
     visible: "(Join this household|You're already in a household)"
     timeout: 30000
 - takeScreenshot: ${SHOT}-8-household-signed-in
+
+# The Maybe an event's email offers: saved on opening, with nothing tapped.
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://g/c0000000-0000-0000-0000-00000000000a/calendar/e0000000-0000-0000-0000-000000000003?reply=maybe"
+- extendedWaitUntil:
+    visible: "Potluck Dinner"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "answer-folded"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-9-event-answered

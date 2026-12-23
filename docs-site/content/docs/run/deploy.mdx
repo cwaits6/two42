@@ -149,7 +149,7 @@ A person can always keep what they typed instead of picking a suggestion.
 
 ## Link the phone app from Messages
 
-Optional. When a church admin turns **Messages** on, members get a **Messages** page that explains Messages and links to the iPhone app in the App Store once it is there, and says the Android app is coming soon. It doesn't open the phone app. Signed out, `/messages` goes to sign-in like the app's other pages. To put the App Store link under **Get the app** there, set `NEXT_PUBLIC_APP_STORE_URL` to the app's listing and build again. Unset, the page has no store link and says "The two42 iPhone app is coming soon." Leave it unset until the listing is live. See [Environment variables](/docs/run/environment#site).
+Optional. When a church admin turns **Messages** on, members get a **Messages** page that explains Messages and links to the iPhone app in the App Store once it is there, and says the Android app is coming soon. It doesn't open the phone app. Signed out, `/messages` goes to sign-in like the app's other pages, and opens once the person has signed in. To put the App Store link under **Get the app** there, set `NEXT_PUBLIC_APP_STORE_URL` to the app's listing and build again. Unset, the page has no store link and says "The two42 iPhone app is coming soon." Leave it unset until the listing is live. See [Environment variables](/docs/run/environment#site).
 
 ## Deploy from GitHub Actions
 

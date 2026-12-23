@@ -1,4 +1,5 @@
-# The invite and account setup links, signed out and then signed in.
+# The invite and account setup links, signed out and then signed in, and an
+# event link that carries an answer.
 full|links-member|links.yaml|member
 pr|links-leader|links.yaml|leader
 full|links-church-admin|links.yaml|admin
