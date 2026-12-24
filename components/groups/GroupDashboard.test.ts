@@ -476,6 +476,20 @@ describe("GroupDashboard", () => {
     expect(spotsLine(spots.left!)).toBe("Full");
   });
 
+  it("keeps the spots of a date under way when its repeating event was cancelled after it started", async () => {
+    const monthly = {
+      ...oneTimeEvent, id: "s", start_time: "2026-11-03T13:00:00Z", end_time: "2026-11-03T16:00:00Z",
+      recurrence_frequency: "monthly", recurrence_interval: 1, recurrence_end_mode: "never", spot_limit: 10, reply_by: null,
+      event_cancelled_at: "2026-11-03T13:30:00Z", event_cancel_shown_until: "2026-12-01T13:30:00Z",
+    };
+    reads.events = { data: [monthly], error: null };
+    reads.event_spots = { data: [{ event_id: "s", occurrence_date: "2026-11-03", taken: 10, waiting: 0 }], error: null };
+
+    const [{ spots }] = propsOf<{ spots: DateSpots }>(await render(), RsvpControl);
+
+    expect(spotsLine(spots.left!)).toBe("Full");
+  });
+
   it("keeps a closed date open to someone with Manage calendar, and asks who else hosts it", async () => {
     reads.events = { data: [{ ...oneTimeEvent, spot_limit: null, reply_by: "2026-11-02T14:00:00Z" }], error: null };
     reads.can_manage_event = { data: false, error: null };

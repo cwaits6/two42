@@ -874,6 +874,13 @@ describe("a cancelled event's page", () => {
     expect(screen.getByTestId("event-subscribe")).toBeTruthy();
   });
 
+  it("says when its answers couldn't be read, beside what a host can still do", async () => {
+    await showTo(leader, read({ replies: "unavailable" }));
+    expect(screen.getByText("This event is cancelled.")).toBeTruthy();
+    expect(screen.getByText("Replies unavailable. Try again later.")).toBeTruthy();
+    expect(screen.getByTestId("event-restore")).toBeTruthy();
+  });
+
   it("offers Restore to a host only, and only while it can be restored", async () => {
     await showTo(group, read());
     expect(screen.queryByTestId("event-restore")).toBeNull();

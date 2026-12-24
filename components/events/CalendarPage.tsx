@@ -93,7 +93,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
   const managed = new Set(groups.filter((g) => g.canManage).map((g) => g.id));
   const [everyDateRead, spotsRead] = await Promise.all([
     getEveryDateRead(allEvents),
-    // List draws no spots on a cancelled date.
+    // List draws no spots on a cancelled date, and leaves out one already under way.
     getSpotsRead(allEvents.filter((e) => !e.event_cancelled_at), {
       // Far enough back for an event that runs over several days.
       from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),

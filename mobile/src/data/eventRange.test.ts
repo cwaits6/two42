@@ -181,6 +181,30 @@ describe("occurrencesBetween", () => {
   });
 });
 
+describe("an event the member took off their calendar", () => {
+  const off = { ...oneOff, id: "off", event_cancelled_at: "2026-11-02T00:00:00Z", event_cancel_shown_until: "2026-11-30T00:00:00Z" };
+  const shown = (removals: { event_id: string; occurrence_date: string | null }[]) =>
+    occurrencesBetween([oneOff, off], ZONE, from, to, removals).map((e) => e.id).sort();
+
+  it("is left out once it is cancelled, and only it", () => {
+    expect(shown([])).toEqual(["o1", "off"]);
+    expect(shown([{ event_id: "off", occurrence_date: null }])).toEqual(["o1"]);
+    expect(shown([{ event_id: "another", occurrence_date: null }])).toEqual(["o1", "off"]);
+    expect(shown([{ event_id: "o1", occurrence_date: null }])).toEqual(["o1", "off"]);
+  });
+
+  it("is left out of a month read from the database, by the removals read with it", async () => {
+    const read = async (removals: unknown[]) => {
+      const query = (data: unknown[]): unknown =>
+        new Proxy({}, { get: (_, key) => (key === "then" ? (resolve: (r: Result) => void) => resolve({ data, error: null }) : () => query(data)) });
+      const client = { from: (table: string) => query(table === "events" ? [off] : removals) } as unknown as SupabaseClient;
+      return (await readEventsBetween(client, "id", viewer, "g1", from, to)).map((e) => e.id);
+    };
+    expect(await read([{ event_id: "off", occurrence_date: null }])).toEqual([]);
+    expect(await read([{ event_id: "another", occurrence_date: null }])).toEqual(["off"]);
+  });
+});
+
 describe("occurrenceWindow", () => {
   const now = new Date("2026-11-15T12:00:00Z");
 

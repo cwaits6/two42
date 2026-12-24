@@ -102,7 +102,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const [reads, spotsRead, formEventIds, removals, nextSupper, chatOn, teamChats] = await Promise.all([
     homeReads,
     homeReads.then(({ events }) =>
-      getSpotsRead((events ?? []).filter((e) => !e.event_cancelled_at), {
+      getSpotsRead(events ?? [], {
         from: dayKey(new Date(now.getTime() - EVENTS_LOOKBACK_MS).toISOString(), timeZone),
         to: dayKey(new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
         now,

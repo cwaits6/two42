@@ -113,6 +113,38 @@ describe("an event whose replies can't be read", () => {
   });
 });
 
+describe("a cancelled event the member took off their calendar", () => {
+  const starts = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  const cancelled = {
+    ...event,
+    start_time: starts,
+    end_time: null,
+    is_cancelled: false,
+    date_cancelled_at: null,
+    event_cancelled_at: new Date(Date.now() - 3_600_000).toISOString(),
+    event_cancel_shown_until: new Date(Date.now() + 28 * 86_400_000).toISOString(),
+  };
+  const backendWith = (removed: string | null) =>
+    createSupabaseBackend(
+      stubClient({ events: ok([cancelled]), event_removals: ok(removed ? [{ event_id: removed, occurrence_date: null }] : []) }),
+    );
+  // The stub answers both of the backend's reads of events with the same row.
+  const list = async (removed: string | null) => [...new Set((await backendWith(removed).upcomingEvents(viewer, "g1")).map((e) => e.id))];
+  const home = async (removed: string | null) => [...new Set((await backendWith(removed).homeDates(viewer, "g1")).notices.map((n) => n.occurrence.id))];
+
+  it("is gone from List and from Home's notices", async () => {
+    expect(await list(null)).toEqual(["e1"]);
+    expect(await home(null)).toEqual(["e1"]);
+    expect(await list("e1")).toEqual([]);
+    expect(await home("e1")).toEqual([]);
+  });
+
+  it("stays when another event was removed", async () => {
+    expect(await list("e2")).toEqual(["e1"]);
+    expect(await home("e2")).toEqual(["e1"]);
+  });
+});
+
 describe("labels that can't be read", () => {
   it("shows the event without its group's name", async () => {
     const backend = createSupabaseBackend(
