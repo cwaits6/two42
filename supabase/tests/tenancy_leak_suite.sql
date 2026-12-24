@@ -132,7 +132,8 @@ begin
   insert into public.event_calendars (org_id, group_id, name, created_by)
     values (_org, _group, _tag || ' calendar', _owner) returning id into _calendar;
   insert into public.events (org_id, group_id, title, start_time, calendar_id, created_by)
-    values (_org, _group, _tag || ' event', now() + interval '7 days', _calendar, _owner)
+    -- Noon UTC is the same date in the church's time zone; now() is not in the evening there.
+    values (_org, _group, _tag || ' event', (current_date + 7 + time '12:00') at time zone 'utc', _calendar, _owner)
     returning id into _event;
   insert into public.event_hosts (org_id, event_id, group_id, profile_id)
     values (_org, _event, _group, _owner);
