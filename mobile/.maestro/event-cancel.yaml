@@ -58,9 +58,9 @@ appId: app.two42.mobile
 - assertNotVisible: "Edit event"
 - assertNotVisible: "Cancel event"
 - takeScreenshot: ${SHOT}-4-menu-cancelled
-# A tap outside the menu closes it.
+# A tap outside the menu closes it, and also reaches what is under it: here, the event's date.
 - tapOn:
-    point: "20%,85%"
+    point: "20%,26%"
 - extendedWaitUntil:
     notVisible: "Delete event"
     timeout: 10000
@@ -176,8 +176,17 @@ appId: app.two42.mobile
     timeout: 10000
 - tapOn: "Cancel this date"
 - extendedWaitUntil:
-    visible: "This date is cancelled."
+    visible: "Date cancelled."
     timeout: 30000
+# Clear of the tab bar, which would take the tap.
+- scrollUntilVisible:
+    element:
+      id: "event-remove"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "This date is cancelled."
 - assertVisible: "Restore this date"
 - takeScreenshot: ${SHOT}-11-date-cancelled
 - tapOn:
