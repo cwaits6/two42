@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { Alert } from "react-native";
 
 import Home from "@/app/(member)/g/[groupId]/(home)/index";
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { GroupHomeReads } from "@/data/homeReads";
 import type { Event, GroupMembership, PrayerWallRow, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -89,7 +90,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     ask_food_needs: false,
     spot_limit: null,
     reply_by: null,
-    is_cancelled: false,
+    ...NOT_CANCELLED,
     ...over,
   };
 }
@@ -97,6 +98,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
 function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
   return {
     events: [],
+    removals: [],
     rsvps: [],
     formEventIds: [],
     spots: NO_SPOTS_READ,
