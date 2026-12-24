@@ -41,7 +41,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-23",
+  lastUpdated: "2026-12-24",
   sections: [
     {
       heading: "What this policy covers",
@@ -69,6 +69,7 @@ export const PRIVACY: LegalDocument = {
           "Your household: the people listed in it, including children without their own account. A parent or a church admin chooses what to enter about a child; a child no one adds is not stored in the household, only kept as a suggestion if your church turns on suggesting children, as described below.",
           "Your groups and teams, your role in each, any labels a leader gives you in a group, your RSVPs and your serving turns.",
           "With an RSVP, if you give them: a note to the event's hosts, your food needs and your answers to the hosts' questions, and how many others come with your household, how many need childcare and what those others chose. Someone in your household can enter your food needs and choices for you.",
+          "Messages a host sends about an event, and who each one was sent to.",
           "If you sign up for a group's Supper club: who you signed up with, whether you can host and how many seats, the address for the suppers you host, pets, notes on getting in, whether kids are welcome, dates you can't host, your allergies and food needs, your table, what you're asked to bring, and your Going or Not going for each supper. You can turn off Supper club emails in Settings.",
           "Prayer requests you post, by name or anonymous, the requests you say you are praying for, and comments you add to a request. The text of a request or a comment is stored encrypted. An anonymous request, or a comment with your name hidden, stores no author, only a code the app uses to recognize it as yours.",
           "Comments you add to an announcement and the emoji you react to it with. These are stored as written, not encrypted.",
@@ -98,13 +99,14 @@ export const PRIVACY: LegalDocument = {
         [
           "The directory shows what each person entered, except a birth year. The year goes into a phone contact someone saves from the directory, and church admins see it in the member list they download. A church admin chooses whether members see everyone in the church or only people they share a group with.",
           "You can hide your details from the directory. People who share a group with you still see your name and photo, and that you are in the group. Your household still shows its name, address and home phone while someone else in it with an account is listed. When no one else is, the household leaves the directory too, with everyone listed in it.",
-          "You can hide your email address from everyone but yourself and church admins.",
+          "You can hide your email address from everyone but yourself and church admins, except when you send a message as an event's host. The people who get it by email can see your address.",
           "Group content — events, announcements, lessons, prayer requests and funds — is seen by that group's members. A church admin sees every person and group in the church, including who is in each group, its teams and labels, and requests to join it. They don't see a group's events, announcements, lessons, prayer requests or funds unless they are in that group.",
           "A leader can make a group private, so members who aren't in it can't find it.",
           "A prayer request posted by name shows the author to group members who can see that person in the directory, and to church admins and the author's household who are in the group. An anonymous request shows no author in the app to anyone but the author: not to other members, leaders or church admins. A leader can edit or delete any prayer request in their group, without learning who wrote an anonymous one.",
           "A comment on a prayer request is seen by everyone who can see the request, or, if you choose, only by you and the person who posted the request. With your name hidden, a comment shows no name to anyone: not to other members, leaders or church admins. You, the person who posted the request, and the group's leaders can delete a comment.",
           "A comment on an announcement, and a reaction to one with your name beside it, is seen by everyone in the group who can see the announcement. You can edit or delete your own comment and take back your own reaction; the group's leaders, and members they let manage announcements, can delete a comment.",
           "A note you write with an RSVP, and a short answer to a host's question, is seen by you and the event's hosts. Your food needs and your choices are seen by you and the hosts, whoever in your household entered them. Members see each date's adult, kid and others totals when the event asks for head counts. How many others come with your household, and what they chose, is seen by your household and the hosts. Childcare totals are seen only by people who can manage the event. An event's hosts are the person who added it, its co-hosts, the group's leaders and members they let manage the calendar.",
+          "A message a host sends about an event is seen by the people it is sent to and by that event's hosts. The people who get it by email can see the host's email address.",
           "A Supper club sign-up is seen by the people in it, the group's leaders, and, once a leader publishes the tables, the people seated at the same table. The same goes for each person's Going or Not going for a supper.",
           "A host's address for the Supper club is seen by the host, the group's leaders, and the people seated at a table that host has a supper for, only once a leader publishes the tables. Allergies and food needs are seen by the people who signed up together, the group's leaders, and the host of each supper they are seated at. Being a church admin gives no extra access to the Supper club.",
           "Which of your details came from your church's records, and your church's value for each, is seen by you, church admins, and the household's primary or spouse, who can edit your profile. Everyone in your household sees where the household's anniversary, address and home phone came from. Children suggested from your church's records are seen only by the household's primary and spouse, and by no one while your church has suggesting children turned off. The household suggestions are seen only by church admins.",
@@ -119,6 +121,7 @@ export const PRIVACY: LegalDocument = {
         "two42 has administrator access to the database. Prayer request and comment text is encrypted, and the keys are kept in the hosting settings, apart from the database, so a copy of the database alone shows no request or comment text and no anonymous author. two42 holds those keys, so it can still open a request or comment and work out who wrote an anonymous one. That access is used only to keep the service running, fix a problem, answer a request you make, or comply with the law.",
         "Messages are different: two42 holds no key that opens them, and neither does your church. two42 can see who is in each conversation, which phone sent something and when, how big it is, where each person has read up to, which messages a church admin removed, and the readable copies sent with a report: the reported message, its photos and up to five earlier messages. Apart from those copies, it cannot see what a message says, a photo, a reaction, who was mentioned or what a chat is called.",
         "The same goes for a Messages backup: two42 holds no key that opens it, cannot open it, and cannot recover a lost Messages key. Without the key, the backup can't be opened by anyone.",
+        "Events, answers and messages from hosts are not end-to-end encrypted, because two42 shows them on the web and sends them by email. We don't read them as part of running two42. Someone would open them only to fix a problem, answer a request you make, or comply with the law.",
         "two42 discloses data to authorities only when the law requires it.",
       ],
     },
@@ -126,7 +129,7 @@ export const PRIVACY: LegalDocument = {
       heading: "Services that handle your data",
       blocks: [
         PROCESSORS.map((p) => `${p.name}: ${p.does}`),
-        "A notification for a message carries only its locked copy and which conversation it is in; your phone opens it and shows the text, or \"New message\" when it can't. Other notifications carry what they are about: an event's title, time and place, and the first name of anyone in your household who hasn't answered, or an announcement's title, with its group's name or that someone commented on it. If you host an event, a notification about an answer carries the person's name, their answer, and the event's title and date; a daily one carries the event's title and how many people gave each answer, or, for more than one event, one event's title and how many others there are. You can turn notifications off in the app or in your phone's settings.",
+        "A notification for a message carries only its locked copy and which conversation it is in; your phone opens it and shows the text, or \"New message\" when it can't. Other notifications carry what they are about: an event's title, time and place, and the first name of anyone in your household who hasn't answered; the start of a message a host sends about an event, with the host's name, the event's title and the first name of anyone in your household it is for; or an announcement's title, with its group's name or that someone commented on it. If you host an event, a notification about an answer carries the person's name, their answer, and the event's title and date; a daily one carries the event's title and how many people gave each answer, or, for more than one event, one event's title and how many others there are. You can turn notifications off in the app or in your phone's settings.",
         "The services your browser connects to see your IP address and browser details with each request, and keep their own logs for periods they set.",
         "Some links take you to other services by your choice: adding an event to your own calendar, opening a map or a meeting link, or giving through a payment app. What happens there is covered by that service's policy.",
       ],
@@ -163,6 +166,8 @@ export const PRIVACY: LegalDocument = {
           "Removes, in Messages, the photos the person sent, the photos and earlier messages sent with reports they made, their phones' encryption keys, their Messages backup, their place in each direct message and chat, and their list of people they blocked.",
           "Removes the notification address of each phone the person used the app on.",
           "Keeps announcements, events and lessons the person added, without their name, and feedback without a name.",
+          "Keeps messages the person sent about events, without their name.",
+          "Removes the record of which messages about events were sent to the person.",
           "Keeps the messages the person sent, still encrypted and with no sender, for the people in those conversations, and the copy of any of their messages someone reported or sent with a report.",
           "Keeps serving dates shared with someone else, with that person.",
           "Keeps a Supper club sign-up shared with someone else, with its address and food notes, with that person.",

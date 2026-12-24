@@ -1,0 +1,12 @@
+# Send a message, Sent messages and Messages from hosts on an event's page. The
+# events flow opens events too.
+# Exact names: a new .ios or .native file must still run every group.
+events event-messages|mobile/src/screens/calendar/SendMessageForm.tsx
+events event-messages|mobile/src/screens/calendar/SendMessageButton.tsx
+events event-messages|mobile/src/screens/calendar/HostMessages.tsx
+events event-messages|mobile/src/screens/calendar/messageSent.ts
+events event-messages|mobile/src/screens/calendar/useMessageLink.ts
+events event-messages|mobile/src/app/(member)/event-message.tsx
+events event-messages|mobile/src/shared/hostMessages.ts
+events event-messages|mobile/src/data/hostMessages*
+events event-messages|mobile/src/demo/hostMessages*

@@ -53,7 +53,7 @@ Leave `SUPPORT_EMAIL` and `APP_VERSION_ID` commented out too. **Help** then open
 
 Leave `APP_STORE_WEBHOOK_SECRET`, `RELEASE_DISPATCH_TOKEN` and `RELEASE_DISPATCH_REPOSITORY` commented out as well. They are only for [holding the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store) on production; unset, `/api/release/app-store` answers 503 and starts nothing.
 
-Leave the rest as it is. The app runs without Resend or Google Maps: without a Resend key, invite emails fail with "We couldn't send the email", and with the Maps key empty the event location is a plain text field and event maps are left out.
+Leave the rest as it is; `EXPO_ACCESS_TOKEN` is not needed locally. The app runs without Resend or Google Maps: without a Resend key, invite emails fail with "We couldn't send the email", and with the Maps key empty the event location is a plain text field and event maps are left out.
 
 Every variable is described in [Environment variables](/docs/run/environment).
 

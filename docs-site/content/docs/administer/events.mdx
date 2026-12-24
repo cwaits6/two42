@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits and deletes a group's events, how to add co-hosts and give an event a chat, how hosts hear about answers, and how repeating events, online meetings and reminders work.
+description: Who adds, edits and deletes a group's events, how to add co-hosts and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -22,6 +22,12 @@ sources:
   - "lib/events/attendees.ts"
   - "lib/events/answerNotices.ts"
   - "lib/events/answerNoticesRead.ts"
+  - "lib/events/hostMessages.ts"
+  - "lib/events/hostMessagesRead.ts"
+  - "lib/events/sendMessage.ts"
+  - "app/api/events/[id]/messages/route.ts"
+  - "app/g/[groupId]/calendar/[id]/_components/SendMessage.tsx"
+  - "app/g/[groupId]/calendar/[id]/_components/HostMessages.tsx"
   - "lib/events/questions.ts"
   - "lib/events/spots.ts"
   - "app/g/[groupId]/calendar/[id]/_components/WaitingList.tsx"
@@ -40,6 +46,10 @@ sources:
   - "mobile/src/screens/calendar/canManageCalendar.ts"
   - "mobile/src/screens/calendar/CoHosts.tsx"
   - "mobile/src/screens/calendar/AnswerNotices.tsx"
+  - "mobile/src/app/(member)/event-message.tsx"
+  - "mobile/src/screens/calendar/SendMessageForm.tsx"
+  - "mobile/src/screens/calendar/HostMessages.tsx"
+  - "mobile/src/data/hostMessages.ts"
   - "mobile/src/data/eventHosts.ts"
 ---
 
@@ -228,6 +238,52 @@ Everyone who can edit an event is told when someone answers it: leaders, members
 
 See [Hear about answers to an event you host](/docs/use/calendar#hear-about-answers-to-an-event-you-host) for when each one goes and how.
 
+## Send a message
+
+Everyone who can edit an event can write to the people of one date: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. The message is about the date the page shows. **Send a message** is with **Who's coming**, above the lists, while the event asks for RSVPs. You can send before, during and after the date.
+
+1. Open the event on the date you're writing about and choose **Send a message**.
+2. Under **Who gets it?**, choose **Everyone**, **Going**, **Maybe**, **Can't go** or **No reply yet**. A line then says how many people will get it.
+3. Write the **Message**, up to 1,000 characters. It keeps its line breaks.
+4. Choose **Send to** with the number of people. The page shows the result, and the message is first under **Sent messages**.
+
+**Send** stays off until you have chosen who gets it and written something, and while nobody in the list can be reached. If you close the form with text in it, it asks "Leave without sending?" first. If the send fails for everyone, the form stays open with your text. A sent message can't be edited, deleted or taken back.
+
+Replies to the email go to your own email address, and everyone who gets the email can see it, also when you [hide your email from the directory](/docs/use/directory#hide-my-email-from-the-directory). The form shows the address before you send. Without an email address on your account, you can't send.
+
+### Who gets it
+
+| Choice | Who it reaches |
+|---|---|
+| **Everyone** | Every member of the group, with any answer or none, the waiting list included |
+| **Going** | The people who have a spot |
+| **Maybe**, **Can't go** | The people with that answer |
+| **No reply yet** | Members with no answer for the date |
+
+- The people are chosen when you tap **Send**, from the answers at that moment. An answer for every date counts on each date it covers.
+- You don't get your own message and aren't counted. Other hosts get it if they are in your choice.
+- Someone waiting for approval, or who has left the group, gets nothing. Someone who hides their details from the directory gets it like anyone else.
+- For a person without an account, the message goes to the members of their household who have an account and are in the group, and says who it is for. Each reader gets it once, also when it is about more than one person.
+- The others someone is bringing get nothing, because two42 has no name or address for them.
+
+### How it goes
+
+It goes to a person's phone first, and by email when it can't reach their phone. Each person's **Push** and **Email** switches for **Messages from hosts** in [Settings](/docs/use/settings#choose-your-notifications) decide which they can get. Both start on. The group's **Send event reminders** doesn't stop it.
+
+- "2 more can't be reached by email or phone." counts people in your choice whom two42 has no way to reach, without naming them.
+- "2 people didn't get it." after a send counts people it failed to reach. two42 doesn't try again by itself.
+- When the church's daily email limit is reached, pushes still go now, and the result says how many people get the email when the limit resets. An email still waiting when the date ends isn't sent, unless you sent the message after the date.
+
+### Sent messages
+
+**Sent messages**, under **Who's coming**, lists the messages sent about that date, newest first. Every host sees the same list: the message, who it went to, how many people got it, who sent it and when. It never names who got it. A church admin who isn't a host of the event sees neither the button nor the list.
+
+The people a message was sent to read it on the event's page under **Messages from hosts**. See [Messages from hosts](/docs/use/calendar#messages-from-hosts).
+
+- Messages stay with their date when you move the event, one date or every date. A message about a date that moves past the event's last day shows again if the event moves back.
+- Turning off **Ask for RSVPs** takes the button away and keeps the list.
+- Deleting the event deletes its messages. The messages of a deleted date no longer show.
+
 ## Co-hosts
 
 A co-host is a member of the group who shares the work of one event. The event's page names its hosts under **Hosted by**. Someone who hides their details from the directory can be chosen, and is named there like anyone else.
@@ -263,7 +319,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs** and **Chat for this event** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
 - An event's **…** button has **Edit event** and **Delete event**. For a repeating event they ask **This date only** or **Every date** (**All dates** when deleting), as on the web. A co-host has only **Edit event**.
-- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), and the same [**Tell me about answers**](#hear-about-answers).
+- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
 

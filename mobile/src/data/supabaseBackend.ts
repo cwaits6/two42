@@ -84,6 +84,7 @@ import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettin
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
 import { createSupabaseAnswerNotices } from "./answerNotices";
+import { createSupabaseHostMessages } from "./hostMessages";
 import { createSupabaseEventHosts, readEventAccess, readEventHosts, type EventAccess } from "./eventHosts";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
@@ -1035,6 +1036,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseEventWrites(client),
     ...createSupabaseEventHosts(client),
     ...createSupabaseAnswerNotices(client),
+    ...createSupabaseHostMessages(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseGroupSettings(client),

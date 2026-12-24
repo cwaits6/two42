@@ -919,6 +919,65 @@ time for `clean-up-expired-data`.
 Pinned by `supabase/tests/event_answer_notices_suite.sql`, with a second church's
 event and people in the fixture, and the tenancy and account deletion suites.
 
+## Messages from hosts — definer-function bypass surfaces
+
+`supabase/migrations/20270101000000_event_host_messages.sql`. A host writes to
+the people of one date. No client role has any privilege on `event_messages` or
+`event_message_readers`; the functions here are the only way in. Every function
+sets `search_path = ''`, and each resolves the church from
+`app_current_org_id()` and asks `can_manage_event()` or `is_group_member()`
+itself.
+
+**`event_message_count(_event_id, _date, _choice)`** — EXECUTE: `authenticated`.
+For the event's hosts, else `42501`. Returns two numbers and nothing that says
+who they are, because a split by household could show who is in a hidden person's
+household.
+
+**`event_message_start(_event_id, _date, _choice, _body, _request_id)`** —
+EXECUTE: `authenticated`. The one client path that writes a message. Checks the
+host, that the date asks for RSVPs and that the caller has an email address, then
+stores the message and its readers with the event's own `org_id`. It returns the
+event's details, never a reader. The same `_request_id` with the same choice and
+text finds the stored message, so a retry sends nothing twice; with other text it
+is refused.
+
+**`event_messages_sent(_event_id, _date)`** — EXECUTE: `authenticated`. For the
+event's hosts, else `42501`. The text, the choice, the numbers and the sender's name; no
+reader and no person's id.
+
+**`event_messages_received(_event_id, _date)`** — EXECUTE: `authenticated`. The
+caller's own messages, while they are in the group. It names a person without an
+account only while they are in the caller's household, and nobody else who got it.
+
+**`event_message_place(_message_id)`** — EXECUTE: `authenticated`. Where a
+message's date is now, for a reader or a host of the event; anyone else gets
+nothing, as for a message that does not exist.
+
+**`event_message_target()`, `event_message_people()`,
+`event_message_audience()`, `event_step_of()`, `event_step_day()`,
+`event_schedule_step()`, `event_schedule_day()`** — internal; EXECUTE is revoked
+from `authenticated` as well. `event_message_audience()` chooses who gets a
+message, and the count and the send both read it. Every table is filtered on the
+event's own `org_id`.
+
+**`events_keep_series_step()`** and **`events_message_dates()`** — trigger
+functions on `events`, which keep each message with its date when an event or one
+of its dates moves. The org is the row's own.
+
+**`event_message_outbox(_org_id, _message_id)`** — EXECUTE: `service_role` only,
+`SECURITY INVOKER`. **It is the recipient query of a push and email fan-out**, and
+lives in SQL, where the guard cannot see its body, so its call in
+`lib/events/sendMessage.ts` is pinned as Tier A. Every table it reads is filtered
+on `_org_id`. `event_message_mark()` and `event_message_finish()` write down what
+became of each reader and fix the numbers, on `_org_id` too.
+
+`member_without_account_link_confirm()` is remade to also move the member's place
+in `event_message_readers.about` to the account they are linked to. Its arguments,
+anchors and refusals are as before.
+
+Pinned by `supabase/tests/event_host_messages_suite.sql`, with a second church's
+event and people in the fixture, and the tenancy and account deletion suites.
+
 ## Event notice claim — service-key only, SECURITY INVOKER
 
 `event_notice_claim(_org_id, _event_id, _occurrence_date, _edited_id, _remind,
@@ -2784,7 +2843,7 @@ Proof: `supabase/tests/content_reports_suite.sql` and
 | `app/g/[groupId]/prayer/requests/route.ts` | POST posts a prayer request, to the whole group or the group's prayer team. Only server code holding the prayer keys can seal the text and hash an anonymous author, so no client role writes `prayer_requests` at all | Caller's own RLS-scoped profile (`prayerWriter()` in `requests/context.ts`); the group from `getGroupMemberships()`, which 404s a non-member; the prayer team from `group_settings` read on the request client | `prayer_requests` insert carrying `org_id`, the verified `group_id` and, for the prayer team, its `audience` and `prayer_team_id`; the id is generated here and bound into the ciphertext |
 | `app/g/[groupId]/prayer/requests/[requestId]/route.ts` | PATCH (mark answered, edit the text, switch between by-name and anonymous), for the author only, and DELETE, for the author or a moderator. The author of a hashed anonymous request is recognised only by recomputing the hash with the key, and the rewrite reseals the text | Caller's own RLS-scoped profile, as above; the request is read on the request client (`prayer_wall`), so the database decides whether the caller sees it and whether they moderate it (`can_moderate`). Only the author may edit and the author or a moderator may delete; anyone else gets the same 404 as a missing request | No service read. `prayer_requests` update and delete on `(id, org_id, group_id)` with the id the request client returned; the update is also guarded on the `updated_at` it read, so a write that read the row before a switch to anonymous cannot undo it |
 
-## Lib helpers (16 sites)
+## Lib helpers (17 sites)
 
 Unlike the rows above — inherited from Phase 2 with their mitigations still
 outstanding — this site was introduced *during* Phase 3 with its mitigation
@@ -2808,6 +2867,7 @@ column below describes what a regression would cost, not a pending work item.
 | `lib/serving/addresses.ts` | `withAddresses(people, orgId)` — the addresses a serving confirmation, a change notice or a leader's "You're serving" email goes to, with each person's role, serving-email switch and whether they can sign in (`has_login`). The app does not read `profiles.email` on the request client, and a spouse may hide theirs | A dropped filter would read, and then mail, another church's people by id | `orgId` is never a parameter of the request: a sign-up passes the RLS-read `teams` row's `org_id`, a spouse change and a leader's change the RLS-read `serving_signups` row's, and a leader's add the `signup_org_id` that `serving_signup_assign()` returned. `profiles` (`id, email, role, email_announcements`) `.eq("org_id", orgId).in("id", …)` over people the rpc or the request client already validated. A failed read sends nothing |
 | `lib/email/queue.ts` | `queueForNextReset(payload, target)` — `sendEmail()` (`lib/email/send.ts`) calls it for any email Resend refuses for its daily or monthly quota, and for every later email from that server instance until the reset, so `send-announcement-pushes` sends them after the reset. `queued_emails` is writable by `service_role` only | A wrong `org_id` would file one church's email under another; the payload and address are the caller's own, so no other church's data is read | Insert only, no read. The `orgId` is the one the email's branding was resolved for — `resolveEmailBranding(orgId)` with the org id its caller already validated, or the `resolveRequestOrgId()` org in `resolveRequestEmailBranding()` — or, for `lib/supperClub/notify.ts`, the `resolveRequestOrgId()` org the Supper club routes hold. An email whose branding resolved no org is not queued. `profile_id` is a recipient the caller read inside that org, or null; the composite `(profile_id, org_id)` foreign key refuses a person from another church. A failed insert is logged and the send fails as it did before |
 | `lib/messages/reportEmail.ts` | `notifyChurchAdminsOfReport(orgId, reportId)` — the email to a church's admins that a message was reported, sent after `POST /api/messages/reports` stores a new report. A member can't read admins' addresses, so the read is on the service client | An email fan-out: an unscoped read here would tell every church's admins of one church's report. The email carries no message text and no names, only a link to `/admin/reports` | `orgId` is the `org_id` of the report row the reporter's own cookie- or bearer-bound client read back after `message_report()` stored it — row security shows a person only their own reports — never a value from the request body. One chain, `profiles` `.eq("org_id", orgId)` `.eq("role", "admin")`. Pinned as a Tier A fan-out (`profiles`) in `scripts/check-service-role-org-scope.mjs` |
+| `lib/events/sendMessage.ts` | `sendHostMessage(started, run)` and `hostMessageResult(orgId, messageId, run)` — a host's message about an event, sent by push and by email from `POST /api/events/[id]/messages`, and the result a repeated request finds. A host may not read who gets a message, their addresses or their phones, and the outcome of each send is service-only | A push and email fan-out: an unscoped read here would send one church's message to another's members. Pushes and emails cannot be recalled | `orgId` and `messageId` come from the row `event_message_start()` returned to the host's own cookie- or bearer-bound client, after it checked they host the event — never from the request body. `event_message_outbox`, `event_message_mark` and `event_message_finish` each take `_org_id`, `event_messages` is read `.eq("org_id", orgId)`, and `push_devices` is read by the shared `_shared/expo-push.ts` on the same org. The outbox call is pinned as a Tier A fan-out in `scripts/check-service-role-org-scope.mjs`. No reader is ever returned to the caller |
 | `lib/supperClub/notify.ts` | `notifyTablesPublished(orgId, rotationId, profileIds)`, `notifySuppersMoved(orgId, moves, actorId)` and `prepareDateDeletedEmails(orgId, dateId, actorId)` — the Supper club emails sent from the app (a person's tables once published, a supper's new date once moved, a supper that is off once its rotation date is deleted). The recipients' addresses are readable only on the service client | An email fan-out: an unscoped read here would mail another church's members, and the moved-supper email names a table's dates | `orgId` comes only from `resolveRequestOrgId()` on the cookie client in the publish, move and delete-date routes. Publish and move send after the write passed row security. The delete-date route reads its recipients first, because the delete takes the suppers and seats they come from, and sends only once the cookie client's delete has removed the date — row security keeps it to holders of the group's `supper_club` permission (its leaders always), so a caller who may not delete it gets nothing sent. Every chain is `.eq("org_id", orgId)`; recipients come only from the seats of the tables concerned (`supper_seats` of the rotation, or of the moved or deleted suppers' tables) and from the profile ids `supper_tables_publish()` returned, then drop pending people, no address and `email_supper_club` off. An email over Resend's quota is queued under the same `orgId` (`lib/email/queue.ts`). Pinned as a Tier A fan-out (`supper_party_members`) in `scripts/check-service-role-org-scope.mjs` |
 
 `lib/branding.ts` is deliberately **not** a service-role site: `getOrgBranding()`

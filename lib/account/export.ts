@@ -10,7 +10,8 @@
  * household entries name anyone else, with their details, since nothing records
  * who typed them.
  * Nothing else selected does: no co-attendees of a serving date, no one else's
- * RSVPs, and no one who prayed for a request. What a group wrote, such as an
+ * RSVPs, no one who prayed for a request, and neither who sent a message about
+ * an event nor who else got it. What a group wrote, such as an
  * event's title or its own name, is included only for a group they are in now.
  */
 import type { PostgrestError } from "@supabase/supabase-js";
@@ -30,6 +31,7 @@ type PrayerRow = Pick<
 > & { groups: { name: string } | null };
 
 type EventEmbed = { group_id: string; title: string };
+type EventMessageRow = { body: string; sent_for: string; created_at: string; events: EventEmbed | null };
 type QuestionEmbed = { prompt: string; events: EventEmbed | null };
 type OthersChoiceEmbed = {
   people: number;
@@ -74,7 +76,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, notices, answerChoices] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, notices, answerChoices, hostMessages, gotMessages] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -339,6 +341,26 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("event_id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      service
+        .from("event_messages")
+        .select("body, choice, people, sent_for, created_at, events!event_messages_event_fkey(group_id, title)")
+        .eq("org_id", orgId)
+        .eq("sender_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    // Only the ones that reached them, as on the event page.
+    fetchAll((from, to) =>
+      service
+        .from("event_message_readers")
+        .select("event_messages(body, sent_for, created_at, events!event_messages_event_fkey(group_id, title))")
+        .eq("org_id", orgId)
+        .eq("reader_id", personId)
+        .in("state", ["pushing", "pushed", "unconfirmed", "emailed", "queued"])
+        .order("message_id")
+        .range(from, to),
+    ),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -498,6 +520,22 @@ export async function buildAccountExport(orgId: string, personId: string) {
     )
       .filter((c) => inCurrentGroup(c.events))
       .map((c) => ({ event: eventOf(c.events), choice: c.choice, chosen_at: c.updated_at })),
+    // What a host wrote is about the group's event, so one for a group they left is out.
+    event_messages_sent: rowsOf<EventMessageRow & { choice: string; people: number | null }>(hostMessages, "messages sent about events")
+      .filter((m) => inCurrentGroup(m.events))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((m) => ({
+        event: eventOf(m.events),
+        date: m.sent_for,
+        sent_to: m.choice,
+        people: m.people,
+        message: m.body,
+        sent_at: m.created_at,
+      })),
+    event_messages_received: rowsOf<{ event_messages: EventMessageRow | null }>(gotMessages, "messages from hosts")
+      .flatMap(({ event_messages: m }) => (m && inCurrentGroup(m.events) ? [m] : []))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((m) => ({ event: eventOf(m.events), date: m.sent_for, message: m.body, sent_at: m.created_at })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
         group_id: string;

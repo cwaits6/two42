@@ -23,7 +23,7 @@ true satisfies Same<PushData, PushPayload>;
 // A format that differs from the sender's only in its last member must not pass. If the comparison
 // stops telling them apart, the directive below goes unused and type checking fails.
 type Drifted =
-  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string; messageId?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   | { kind: "message"; conversationId: string; seq: string; ciphertext?: string };
 // @ts-expect-error Drifted is not the sender's format
@@ -33,8 +33,12 @@ true satisfies Same<PushData, Drifted>;
 // mobile/src/push/payloads.json and its route to mobile/src/push/routing.ts.
 payloads satisfies Record<PushData["kind"], unknown>;
 
+// Every other notice about an event carries no message; the web app's own test covers the one that does.
+const { kind, groupId, eventId, occurrence } = payloads.event_reminder;
+const aboutEvent = { kind, groupId, eventId, occurrence };
+
 Deno.test("an event reminder carries the example event_reminder payload", () => {
-  const example = payloads.event_reminder;
+  const example = aboutEvent;
   const notice = eventPushNotice(
     {
       message: "reminder",
@@ -62,7 +66,7 @@ Deno.test("an event reminder carries the example event_reminder payload", () => 
 
 Deno.test("a moved-in notice carries the payload installed apps open the event page for", () => {
   // Without the date, which no app version needs to open the page.
-  const example = Object.fromEntries(Object.entries(payloads.event_reminder).filter(([field]) => field !== "occurrence"));
+  const example = Object.fromEntries(Object.entries(aboutEvent).filter(([field]) => field !== "occurrence"));
   for (const about_recipient of [true, false]) {
     const notice = spotPushNotice(
       {
@@ -88,7 +92,7 @@ Deno.test("a moved-in notice carries the payload installed apps open the event p
 });
 
 Deno.test("an answer to a host's event carries the payload installed apps open the event page for", () => {
-  const example = payloads.event_reminder;
+  const example = aboutEvent;
   const day = "2026-11-10";
   const host: ClaimedHost = {
     host_id: "lee",

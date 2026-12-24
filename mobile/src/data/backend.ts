@@ -24,6 +24,7 @@ import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
 import type { ChurchSettingsBackend } from "./churchSettingsBackend";
 import type { AnswerForm } from "./eventDetails";
 import type { AnswerNoticesBackend } from "./answerNotices";
+import type { HostMessagesBackend } from "./hostMessages";
 import type { EventAccess, EventHostsBackend } from "./eventHosts";
 import type { ListSpots } from "./eventSpots";
 import type { EventWritesBackend } from "./eventWrites";
@@ -279,4 +280,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventHostsBackend & AnswerNoticesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

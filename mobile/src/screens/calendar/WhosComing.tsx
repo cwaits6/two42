@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { ReplySummary, Viewer } from "@/data/types";
@@ -159,14 +160,15 @@ function HeadCount({ totals }: { totals: HeadCountTotals }) {
 /**
  * For a host, everyone by their answer. For anyone else, who answered Going, then who answered
  * Maybe, or only how many when the event keeps the names back; nothing when nobody has.
+ * `action` is a host's button, above the lists.
  */
-export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer: Viewer }) {
+export function WhosComing({ replies, viewer, action }: { replies: ReplySummary; viewer: Viewer; action?: ReactNode }) {
   const lists = comingLists(replies, viewer);
   const { host } = replies;
   const counts = { going: replies.going, maybe: replies.maybe, no: host?.no ?? 0, noReply: host?.noReply ?? 0 };
   const count = curly(countLine(counts));
   const waiting = replies.waiting ?? NO_WAITING_LIST;
-  if (!count && lists.going.length + lists.maybe.length + waiting.size === 0) return null;
+  if (!action && !count && lists.going.length + lists.maybe.length + waiting.size === 0) return null;
   const totals = replies.headCounts?.totals;
   return (
     <View style={styles.stack} testID="whos-coming">
@@ -178,6 +180,7 @@ export function WhosComing({ replies, viewer }: { replies: ReplySummary; viewer:
           </Text>
         ) : null}
       </View>
+      {action}
       {host ? (
         ATTENDEE_LISTS.filter(({ key }) => counts[key] > 0).map(({ key, heading, byHousehold }) => (
           <HostList

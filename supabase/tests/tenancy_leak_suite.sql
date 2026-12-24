@@ -253,6 +253,10 @@ begin
     values (_org, _event, current_date + 7, _owner, gen_random_uuid(), jsonb_build_object(current_date + 7, '["none", "yes"]'::jsonb));
   insert into public.event_answer_tells (org_id, change_id, host_id, mode)
     select _org, c.id, _owner, 'daily' from public.event_answer_changes c where c.event_id = _event;
+  insert into public.event_messages (org_id, event_id, step, sent_for, ends_at, sender_id, request_id, choice, body)
+    values (_org, _event, 0, current_date, now(), _owner, gen_random_uuid(), 'everyone', _tag || ' message');
+  insert into public.event_message_readers (org_id, message_id, reader_id, is_own)
+    select _org, m.id, _owner, true from public.event_messages m where m.event_id = _event;
   insert into public.usage_counts (org_id, usage_date, kind, pattern, total)
     values (_org, current_date, 'view', '/dashboard', 1);
   -- A published Supper club rotation with one table, one supper and its reply.
@@ -568,7 +572,8 @@ begin
                          'member_account_requests', 'queued_emails',
                          'key_packages', 'storage_cleanup_pending', 'removed_device_sends',
                          'mls_message_senders', 'messages_backup_tries', 'event_spot_notices',
-                         'event_chat_people', 'event_answer_changes', 'event_answer_tells') then
+                         'event_chat_people', 'event_answer_changes', 'event_answer_tells',
+                         'event_messages', 'event_message_readers') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -583,7 +588,8 @@ begin
       -- queued_emails / key_packages / storage_cleanup_pending /
       -- removed_device_sends / mls_message_senders /
       -- messages_backup_tries / event_spot_notices / event_chat_people /
-      -- event_answer_changes / event_answer_tells): a privilege denial is the intended,
+      -- event_answer_changes / event_answer_tells / event_messages /
+      -- event_message_readers): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.

@@ -98,6 +98,10 @@ describe("deletionCopy", () => {
     expect(deletionCopy(base, "self").stays).toContain("Messages already sent, shown as from Deleted member");
   });
 
+  it("says messages sent about events stay, without the sender's name", () => {
+    expect(deletionCopy(base, "self").stays).toContain("Messages sent about events, without the sender's name");
+  });
+
   it("says a group stays without a leader", () => {
     const { stays } = deletionCopy(
       { ...base, groupContent: { ...names, fundsPassedOn: [], fundsNeedingRecipient: [], groupsLosingLeader: ["Grace"] } },
@@ -146,6 +150,12 @@ describe("the download's copy", () => {
   it("says the file lists Messages conversations and leaves out what was said", () => {
     expect(DOWNLOAD_COVERS).toMatch(/conversations you're in in Messages/);
     expect(DOWNLOAD_LEAVES_OUT).toMatch(/what was said in Messages/);
+  });
+
+  it("says the file has the messages hosts sent", () => {
+    expect(DOWNLOAD_COVERS).toContain(
+      "the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now",
+    );
   });
 
   it("says the file holds what the person wrote in their requests", () => {

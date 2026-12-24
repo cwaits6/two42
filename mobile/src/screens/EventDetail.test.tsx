@@ -12,7 +12,7 @@ import type { EventQuestion } from "@/shared/questions";
 
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {} }));
@@ -25,6 +25,8 @@ const setReply = jest.mocked(backend.setReply);
 const setHouseholdReply = jest.mocked(backend.setHouseholdReply);
 const saveAnswer = jest.mocked(backend.saveAnswer);
 const eventChat = jest.mocked(backend.eventChat);
+const eventMessages = jest.mocked(backend.eventMessages);
+const hostMessagePlace = jest.mocked(backend.hostMessagePlace);
 
 const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
@@ -50,10 +52,10 @@ const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { 
   access: { canEdit: false, canDelete: false },
 });
 
-async function show() {
+async function show(message?: string) {
   await render(
     <GroupContext.Provider value={{ viewer, group }}>
-      <EventDetail eventId="potluck" occurrence={null} />
+      <EventDetail eventId="potluck" occurrence={null} message={message} />
     </GroupContext.Provider>,
   );
   await screen.findByText("Potluck Dinner");
@@ -63,6 +65,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   replyChanges.set(null);
   eventChat.mockResolvedValue(null);
+  eventMessages.mockResolvedValue({ view: "received", rows: [] });
 });
 
 describe("an event's chat", () => {
@@ -93,6 +96,80 @@ describe("an event's chat", () => {
     eventChat.mockResolvedValue("c9");
     await fireEvent.press(screen.getByTestId("event-reply-maybe"));
     expect(await screen.findByTestId("event-chat")).toBeTruthy();
+  });
+});
+
+describe("messages from hosts", () => {
+  beforeEach(() => jest.mocked(backend.answerNotices).mockResolvedValue(null));
+  const sender = { first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null };
+  const received = { id: "m1", body: "Bring a chair\nThanks", sent_at: start, ...sender, is_own: false, about_names: ["Sam"] };
+  const forHost = (over: Partial<EventDetailRead> = {}) => ({ ...detail(null), access: { canEdit: true, canDelete: false }, ...over });
+
+  it("shows a member the ones sent to them, and no button", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    eventMessages.mockResolvedValue({ view: "received", rows: [received] });
+    await show();
+    expect(await screen.findByText("Messages from hosts")).toBeTruthy();
+    expect(screen.getByText("This is for Sam.")).toBeTruthy();
+    expect(screen.getByText("Bring a chair\nThanks")).toBeTruthy();
+    expect(eventMessages).toHaveBeenCalledWith("potluck", date, false);
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("gives a host the button and every message, with who it went to", async () => {
+    readEvent.mockResolvedValue(forHost());
+    eventMessages.mockResolvedValue({ view: "sent", rows: [{ id: "m1", body: "Hi", sent_at: start, ...sender, choice: "no_reply", people: 1 }] });
+    await show();
+    expect(await screen.findByText("Sent messages")).toBeTruthy();
+    expect(screen.getByText(/^To No reply yet · 1 person · Zoe Dummyfield · /)).toBeTruthy();
+    expect(eventMessages).toHaveBeenCalledWith("potluck", date, true);
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+  });
+
+  it("takes the button away when the event stops asking for RSVPs, and keeps the list", async () => {
+    readEvent.mockResolvedValue(forHost({ event: { ...event, is_rsvp_enabled: false }, replies: null }));
+    eventMessages.mockResolvedValue({ view: "sent", rows: [{ id: "m1", body: "Hi", sent_at: start, ...sender, choice: "going", people: 1 }] });
+    await show();
+    expect(await screen.findByText("Sent messages")).toBeTruthy();
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("keeps the button when the replies couldn't be read, and says when the messages couldn't", async () => {
+    readEvent.mockResolvedValue(forHost({ replies: "unavailable" }));
+    eventMessages.mockRejectedValue(new Error("offline"));
+    await show();
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    expect(await screen.findByText("Couldn’t load sent messages.")).toBeTruthy();
+  });
+
+  it("opens a message's date where it is now", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    hostMessagePlace.mockResolvedValue({ eventId: "s1", occurrence: "2026-11-19T15:00:00Z" });
+    await show("m1");
+    expect(hostMessagePlace).toHaveBeenCalledWith("m1");
+    expect(readEvent).toHaveBeenCalledTimes(1);
+    expect(readEvent).toHaveBeenCalledWith(viewer, "g1", "s1", "2026-11-19T15:00:00Z");
+  });
+
+  it.each([
+    ["isn't theirs", () => hostMessagePlace.mockResolvedValue(null)],
+    ["couldn't be found", () => hostMessagePlace.mockRejectedValue(new Error("offline"))],
+  ])("opens the linked date when the message %s", async (_why, answer) => {
+    readEvent.mockResolvedValue(detail(null));
+    answer();
+    await show("m1");
+    expect(readEvent).toHaveBeenCalledWith(viewer, "g1", "potluck", null);
+  });
+
+  it("says the event is gone when the message's date is", async () => {
+    hostMessagePlace.mockResolvedValue({ eventId: null, occurrence: null });
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} message="m1" />
+      </GroupContext.Provider>,
+    );
+    expect(await screen.findByText("This event isn’t on the calendar any more.")).toBeTruthy();
+    expect(readEvent).not.toHaveBeenCalled();
   });
 });
 

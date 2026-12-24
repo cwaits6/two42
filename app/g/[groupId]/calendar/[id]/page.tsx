@@ -11,6 +11,8 @@ import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { eventAreas } from "./eventAreas";
 import { AnswerNotices } from "./_components/AnswerNotices";
 import { HostedBy } from "./_components/HostedBy";
+import { HostMessages } from "./_components/HostMessages";
+import { SendMessage } from "./_components/SendMessage";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -19,7 +21,7 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { hasMeeting, notesWithMeeting, type MeetingFields } from "@/lib/meetings";
 import { Button } from "@/components/ui/button";
 import { Pencil } from "lucide-react";
-import { groupPath } from "@/lib/groups/active";
+import { groupPath, isUuid } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import type { Event, RsvpStatus } from "@/lib/types";
 import { attendeeLists, type AttendeeList, type AttendeeLists, type AttendeePerson } from "@/lib/events/attendees";
@@ -67,6 +69,8 @@ import {
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
+import { MESSAGE_PARAM, messageDate } from "@/lib/events/hostMessages";
+import { getEventMessages, getMessagePlace } from "@/lib/events/hostMessagesRead";
 import { getEventChatOpen } from "@/lib/messages/web";
 import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { logError } from "@/lib/log";
@@ -145,18 +149,40 @@ export default async function EventDetailPage({
   searchParams,
 }: {
   params: Promise<{ groupId: string; id: string }>;
-  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string; [REPLY_PARAM]?: string; [FOR_PARAM]?: string }>;
+  searchParams: Promise<{
+    occurrence?: string;
+    [ANSWER_PARAM]?: string;
+    [REPLY_PARAM]?: string;
+    [FOR_PARAM]?: string;
+    [MESSAGE_PARAM]?: string;
+  }>;
 }) {
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const lecturesHref = groupPath(group.id, "/lectures");
-  const { occurrence, [ANSWER_PARAM]: answer, [REPLY_PARAM]: reply, [FOR_PARAM]: askedFor } = await searchParams;
+  const {
+    occurrence,
+    [ANSWER_PARAM]: answer,
+    [REPLY_PARAM]: reply,
+    [FOR_PARAM]: askedFor,
+    [MESSAGE_PARAM]: messageId,
+  } = await searchParams;
   let linkReply = linkAnswer(reply);
   const linkFor = linkPeople(askedFor);
   const goingPicked = answer === "yes";
   const everyDatePicked = answer === EVERY_DATE_ANSWER;
   const supabase = await createClient();
   const timeZone = await getOrgTimeZone();
+
+  // A message's date may have moved since its link was sent, or got a row of its own.
+  if (typeof messageId === "string" && isUuid(messageId)) {
+    const place = await getMessagePlace(messageId);
+    if (place && !place.eventId) notFound();
+    if (place) {
+      const at = place.occurrence ? `?occurrence=${encodeURIComponent(new Date(place.occurrence).toISOString())}` : "";
+      redirect(groupPath(group.id, `/calendar/${place.eventId}${at}`));
+    }
+  }
 
   // A cross-group id is not found, never a different status; so is a
   // cancelled date of a repeating event.
@@ -180,6 +206,8 @@ export default async function EventDetailPage({
   let displayStartTime = event.start_time;
   let displayEndTime = event.end_time;
   let dateAsked = false;
+  // False for a repeating event's first date once that date is gone.
+  let dateHeld = true;
 
   if (occurrence && event.recurrence_frequency && !event.series_id) {
     try {
@@ -239,6 +267,7 @@ export default async function EventDetailPage({
       );
       if (!seriesHeldOn(event, displayStartTime, timeZone, cancelledDays)) {
         if (dateAsked) notFound();
+        dateHeld = false;
         // The series' own page still opens when its first date is cancelled, but a link must not answer that date.
         linkReply = null;
       }
@@ -290,6 +319,8 @@ export default async function EventDetailPage({
   // row that can answer it; repliesForDate() keeps one per person.
   const now = new Date();
   const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
+  const messages = user ? await getEventMessages(event.id, key.date, canManage) : null;
+  const hasMessages = !!messages && (messages.failed || messages.rows.length > 0);
   const takesReplies = event.is_rsvp_enabled && !!user && replyOpen(now, displayStartTime, displayEndTime);
   // Who the member can answer for, themselves included, and what each has answered.
   let household: HouseholdPerson[] = [];
@@ -679,8 +710,18 @@ export default async function EventDetailPage({
     map: !!event.location,
     answer: showRsvp || !!joinBlock,
     side: hasSide,
-    replies: hasReplies,
+    replies: hasReplies || hasMessages,
   });
+  const sendMessage = canManage && user && event.is_rsvp_enabled && dateHeld && (
+    <SendMessage
+      key={`${event.id}:${key.date}`}
+      eventId={event.id}
+      date={key.date}
+      title={event.title}
+      dateLabel={messageDate(displayStartTime, timeZone)}
+      hasWaitingList={waiting.size > 0}
+    />
+  );
 
   return (
     <PageContainer size="wide">
@@ -790,7 +831,7 @@ export default async function EventDetailPage({
 
           {hasSide && (
             <div
-              className={`flex min-w-0 flex-col gap-4 @3xl:[grid-area:side] ${hasReplies ? "" : "@3xl:flex-row @3xl:items-start @3xl:*:flex-1"}`}
+              className={`flex min-w-0 flex-col gap-4 @3xl:[grid-area:side] ${hasReplies || hasMessages ? "" : "@3xl:flex-row @3xl:items-start @3xl:*:flex-1"}`}
             >
               {inChat && <ChatEntry kind="event" id={event.id} className="sm:flex-col sm:items-stretch" />}
               {hosts ? <HostedBy hosts={hostedBy} /> : <ErrorState thing="the hosts" className="py-8" />}
@@ -798,18 +839,22 @@ export default async function EventDetailPage({
             </div>
           )}
 
-          {hasReplies && (
-            <div className="min-w-0 @3xl:[grid-area:replies]">
-              {lists && !repliesFailed ? (
+          {(hasReplies || hasMessages) && (
+            <div className="flex min-w-0 flex-col gap-4 @3xl:[grid-area:replies]">
+              {hasReplies && (lists && !repliesFailed ? (
                 <div className="rounded-2xl border border-border bg-card p-6">
-                  <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
+                  <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} action={sendMessage} />
                   {view === "host" && (
                     <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} waiting={waiting} everyone={namedPeople} />
                   )}
                 </div>
               ) : (
-                <ErrorState thing="the replies" className="py-8" />
-              )}
+                <>
+                  {sendMessage}
+                  <ErrorState thing="the replies" className="py-8" />
+                </>
+              ))}
+              {messages && hasMessages && <HostMessages messages={messages} timeZone={timeZone} />}
             </div>
           )}
 

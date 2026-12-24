@@ -77,6 +77,7 @@ const FANOUTS = [
   { file: "supabase/functions/_shared/event-reminders.ts", fn: "readEvents", table: "events" },
   { file: "supabase/functions/_shared/supper-reminders.ts", fn: "readSuppers", table: "suppers" },
   { file: "lib/supperClub/notify.ts", fn: null, table: "supper_party_members" },
+  { file: "lib/events/sendMessage.ts", fn: null, table: "event_message_outbox", rpc: true },
   { file: "lib/messages/reportEmail.ts", fn: "notifyChurchAdminsOfReport", table: "profiles" },
 ];
 
@@ -615,7 +616,7 @@ function main() {
       (c) =>
         c.file === spec.file &&
         c.table === spec.table &&
-        !c.isRpc &&
+        c.isRpc === (spec.rpc ?? false) &&
         (spec.fn === null || c.fnName === spec.fn)
     );
     if (matches.length === 0) {

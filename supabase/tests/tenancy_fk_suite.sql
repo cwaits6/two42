@@ -90,6 +90,10 @@ begin
   perform set_config('fk.calendar_b', v::text, true);
   insert into public.events (org_id, group_id, title, start_time) values (org_b, grp_b, 'B event', now()) returning id into v;
   perform set_config('fk.event_b', v::text, true);
+  insert into public.event_messages (org_id, event_id, step, sent_for, ends_at, sender_id, request_id, choice, body)
+    values (org_b, v, 0, current_date, now(), owner_b, gen_random_uuid(), 'everyone', 'B message') returning id into v;
+  perform set_config('fk.message_b', v::text, true);
+  v := current_setting('fk.event_b')::uuid;
   insert into public.event_questions (org_id, event_id, kind, prompt, position) values (org_b, v, 'choice', 'B meal', 1) returning id into v;
   perform set_config('fk.question_b', v::text, true);
   insert into public.event_question_choices (org_id, question_id, label, position) values (org_b, v, 'B chicken', 1) returning id into v;
@@ -124,6 +128,10 @@ select throws_ok(
 from (values
   ('event_questions', 'event_id, kind, prompt, position', format('%L, ''choice'', ''Q'', 2', current_setting('fk.event_b')), 'event'),
   ('event_question_choices', 'question_id, label, position', format('%L, ''C'', 2', current_setting('fk.question_b')), 'question'),
+  ('event_messages', 'event_id, step, sent_for, ends_at, sender_id, request_id, choice, body',
+    format('%L, 0, current_date, now(), %L, gen_random_uuid(), ''going'', ''m''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
+  ('event_message_readers', 'message_id, reader_id, is_own',
+    format('%L, %L, true', current_setting('fk.message_b'), current_setting('fk.owner_a')), 'message'),
   ('event_answer_notes', 'event_id, occurrence_date, profile_id, note',
     format('%L, current_date, %L, ''n''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
   ('event_short_answers', 'event_id, question_id, occurrence_date, profile_id, answer',

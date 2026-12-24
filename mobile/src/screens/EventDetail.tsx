@@ -28,10 +28,13 @@ import { useEventChanges } from "./calendar/eventChanges";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { HostedBy } from "./calendar/HostedBy";
+import { HostMessages } from "./calendar/HostMessages";
 import { withHouseholdReply } from "./calendar/householdReplies";
 import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
 import type { SavedForm } from "./calendar/useAnswerDraft";
+import { SendMessageButton } from "./calendar/SendMessageButton";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
+import { useMessageLink } from "./calendar/useMessageLink";
 import { WhosComing } from "./calendar/WhosComing";
 
 const REPEATS: Record<string, string> = {
@@ -48,14 +51,19 @@ function directionsUrl(location: string): string {
 
 /** One date of an event, read on its own so it works as a screen and as a pane beside the list. */
 export function EventDetail({
-  eventId,
-  occurrence,
-  goingPicked = 0,
-  everyDatePicked = 0,
-  link = NO_EVENT_LINK,
-  onReplied,
-  manage,
-}: {
+  message,
+  ...asked
+}: DateProps & {
+  /** The host's message a tapped notification or an emailed link is about; its date opens where it is now. */
+  message?: string;
+}) {
+  const place = useMessageLink(asked.eventId, asked.occurrence, message);
+  if (place.status === "finding") return <Loading rows={2} label="Loading the event" />;
+  if (place.status === "gone") return <Empty message="This event isn’t on the calendar any more." />;
+  return <EventDate {...asked} eventId={place.eventId} occurrence={place.occurrence} />;
+}
+
+type DateProps = {
   eventId: string;
   occurrence: string | null;
   /** The quick Going that opened this page, 0 for none: Going is picked, and nothing is saved. A new one starts the answer over. */
@@ -68,7 +76,17 @@ export function EventDetail({
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
   onReplied?: (event: Event, status: RsvpStatus | null) => void;
-}) {
+};
+
+function EventDate({
+  eventId,
+  occurrence,
+  goingPicked = 0,
+  everyDatePicked = 0,
+  link = NO_EVENT_LINK,
+  onReplied,
+  manage,
+}: DateProps) {
   const { viewer, group } = useGroup();
   const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
@@ -238,6 +256,9 @@ export function EventDetail({
 
   // The date as read, which a save on this phone may have moved from the one asked for.
   const shownDate = occurrence ? event.start_time : null;
+  const { date } = replyKey(event, zone);
+  const sendMessage =
+    detail.access.canEdit && event.is_rsvp_enabled ? <SendMessageButton key={`${event.id}|${date}`} event={event} groupId={group.groupId} date={date} /> : null;
   return (
     <View style={styles.stack}>
       {manage === "header" ? <EventManage event={event} occurrence={shownDate} access={detail.access} placement="header" /> : null}
@@ -320,7 +341,7 @@ export function EventDetail({
               Replies are closed for this date.
             </Text>
           )}
-          <WhosComing replies={replies} viewer={viewer} />
+          <WhosComing replies={replies} viewer={viewer} action={sendMessage} />
           <NotesAndAnswers replies={replies} viewer={viewer} />
         </Card>
       ) : detail.replies === "unavailable" ? (
@@ -329,8 +350,11 @@ export function EventDetail({
           <Text variant="callout" color={colors.muted}>
             Replies unavailable. Try again later.
           </Text>
+          {sendMessage}
         </Card>
       ) : null}
+
+      <HostMessages eventId={event.id} date={date} isHost={detail.access.canEdit} />
 
       {event.location ? (
         <Card>

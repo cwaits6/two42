@@ -12,7 +12,7 @@ import type { EventQuestion } from "@/shared/questions";
 import type { EventLink } from "./calendar/useEventLink";
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), eventChat: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { eventMessages: async () => ({ view: "received", rows: [] }), event: jest.fn(), eventChat: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({

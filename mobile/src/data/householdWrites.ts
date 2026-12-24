@@ -17,13 +17,13 @@ export type WebAnswer = { status: number; body: unknown } | "signedOut";
  * as signed in is redirected to the sign-in page, which fetch follows to a 200
  * page, so callers prove success by the body's shape, never the status alone.
  */
-export async function callWeb(client: SupabaseClient, path: string, init: RequestInit = {}): Promise<WebAnswer> {
+export async function callWeb(client: SupabaseClient, path: string, init: RequestInit = {}, timeoutMs = WEB_TIMEOUT_MS): Promise<WebAnswer> {
   const { data, error } = await client.auth.getSession();
   if (error) throw error;
   const token = data.session?.access_token;
   if (!token) return "signedOut";
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), WEB_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(webUrl(path), {
       ...init,

@@ -13,6 +13,7 @@ import { EventDetail } from "./EventDetail";
 
 jest.mock("@/services", () => ({
   backend: {
+    eventMessages: async () => ({ view: "received", rows: [] }),
     event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), setEveryDate: jest.fn(), eventChat: jest.fn(),
   },
 }));

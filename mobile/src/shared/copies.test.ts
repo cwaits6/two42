@@ -25,6 +25,7 @@ const COPIES: Record<string, string> = {
   "shared/contactDetails.ts": "lib/directory/contactDetails.ts",
   "shared/grade.ts": "lib/grade.ts",
   "shared/headCounts.ts": "lib/events/headCounts.ts",
+  "shared/hostMessages.ts": "lib/events/hostMessages.ts",
   "shared/householdForm.ts": "app/admin/families/householdForm.ts",
   "shared/householdReply.ts": "lib/events/householdReply.ts",
   "shared/householdUpdates.ts": "app/api/household/householdUpdates.ts",

@@ -91,7 +91,7 @@ Check, in order:
 1. **The Vault secrets.** Without `cron_project_url` and `cron_service_role_key`, every job runs on schedule and fails, and nothing in the app shows it. Run the checks in [Check that the jobs ran](/docs/run/edge-functions#check-that-the-jobs-ran).
 2. **A `401` in `net._http_response`.** The Vault key is not one of the project's service keys. Replace it with one that is.
 3. **The function secrets.** `RESEND_API_KEY` must be set in the edge function secrets as well as the app.
-4. **Push comes first.** An event reminder or request to answer that reached the person's phone sends no email, and its **Email** switch in Settings starts off. See [Choose your notifications](/docs/use/settings#choose-your-notifications).
+4. **Push comes first.** An event reminder, a request to answer or a host's message that reached the person's phone sends no email. For the first two, the **Email** switch in Settings starts off. See [Choose your notifications](/docs/use/settings#choose-your-notifications).
 5. **The church's status.** A suspended church gets no reminders. Reactivate it on its platform page; see [Suspend a church](/docs/run/add-a-church#suspend-a-church).
 6. **Resend's quota.** When the Resend account's daily or monthly quota is reached, the reminders wait in the queue and go out after the reset at midnight UTC, unless their date has passed by then. Resend's dashboard shows the account's usage. See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
 

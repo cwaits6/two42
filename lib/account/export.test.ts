@@ -127,6 +127,21 @@ function setup() {
       { org_id: ORG, event_id: "e1", profile_id: "ben", choice: "Bens", updated_at: "t", events: PICNIC },
       { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", choice: "Other church", updated_at: "t", events: PICNIC },
     ],
+    event_messages: [
+      { id: "m1", org_id: ORG, sender_id: "ada", body: "Bring a chair", choice: "no_reply", people: 4, sent_for: "2026-11-08", created_at: "t1", events: PICNIC },
+      { id: "m2", org_id: ORG, sender_id: "ada", body: "See you there", choice: "everyone", people: 9, sent_for: "2026-11-15", created_at: "t2", events: PICNIC },
+      { id: "m3", org_id: ORG, sender_id: "ada", body: "Old host words", choice: "everyone", people: 2, sent_for: "2026-10-01", created_at: "t3", events: OLD_PICNIC },
+      { id: "m4", org_id: ORG, sender_id: "ben", body: "Bens host words", choice: "going", people: 2, sent_for: "2026-11-08", created_at: "t4", events: PICNIC },
+      { id: "m5", org_id: OTHER_ORG, sender_id: "ada", body: "Other church words", choice: "going", people: 2, sent_for: "2026-11-08", created_at: "t5", events: PICNIC },
+    ],
+    event_message_readers: [
+      { org_id: ORG, reader_id: "ada", message_id: "m6", state: "pushed", event_messages: { body: "Doors at 9", sent_for: "2026-11-08", created_at: "t1", events: PICNIC } },
+      { org_id: ORG, reader_id: "ada", message_id: "m7", state: "queued", event_messages: { body: "Doors at 10", sent_for: "2026-11-08", created_at: "t2", events: PICNIC } },
+      { org_id: ORG, reader_id: "ada", message_id: "m8", state: "failed", event_messages: { body: "Never reached her", sent_for: "2026-11-08", created_at: "t3", events: PICNIC } },
+      { org_id: ORG, reader_id: "ada", message_id: "m9", state: "emailed", event_messages: { body: "Left group words", sent_for: "2026-11-08", created_at: "t4", events: OLD_PICNIC } },
+      { org_id: ORG, reader_id: "ben", message_id: "m6", state: "pushed", event_messages: { body: "Bens own message", sent_for: "2026-11-08", created_at: "t5", events: PICNIC } },
+      { org_id: OTHER_ORG, reader_id: "ada", message_id: "m10", state: "pushed", event_messages: { body: "Other church message", sent_for: "2026-11-08", created_at: "t6", events: PICNIC } },
+    ],
     notification_choices: [
       { org_id: ORG, profile_id: "ben", push_reminders: false },
       { org_id: OTHER_ORG, profile_id: "ada", push_reminders: false },
@@ -289,6 +304,21 @@ describe("buildAccountExport", () => {
     for (const other of ["Ben", "Bens", "2026-12-01", "Other church", "Old "]) {
       expect(text).not.toContain(other);
     }
+  });
+
+  it("includes the messages they sent as a host and the ones that reached them, for the groups they are in now", async () => {
+    const { tables } = setup();
+    createServiceClient.mockResolvedValue(fakeService(tables).client);
+    const file = await buildAccountExport(ORG, "ada");
+    expect(file?.event_messages_sent).toEqual([
+      { event: "Picnic", date: "2026-11-15", sent_to: "everyone", people: 9, message: "See you there", sent_at: "t2" },
+      { event: "Picnic", date: "2026-11-08", sent_to: "no_reply", people: 4, message: "Bring a chair", sent_at: "t1" },
+    ]);
+    expect(file?.event_messages_received).toEqual([
+      { event: "Picnic", date: "2026-11-08", message: "Doors at 10", sent_at: "t2" },
+      { event: "Picnic", date: "2026-11-08", message: "Doors at 9", sent_at: "t1" },
+    ]);
+    expect(JSON.stringify(file)).not.toMatch(/Old host words|Bens host words|Other church|Never reached her|Left group words|Bens own message/);
   });
 
   it("includes which notices they want, by push and by email", async () => {
@@ -578,6 +608,8 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
       "event_answer_food_needs",
       "event_answer_notes",
       "event_choice_answers",
+      "event_message_readers",
+      "event_messages",
       "event_series_answers",
       "event_series_choice_answers",
       "event_series_counts",
