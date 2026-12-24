@@ -10,6 +10,8 @@ export interface Telling {
   check: TellCheck | null;
   choice: TellChoice;
   setChoice: (choice: TellChoice) => void;
+  /** The open question has sent its note; a retry can't change it. */
+  isSent: boolean;
   /** Whether the action has to wait: for the check, or for a shorter note. */
   isHeld: boolean;
   /** What to send with the action; null does it and tells nobody. Call it as the action starts. */
@@ -25,6 +27,7 @@ export function useTell(question: TellQuestion | null): Telling {
   const [held, setHeld] = useState<{ key: string; check: TellCheck } | null>(null);
   const [choice, setChoice] = useState(TELL_START);
   const [isOpen, setIsOpen] = useState(false);
+  const [sentKey, setSentKey] = useState<string | null>(null);
   const requestId = useRef("");
   if (isOpen !== (key !== null)) {
     setIsOpen(key !== null);
@@ -42,6 +45,7 @@ export function useTell(question: TellQuestion | null): Telling {
     return () => {
       current = false;
       setHeld(null);
+      setSentKey(null);
     };
   }, [key]);
 
@@ -51,7 +55,12 @@ export function useTell(question: TellQuestion | null): Telling {
     check,
     choice,
     setChoice,
+    isSent: sentKey !== null && sentKey === key,
     isHeld: check === null || (tells && noteTooLong(choice)),
-    tell: () => (tells ? { note: choice.note.trim() || null, requestId: requestId.current } : null),
+    tell: () => {
+      if (!tells) return null;
+      setSentKey(key);
+      return { note: choice.note.trim() || null, requestId: requestId.current };
+    },
   };
 }

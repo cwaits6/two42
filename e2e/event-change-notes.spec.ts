@@ -19,7 +19,8 @@ const PHONE = { width: 390, height: 844 };
 const switches = (on: boolean) => `
   update public.notification_choices c set push_changes = ${on}, email_changes = ${on}
   from public.profiles p where p.id = c.profile_id and p.email = '${spouse.email}';`;
-const CLEAR_SQL = `delete from public.events where id = '${EVENT}'; ${switches(true)}`;
+const setRole = (role: "pending" | "member") => `update public.profiles set role = '${role}' where email = '${oneGroup.email}';`;
+const CLEAR_SQL = `delete from public.events where id = '${EVENT}'; ${switches(true)} ${setRole("member")}`;
 const SETUP_SQL = `
   ${CLEAR_SQL}
   insert into public.events (id, org_id, group_id, calendar_id, title, description, location, start_time, end_time, created_by)
@@ -108,13 +109,12 @@ test.describe("a member who was told", () => {
   });
 
   test("no longer sees it while pending", async ({ page }) => {
-    const setRole = (role: "pending" | "member") => sql(`update public.profiles set role = '${role}' where email = '${oneGroup.email}'`);
-    setRole("pending");
+    sql(setRole("pending"));
     try {
       await page.goto(url);
       await expect(page.getByText("Park behind the library.")).toHaveCount(0);
     } finally {
-      setRole("member");
+      sql(setRole("member"));
     }
     await page.goto(url);
     await expect(notes(page)).toHaveCount(1);

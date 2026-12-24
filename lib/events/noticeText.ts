@@ -185,11 +185,13 @@ function whenFact({ starts, ends, was_starts: wasStarts, was_ends: wasEnds }: Re
   if (!starts) return [];
   const only = { label: "When" as const, value: dateAndTime(starts, zone), was: null };
   if (action !== "change" || !wasStarts) return [only];
-  if (!sameInstant(starts, wasStarts)) return [{ ...only, was: dateAndTime(wasStarts, zone) }];
-  if (sameInstant(ends, wasEnds)) return [only];
-  // Only the end changed, so both show the whole time.
-  const range = (end?: string) => (end ? `${dateAndTime(starts, zone)} to ${shortTime(end, zone)}` : `${dateAndTime(starts, zone)}, no end time`);
-  return [{ label: "When", value: range(ends), was: range(wasEnds) }];
+  const lasts = (from: string, to?: string) => (to ? Date.parse(to) - Date.parse(from) : null);
+  // A new start of the same length says it all; a new length shows both times whole.
+  if (lasts(starts, ends) === lasts(wasStarts, wasEnds)) {
+    return [{ ...only, was: sameInstant(starts, wasStarts) ? null : dateAndTime(wasStarts, zone) }];
+  }
+  const range = (from: string, to?: string) => (to ? `${dateAndTime(from, zone)} to ${shortTime(to, zone)}` : `${dateAndTime(from, zone)}, no end time`);
+  return [{ label: "When", value: range(starts, ends), was: range(wasStarts, wasEnds) }];
 }
 
 function whereFact(notice: Notice, { facts }: NoticeReader): NoticeFact[] {

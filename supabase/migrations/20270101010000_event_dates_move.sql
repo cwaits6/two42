@@ -489,6 +489,76 @@ create trigger events_a_move_dates
       is distinct from (new.start_time, new.recurrence_frequency, new.recurrence_interval))
   execute function public.events_move_dates();
 
+-- ── No answer for a day that a move took away ──────────────────────────────
+create function public.event_answer_date_lock(_event_id uuid, _occurrence_date date) returns void
+  language plpgsql volatile set search_path = ''
+as $$
+declare
+  -- Read before the lock, which waits out a move that is being saved.
+  _fell boolean := exists (
+    select 1 from public.event_date_state(_event_id, _occurrence_date) s where s.state <> 'none');
+begin
+  perform public.event_date_lock(_event_id, _occurrence_date);
+  if _fell and not exists (
+    select 1 from public.event_date_state(_event_id, _occurrence_date) s where s.state <> 'none')
+  then
+    raise exception 'the event does not fall on this date' using errcode = 'RC003';
+  end if;
+end;
+$$;
+
+comment on function public.event_answer_date_lock(uuid, date) is
+  'Internal: event_date_lock() for a saved answer. Raises RC003 when the day stopped being one of the event''s while it waited, so the answer is not stored where the move no longer carries it.';
+
+revoke execute on function public.event_answer_date_lock(uuid, date) from public, anon, authenticated, service_role;
+
+create or replace function public.rsvps_refuse_cancelled() returns trigger
+  language plpgsql security definer set search_path = ''
+as $$
+begin
+  if tg_op <> 'INSERT' then
+    perform public.event_series_hold(old.event_id, array[old.user_id]);
+    perform public.event_date_lock(old.event_id, old.occurrence_date);
+    perform public.event_refuse_answer(old.event_id, old.occurrence_date);
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  perform public.event_answer_date_lock(new.event_id, new.occurrence_date);
+  perform public.event_refuse_answer(new.event_id, new.occurrence_date);
+  return new;
+end;
+$$;
+
+create or replace function public.event_answers_lock(_event_id uuid, _occurrence_date date, _profile_ids uuid[])
+  returns void
+  language plpgsql volatile security definer set search_path = ''
+as $$
+declare
+  _org uuid := public.app_current_org_id();
+begin
+  if not exists (
+    select 1 from public.events e
+    where e.id = _event_id and e.org_id = _org and public.is_group_member(e.group_id)
+  ) then
+    raise exception 'event % not found', _event_id using errcode = '42501';
+  end if;
+
+  -- Waits out a member_without_account_link_confirm() of anyone named, which
+  -- would otherwise delete a reply saved after it copied theirs. Members without
+  -- an account are locked first, the order that function locks in.
+  perform 1
+  from public.profiles p
+  where p.org_id = _org and p.id = any (_profile_ids)
+  order by p.has_login, p.id
+  for key share;
+
+  perform public.event_series_hold(_event_id, _profile_ids);
+  perform public.event_answer_date_lock(_event_id, _occurrence_date);
+  perform public.event_refuse_answer(_event_id, _occurrence_date);
+end;
+$$;
+
 -- ── What reads the keys ─────────────────────────────────────────────────────
 -- As before, but a date past the last one keeps its filled answers, so they
 -- show again if the event moves back. A change of how it repeats still ends them.

@@ -61,9 +61,13 @@ export function createDemoEventTell({
   const readersOf = (viewer: Viewer, question: TellQuestion): Set<string> | null => {
     const of = subject(question);
     if (!of) return null;
-    const dates = datesOf(of.root, of.day).filter(
-      (e) => question.action === "restore" || (!of.root.event_cancelled_at && dateState(e, e.start_time) === "on"),
-    );
+    const dates = datesOf(of.root, of.day).filter((e) => {
+      // A restore of every date leaves one cancelled or deleted on its own as it is.
+      if (question.action === "restore") return of.day !== null || !(e.series_id && (e.date_cancelled_at || dateState(e, e.start_time) === "deleted"));
+      // A change of every date leaves a date saved on its own as it is.
+      if (question.action === "change" && of.day === null && e.series_id) return false;
+      return !of.root.event_cancelled_at && dateState(e, e.start_time) === "on";
+    });
     if (dates.length === 0) return null;
     return new Set(dates.flatMap((e) => [...answered(e)]).filter((id) => id !== viewer.userId));
   };

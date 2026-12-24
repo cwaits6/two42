@@ -19,6 +19,8 @@ export function TellChangeDialog({
   onSave: (tell: Tell | null) => Promise<void>;
 }) {
   const [choice, setChoice] = useState(TELL_START);
+  // A retry sends the same id, so the note a first try sent stays as it was.
+  const [isSent, setIsSent] = useState(false);
   return (
     <ConfirmDialog
       open={open}
@@ -31,9 +33,12 @@ export function TellChangeDialog({
       cancelLabel={KEEP_EDITING}
       confirmVariant="default"
       confirmDisabled={noteTooLong(choice)}
-      onConfirm={() => onSave(choice.isOn ? { note: choice.note.trim() || null, requestId } : null)}
+      onConfirm={() => {
+        if (choice.isOn) setIsSent(true);
+        return onSave(choice.isOn ? { note: choice.note.trim() || null, requestId } : null);
+      }}
     >
-      <TellPeople check="ask" choice={choice} onChange={setChoice} />
+      <TellPeople check="ask" choice={choice} onChange={setChoice} disabled={isSent} />
     </ConfirmDialog>
   );
 }

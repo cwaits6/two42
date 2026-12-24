@@ -14,6 +14,12 @@ const ACTIONS = ["change", "cancel", "restore", "delete"] as const;
 type Action = (typeof ACTIONS)[number];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** A day the calendar has, which the digits alone don't show. */
+function isDay(value: string): boolean {
+  const at = Date.parse(`${value}T00:00:00Z`);
+  return DAY.test(value) && !Number.isNaN(at) && new Date(at).toISOString().startsWith(value);
+}
+
 interface Act {
   action: Action;
   date: string | null;
@@ -28,7 +34,7 @@ function parse(body: unknown): Act | null {
   if (!isRecord(body)) return null;
   const { action, date = null, change = null, note = null, requestId } = body;
   if (!ACTIONS.includes(action as Action)) return null;
-  if (date !== null && !(typeof date === "string" && DAY.test(date))) return null;
+  if (date !== null && !(typeof date === "string" && isDay(date))) return null;
   if ((action === "change") !== isRecord(change)) return null;
   if (note !== null && typeof note !== "string") return null;
   const words = note?.trim() || null;

@@ -20,7 +20,7 @@ import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
 import { questionErrors, QUESTIONS_TITLE, questionsChanged, stillEmpty } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
-import { KEEP_EDITING, needsQuestion, SAVE_CHANGES, SAVED_NOT_ALL_TOLD, TELL_QUESTION, type TellQuestion } from "@/shared/tell";
+import { KEEP_EDITING, needsQuestion, SAVE_CHANGES, resentFacts, SAVED_NOT_ALL_TOLD, sentFacts, TELL_QUESTION, type SentFacts, type TellQuestion } from "@/shared/tell";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
@@ -256,8 +256,8 @@ function EventFormBody({
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // A failed save may still have landed, so what the form no longer changes from how it loaded is sent too.
-  const [mayBeSaved, setMayBeSaved] = useState(false);
+  // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
+  const [sent, setSent] = useState<SentFacts>([]);
   const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
@@ -383,13 +383,12 @@ function EventFormBody({
     if (!event) return;
     setSaving(true);
     setFailure(null);
-    const { start_time, end_time, location } = plan.before;
-    const change: EventUpdate = mayBeSaved ? { start_time, end_time, location, ...plan.change } : plan.change;
+    const change: EventUpdate = { ...resentFacts(plan.before, sent), ...plan.change };
     const question: TellQuestion = { action: "change", eventId: event.id, date: plan.date, change };
-    if (!(mayBeSaved || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
+    if (!(sent.length > 0 || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
       const refusal = plan.asksQuestions ? await saveQuestions() : null;
       const result = refusal ?? (await plan.silently(change));
-      if (!refusal) setMayBeSaved(!result.ok);
+      if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
       await finish(result);
       return;
     }
@@ -406,7 +405,7 @@ function EventFormBody({
         const failed = failureMessage(plan.failed);
         const refusal = plan.asksQuestions ? await saveQuestions() : null;
         const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
-        if (!refusal) setMayBeSaved(!result.ok);
+        if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
         // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
         if (!result.ok) return result.message === failed && !(refusal && refusal.stale) ? { failure: failed } : { after: () => setFailure(result.message) };
         if (!("missed" in result && result.missed)) return { after: close };

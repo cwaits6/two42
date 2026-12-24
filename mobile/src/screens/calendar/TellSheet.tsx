@@ -82,6 +82,8 @@ function TellSheet({ viewer, first, open, onClose, onDismissed }: { viewer: View
   const [choice, setChoice] = useState(TELL_START);
   const [read, setRead] = useState<{ step: TellStep; check: TellCheck } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // A failed try may have saved with the note it sent, and a second one with the same id can't change it.
+  const [sent, setSent] = useState<TellStep | null>(null);
   const [running, setRunning] = useState(false);
   // One id for each question, so a second try after a lost answer tells nobody twice.
   const requestIds = useRef(new Map<TellStep, string>());
@@ -114,8 +116,9 @@ function TellSheet({ viewer, first, open, onClose, onDismissed }: { viewer: View
     const ending = await step.run(tells ? { note: choice.note.trim() || null, requestId } : null);
     started.current = false;
     setRunning(false);
-    if ("failure" in ending) setFailure(ending.failure);
-    else onClose(ending.after);
+    if (!("failure" in ending)) return onClose(ending.after);
+    setFailure(ending.failure);
+    if (tells) setSent(step);
   }
 
   return (
@@ -127,7 +130,7 @@ function TellSheet({ viewer, first, open, onClose, onDismissed }: { viewer: View
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text variant="heading">{step.title}</Text>
             {step.text ? <Text variant="body">{step.text}</Text> : null}
-            <TellPeople check={check} choice={choice} onChange={setChoice} disabled={running} />
+            <TellPeople check={check} choice={choice} onChange={setChoice} disabled={running || sent === step} />
             {failure ? (
               <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="tell-failure">
                 {failure}

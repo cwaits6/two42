@@ -21,18 +21,26 @@ export function TellPeople({
   check,
   choice,
   onChange,
+  disabled = false,
 }: {
   check: TellCheck | null;
   choice: TellChoice;
   onChange: (choice: TellChoice) => void;
+  disabled?: boolean;
 }) {
   const id = useId();
   if (check === "none") return null;
-  if (check === "nobody") return <p className="text-base text-foreground">{NOBODY_TO_TELL}</p>;
-  if (check === null) {
+  // One status region through the check, so its result is read out too.
+  if (check !== "ask") {
     return (
-      <div role="status" className="h-24 animate-pulse rounded-xl bg-muted">
-        <span className="sr-only">Loading</span>
+      <div role="status">
+        {check === null ? (
+          <div className="h-24 animate-pulse rounded-xl bg-muted">
+            <span className="sr-only">Loading</span>
+          </div>
+        ) : (
+          <p className="text-base text-foreground">{NOBODY_TO_TELL}</p>
+        )}
       </div>
     );
   }
@@ -44,6 +52,7 @@ export function TellPeople({
           id={`${id}-tell`}
           className="h-12 min-w-12"
           checked={choice.isOn}
+          disabled={disabled}
           onCheckedChange={(isOn) => onChange({ ...choice, isOn })}
           aria-describedby={`${id}-help`}
         />
@@ -66,6 +75,7 @@ export function TellPeople({
             rows={3}
             className="max-h-60 text-lg"
             value={choice.note}
+            disabled={disabled}
             onChange={(e) => onChange({ ...choice, note: e.target.value })}
             aria-invalid={isTooLong}
             aria-describedby={isTooLong ? `${id}-error` : undefined}

@@ -141,6 +141,12 @@ describe("the email", () => {
     expect(noticeEmailText(notice(), reader({ ...six, ends: undefined })).facts[0]).toMatchObject({ value: "Sunday, January 10 at 6 PM, no end time" });
   });
 
+  it("shows both times whole when the start and the length change, and only the start when the length stays", () => {
+    const longer = noticeEmailText(notice(), reader({ ...six, starts: at("10", "19:00"), ends: at("10", "22:00") }));
+    expect(longer.facts[0]).toEqual({ label: "When", value: "Sunday, January 10 at 7 PM to 10 PM", was: "Sunday, January 10 at 6 PM to 8 PM" });
+    expect(noticeEmailText(notice(), reader(seven)).facts[0]).toMatchObject({ value: "Sunday, January 10 at 7 PM", was: "Sunday, January 10 at 6 PM" });
+  });
+
   it("shows the reader's next date for every date", () => {
     const series = (action: Notice["action"]) => noticeEmailText(notice({ action, scope: "series" }), reader(action === "change" ? seven : { starts: six.starts, place: "Hall" }));
     expect(series("change")).toMatchObject({ subject: "Changed: Potluck", heading: "Every date has changed", lead: "Your next date:" });

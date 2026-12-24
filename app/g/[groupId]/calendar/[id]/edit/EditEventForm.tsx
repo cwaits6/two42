@@ -46,7 +46,7 @@ import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import type { HeadCountSettings } from "@/lib/events/headCounts";
 import { CANCELLED_EDIT, cancelRefusal, dateState, isCancelledDate, STARTED_EDIT } from "@/lib/events/cancelled";
-import { needsQuestion, SAVED_NOT_ALL_TOLD, type Tell } from "@/lib/events/tell";
+import { needsQuestion, resentFacts, SAVED_NOT_ALL_TOLD, sentFacts, type SentFacts, type Tell } from "@/lib/events/tell";
 import { actAndTell, checkTell, saveDateOnly } from "@/lib/events/tellActions";
 import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { occurrenceEndTime } from "@/lib/recurrence";
@@ -193,8 +193,8 @@ export function EditEventForm({
   const [startedFrom, setStartedFrom] = useState<readonly EventQuestion[]>(storedQuestions?.asked ?? []);
   // A failed save may still have landed, so the next one sends the questions even if they look unchanged.
   const [unsure, setUnsure] = useState(false);
-  // The same for the event itself: what the form no longer changes from how it loaded may be stored all the same.
-  const [mayBeSaved, setMayBeSaved] = useState(false);
+  // The same for the event itself: a time or place a failed save sent may be stored all the same.
+  const [sent, setSent] = useState<SentFacts>([]);
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(event.ask_food_needs ?? false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   // A refused save means the questions changed since they were read, so the
@@ -389,9 +389,9 @@ export function EditEventForm({
       };
     }
 
-    if (mayBeSaved) save.change = { ...before, location: place, ...save.change };
+    save.change = { ...resentFacts({ ...before, location: place }, sent), ...save.change };
     const question = { action: "change" as const, eventId, date: save.date, change: save.change };
-    if ((mayBeSaved || needsQuestion(before, save.change)) && (await checkTell(supabase, question)) === "ask") {
+    if ((sent.length > 0 || needsQuestion(before, save.change)) && (await checkTell(supabase, question)) === "ask") {
       setLoading(false);
       setAsking({ save, requestId: crypto.randomUUID() });
       setIsAsking(true);
@@ -412,7 +412,7 @@ export function EditEventForm({
     if (failedQuestions) return failed(failedQuestions.code);
 
     let missed = false;
-    setMayBeSaved(true);
+    setSent((held) => sentFacts(held, save.change));
     if (tell) {
       const done = await actAndTell({ action: "change", eventId, date: save.date, change: save.change }, tell);
       if (!done.ok) return failed(done.code);
@@ -441,7 +441,7 @@ export function EditEventForm({
       }
     }
 
-    setMayBeSaved(false);
+    setSent([]);
     setIsAsking(false);
     if (missed) toast.warning(SAVED_NOT_ALL_TOLD);
     else toast.success(save.date ? "Date saved." : "Event saved.");

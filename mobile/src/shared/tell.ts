@@ -64,3 +64,14 @@ export function needsQuestion(before: Facts, after: Partial<Facts>): boolean {
     place(before.location) !== place(next.location)
   );
 }
+
+/** Which of the start, the end and the location a save has sent. */
+export type SentFacts = readonly (keyof Facts)[];
+
+/** `held` and what `change` sends now. A failed save may have landed, so the next one sends these again. */
+export const sentFacts = (held: SentFacts, change: object): SentFacts =>
+  (["start_time", "end_time", "location"] as const).filter((key) => held.includes(key) || key in change);
+
+/** Those as the form loaded them, for a save that no longer changes them. */
+export const resentFacts = (before: Facts, sent: SentFacts): Partial<Facts> =>
+  Object.fromEntries(sent.map((key) => [key, before[key]]));

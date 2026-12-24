@@ -64,6 +64,27 @@ describe("telling people in the demo", () => {
     expect(after.some((e) => e.start_time === third.start_time)).toBe(false);
   });
 
+  it("leaves out a date a whole-series change or restore leaves as it is", async () => {
+    const { backend, as } = await demo();
+    const zoe = await as(ZOE);
+    const group = (await backend.memberships(zoe)).find((g) => g.isLeader)!;
+    const dates = () => backend.upcomingEvents(zoe, group.groupId).then((all) => all.filter((e) => e.title === "Sunday Class"));
+    const [first, second] = await dates();
+    const eventId = first.id;
+    const date = replyKey(second, zoe.timeZone).date;
+    const isaac = await as("isaac.seedly@example.test");
+    await backend.setReply(isaac, second, "yes");
+    await as(ZOE);
+    const every = { action: "change", eventId, change: { location: "Park" } } as const;
+    expect(await backend.checkTell(zoe, every)).toBe("ask");
+    await backend.actAndTell(zoe, { action: "change", eventId, date, change: { location: "Library" } }, tell(null), "Failed.");
+    expect(await backend.checkTell(zoe, every)).toBe("nobody");
+    await backend.actAndTell(zoe, { action: "cancel", eventId, date }, tell(null), "Failed.");
+    await backend.actAndTell(zoe, { action: "cancel", eventId }, tell(null), "Failed.");
+    expect(await backend.checkTell(zoe, { action: "restore", eventId })).toBe("nobody");
+    expect(await backend.checkTell(zoe, { action: "restore", eventId, date })).toBe("ask");
+  });
+
   it("refuses someone who is not a host", async () => {
     const { backend, as } = await demo();
     const henry = await as(HENRY);

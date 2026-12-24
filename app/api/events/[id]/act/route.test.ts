@@ -67,7 +67,7 @@ describe("POST /api/events/[id]/act", () => {
     h.user = null;
     expect((await post(change)).status).toBe(401);
     h.user = { id: "me" };
-    for (const body of [null, [], { ...change, action: "add" }, { ...change, date: "tomorrow" }, { ...change, change: null }, { ...change, action: "cancel" },
+    for (const body of [null, [], { ...change, action: "add" }, { ...change, date: "tomorrow" }, { ...change, date: "2027-02-30" }, { ...change, change: null }, { ...change, action: "cancel" },
       { ...change, note: 5 }, { ...change, note: "n".repeat(501) }, { ...change, requestId: "x" }, { ...change, requestId: undefined }]) {
       expect((await post(body)).status).toBe(400);
     }

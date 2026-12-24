@@ -94,6 +94,17 @@ it("holds a note over 500 characters back until it is shorter or nobody is told"
   expect(run).toHaveBeenCalledWith({ note: "🎉".repeat(500), requestId: expect.any(String) });
 });
 
+it("keeps the note as sent after a failure, since the try may have saved it", async () => {
+  run.mockResolvedValue({ failure: "Couldn't cancel. Try again." });
+  await show();
+  await fireEvent.changeText(screen.getByTestId("tell-note"), "Sorry!");
+  await confirm();
+  expect(screen.getByTestId("tell-note").props.editable).toBe(false);
+  await confirm();
+  const [first, second] = run.mock.calls.map(([tell]) => tell);
+  expect(second).toEqual(first);
+});
+
 it("runs a double tap once, and can't be closed while it runs", async () => {
   let end: (ending: { after: () => void }) => void = () => {};
   run.mockReturnValue(new Promise((resolve) => (end = resolve)));

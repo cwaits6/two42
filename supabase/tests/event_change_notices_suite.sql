@@ -399,6 +399,8 @@ select is(pg_temp.told(), 'dana for sam, henry, lee, n1, n2, ramon for sam only,
 select is(pg_temp.says('henry') || ' ' || pg_temp.opens('henry'), '2 09:00-10:00 Park picnic', 'with its day, time and place');
 select pg_temp.mark('henry', 'reached', null), pg_temp.sent();
 select is(pg_temp.reads('henry', 'picnic') like 'Rain (cohost), %', true, 'the note is on the cancelled event');
+update public.event_notices set sent_at = now() + interval '1 day' where note = 'Rain';
+select is(pg_temp.read_as('henry', format('select count(*) from public.event_notes(%L) where told_at = now() + interval ''1 day''', pg_temp.id('picnic'))), '1', 'dated by when it was sent');
 select is(pg_temp.checks('lee', 'cancel', 'picnic') || ' ' || pg_temp.checks('lee', 'delete', 'picnic'), 'nobody none', 'a cancelled event has nobody left to tell of a delete');
 select is(pg_temp.does('lee', 'change', 'picnic', null, '{"location": "x"}'), 'EC002', 'and takes no change');
 select is(pg_temp.wrote('henry', format('select public.event_remove_from_calendar(%L)', pg_temp.id('picnic'))), '1', 'Henry takes it off his calendar');

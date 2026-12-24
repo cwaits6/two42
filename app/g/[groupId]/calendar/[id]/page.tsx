@@ -150,17 +150,21 @@ function MetaCell({
   );
 }
 
+/** Marks a saved date opened from its series' page, which shows the notes about the whole event too. */
+const SERIES_PARAM = "series";
+const fromSeriesPage = (href: string) => `${href}${href.includes("?") ? "&" : "?"}${SERIES_PARAM}=1`;
+
 export default async function EventDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ groupId: string; id: string }>;
-  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string; [REPLY_PARAM]?: string; [FOR_PARAM]?: string }>;
+  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string; [REPLY_PARAM]?: string; [FOR_PARAM]?: string; [SERIES_PARAM]?: string }>;
 }) {
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const lecturesHref = groupPath(group.id, "/lectures");
-  const { occurrence, [ANSWER_PARAM]: answer, [REPLY_PARAM]: reply, [FOR_PARAM]: askedFor } = await searchParams;
+  const { occurrence, [ANSWER_PARAM]: answer, [REPLY_PARAM]: reply, [FOR_PARAM]: askedFor, [SERIES_PARAM]: fromSeries } = await searchParams;
   let linkReply = linkAnswer(reply);
   const linkFor = linkPeople(askedFor);
   const goingPicked = answer === "yes";
@@ -254,9 +258,17 @@ export default async function EventDetailPage({
       );
     }
     const rows = (edited ?? []) as Event[];
+    // The page of a date saved on its own, with what the link picked.
+    const savedDatePage = (rowId: string) => {
+      const page = groupPath(group.id, `/calendar/${rowId}`);
+      const replied = linkReply ? answerLink(page, linkReply) : page;
+      const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
+      const picked = goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href;
+      return dateAsked ? picked : fromSeriesPage(picked);
+    };
     if (!occurrence && event.event_cancelled_at) {
       const next = nextComingDate([event, ...rows], timeZone);
-      if (next) redirect(next.series_id ? groupPath(group.id, `/calendar/${next.id}`) : occurrenceHref(group.id, event.id, next.start_time));
+      if (next) redirect(next.series_id ? fromSeriesPage(groupPath(group.id, `/calendar/${next.id}`)) : occurrenceHref(group.id, event.id, next.start_time));
     }
     const match = rows.find((e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day);
     if (match?.cancel_placeholder) {
@@ -268,10 +280,7 @@ export default async function EventDetailPage({
       // The event's own page still opens when its first date is deleted, but a link must not answer that date.
       linkReply = null;
     } else if (match) {
-      const page = groupPath(group.id, `/calendar/${match.id}`);
-      const replied = linkReply ? answerLink(page, linkReply) : page;
-      const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
-      redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
+      redirect(savedDatePage(match.id));
     }
     if (!match) {
       const date = seriesDateOn(event, displayStartTime, timeZone);
@@ -282,7 +291,7 @@ export default async function EventDetailPage({
       } else {
         // An older link to a date saved on its own, which kept its day when the event moved to others.
         const stayed = dateAsked && rows.find((e) => e.series_home_date === day && dateState(e, e.start_time) !== "deleted");
-        if (stayed) redirect(groupPath(group.id, `/calendar/${stayed.id}`));
+        if (stayed) redirect(savedDatePage(stayed.id));
         if (dateAsked) notFound();
         linkReply = null;
       }
@@ -304,7 +313,7 @@ export default async function EventDetailPage({
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
     isCancelled ? getRemovals() : [],
     isCancelled ? getCancelledEvents(group.id) : [],
-    getHostNotes(supabase, key, !!event.recurrence_frequency && !dateAsked),
+    getHostNotes(supabase, key, !dateAsked && (!!event.recurrence_frequency || (!!fromSeries && !!event.series_id))),
   ]);
   const canManage = access !== "failed" && access.canManage;
   const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;

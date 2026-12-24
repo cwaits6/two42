@@ -470,15 +470,18 @@ describe("EditEventForm asking whether to tell people", () => {
     expect(checkTell.mock.calls[0][1].change).toMatchObject({ location: null });
   });
 
-  it("asks again and sends everything after a save that may have landed, though the form is back as it was", async () => {
+  it("asks again and sends the times and place a save that may have landed sent, though the form is back as it was", async () => {
     const { container, submit } = await mount({ ...series, location: "Hall" } as Event);
     await pickScope(container, "This date only");
     await set(container, "location", "Park");
+    const loadedStart = container.querySelector<HTMLInputElement>("#start_time")!.value;
+    await set(container, "start_time", "2027-03-17T18:00");
     await submit();
     actAndTell.mockResolvedValue({ ok: false });
     await press("Save changes");
     await press("Keep editing");
     await set(container, "location", "Hall");
+    await set(container, "start_time", loadedStart);
     checkTell.mockResolvedValue("nobody");
     await submit();
     expect(checkTell).toHaveBeenCalledTimes(2);

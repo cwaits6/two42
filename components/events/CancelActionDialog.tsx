@@ -74,7 +74,7 @@ export function CancelActionDialog({
       confirmDisabled={action !== "remove" && telling.isHeld}
       onConfirm={confirm}
     >
-      {action !== "remove" && <TellPeople check={telling.check} choice={telling.choice} onChange={telling.setChoice} />}
+      {action !== "remove" && <TellPeople check={telling.check} choice={telling.choice} onChange={telling.setChoice} disabled={telling.isSent} />}
     </ConfirmDialog>
   );
 }

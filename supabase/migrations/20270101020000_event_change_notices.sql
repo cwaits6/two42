@@ -706,7 +706,7 @@ as $$
       public.event_slot_of_day(event.first_day, event.recurrence_frequency, event.recurrence_interval, _occurrence_date)) as slot
     from event
   )
-  select n.id, n.note, n.created_at, p.first_name, p.last_name, p.preferred_name, p.suffix
+  select n.id, n.note, coalesce(n.sent_at, n.created_at), p.first_name, p.last_name, p.preferred_name, p.suffix
   from event
   cross join slot
   join public.event_notices n on n.org_id = event.org_id and n.event_id = event.id and n.note is not null

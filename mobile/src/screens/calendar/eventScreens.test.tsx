@@ -1087,13 +1087,30 @@ describe("Telling people about a change", () => {
     expect(ids[0]).toBe(ids[1]);
   });
 
-  it("asks again and sends everything after a save that may have landed, though the form is back as it was", async () => {
+  it("sends again only what the failed save sent, so another host's time stays", async () => {
+    jest.mocked(backend.saveEvent).mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Study");
+    await save();
+    await save();
+    expect(backend.checkTell).not.toHaveBeenCalled();
+    expect(jest.mocked(backend.saveEvent).mock.calls[1][3]).not.toHaveProperty("start_time");
+  });
+
+  it("asks again and sends the times and place a save that may have landed sent, though the form is back as it was", async () => {
     jest.mocked(backend.actAndTell).mockResolvedValue({ ok: false, message: "Couldn't save this date. Try again." });
     chooseFromSheet("This date only");
     await change("s1");
+    const at = async (start: string, end: string) => {
+      await fireEvent(screen.getByTestId("event-start"), "valueChange", {}, new Date(start));
+      await fireEvent(screen.getByTestId("event-end"), "valueChange", {}, new Date(end));
+    };
+    await at("2027-03-18T01:00:00.000Z", "2027-03-18T02:00:00.000Z");
     await save();
     await pressSheet("tell-confirm");
     await pressSheet("tell-keep");
+    await at(occurrence, "2027-03-18T02:30:00.000Z");
     await fireEvent.changeText(screen.getByTestId("event-location"), "");
     jest.mocked(backend.checkTell).mockResolvedValue("nobody");
     await save();

@@ -5083,6 +5083,9 @@ isOneToOne: false
 "event_answer_counts_settle":
 { Args: { "_event_id": string,"_family_id": string,"_occurrence_date": string,"_org_id": string,"_profile_id": string }; Returns: undefined
                            },
+"event_answer_date_lock":
+{ Args: { "_event_id": string,"_occurrence_date": string }; Returns: undefined
+                           },
 "event_answer_drop":
 { Args: { "_change_ids": (number)[],"_host_id": string,"_org_id": string }; Returns: undefined
                            },

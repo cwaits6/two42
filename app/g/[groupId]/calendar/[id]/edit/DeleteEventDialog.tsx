@@ -95,7 +95,7 @@ export function DeleteEventDialog({
                 : "This can't be undone."}
           </DialogDescription>
         </DialogHeader>
-        <TellPeople check={telling.check} choice={telling.choice} onChange={telling.setChoice} />
+        <TellPeople check={telling.check} choice={telling.choice} onChange={telling.setChoice} disabled={telling.isSent} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={pending}>
             Cancel

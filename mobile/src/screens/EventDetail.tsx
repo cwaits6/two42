@@ -293,7 +293,7 @@ export function EventDetail({
         </Text>
       ) : null}
 
-      <HostNotes viewer={viewer} of={replyKey(event, zone)} isWhole={isSeries(event) && !occurrence} />
+      <HostNotes viewer={viewer} of={replyKey(event, zone)} isWhole={!occurrence && (isSeries(event) || event.series_id === eventId)} />
 
       {cancelling.sheet}
       {!options.cancelled && hasMeeting(event) && joinState !== "ended" ? (

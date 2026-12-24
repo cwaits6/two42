@@ -526,8 +526,8 @@ select is((select array_agg(t.host_id) from public.event_answer_tells t join pub
   'what they were told goes, and the rest of a waiting email is due again');
 select is((select count(*) from public.queued_emails where idempotency_key = 'deletion-suite-answers'), 0::bigint,
   'without the email that named them');
-select is((select string_agg(note || ':' || coalesce(author_id = pg_temp.fx('spouse_b'), false), ' ' order by note) from public.event_notices where event_id = pg_temp.fx('every_series')),
-  'spouse_a wrote:false spouse_b wrote:true', 'a note they wrote to the people of an event stays, without their name');
+select is((select string_agg(note || ':' || coalesce((author_id = pg_temp.fx('spouse_b'))::text, 'no author'), ' ' order by note) from public.event_notices where event_id = pg_temp.fx('every_series')),
+  'spouse_a wrote:no author spouse_b wrote:true', 'a note they wrote to the people of an event stays, without their name');
 select is((select array_agg(profile_id) from public.event_notice_readers where notice_id in (pg_temp.h(21), pg_temp.h(22))), array[pg_temp.fx('spouse_b')],
   'and that they were told of the other goes');
 select is((select count(*) from public.queued_emails where idempotency_key = 'deletion-suite-notice'), 0::bigint, 'with the email that waits for them');
