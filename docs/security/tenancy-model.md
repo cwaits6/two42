@@ -454,8 +454,9 @@ it reaches CSS, and validated on the write path by `validateGroupColor()`
 for 4.5:1 against white or Espresso text — the chip text color follows.
 
 **`group_settings`** holds the per-group serving link mode, what a shared
-calendar event shows, and event reminders (one row per group, created on
-first save). The org-level `site_settings` keys it replaced, plus
+calendar event shows, event reminders, and the Supper club switch with the
+leader's **About hosting** text, which the group's members read and only its
+leaders write (one row per group, created on first save). The org-level `site_settings` keys it replaced, plus
 `prayer_calendar_id` and `directory_app_url`, were deleted; `site_settings`
 keeps only the `giving_manage_mode` key. The anonymous read arms on `lectures`, `lecture_series`,
 `event_calendars` and published `announcements` are gone: `is_group_member()`

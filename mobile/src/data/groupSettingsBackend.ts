@@ -15,6 +15,7 @@ export type GroupSettings = {
   event_reminders_enabled: boolean;
   event_reminder_default_days: number;
   supper_club_enabled: boolean;
+  supper_about_hosting: string | null;
   chat_enabled: boolean;
 };
 

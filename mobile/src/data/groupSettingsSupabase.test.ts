@@ -31,6 +31,7 @@ describe("readGroupDetails", () => {
         event_reminders_enabled: false,
         event_reminder_default_days: 7,
         supper_club_enabled: true,
+        supper_about_hosting: "A simple meal is fine.",
         chat_enabled: false,
       });
     });
@@ -42,11 +43,14 @@ describe("readGroupDetails", () => {
         calendar: { calendar_meeting_details: false, calendar_event_notes: true, calendar_event_location: true },
         reminders: { enabled: false, defaultDays: 7 },
         supperClub: true,
+        aboutHosting: "A simple meal is fine.",
         chat: false,
       },
     });
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
-    expect(statements.find((s) => s.table === "group_settings")?.columns).toContain("chat_enabled");
+    const columns = statements.find((s) => s.table === "group_settings")?.columns;
+    expect(columns).toContain("chat_enabled");
+    expect(columns).toContain("supper_about_hosting");
   });
 
   it("reads a group with no settings row or calendar as the web's defaults", async () => {
@@ -57,6 +61,7 @@ describe("readGroupDetails", () => {
       calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
       reminders: { enabled: true, defaultDays: 1 },
       supperClub: false,
+      aboutHosting: "",
       chat: true,
     });
   });
@@ -103,6 +108,13 @@ describe("saveGroupDetails", () => {
     await saveGroupDetails(client, viewer, "g1", { settings: { calendar_event_notes: false } });
     expect(statements.map((s) => s.table)).toEqual(["group_settings"]);
     expect(statements[0].values).toEqual({ group_id: "g1", calendar_event_notes: false, updated_by: "u1", updated_at: expect.any(String) });
+  });
+
+  it("writes the hosting text, and null to clear it", async () => {
+    const { client, statements } = recordingClient(landed);
+    await saveGroupDetails(client, viewer, "g1", { settings: { supper_about_hosting: "One" } });
+    await saveGroupDetails(client, viewer, "g1", { settings: { supper_about_hosting: null } });
+    expect(statements.map((s) => (s.values as { supper_about_hosting: unknown }).supper_about_hosting)).toEqual(["One", null]);
   });
 
   it("writes Group chat in the settings upsert with whatever else changed", async () => {

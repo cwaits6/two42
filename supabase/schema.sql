@@ -21300,8 +21300,10 @@ CREATE TABLE IF NOT EXISTS "public"."group_settings" (
     "supper_club_enabled" boolean DEFAULT false NOT NULL,
     "prayer_team_id" "uuid",
     "chat_enabled" boolean DEFAULT true NOT NULL,
+    "supper_about_hosting" "text",
     CONSTRAINT "group_settings_event_reminder_default_days_check" CHECK (("event_reminder_default_days" = ANY (ARRAY[1, 2, 7]))),
-    CONSTRAINT "group_settings_serving_link_mode_check" CHECK (("serving_link_mode" = ANY (ARRAY['signed'::"text", 'login'::"text"])))
+    CONSTRAINT "group_settings_serving_link_mode_check" CHECK (("serving_link_mode" = ANY (ARRAY['signed'::"text", 'login'::"text"]))),
+    CONSTRAINT "group_settings_supper_about_hosting_check" CHECK (("char_length"("supper_about_hosting") <= 2000))
 );
 
 
@@ -21341,6 +21343,10 @@ COMMENT ON COLUMN "public"."group_settings"."prayer_team_id" IS 'The group''s pr
 
 
 COMMENT ON COLUMN "public"."group_settings"."chat_enabled" IS 'The group''s chat switch. A group with no settings row has its chat on.';
+
+
+
+COMMENT ON COLUMN "public"."group_settings"."supper_about_hosting" IS 'What hosting a supper means, written by a leader for the group''s members. Null shows nothing. Kept while the Supper club is off.';
 
 
 

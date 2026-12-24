@@ -2355,14 +2355,14 @@ isOneToOne: false
                   ]
                 },"group_settings": {
                   Row: {
-                    "calendar_event_location": boolean,"calendar_event_notes": boolean,"calendar_meeting_details": boolean,"chat_enabled": boolean,"event_reminder_default_days": number,"event_reminders_enabled": boolean,"group_id": string,"org_id": string,"prayer_team_id": string | null,"serving_link_mode": string | null,"supper_club_enabled": boolean,"updated_at": string,"updated_by": string | null
+                    "calendar_event_location": boolean,"calendar_event_notes": boolean,"calendar_meeting_details": boolean,"chat_enabled": boolean,"event_reminder_default_days": number,"event_reminders_enabled": boolean,"group_id": string,"org_id": string,"prayer_team_id": string | null,"serving_link_mode": string | null,"supper_about_hosting": string | null,"supper_club_enabled": boolean,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id": string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id": string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_about_hosting"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id"?: string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id"?: string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_about_hosting"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -4934,7 +4934,7 @@ isOneToOne: false
                   ]
                 },"families_directory_full": {
                   Row: {
-                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"anniversary_day": number | null,"anniversary_month": number | null,"anniversary_year": number | null,"city": string | null,"created_at": string,"family_members_list": Json | null,"family_name": string,"id": string,"members": Json | null,"org_id": string,"phone_home": string | null,"phone_profile_id": string | null,"photo_url": string | null,"postal_code": string | null,"state": string | null,"updated_at": string
+                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"anniversary_day": number | null,"anniversary_month": number | null,"anniversary_year": number | null,"city": string | null,"created_at": string,"family_members_list": Json | null,"family_name": string,"id": string,"members": NonNullable<Json>,"org_id": string,"phone_home": string | null,"phone_profile_id": string | null,"photo_url": string | null,"postal_code": string | null,"state": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
@@ -4966,7 +4966,7 @@ isOneToOne: false
                   ]
                 },"prayer_wall": {
                   Row: {
-                    "audience": Database["public"]['Enums']["prayer_audience"],"author_hash": string | null,"avatar_url": string | null,"body": string | null,"body_ciphertext": string | null,"can_moderate": boolean | null,"created_at": string,"first_name": string | null,"group_id": string,"hidden_author_id": string | null,"i_am_praying": boolean | null,"id": string,"is_anonymous": boolean,"is_answered": boolean,"last_name": string | null,"mine": boolean | null,"org_id": string,"prayer_team_id": string | null,"praying_count": number | null,"preferred_name": string | null,"suffix": string | null,"updated_at": string
+                    "audience": Database["public"]['Enums']["prayer_audience"],"author_hash": string | null,"avatar_url": string | null,"body": string | null,"body_ciphertext": string | null,"can_moderate": boolean | null,"created_at": string,"first_name": string | null,"group_id": string,"hidden_author_id": string | null,"i_am_praying": boolean,"id": string,"is_anonymous": boolean,"is_answered": boolean,"last_name": string | null,"mine": boolean,"org_id": string,"prayer_team_id": string | null,"praying_count": number,"preferred_name": string | null,"suffix": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4992,7 +4992,7 @@ isOneToOne: false
                   ]
                 },"profiles_directory": {
                   Row: {
-                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"groups": Json | null,"has_login": boolean,"id": string,"last_name": string | null,"occupation": string | null,"org_id": string,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"phonetic_first_name": string | null,"phonetic_last_name": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"social_profiles": Json | null,"state": string | null,"suffix": string | null,"website_kind": string | null,"website_url": string | null,"work_email": string | null
+                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"groups": NonNullable<Json>,"has_login": boolean,"id": string,"last_name": string | null,"occupation": string | null,"org_id": string,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"phonetic_first_name": string | null,"phonetic_last_name": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"social_profiles": Json | null,"state": string | null,"suffix": string | null,"website_kind": string | null,"website_url": string | null,"work_email": string | null
                   }
                   ComputedFields: never
                   Relationships: [

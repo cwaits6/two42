@@ -225,7 +225,18 @@ function DetailsForm({ details, messagesOn }: { details: GroupDetails; messagesO
               detail="Adds the Supper club page to the group's menu. Turning it off hides the page and keeps every rotation."
               value={fields.supperClub}
               onChange={(supperClub) => setFields((held) => ({ ...held, supperClub }))}
+              testID="details-supper-club"
             />
+            {fields.supperClub ? (
+              <Field
+                label="About hosting"
+                value={fields.aboutHosting}
+                onChangeText={(aboutHosting) => setFields((held) => ({ ...held, aboutHosting }))}
+                multiline
+                maxLength={2000}
+                testID="details-about-hosting"
+              />
+            ) : null}
           </Card>
         </Section>
 

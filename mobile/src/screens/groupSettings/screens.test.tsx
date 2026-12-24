@@ -453,6 +453,7 @@ describe("Details", () => {
     calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
     reminders: { enabled: true, defaultDays: 1 },
     supperClub: false,
+    aboutHosting: "",
     chat: true,
   };
   const details = { name: "Group A", description: "Thursdays", fields };
@@ -507,6 +508,33 @@ describe("Details", () => {
     expect(b.saveGroupDetails).toHaveBeenLastCalledWith(viewer, "g1", { settings: { chat_enabled: false } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState.disabled).toBe(true));
     expect(screen.getByLabelText("Group chat").props.value).toBe(false);
+  });
+
+  it("shows About hosting with the Supper club switch before any save, and keeps what was typed while hidden", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.saveGroupDetails.mockResolvedValue({ ok: true });
+    await withGroup(<Details />);
+    const flip = async (on: boolean) => fireEvent(screen.getByLabelText("Supper club"), "valueChange", on);
+    await screen.findByLabelText("Supper club");
+    expect(screen.queryByLabelText("About hosting")).toBeNull();
+    await flip(true);
+    expect(screen.getByLabelText("About hosting").props).toMatchObject({ maxLength: 2000, multiline: true });
+    expect(screen.getByLabelText("About hosting").props.placeholder).toBeUndefined();
+    await fireEvent.changeText(screen.getByLabelText("About hosting"), "One\n\nTwo");
+    await flip(false);
+    expect(screen.queryByLabelText("About hosting")).toBeNull();
+    await flip(true);
+    expect(screen.getByLabelText("About hosting").props.value).toBe("One\n\nTwo");
+    expect(b.saveGroupDetails).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(b.saveGroupDetails).toHaveBeenLastCalledWith(viewer, "g1", {
+      settings: { supper_club_enabled: true, supper_about_hosting: "One\n\nTwo" },
+    });
+    await screen.findByText("Group saved.");
+    await fireEvent.changeText(screen.getByLabelText("About hosting"), "");
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(b.saveGroupDetails).toHaveBeenLastCalledWith(viewer, "g1", { settings: { supper_about_hosting: null } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState.disabled).toBe(true));
   });
 
   it("asks for a name before saving", async () => {

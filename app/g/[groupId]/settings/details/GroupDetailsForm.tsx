@@ -139,6 +139,7 @@ export function GroupDetailsForm({
         calendar: sent.calendar,
         reminders: sent.reminders,
         supperClub: sent.supperClub,
+        aboutHosting: sent.aboutHosting,
         chat: sent.chat,
       }));
     }
@@ -225,7 +226,12 @@ export function GroupDetailsForm({
 
       <EventRemindersCard values={draft.reminders} onChange={(next) => setField("reminders", next)} />
 
-      <SupperClubCard enabled={draft.supperClub} onChange={(next) => setField("supperClub", next)} />
+      <SupperClubCard
+        enabled={draft.supperClub}
+        onChange={(next) => setField("supperClub", next)}
+        aboutHosting={draft.aboutHosting}
+        onAboutHostingChange={(next) => setField("aboutHosting", next)}
+      />
 
       {messagesOn && <GroupChatCard enabled={draft.chat} onChange={(next) => setField("chat", next)} />}
 

@@ -28,6 +28,19 @@ describe("demo group settings", () => {
     expect(await backend.groupDetails(viewer, GROUP_B)).toMatchObject({ description: "Tuesdays at 7", fields: { supperClub: true } });
   });
 
+  it("shows an edited or cleared hosting text on the Supper club page", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    const group = { groupId: GROUP_B, name: "Group B", isLeader: true, permissions: [], color: "" };
+    const shown = async () => (await backend.supperClub(viewer, group)).aboutHosting;
+    const seeded = await shown();
+    expect(seeded).toContain("A simple meal is fine.");
+    expect((await backend.groupDetails(viewer, GROUP_B)).fields.aboutHosting).toBe(seeded);
+    await backend.saveGroupDetails(viewer, GROUP_B, { settings: { supper_about_hosting: "One" } });
+    expect(await shown()).toBe("One");
+    await backend.saveGroupDetails(viewer, GROUP_B, { settings: { supper_about_hosting: null } });
+    expect(await shown()).toBe("");
+  });
+
   it("starts every group with its chat on, and saves the switch", async () => {
     const { backend, viewer } = await signIn(LEADER);
     expect((await backend.groupDetails(viewer, GROUP_B)).fields.chat).toBe(true);

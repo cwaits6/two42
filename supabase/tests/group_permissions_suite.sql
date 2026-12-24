@@ -158,7 +158,8 @@ insert into probe values
   (12, 'leader', format($q$update public.group_members set role = 'leader' where group_id = %L and profile_id = '%%1$s'$q$, pg_temp.fx('b'))),
   (13, 'leader', format($q$insert into public.group_member_permissions (group_id, profile_id, permission, granted_by) values (%L, %L, 'lessons', '%%1$s')$q$, pg_temp.fx('b'), pg_temp.fx('ruth'))),
   (14, 'leader', format($q$delete from public.group_member_permissions where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('henry'))),
-  (15, 'leader', format($q$update public.about_page set updated_at = now() where group_id = %L$q$, pg_temp.fx('b')));
+  (15, 'leader', format($q$update public.about_page set updated_at = now() where group_id = %L$q$, pg_temp.fx('b'))),
+  (16, 'leader', format($q$update public.group_settings set supper_about_hosting = 'The host makes the main dish.' where group_id = %L$q$, pg_temp.fx('b')));
 
 create function pg_temp.row_for(_who uuid) returns text language sql as $$
   select string_agg(pg_temp.okno(_who, format(p.q, _who)), ' ' order by p.ord) from probe p;
@@ -182,7 +183,7 @@ end $$;
 
 -- The leader's row is the matrix's non-vacuity: every probe can succeed.
 select is(pg_temp.row_for(pg_temp.fx('zoe')),
-  'ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok',
+  'ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok',
   'non-vacuity: the leader makes every write, leader-only ones included');
 
 select is(pg_temp.row_for(pg_temp.fx('ruth')), pg_temp.expected('none'),
@@ -206,7 +207,7 @@ update public.profiles set role = 'member' where id = pg_temp.fx('leo');
 
 -- The same matrix, spelt out once so a failure names the write.
 select pg_temp.hold_only(pg_temp.fx('leo'), 'calendar');
-select is(pg_temp.row_for(pg_temp.fx('leo')), 'no ok no no no no no no no no no no no no no',
+select is(pg_temp.row_for(pg_temp.fx('leo')), 'no ok no no no no no no no no no no no no no no',
   'an Event planner''s calendar alone adds an event and nothing else');
 
 -- ── Members: plain members only ─────────────────────────────────────────────

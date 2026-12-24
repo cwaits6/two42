@@ -90,6 +90,8 @@ export interface LastRotationSignUp {
 /** Everything the Supper club page shows, as row-level security gives it to the viewer. */
 export interface SupperClubRead {
   canManage: boolean;
+  /** What hosting a supper means, in the leader's words; null or blank shows nothing. */
+  aboutHosting: string | null;
   /** The rotation the page is about; null when the group has none the viewer may read. */
   rotation: RotationRow | null;
   /** Null without a rotation, and for a draft. */

@@ -87,6 +87,15 @@ export async function supperClubEnabled(client: SupabaseClient, viewer: Viewer, 
   return data?.supper_club_enabled === true;
 }
 
+/** The group's About hosting text, the same for every rotation. */
+async function loadAboutHosting(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<string | null> {
+  const [settings] = rows<{ supper_about_hosting: string | null }>(
+    await client.from("group_settings").select("supper_about_hosting").eq("org_id", viewer.orgId).eq("group_id", groupId).limit(1),
+    "group_settings",
+  );
+  return settings?.supper_about_hosting ?? null;
+}
+
 async function loadRotations(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<RotationRow[]> {
   const read = rows<Omit<RotationRow, "status" | "format"> & { status: string; format: string }>(
     await client
@@ -319,9 +328,14 @@ export async function readSupperClub(
   now: Date = new Date(),
 ): Promise<SupperClubRead> {
   const canManage = managesSupperClub(group);
-  const rotation = currentRotation(await loadRotations(client, viewer, group.groupId));
+  const [rotations, aboutHosting] = await Promise.all([
+    loadRotations(client, viewer, group.groupId),
+    loadAboutHosting(client, viewer, group.groupId),
+  ]);
+  const rotation = currentRotation(rotations);
   const none: SupperClubRead = {
     canManage,
+    aboutHosting,
     rotation,
     data: null,
     groupPeople: null,

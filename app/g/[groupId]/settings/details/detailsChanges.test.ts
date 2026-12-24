@@ -6,6 +6,7 @@ const saved: DetailsFields = {
   calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: false },
   reminders: { enabled: true, defaultDays: 1 },
   supperClub: false,
+  aboutHosting: "",
   chat: true,
 };
 
@@ -32,6 +33,16 @@ describe("detailsChanges", () => {
     expect(detailsChanges(saved, { ...saved, supperClub: true })).toEqual({
       settings: { supper_club_enabled: true },
     });
+  });
+
+  it("sends the hosting text trimmed at its ends only, and null once it is blank", () => {
+    const text = "Make the main dish.\n\nA simple meal is fine.";
+    expect(detailsChanges(saved, { ...saved, aboutHosting: `  ${text}\n` })).toEqual({ settings: { supper_about_hosting: text } });
+    expect(detailsChanges({ ...saved, aboutHosting: text }, { ...saved, aboutHosting: " \n " })).toEqual({
+      settings: { supper_about_hosting: null },
+    });
+    expect(detailsChanges({ ...saved, aboutHosting: text }, { ...saved, aboutHosting: `${text} ` })).toEqual({});
+    expect(detailsChanges(saved, { ...saved, aboutHosting: "  " })).toEqual({});
   });
 
   it("names the reminders switch by its column", () => {

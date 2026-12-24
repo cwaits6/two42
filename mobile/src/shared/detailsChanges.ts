@@ -11,12 +11,14 @@ export type DetailsFields = {
   calendar: Record<CalendarSetting, boolean>;
   reminders: GroupReminders;
   supperClub: boolean;
+  /** What hosting a supper means; empty when the group has no text. */
+  aboutHosting: string;
   chat: boolean;
 };
 
 /** The group_settings columns a Save writes; each is present only when it changed. */
 export type SettingsChanges = Partial<
-  Pick<GroupSettingsValues, CalendarSetting | "event_reminders_enabled" | "event_reminder_default_days" | "supper_club_enabled" | "chat_enabled">
+  Pick<GroupSettingsValues, CalendarSetting | "event_reminders_enabled" | "event_reminder_default_days" | "supper_club_enabled" | "supper_about_hosting" | "chat_enabled">
 >;
 
 export type DetailsChanges = { color?: string; settings?: SettingsChanges };
@@ -42,6 +44,8 @@ export function detailsChanges(saved: DetailsFields, draft: DetailsFields): Deta
     settings.event_reminder_default_days = draft.reminders.defaultDays;
   }
   if (draft.supperClub !== saved.supperClub) settings.supper_club_enabled = draft.supperClub;
+  const aboutHosting = draft.aboutHosting.trim();
+  if (aboutHosting !== saved.aboutHosting.trim()) settings.supper_about_hosting = aboutHosting || null;
   if (draft.chat !== saved.chat) settings.chat_enabled = draft.chat;
   if (Object.keys(settings).length > 0) changes.settings = settings;
   return changes;

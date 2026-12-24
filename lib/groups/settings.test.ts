@@ -88,6 +88,7 @@ describe("getGroupSettings", () => {
         event_reminders_enabled: false,
         event_reminder_default_days: 7,
         supper_club_enabled: true,
+        supper_about_hosting: "A simple meal is fine.",
         chat_enabled: false,
       },
       error: null,
@@ -101,6 +102,7 @@ describe("getGroupSettings", () => {
       event_reminders_enabled: false,
       event_reminder_default_days: 7,
       supper_club_enabled: true,
+      supper_about_hosting: "A simple meal is fine.",
       chat_enabled: false,
     });
   });
