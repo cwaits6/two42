@@ -237,6 +237,57 @@ ${stopEmails("Reminders", opts.settingsUrl)}`,
   };
 }
 
+/**
+ * To a member of the group of a new event. With `answers` each button opens the
+ * event page, which saves for whoever is signed in; without, one button opens it.
+ */
+export function eventInvitationEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  /** Null when the group has no name to show. */
+  groupName: string | null;
+  title: string;
+  /** The first date, for an event that repeats. */
+  dateLabel: string;
+  location: string | null;
+  replyByLabel: string | null;
+  /** "Monthly"; null for an event that does not repeat. */
+  repeatsLabel: string | null;
+  /** True for an event that repeats, whose buttons answer the first date only. */
+  repeats: boolean;
+  /** Empty when the event asks for no answer. */
+  answers: { label: string; url: string }[];
+  eventUrl: string;
+  household: HouseholdNoteText | null;
+  settingsUrl: string;
+}): RenderedEmail {
+  const asks = opts.answers.length > 0;
+  const facts: [string, string][] = [["When", opts.dateLabel]];
+  if (opts.location) facts.push(["Where", opts.location]);
+  if (opts.replyByLabel) facts.push(["Reply by", opts.replyByLabel]);
+  if (opts.repeatsLabel) facts.push(["Repeats", opts.repeatsLabel]);
+  const buttons = opts.answers
+    .map(({ label, url }) => `<span style="display:inline-block;margin:0 8px 8px 0;">${button(url, label, opts.accent)}</span>`)
+    .join("\n");
+  const firstDateOnly = asks && opts.repeats
+    ? `\n${paragraph(`Your answer is for ${escapeHtml(opts.dateLabel)}. You can answer the other dates on the event&#39;s page.`)}`
+    : "";
+  return {
+    // The title is a host's free text, and the subject is a header.
+    // deno-lint-ignore no-control-regex
+    subject: `New event: ${opts.title} on ${opts.dateLabel}`.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " "),
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.groupName ? `New event in ${opts.groupName}` : "New event")}
+${paragraph(`${greeting(opts.name)} ${strong(opts.title)} is on the calendar.${asks ? " Are you going?" : ""}`)}
+${panel(factLines(facts))}
+${asks ? `<div>${buttons}</div>${firstDateOnly}` : button(opts.eventUrl, "View event", opts.accent)}${householdNoteHtml(opts.household)}
+${stopEmails("New events", opts.settingsUrl)}`,
+    ),
+  };
+}
+
 /** To a member with no answer for a date. Each button opens the event page, which saves for whoever is signed in. */
 export function eventRequestEmail(opts: {
   orgName: string;

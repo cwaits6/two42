@@ -378,6 +378,8 @@ describe("Delete my account", () => {
 
 describe("Notifications", () => {
   const CHOICES: NoticeChoices = {
+    push_new_events: true,
+    email_new_events: true,
     push_reminders: true,
     email_reminders: false,
     push_requests: true,
@@ -416,6 +418,15 @@ describe("Notifications", () => {
     }
     expect(screen.getByText("Saved as soon as you change it.")).toBeTruthy();
     expect(screen.queryByLabelText("Messages")).toBeNull();
+  });
+
+  it("says what New events sends, and saves its switches", async () => {
+    await render(<Notifications />);
+    expect(
+      await screen.findByText("When someone adds an event to one of your groups. If you get the notification, you don’t get the email."),
+    ).toBeTruthy();
+    await fireEvent(screen.getByLabelText("New events, Push"), "valueChange", !CHOICES.push_new_events);
+    expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "push_new_events", !CHOICES.push_new_events);
   });
 
   it("shows the switches when this phone can't be paused", async () => {

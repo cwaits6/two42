@@ -18,13 +18,14 @@ sources:
   - "lib/email/queue.ts"
   - "lib/email/eventNotice.ts"
   - "supabase/functions/_shared/email-queue.ts"
+  - "supabase/functions/_shared/event-invitations.ts"
 ---
 
 ## Who sends what
 
 Two senders are involved.
 
-- **Resend**, from the app and the edge functions: invites, setup links, approvals, announcements, serving emails, Supper club emails, event and serving reminders, answers to an event for its hosts, messages from an event's hosts, notices of a changed, cancelled, restored or deleted event, and the email to church admins when a message is reported.
+- **Resend**, from the app and the edge functions: invites, setup links, approvals, announcements, serving emails, Supper club emails, event and serving reminders, invitations to a new event, answers to an event for its hosts, messages from an event's hosts, notices of a changed, cancelled, restored or deleted event, and the email to church admins when a message is reported.
 
   A host's message goes from the same address as the rest, with the host's own email address as its reply address.
 - **Supabase Auth**, through the SMTP sender configured in the Supabase dashboard: password-reset and email-change emails, in the templates from `supabase/templates/`. See [Configure Supabase Auth](/docs/run/deploy#configure-supabase-auth).
@@ -74,7 +75,7 @@ Resend limits how many requests a second an account can send. When it answers th
 
 Every church sends through the one Resend account, so the limit is your Resend plan's: how many emails the account sends a day and a month. Resend's free plan allows 100 a day and 3,000 a month; check [Resend's pricing](https://resend.com/pricing) for current limits. The daily quota resets at midnight UTC. There is nothing to set in two42, and a bigger plan needs no change.
 
-Resend doesn't hold an email it refuses for its quota, so two42 keeps it in a queue instead. Once Resend refuses one email, the server or job run that sent it puts its later emails straight into the queue until the next reset at midnight UTC. That covers every email two42 sends through Resend: announcements, invites, setup links, serving and Supper club emails, message report emails, the emails to hosts about answers, messages from an event's hosts, notices about a changed event, and the event, serving and Supper club reminders. The `send-announcement-pushes` job sends what is waiting, oldest first, every 5 minutes after the reset. An event email that no longer applies is deleted instead, such as a request to answer for someone who has answered since, or an email to someone who no longer hosts the event. When the monthly quota is used up, it tries again after each daily reset until the plan's month starts over. See [send-announcement-pushes](/docs/run/edge-functions#send-announcement-pushes).
+Resend doesn't hold an email it refuses for its quota, so two42 keeps it in a queue instead. Once Resend refuses one email, the server or job run that sent it puts its later emails straight into the queue until the next reset at midnight UTC. That covers every email two42 sends through Resend: announcements, invites, setup links, serving and Supper club emails, message report emails, the emails to hosts about answers, messages from an event's hosts, notices about a changed event, and the event, serving and Supper club reminders. The `send-announcement-pushes` job sends what is waiting, oldest first, every 5 minutes after the reset. An invitation to a new event waits too, but not in the queue: the job keeps who is still owed the email, and after the reset builds it from the event as it is then, so it shows a new time or location. It isn't sent once the event has started, or when the event was cancelled or deleted while it waited. Its push goes at once, whatever the quota. An event email that no longer applies is deleted instead, such as a request to answer for someone who has answered since, or an email to someone who no longer hosts the event. When the monthly quota is used up, it tries again after each daily reset until the plan's month starts over. See [send-announcement-pushes](/docs/run/edge-functions#send-announcement-pushes).
 
 A church whose **Invite links** setting is **Ask a church admin first** sends no email when someone new opens a group's invite link: the page says "Request sent", and the setup email goes out when a church admin approves the request. Someone a church admin has already approved, who hasn't set up their account yet, gets their setup email again instead. See [Invite links](/docs/administer/invite-links#choose-what-a-link-does-for-someone-new).
 

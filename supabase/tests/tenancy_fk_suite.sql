@@ -94,6 +94,10 @@ begin
     values (org_b, v, 0, current_date, now(), owner_b, gen_random_uuid(), 'everyone', 'B message') returning id into v;
   perform set_config('fk.message_b', v::text, true);
   v := current_setting('fk.event_b')::uuid;
+  insert into public.event_invitations (org_id, event_id) values (org_b, v), (org_a, current_setting('fk.event_a')::uuid);
+  insert into public.events (org_id, group_id, title, start_time) values (org_b, grp_b, 'B event, not told', now()) returning id into v;
+  perform set_config('fk.event_b_untold', v::text, true);
+  v := current_setting('fk.event_b')::uuid;
   insert into public.event_questions (org_id, event_id, kind, prompt, position) values (org_b, v, 'choice', 'B meal', 1) returning id into v;
   perform set_config('fk.question_b', v::text, true);
   insert into public.event_question_choices (org_id, question_id, label, position) values (org_b, v, 'B chicken', 1) returning id into v;
@@ -138,6 +142,11 @@ from (values
     format('%L, 0, current_date, now(), %L, gen_random_uuid(), ''going'', ''m''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
   ('event_message_readers', 'message_id, reader_id, is_own',
     format('%L, %L, true', current_setting('fk.message_b'), current_setting('fk.owner_a')), 'message'),
+  ('event_invitations', 'event_id', format('%L', current_setting('fk.event_b_untold')), 'event'),
+  ('event_invitation_people', 'event_id, profile_id',
+    format('%L, %L', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'invitation'),
+  ('event_invitation_people', 'event_id, profile_id',
+    format('%L, %L', current_setting('fk.event_a'), current_setting('fk.owner_b')), 'person'),
   ('event_answer_notes', 'event_id, occurrence_date, profile_id, note',
     format('%L, current_date, %L, ''n''', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'event'),
   ('event_short_answers', 'event_id, question_id, occurrence_date, profile_id, answer',

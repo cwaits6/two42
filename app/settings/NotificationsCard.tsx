@@ -66,7 +66,10 @@ export function NotificationsCard({ userId, initial }: NotificationsCardProps) {
   const rows = (notices: readonly NoticeRow[]) =>
     notices.map((row) => (
       <li key={row.label} className={`${COLUMNS} py-2`}>
-        <span className="text-base font-semibold text-foreground">{row.label}</span>
+        <span>
+          <span className="block text-base font-semibold text-foreground">{row.label}</span>
+          {row.help && <span className="block max-w-prose text-base text-muted-foreground">{row.help}</span>}
+        </span>
         {control(row, "Push", row.push)}
         {control(row, "Email", row.email)}
       </li>

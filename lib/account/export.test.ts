@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import { testKeys } from "@/lib/prayer/testKeys";
+import { NOTICE_COLUMNS } from "@/lib/notifications/choices";
 import { fakeService, type Tables } from "./fakeServiceTestHelpers";
 
 const createServiceClient = vi.fn();
@@ -157,7 +158,7 @@ function setup() {
     notification_choices: [
       { org_id: ORG, profile_id: "ben", push_reminders: false },
       { org_id: OTHER_ORG, profile_id: "ada", push_reminders: false },
-      { org_id: ORG, profile_id: "ada", push_reminders: true },
+      { org_id: ORG, profile_id: "ada", push_reminders: true, push_new_events: false, email_new_events: true },
     ],
     serving_signup_attendees: [
       { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { group_id: "g-grace", name: "Set-up" } } },
@@ -366,7 +367,9 @@ describe("buildAccountExport", () => {
   it("includes which notices they want, by push and by email", async () => {
   setup();
   const file = await buildAccountExport(ORG, "ada");
-  expect(file?.notification_choices).toMatchObject({ push_reminders: true });
+  expect(file?.notification_choices).toMatchObject({ push_reminders: true, push_new_events: false, email_new_events: true });
+  // The download reads the columns the Settings rows read, so a new row is in it.
+  expect(NOTICE_COLUMNS.split(", ")).toEqual(expect.arrayContaining(["push_new_events", "email_new_events"]));
 });
 
 it("includes their anonymous prayer requests, found by the hash and opened, newest first", async () => {

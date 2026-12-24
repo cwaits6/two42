@@ -59,7 +59,7 @@ describe("the demo's event hosts", () => {
 
   it("record who added an event as its maker", async () => {
     const { events, makers, hosts } = demo();
-    const added = await createDemoEventWrites(events, makers).addEvent(viewer, { groupId: "g1", name: "Group" }, { title: "Supper", group_id: "g1", start_time: "2027-03-10T15:00:00.000Z" } as NewEvent, []);
+    const added = await createDemoEventWrites(events, makers).addEvent(viewer, { groupId: "g1", name: "Group" }, { title: "Supper", group_id: "g1", start_time: "2027-03-10T15:00:00.000Z" } as NewEvent, [], true);
     if (!added.ok) throw new Error("not added");
     expect((await hosts.eventHosts(viewer, "g1", added.id)).maker?.id).toBe("mia");
   });

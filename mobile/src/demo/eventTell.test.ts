@@ -28,7 +28,7 @@ describe("telling people in the demo", () => {
     const change = (over: Partial<Event>) => backend.checkTell(zoe, { action: "change", eventId: CANOE, change: over });
     expect(await change({ location: "North landing" })).toBe("ask");
     expect(await change({ title: "Canoe day", location: canoe.location })).toBe("none");
-    const added = await backend.addEvent(zoe, group, { title: "Walk", group_id: group.groupId, start_time: "2099-03-05T00:00:00.000Z" } as never, []);
+    const added = await backend.addEvent(zoe, group, { title: "Walk", group_id: group.groupId, start_time: "2099-03-05T00:00:00.000Z" } as never, [], true);
     expect(await backend.checkTell(zoe, { action: "cancel", eventId: (added as { id: string }).id })).toBe("nobody");
   });
 

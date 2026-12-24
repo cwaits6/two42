@@ -1,6 +1,6 @@
 ---
 title: Calendar
-description: See your groups' events, reply to them, see what changed or is cancelled, read notes from hosts, get reminders, and subscribe from your own calendar app.
+description: See your groups' events, hear about new ones, reply to them, see what changed or is cancelled, read notes from hosts, get reminders, and subscribe from your own calendar app.
 sources:
   - "app/calendar/**"
   - "app/g/[groupId]/calendar/**"
@@ -188,6 +188,19 @@ The answer then folds to show what you saved. Choose **Change answer** to open i
 - To clear your answer, choose **Change answer**, then the answer you gave.
 
 **Head count** shows everyone who can see the event how many adults and kids are coming, others included, such as "14 adults · 6 kids" and "Includes 3 others coming". Only your household, the group's leaders, members with **Manage calendar** and the event's hosts see your household's own numbers.
+
+## Hear about a new event
+
+When someone adds an event to one of your groups, they can tell the group. You then get one invitation, within about 5 minutes: a notification such as "New event: Potluck Dinner", or an email titled **New event:** with the event's name and date. The person who added the event gets none, and neither does someone who joins the group later.
+
+- It goes to your phone if you have the iPhone app with its notifications on, and you then get no email. If it can't reach your phone, you get the email. If two42 can't tell whether your phone got it, you can get both. **New events** in [Settings](/docs/use/settings#choose-your-notifications) has a **Push** and an **Email** switch for it, and both start on.
+- It gives the event, the group, the date and time, the location, the date to reply by and how the event repeats. The notification leaves out the group and how often the event repeats.
+- When the event asks for replies, the email has **Going**, **Maybe** and **Can't go**. They work as in [Answer from the email](#answer-from-the-email). When it doesn't, or the date to reply by has passed, the email has **View event** alone.
+- A repeating event sends one invitation, for its first date. The email says "Your answer is for" that date, and "You can answer the other dates on the event's page."
+- Tapping the notification opens the event's page. It saves no answer.
+- If someone in your household has no account, is in the event's group and hasn't answered, your invitation names them, such as "Sam is invited too." The email has **Answer for Sam**, which opens the page with Sam chosen under **Who is this reply for?**. Nothing is saved until you choose an answer. A person without an account gets no invitation of their own.
+
+An invitation isn't an answer. Until you answer you stay under **No reply yet**, and you can still get a [request to answer](#get-event-reminders) later. An event that is cancelled or deleted before your invitation goes sends none. An email that goes over the day's email limit goes out once the limit resets, with the event as it is then, and not after the event has started.
 
 ## When an event changes
 

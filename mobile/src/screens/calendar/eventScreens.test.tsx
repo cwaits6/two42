@@ -207,6 +207,7 @@ describe("Add event", () => {
       manager,
       expect.objectContaining({ title: "Supper", start_time: "2027-03-10T15:00:00.000Z", end_time: "2027-03-10T16:00:00.000Z", reminder_days_before: 2 }),
       [],
+      expect.any(Boolean),
     );
     expect(mockBack).toHaveBeenCalled();
   });
@@ -247,6 +248,7 @@ describe("Add event", () => {
       leader,
       expect.objectContaining({ ask_head_counts: true, allow_others: true, others_limit: 2, ask_childcare: true }),
       [],
+      expect.any(Boolean),
     );
     await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
     expect(screen.queryByLabelText("Ask for head counts")).toBeNull();
@@ -296,6 +298,7 @@ describe("Add event", () => {
       leader,
       expect.objectContaining({ recurrence_frequency: "weekly", recurrence_end_mode: "count", recurrence_count: 6 }),
       [],
+      expect.any(Boolean),
     );
   });
 
@@ -460,7 +463,7 @@ describe("Questions and food needs", () => {
     await press("Save");
     expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ ask_food_needs: true }), [
       expect.objectContaining({ kind: "short_answer", prompt: "What can you bring?", is_required: true, choices: [] }),
-    ]);
+    ], expect.any(Boolean));
   });
 
   it("marks an empty question and an empty choice, and saves nothing", async () => {
@@ -579,7 +582,7 @@ describe("Let the group see who's coming", () => {
     await fireEvent(field()!, "valueChange", false);
     await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
     await fireEvent.press(screen.getByLabelText("Save"));
-    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ show_attendee_list: false }), []);
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ show_attendee_list: false }), [], expect.any(Boolean));
   });
 
   it("gives way to one whole-event line on a moved date, which saves none", async () => {
@@ -612,7 +615,7 @@ describe("Chat for this event", () => {
     expect(screen.getByText(/It closes 7 days after the event\. Turning it off hides the chat/)).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
     await fireEvent.press(screen.getByLabelText("Save"));
-    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ chat_enabled: true }), []);
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ chat_enabled: true }), [], expect.any(Boolean));
   });
 
   it("goes with Ask for RSVPs or Repeats, and with Messages off for the church", async () => {
@@ -1150,5 +1153,55 @@ describe("Telling people about a change", () => {
     await save();
     expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).not.toHaveProperty("end_time");
     expect(backend.checkTell).not.toHaveBeenCalled();
+  });
+});
+
+describe("Tell the group", () => {
+  const told = () => jest.mocked(backend.addEvent).mock.calls[0][4];
+  const save = async () => {
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+  };
+
+  beforeEach(() => jest.spyOn(Date, "now").mockReturnValue(new Date("2027-03-01T12:00:00Z").getTime()));
+
+  it("starts on for a one-time event and says who is told", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
+    expect(screen.getByText("Members of Tuesday group get one notification or email about this event.")).toBeTruthy();
+    await save();
+    expect(told()).toBe(true);
+  });
+
+  it("tells nobody once it is turned off", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Tell the group"), "valueChange", false);
+    expect(screen.getByText("Nobody is told about this event.")).toBeTruthy();
+    await save();
+    expect(told()).toBe(false);
+  });
+
+  it("starts off for an event that repeats weekly, and keeps a choice made before that", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent(screen.getByLabelText("Tell the group"), "valueChange", true);
+    await save();
+    expect(told()).toBe(true);
+  });
+
+  it("is off and can't be used for an event that has already started", async () => {
+    await open(leader, { groupId: "g1", date: "2027-02-10" });
+    const row = screen.getByTestId("tell-group-switch");
+    expect(row.props.value).toBe(false);
+    expect(row.props.disabled).toBe(true);
+    expect(screen.getByText("This event has already started, so nobody is told.")).toBeTruthy();
+    await save();
+    expect(told()).toBe(false);
+  });
+
+  it("isn't on the form that changes an event", async () => {
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    expect(screen.queryByLabelText("Tell the group")).toBeNull();
   });
 });

@@ -34,6 +34,8 @@ export type DemoSelf = {
 
 /** What a new member starts with. */
 const STARTING: NoticeChoices = {
+  push_new_events: true,
+  email_new_events: true,
   push_reminders: true,
   email_reminders: false,
   push_requests: true,

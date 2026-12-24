@@ -41,20 +41,23 @@ export function NoticeRows({
     </View>
   );
   const rows = (notices: readonly NoticeRow[]) =>
-    notices.map((row) => (
-      <View key={row.label} style={styles.row}>
-        <View style={styles.text}>
-          <Text variant="bodyStrong">{row.label}</Text>
-          {DETAILS[row.label] ? (
-            <Text variant="caption" color={colors.muted}>
-              {DETAILS[row.label]}
-            </Text>
-          ) : null}
+    notices.map((row) => {
+      const detail = row.help ?? DETAILS[row.label];
+      return (
+        <View key={row.label} style={styles.row}>
+          <View style={styles.text}>
+            <Text variant="bodyStrong">{row.label}</Text>
+            {detail ? (
+              <Text variant="caption" color={colors.muted}>
+                {curly(detail)}
+              </Text>
+            ) : null}
+          </View>
+          {control(row, "Push", row.push)}
+          {control(row, "Email", row.email)}
         </View>
-        {control(row, "Push", row.push)}
-        {control(row, "Email", row.email)}
-      </View>
-    ));
+      );
+    });
   return (
     <View style={styles.table}>
       <View style={styles.row}>

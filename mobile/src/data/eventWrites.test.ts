@@ -16,7 +16,7 @@ const newEvent = { id: "e9", title: "Supper", group_id: "g1", start_time: "2027-
 describe("adding an event", () => {
   it("adds it to the group's earliest calendar, as the member", async () => {
     const { client, queries, rpcs } = recordingClient({ event_calendars: ok({ id: "cal1" }) });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [])).toEqual({ ok: true, id: "e9" });
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [], false)).toEqual({ ok: true, id: "e9" });
     expect(queries.event_calendars[0]).toEqual([
       ["select", "id"],
       ["eq", "org_id", "o1"],
@@ -27,13 +27,13 @@ describe("adding an event", () => {
       ["maybeSingle"],
     ]);
     expect(rpcs).toEqual([
-      ["event_add", { _event: { ...newEvent, group_id: "g1", calendar_id: "cal1", created_by: "u1" }, _questions: [] }],
+      ["event_add_and_tell", { _event: { ...newEvent, group_id: "g1", calendar_id: "cal1", created_by: "u1" }, _questions: [], _tell_group: false }],
     ]);
   });
 
   it("adds the calendar first for a group that has none", async () => {
     const { client, queries, rpcs } = recordingClient({ event_calendars: [ok(null), ok({ id: "cal2" })] });
-    await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, []);
+    await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [], false);
     expect(queries.event_calendars[1]).toEqual([
       ["insert", { org_id: "o1", group_id: "g1", name: "Tuesday group", color: "#B85C38" }],
       ["select", "id"],
@@ -44,7 +44,7 @@ describe("adding an event", () => {
 
   it("adds nothing when the calendar couldn't be looked up, so no second one is made", async () => {
     const { client, queries, rpcs } = recordingClient({ event_calendars: refused });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [])).toEqual({
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [], false)).toEqual({
       ok: false,
       message: "Couldn't add the event. Try again.",
     });
@@ -53,8 +53,8 @@ describe("adding an event", () => {
   });
 
   it("says so when the add is refused, with nothing left to take back", async () => {
-    const { client, queries } = recordingClient({ event_calendars: ok({ id: "cal1" }) }, { rpc: { event_add: refused } });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [])).toEqual({
+    const { client, queries } = recordingClient({ event_calendars: ok({ id: "cal1" }) }, { rpc: { event_add_and_tell: refused } });
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [], false)).toEqual({
       ok: false,
       message: "Couldn't add the event. Try again.",
     });
@@ -69,8 +69,8 @@ describe("an event's questions", () => {
 
   it("adds a new event and its questions in one call", async () => {
     const { client, rpcs } = recordingClient({ event_calendars: ok({ id: "cal1" }) });
-    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [question])).toEqual({ ok: true, id: "e9" });
-    expect(rpcs).toEqual([["event_add", { _event: expect.objectContaining({ id: "e9" }), _questions: [question] }]]);
+    expect(await createSupabaseEventWrites(client).addEvent(viewer, group, newEvent, [question], true)).toEqual({ ok: true, id: "e9" });
+    expect(rpcs).toEqual([["event_add_and_tell", { _event: expect.objectContaining({ id: "e9" }), _questions: [question], _tell_group: true }]]);
   });
 
   it.each([

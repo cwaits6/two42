@@ -19,6 +19,7 @@ events group-settings|mobile/src/data/eventColumns.ts
 events group-settings|mobile/src/shared/eventReminders.ts
 events group-settings|mobile/src/shared/eventReminderSchedule.ts
 events|mobile/src/shared/calendarSharing.ts
+events|mobile/src/shared/tellGroup.ts
 events|mobile/src/shared/eventTimes.ts
 events|mobile/src/shared/meetingFields.ts
 events|mobile/src/shared/datetimeLocal.ts

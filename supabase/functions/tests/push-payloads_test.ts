@@ -7,6 +7,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import payloads from "../../../mobile/src/push/payloads.json" with { type: "json" };
 import { announcementNotice } from "../_shared/announcement-pushes.ts";
 import { type ClaimedHost, eachNotices, netAnswers } from "../_shared/event-answer-notices.ts";
+import { invitationPush } from "../_shared/event-invitations.ts";
 import { eventPushNotice } from "../_shared/event-reminders.ts";
 import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
@@ -62,6 +63,29 @@ Deno.test("an event reminder carries the example event_reminder payload", () => 
     "America/Chicago",
   );
   assertEquals<unknown>(notice.data, example);
+});
+
+Deno.test("an invitation to a new event carries the payload installed apps open the event page for, and no answer", () => {
+  const event = {
+    id: aboutEvent.eventId,
+    group_id: aboutEvent.groupId,
+    group_name: "Young families",
+    title: "Bible study",
+    location: null,
+    starts_at: aboutEvent.occurrence,
+    date_event_id: null,
+    asks: true,
+    reply_by: null,
+    recurrence_frequency: "monthly",
+    recurrence_interval: 1,
+  };
+  const person = {
+    profile_id: "ann", email: null, first_name: null, preferred_name: null, push_on: true, email_on: true, can_push: true, waited: false, about: [],
+  };
+  assertEquals<unknown>(invitationPush(event, person, "America/Chicago").data, aboutEvent);
+  // Without the date for an event that does not repeat, which no app version needs to open the page.
+  const single = Object.fromEntries(Object.entries(aboutEvent).filter(([field]) => field !== "occurrence"));
+  assertEquals<unknown>(invitationPush({ ...event, recurrence_frequency: null }, person, "America/Chicago").data, single);
 });
 
 Deno.test("a moved-in notice carries the payload installed apps open the event page for", () => {

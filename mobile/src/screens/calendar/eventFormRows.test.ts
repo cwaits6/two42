@@ -74,6 +74,7 @@ describe("Add event's starting values", () => {
     expect(values.rsvp).toBe(true);
     expect(values.showOnHome).toBe(true);
     expect(values.ownSharing).toBeNull();
+    expect(values.tellGroup).toBeNull();
   });
 
   it("starts at 9:00 on a date it was opened for", () => {

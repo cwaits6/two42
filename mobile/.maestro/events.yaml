@@ -1,7 +1,7 @@
 # Signs in to the demo build as EMAIL and takes a screenshot of Calendar and an
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
 # button and no event actions. A leader and the church admin lead the group
-# the app opens on, so they add an event, edit its title from the event's
+# the app opens on, so they add an event, with Tell the group on as it starts, edit its title from the event's
 # menu, add a co-host there and remove them, keep who's coming from the group,
 # which a host still sees in full, choose when to be told about its answers, and
 # delete the event again, with a screenshot of the form, the menu, the co-hosts,
@@ -71,6 +71,15 @@ appId: app.two42.mobile
       - tapOn:
           id: "event-ask-head-counts"
       - assertNotVisible: "Allow others coming"
+      - scrollUntilVisible:
+          element:
+            id: "tell-group-switch"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Members of .* get one notification or email about this event."
+      - takeScreenshot: ${SHOT}-2-add-event-tell-group
       - scrollUntilVisible:
           element:
             id: "event-title"

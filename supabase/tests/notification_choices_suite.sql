@@ -57,6 +57,12 @@ create function pg_temp.choices(_who text) returns text language sql stable as $
   from public.notification_choices where profile_id = pg_temp.id(_who);
 $$;
 
+-- Push then Email for New events.
+create function pg_temp.new_events(_who text) returns text language sql stable as $$
+  select concat(push_new_events::int, email_new_events::int)
+  from public.notification_choices where profile_id = pg_temp.id(_who);
+$$;
+
 -- What an installed app version sees: the email switch, then each phone's two.
 create function pg_temp.old_switches(_who text) returns text language sql stable as $$
   select concat_ws(' ', p.email_event_reminders::int,
@@ -85,6 +91,22 @@ select is(pg_temp.run_as('ann', format('update public.notification_choices set p
 select is(pg_temp.run_as('ann', format('delete from public.notification_choices where profile_id = %L', pg_temp.id('ann'))), '42501', 'or deleted');
 select is(pg_temp.run_as('ann', format('insert into public.notification_choices (profile_id) values (%L)', pg_temp.id('ann'))), '42501', 'or made by hand');
 select ok(not has_table_privilege('anon', 'public.notification_choices', 'select'), 'no one signed out reads any');
+
+-- ── New events: the person's own, and apart from the event switches ─────────
+select is(pg_temp.new_events('ann') || ' ' || pg_temp.new_events('bob'), '11 11', 'Push and Email for New events start on');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_new_events = false where profile_id = %L', pg_temp.id('bob'))), '1', 'a person turns Push for New events off');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set email_new_events = false where profile_id = %L', pg_temp.id('bob'))), '0', 'their household changes neither');
+select is(pg_temp.run_as('admin', format('update public.notification_choices set email_new_events = false where profile_id = %L', pg_temp.id('bob'))), '0', 'nor does a church admin');
+select is(pg_temp.run_as('far', format('update public.notification_choices set email_new_events = false where profile_id = %L', pg_temp.id('bob'))), '0', 'nor another church');
+select is(pg_temp.new_events('bob') || ' / ' || pg_temp.choices('bob') || ' / ' || pg_temp.old_switches('bob'), '01 / 11111 00110 1 / 0',
+  'only that choice moved: the event switches and what an installed app sees are as they were');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_requests = false, email_changes = false where profile_id = %L', pg_temp.id('bob'))), '1', 'an event switch of each channel goes off');
+select is(pg_temp.new_events('bob'), '01', 'and New events stays as it was');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_requests = true, email_changes = true, email_new_events = false where profile_id = %L', pg_temp.id('bob'))), '1', 'Email for New events goes off too');
+select is(pg_temp.phone('bob', 'b0'), '1', 'a phone registers');
+select is(pg_temp.new_events('bob'), '00', 'which changes neither choice');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_new_events = true, email_new_events = true where profile_id = %L', pg_temp.id('bob'))), '1', 'both go back on');
+delete from public.push_devices where profile_id = pg_temp.id('bob');
 
 -- ── A new choice reaches the old switches, on every phone ───────────────────
 select is(pg_temp.phone('bob', 'b1') || pg_temp.phone('bob', 'b2'), '11', 'bob has two phones');
@@ -144,6 +166,20 @@ select is(
   (select string_agg(concat(email_group_announcements::int, email_supper_club::int), ' ' order by email)
      from public.profiles where id in (pg_temp.id('ann'), pg_temp.id('bob'))), '01 00',
   'the email choices for announcements and Supper club keep their values');
+
+-- New events starts off for a channel only when all five of its event switches are off.
+do $$ begin perform private.notification_new_events_backfill(); end $$;
+select is(pg_temp.new_events('ann'), '10', 'every event email started off: Email for New events starts off');
+select is(pg_temp.new_events('bob'), '01', 'every event push started off: Push for New events starts off, for every phone');
+select is(pg_temp.new_events('cam') || ' ' || pg_temp.new_events('admin') || ' ' || pg_temp.new_events('dot'), '11 11 11',
+  'everyone else starts with both on, with Email for Reminders off as it is for all');
+update public.notification_choices set email_changes = false, email_host_messages = false, push_reminders = false where profile_id = pg_temp.id('cam');
+update public.notification_choices set push_reminders = false, push_requests = false, push_changes = false, push_host_messages = false, push_answers = false
+  where profile_id = pg_temp.id('admin');
+do $$ begin perform private.notification_new_events_backfill(); end $$;
+select is(pg_temp.new_events('cam'), '10', 'all five event emails turned off by hand: Email starts off, and one push off does not count');
+select is(pg_temp.new_events('admin'), '01', 'all five event pushes turned off by hand: Push starts off');
+select is(pg_temp.new_events('ann') || ' ' || pg_temp.new_events('bob'), '10 01', 'a second run changes nobody');
 
 -- ── Gone with the person ────────────────────────────────────────────────────
 do $$ begin
