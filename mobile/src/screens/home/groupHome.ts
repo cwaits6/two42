@@ -17,7 +17,7 @@ import { opensForm, withGoingPicked } from "@/shared/questions";
 import { expandUpcomingEvents } from "@/shared/recurrence";
 import { isWaiting, replyFor, replyKey, type ReplyKey, type ReplyRow } from "@/shared/replies";
 import { dateSpots, placeLines, replyRules, type DateSpots, type PlaceLines, type SpotsRead } from "@/shared/spots";
-import { dayKey, formatEventTime, formatInZone, zoned } from "@/shared/zone";
+import { dayKey, formatEventTime, formatInZone, localToUTCISO, zoned } from "@/shared/zone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -168,10 +168,15 @@ function occurrenceOpen(groupId: string, e: Event): HomeOpen {
   return { app: occurrencePath(groupId, e) };
 }
 
+/** The day a date saved on its own was moved from, at some time on it, or null when its row does not say. */
+function movedFrom(row: Event, zone: string): string | null {
+  return row.series_home_date ? localToUTCISO(`${row.series_home_date}T12:00`, zone) : row.series_occurrence_date;
+}
+
 /** The anchor's time of day on the exception's own date, as an instant. */
 function originalStart(row: Event, anchor: Event, zone: string): DateTime {
   const seriesTime = zoned(anchor.start_time, zone);
-  return zoned(row.series_occurrence_date ?? row.start_time, zone).set({
+  return zoned(movedFrom(row, zone) ?? row.start_time, zone).set({
     hour: seriesTime.hour,
     minute: seriesTime.minute,
     second: seriesTime.second,
@@ -258,16 +263,17 @@ export function dateNotices(events: Event[], ctx: HomeContext, removals: readonl
       continue;
     }
 
-    if (!anchor || !row.series_occurrence_date) continue;
+    const from = movedFrom(row, zone);
+    if (!anchor || !from) continue;
     const detail = movedDetail(row, anchor, zone);
     if (!detail) continue;
-    if (!inNextWeek(row.start_time, now) && !inNextWeek(row.series_occurrence_date, now)) continue;
+    if (!inNextWeek(row.start_time, now) && !inNextWeek(from, now)) continue;
     dated.push({
-      at: new Date(row.series_occurrence_date).getTime(),
+      at: new Date(from).getTime(),
       notice: {
         kind: "moved",
         key: row.id,
-        title: `${title} on ${monthDay(row.series_occurrence_date, zone)} moves`,
+        title: `${title} on ${monthDay(from, zone)} moves`,
         detail,
         open: occurrenceOpen(groupId, row),
       },

@@ -41,6 +41,7 @@ const series: EditableEvent = {
   recurrence_until: null,
   series_id: null,
   series_occurrence_date: null,
+  series_home_date: null,
   ...NOT_CANCELLED,
   meeting_url: "https://example.zoom.us/j/1",
   meeting_id: null,

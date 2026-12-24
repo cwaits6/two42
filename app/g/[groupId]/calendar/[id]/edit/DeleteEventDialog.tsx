@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { TellPeople } from "@/components/events/TellPeople";
+import { useTell } from "@/components/events/useTell";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { Tell, TellQuestion } from "@/lib/events/tell";
+
+type DeleteSubject = Pick<TellQuestion, "eventId" | "date">;
 
 interface DeleteEventDialogProps {
   open: boolean;
@@ -18,8 +23,12 @@ interface DeleteEventDialogProps {
   series: { upcomingCount: number | null } | null;
   /** The date the form was opened for, when it was opened for one date of a repeating event. */
   occurrenceLabel: string | null;
-  onDeleteDate: () => Promise<void>;
-  onDeleteAll: () => Promise<void>;
+  /** What each question deletes, to know whom it could tell. */
+  dateSubject: DeleteSubject;
+  allSubject: DeleteSubject;
+  /** `tell` is null when nobody is told. */
+  onDeleteDate: (tell: Tell | null) => Promise<void>;
+  onDeleteAll: (tell: Tell | null) => Promise<void>;
 }
 
 function everyDateText(upcomingCount: number | null): string {
@@ -37,12 +46,14 @@ function everyDateText(upcomingCount: number | null): string {
 // succeeds, a failed action leaves it open, and Escape and the overlay are
 // ignored while the action runs. A repeating event opened for one date first
 // asks which dates are meant; "All dates" then shows the every-date
-// confirmation before anything is deleted.
+// confirmation before anything is deleted, with the same choice to tell people.
 export function DeleteEventDialog({
   open,
   onOpenChange,
   series,
   occurrenceLabel,
+  dateSubject,
+  allSubject,
   onDeleteDate,
   onDeleteAll,
 }: DeleteEventDialogProps) {
@@ -52,10 +63,12 @@ export function DeleteEventDialog({
   const choosing = series !== null && occurrenceLabel !== null && !confirmingAll;
   const everyDate = series !== null && !choosing;
 
-  async function run(action: () => Promise<void>) {
+  const telling = useTell(open ? { action: "delete", ...(choosing ? dateSubject : allSubject) } : null);
+
+  async function run(action: (tell: Tell | null) => Promise<void>) {
     setPending(true);
     try {
-      await action();
+      await action(telling.tell());
     } finally {
       setPending(false);
     }
@@ -69,7 +82,7 @@ export function DeleteEventDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {choosing ? "Delete which dates?" : everyDate ? "Delete every date?" : "Delete this event?"}
@@ -82,6 +95,7 @@ export function DeleteEventDialog({
                 : "This can't be undone."}
           </DialogDescription>
         </DialogHeader>
+        <TellPeople check={telling.check} choice={telling.choice} onChange={telling.setChoice} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={pending}>
             Cancel
@@ -91,12 +105,12 @@ export function DeleteEventDialog({
               <Button variant="outline" onClick={() => setConfirmingAll(true)} disabled={pending}>
                 All dates
               </Button>
-              <Button variant="destructive" onClick={() => run(onDeleteDate)} disabled={pending}>
+              <Button variant="destructive" onClick={() => run(onDeleteDate)} disabled={pending || telling.isHeld}>
                 {pending ? "Deleting…" : "This date only"}
               </Button>
             </>
           ) : (
-            <Button variant="destructive" onClick={() => run(onDeleteAll)} disabled={pending}>
+            <Button variant="destructive" onClick={() => run(onDeleteAll)} disabled={pending || telling.isHeld}>
               {pending ? "Deleting…" : everyDate ? "Delete all dates" : "Delete event"}
             </Button>
           )}

@@ -20,6 +20,7 @@ let targets: ("event" | "date" | "series")[] = [];
 let writeError: { code: string } | null = null;
 let stored: object | null = null;
 const said = vi.fn();
+const warned = vi.fn();
 const replace = vi.fn();
 const push = vi.fn();
 /** The rows an update lands on; none is a failed save. */
@@ -32,11 +33,13 @@ let section: SectionProps | null = null;
 
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
+const { checkTell, actAndTell } = vi.hoisted(() => ({ checkTell: vi.fn(), actAndTell: vi.fn() }));
+vi.mock("@/lib/events/tellActions", () => ({ checkTell, actAndTell }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace, refresh }),
   useSearchParams: () => search,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (line: string) => said(line), info: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (line: string) => said(line), info: vi.fn(), warning: (line: string) => warned(line) } }));
 vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
 vi.mock("@/components/events/LocationInput", () => ({
   LocationInput: ({ id, name }: { id: string; name: string }) => createElement("input", { id, name }),
@@ -54,8 +57,8 @@ vi.mock("./CoHostsSection", () => ({
   },
 }));
 vi.mock("./DeleteEventDialog", () => ({
-  DeleteEventDialog: ({ onDeleteAll }: { onDeleteAll: () => Promise<void> }) =>
-    createElement("button", { type: "button", id: "confirm-delete", onClick: () => onDeleteAll() }),
+  DeleteEventDialog: ({ onDeleteAll }: { onDeleteAll: (tell: null) => Promise<void> }) =>
+    createElement("button", { type: "button", id: "confirm-delete", onClick: () => onDeleteAll(null) }),
 }));
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 vi.mock("@/lib/supabase/client", () => {
@@ -129,6 +132,9 @@ beforeEach(() => {
   said.mockReset();
   replace.mockReset();
   push.mockReset();
+  warned.mockReset();
+  checkTell.mockReset().mockResolvedValue("nobody");
+  actAndTell.mockReset().mockResolvedValue({ ok: true, missed: false });
   order = [];
   targets = [];
   writeError = null;
@@ -388,6 +394,114 @@ describe("EditEventForm on every date of a repeating event", () => {
     const row = update.mock.calls[0][0] as Record<string, unknown>;
     expect(row).not.toHaveProperty("start_time");
     expect(row).not.toHaveProperty("end_time");
+  });
+});
+
+describe("EditEventForm asking whether to tell people", () => {
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const press = (label: string) =>
+    act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  const set = (container: HTMLElement, id: string, value: string) =>
+    act(async () => type(container.querySelector<HTMLInputElement>(`#${id}`)!, value));
+  const MEAL: EventQuestion = { id: "q1", kind: "choice", prompt: "Meal", is_required: false, choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }] };
+
+  beforeEach(() => {
+    checkTell.mockResolvedValue("ask");
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+  });
+
+  it("asks before it saves anything, the questions included, and closing keeps the form", async () => {
+    const { container, submit } = await mount({ ...series, is_rsvp_enabled: true } as Event, true, { asked: [MEAL], answeredIds: [] });
+    await set(container, "q1", "Dinner");
+    await set(container, "start_time", "2027-03-17T18:00");
+    await submit();
+    expect(dialog().textContent).toContain("Tell people about this change?");
+    expect(checkTell.mock.calls[0][1]).toMatchObject({ action: "change", eventId: "e1", date: null, change: { start_time: "2027-03-04T00:00:00.000Z" } });
+    await press("Keep editing");
+    expect(order).toEqual([]);
+    expect(update).not.toHaveBeenCalled();
+    expect(actAndTell).not.toHaveBeenCalled();
+    expect(container.querySelector<HTMLInputElement>("#start_time")!.value).toBe("2027-03-17T18:00");
+  });
+
+  it("saves and tells people with the note, and goes on as any save does", async () => {
+    const { container, submit } = await mount(series);
+    await set(container, "start_time", "2027-03-17T18:00");
+    await submit();
+    const note = dialog().querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, " Bring a coat ");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save changes");
+    expect(actAndTell).toHaveBeenCalledExactlyOnceWith(
+      { action: "change", eventId: "e1", date: null, change: expect.objectContaining({ title: "Supper", start_time: "2027-03-04T00:00:00.000Z" }) },
+      { note: "Bring a coat", requestId: expect.any(String) },
+    );
+    expect(update).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenLastCalledWith("/g/g1/calendar/e1?occurrence=2027-03-17T23%3A00%3A00.000Z");
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  it("names the day of the one date it saves", async () => {
+    const { container, submit } = await mount(series);
+    await pickScope(container, "This date only");
+    await set(container, "end_time", "2027-03-17T21:00");
+    await submit();
+    actAndTell.mockResolvedValue({ ok: true, missed: true });
+    await press("Save changes");
+    expect(actAndTell.mock.calls[0][0]).toMatchObject({ eventId: "e1", date: "2027-03-17", change: { end_time: "2027-03-18T02:00:00.000Z" } });
+    expect(insert).not.toHaveBeenCalled();
+    expect(warned).toHaveBeenCalledWith("Saved, but some people weren't told.");
+  });
+
+  it("saves as before with the choice off", async () => {
+    const { container, submit } = await mount(series);
+    await set(container, "start_time", "2027-03-17T18:00");
+    await submit();
+    await act(async () => dialog().querySelector<HTMLElement>('[role="switch"]')!.click());
+    await press("Save changes");
+    expect(actAndTell).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it("asks nothing when the start, the end and the location stay, or nobody could be told", async () => {
+    const plain = await mount({ ...series, end_time: null });
+    await set(plain.container, "title", "Supper outside");
+    await plain.submit();
+    expect(checkTell).not.toHaveBeenCalled();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("end_time");
+    checkTell.mockResolvedValue("nobody");
+    await set(plain.container, "start_time", "2027-03-17T18:00");
+    await plain.submit();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(actAndTell).not.toHaveBeenCalled();
+  });
+
+  it("holds a note that is too long, and keeps the question open when the save fails", async () => {
+    const { container, submit } = await mount(series);
+    await set(container, "start_time", "2027-03-17T18:00");
+    await submit();
+    const note = dialog().querySelector("textarea")!;
+    const write = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, value);
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await write("a".repeat(501));
+    expect(dialog().textContent).toContain("Keep the note to 500 characters or fewer.");
+    await press("Save changes");
+    expect(actAndTell).not.toHaveBeenCalled();
+    await write("a".repeat(500));
+    actAndTell.mockResolvedValue({ ok: false });
+    await press("Save changes");
+    expect(said).toHaveBeenCalledOnce();
+    expect(dialog().textContent).toContain("Tell people about this change?");
+    actAndTell.mockResolvedValue({ ok: false, code: "EC003" });
+    await press("Save changes");
+    expect(said).toHaveBeenLastCalledWith("This event has started, so it can't be changed.");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
 

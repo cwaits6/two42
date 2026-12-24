@@ -12,6 +12,7 @@ import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { eventAreas } from "./eventAreas";
 import { AnswerNotices } from "./_components/AnswerNotices";
 import { HostedBy } from "./_components/HostedBy";
+import { HostNotes } from "./_components/HostNotes";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -70,6 +71,7 @@ import {
   type WaitingList,
 } from "@/lib/events/spots";
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
+import { getHostNotes } from "@/lib/events/hostNotesRead";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { getEventChatOpen } from "@/lib/messages/web";
@@ -278,6 +280,9 @@ export default async function EventDetailPage({
         displayStartTime = date.start_time;
         displayEndTime = date.end_time;
       } else {
+        // An older link to a date saved on its own, which kept its day when the event moved to others.
+        const stayed = dateAsked && rows.find((e) => e.series_home_date === day && dateState(e, e.start_time) !== "deleted");
+        if (stayed) redirect(groupPath(group.id, `/calendar/${stayed.id}`));
         if (dateAsked) notFound();
         linkReply = null;
       }
@@ -290,13 +295,16 @@ export default async function EventDetailPage({
   );
   const isCancelled = isCancelledDate(state);
 
+  const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
+
   // The event row came through RLS, so its org_id is the caller's own.
-  const [access, hosts, inChat, removals, restorable] = await Promise.all([
+  const [access, hosts, inChat, removals, restorable, hostNotes] = await Promise.all([
     getEventAccess(group, event.id),
     getEventHosts(group, event),
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
     isCancelled ? getRemovals() : [],
     isCancelled ? getCancelledEvents(group.id) : [],
+    getHostNotes(supabase, key, !!event.recurrence_frequency && !dateAsked),
   ]);
   const canManage = access !== "failed" && access.canManage;
   const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;
@@ -337,7 +345,6 @@ export default async function EventDetailPage({
   // Replies and Who's coming are for the date shown. One read holds every
   // row that can answer it; repliesForDate() keeps one per person.
   const now = new Date();
-  const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
   const takesReplies = event.is_rsvp_enabled && !!user && !isCancelled && replyOpen(now, displayStartTime, displayEndTime);
   // Who the member can answer for, themselves included, and what each has answered.
   let household: HouseholdPerson[] = [];
@@ -811,6 +818,7 @@ export default async function EventDetailPage({
               <MetaCell label="Time" value={startLabel} sub={endLabel ? `Until ${endLabel}` : null} />
               {event.location && <MetaCell label="Where" value={event.location} sub={null} />}
             </div>
+            <HostNotes notes={hostNotes} timeZone={timeZone} />
           </div>
 
           {event.description && (

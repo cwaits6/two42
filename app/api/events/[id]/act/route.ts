@@ -4,7 +4,6 @@ import { isUuid } from "@/lib/groups/active";
 import { logError } from "@/lib/log";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
-const ROUTE = "/api/events/[id]/act";
 export const maxDuration = 60;
 /** Leaves room for the receipts of the pushes before the request's own limit. */
 const ANSWER_BY_MS = 35_000;
@@ -61,7 +60,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // Before anything is saved: without the church there is nobody to send as.
   const { data: orgId, error: orgError } = await supabase.rpc("app_request_org_id");
   if (orgError || !orgId) {
-    logError("Couldn't resolve the church for an event notice", orgError ?? undefined, { route: ROUTE, step: "app_request_org_id" });
+    logError("Couldn't resolve the church for an event notice", orgError ?? undefined, { route: "/api/events/[id]/act", step: "app_request_org_id" });
     return refused(500, "Something went wrong. Try again.");
   }
 
@@ -75,7 +74,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   });
   const done = (data as { notice_id: string; is_new: boolean; asks: string | null }[] | null)?.[0];
   if (error || !done) {
-    logError("Event action with a notice failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "event_act", ids: { event: id } });
+    logError("Event action with a notice failed", error ?? { code: "no_rows" }, { route: "/api/events/[id]/act", step: "event_act", ids: { event: id } });
     if (error?.code === "42501") return refused(403, "Forbidden", error.code);
     if (error?.code === "22023") return refused(400, "The request isn't valid.", error.code);
     // The rest of what a save can be refused for, which the form has words for.
@@ -96,13 +95,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       try {
         await followUp();
       } catch (err) {
-        logError("Following up a notice about an event failed", err, { route: ROUTE, step: "follow_up", ids: { notice: done.notice_id } });
+        logError("Following up a notice about an event failed", err, { route: "/api/events/[id]/act", step: "follow_up", ids: { notice: done.notice_id } });
       }
     });
     return NextResponse.json({ ok: true, missed });
   } catch (err) {
     // The action is saved, whatever became of the notice.
-    logError("Sending a notice about an event failed", err, { route: ROUTE, step: "send", ids: { notice: done.notice_id } });
+    logError("Sending a notice about an event failed", err, { route: "/api/events/[id]/act", step: "send", ids: { notice: done.notice_id } });
     return NextResponse.json({ ok: true, missed: true });
   }
 }
@@ -112,7 +111,7 @@ async function firstResult(supabase: Awaited<ReturnType<typeof createClient>>, r
   while (Date.now() - started < ANSWER_BY_MS + 5_000) {
     const { data, error } = await supabase.rpc("event_notice_result", { _request_id: requestId });
     if (error) {
-      logError("Couldn't read what became of an event notice", error, { route: ROUTE, step: "event_notice_result" });
+      logError("Couldn't read what became of an event notice", error, { route: "/api/events/[id]/act", step: "event_notice_result" });
       return true;
     }
     const result = (data as { is_sent: boolean; missed: boolean }[] | null)?.[0];

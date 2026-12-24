@@ -140,6 +140,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
+    series_home_date: null,
     ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,

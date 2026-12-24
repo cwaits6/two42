@@ -14,7 +14,6 @@ import {
   type PushOutcome,
 } from "@/supabase/functions/_shared/expo-push";
 
-const ROUTE = "/api/events/[id]/act";
 /** Emails sent at a time; Resend's own rate limit is waited out in sendEmail(). */
 const EMAILS_AT_ONCE = 4;
 const MARK_CHUNK = 500;
@@ -80,7 +79,7 @@ export async function sendNotice(
 
   const { data, error } = await client.rpc("event_notice_outbox", { _org_id: orgId, _notice_id: noticeId });
   if (error) {
-    logError("Failed to read whom to tell about an event", error, { route: ROUTE, step: "event_notice_outbox", ids });
+    logError("Failed to read whom to tell about an event", error, { route: "/api/events/[id]/act", step: "event_notice_outbox", ids });
     return { ...nothing, missed: true };
   }
   const notice = data as unknown as Notice | null;
@@ -99,7 +98,7 @@ export async function sendNotice(
       });
       if (marked.error) {
         stored = false;
-        logError("Failed to record how a notice about an event went", marked.error, { route: ROUTE, step: "event_notice_mark", ids });
+        logError("Failed to record how a notice about an event went", marked.error, { route: "/api/events/[id]/act", step: "event_notice_mark", ids });
       }
     }
     return stored;
@@ -125,7 +124,7 @@ export async function sendNotice(
       outcomes = await pusher.pushEach(orgId, null, notices);
     } catch (err) {
       // Thrown before anything was sent: the phones could not be read.
-      logError("Pushes about an event were not sent", err, { route: ROUTE, step: "push", ids });
+      logError("Pushes about an event were not sent", err, { route: "/api/events/[id]/act", step: "push", ids });
       outcomes = readers.map(() => "unsent");
     }
     const by = (wanted: PushOutcome[]) => readers.filter((_, i) => wanted.includes(outcomes[i]));
@@ -151,10 +150,10 @@ export async function sendNotice(
           if (left() <= 0) return "failed";
           try {
             const result: SendResult = await (deps.email ?? sendEventNoticeEmail)(notice, noticeId, reader, branding!);
-            if (result.error) logError("Email about an event was not sent", result.error, { route: ROUTE, step: "email", ids });
+            if (result.error) logError("Email about an event was not sent", result.error, { route: "/api/events/[id]/act", step: "email", ids });
             return result.error ? "failed" : result.queued ? "queued" : "sent";
           } catch (err) {
-            logError("Email about an event was not sent", err, { route: ROUTE, step: "email", ids });
+            logError("Email about an event was not sent", err, { route: "/api/events/[id]/act", step: "email", ids });
             return "failed";
           }
         }),
@@ -171,7 +170,7 @@ export async function sendNotice(
   const missed = !(await emailAll(notice.readers.filter((reader) => !reached.has(reader)).filter(canEmail)));
   const finished = await client.rpc("event_notice_finish", { _org_id: orgId, _notice_id: noticeId, _missed: missed });
   if (finished.error) {
-    logError("Failed to close a notice about an event", finished.error, { route: ROUTE, step: "event_notice_finish", ids });
+    logError("Failed to close a notice about an event", finished.error, { route: "/api/events/[id]/act", step: "event_notice_finish", ids });
   }
 
   const followUp = async () => {

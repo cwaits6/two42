@@ -37,6 +37,7 @@ let supperParties: Result;
 let supperPartiesAsked: string[] | null;
 let notesOrder: unknown[] | null;
 let hostReads: Record<string, Result>;
+let hostNotes: Result;
 let permissions: string[];
 let rpcCalls: { fn: string; args: unknown }[];
 let namesAsked: string[] | null;
@@ -132,6 +133,7 @@ function rpc(fn: string, args: unknown) {
     supper_my_party_ids: supperParties,
     event_spots: spots,
     my_waiting_positions: places,
+    event_notes: hostNotes,
     ...hostReads,
   }[fn];
   if (!result) throw new Error(`unexpected rpc ${fn}`);
@@ -201,6 +203,7 @@ const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock"
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
 const { AnswerNotices } = await import("./_components/AnswerNotices");
 const { HostedBy } = await import("./_components/HostedBy");
+const { HostNotes } = await import("./_components/HostNotes");
 const { AddToCalendarButton } = await import("@/components/events/AddToCalendarButton");
 const { EventMap } = await import("@/components/events/EventMap");
 const { ChatEntry } = await import("@/components/messages/ChatEntry");
@@ -304,6 +307,7 @@ beforeEach(() => {
   places = none;
   supperParties = none;
   supperPartiesAsked = null;
+  hostNotes = none;
   hostReads = { my_household_every_date: none, event_choice_totals: none, event_food_needs: none, event_attendee_choices: none };
   permissions = [];
   rpcCalls = [];
@@ -591,6 +595,64 @@ describe("EventDetailPage hosts", () => {
   });
 });
 
+describe("EventDetailPage dates that stayed when their event moved", () => {
+  const MONDAY = new Date(Date.parse(SUNDAY) + 86400000);
+  const stayed = {
+    ...EDITED,
+    start_time: MONDAY.toISOString(),
+    series_occurrence_date: new Date(Date.parse(SUNDAY) + 28 * 365 * 86400000).toISOString(),
+    series_home_date: dayKey(MONDAY.toISOString(), "America/New_York"),
+  };
+
+  it("opens one from a link to the day it stood on, unless it was deleted or the event has a date there", async () => {
+    edited = { data: [stayed], error: null };
+    await expect(render("s1", MONDAY.toISOString())).rejects.toThrow("redirect /g/g1/calendar/x1");
+    edited = { data: [{ ...stayed, is_cancelled: true }], error: null };
+    await expect(render("s1", MONDAY.toISOString())).rejects.toThrow("not found");
+    edited = { data: [{ ...stayed, series_home_date: SUNDAY_DAY }], error: null };
+    expect(await replyProps("s1", SUNDAY)).toMatchObject({ eventId: "s1", occurrenceDate: SUNDAY_DAY });
+  });
+});
+
+describe("EventDetailPage notes from hosts", () => {
+  const NOTE = { id: "n1", note: "Park behind", told_at: UPCOMING, first_name: "Ruth", last_name: null, preferred_name: null, suffix: null };
+  const asked = () => rpcCalls.find(({ fn }) => fn === "event_notes")?.args;
+  const notesIn = (elements: ReactElement[]) => elements.find((e) => e.type === HostNotes)?.props as { notes: unknown[] | null } | undefined;
+
+  it("shows them with the details, above About, on a cancelled event too", async () => {
+    hostNotes = { data: [NOTE], error: null };
+    for (const over of [{}, { is_cancelled: true, date_cancelled_at: UPCOMING }]) {
+      events.e1 = { ...EVENT, description: "Bring a dish", ...over };
+      const elements = await render();
+      const details = elements.find((e) => (e.props as { className?: string }).className?.includes("[grid-area:details]"))!;
+      expect(notesIn(flatten(details))?.notes).toEqual([NOTE]);
+      const about = elements.findIndex((e) => (e.props as { className?: string }).className?.includes("[grid-area:about]"));
+      expect(elements.findIndex((e) => e.type === HostNotes)).toBeLessThan(about);
+    }
+  });
+
+  it("asks for the date shown by its series' day, and for the whole event's when none is open", async () => {
+    await render("e1");
+    expect(asked()).toMatchObject({ _event_id: "e1", _whole: false });
+    rpcCalls = [];
+    await render("x1");
+    expect(asked()).toEqual({ _event_id: "s1", _occurrence_date: SUNDAY_DAY, _whole: false });
+    rpcCalls = [];
+    await render("s1");
+    expect(asked()).toMatchObject({ _event_id: "s1", _whole: true });
+    rpcCalls = [];
+    await render("s1", SUNDAY);
+    expect(asked()).toEqual({ _event_id: "s1", _occurrence_date: SUNDAY_DAY, _whole: false });
+  });
+
+  it("says so when they can't be read, and shows the rest of the page", async () => {
+    hostNotes = { data: null, error: FAILED };
+    const elements = await render();
+    expect(notesIn(elements)?.notes).toBeNull();
+    expect(elements.map((e) => e.type)).toContain(EventAnswer);
+  });
+});
+
 describe("EventDetailPage layout", () => {
   const FULL = { ...EVENT, description: "Bring a dish.", location: "100 Main Street" };
   const maker = { id: "u2", person: { ...PERSON } };
@@ -800,7 +862,7 @@ describe("EventDetailPage head counts", () => {
   it("reads no counts for an event that doesn't ask", async () => {
     events.e1 = EVENT;
     expect(strip(await render()).totals).toBeNull();
-    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["my_household_profile_ids", "event_group_people"]));
+    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["my_household_profile_ids", "event_group_people", "event_notes"]));
     expect(countsKey).toEqual({});
   });
 

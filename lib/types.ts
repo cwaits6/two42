@@ -202,6 +202,8 @@ export interface Event {
   /** Days before the start that the reminder goes out; 0 sends none. A moved date follows its series. */
   reminder_days_before: number;
   series_occurrence_date: string | null; // the original occurrence ISO date this row replaces
+  /** The day it stood on, "YYYY-MM-DD", before its event moved to other days without it; `series_occurrence_date` then holds a stand-in that is never shown. */
+  series_home_date: string | null;
   /** On its own, an exception row that deletes its date. With `date_cancelled_at`, the date is cancelled and a host can restore it. */
   is_cancelled: boolean;
   date_cancelled_at: string | null;
