@@ -279,6 +279,11 @@ CREATE OR REPLACE FUNCTION "public"."can_post_conversation"("_conversation_id" "
        and ((b.blocker_id = auth.uid() and b.blocked_id = other.profile_id)
          or (b.blocker_id = other.profile_id and b.blocked_id = auth.uid()))
       where c.id = _conversation_id and c.kind = 'direct'
+    )
+    and not exists (
+      select 1
+      from public.conversations c
+      where c.id = _conversation_id and c.kind = 'event' and public.event_chat_closed(c.event_id)
     );
 $$;
 
@@ -286,7 +291,7 @@ $$;
 ALTER FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") IS 'True when the caller can read the conversation and, in a direct message, neither person has blocked the other. Tenant anchor: the conversations row''s org_id, which conversation_reader() has matched to the caller''s profile.';
+COMMENT ON FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") IS 'True when the caller can read the conversation and, in a direct message, neither person has blocked the other, and, in an event''s chat, it has not closed. Sends, commits, key package claims and photo uploads all ask it. Tenant anchor: the conversations row''s org_id, which conversation_reader() has matched to the caller''s profile.';
 
 
 
@@ -314,6 +319,13 @@ CREATE OR REPLACE FUNCTION "public"."can_review_reports"("_conversation_id" "uui
     where c.id = _conversation_id
       and c.org_id = public.app_current_org_id()
       and (public.is_admin() or (c.kind = 'group' and public.is_group_leader(c.group_id)))
+  )
+  or (
+    public.is_admin()
+    and not exists (select 1 from public.conversations c where c.id = _conversation_id)
+    and exists (
+      select 1 from public.reported_messages r
+      where r.conversation_id = _conversation_id and r.org_id = public.app_current_org_id())
   );
 $$;
 
@@ -321,7 +333,7 @@ $$;
 ALTER FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") IS 'True when the caller may see reports on messages in the conversation: a church admin, or a leader of the group when it is a group chat. Tenant anchor: the caller''s own org, which the conversation must be in.';
+COMMENT ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") IS 'True when the caller may see reports on messages in the conversation: a church admin, or a leader of the group when it is a group chat. Once the conversation is gone, a church admin still may while a report in their own church names it. Tenant anchor: the caller''s own org, which the conversation, or the report, must be in.';
 
 
 
@@ -648,6 +660,27 @@ ALTER FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_
 
 
 COMMENT ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) IS 'Adds people to a chat the caller is in, or brings back someone who left. Tenant anchor: auth.uid()''s own profile; the chat must be in that org and each person must pass messageable_people() (MS004). MS003 when the caller isn''t in the chat or it isn''t a chat, MS005 past 100 people.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_closed"("_conversation_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.conversations c
+    where c.id = _conversation_id
+      and c.org_id = public.app_current_org_id()
+      and c.kind = 'event'
+      and public.event_chat_closed(c.event_id)
+  );
+$$;
+
+
+ALTER FUNCTION "public"."conversation_closed"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_closed"("_conversation_id" "uuid") IS 'True when the conversation is an event''s chat in the caller''s church that has closed. For the policy that deletes message photos. Tenant anchor: the caller''s own org, which the conversation must be in.';
 
 
 
@@ -1016,6 +1049,13 @@ CREATE OR REPLACE FUNCTION "public"."conversation_people"("_conversation_id" "uu
   where cm.conversation_id = _conversation_id
     and cm.left_at is null
     and c.kind in ('direct', 'chat')
+    and public.conversation_reader(_conversation_id, auth.uid())
+  union all
+  select r
+  from public.conversations c
+  cross join lateral public.conversation_readers(c.id) as r
+  where c.id = _conversation_id
+    and c.kind = 'event'
     and public.conversation_reader(_conversation_id, auth.uid());
 $$;
 
@@ -1023,7 +1063,7 @@ $$;
 ALTER FUNCTION "public"."conversation_people"("_conversation_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."conversation_people"("_conversation_id" "uuid") IS 'The people in a direct message or chat, for someone in it; nothing for anyone else, and nothing for a group or team chat, whose people are the group''s or team''s. Returns ids only, never a read point or mute. Tenant anchor: conversation_reader() matches the caller''s org_id to the conversation''s.';
+COMMENT ON FUNCTION "public"."conversation_people"("_conversation_id" "uuid") IS 'The people in a direct message, a chat or an event''s chat, for someone in it; nothing for anyone else, and nothing for a group or team chat, whose people are the group''s or team''s. Returns ids only, never a read point, a mute or why someone is in it. Tenant anchor: conversation_reader() matches the caller''s org_id to the conversation''s.';
 
 
 
@@ -1078,6 +1118,13 @@ CREATE OR REPLACE FUNCTION "public"."conversation_reader"("_conversation_id" "uu
             join public.teams t on t.id = tm.team_id and t.org_id = tm.org_id
             where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = p.id
               and t.chat_enabled)
+        when 'event' then
+          exists (
+            select 1 from public.events e
+            where e.id = c.event_id and e.org_id = c.org_id
+              and e.chat_enabled and e.is_rsvp_enabled and e.show_attendee_list
+              and e.series_id is null and e.recurrence_frequency is null)
+          and public.event_chat_entitled(c.event_id, p.id)
         else
           exists (
             select 1 from public.conversation_members cm
@@ -1091,7 +1138,7 @@ $$;
 ALTER FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") IS 'True when the person can read the conversation: Messages is on for the church, they are not pending, their profile is in the conversation''s org, and they are a current member of the group (chat switch on), a current member of the team (chat switch on), or hold a membership row with no left_at in a direct message or chat. Tenant anchor: the conversations row''s org_id. No client role may execute it, since it answers for any person: clients ask can_read_conversation().';
+COMMENT ON FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") IS 'True when the person can read the conversation: Messages is on for the church, they are not pending, their profile is in the conversation''s org, and they are a current member of the group (chat switch on), a current member of the team (chat switch on), entitled to the chat of an event that does not repeat (its chat, RSVPs and "Let the group see who''s coming" all on), or hold a membership row with no left_at in a direct message or chat. Tenant anchor: the conversations row''s org_id. No client role may execute it, since it answers for any person: clients ask can_read_conversation().';
 
 
 
@@ -1110,6 +1157,12 @@ CREATE OR REPLACE FUNCTION "public"."conversation_readers"("_conversation_id" "u
     from public.conversations c
     join public.team_members tm on tm.team_id = c.team_id and tm.org_id = c.org_id
     where c.id = _conversation_id and c.kind = 'team'
+    union
+    select gm.profile_id
+    from public.conversations c
+    join public.events e on e.id = c.event_id and e.org_id = c.org_id
+    join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id
+    where c.id = _conversation_id and c.kind = 'event'
     union
     select cm.profile_id
     from public.conversations c
@@ -1575,6 +1628,7 @@ begin
         when 'team' then exists (
           select 1 from public.team_members tm
           where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = _profile)
+        when 'event' then public.event_chat_entitled(c.event_id, _profile)
         else exists (
           select 1 from public.conversation_members cm
           where cm.conversation_id = c.id and cm.org_id = c.org_id and cm.profile_id = _profile
@@ -1596,6 +1650,7 @@ begin
       when 'team' then exists (
         select 1 from public.team_members tm
         where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = _profile)
+      when 'event' then public.event_chat_entitled(c.event_id, _profile)
       else exists (
         select 1 from public.conversation_members cm
         where cm.conversation_id = c.id and cm.org_id = c.org_id and cm.profile_id = _profile
@@ -2234,6 +2289,387 @@ ALTER FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid"
 
 
 COMMENT ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") IS 'Internal: whether the waiting list moves this person in: in the event''s group and not Pending. Anyone else is skipped and takes no spot.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone DEFAULT "clock_timestamp"()) RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(_at >= public.event_chat_closes_at(_event_id), true);
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone) IS 'Internal: whether the event''s chat is read-only at a moment; true when the event is gone. Tenant anchor: as event_chat_closes_at().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_closes_at"("_event_id" "uuid") RETURNS timestamp with time zone
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(e.end_time, e.start_time + interval '2 hours') + interval '168 hours'
+  from public.events e
+  join public.organizations o on o.id = e.org_id
+  where e.id = _event_id;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_closes_at"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_closes_at"("_event_id" "uuid") IS 'Internal: when the event''s chat turns read-only: 168 hours after the event ends, or after two hours for an event with no end. Tenant anchor: its callers, which match the event to an org first; no client role may execute it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_entitled"("_event_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    join public.profiles p on p.id = _profile_id and p.org_id = e.org_id and p.has_login
+    join public.group_members gm
+      on gm.group_id = e.group_id and gm.org_id = e.org_id and gm.profile_id = p.id
+    where e.id = _event_id
+      and (
+        public.event_chat_host(e.id, p.id)
+        or exists (
+          select 1 from public.rsvps r
+          where r.event_id = e.id and r.org_id = e.org_id and r.user_id = p.id
+            and r.occurrence_date = (e.start_time at time zone o.timezone)::date
+            and (r.status = 'maybe' or (r.status = 'yes' and r.waiting_order is null)))
+      )
+  );
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_entitled"("_event_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_entitled"("_event_id" "uuid", "_profile_id" "uuid") IS 'Internal: whether this person belongs in the event''s chat: in the event''s group, with an account, and a host or Going or Maybe by their own answer for the day the event is on now. Someone on the waiting list does not count. Says nothing of the event''s switches or of Pending: conversation_reader() adds those. Tenant anchor: the events row''s own org_id, on every row it reads.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_event_changed"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.chat_enabled and new.series_id is null and new.recurrence_frequency is null then
+    insert into public.conversations (org_id, kind, event_id)
+    values (new.org_id, 'event', new.id)
+    on conflict (event_id) where event_id is not null do nothing;
+  end if;
+  perform public.event_chat_reconcile(new.id);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_event_changed"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_event_changed"() IS 'Trigger on events: makes the event''s chat the first time it is turned on for an event that does not repeat, and tells the phones who a new start time, maker or group adds or drops. Turning the chat off deletes nothing. Tenant anchor: the events row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_host"("_event_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.events e
+    join public.group_members gm
+      on gm.group_id = e.group_id and gm.org_id = e.org_id and gm.profile_id = _profile_id
+    where e.id = _event_id
+      and e.series_id is null
+      and (
+        gm.role = 'leader'
+        or e.created_by = _profile_id
+        or exists (
+          select 1 from public.event_hosts h
+          where h.event_id = e.id and h.org_id = e.org_id and h.profile_id = _profile_id)
+        or exists (
+          select 1 from public.group_member_permissions a
+          where a.group_id = e.group_id and a.org_id = e.org_id and a.profile_id = _profile_id
+            and a.permission = 'calendar')
+        or exists (
+          select 1
+          from public.team_permissions tp
+          join public.team_members tm on tm.team_id = tp.team_id and tm.org_id = tp.org_id
+          where tp.group_id = e.group_id and tp.org_id = e.org_id and tp.permission = 'calendar'
+            and tm.profile_id = _profile_id)
+      )
+  );
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_host"("_event_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_host"("_event_id" "uuid", "_profile_id" "uuid") IS 'Internal: whether this person hosts the event and is in its group: a leader, someone with Manage calendar of their own or through a team, whoever made the event, or a co-host. can_manage_event() for a named person, without its Pending check. Tenant anchor: the events row''s own org_id, on every row it reads.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_hosts"("_conversation_id" "uuid", "_profile_ids" "uuid"[]) RETURNS SETOF "uuid"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _event uuid;
+begin
+  select c.event_id into _event
+  from public.conversations c
+  where c.id = _conversation_id and c.org_id = public.app_current_org_id() and c.kind = 'event'
+    and public.conversation_reader(c.id, auth.uid());
+  if not found then
+    raise exception 'no such chat' using errcode = 'MS006';
+  end if;
+
+  return query
+  select p.id
+  from public.profiles p
+  where p.id = any (_profile_ids)
+    and p.org_id = public.app_current_org_id()
+    and p.role <> 'pending'
+    and public.event_chat_host(_event, p.id);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_hosts"("_conversation_id" "uuid", "_profile_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_hosts"("_conversation_id" "uuid", "_profile_ids" "uuid"[]) IS 'Which of these people host the event now, for someone in its chat: whose removals of other people''s messages the phones apply. MS006 for anyone else, and while the chat is off. Tenant anchor: the caller''s own org, which the conversation and each person must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_mine"("_conversation_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.conversations c
+    where c.id = _conversation_id
+      and c.org_id = public.app_current_org_id()
+      and c.kind = 'event'
+      and public.event_chat_entitled(c.event_id, auth.uid())
+  );
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_mine"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_mine"("_conversation_id" "uuid") IS 'Whether the caller still belongs in the event''s chat, whatever its switches say and while they are Pending. A phone deletes its copy only on false: they left, or the event was deleted. True for a chat that is only switched off. Tenant anchor: the caller''s own org, which the conversation must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_people_changed"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row jsonb;
+  _group uuid;
+begin
+  for _row in
+    select v from (values
+      (case when tg_op <> 'INSERT' then to_jsonb(old) end),
+      (case when tg_op <> 'DELETE' then to_jsonb(new) end)
+    ) as t (v)
+    where v is not null
+    group by v
+  loop
+    case tg_table_name
+      when 'rsvps' then
+        perform public.event_chat_reconcile((_row ->> 'event_id')::uuid, (_row ->> 'user_id')::uuid);
+      when 'event_hosts' then
+        perform public.event_chat_reconcile((_row ->> 'event_id')::uuid, (_row ->> 'profile_id')::uuid);
+      when 'team_members' then
+        select tp.group_id into _group
+        from public.team_permissions tp
+        where tp.team_id = (_row ->> 'team_id')::uuid and tp.org_id = (_row ->> 'org_id')::uuid
+          and tp.permission = 'calendar';
+        if found then
+          perform public.event_chat_reconcile_group((_row ->> 'org_id')::uuid, _group, (_row ->> 'profile_id')::uuid);
+        end if;
+      when 'profiles' then
+        for _group in
+          select gm.group_id from public.group_members gm
+          where gm.profile_id = (_row ->> 'id')::uuid and gm.org_id = (_row ->> 'org_id')::uuid
+          order by gm.group_id
+        loop
+          perform public.event_chat_reconcile_group((_row ->> 'org_id')::uuid, _group, (_row ->> 'id')::uuid);
+        end loop;
+      else
+        -- group_members, group_member_permissions and team_permissions, whose
+        -- row names no person and so may change everyone.
+        perform public.event_chat_reconcile_group(
+          (_row ->> 'org_id')::uuid, (_row ->> 'group_id')::uuid, (_row ->> 'profile_id')::uuid);
+    end case;
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_people_changed"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_people_changed"() IS 'Trigger on rsvps, event_hosts, group_members, group_member_permissions, team_members, team_permissions and profiles: tells the event chats a change could touch who came and went, through event_chat_reconcile(). Tenant anchor: the changed row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_reconcile"("_event_id" "uuid", "_profile_id" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _chat record;
+  _person uuid;
+  _uncommitted boolean;
+begin
+  select c.id, c.org_id, c.epoch, c.last_seq, e.group_id into _chat
+  from public.conversations c
+  join public.events e on e.id = c.event_id and e.org_id = c.org_id
+  join public.organizations o on o.id = c.org_id
+  where c.event_id = _event_id
+  for no key update of c;
+  if not found then
+    return;
+  end if;
+
+  for _person in
+    delete from public.event_chat_people x
+    where x.conversation_id = _chat.id and x.org_id = _chat.org_id
+      and (_profile_id is null or x.profile_id = _profile_id)
+      and not public.event_chat_entitled(_event_id, x.profile_id)
+    returning x.profile_id
+  loop
+    continue when _chat.epoch = 0;
+    with taken_back as (
+      delete from public.conversation_pending_changes p
+      where p.conversation_id = _chat.id and p.org_id = _chat.org_id
+        and p.profile_id = _person and p.change = 'add'
+      returning p.device_id
+    )
+    select coalesce(bool_or(t.device_id is null), false) into _uncommitted from taken_back t;
+
+    insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
+    select _chat.org_id, _chat.id, 'remove', _person
+    where not _uncommitted
+      and not exists (
+        select 1 from public.conversation_pending_changes p
+        where p.conversation_id = _chat.id and p.org_id = _chat.org_id
+          and p.profile_id = _person and p.change = 'remove' and p.device_id is null);
+  end loop;
+
+  for _person in
+    insert into public.event_chat_people (org_id, conversation_id, profile_id, since_seq)
+    select _chat.org_id, _chat.id, gm.profile_id, _chat.last_seq
+    from public.group_members gm
+    where gm.group_id = _chat.group_id and gm.org_id = _chat.org_id
+      and (_profile_id is null or gm.profile_id = _profile_id)
+      and public.event_chat_entitled(_event_id, gm.profile_id)
+    on conflict (conversation_id, profile_id) do nothing
+    returning profile_id
+  loop
+    insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
+    select _chat.org_id, _chat.id, 'add', _person
+    where _chat.epoch > 0;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_reconcile"("_event_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_reconcile"("_event_id" "uuid", "_profile_id" "uuid") IS 'Internal: compares who belongs in an event''s chat now with who the phones were last told, for one person or everyone, and queues each add and remove in conversation_pending_changes once the chat has its first commit. Does nothing for an event without a chat. Tenant anchor: the conversations row''s own org_id, which every row it reads or writes carries. Called only by triggers.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_reconcile_group"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _event uuid;
+begin
+  for _event in
+    select c.event_id
+    from public.events e
+    join public.conversations c on c.event_id = e.id and c.org_id = e.org_id
+    where e.group_id = _group_id and e.org_id = _org_id
+    order by c.id
+  loop
+    perform public.event_chat_reconcile(_event, _profile_id);
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_reconcile_group"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_reconcile_group"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") IS 'Internal: event_chat_reconcile() for each event of a group that has a chat, always in one order. Tenant anchor: _org_id, the changed row''s own, passed by the triggers that call it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chat_zone_changed"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _event uuid;
+begin
+  for _event in
+    select c.event_id from public.conversations c
+    where c.org_id = new.id and c.kind = 'event'
+    order by c.id
+  loop
+    perform public.event_chat_reconcile(_event);
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_chat_zone_changed"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chat_zone_changed"() IS 'Trigger on organizations: reconciles each of the church''s event chats when its time zone changes. Tenant anchor: the changed organizations row''s own id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_chats"() RETURNS TABLE("conversation_id" "uuid", "event_id" "uuid", "group_id" "uuid", "event_title" "text", "group_name" "text", "closes_at" timestamp with time zone, "since_seq" bigint)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select c.id, e.id, e.group_id, e.title, g.name, public.event_chat_closes_at(e.id), x.since_seq
+  from public.conversations c
+  join public.events e on e.id = c.event_id and e.org_id = c.org_id
+  join public.groups g on g.id = e.group_id and g.org_id = e.org_id
+  left join public.event_chat_people x
+    on x.conversation_id = c.id and x.org_id = c.org_id and x.profile_id = auth.uid()
+  where c.org_id = public.app_current_org_id()
+    and c.kind = 'event'
+    and public.conversation_reader(c.id, auth.uid());
+$$;
+
+
+ALTER FUNCTION "public"."event_chats"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_chats"() IS 'The event chats the caller is in, each with what it is called, when it closes and the last row stored before they came into it. Never who answered what. Tenant anchor: the caller''s own org, which each conversation must be in; conversation_reader() decides which.';
 
 
 
@@ -7275,6 +7711,75 @@ COMMENT ON FUNCTION "public"."member_without_account_link_request"("_group_id" "
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."reported_messages" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "message_id" "uuid" NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "reporter_id" "uuid",
+    "sender_profile_id" "uuid",
+    "reported_text" "text",
+    "note" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "resolved_at" timestamp with time zone,
+    "resolved_by" "uuid",
+    "resolution" "text",
+    "photo_count" smallint DEFAULT 0 NOT NULL,
+    "outlives_message" boolean DEFAULT false NOT NULL,
+    "tied_message_id" "uuid" GENERATED ALWAYS AS (
+CASE
+    WHEN "outlives_message" THEN NULL::"uuid"
+    ELSE "message_id"
+END) STORED,
+    CONSTRAINT "reported_messages_note_check" CHECK (("char_length"("note") <= 1000)),
+    CONSTRAINT "reported_messages_photo_count_check" CHECK ((("photo_count" >= 0) AND ("photo_count" <= 10))),
+    CONSTRAINT "reported_messages_reported_text_check" CHECK ((("char_length"("reported_text") >= 1) AND ("char_length"("reported_text") <= 4000))),
+    CONSTRAINT "reported_messages_resolution_check" CHECK (("resolution" = ANY (ARRAY['dismissed'::"text", 'removed'::"text"]))),
+    CONSTRAINT "reported_messages_resolution_matches" CHECK ((("resolved_at" IS NULL) = ("resolution" IS NULL))),
+    CONSTRAINT "reported_messages_text_or_photo" CHECK ((("reported_text" IS NOT NULL) OR ("photo_count" > 0)))
+);
+
+
+ALTER TABLE "public"."reported_messages" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."reported_messages" IS 'A report on a message. reported_text is the copy of the message the reporter''s phone sent; with reported_message_context and the report-photos bucket it is the only readable message content the server stores. Written only by message_report(), report_dismiss(), report_remove_message() and delete_person(). Read by the reporter, by church admins, and by the group''s leaders when the message is in a group chat.';
+
+
+
+COMMENT ON COLUMN "public"."reported_messages"."photo_count" IS 'How many photos the reporter said the reported message has. Their phone uploads a copy of each to the report-photos bucket as <org_id>/reports/<report id>/<n>.jpg, n from 0. A file may be missing: the upload can fail, and the files go with the reporter''s account.';
+
+
+
+COMMENT ON COLUMN "public"."reported_messages"."outlives_message" IS 'The report stays when its message is deleted: a report from an event''s chat. Set by message_report().';
+
+
+
+COMMENT ON COLUMN "public"."reported_messages"."tied_message_id" IS 'message_id while the report goes with its message, else null. Holds the foreign key only: read message_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."message_deleted"("_r" "public"."reported_messages") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.reported_messages r
+    where r.id = _r.id
+      and r.org_id = public.app_current_org_id()
+      and r.outlives_message
+      and not exists (select 1 from public.mls_messages m where m.id = r.message_id and m.org_id = r.org_id)
+  );
+$$;
+
+
+ALTER FUNCTION "public"."message_deleted"("_r" "public"."reported_messages") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."message_deleted"("_r" "public"."reported_messages") IS 'True when the reported message is gone with its event, so there is nothing left to remove. SECURITY DEFINER because a reviewer may not read mls_messages. Tenant anchor: the caller''s own org, which the report must be in.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_org_id" "uuid") RETURNS TABLE("profile_id" "uuid")
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -7351,6 +7856,7 @@ declare
   _type text;
   _sender uuid;
   _seq bigint;
+  _outlives boolean;
   _clean_text text := nullif(pg_catalog.btrim(coalesce(_text, '')), '');
   _clean_note text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
   _photos integer := coalesce(_photo_count, 0);
@@ -7390,9 +7896,15 @@ begin
     raise exception 'at most 5 earlier messages' using errcode = 'MS005';
   end if;
 
+  -- With no foreign key on an outliving report, the lock on the message above is
+  -- what makes a deletion of the event wait for this one.
+  select c.kind = 'event' into _outlives
+  from public.conversations c
+  where c.id = _conversation and c.org_id = _org;
+
   insert into public.reported_messages
-    (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text, note, photo_count)
-  values (_org, _message_id, _conversation, _me, _sender, _clean_text, _clean_note, _photos)
+    (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text, note, photo_count, outlives_message)
+  values (_org, _message_id, _conversation, _me, _sender, _clean_text, _clean_note, _photos, _outlives)
   on conflict (message_id, reporter_id) do nothing
   returning id into _id;
 
@@ -7407,9 +7919,9 @@ begin
   -- from before the reported one, with text or a photo. One that isn't is
   -- left out here, and the count below then refuses the whole report.
   insert into public.reported_message_context
-    (org_id, report_id, position, message_id, conversation_id, sender_profile_id, body, has_photo)
+    (org_id, report_id, position, message_id, conversation_id, sender_profile_id, body, has_photo, outlives_message)
   select _org, _id, pg_catalog.row_number() over (order by e.seq), e.id, _conversation,
-         e.sender_profile_id, e.body, e.has_photo
+         e.sender_profile_id, e.body, e.has_photo, _outlives
   from (
     select distinct on (m.id) m.id, m.seq, s.profile_id as sender_profile_id, p.body, p.has_photo
     from (
@@ -7695,6 +8207,14 @@ begin
     raise exception 'Messages is off for this church' using errcode = 'MS001';
   end if;
 
+  if exists (
+    select 1 from public.conversations c
+    where c.id = new.conversation_id and c.org_id = new.org_id
+      and c.kind = 'event' and public.event_chat_closed(c.event_id)
+  ) then
+    raise exception 'this event''s chat is closed' using errcode = 'MS003';
+  end if;
+
   new.created_at := pg_catalog.clock_timestamp();
   return new;
 end;
@@ -7704,7 +8224,7 @@ $$;
 ALTER FUNCTION "public"."mls_messages_before_insert"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."mls_messages_before_insert"() IS 'Trigger on mls_messages: refuses an insert while Messages is off for the row''s church (MS001), for every role, and stamps created_at. Tenant anchor: the new row''s own org_id.';
+COMMENT ON FUNCTION "public"."mls_messages_before_insert"() IS 'Trigger on mls_messages: refuses an insert while Messages is off for the row''s church (MS001) or once an event''s chat has closed (MS003), for every role, and stamps created_at. Tenant anchor: the new row''s own org_id.';
 
 
 
@@ -10802,6 +11322,12 @@ begin
     raise exception 'only a church admin can remove a message' using errcode = 'MS003';
   end if;
 
+  -- A report on an event's chat outlives its message.
+  perform 1 from public.mls_messages m where m.id = _message and m.org_id = _org for key share;
+  if not found then
+    raise exception 'that message is already deleted' using errcode = 'MS006';
+  end if;
+
   -- Every report on the message closes, so all are locked, in one order.
   perform 1 from public.reported_messages r
   where r.message_id = _message and r.org_id = _org
@@ -10833,7 +11359,7 @@ $$;
 ALTER FUNCTION "public"."report_remove_message"("_report_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") IS 'Removes the message a report is about, for a church admin only: records it in message_removals, which is what tells each phone to hide the message, and closes every open report on that message as removed, with the removal''s church admin and time. Calling it again changes nothing but closing a report made since; calling it on a dismissed report raises MS006. Tenant anchor: auth.uid()''s own profile; the report must be in that org and reviewable by them (MS006). MS003 for a reviewer who is not a church admin, such as a group''s leader.';
+COMMENT ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") IS 'Removes the message a report is about, for a church admin only: records it in message_removals, which is what tells each phone to hide the message, and closes every open report on that message as removed, with the removal''s church admin and time. Calling it again changes nothing but closing a report made since; calling it on a dismissed report, or once the message is deleted with its event, raises MS006. Tenant anchor: auth.uid()''s own profile; the report must be in that org and reviewable by them (MS006). MS003 for a reviewer who is not a church admin, such as a group''s leader.';
 
 
 
@@ -15260,7 +15786,7 @@ CREATE TABLE IF NOT EXISTS "public"."conversation_members" (
 ALTER TABLE "public"."conversation_members" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."conversation_members" IS 'One person''s row in a conversation: their read point, as a sequence number, and mute. In a direct message or chat a row with no left_at is also what lets them in. In a group or team chat it grants nothing: access there is computed from group_members and team_members. A person reads only their own row.';
+COMMENT ON TABLE "public"."conversation_members" IS 'One person''s row in a conversation: their read point, as a sequence number, and mute. In a direct message or chat a row with no left_at is also what lets them in. In a group''s, a team''s or an event''s chat it grants nothing: access there is computed on every check. A person reads only their own row.';
 
 
 
@@ -15294,10 +15820,12 @@ CREATE TABLE IF NOT EXISTS "public"."conversations" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "epoch" bigint DEFAULT 0 NOT NULL,
     "last_seq" bigint DEFAULT 0 NOT NULL,
+    "event_id" "uuid",
     CONSTRAINT "conversations_direct_matches_kind" CHECK ((("kind" = 'direct'::"text") = ("direct_key" IS NOT NULL))),
     CONSTRAINT "conversations_epoch_check" CHECK (("epoch" >= 0)),
+    CONSTRAINT "conversations_event_matches_kind" CHECK ((("kind" = 'event'::"text") = ("event_id" IS NOT NULL))),
     CONSTRAINT "conversations_group_matches_kind" CHECK ((("kind" = 'group'::"text") = ("group_id" IS NOT NULL))),
-    CONSTRAINT "conversations_kind_check" CHECK (("kind" = ANY (ARRAY['direct'::"text", 'chat'::"text", 'group'::"text", 'team'::"text"]))),
+    CONSTRAINT "conversations_kind_check" CHECK (("kind" = ANY (ARRAY['direct'::"text", 'chat'::"text", 'group'::"text", 'team'::"text", 'event'::"text"]))),
     CONSTRAINT "conversations_last_seq_check" CHECK (("last_seq" >= 0)),
     CONSTRAINT "conversations_team_matches_kind" CHECK ((("kind" = 'team'::"text") = ("team_id" IS NOT NULL)))
 );
@@ -15306,7 +15834,7 @@ CREATE TABLE IF NOT EXISTS "public"."conversations" (
 ALTER TABLE "public"."conversations" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."conversations" IS 'A direct message, a chat, a group''s chat or a team''s chat. Holds no name: a chat''s name travels encrypted inside the conversation. Group and team rows are made by a trigger with the group or team; direct messages and chats only by conversation_start_direct() and conversation_start_chat(). epoch and last_seq move only in mls_message_send() and conversation_commit(), under a lock on the row. Who can read one is decided only by conversation_reader().';
+COMMENT ON TABLE "public"."conversations" IS 'A direct message, a chat, a group''s chat, a team''s chat or an event''s chat. Holds no name: a chat''s name travels encrypted inside the conversation. Group and team rows are made by a trigger with the group or team, an event''s the first time its chat is turned on; direct messages and chats only by conversation_start_direct() and conversation_start_chat(). epoch and last_seq move only in mls_message_send() and conversation_commit(), under a lock on the row. Who can read one is decided only by conversation_reader().';
 
 
 
@@ -15412,6 +15940,25 @@ CREATE TABLE IF NOT EXISTS "public"."event_calendars" (
 
 
 ALTER TABLE "public"."event_calendars" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_chat_people" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "since_seq" bigint DEFAULT 0 NOT NULL
+);
+
+
+ALTER TABLE "public"."event_chat_people" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_chat_people" IS 'Who the phones were last told is in an event''s chat. Only event_chat_reconcile() writes it, to queue the difference; event_chats() tells each person their own since_seq. It never decides access: that is event_chat_entitled() and conversation_reader(). No client role reads or writes it.';
+
+
+
+COMMENT ON COLUMN "public"."event_chat_people"."since_seq" IS 'The conversation''s last_seq when the person last came into the chat. Their phone keeps nothing up to it, so someone who left and is back sees only what was sent from then on.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."event_choice_answers" (
@@ -15763,6 +16310,7 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "ask_food_needs" boolean DEFAULT false NOT NULL,
     "spot_limit" integer,
     "reply_by" timestamp with time zone,
+    "chat_enabled" boolean DEFAULT false NOT NULL,
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
     CONSTRAINT "events_meeting_lead_minutes_check" CHECK ((("meeting_lead_minutes" >= 0) AND ("meeting_lead_minutes" <= 1440))),
     CONSTRAINT "events_others_limit_check" CHECK ((("others_limit" >= 1) AND ("others_limit" <= 9))),
@@ -15822,6 +16370,10 @@ COMMENT ON COLUMN "public"."events"."spot_limit" IS 'Most people who can be Goin
 
 
 COMMENT ON COLUMN "public"."events"."reply_by" IS 'After this, a new Going or Maybe is refused and counts only go down. Only on an event that does not repeat.';
+
+
+
+COMMENT ON COLUMN "public"."events"."chat_enabled" IS 'Whether a host turned on a chat for this event. The saved choice only: the chat also needs is_rsvp_enabled and show_attendee_list, and an event that does not repeat and is not one date of a series. Decide access only through conversation_reader().';
 
 
 
@@ -17262,6 +17814,12 @@ CREATE TABLE IF NOT EXISTS "public"."reported_message_context" (
     "sender_profile_id" "uuid",
     "body" "text",
     "has_photo" boolean DEFAULT false NOT NULL,
+    "outlives_message" boolean DEFAULT false NOT NULL,
+    "tied_message_id" "uuid" GENERATED ALWAYS AS (
+CASE
+    WHEN "outlives_message" THEN NULL::"uuid"
+    ELSE "message_id"
+END) STORED,
     CONSTRAINT "reported_message_context_body_check" CHECK ((("char_length"("body") >= 1) AND ("char_length"("body") <= 4000))),
     CONSTRAINT "reported_message_context_body_or_photo" CHECK ((("body" IS NOT NULL) OR "has_photo")),
     CONSTRAINT "reported_message_context_position_check" CHECK ((("position" >= 1) AND ("position" <= 5)))
@@ -17271,41 +17829,15 @@ CREATE TABLE IF NOT EXISTS "public"."reported_message_context" (
 ALTER TABLE "public"."reported_message_context" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."reported_message_context" IS 'An earlier message sent with a report, at most five per report: the copy of its text the reporter''s phone opened, and whether it had a photo. Written only by message_report(); deleted with the report, with the conversation, and by delete_person() with the reporter''s account. Read by the report''s reporter and by whoever can review it.';
+COMMENT ON TABLE "public"."reported_message_context" IS 'An earlier message sent with a report, at most five per report: the copy of its text the reporter''s phone opened, and whether it had a photo. Written only by message_report(); deleted with the report, with the conversation unless it is an event''s, and by delete_person() with the reporter''s account. Read by the report''s reporter and by whoever can review it.';
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."reported_messages" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
-    "message_id" "uuid" NOT NULL,
-    "conversation_id" "uuid" NOT NULL,
-    "reporter_id" "uuid",
-    "sender_profile_id" "uuid",
-    "reported_text" "text",
-    "note" "text",
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "resolved_at" timestamp with time zone,
-    "resolved_by" "uuid",
-    "resolution" "text",
-    "photo_count" smallint DEFAULT 0 NOT NULL,
-    CONSTRAINT "reported_messages_note_check" CHECK (("char_length"("note") <= 1000)),
-    CONSTRAINT "reported_messages_photo_count_check" CHECK ((("photo_count" >= 0) AND ("photo_count" <= 10))),
-    CONSTRAINT "reported_messages_reported_text_check" CHECK ((("char_length"("reported_text") >= 1) AND ("char_length"("reported_text") <= 4000))),
-    CONSTRAINT "reported_messages_resolution_check" CHECK (("resolution" = ANY (ARRAY['dismissed'::"text", 'removed'::"text"]))),
-    CONSTRAINT "reported_messages_resolution_matches" CHECK ((("resolved_at" IS NULL) = ("resolution" IS NULL))),
-    CONSTRAINT "reported_messages_text_or_photo" CHECK ((("reported_text" IS NOT NULL) OR ("photo_count" > 0)))
-);
-
-
-ALTER TABLE "public"."reported_messages" OWNER TO "postgres";
-
-
-COMMENT ON TABLE "public"."reported_messages" IS 'A report on a message. reported_text is the copy of the message the reporter''s phone sent; with reported_message_context and the report-photos bucket it is the only readable message content the server stores. Written only by message_report(), report_dismiss(), report_remove_message() and delete_person(). Read by the reporter, by church admins, and by the group''s leaders when the message is in a group chat.';
+COMMENT ON COLUMN "public"."reported_message_context"."outlives_message" IS 'As reported_messages.outlives_message, for an earlier message sent with the report.';
 
 
 
-COMMENT ON COLUMN "public"."reported_messages"."photo_count" IS 'How many photos the reporter said the reported message has. Their phone uploads a copy of each to the report-photos bucket as <org_id>/reports/<report id>/<n>.jpg, n from 0. A file may be missing: the upload can fail, and the files go with the reporter''s account.';
+COMMENT ON COLUMN "public"."reported_message_context"."tied_message_id" IS 'As reported_messages.tied_message_id.';
 
 
 
@@ -18172,6 +18704,11 @@ ALTER TABLE ONLY "public"."event_calendars"
 
 ALTER TABLE ONLY "public"."event_calendars"
     ADD CONSTRAINT "event_calendars_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_chat_people"
+    ADD CONSTRAINT "event_chat_people_pkey" PRIMARY KEY ("conversation_id", "profile_id");
 
 
 
@@ -19223,6 +19760,10 @@ CREATE UNIQUE INDEX "conversations_direct_unique" ON "public"."conversations" US
 
 
 
+CREATE UNIQUE INDEX "conversations_event_unique" ON "public"."conversations" USING "btree" ("event_id") WHERE ("event_id" IS NOT NULL);
+
+
+
 CREATE UNIQUE INDEX "conversations_group_unique" ON "public"."conversations" USING "btree" ("org_id", "group_id") WHERE ("kind" = 'group'::"text");
 
 
@@ -19272,6 +19813,14 @@ CREATE INDEX "event_calendars_group_id_idx" ON "public"."event_calendars" USING 
 
 
 CREATE INDEX "event_calendars_org_id_idx" ON "public"."event_calendars" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_chat_people_org_id_idx" ON "public"."event_chat_people" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_chat_people_profile_idx" ON "public"."event_chat_people" USING "btree" ("profile_id", "org_id");
 
 
 
@@ -19891,7 +20440,7 @@ CREATE INDEX "removed_device_sends_profile_idx" ON "public"."removed_device_send
 
 
 
-CREATE INDEX "reported_message_context_message_idx" ON "public"."reported_message_context" USING "btree" ("message_id", "conversation_id", "org_id");
+CREATE INDEX "reported_message_context_message_idx" ON "public"."reported_message_context" USING "btree" ("tied_message_id", "conversation_id", "org_id") WHERE ("tied_message_id" IS NOT NULL);
 
 
 
@@ -19920,6 +20469,10 @@ CREATE INDEX "reported_messages_resolved_by_idx" ON "public"."reported_messages"
 
 
 CREATE INDEX "reported_messages_sender_idx" ON "public"."reported_messages" USING "btree" ("sender_profile_id") WHERE ("sender_profile_id" IS NOT NULL);
+
+
+
+CREATE INDEX "reported_messages_tied_message_idx" ON "public"."reported_messages" USING "btree" ("tied_message_id", "conversation_id", "org_id") WHERE ("tied_message_id" IS NOT NULL);
 
 
 
@@ -20276,6 +20829,10 @@ CREATE OR REPLACE TRIGGER "event_answer_notes_mark" BEFORE INSERT OR UPDATE ON "
 
 
 
+CREATE OR REPLACE TRIGGER "event_hosts_tell_event_chat" AFTER INSERT OR DELETE ON "public"."event_hosts" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "event_question_choices_lock" BEFORE DELETE ON "public"."event_question_choices" FOR EACH ROW EXECUTE FUNCTION "public"."event_question_choices_lock"();
 
 
@@ -20293,6 +20850,14 @@ CREATE OR REPLACE TRIGGER "event_series_words_ended" AFTER DELETE ON "public"."e
 
 
 CREATE OR REPLACE TRIGGER "event_short_answers_mark" BEFORE INSERT OR UPDATE ON "public"."event_short_answers" FOR EACH ROW EXECUTE FUNCTION "public"."event_words_mark"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_chat_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN ("new"."chat_enabled") EXECUTE FUNCTION "public"."event_chat_event_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_chat_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((((((("old"."chat_enabled" IS DISTINCT FROM "new"."chat_enabled") OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."created_by" IS DISTINCT FROM "new"."created_by")) OR ("old"."group_id" IS DISTINCT FROM "new"."group_id")) OR ("old"."series_id" IS DISTINCT FROM "new"."series_id")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency"))) EXECUTE FUNCTION "public"."event_chat_event_changed"();
 
 
 
@@ -20376,6 +20941,10 @@ CREATE OR REPLACE TRIGGER "group_member_permissions_role_change" AFTER INSERT OR
 
 
 
+CREATE OR REPLACE TRIGGER "group_member_permissions_tell_event_chat" AFTER INSERT OR DELETE ON "public"."group_member_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_members_conversation_change" AFTER INSERT OR DELETE OR UPDATE OF "group_id", "profile_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_membership_changed"();
 
 
@@ -20397,6 +20966,10 @@ CREATE OR REPLACE TRIGGER "group_members_role_change" AFTER INSERT OR DELETE OR 
 
 
 CREATE OR REPLACE TRIGGER "group_members_spots" AFTER INSERT OR DELETE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_members_tell_event_chat" AFTER INSERT OR DELETE OR UPDATE OF "role", "group_id", "profile_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
 
 
 
@@ -20441,6 +21014,10 @@ CREATE OR REPLACE TRIGGER "mls_messages_push" AFTER INSERT ON "public"."mls_mess
 
 
 CREATE OR REPLACE TRIGGER "organizations_timezone_check" BEFORE INSERT OR UPDATE OF "timezone" ON "public"."organizations" FOR EACH ROW EXECUTE FUNCTION "public"."organizations_timezone_check"();
+
+
+
+CREATE OR REPLACE TRIGGER "organizations_zone_tell_event_chat" AFTER UPDATE OF "timezone" ON "public"."organizations" FOR EACH ROW WHEN (("old"."timezone" IS DISTINCT FROM "new"."timezone")) EXECUTE FUNCTION "public"."event_chat_zone_changed"();
 
 
 
@@ -20509,6 +21086,10 @@ CREATE OR REPLACE TRIGGER "profiles_settle_every_date_on_update" AFTER UPDATE OF
 
 
 CREATE OR REPLACE TRIGGER "profiles_spots_on_update" AFTER UPDATE OF "role", "family_id" ON "public"."profiles" FOR EACH ROW WHEN (((("old"."role" = 'pending'::"text") IS DISTINCT FROM ("new"."role" = 'pending'::"text")) OR ("old"."family_id" IS DISTINCT FROM "new"."family_id"))) EXECUTE FUNCTION "public"."profiles_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_tell_event_chat" AFTER UPDATE OF "has_login" ON "public"."profiles" FOR EACH ROW WHEN (("old"."has_login" IS DISTINCT FROM "new"."has_login")) EXECUTE FUNCTION "public"."event_chat_people_changed"();
 
 
 
@@ -20628,6 +21209,10 @@ CREATE OR REPLACE TRIGGER "rsvps_settle_counts_on_update" AFTER UPDATE ON "publi
 
 
 
+CREATE OR REPLACE TRIGGER "rsvps_tell_event_chat" AFTER INSERT OR DELETE OR UPDATE OF "status", "waiting_order", "event_id", "occurrence_date", "user_id" ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "supper_contributions_touch_updated_at" BEFORE UPDATE ON "public"."supper_contributions" FOR EACH ROW EXECUTE FUNCTION "public"."touch_updated_at"();
 
 
@@ -20708,6 +21293,10 @@ CREATE OR REPLACE TRIGGER "team_members_role_change" AFTER INSERT OR DELETE OR U
 
 
 
+CREATE OR REPLACE TRIGGER "team_members_tell_event_chat" AFTER INSERT OR DELETE OR UPDATE OF "team_id", "profile_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "team_permissions_hold_team" BEFORE INSERT ON "public"."team_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."team_permissions_hold_team"();
 
 
@@ -20721,6 +21310,10 @@ CREATE OR REPLACE TRIGGER "team_permissions_role_change_insert" AFTER INSERT ON 
 
 
 CREATE OR REPLACE TRIGGER "team_permissions_role_change_update" AFTER UPDATE ON "public"."team_permissions" REFERENCING OLD TABLE AS "changed_old" NEW TABLE AS "changed_new" FOR EACH STATEMENT EXECUTE FUNCTION "public"."role_change_on_team_permission"();
+
+
+
+CREATE OR REPLACE TRIGGER "team_permissions_tell_event_chat" AFTER INSERT OR DELETE ON "public"."team_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
 
 
 
@@ -20975,6 +21568,11 @@ ALTER TABLE ONLY "public"."conversations"
 
 
 ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_group_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
 
 
@@ -21056,6 +21654,21 @@ ALTER TABLE ONLY "public"."event_calendars"
 
 ALTER TABLE ONLY "public"."event_calendars"
     ADD CONSTRAINT "event_calendars_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_chat_people"
+    ADD CONSTRAINT "event_chat_people_conversation_fkey" FOREIGN KEY ("conversation_id", "org_id") REFERENCES "public"."conversations"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_chat_people"
+    ADD CONSTRAINT "event_chat_people_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_chat_people"
+    ADD CONSTRAINT "event_chat_people_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -22075,7 +22688,7 @@ ALTER TABLE ONLY "public"."removed_device_sends"
 
 
 ALTER TABLE ONLY "public"."reported_message_context"
-    ADD CONSTRAINT "reported_message_context_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
+    ADD CONSTRAINT "reported_message_context_message_fkey" FOREIGN KEY ("tied_message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -22095,7 +22708,7 @@ ALTER TABLE ONLY "public"."reported_message_context"
 
 
 ALTER TABLE ONLY "public"."reported_messages"
-    ADD CONSTRAINT "reported_messages_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
+    ADD CONSTRAINT "reported_messages_message_fkey" FOREIGN KEY ("tied_message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -23637,6 +24250,9 @@ ALTER TABLE "public"."event_answer_notes" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_calendars" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_chat_people" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_choice_answers" ENABLE ROW LEVEL SECURITY;
 
 
@@ -23842,6 +24458,10 @@ CREATE POLICY "org isolation" ON "public"."event_answer_notes" AS RESTRICTIVE TO
 
 
 CREATE POLICY "org isolation" ON "public"."event_calendars" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_chat_people" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -24555,6 +25175,12 @@ GRANT ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uu
 
 
 
+REVOKE ALL ON FUNCTION "public"."conversation_closed"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_closed"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_closed"("_conversation_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) TO "service_role";
@@ -24740,6 +25366,69 @@ GRANT ALL ON FUNCTION "public"."event_attendee_sets"("_event_id" "uuid", "_occur
 
 REVOKE ALL ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_closes_at"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_closes_at"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_entitled"("_event_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_entitled"("_event_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_event_changed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_event_changed"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_host"("_event_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_host"("_event_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_hosts"("_conversation_id" "uuid", "_profile_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_hosts"("_conversation_id" "uuid", "_profile_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_chat_hosts"("_conversation_id" "uuid", "_profile_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_mine"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_mine"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_chat_mine"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_people_changed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_people_changed"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_reconcile"("_event_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_reconcile"("_event_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_reconcile_group"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_reconcile_group"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chat_zone_changed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chat_zone_changed"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_chats"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_chats"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_chats"() TO "service_role";
 
 
 
@@ -25339,6 +26028,17 @@ GRANT ALL ON FUNCTION "public"."member_without_account_link_preview"("_token_has
 REVOKE ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."reported_messages" TO "service_role";
+GRANT SELECT ON TABLE "public"."reported_messages" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."message_deleted"("_r" "public"."reported_messages") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."message_deleted"("_r" "public"."reported_messages") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."message_deleted"("_r" "public"."reported_messages") TO "service_role";
 
 
 
@@ -26419,6 +27119,10 @@ GRANT ALL ON TABLE "public"."event_calendars" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."event_chat_people" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."event_choice_answers" TO "service_role";
 GRANT SELECT ON TABLE "public"."event_choice_answers" TO "authenticated";
 
@@ -27313,11 +28017,6 @@ GRANT ALL ON TABLE "public"."removed_device_sends" TO "service_role";
 
 GRANT ALL ON TABLE "public"."reported_message_context" TO "service_role";
 GRANT SELECT ON TABLE "public"."reported_message_context" TO "authenticated";
-
-
-
-GRANT ALL ON TABLE "public"."reported_messages" TO "service_role";
-GRANT SELECT ON TABLE "public"."reported_messages" TO "authenticated";
 
 
 
