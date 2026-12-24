@@ -13,6 +13,8 @@ sources:
   - "supabase/functions/_shared/announcement-pushes.ts"
   - "supabase/functions/_shared/announcement-comment-pushes.ts"
   - "supabase/functions/_shared/event-spot-notices.ts"
+  - "supabase/functions/_shared/event-answer-notices.ts"
+  - "supabase/functions/_shared/event-answer-email.ts"
   - "supabase/functions/_shared/email-queue.ts"
   - "supabase/functions/_shared/expo-push.ts"
   - "supabase/functions/_shared/records-refresh.ts"
@@ -73,6 +75,8 @@ It fixes the list of people for a date when it starts sending, and records each 
 
 A cancelled event or date gets no reminder and no request to answer, by email or on phones. The job checks the date again just before each email and before the phone notices, so a cancel while the job runs stops what has not gone. If a host restores the date the same day, the next firing sends the people who were left. A date that was already cancelled when the job first reached it gets no late message after a restore.
 
+After the reminders, the same run sends each host who chose **Once a day** under **Tell me about answers** one summary of the answers to their events since their last one, in all their groups. It goes by push, or by an email added to the email queue when no phone took it and the host has **Email** on for **Answers to events you host**. `send-announcement-pushes` sends that email within about 5 minutes. A host who gets neither is told nothing of those answers later. The summaries have time of their own at the end of the run, so many reminders can't hold them up, and a host has at most one a day: the 16:00 and 17:00 firings send only what the earlier ones couldn't. What a whole day's firings couldn't send joins the next day's summary, and so does a summary email still waiting in the queue that Resend was never asked to send. The run's answer has these counts under `summaries`.
+
 ### send-announcement-pushes
 
 Every 5 minutes, sends each announcement published in the last day to the phones of its group's members who have Push for **Announcements** on, and emails it to those with an account and Email for **Announcements** on in Settings. It leaves out the announcement's author and anyone whose account is still pending. It records each announcement before sending it, so a rerun or an overlapping firing never sends one twice. An announcement whose members can't be read, or that Expo refused for every one of its phones, is tried again at the next firing. One whose send to Expo got no answer, a timeout for example, is not, since Expo may have accepted it. One the job recorded but stopped before sending, because it ran out of time or the run was cut off, is sent by a firing at least 10 minutes later. Announcements published more than a day ago are never sent, so the first run after an upgrade doesn't send every old one.
@@ -82,6 +86,8 @@ Each announcement's emails are added to the email queue before its push goes out
 In the same firing it sends each comment written on an announcement in the last day to the phones of the person who added the announcement, if they are still in its group, their account isn't pending and they have Push for **Announcements** on. The notice has the announcement's title and "New comment on your announcement", never the comment's text. Nobody is told about their own comment, and no email is sent for a comment. Each comment is recorded before it is sent and retried on the same terms as an announcement.
 
 In the same firing it tells the people who moved in from an event's waiting list, by email and on their phones. For someone without an account it tells the people of their household who are in the event's group. These go out whatever the person's reminder settings and phone switches are, since they say that an answer changed. The database writes down who is owed one when they move in. Each is sent once: the email is added to the queue under a key of its own, and a push that may have reached Expo is not sent again. One the job never got to send is tried again at a later firing.
+
+In the same firing it tells each host who chose **Each answer** about the answers to their event, by push, or by email when no phone took it and the host has **Email** on for **Answers to events you host**. The database writes down which hosts are owed one when the answer is saved, so a host who chooses it later hears of nothing from before. One notice covers a whole save, and an answer that is back where it started by then sends none. A push that may have reached Expo is not sent again, and one that never left is tried at a later firing while its date hasn't ended. The firing reads Expo's receipts before it sends the email queue, so a host whose every phone was refused gets the email in the same firing. The run's answer has these counts under `answers`.
 
 The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
 
@@ -173,6 +179,7 @@ Deletes data that has expired, one church at a time. It never deletes a church.
 | Feedback | 12 months after it was sent |
 | Prayer requests | Only when the church admin has chosen a period under **Old prayer requests** in the church settings: 6, 12 or 24 months after posting. Unset, prayer requests are kept. |
 | Serving, event and Supper club reminder records | 35 days after the date they cover |
+| What hosts were told, or are to be told, about answers to their events | 35 days after the date the answer is for. An answer for every date, 35 days after the event's last date; an event with no end keeps it until the event is deleted |
 | Usage counts | 13 months after the day they count |
 | Encrypted photo files from Messages that nobody can open any more: those a deleted account sent, and those of a chat deleted with its group, team or event | Each night, when they weren't removed at the time, for every church, a suspended one included. Up to 10,000 per church per night; the rest wait for the next night. |
 | Photos sent with a report on a message: those a deleted account sent with its reports, and those of a report deleted with its chat. A report from an event's chat outlives the event and keeps its photos | The same, counted on their own: up to 10,000 per church per night. |

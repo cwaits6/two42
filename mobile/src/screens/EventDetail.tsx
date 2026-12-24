@@ -8,6 +8,7 @@ import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { CANCELLED_ANSWER } from "@/shared/cancelled";
+import { eventRootId } from "@/shared/coHosts";
 import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { refusedDateLine, type EveryDateStatus } from "@/shared/everyDate";
@@ -24,6 +25,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
+import { AnswerNotices } from "./calendar/AnswerNotices";
 import { CancelledCard } from "./calendar/CancelledCard";
 import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
 import { canManageCalendar } from "./calendar/canManageCalendar";
@@ -319,6 +321,8 @@ export function EventDetail({
       ) : null}
 
       <HostedBy hosts={detail.hosts} />
+
+      {detail.access.canEdit ? <AnswerNotices eventId={eventRootId(event)} /> : null}
 
       {options.cancelled ? (
         <CancelledCard

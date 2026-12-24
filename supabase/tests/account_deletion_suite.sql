@@ -478,6 +478,17 @@ create function pg_temp.every_series() returns text language sql stable as $$
 $$;
 select is(pg_temp.every_series(), '2/1/2/4/4', 'two answers for every date fill two dates');
 
+-- What hosts were told of both, one of them a host too, and an email that still waits.
+insert into public.event_answer_choices (org_id, event_id, profile_id, choice)
+select pg_temp.fx('org'), pg_temp.fx('every_series'), pg_temp.fx(w), 'each' from unnest(array['spouse_a', 'spouse_b']) w;
+insert into public.event_answer_changes (org_id, event_id, profile_id, saved_by, save_id, changes)
+select pg_temp.fx('org'), pg_temp.fx('every_series'), pg_temp.fx(w), pg_temp.fx('spouse_a'), gen_random_uuid(), '{}' from unnest(array['spouse_a', 'spouse_b']) w;
+insert into public.event_answer_tells (org_id, change_id, host_id, mode, notice_id, settled_at)
+select c.org_id, c.id, h.id, 'daily', case when h.id = pg_temp.fx('spouse_b') then pg_temp.h(9) end, now()
+from public.event_answer_changes c, unnest(array[pg_temp.fx('spouse_a'), pg_temp.fx('spouse_b')]) as h (id) where c.event_id = pg_temp.fx('every_series');
+insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at, answer_notice_id)
+  values (pg_temp.fx('org'), pg_temp.fx('spouse_b'), '{}', 'deletion-suite-answers', now() + interval '1 day', pg_temp.h(9));
+
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
             array[pg_temp.h(1), pg_temp.h(3), pg_temp.h(4), pg_temp.h(5), pg_temp.h(6), pg_temp.h(7)]),
@@ -496,6 +507,16 @@ select is((select array_agg(profile_id) from public.event_answer_food_needs wher
   array[pg_temp.fx('spouse_b')], 'and their food needs, not the spouse''s');
 
 select is(pg_temp.every_series(), '1/1/1/2/2', 'their answer and note for every date go with the dates they filled, and the spouse''s stay');
+
+select is((select array_agg(profile_id) from public.event_answer_choices where event_id = pg_temp.fx('every_series')), array[pg_temp.fx('spouse_b')],
+  'their choice of when to be told about answers goes, not the spouse''s');
+select is((select array_agg(profile_id) from public.event_answer_changes where event_id = pg_temp.fx('every_series') and saved_by is null), array[pg_temp.fx('spouse_b')],
+  'what hosts were told about them goes, and an answer they saved for the spouse no longer names them');
+select is((select array_agg(t.host_id) from public.event_answer_tells t join public.event_answer_changes c on c.id = t.change_id
+            where c.event_id = pg_temp.fx('every_series') and t.settled_at is null), array[pg_temp.fx('spouse_b')],
+  'what they were told goes, and the rest of a waiting email is due again');
+select is((select count(*) from public.queued_emails where idempotency_key = 'deletion-suite-answers'), 0::bigint,
+  'without the email that named them');
 
 select is((select count(*) from auth.users where id = pg_temp.fx('spouse_a')), 0::bigint, 'their login is gone');
 select is((select count(*) from auth.identities where user_id = pg_temp.fx('spouse_a')), 0::bigint, 'with its identity');

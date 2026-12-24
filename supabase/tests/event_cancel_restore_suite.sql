@@ -757,6 +757,18 @@ update public.notification_choices set email_requests = false where profile_id =
 select is(pg_temp.due() || '; ' || pg_temp.kept(), '3 4; 1 3 4', 'someone who turns the email off meanwhile gets none later');
 select pg_temp.deletes_date('lee', 'told', 2);
 select is(pg_temp.due() || '; ' || pg_temp.kept(), '3 4; 3 4', 'and deleting the date drops its emails');
+-- What hosts are told about answers.
+select pg_temp.event('heard', null, 4);
+create function pg_temp.tells(_n int default null) returns boolean language sql as $$
+  select public.event_answer_holds(pg_temp.id('org_a'), pg_temp.id('lee'), 'daily', pg_temp.id('heard'), pg_temp.id('sol'), pg_temp.day(_n));
+$$;
+select pg_temp.cancels('lee', 'heard', 1);
+select is(pg_temp.tells() || ' ' || pg_temp.tells(0) || ' ' || pg_temp.tells(1), 'true true false', 'a host is told of answers, but not for a cancelled date');
+select pg_temp.cancels('lee', 'heard');
+select is(pg_temp.tells() || ' ' || pg_temp.tells(0), 'false false', 'nor of an answer to every date of a cancelled event');
+select pg_temp.restores('lee', 'heard');
+select is(pg_temp.tells() || ' ' || pg_temp.tells(0), 'true true', 'and is again once it is restored');
+
 select is((select string_agg(distinct has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['anon', 'authenticated']) r,
   unnest(array['public.event_date_is_on(uuid,uuid,date)', 'public.queued_emails_due(uuid,timestamptz,timestamptz,integer)', 'public.event_date_state(uuid,date)', 'public.event_series_thaw(uuid,date[])', 'public.event_notice_claim(uuid,uuid,date,uuid,boolean,boolean,uuid,integer)', 'public.queued_event_emails_prune(uuid)', 'public.event_four_weeks_after(timestamptz,text)']) f), 'false', 'no client runs what the jobs and triggers run');
 select is((select string_agg(distinct has_function_privilege('anon', f, 'execute')::text, ' ') from

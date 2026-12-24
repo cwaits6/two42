@@ -13,7 +13,7 @@ import type { EventQuestion } from "@/shared/questions";
 
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), changeCancelled: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {} }));
@@ -109,6 +109,21 @@ describe("an event's hosts", () => {
     await show();
     expect(screen.getByText("Hosted by")).toBeTruthy();
     expect(screen.getAllByText(/Seedly$/).map((name) => name.props.children)).toEqual(["Ruth Seedly", "Isaac Seedly"]);
+  });
+
+  it("gives a host, and no one else, when to be told about answers, for the whole event", async () => {
+    const answerNotices = jest.mocked(backend.answerNotices);
+    answerNotices.mockResolvedValue({ choice: "daily", push: true, email: true, repeats: true });
+    // Its own RSVPs are off; the choice is for the series, which decides whether there is one.
+    const moved = { ...detail(null), event: { ...event, series_id: "s1", is_rsvp_enabled: false } };
+    readEvent.mockResolvedValue(moved);
+    await show();
+    expect(answerNotices).not.toHaveBeenCalled();
+    await screen.unmount();
+    readEvent.mockResolvedValue({ ...moved, access: { canEdit: true, canDelete: false } });
+    await show();
+    expect(await screen.findByText("Tell me about answers")).toBeTruthy();
+    expect(answerNotices).toHaveBeenCalledWith(viewer, "g1", "s1");
   });
 
   it("shows no Hosted by when no one is on record", async () => {

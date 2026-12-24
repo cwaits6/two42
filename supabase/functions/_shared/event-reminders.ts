@@ -447,7 +447,7 @@ export async function runEventReminders(
                 settled.push(person.row.profile_id);
                 pushedNotices.set(notices[i], { org, date, row: person.row, message: person.messages[0] });
               } else if (outcomes[i] !== "unknown") {
-                person.refused = outcomes[i] === "refused";
+                person.refused = outcomes[i] === "refused" || outcomes[i] === "unsent";
                 clear.push(person.row.profile_id);
               }
             });

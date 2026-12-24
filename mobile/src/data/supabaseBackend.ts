@@ -88,6 +88,7 @@ import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingSta
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
+import { createSupabaseAnswerNotices } from "./answerNotices";
 import { createSupabaseEventHosts, readEventAccess, readEventHosts, type EventAccess } from "./eventHosts";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
@@ -1045,6 +1046,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseEventWrites(client),
     ...createSupabaseCancelledEvents(client),
     ...createSupabaseEventHosts(client),
+    ...createSupabaseAnswerNotices(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseGroupSettings(client),

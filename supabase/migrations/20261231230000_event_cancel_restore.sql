@@ -768,10 +768,12 @@ begin
   if _event.event_cancelled_at is not null then
     raise exception 'the event is cancelled and takes no answers' using errcode = 'EC001';
   end if;
+  perform public.event_answer_save_start(_event_id, null, _profile_ids);
 
   if _status is null then
     delete from public.event_series_answers a
     where a.org_id = _org and a.event_id = _event_id and a.profile_id = any (_profile_ids);
+    perform public.event_answer_save_end();
     return;
   end if;
   if not _event.is_rsvp_enabled then
@@ -1026,6 +1028,8 @@ begin
         where r.org_id = _org and r.event_id = _event_id and r.occurrence_date = c.occurrence_date
           and coalesce(p.family_id, p.id) = _home and r.status = 'yes');
   end if;
+
+  perform public.event_answer_save_end();
 
   return query
   select d.day, t.starts_at, greatest(_event.spot_limit - public.event_spots_taken(_event_id, d.day), 0)
@@ -1620,7 +1624,7 @@ $$;
 comment on function public.event_notice_claim(uuid, uuid, date, uuid, boolean, boolean, uuid, integer) is
   'Fixes who one date of an event sends its reminder and its request to answer to, when that list does not exist yet, then claims at most _limit people past _after who still fit, with what to send, the household members without an account to name, and their choices. For a cancelled date it returns nobody and records what was due as handled. Tenant anchor: the event''s own org_id, compared with _org_id; a mismatch raises ER001. service_role only.';
 
--- As in the same migration: an email about a cancelled date is kept, and
+-- As in 20261231220000_event_answer_notices.sql, but an email about a cancelled date is kept, and
 -- queued_emails_due() leaves it out until the date is on again.
 create or replace function public.queued_event_emails_prune(_org_id uuid) returns integer
   language sql security invoker set search_path = ''
@@ -1680,12 +1684,11 @@ as $$
       )
     returning 1
   )
-  select count(*)::integer from gone;
+  select count(*)::integer + public.event_answer_emails_prune(_org_id) from gone;
 $$;
 
-
 comment on function public.queued_event_emails_prune(uuid) is
-  'Deletes one church''s held-back event emails that should no longer go: the date is deleted or gone, the time to answer has passed, the person left or turned the email off, or an answer changed. One for a cancelled date stays, for a restore. Returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
+  'Deletes one church''s held-back event emails that should no longer go: the date is deleted or gone, the time to answer has passed, the person left or turned the email off, or an answer changed. One for a cancelled date stays, for a restore. Emails to hosts about answers go with event_answer_emails_prune(). Returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
 
 comment on column public.queued_emails.event_id is
   'The event an event reminder or a request to answer is about, on the series for any of its dates; null for any other email. queued_event_emails_prune() checks these rows again before they go, and queued_emails_due() leaves them out while their date is cancelled.';
@@ -1706,6 +1709,30 @@ $$;
 
 comment on function public.queued_emails_due(uuid, timestamptz, timestamptz, integer) is
   'One church''s queued emails that may go now, oldest first: past send_after, claimed by nobody or by a firing that stopped, and not about a date that is cancelled. Tenant anchor: _org_id, matched on every row. service_role only.';
+
+-- ── What hosts are told about answers ───────────────────────────────────────
+-- As before, and an event cancelled as a whole has nothing to tell of every
+-- date. One cancelled date is left out already, because it is not held.
+create or replace function public.event_answer_holds(
+  _org_id uuid, _host_id uuid, _mode text, _event_id uuid, _profile_id uuid, _date date) returns boolean
+  language sql stable set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.events e
+    join public.profiles h on h.id = _host_id and h.org_id = e.org_id and h.has_login and h.role <> 'pending'
+    join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id and gm.profile_id = _profile_id
+    join public.profiles p on p.id = gm.profile_id and p.org_id = e.org_id and p.role <> 'pending'
+    left join public.event_answer_choices c on c.event_id = e.id and c.org_id = e.org_id and c.profile_id = h.id
+    where e.id = _event_id and e.org_id = _org_id
+      and coalesce(c.choice, 'daily') = _mode
+      and public.event_chat_host(e.id, h.id)
+      and case when _date is null then e.is_rsvp_enabled and e.event_cancelled_at is null else exists (
+        select 1
+        from public.event_date_facts(e.id, _date) f
+        cross join lateral public.event_date_times(e.id, _date) t
+        where f.is_held and f.rsvps_on and t.ends_at > pg_catalog.now()) end);
+$$;
 
 -- ── Who can call what ───────────────────────────────────────────────────────
 revoke execute on function

@@ -12,6 +12,8 @@ import {
   supperTablesEmail,
   emailLayout,
   escapeHtml,
+  eventAnswerEmail,
+  eventAnswerSummaryEmail,
   eventHouseholdEmail,
   eventReminderEmail,
   eventRequestEmail,
@@ -407,4 +409,40 @@ Deno.test("an announcement body reads as paragraphs from editor blocks and from 
     { kind: "text", text: "We\u2019re meeting \u2014 or \u2014 &bogus; &constructor; &#39;" },
   ]);
   assertEquals(announcementParagraphs(null), []);
+});
+
+Deno.test("the email for an answer has the push's line, one button and where to change it", () => {
+  const { subject, html } = eventAnswerEmail({
+    orgName: "Hillside",
+    accent: "#B85C38",
+    subject: "New answer to Fall <u>potluck</u>",
+    line: "Ava <b>Stone</b> is going on Sunday.",
+    eventUrl: "https://two42.example/g/g1/calendar/e1?a=1&b=2",
+  });
+  assertEquals(subject, "New answer to Fall <u>potluck</u>");
+  assert(!/<(b|u)>/.test(html));
+  assertStringIncludes(html, "Ava &lt;b&gt;Stone&lt;/b&gt; is going on Sunday.");
+  assertStringIncludes(html, 'href="https://two42.example/g/g1/calendar/e1?a=1&amp;b=2"');
+  assertStringIncludes(plain(html), "Open event");
+  assertStringIncludes(plain(html), "You get this because you host this event. Change it on the event's page.");
+});
+
+Deno.test("the summary email has a heading, rows and totals for each date, and a button for each event", () => {
+  const event = (n: number) => ({
+    eventUrl: `https://two42.example/e${n}`,
+    dates: [
+      { heading: `Event ${n}, every date`, rows: ["Ava <b>Stone</b>: Going"], totals: "On Sunday: 2 going", headCounts: "3 adults" },
+      { heading: `Event ${n}, Sunday`, rows: ["Ben: Maybe", "Cal: Going"], totals: null, headCounts: null },
+    ],
+  });
+  const base = { orgName: "Hillside", accent: "#B85C38" };
+  const two = eventAnswerSummaryEmail({ ...base, subject: "New answers to your events", events: [event(1), event(2)] }).html;
+  assert(!/<b>/.test(two));
+  assertStringIncludes(plain(two), "Event 1, every date");
+  assertStringIncludes(plain(two), "Ben: Maybe\nCal: Going");
+  assertStringIncludes(plain(two), "On Sunday: 2 going\n3 adults");
+  assertEquals([...two.matchAll(/href="https:\/\/two42.example\/e(\d)"/g)].map((m) => m[1]), ["1", "2"]);
+  assertStringIncludes(plain(two), "You get this because you host these events. Change it on each event's page.");
+  const one = eventAnswerSummaryEmail({ ...base, subject: "New answers to Event 1", events: [event(1)] }).html;
+  assertStringIncludes(plain(one), "You get this because you host this event. Change it on the event's page.");
 });

@@ -48,6 +48,12 @@ describe("the privacy policy", () => {
     for (const processor of PROCESSORS) expect(privacyText).toContain(`${processor.name}:`);
   });
 
+  it("says what a notification about answers carries, and how long what hosts were told is kept", () => {
+    expect(privacyText).toContain("a notification about an answer carries the person's name, their answer, and the event's title and date");
+    expect(privacyText).toContain("What the hosts of an event were told about answers to it, 35 days after the date answered.");
+    expect(privacyText).toContain("35 days after the event's last date");
+  });
+
   it("gives the privacy contact address", () => {
     expect(pages[0].html).toContain('href="mailto:privacy@two42.io"');
   });

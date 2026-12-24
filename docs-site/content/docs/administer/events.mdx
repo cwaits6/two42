@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to add co-hosts and give an event a chat, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to add co-hosts and give an event a chat, how hosts hear about answers, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -26,9 +26,12 @@ sources:
   - "lib/events/chat.ts"
   - "lib/events/coHosts.ts"
   - "lib/events/attendees.ts"
+  - "lib/events/answerNotices.ts"
+  - "lib/events/answerNoticesRead.ts"
   - "lib/events/questions.ts"
   - "lib/events/spots.ts"
   - "app/g/[groupId]/calendar/[id]/_components/WaitingList.tsx"
+  - "app/g/[groupId]/calendar/[id]/_components/AnswerNotices.tsx"
   - "app/g/[groupId]/calendar/[id]/_components/NotesAndAnswers.tsx"
   - "lib/calendar/sharing.ts"
   - "mobile/src/app/(member)/g/[groupId]/calendar/new.tsx"
@@ -42,6 +45,7 @@ sources:
   - "mobile/src/screens/calendar/EventManage.tsx"
   - "mobile/src/screens/calendar/canManageCalendar.ts"
   - "mobile/src/screens/calendar/CoHosts.tsx"
+  - "mobile/src/screens/calendar/AnswerNotices.tsx"
   - "mobile/src/data/eventHosts.ts"
 ---
 
@@ -219,6 +223,17 @@ Everyone who sees the attendee list also sees what people said with their answer
 
 Someone can write a note while answering only for others in their household. Their note is listed, but they aren't under **Who's coming** and aren't counted. Members who aren't hosts, and a church admin who isn't in the group, see none of this.
 
+### Hear about answers
+
+Everyone who can edit an event is told when someone answers it: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. Each of them chooses **Each answer**, **Once a day** or **Off** under **Tell me about answers** on the event's page. It starts on **Once a day**, and one host's choice doesn't change another's.
+
+- A church admin who is none of these is told nothing, and neither is a host whose account is pending or a co-host without an account.
+- Someone who joins the waiting list of a full date is named as joining it, not as going. Moving in from the waiting list counts as a changed answer.
+- These tell nobody: adding dates to a repeating event, cancelling, moving or deleting a date, someone leaving the group, and an account being deleted or linked.
+- Turning off **Ask for RSVPs** drops what the hosts weren't told yet. If you turn it on for only one date of a repeating event, the hosts are told about answers to that date.
+
+See [Hear about answers to an event you host](/docs/use/calendar#hear-about-answers-to-an-event-you-host) for when each one goes and how.
+
 ## Co-hosts
 
 A co-host is a member of the group who shares the work of one event. The event's page names its hosts under **Hosted by**. Someone who hides their details from the directory can be chosen, and is named there like anyone else.
@@ -285,7 +300,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs** and **Chat for this event** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
-- An event's page shows hosts the same [attendee list](#attendee-list), and the same [notes and answers](#see-notes-and-answers).
+- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), and the same [**Tell me about answers**](#hear-about-answers).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
 

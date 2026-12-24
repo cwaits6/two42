@@ -3,8 +3,9 @@
 # button and no event actions. A leader and the church admin lead the group
 # the app opens on, so they add an event, edit its title from the event's
 # menu, add a co-host there and remove them, keep who's coming from the group,
-# which a host still sees in full, and delete the event again, with a
-# screenshot of the form, the menu, the co-hosts and the delete confirmation.
+# which a host still sees in full, choose when to be told about its answers, and
+# delete the event again, with a screenshot of the form, the menu, the co-hosts,
+# the choice and the delete confirmation. A member has no such choice.
 # The leader then answers the picnic, which asks for others coming and
 # childcare: nothing saves until Save, the answer folds and Change answer opens
 # it with the saved counts. On the monthly lunch in the List, Going to every date
@@ -158,6 +159,25 @@ appId: app.two42.mobile
           visible: "Practice potluck"
           timeout: 30000
       - takeScreenshot: ${SHOT}-6-event-saved
+      - scrollUntilVisible:
+          element:
+            id: "answer-notices"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Tell me about answers"
+      - assertVisible:
+          text: "Once a day"
+          selected: true
+      - tapOn: "Each answer"
+      - extendedWaitUntil:
+          visible:
+            text: "Each answer"
+            selected: true
+          timeout: 10000
+      - assertNotVisible: "Couldn.t save your choice.*"
+      - takeScreenshot: ${SHOT}-6b-answer-notices
 - runFlow:
     when:
       true: ${ROLE != 'admin'}
@@ -170,6 +190,13 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - assertVisible: "Who is this reply for."
+      # A host's choice is just above the answer.
+      - runFlow:
+          when:
+            true: ${ROLE == 'member'}
+          commands:
+            - assertNotVisible:
+                id: "answer-notices"
       - assertNotVisible:
           id: "household-summary"
       # Nothing is asked, so one tap saves and the card folds.

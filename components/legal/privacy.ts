@@ -127,7 +127,7 @@ export const PRIVACY: LegalDocument = {
       heading: "Services that handle your data",
       blocks: [
         PROCESSORS.map((p) => `${p.name}: ${p.does}`),
-        "A notification for a message carries only its locked copy and which conversation it is in; your phone opens it and shows the text, or \"New message\" when it can't. Other notifications carry what they are about: an event's title, time and place, and the first name of anyone in your household who hasn't answered, or an announcement's title, with its group's name or that someone commented on it. You can turn notifications off in the app or in your phone's settings.",
+        "A notification for a message carries only its locked copy and which conversation it is in; your phone opens it and shows the text, or \"New message\" when it can't. Other notifications carry what they are about: an event's title, time and place, and the first name of anyone in your household who hasn't answered, or an announcement's title, with its group's name or that someone commented on it. If you host an event, a notification about an answer carries the person's name, their answer, and the event's title and date; a daily one carries the event's title and how many people gave each answer, or, for more than one event, one event's title and how many others there are. You can turn notifications off in the app or in your phone's settings.",
         "The services your browser connects to see your IP address and browser details with each request, and keep their own logs for periods they set.",
         "Some links take you to other services by your choice: adding an event to your own calendar, opening a map or a meeting link, or giving through a payment app. What happens there is covered by that service's policy.",
       ],
@@ -142,6 +142,7 @@ export const PRIVACY: LegalDocument = {
           `Declined requests to join the church, ${EXPIRED_RETENTION_DAYS} days after they were declined.`,
           `Sign-up links never used, household invitations never accepted, and group invite links revoked or expired, ${EXPIRED_RETENTION_DAYS} days later.`,
           `Records of which reminders were sent, after ${REMINDER_RETENTION_DAYS} days.`,
+          `What the hosts of an event were told about answers to it, ${REMINDER_RETENTION_DAYS} days after the date answered. For an answer to every date, that is ${REMINDER_RETENTION_DAYS} days after the event's last date; if the event has no end, it is kept until the event is deleted.`,
           `Usage counts older than ${USAGE_RETENTION_MONTHS} months.`,
         ],
         "Messages are kept on two42's servers, still encrypted, and no nightly job deletes them. Their server copies are deleted only with the chat they belong to: a group's chat or a team's chat is deleted with its group or team, an event's chat is deleted with its event or group, and every conversation is deleted with its church. Deleting a message in the app takes it off the phones in the conversation, but its scrambled copy stays on the servers. A report about a message in an event's chat, with its readable copies and photos, stays for church admins after the chat is deleted, until the church is deleted. On your phone, messages stay until you sign out, leave the chat or delete your account.",
