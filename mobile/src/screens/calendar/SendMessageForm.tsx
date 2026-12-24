@@ -22,7 +22,6 @@ import {
   NO_ADDRESS,
   replyLine,
   SEND_FAILED,
-  SEND_MESSAGE,
   SENDING,
   sendLabel,
   WAITING_LIST_HELP,
@@ -121,7 +120,7 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
 
   return (
     <>
-      <Stack.Screen options={{ title: SEND_MESSAGE, gestureEnabled: !busy && !text.trim() }} />
+      <Stack.Screen options={{ title: "", gestureEnabled: !busy && !text.trim() }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={cancel}>
           Cancel
