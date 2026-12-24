@@ -287,15 +287,15 @@ export function EventDetail({
         ) : null}
       </View>
 
-      <HostNotes viewer={viewer} of={replyKey(event, zone)} isWhole={isSeries(event) && !occurrence} />
-
-      {cancelling.sheet}
       {cancelling.done || cancelling.running?.action === "cancel" ? (
         <Text variant="bodyStrong" color={colors.subtle} accessibilityLiveRegion="polite" testID="event-cancel-status">
           {cancelling.running?.line ?? cancelling.done}
         </Text>
       ) : null}
 
+      <HostNotes viewer={viewer} of={replyKey(event, zone)} isWhole={isSeries(event) && !occurrence} />
+
+      {cancelling.sheet}
       {!options.cancelled && hasMeeting(event) && joinState !== "ended" ? (
         <Card>
           <Text variant="eyebrow" color={joinState === "live" ? colors.success : colors.marigoldText}>

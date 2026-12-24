@@ -37,8 +37,8 @@ export function useCancelAction(viewer: Viewer, reread: () => Promise<void>) {
     };
   }, []);
 
-  /** Null once it is done, or why it wasn't. */
-  async function run(action: CancelAction, subject: CancelSubject, copy: CancelCopy, tell: Tell | null): Promise<string | null> {
+  /** Why it wasn't done, or once it is, whether some people weren't told. */
+  async function run(action: CancelAction, subject: CancelSubject, copy: CancelCopy, tell: Tell | null): Promise<{ failure: string } | { missed: boolean }> {
     setDone(null);
     setRunning({ action, line: copy.saving });
     const question = action === "remove" ? null : tellQuestion(action, subject);
@@ -46,13 +46,17 @@ export function useCancelAction(viewer: Viewer, reread: () => Promise<void>) {
     // A refusal means the page is out of date, so it is read again after either ending.
     await reread();
     publishEventChange("marked");
-    if (!mounted.current) return null;
-    setRunning(null);
-    if (!result.ok) return result.message;
-    const line = "missed" in result && result.missed ? curly(DONE_NOT_ALL_TOLD) : copy.done;
-    setDone(line);
-    AccessibilityInfo.announceForAccessibility(line);
-    return null;
+    if (!result.ok) {
+      if (mounted.current) setRunning(null);
+      return { failure: result.message };
+    }
+    const missed = "missed" in result && result.missed === true;
+    if (mounted.current) {
+      setRunning(null);
+      setDone(copy.done);
+      if (!missed) AccessibilityInfo.announceForAccessibility(copy.done);
+    }
+    return { missed };
   }
 
   const ask: CancelAsk = (action, subject, day) => {
@@ -67,15 +71,16 @@ export function useCancelAction(viewer: Viewer, reread: () => Promise<void>) {
         destructive: action === "cancel",
         keep: copy.keep,
         async run(tell) {
-          const failure = await run(action, subject, copy, tell);
-          return failure ? { failure } : { after: () => {} };
+          const end = await run(action, subject, copy, tell);
+          if ("failure" in end) return end;
+          return { after: () => (end.missed ? Alert.alert(curly(DONE_NOT_ALL_TOLD)) : undefined) };
         },
       });
       return;
     }
     const remove = async () => {
-      const failure = await run(action, subject, copy, null);
-      if (failure) Alert.alert(copy.failed.split(". ")[0], failure === copy.failed ? "Try again." : failure);
+      const end = await run(action, subject, copy, null);
+      if (mounted.current && "failure" in end) Alert.alert(copy.failed.split(". ")[0], end.failure === copy.failed ? "Try again." : end.failure);
     };
     Alert.alert(copy.title, copy.text, [
       { text: copy.keep, style: "cancel" },

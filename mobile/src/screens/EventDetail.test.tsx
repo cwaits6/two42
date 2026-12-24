@@ -974,13 +974,18 @@ describe("a cancelled event's page", () => {
     expect(screen.getByText("Are you going?")).toBeTruthy();
   });
 
-  it("says that some people weren't told in place of the usual line", async () => {
+  it("says when some people weren't told, once the question has closed", async () => {
     await showTo(leader, read());
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     acted.mockResolvedValue({ ok: true, missed: true });
     await press("event-restore");
+    let sheet: ReturnType<typeof screen.getByTestId> | null = screen.getByTestId("tell-sheet");
+    while (sheet && !sheet.props.onDismiss) sheet = sheet.parent;
+    const dismissed = sheet?.props.onDismiss as () => void;
     await press("tell-confirm");
-    expect(screen.getByText("Done, but some people weren’t told.")).toBeTruthy();
-    expect(screen.queryByText("Event restored.")).toBeNull();
+    await act(async () => dismissed());
+    expect(alert).toHaveBeenCalledWith("Done, but some people weren’t told.");
+    expect(screen.getByText("Event restored.")).toBeTruthy();
   });
 
   it("restores as before when nobody is told", async () => {
