@@ -1528,7 +1528,7 @@ export function createDemoBackend(): Backend {
 
   const backend: Backend = {
     ...serving.backend,
-    ...createDemoSupper(() => me().id, supperStore, deletions),
+    ...createDemoSupper(() => me().id, supperStore, deletions, groupSettings.aboutHosting),
     ...createDemoSupperLeader(supperStore),
     ...createDemoMessages({
       blockedBetween: safety.blockedBetween,

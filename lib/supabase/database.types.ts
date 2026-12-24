@@ -2355,14 +2355,14 @@ isOneToOne: false
                   ]
                 },"group_settings": {
                   Row: {
-                    "calendar_event_location": boolean,"calendar_event_notes": boolean,"calendar_meeting_details": boolean,"chat_enabled": boolean,"event_reminder_default_days": number,"event_reminders_enabled": boolean,"group_id": string,"org_id": string,"prayer_team_id": string | null,"serving_link_mode": string | null,"supper_club_enabled": boolean,"updated_at": string,"updated_by": string | null
+                    "calendar_event_location": boolean,"calendar_event_notes": boolean,"calendar_meeting_details": boolean,"chat_enabled": boolean,"event_reminder_default_days": number,"event_reminders_enabled": boolean,"group_id": string,"org_id": string,"prayer_team_id": string | null,"serving_link_mode": string | null,"supper_about_hosting": string | null,"supper_club_enabled": boolean,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id": string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id": string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_about_hosting"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id"?: string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id"?: string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_about_hosting"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

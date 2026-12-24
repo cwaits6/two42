@@ -50,6 +50,8 @@ export function savedAfter(saved: DetailsDraft, sent: DetailsSave, landed: reado
       defaultDays: s.event_reminder_default_days ?? saved.fields.reminders.defaultDays,
     };
     next.fields.supperClub = s.supper_club_enabled ?? saved.fields.supperClub;
+    // A cleared text is sent as null, which is a change; only undefined means it wasn't sent.
+    if (s.supper_about_hosting !== undefined) next.fields.aboutHosting = s.supper_about_hosting ?? "";
     next.fields.chat = s.chat_enabled ?? saved.fields.chat;
   }
   return next;

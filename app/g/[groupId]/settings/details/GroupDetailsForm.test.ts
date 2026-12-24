@@ -50,9 +50,10 @@ let bodies: unknown[];
 let urls: string[];
 
 function type(selector: string, value: string) {
-  const input = container.querySelector<HTMLInputElement>(selector);
+  const input = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
   if (!input) throw new Error(`No input at ${selector}`);
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+  const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(input, value);
   return act(async () => void input.dispatchEvent(new Event("input", { bubbles: true })));
 }
 const click = (selector: string) =>
@@ -96,6 +97,7 @@ beforeEach(async () => {
           calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
           reminders: { enabled: true, defaultDays: 1 },
           supperClub: false,
+          aboutHosting: "",
           chat: true,
         },
         messagesOn: true,
@@ -188,6 +190,54 @@ describe("GroupDetailsForm", () => {
     expect(settingsUpsert.mock.calls[0][0]).toMatchObject({ event_reminders_enabled: false });
     expect(settingsUpsert.mock.calls[0][0]).not.toHaveProperty("event_reminder_default_days");
     expect(showsUnsaved()).toBe(false);
+  });
+
+  describe("About hosting", () => {
+    const ABOUT = "#supper_about_hosting";
+    const field = () => container.querySelector<HTMLTextAreaElement>(ABOUT);
+
+    it("shows with the Supper club switch before any save, and keeps what was typed while hidden", async () => {
+      expect(field()).toBeNull();
+      await click("#supper_club_enabled");
+      expect(container.querySelector(`label[for="supper_about_hosting"]`)?.textContent).toBe("About hosting");
+      expect(field()?.maxLength).toBe(2000);
+      expect(field()?.placeholder).toBe("");
+      await type(ABOUT, "Make the main dish.");
+      await click("#supper_club_enabled");
+      expect(field()).toBeNull();
+      await click("#supper_club_enabled");
+      expect(field()?.value).toBe("Make the main dish.");
+      expect(settingsUpsert).not.toHaveBeenCalled();
+    });
+
+    it("adds, edits and clears the text, each as the only column sent", async () => {
+      await click("#supper_club_enabled");
+      await type(ABOUT, "One\n\nTwo");
+      await pressSave();
+      expect(settingsUpsert.mock.calls[0][0]).toMatchObject({ supper_club_enabled: true, supper_about_hosting: "One\n\nTwo" });
+      expect(showsUnsaved()).toBe(false);
+
+      await type(ABOUT, "Three");
+      await pressSave();
+      expect(settingsUpsert.mock.calls[1][0]).toMatchObject({ supper_about_hosting: "Three" });
+      expect(settingsUpsert.mock.calls[1][0]).not.toHaveProperty("supper_club_enabled");
+
+      await type(ABOUT, "");
+      expect(showsUnsaved()).toBe(true);
+      await pressSave();
+      expect(settingsUpsert.mock.calls[2][0]).toMatchObject({ supper_about_hosting: null });
+      expect(showsUnsaved()).toBe(false);
+    });
+
+    it("sends nothing about the text when only the switch goes off", async () => {
+      await click("#supper_club_enabled");
+      await type(ABOUT, "One");
+      await pressSave();
+      await click("#supper_club_enabled");
+      await pressSave();
+      expect(settingsUpsert.mock.calls[1][0]).toMatchObject({ supper_club_enabled: false });
+      expect(settingsUpsert.mock.calls[1][0]).not.toHaveProperty("supper_about_hosting");
+    });
   });
 
   it.each([

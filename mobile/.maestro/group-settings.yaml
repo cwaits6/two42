@@ -1,5 +1,5 @@
 # Signs in to the demo build as EMAIL and walks a leader's own Group settings pages: Details
-# with a changed description saved and its Group chat switch shown, Privacy and joining with how people join changed, and
+# with a changed description saved, Supper club turned on with its About hosting text and the Group chat switch shown, Privacy and joining with how people join changed, and
 # Permissions with a member given a role's permissions. ROLE is "member", "leader" or "admin";
 # the demo's church admin leads the group the app opens on, as the leader does. A member gets
 # no Group settings, which the flow checks. SHOT names the screenshots.
@@ -55,6 +55,45 @@ appId: app.two42.mobile
           visible: "Group saved."
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-details-saved
+      # The demo starts with the Supper club switch off; the field follows it before any save.
+      - assertNotVisible:
+          id: "details-about-hosting"
+      - scrollUntilVisible:
+          element:
+            id: "details-supper-club"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "details-supper-club"
+      - scrollUntilVisible:
+          element:
+            id: "details-about-hosting"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-3b-about-hosting
+      - tapOn:
+          id: "details-about-hosting"
+      - inputText: "Bring a chair if you can. "
+      - tapOn: "Save"
+      - scrollUntilVisible:
+          element:
+            text: "Group saved."
+          direction: UP
+          timeout: 60000
+      - scrollUntilVisible:
+          element:
+            id: "details-about-hosting"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - assertVisible:
+          id: "details-about-hosting"
+          text: "[\\s\\S]*Bring a chair if you can[\\s\\S]*"
+      - takeScreenshot: ${SHOT}-3c-about-hosting-saved
       # The demo's church has Messages on, so Details offers the group's chat.
       - scrollUntilVisible:
           element:

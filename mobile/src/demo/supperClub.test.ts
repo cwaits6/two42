@@ -4,7 +4,7 @@ import { findCard, supperPage } from "@/screens/supperClub/supperPage";
 import { signUpInput, signUpSetup, startForm } from "@/screens/supperClub/supperSignUp";
 
 import { DEMO_GROUPS } from "./seedPeople";
-import { createDemoSupper, DEMO_SUPPER } from "./supperClub";
+import { createDemoSupper, DEMO_ABOUT_HOSTING, DEMO_SUPPER } from "./supperClub";
 
 const person = (n: number) => `a0000000-0000-0000-0000-000000000${n}`;
 const AVA = person(101);
@@ -34,6 +34,12 @@ describe("the demo Supper club", () => {
     const { backend, viewer } = demo();
     await expect(backend.supperClubEnabled(viewer(), GROUP_A)).resolves.toBe(true);
     await expect(backend.supperClubEnabled(viewer(), DEMO_GROUPS[2].id)).resolves.toBe(false);
+  });
+
+  it("gives each group its own hosting text", async () => {
+    const { read } = demo();
+    expect((await read(GROUP_A)).aboutHosting).toBe(DEMO_ABOUT_HOSTING[GROUP_A]);
+    expect((await read(GROUP_B)).aboutHosting).toBe(DEMO_ABOUT_HOSTING[GROUP_B]);
   });
 
   it("shows a guest their table, the host's address and what they bring", async () => {

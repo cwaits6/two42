@@ -721,6 +721,37 @@ select is(
 select is(pg_temp.count_as('u', 'supper_party_addresses', format('party_id = %L', pg_temp.id('ph2'))), '1',
   'and turning it off keeps every row');
 
+-- ── About hosting ───────────────────────────────────────────────────────────
+create function pg_temp.about_hosting() returns text language sql stable as $$
+  select supper_about_hosting from public.group_settings where group_id = pg_temp.id('grp');
+$$;
+create function pg_temp.set_about_hosting(_who text, _text text) returns text language sql as $$
+  select pg_temp.wrote(_who, format('update public.group_settings set supper_about_hosting = %L where group_id = %L', _text, pg_temp.id('grp')));
+$$;
+select is(pg_temp.set_about_hosting('l', repeat('é', 2000)), '1', 'a leader saves 2,000 characters about hosting');
+select is(pg_temp.set_about_hosting('l', repeat('é', 2001)), '23514', 'the database refuses 2,001');
+select is(char_length(pg_temp.about_hosting()), 2000, 'and keeps what was saved');
+select is(pg_temp.set_about_hosting('l', E'The host makes the main dish.\n\nA simple meal is fine.'), '1', 'a leader changes the text');
+select is(pg_temp.set_about_hosting('n', 'Mine now'), '0', 'a plain member cannot');
+select is(pg_temp.read_as('n', format('select supper_about_hosting from public.group_settings where group_id = %L', pg_temp.id('grp'))),
+  E'The host makes the main dish.\n\nA simple meal is fine.', 'every member reads it, its paragraphs as typed');
+select is(pg_temp.count_as(who, 'group_settings', format('group_id = %L', pg_temp.id('grp'))), '0', who || ', outside the group, reads no row')
+from unnest(array['om', 'admin_a', 'xb']) who;
+-- An installed app that does not know the column saves only what it changed.
+select is(pg_temp.wrote('l', format(
+    'insert into public.group_settings (group_id, supper_club_enabled) values (%L, true)
+       on conflict (group_id) do update set supper_club_enabled = excluded.supper_club_enabled', pg_temp.id('grp'))), '1',
+  'a leader turns the Supper club back on without naming the text');
+select is(pg_temp.about_hosting(), E'The host makes the main dish.\n\nA simple meal is fine.', 'and it is the same after off and on');
+select is(pg_temp.wrote('l', format(
+    'insert into public.supper_rotations (group_id, title, format, starts_on, ends_on, repeat_kind, repeat_weeks, weekday, signup_closes_on)
+       values (%L, ''Next rotation'', ''new_tables'', ''2032-01-01'', ''2032-03-01'', ''weeks'', 2, 5, ''2031-12-20'')', pg_temp.id('grp'))), '1',
+  'a leader adds a new rotation');
+select is(pg_temp.about_hosting(), E'The host makes the main dish.\n\nA simple meal is fine.', 'and the text is the same');
+delete from public.supper_rotations where group_id = pg_temp.id('grp') and title = 'Next rotation';
+select is(pg_temp.set_about_hosting('l', null), '1', 'a leader clears it');
+update public.group_settings set supper_club_enabled = false where group_id = pg_temp.id('grp');
+
 update public.suppers set starts_at = now() - interval '1 day' where id = pg_temp.id('t2d2');
 select is(pg_temp.wrote('h2', format(
     'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('t2d2'), pg_temp.id('h2'))), 'SC003',

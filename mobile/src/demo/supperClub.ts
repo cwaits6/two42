@@ -38,6 +38,17 @@ export const DEMO_SUPPER = {
   laterSupper: id("e", 3),
 };
 
+/** Each group's About hosting text; Group B's is longer than the sign-up form shows at first. */
+export const DEMO_ABOUT_HOSTING: Record<string, string> = {
+  [GROUP_A]: "The host provides the main dish and a table. Guests bring the rest.\n\nA simple meal is fine.",
+  [GROUP_B]: [
+    "The host opens their home and makes the main dish. Guests bring sides, bread, drinks and dessert.",
+    "A simple meal is fine. Soup and bread, or pizza, is plenty.",
+    "Supper lasts about two hours. Guests help clear the table before they go.",
+    "If the date stops working for you, tell the leader and they will find another host.",
+  ].join("\n\n"),
+};
+
 export type DemoSupperRotation = Rotation;
 type Rotation = RotationRow & { group_id: string; created_at: string };
 type Party = PartyRow & { rotation_id: string };
@@ -211,7 +222,12 @@ const personOf = (p: (typeof ACCOUNTS)[number]): Person => ({
 });
 
 /** Fixture Supper club for the simulator checks: reads give each person what row security would, and writes change it. */
-export function createDemoSupper(me: () => string, store: Store = seed(), deletions?: DemoDeletions): SupperBackend {
+export function createDemoSupper(
+  me: () => string,
+  store: Store = seed(),
+  deletions?: DemoDeletions,
+  aboutHosting: (groupId: string) => string | null = (groupId) => DEMO_ABOUT_HOSTING[groupId] ?? null,
+): SupperBackend {
   deletions?.onDelete((profileId) => forgetSupperAccount(store, profileId));
   const accounts = () => DEMO_SUPPER_ACCOUNTS(store);
   // Counts up only: a withdrawn party leaves the list, and its id must not be given out again.
@@ -268,6 +284,7 @@ export function createDemoSupper(me: () => string, store: Store = seed(), deleti
       ) as Rotation | null;
       const none: SupperClubRead = {
         canManage,
+        aboutHosting: aboutHosting(group.groupId),
         rotation: rotation && (({ group_id: _, created_at: __, ...row }) => row)(rotation),
         data: null,
         groupPeople: null,

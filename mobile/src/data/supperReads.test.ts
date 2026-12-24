@@ -176,8 +176,29 @@ describe("readSupperClub", () => {
     const { client, calls } = stubClient({});
     const read = await readSupperClub(client, member, group, NOW);
     expect(read).toMatchObject({ rotation: null, data: null, canManage: false });
-    expect(calls).toHaveLength(1);
+    expect(calls.map((c) => c.table).sort()).toEqual(["group_settings", "supper_rotations"]);
     expect(everyCallInOrg(calls)).toBe(true);
+  });
+
+  it.each([
+    ["no rotation", []],
+    ["a draft", [rotationRow("draft")]],
+    ["sign-ups open", [{ ...rotationRow("open"), signup_closes_on: "2099-01-01" }]],
+    ["sign-ups closed", [rotationRow("open")]],
+    ["published tables", [rotationRow("published")]],
+    ["an ended rotation", [rotationRow("ended")]],
+  ])("brings the group's hosting text with %s", async (_, rotations) => {
+    const { client, calls } = stubClient({
+      supper_rotations: [rowsOf(...rotations)],
+      group_settings: [rowsOf({ supper_about_hosting: "One\n\nTwo" })],
+    });
+    expect((await readSupperClub(client, member, group, NOW)).aboutHosting).toBe("One\n\nTwo");
+    expect(calls.find((c) => c.table === "group_settings")!.filters).toContainEqual(["eq", "group_id", "g1"]);
+  });
+
+  it("fails rather than say there is no hosting text when it couldn't be read", async () => {
+    const { client } = stubClient({ group_settings: [{ data: null, error: { code: "500" } }] });
+    await expect(readSupperClub(client, member, group, NOW)).rejects.toBeInstanceOf(ReadError);
   });
 
   it("reads a published rotation inside the member's church, the link's row without its token", async () => {

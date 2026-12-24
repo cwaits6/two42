@@ -6,10 +6,10 @@ import { GROUP_B, GROUP_C, PERSONAS } from "./fixtures/personas";
 // published rotation through the stack's own Postgres container: Henry and
 // Chloe host Isaac at one table, Leo hosts Zoe at another, and the church
 // admin, a member of Group B, is at none. Isaac brings Dessert and Zoe Bread. afterAll deletes the rotation, which takes
-// every row under it, and turns the switch back off.
+// every row under it, and clears the hosting text and turns the switch back off.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const ROTATION = "d1000000-0000-4000-8000-000000000001";
 const DATE = "d1000000-0000-4000-8000-000000000002";
 const HOSTS = "d1000000-0000-4000-8000-000000000011";
@@ -24,21 +24,22 @@ const OWN_ADDRESS = "12 Fixture Lane";
 const OTHER_ADDRESS = "48 Sample Row";
 const OWN_ITEM = "Dessert";
 const OTHER_ITEM = "Bread";
+const ABOUT_HOSTING = "The host makes the main dish and guests bring the rest.";
 const PAGE = `/g/${GROUP_B}/supper-club`;
 const NEXT_SUPPER = "Your next supper";
 
 const DROP_SQL = `
   delete from public.supper_rotations where id = '${ROTATION}';
-  update public.group_settings set supper_club_enabled = false where group_id = '${GROUP_B}';
+  update public.group_settings set supper_club_enabled = false, supper_about_hosting = null where group_id = '${GROUP_B}';
   delete from public.supper_feed_tokens
     where profile_id = (select id from public.profiles where email = '${PERSONAS.oneGroup.email}');
 `;
 
 const SETUP_SQL = `
   ${DROP_SQL}
-  insert into public.group_settings (org_id, group_id, supper_club_enabled)
-    select org_id, id, true from public.groups where id = '${GROUP_B}'
-    on conflict (group_id) do update set supper_club_enabled = true;
+  insert into public.group_settings (org_id, group_id, supper_club_enabled, supper_about_hosting)
+    select org_id, id, true, '${ABOUT_HOSTING}' from public.groups where id = '${GROUP_B}'
+    on conflict (group_id) do update set supper_club_enabled = true, supper_about_hosting = excluded.supper_about_hosting;
   insert into public.supper_rotations (id, org_id, group_id, title, format, status, starts_on, ends_on,
       repeat_kind, repeat_weeks, weekday, signup_closes_on, published_at)
     select '${ROTATION}', org_id, id, '${TITLE}', 'same_table_one_host', 'published', current_date - 1,
@@ -128,6 +129,12 @@ test.describe("a guest at a published table", () => {
     await expect(page.getByText(PERSONAS.twoGroups.name)).toHaveCount(0);
   });
 
+  test("reads what the leader wrote about hosting", async ({ page }) => {
+    await page.goto(PAGE);
+    await expect(page.getByRole("heading", { name: "About hosting" })).toBeVisible();
+    await expect(page.getByText(ABOUT_HOSTING)).toBeVisible();
+  });
+
   test("sees what their own party brings and not another table's list", async ({ page }) => {
     await page.goto(PAGE);
     await expect(page.getByText("You're bringing")).toBeVisible();
@@ -189,8 +196,9 @@ test.describe("a guest at a published table", () => {
 test.describe("a member of the group at no table", () => {
   test.use({ persona: "admin" });
 
-  test("sees no address at all", async ({ page }) => {
+  test("sees no address at all, and reads about hosting", async ({ page }) => {
     await page.goto(PAGE);
+    await expect(page.getByText(ABOUT_HOSTING)).toBeVisible();
     await expect(page.getByText("You're not at a table for this rotation.")).toBeVisible();
     await expect(page.getByText(OWN_ADDRESS)).toHaveCount(0);
     await expect(page.getByText(OTHER_ADDRESS)).toHaveCount(0);
@@ -227,6 +235,7 @@ test.describe("someone outside the group", () => {
     const response = await page.goto(PAGE);
     expect(response?.status()).toBe(404);
     await expect(page.getByText(OWN_ADDRESS)).toHaveCount(0);
+    await expect(page.getByText(ABOUT_HOSTING)).toHaveCount(0);
   });
 });
 

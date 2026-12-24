@@ -33,7 +33,7 @@ const PRIVACY = "/g/[groupId]/settings/privacy";
 const PERMISSIONS = "/g/[groupId]/settings/permissions";
 
 const SETTINGS_COLUMNS =
-  "calendar_meeting_details, calendar_event_notes, calendar_event_location, event_reminders_enabled, event_reminder_default_days, supper_club_enabled, chat_enabled";
+  "calendar_meeting_details, calendar_event_notes, calendar_event_location, event_reminders_enabled, event_reminder_default_days, supper_club_enabled, supper_about_hosting, chat_enabled";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
   throw new ReadError(logError(what, error, { route, step }));
@@ -60,7 +60,7 @@ export async function readGroupDetails(client: SupabaseClient, viewer: Viewer, g
   if (group.error || !group.data) fail("Group details read failed", group.error ?? "no row", DETAILS, "groups");
   if (calendar.error) fail("Group calendar read failed", calendar.error, DETAILS, "event_calendars");
   if (settings.error) fail("Group settings read failed", settings.error, DETAILS, "group_settings");
-  const row = (settings.data ?? {}) as Partial<Record<string, boolean | number | null>>;
+  const row = (settings.data ?? {}) as Partial<Record<string, boolean | number | string | null>>;
   const { name, description } = group.data as { name: string; description: string | null };
   const color = (calendar.data as { color: string | null } | null)?.color;
   return {
@@ -78,6 +78,7 @@ export async function readGroupDetails(client: SupabaseClient, viewer: Viewer, g
         defaultDays: (row.event_reminder_default_days as number | null | undefined) ?? 1,
       },
       supperClub: (row.supper_club_enabled as boolean | null | undefined) ?? false,
+      aboutHosting: (row.supper_about_hosting as string | null | undefined) ?? "",
       chat: (row.chat_enabled as boolean | null | undefined) ?? true,
     },
   };

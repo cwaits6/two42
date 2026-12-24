@@ -4,7 +4,7 @@
 # with their spouse and at a table in the group's rotation, so they also take
 # a serving date. The church admin leads that group and is on no team and at
 # no table; the leader's group has no teams and a rotation taking sign-ups.
-# Both open the rotation: the leader its Move date sheet, the church admin its tables.
+# The leader reads About hosting in the sign-up form. Both open the rotation: the leader its Move date sheet, the church admin its tables.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -107,6 +107,36 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 10
       - takeScreenshot: ${SHOT}-7-calendar-link
+# The leader's group is taking sign-ups, and its hosting text is longer than the form shows at first.
+- runFlow:
+    when:
+      true: ${ROLE == 'leader'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "supper-sign-up"
+          timeout: 30000
+      - tapOn:
+          id: "supper-sign-up"
+      - scrollUntilVisible:
+          element:
+            id: "about-hosting-more"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "About hosting"
+      - takeScreenshot: ${SHOT}-5a-about-hosting
+      - tapOn:
+          id: "about-hosting-more"
+      - assertNotVisible:
+          id: "about-hosting-more"
+      - takeScreenshot: ${SHOT}-5b-about-hosting-open
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible:
+            id: "supper-sign-up"
+          timeout: 30000
 - runFlow:
     when:
       true: ${ROLE != 'member'}

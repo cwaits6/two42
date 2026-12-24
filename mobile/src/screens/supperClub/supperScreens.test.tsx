@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
+import type { SupperClubRead } from "@/data/supperTypes";
 import { DEMO_GROUPS } from "@/demo/seedPeople";
-import { DEMO_SUPPER } from "@/demo/supperClub";
+import { DEMO_ABOUT_HOSTING, DEMO_SUPPER } from "@/demo/supperClub";
 import { NextSupperCard } from "@/screens/homeCards/NextSupperCard";
 import { backend } from "@/services";
 
@@ -84,6 +85,81 @@ describe("Supper club page", () => {
     await render(<SupperClubScreen />);
     expect(await screen.findByText("You're not at a table for this rotation.")).toBeTruthy();
     expect(screen.getAllByText("Join the waiting list").length).toBeGreaterThan(0);
+  });
+});
+
+// Before the forms below, which leave their sign-ups in the suite's one demo Supper club.
+describe("About hosting", () => {
+  const [A, B] = DEMO_GROUPS.map((g) => DEMO_ABOUT_HOSTING[g.id]);
+  const real = backend.supperClub;
+  /** The page or form read with this change to what the demo gives. */
+  const reads = (change: (read: SupperClubRead) => Partial<SupperClubRead>) =>
+    jest.spyOn(backend, "supperClub").mockImplementation(async (...args) => {
+      const read = await real(...args);
+      return { ...read, ...change(read) };
+    });
+  const draws = (count: number) =>
+    fireEvent(screen.getByTestId("about-hosting-measure", { includeHiddenElements: true }), "textLayout", {
+      nativeEvent: { lines: Array.from({ length: count }, () => ({})) },
+    });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each<[string, number, number, (read: SupperClubRead) => Partial<SupperClubRead>]>([
+    ["no rotation", 105, 0, () => ({ rotation: null, data: null })],
+    ["a draft", 105, 0, (r) => ({ rotation: { ...r.rotation!, status: "draft" }, data: null })],
+    ["sign-ups open", 118, 1, () => ({})],
+    ["sign-ups closed", 118, 1, (r) => ({ rotation: { ...r.rotation!, signup_closes_on: "2020-01-01" }, groupPeople: null })],
+    ["no table", 105, 0, () => ({})],
+    ["the waiting list", 108, 0, () => ({})],
+    ["a table", 101, 0, () => ({})],
+    ["an ended rotation", 101, 0, (r) => ({ rotation: { ...r.rotation!, status: "ended" } })],
+  ])("shows in full, last on the page, with %s", async (_, who, group, change) => {
+    as(who, group);
+    reads(change);
+    await render(<SupperClubScreen />);
+    const section = await screen.findByTestId("about-hosting");
+    expect(within(section).getByRole("header", { name: "About hosting" })).toBeTruthy();
+    const text = within(section).getByText(group === 0 ? A : B);
+    expect(text.props.numberOfLines).toBeUndefined();
+    expect(screen.queryByText("Read more")).toBeNull();
+    expect(section.parent!.children.at(-1)).toBe(section);
+  });
+
+  it("shows four lines above I can host, then all of a longer text for good", async () => {
+    as(118, 1);
+    await render(<SignUpScreen waitlist={false} />);
+    const preview = await screen.findByTestId("about-hosting-preview");
+    const siblings = preview.parent!.children;
+    expect(within(siblings[siblings.indexOf(preview) + 1] as typeof preview).getByLabelText("I can host")).toBeTruthy();
+    expect(within(preview).getByText(B).props.numberOfLines).toBe(4);
+    expect(screen.queryByText("Read more")).toBeNull();
+
+    await draws(4);
+    expect(screen.queryByText("Read more")).toBeNull();
+    await draws(5);
+    await fireEvent.press(screen.getByText("Read more"));
+    expect(within(preview).getByText(B).props.numberOfLines).toBeUndefined();
+    expect(screen.queryByText(/^(Read|Show) (more|less)$/)).toBeNull();
+  });
+
+  it.each([null, "", " \n "])("shows nothing on the page or the form for %j", async (aboutHosting) => {
+    as(118, 1);
+    reads(() => ({ aboutHosting }));
+    const page = await render(<SupperClubScreen />);
+    await screen.findByText("Spring suppers");
+    expect(screen.queryByText("About hosting")).toBeNull();
+    await page.unmount();
+    await render(<SignUpScreen waitlist={false} />);
+    await screen.findByLabelText("I can host");
+    expect(screen.queryByText("About hosting")).toBeNull();
+    expect(screen.queryByText("Read more")).toBeNull();
+  });
+
+  it("leaves it out of the waiting-list form", async () => {
+    as(105);
+    await render(<SignUpScreen waitlist />);
+    expect(await screen.findByText("Tell the leader about any food needs.")).toBeTruthy();
+    expect(screen.queryByText("About hosting")).toBeNull();
   });
 });
 

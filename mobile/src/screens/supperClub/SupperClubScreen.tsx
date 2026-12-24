@@ -15,6 +15,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { AboutHostingSection } from "./AboutHosting";
 import { CalendarLinkCard } from "./CalendarLinkCard";
 import { Notice } from "./Notice";
 import { SupperCard } from "./SupperCard";
@@ -220,6 +221,7 @@ export function SupperClubScreen() {
               ) : null}
             </RowGroup>
           ) : null}
+          <AboutHostingSection text={read.aboutHosting} />
         </>
       ) : null}
     </Screen>

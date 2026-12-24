@@ -12,6 +12,7 @@ export type GroupSettingsValues = Pick<
   | "event_reminders_enabled"
   | "event_reminder_default_days"
   | "supper_club_enabled"
+  | "supper_about_hosting"
   | "chat_enabled"
 >;
 
