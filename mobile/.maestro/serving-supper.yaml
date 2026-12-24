@@ -131,6 +131,7 @@ appId: app.two42.mobile
           id: "about-hosting-more"
       - assertNotVisible:
           id: "about-hosting-more"
+      - waitForAnimationToEnd
       - takeScreenshot: ${SHOT}-5b-about-hosting-open
       - tapOn: "Cancel"
       - extendedWaitUntil:

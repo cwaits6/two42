@@ -138,7 +138,8 @@ describe("About hosting", () => {
     expect(shown()).not.toHaveStyle({ overflow: "hidden" });
     expect(screen.queryByText("Read more")).toBeNull();
     await draws(5);
-    expect(shown()).toHaveStyle({ maxHeight: 96, overflow: "hidden" });
+    expect(shown()).toHaveStyle({ height: 96, overflow: "hidden" });
+    expect(within(preview).getByText(B).parent).toHaveStyle({ position: "absolute" });
     await fireEvent.press(screen.getByText("Read more"));
     expect(shown()).not.toHaveStyle({ overflow: "hidden" });
     await draws(9);

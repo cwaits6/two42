@@ -30,9 +30,14 @@ export function AboutHostingPreview({ text }: { text: string | null }) {
       <Text variant="bodyStrong" accessibilityRole="header">
         About hosting
       </Text>
-      {/* Clipped by height: iOS drops a blank line where numberOfLines cuts, which joins two paragraphs. */}
-      <View style={clipped ? [styles.clip, { maxHeight: cut }] : undefined} testID="about-hosting-text">
-        <Text onTextLayout={(event) => setCut(event.nativeEvent.lines[PREVIEW_LINES]?.y ?? null)}>{text}</Text>
+      {/*
+        iOS drops a blank line at the cut when it shortens text itself, which joins two paragraphs. So the
+        text keeps its full height, out of the flow, and the box around it hides what is past the cut.
+      */}
+      <View style={clipped ? [styles.clip, { height: cut }] : undefined} testID="about-hosting-text">
+        <View style={clipped ? styles.whole : undefined}>
+          <Text onTextLayout={(event) => setCut(event.nativeEvent.lines[PREVIEW_LINES]?.y ?? null)}>{text}</Text>
+        </View>
       </View>
       {clipped ? (
         <Button kind="plain" label="Read more" style={styles.more} onPress={() => setOpen(true)} testID="about-hosting-more" />
@@ -45,5 +50,6 @@ const styles = StyleSheet.create({
   section: { gap: space.md },
   preview: { gap: space.xs, marginBottom: space.sm },
   clip: { overflow: "hidden" },
+  whole: { position: "absolute", top: 0, left: 0, right: 0 },
   more: { alignSelf: "flex-start", paddingHorizontal: 0 },
 });
