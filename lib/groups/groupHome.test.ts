@@ -192,6 +192,12 @@ describe("dateNotices", () => {
     expect(dateNotices([SUNDAYS, movedOntoNext], [], nextWeek)).toEqual([]);
   });
 
+  it("names the day an edited date stood on before its event moved, never the stand-in", () => {
+    const [notice] = dateNotices([SUNDAYS, moved(NOV_8, { location: "Fellowship Hall", series_occurrence_date: "2054-11-08T14:30:00.000Z", series_home_date: "2026-11-08" })], [], ctx());
+    expect(notice.title).toBe("Sunday morning on Nov 8 moves");
+    expect(notice.detail).not.toContain("2054");
+  });
+
   it("says where a moved date went", () => {
     const [notice] = dateNotices(
       [SUNDAYS, moved(NOV_8, { location: "Fellowship Hall" })],

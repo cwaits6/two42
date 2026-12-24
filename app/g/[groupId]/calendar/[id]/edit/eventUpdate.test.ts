@@ -149,7 +149,7 @@ describe("oneDateTimes", () => {
       start_time: "2027-03-17T23:00:00.000Z",
       end_time: "2027-03-18T01:00:00.000Z",
     });
-    expect(save({})).toEqual({ start_time: opened, end_time: "2027-03-18T01:00:00.000Z" });
+    expect(save({})).toEqual({});
   });
 
   it("saves no end time when it is emptied", () => {
@@ -159,7 +159,7 @@ describe("oneDateTimes", () => {
   it("keeps a date with no end time without one, and saves the end a new start suggests", () => {
     const open = { ...weekly, end_time: null };
     const bare = { start: loaded.start, end: "", startAt: opened, endAt: null };
-    expect(oneDateTimes({ start: loaded.start, end: "" }, bare, "", CHICAGO, open, opened)).toEqual({ start_time: opened, end_time: null });
+    expect(oneDateTimes({ start: loaded.start, end: "" }, bare, "", CHICAGO, open, opened)).toEqual({});
     expect(
       oneDateTimes({ start: "2027-03-17T18:00", end: "2027-03-17T19:00" }, bare, "", CHICAGO, open, opened)
     ).toEqual({ start_time: "2027-03-17T23:00:00.000Z", end_time: "2027-03-18T00:00:00.000Z" });
@@ -169,10 +169,7 @@ describe("oneDateTimes", () => {
     const flat = { ...weekly, end_time: weekly.start_time };
     const same = { start: loaded.start, end: loaded.start, startAt: opened, endAt: opened };
     const suggested = "2027-03-17T20:00";
-    expect(oneDateTimes({ start: loaded.start, end: suggested }, same, suggested, CHICAGO, flat, opened)).toEqual({
-      start_time: opened,
-      end_time: opened,
-    });
+    expect(oneDateTimes({ start: loaded.start, end: suggested }, same, suggested, CHICAGO, flat, opened)).toEqual({});
     expect(oneDateTimes({ start: "2027-03-17T19:15", end: suggested }, same, suggested, CHICAGO, flat, opened)).toEqual({
       start_time: "2027-03-18T00:15:00.000Z",
       end_time: "2027-03-18T01:00:00.000Z",

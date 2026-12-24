@@ -13,7 +13,8 @@ import type { EventQuestion } from "@/shared/questions";
 
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn() } }));
+jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {} }));
@@ -26,6 +27,7 @@ const setReply = jest.mocked(backend.setReply);
 const setHouseholdReply = jest.mocked(backend.setHouseholdReply);
 const saveAnswer = jest.mocked(backend.saveAnswer);
 const eventChat = jest.mocked(backend.eventChat);
+const hostNotes = jest.mocked(backend.hostNotes);
 
 const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
@@ -64,6 +66,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   replyChanges.set(null);
   eventChat.mockResolvedValue(null);
+  hostNotes.mockResolvedValue([]);
+  jest.mocked(backend.checkTell).mockResolvedValue("ask");
 });
 
 describe("an event's chat", () => {
@@ -859,6 +863,63 @@ describe("an event with a spot limit", () => {
   });
 });
 
+describe("the hosts' notes", () => {
+  const note = { id: "n1", note: "Park behind.", told_at: "2026-11-02T15:00:00Z", first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null };
+  const showIt = async (read: EventDetailRead) => {
+    readEvent.mockReset();
+    readEvent.mockResolvedValue(read);
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} />
+      </GroupContext.Provider>,
+    );
+    await screen.findByText("Potluck Dinner");
+    await act(async () => {});
+  };
+
+  it.each([
+    ["on", event],
+    ["cancelled", { ...event, event_cancelled_at: "2026-11-01T00:00:00Z" } as Event],
+  ])("are above the rest of the page while the event is %s", async (_, shown) => {
+    hostNotes.mockResolvedValue([note]);
+    await showIt({ ...detail("yes"), event: { ...shown, description: "Bring a dish." } });
+    const page = JSON.stringify(screen.toJSON());
+    const at = (text: string) => page.indexOf(text);
+    expect(at("Park behind.")).toBeGreaterThan(at("Potluck Dinner"));
+    expect(at("Park behind.")).toBeLessThan(at("ABOUT THIS EVENT"));
+    expect(hostNotes).toHaveBeenCalledWith(viewer, { eventId: "potluck", date }, false);
+  });
+
+  it("include those about the whole event only while a repeating event is open without a date", async () => {
+    const show = async (occurrence: string | null) => {
+      hostNotes.mockClear();
+      readEvent.mockReset();
+      readEvent.mockResolvedValue({ ...detail("yes"), event: { ...event, recurrence_frequency: "weekly" } as Event });
+      const page = await render(
+        <GroupContext.Provider value={{ viewer, group }}>
+          <EventDetail eventId="potluck" occurrence={occurrence} />
+        </GroupContext.Provider>,
+      );
+      await screen.findByText("Potluck Dinner");
+      await act(async () => {});
+      const asked = hostNotes.mock.calls.map((call) => call[2]);
+      await page.unmount();
+      return asked;
+    };
+    expect(await show(null)).toEqual([true]);
+    expect(await show(event.start_time)).toEqual([false]);
+  });
+
+  it("say when they couldn't be read, with the rest of the page still there", async () => {
+    hostNotes.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([note]);
+    await showIt(detail("yes"));
+    expect(screen.getByText("Couldn’t load notes from hosts.")).toBeTruthy();
+    expect(screen.getByText("Are you going?")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("Park behind.")).toBeTruthy();
+  });
+});
+
 describe("a cancelled event's page", () => {
   const leader = { ...group, isLeader: true };
   const cancelledEvent = { ...event, event_cancelled_at: "2026-11-01T00:00:00Z", meeting_url: "https://example.zoom.us/j/1" } as Event;
@@ -874,8 +935,11 @@ describe("a cancelled event's page", () => {
     );
     await screen.findByText("Potluck Dinner");
   };
-  const confirm = (label: string) =>
-    jest.spyOn(Alert, "alert").mockImplementation((_title, _text, buttons) => buttons?.find((b) => b.text === label)?.onPress?.());
+  const acted = jest.mocked(backend.actAndTell);
+  const press = async (id: "event-restore" | "tell-confirm" | "tell-keep") => {
+    await fireEvent.press(screen.getByTestId(id));
+    await act(async () => {});
+  };
   afterEach(() => jest.restoreAllMocks());
 
   it("says so, keeps who's coming, and offers no answer, Join or Add to calendar", async () => {
@@ -908,29 +972,74 @@ describe("a cancelled event's page", () => {
     expect(screen.getByTestId("event-remove")).toBeTruthy();
   });
 
-  it("restores after a confirmation, then shows the event as on", async () => {
+  it("restores after a confirmation and tells people, then shows the event as on", async () => {
     await showTo(leader, read());
-    change.mockResolvedValue({ ok: true });
+    acted.mockResolvedValue({ ok: true, missed: false });
     readEvent.mockResolvedValue(detail("yes"));
-    const alert = confirm("Restore event");
-    await fireEvent.press(screen.getByTestId("event-restore"));
-    expect(alert.mock.calls[0][0]).toBe("Restore this event?");
-    expect(change).toHaveBeenCalledWith(viewer, "restore", { eventId: "potluck", date, target: "event" });
-    expect(await screen.findByText("Event restored.")).toBeTruthy();
+    await press("event-restore");
+    expect(screen.getByText("Restore this event?")).toBeTruthy();
+    expect(screen.queryByText(/Nobody is told/)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("tell-note"), "The hall is free again.");
+    await press("tell-confirm");
+    expect(acted).toHaveBeenCalledWith(
+      viewer,
+      { action: "restore", eventId: "potluck", date: null },
+      { note: "The hall is free again.", requestId: expect.any(String) },
+      "Couldn't restore the event. Try again.",
+    );
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("tell-sheet")).toBeNull();
+    expect(screen.getByText("Event restored.")).toBeTruthy();
     expect(screen.queryByText("This event is cancelled.")).toBeNull();
     expect(screen.getByText("Are you going?")).toBeTruthy();
   });
 
+  it("says when some people weren't told, once the question has closed", async () => {
+    await showTo(leader, read());
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    acted.mockResolvedValue({ ok: true, missed: true });
+    await press("event-restore");
+    let sheet: ReturnType<typeof screen.getByTestId> | null = screen.getByTestId("tell-sheet");
+    while (sheet && !sheet.props.onDismiss) sheet = sheet.parent;
+    const dismissed = sheet?.props.onDismiss as () => void;
+    await press("tell-confirm");
+    await act(async () => dismissed());
+    expect(alert).toHaveBeenCalledWith("Done, but some people weren’t told.");
+    expect(screen.getByText("Event restored.")).toBeTruthy();
+  });
+
+  it("restores as before when nobody is told", async () => {
+    await showTo(leader, read());
+    change.mockResolvedValue({ ok: true });
+    await press("event-restore");
+    await fireEvent(screen.getByTestId("tell-switch"), "valueChange", false);
+    await press("tell-confirm");
+    expect(change).toHaveBeenCalledWith(viewer, "restore", { eventId: "potluck", date, target: "event" });
+    expect(acted).not.toHaveBeenCalled();
+  });
+
   it("asks nothing of the server when the question is declined, and says why a restore failed", async () => {
     await showTo(leader, read());
-    confirm("Not now");
-    await fireEvent.press(screen.getByTestId("event-restore"));
+    await press("event-restore");
+    await press("tell-keep");
     expect(change).not.toHaveBeenCalled();
-    change.mockResolvedValue({ ok: false, message: STARTED_EDIT });
-    const alert = confirm("Restore event");
-    await fireEvent.press(screen.getByTestId("event-restore"));
-    await waitFor(() => expect(alert).toHaveBeenLastCalledWith("Couldn't restore the event", STARTED_EDIT));
+    expect(acted).not.toHaveBeenCalled();
+    acted.mockResolvedValue({ ok: false, message: STARTED_EDIT });
+    await press("event-restore");
+    await press("tell-confirm");
+    expect(screen.getByTestId("tell-failure")).toHaveTextContent(STARTED_EDIT);
+    await press("tell-keep");
     expect(screen.getByText("This event is cancelled.")).toBeTruthy();
+  });
+
+  it("takes it off the reader's own calendar from an alert with no choice to tell", async () => {
+    await showTo(group, read());
+    change.mockResolvedValue({ ok: true });
+    jest.spyOn(Alert, "alert").mockImplementation((_title, _text, buttons) => buttons?.find((b) => b.text === "Remove")?.onPress?.());
+    await fireEvent.press(screen.getByTestId("event-remove"));
+    await waitFor(() => expect(change).toHaveBeenCalledWith(viewer, "remove", { eventId: "potluck", date, target: "event" }));
+    expect(screen.queryByTestId("tell-sheet")).toBeNull();
+    expect(backend.checkTell).not.toHaveBeenCalled();
   });
 
   it("says that the reader removed it in place of the action", async () => {

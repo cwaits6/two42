@@ -30,9 +30,11 @@ import { CancelledCard } from "./calendar/CancelledCard";
 import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
 import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
+import { isSeries } from "./calendar/eventFormRows";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { HostedBy } from "./calendar/HostedBy";
+import { HostNotes } from "./calendar/HostNotes";
 import { withHouseholdReply } from "./calendar/householdReplies";
 import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
 import type { SavedForm } from "./calendar/useAnswerDraft";
@@ -291,6 +293,9 @@ export function EventDetail({
         </Text>
       ) : null}
 
+      <HostNotes viewer={viewer} of={replyKey(event, zone)} isWhole={!occurrence && (isSeries(event) || event.series_id === eventId)} />
+
+      {cancelling.sheet}
       {!options.cancelled && hasMeeting(event) && joinState !== "ended" ? (
         <Card>
           <Text variant="eyebrow" color={joinState === "live" ? colors.success : colors.marigoldText}>

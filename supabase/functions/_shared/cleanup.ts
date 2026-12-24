@@ -11,6 +11,7 @@ import {
   expiredCutoff,
   feedbackCutoff,
   isLiveSignupToken,
+  noticeCutoff,
   prayerCutoff,
   reminderCutoff,
   usageCutoff,
@@ -51,6 +52,7 @@ export interface CleanupClient {
       | "event_reminder_passes_prune"
       | "supper_reminder_passes_prune"
       | "event_answer_changes_prune"
+      | "event_notices_prune"
       | "usage_counts_prune",
     args: { _org_id: string; _before: string; _limit: number },
   ): PromiseLike<{ data: number | null; error: QueryError }>;
@@ -66,6 +68,7 @@ export interface RemovedCounts {
   eventReminderPasses: number;
   supperReminderPasses: number;
   answerChanges: number;
+  eventNotices: number;
   usageCounts: number;
 }
 
@@ -145,6 +148,7 @@ export async function cleanUpOrg(
     eventReminderPasses: 0,
     supperReminderPasses: 0,
     answerChanges: 0,
+    eventNotices: 0,
     usageCounts: 0,
   };
   const failures: OrgCleanupResult["failures"] = [];
@@ -276,12 +280,13 @@ export async function cleanUpOrg(
   // night after a gap never deletes everything in one statement. The
   // database API cannot limit a delete, so the bound lives in the function.
   function prune(
-    key: "reminderPasses" | "eventReminderPasses" | "supperReminderPasses" | "answerChanges" | "usageCounts",
+    key: "reminderPasses" | "eventReminderPasses" | "supperReminderPasses" | "answerChanges" | "eventNotices" | "usageCounts",
     table:
       | "serving_reminder_passes"
       | "event_reminder_passes"
       | "supper_reminder_passes"
       | "event_answer_changes"
+      | "event_notices"
       | "usage_counts",
     before: string,
   ) {
@@ -305,6 +310,7 @@ export async function cleanUpOrg(
   await prune("eventReminderPasses", "event_reminder_passes", reminderCutoff(now));
   await prune("supperReminderPasses", "supper_reminder_passes", reminderCutoff(now));
   await prune("answerChanges", "event_answer_changes", reminderCutoff(now));
+  await prune("eventNotices", "event_notices", noticeCutoff(now));
   await prune("usageCounts", "usage_counts", usageCutoff(now));
 
   return { orgId, removed, failures };

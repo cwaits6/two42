@@ -24,8 +24,9 @@ turns this document's rules into assertions:
   `// org-anchor: <why>` comment. Every anchor chain in the tables below
   carries that marker in-file; the script has no allowlist.
 - The email fan-out chains (feedback admins, serving broadcast, leader cancel
-  notices, and the event reminder job's read of `events` in
-  `supabase/functions/_shared/event-reminders.ts`) are Tier A: they must be scoped and may **not** use the marker —
+  notices, the event reminder job's read of `events` in
+  `supabase/functions/_shared/event-reminders.ts`, and the readers of a notice
+  about a changed event, `event_notice_outbox()`) are Tier A: they must be scoped and may **not** use the marker —
   an `// org-anchor:` on a fan-out is itself a failure. These surfaces push
   one org's data to third parties and email cannot be recalled.
 - Exported `lib/` helpers taking a `SupabaseClient` parameter must scope the
@@ -968,6 +969,84 @@ boundary; see "Older apps don't see cancelled events" in
 a cancelled date. Their anchors are as before.
 
 Pinned by `supabase/tests/event_cancel_restore_suite.sql` and the tenancy suites.
+
+## Moving an event's dates — definer-function bypass surfaces
+
+`supabase/migrations/20270101010000_event_dates_move.sql`. Everything stored for
+a date of an event is kept by event and day. When the event moves to other days,
+whoever writes it, these rows follow. Every function sets `search_path = ''`. No
+client role may execute any of them but `event_dates_moving()`, which reads a
+setting and no table, because the triggers' conditions run as the writer.
+
+- **`events_move_dates()`** — trigger on `events`. Moves the answers, what was
+  said with them, removals, notices and reminder records of one event to its new
+  days, for every person, those pending or no longer in the group included. The
+  event and its `org_id` are the changed row's own, and
+  **`event_dates_rekey()`** filters each table `event_dated_tables()` names on
+  both. It tells nobody and admits nobody from a waiting list: the setting
+  `app.event_dates_move`, on only while it runs, holds back those triggers.
+- **`events_refuse_series_place()`** — trigger. Refuses a client's write (`42501`)
+  to the three columns that say where a date edited on its own stands in its
+  series.
+- **`event_day_of_slot()`**, **`event_slot_of_day()`**, **`event_spare_day()`**,
+  **`event_dates_moving()`**, **`event_dated_tables()`** and
+  **`event_key_is_before()`** — helpers. The last is for the two prune functions,
+  `service_role` only, and reads `events` on `_org_id`.
+
+`events_fill_every_date()`, `event_reminder_passes_prune()` and
+`event_answer_changes_prune()` are remade here. Their anchors are as before.
+
+Pinned by `supabase/tests/event_dates_move_suite.sql`, with a second church in
+the fixture.
+
+## Telling people an event changed — definer-function bypass surfaces
+
+`supabase/migrations/20270101020000_event_change_notices.sql`. A host who
+changes, cancels, restores or deletes an event can tell the people who are
+going, maybe or on the waiting list. No client role has a grant on
+`event_notices`, `event_notice_dates` or `event_notice_readers`, so nobody, a
+church admin included, can read who was told. Every function sets
+`search_path = ''`.
+
+- **`event_act(_action, _event_id, _occurrence_date, _change, _note, _request_id, _tells)`**
+  — EXECUTE: `authenticated`, **`SECURITY INVOKER`**. The write runs under the
+  caller's own policies and triggers. The group, the series and the org come from
+  the event, and a key of `_change` that is not on its list is refused (`22023`).
+  Everything is one transaction: a refused write keeps no notice. With `_tells`
+  false it tells nobody; that is how one date is saved quietly.
+- **`event_notice_open()`** and **`event_notice_close()`** — EXECUTE:
+  `authenticated`, because `event_act()` runs as the caller. The first takes the
+  event in `app_current_org_id()` and asks `can_manage_event()`, or
+  `can_delete_event()` for a delete, else `42501`. The second refuses unless the
+  first ran in the same transaction, so a client calling either alone sends and
+  learns nothing. The people are read from the database, all on the event's
+  `org_id`: active members of its group, with a person without an account told
+  through their household.
+- **`event_tell_check()`** — EXECUTE: `authenticated`, `SECURITY INVOKER`. Runs
+  `event_act()` and takes it back. It answers one of three words, from answers
+  alone, never from who can be reached.
+- **`event_notes(_event_id, _occurrence_date, _whole)`** — EXECUTE:
+  `authenticated`. Read only: the notes `auth.uid()` was told, in
+  `app_current_org_id()`, while they are an active member of the group.
+- **`my_event_notes()`** and **`event_notice_result(_request_id)`** — EXECUTE:
+  `authenticated`. Read only, the caller's own notices: their words for the data
+  download, and whether a send ended.
+- **`event_notice_pick()`**, **`event_notice_state_dates()`**,
+  **`event_has_date_on()`** and **`event_slot_after()`** — internal, revoked from
+  every client role.
+- **`events_delete_date_notes()`** — trigger. Deletes a date's notes with the
+  date. The org is the row's own.
+
+**`event_notice_outbox(_org_id, _notice_id)`** — EXECUTE: `service_role` only.
+**It is the recipient query of a push and email fan-out**, pinned as Tier A at its
+one call site. Every table it reads is filtered on `_org_id`.
+`event_notice_mark()` and `event_notice_finish()` record how each send went, and
+`event_notices_prune()` deletes what is no longer needed for
+`clean-up-expired-data`, all on `_org_id`. All four are `SECURITY INVOKER` and
+`service_role` only.
+
+Pinned by `supabase/tests/event_change_notices_suite.sql`, with a second church's
+host and people in the fixture, and the tenancy and account deletion suites.
 
 ## Event notice claim — service-key only, SECURITY INVOKER
 
@@ -2795,7 +2874,7 @@ Blocking adds `viewer_blocked(_author, _viewer)`, which is security invoker:
 Proof: `supabase/tests/content_reports_suite.sql` and
 `supabase/tests/blocked_content_suite.sql`.
 
-## App routes and pages (38 sites)
+## App routes and pages (39 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |
 |------|--------------------------|------------------|----------------|
@@ -2829,6 +2908,7 @@ Proof: `supabase/tests/content_reports_suite.sql` and
 | `app/api/groups/[groupId]/members/[profileId]/link/route.ts` | The email asking an account holder to confirm a link goes to that account's address, and `profiles.email` is not readable on the request client | `resolveRequestOrgId()` on the cookie-bound request client. `member_without_account_link_request()` runs on that client first and refuses unless the caller is a church admin or a leader of the group and the account is a `has_login` profile in that same org; the row it returns must carry that org id, or the route stops before any service read | `profiles` `email` `.eq("id", accountId).eq("org_id", orgId)`; a failed or empty read withdraws the request |
 | `app/api/household/link-member/route.ts` | Household manager updating another profile's `family_id` (RLS blocks cross-profile writes), then restarting that person's church records copy, which only the service key writes | Caller's own RLS-scoped profile; target's org asserted equal | `profiles` update on `(id, org_id, family_id IS NULL)`; when it linked them, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)`; all with the caller's `org_id`, a records failure logged and never failing the link |
 | `app/api/events/[id]/ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); the owner's membership of the event's group re-checked | `events` (404 on cross-org id; a moved date's series row read on `(id, org_id, group_id)` for its meeting details and calendar sharing; a series' exception rows on `(series_id, org_id, group_id)`), `event_removals` on `(org_id, profile_id, event_id)` (the owner's own removals; a failed read is a 500), `organizations` `.eq("id", org_id)` (time zone), `group_settings` on `(org_id, group_id)` (the group's calendar sharing defaults), `group_members` (404 when the owner is not in the event's group), `profiles` (owner), token expiry update |
+| `app/api/events/[id]/act/route.ts` | Sends the notice about a changed, cancelled, restored or deleted event by push, then by email; who is told, their phones, switches and addresses are not readable on the host's request client. The action itself runs on the request client, in `event_act()`, before this client is made | `app_request_org_id()` on the cookie-bound request client, before anything is saved; an error or no org is a 500 and saves nothing. The notice id comes from `event_act()`, never from the body | Passed to `sendNotice()` (`lib/events/sendNotice.ts`): `rpc("event_notice_outbox")` (Tier A), `event_notice_mark` and `event_notice_finish`, each with `_org_id`; `push_devices` in `_shared/expo-push.ts` on `org_id`; `queued_emails` insert with `org_id`; `resolveEmailBranding(orgId)`. The answer is `{ ok, missed }`: no name, number or reason |
 | `app/api/admin/email-domain/route.ts` | Every method 404s before auth while `CUSTOM_SENDING_DOMAINS_ENABLED` (`lib/email/sendingDomains.ts`) is false. GET reads `organizations.custom_email_domain_enabled` through the service client; the admin's request client has no SELECT grant on that column. The `org_email_domains` row is read through the request client. POST gates on that flag, then claims the row through `org_email_domain_claim()` — the `service_role`-only RPC (see the "Email domain claim RPC" section above) that enforces the platform-wide domain cap atomically, so the route no longer holds an unscoped count read — then Resend `domains.create` returns `resend_domain_id`/`status`/`dns_records`, columns the admin's own client has no UPDATE grant on — the write must happen server-side (CWA-70 / #363); when the follow-up write fails and the Resend removal also fails, the row is kept as `status = 'cleanup_pending'` (server-set-only columns again) rather than deleted. DELETE now removes the Resend domain first and needs the same server-set-only writes when that fails | The caller's own RLS-scoped `profiles.org_id`, read on the request client; the `organizations` reads take `.eq("id", orgId)` (tenant root); the insert carries that `org_id` in its payload, and every subsequent read/write is predicate-scoped `.eq("org_id", orgId)` / `.eq("id", ...).eq("org_id", orgId)` | `organizations` `.eq("id", orgId)` (flag); `org_email_domains` existing-row select `.eq("org_id", orgId)`, unscoped head count (org-anchor), insert (payload: `org_id`, `domain`), update (`resend_domain_id`, `status`, `dns_records`, `cleanup_failed_at`) and rollback/remove deletes on `(id, org_id)` |
 | `app/api/admin/email-domain/verify/route.ts` | 404s before auth while `CUSTOM_SENDING_DOMAINS_ENABLED` is false. POST handler: the `status`/`verified_at`/`last_checked_at` transition must not be writable by the admin's own client (same column grants as above) | The caller's own RLS-scoped `profiles.org_id`, read on the request client; target row fetched `.eq("org_id", orgId)` before any write | `org_email_domains` select `.eq("org_id", orgId)` + update on `(id, org_id)` |
 | `app/api/platform/organizations/[id]/email-domain-cleanup/route.ts` | Platform-admin retry of a stuck Resend domain removal: the org's `org_email_domains` row is scoped to that org's own admins, so a platform operator finishing the cleanup from `/platform` needs the service client for both the read and the delete; the row's `cleanup_failed_at` is a server-set-only column besides | Platform-admin authority; org id from the route param, validated against an existing `organizations` row before any `org_email_domains` access | `organizations` `.eq("id", id)` (existence check); `org_email_domains` select `.eq("org_id", org.id)` (must be `cleanup_pending` with a `resend_domain_id`), update on `(id, org_id)` on a failed retry, delete on `(id, org_id)` zero-row-checked after Resend confirms removal |
@@ -2992,7 +3072,7 @@ event and date. The reminder is then settled as sent.
 | `supabase/functions/send-serving-reminders/index.ts` | Cron job; reads serving signups and emails assignees with no user session | Same as `send-event-reminders` | Refuses any caller but a service key. **Implemented (Phase 3, #212):** same per-org iteration and `org_id` filters; `resolveCanSign` org-scoped; `serving_broadcasts` audit rows stamped with the processed row's org, not a constant. **Branding (CWA-56, #322):** same `listActiveOrgs()` ride-along, validated by `_shared/branding.ts`. **Link origin:** the same canonical `SITE_URL`, threaded into every cancel/signup/team-page link. **Per-team isolation (CWA-50, #316):** a failing team is recorded in the run summary's `failedItems[]` keyed by `team_id` — ids, never org-defined team names, in operator diagnostics. **Group scope:** the link mode is per group (`group_settings` through `_shared/groups.ts`), every `serving_*` query is on `team_id`, and links open `/g/<group_id>/serving/<team_id>` |
 | `supabase/functions/send-announcement-pushes/index.ts` | Cron job; pushes each new announcement to the phones of its group's members and queues its email, pushes each new comment on an announcement to the person who wrote the announcement, emails and pushes the people who moved in from an event's waiting list, tells each host who chose Each answer about the answers to their event, then sends what is due in `queued_emails`, with no user session. Sends with `EXPO_ACCESS_TOKEN` when the secret is set, and through Resend with `RESEND_API_KEY` | A dropped filter would push or email one church's announcement to another church's members, tell one church's member about a comment in another, or send one church's queued email to another church's members | Refuses any caller but a service key. Iterates active orgs through `forEachOrg()`; the announcements, `group_members` and `profiles` reads are each `.eq("org_id", org.id)`, the claim and `queued_emails` inserts carry the same `org_id`, and the `push_devices` read and delete in `_shared/expo-push.ts` filter on it too. The comment run in `_shared/announcement-comment-pushes.ts` reads `announcement_comments`, `group_members` and `profiles` each `.eq("org_id", org.id)`, reaches the announcement only as an embed of that org-filtered comment, and claims in `announcement_comment_push_sends` with the same `org_id`. The waiting-list run in `_shared/event-spot-notices.ts` gets its people from `event_spot_notices_claim()` with `_org_id`, settles `event_spot_notices` with `.eq("org_id", org.id)` and queues its emails with the same `org_id`. The answers run in `_shared/event-answer-notices.ts` goes only through the `event_answer_*` functions, each with `_org_id`; its notices carry the event's title, the names and the answers, never a note, a food need or an answer to a question. Every `queued_emails` read, claim, update and delete in `_shared/email-queue.ts` is `.eq("org_id", org.id)`, and the due rows come from `queued_emails_due()` with the same `_org_id`. The only announcement details pushed are its title, its group's name and its ids; a comment's push carries the announcement's title and ids and never the comment's text; the email carries its title and body |
 | `supabase/functions/send-message-pushes/index.ts` | Called by the `mls_messages_push` trigger over `pg_net`, with the service key from Vault, for each new message its sender's phone marked worth a notification; pushes it to the phones of the conversation's readers, with no user session. Sends with `EXPO_ACCESS_TOKEN` when the secret is set | A dropped or wrong filter would push one church's message, its conversation id and its ciphertext, to another church's members' phones, or to someone who left the conversation | Refuses any caller but a service key. Its org anchor is the `mls_messages` row: the request carries the row's `id` and `org_id`, both written by the trigger from the row itself and never by a client, and `_shared/message-pushes.ts` reads the row `.eq("id", …).eq("org_id", …)`, so a pair that doesn't match a row in that church pushes nothing. The readers come only from `message_push_recipients()`, called with the same `_org_id`, a `SECURITY DEFINER` function that requires the row to carry that org and returns `conversation_readers()` of its conversation (current members, Messages on, not pending, profile in the conversation's org) less the sender, members who muted it and members who blocked the sender; `service_role` only. The `push_devices` read and delete in `_shared/expo-push.ts` filter on the same `org_id` and on `messages = true`. The push carries the conversation id, the sequence number and the ciphertext, never text, an author or a mention; the log carries ids and counts. `tests/message-pushes_test.ts` asserts the org on every chain and the RPC, and `supabase/tests/message_pushes_suite.sql` the recipients |
-| `supabase/functions/clean-up-expired-data/index.ts` | Cron job; deletes expired requests, invites, feedback, serving, event and supper reminder passes older than 35 days (through `serving_reminder_passes_prune()`, `event_reminder_passes_prune()` and `supper_reminder_passes_prune()`, at most 500 per call, their sends through the foreign key), what hosts were told about answers 35 days after the date (through `event_answer_changes_prune()`, the same way), usage counts older than 13 months (through `usage_counts_prune()`, the same way) and, for a church that opted in, prayer requests, with no user session. Then removes the files `storage_cleanup_pending` lists from `message-photos` and `report-photos`, at most 1,000 per call and 10 calls per church for each bucket, and deletes the row of each file Storage confirmed removed, after `storage_cleanup_pending_settle()` clears the rows whose file is already gone | A delete missing its filter removes another church's data for good; a key from another church sent to Storage removes another church's file | Refuses any caller but a service key. Iterates active orgs, one org-filtered delete per rule, failures isolated per step and per org. The storage sweep iterates every org from `listSweepOrgs()`, suspended ones included, since a suspension never pauses deleting data, and reads and deletes `storage_cleanup_pending` with `org_id` and the bucket on every chain, passes `_org_id` to the settle, and sends Storage only keys under `<orgId>/messages/` for `message-photos` and `<orgId>/reports/` for `report-photos`. The rules and their boundaries are unit-tested in `tests/retention_test.ts`, `tests/cleanup_test.ts` and `tests/storage_cleanup_test.ts` |
+| `supabase/functions/clean-up-expired-data/index.ts` | Cron job; deletes expired requests, invites, feedback, serving, event and supper reminder passes older than 35 days (through `serving_reminder_passes_prune()`, `event_reminder_passes_prune()` and `supper_reminder_passes_prune()`, at most 500 per call, their sends through the foreign key), what hosts were told about answers 35 days after the date (through `event_answer_changes_prune()`, the same way), notices about an event that hold no note for its page after a day (through `event_notices_prune()`, the same way), usage counts older than 13 months (through `usage_counts_prune()`, the same way) and, for a church that opted in, prayer requests, with no user session. Then removes the files `storage_cleanup_pending` lists from `message-photos` and `report-photos`, at most 1,000 per call and 10 calls per church for each bucket, and deletes the row of each file Storage confirmed removed, after `storage_cleanup_pending_settle()` clears the rows whose file is already gone | A delete missing its filter removes another church's data for good; a key from another church sent to Storage removes another church's file | Refuses any caller but a service key. Iterates active orgs, one org-filtered delete per rule, failures isolated per step and per org. The storage sweep iterates every org from `listSweepOrgs()`, suspended ones included, since a suspension never pauses deleting data, and reads and deletes `storage_cleanup_pending` with `org_id` and the bucket on every chain, passes `_org_id` to the settle, and sends Storage only keys under `<orgId>/messages/` for `message-photos` and `<orgId>/reports/` for `report-photos`. The rules and their boundaries are unit-tested in `tests/retention_test.ts`, `tests/cleanup_test.ts` and `tests/storage_cleanup_test.ts` |
 | `supabase/functions/send-supper-reminders/index.ts` | Cron job; emails each Supper club table the day before its supper, with no user session | The email carries the host's address, so a recipient from the wrong table or church would learn a home address | Refuses any caller but a service key. Iterates active orgs through `forEachOrg()`; `_shared/supper-reminders.ts` reads `group_settings` (Supper club on), `supper_rotations` (published) and `suppers` in a UTC window, each `.eq("org_id", org.id)` — the `suppers` read is pinned as a Tier A fan-out. Recipients come only from `supper_reminder_claim()`, called with the same `_org_id`, which reads the seats of that supper's table in that org. The email's details (`supper_seats`, `supper_party_members`, `profiles`, `supper_replies`, `supper_party_addresses`, and `supper_contributions` when the rotation's bring list is on) are each `.eq("org_id", org.id)` and keyed on the claimed supper. Settles `supper_reminder_sends` on `org_id` plus its key. Links use `SITE_URL` only. Pure due-date logic in `_shared/supper-reminder-due.ts` |
 | `supabase/functions/refresh-church-records/index.ts` | Nightly; copies details from each connected church's records into two42 and lists people for review, with no user session. Needs `RECORDS_KEY_SECRET` (and `RECORDS_KEY_SECRET_PREVIOUS` during a rotation) in the function's secrets to open each church's key; without it the run does nothing | A dropped filter would copy one church's people into another's profiles, or open a church's key for another | Refuses any caller but a service key. Before opening any key, `assertAddressGuard()` proves the runtime refuses a loopback address, or the run stops. Iterates active orgs through `forEachOrg()`; reads `records_connections` `.eq("org_id", org.id)` and opens the key with `openKey(secrets, org.id, …)`, which fails for a key sealed for another church. `refreshOrg()` (`_shared/records-refresh.ts`) filters every read on `org_id` and carries it on every write, and copies through `records_apply_copy()` with `_org_id` bound to the same `org.id`; photos go to `<org.id>/profiles/<profile>/records-photo.jpg` and an added child's to `<org.id>/family-members/<id>/records-photo.jpg` (`_shared/records-photo.ts`). Households are written only through the service-key household functions with `_org_id` bound to the same `org.id`. Nothing read from the records is logged; the response names failed orgs by id only |
 

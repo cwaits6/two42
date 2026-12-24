@@ -3,8 +3,11 @@
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { TellPeople } from "@/components/events/TellPeople";
+import { useTell } from "@/components/events/useTell";
 import { runCancelAction, type CancelAction, type CancelSubject } from "@/lib/events/cancelActions";
 import { cancelCopy, removeCopy, restoreCopy } from "@/lib/events/cancelled";
+import { DONE_NOT_ALL_TOLD } from "@/lib/events/tell";
 import { createClient } from "@/lib/supabase/client";
 
 /** The question before a cancel, a restore or a removal, and what each says when it is done or refused. */
@@ -31,9 +34,15 @@ export function CancelActionDialog({
         ? removeCopy(subject.target)
         : cancelCopy(subject.target, dateLabel);
 
+  const telling = useTell(
+    action && action !== "remove"
+      ? { action, eventId: subject.eventId, date: subject.target === "date" ? subject.date : null }
+      : null,
+  );
+
   const confirm = async () => {
     if (!action) return;
-    const failure = await runCancelAction(createClient(), action, subject);
+    const { failure, missed } = await runCancelAction(createClient(), action, subject, telling.tell());
     if (failure) {
       toast.error(failure);
       // A refusal means the event changed since the page was read; any other failure can be tried again here.
@@ -43,7 +52,8 @@ export function CancelActionDialog({
       }
       return;
     }
-    toast.success(copy.done);
+    if (missed) toast.warning(DONE_NOT_ALL_TOLD);
+    else toast.success(copy.done);
     onClose();
     onDone?.();
     router.refresh();
@@ -61,7 +71,10 @@ export function CancelActionDialog({
       pendingLabel={copy.saving}
       cancelLabel={copy.keep}
       confirmVariant={action === "cancel" ? "destructive" : "default"}
+      confirmDisabled={action !== "remove" && telling.isHeld}
       onConfirm={confirm}
-    />
+    >
+      {action !== "remove" && <TellPeople check={telling.check} choice={telling.choice} onChange={telling.setChoice} disabled={telling.isSent} />}
+    </ConfirmDialog>
   );
 }

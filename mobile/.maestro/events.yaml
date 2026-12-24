@@ -331,8 +331,7 @@ appId: app.two42.mobile
           timeout: 10000
       - takeScreenshot: ${SHOT}-7-delete-confirm
       - tapOn:
-          text: "Delete event"
-          index: 0
+          id: "tell-confirm"
       - extendedWaitUntil:
           visible:
             id: "calendar-subscribe"

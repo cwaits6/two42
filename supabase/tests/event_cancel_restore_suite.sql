@@ -434,10 +434,11 @@ select set_config('ec.calendar', id::text, true) from public.event_calendars whe
 select is(pg_temp.sets_event('lee', 'weekly', format('description = ''Bring a chair'', calendar_id = %L, is_rsvp_enabled = false', pg_temp.id('calendar'))), '1', 'the event gets a description, a calendar and no RSVPs');
 select is((select concat_ws(' ', description, calendar_id = pg_temp.id('calendar'), is_rsvp_enabled, is_cancelled) from public.events where series_id = pg_temp.id('weekly') and series_occurrence_date = pg_temp.at(4)), 'Bring a chair t f t', 'and so does the cancelled date');
 select is(pg_temp.sets_event('lee', 'weekly', format('start_time = %L, end_time = %L', pg_temp.at(0) + interval '2 days', pg_temp.at(0) + interval '2 days 1 hour')), '1', 'the event moves to another day');
-select is(pg_temp.is_now('weekly', 4), 'date_cancelled', 'the cancelled date stays on its own day');
+-- Its key is 28 years, 1461 weeks, on, so another date can hold the day.
+select is(pg_temp.is_now('weekly', 1465) || ' ' || (select starts_at = pg_temp.at(4) + interval '2 hours' from public.event_date_state(pg_temp.id('weekly'), pg_temp.day(1465))), 'date_cancelled true', 'the cancelled date stays on its own day');
 select is((select state from public.event_date_state(pg_temp.id('weekly'), pg_temp.day(4) + 2)), 'on', 'and the new day that week is on');
-select is(pg_temp.restores('lee', 'weekly', 4), '1', 'it is restored there');
-select is((select concat_ws(' ', title, start_time = pg_temp.at(4), is_cancelled, cancel_placeholder) from public.events where series_id = pg_temp.id('weekly') and series_occurrence_date = pg_temp.at(4)), 'Renamed t f f', 'as a date of its own with the event''s details');
+select is(pg_temp.restores('lee', 'weekly', 1465), '1', 'it is restored there');
+select is((select concat_ws(' ', title, start_time = pg_temp.at(4) + interval '2 hours', is_cancelled, cancel_placeholder) from public.events where series_id = pg_temp.id('weekly') and series_home_date = pg_temp.day(4)), 'Renamed t f f', 'as a date of its own with the event''s details');
 
 -- ── A whole repeating event ─────────────────────────────────────────────────
 select pg_temp.event('class', null, null, true, -2);
@@ -461,7 +462,7 @@ select is(pg_temp.cancels('lee', 'class', 1), '1', 'cancelling one date of it do
 select is(pg_temp.restores('lee', 'class', 3), 'EC002', 'and one date is not restored alone');
 select is(pg_temp.deletes_date('lee', 'class', 5), '1', 'one of its dates can still be deleted');
 select is(pg_temp.is_now('class', 5), 'deleted', 'and is');
-select is(pg_temp.list('lee', pg_temp.id('grp')), 'class 0 every, Renamed 100', 'it is in the hosts'' list once');
+select is(pg_temp.list('lee', pg_temp.id('grp')), 'class 0 every, Renamed 1561', 'it is in the hosts'' list once');
 select is(pg_temp.restores('cohost', 'class'), '1', 'another host restores it');
 select is(pg_temp.are_now('class', -2, 9), 'on on on on deleted date_cancelled on deleted on on on on', 'the edited dates come back, the one cancelled before stays cancelled');
 select is((select concat_ws(' ', title, location, start_time = pg_temp.at(1) + interval '3 hours') from public.events where series_id = pg_temp.id('class') and series_occurrence_date = pg_temp.at(1)), 'Outing Barn t', 'with their own time and place');
@@ -474,7 +475,7 @@ select pg_temp.edits('choir', -3, 'Edited and passed'), pg_temp.edits('choir', -
 select pg_temp.answer('sol', 'yes', 'choir', -4), pg_temp.answer('sol', 'yes', 'choir', 1);
 select pg_temp.cancels('lee', 'choir');
 update public.events set event_cancelled_at = event_cancelled_at - interval '35 days', event_cancel_shown_until = event_cancel_shown_until - interval '35 days' where pg_temp.id('choir') in (id, series_id);
-select is(pg_temp.list('lee', pg_temp.id('grp')), 'choir 0 every, class 3, Renamed 100', 'after the four weeks a host still finds it');
+select is(pg_temp.list('lee', pg_temp.id('grp')), 'choir 0 every, class 3, Renamed 1561', 'after the four weeks a host still finds it');
 select is(pg_temp.restores('lee', 'choir'), '1', 'and restores it');
 select is(pg_temp.are_now('choir', -8, 1), 'on on on date_cancelled date_cancelled date_cancelled deleted date_cancelled on on', 'only the dates still to come are on again');
 select is((select string_agg((((series_occurrence_date at time zone 'America/New_York')::date - pg_temp.day(0)) / 7)::text, ' ' order by series_occurrence_date) from public.events where series_id = pg_temp.id('choir') and cancel_hidden), '-1', 'one that passed after the four weeks stays off the calendar');
@@ -555,7 +556,7 @@ select is(pg_temp.list('sol'), '', 'a member with nothing to restore finds nothi
 select is(pg_temp.list('owner_b'), '', 'nor does another church');
 delete from public.event_hosts where event_id = pg_temp.id('class');
 select is(pg_temp.list('cohost') ~ 'class', false, 'a co-host finds only the events they co-host');
-select is(pg_temp.list('cohost'), 'hike 2, Renamed 100', 'and those they do');
+select is(pg_temp.list('cohost'), 'hike 2, Renamed 1561', 'and those they do');
 
 -- ── App versions from before this ───────────────────────────────────────────
 create function pg_temp.seen(_who text, _event text) returns text language sql as $$

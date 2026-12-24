@@ -1,7 +1,9 @@
+import type { WriteResult } from "@/data/backend";
 import type { SharingColumns } from "@/data/eventColumns";
 import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { EventWritesBackend } from "@/data/eventWrites";
 import type { Event } from "@/data/types";
+import type { DateOnlyRow } from "@/screens/calendar/eventFormRows";
 import { SHARE_ALL } from "@/shared/calendarSharing";
 import { GROUP_REMINDERS_DEFAULT } from "@/shared/eventReminders";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
@@ -10,6 +12,11 @@ import { dayKey } from "@/shared/zone";
 
 import { demoEditRefusal } from "./cancelledEvents";
 import { createDemoEventAnswers, type DemoEventAnswers } from "./eventAnswers";
+
+export type DemoEventWrites = EventWritesBackend & {
+  /** Adds the row of one date of a series. */
+  addEventDate(row: DateOnlyRow): Promise<WriteResult>;
+};
 
 const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_event_notes: null, calendar_event_location: null };
 
@@ -23,7 +30,7 @@ export function createDemoEventWrites(
   makers = new Map<string, string>(),
   answers: DemoEventAnswers = createDemoEventAnswers({ questions: {}, dates: {} }),
   zone = "America/New_York",
-): EventWritesBackend {
+): DemoEventWrites {
   const sharing = new Map<string, SharingColumns>();
   let added = 0;
   const base = (fields: Partial<Event> & Pick<Event, "group_id" | "title" | "start_time">): Event => ({
@@ -41,6 +48,7 @@ export function createDemoEventWrites(
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
+    series_home_date: null,
     ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,
@@ -119,7 +127,7 @@ export function createDemoEventWrites(
       return { ok: true };
     },
 
-    async saveEventDate(_viewer, row) {
+    async addEventDate(row) {
       const refusal = demoEditRefusal(events, { ...row, series_occurrence_date: row.series_occurrence_date ?? null }, zone);
       if (refusal) return { ok: false, message: refusal };
       events.push(base(row));

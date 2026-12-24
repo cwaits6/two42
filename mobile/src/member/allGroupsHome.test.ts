@@ -49,6 +49,7 @@ function event(id: string, groupId: string, start: string): Event {
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
+    series_home_date: null,
     ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,

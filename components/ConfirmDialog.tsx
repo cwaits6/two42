@@ -23,6 +23,8 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   /** For a confirmation that destroys nothing. */
   confirmVariant?: "destructive" | "default";
+  /** While what the dialog asks can't be confirmed yet. */
+  confirmDisabled?: boolean;
   onConfirm: () => Promise<void>;
   /** Where focus goes on close, when the control that opened the dialog may no longer exist. */
   finalFocus?: RefObject<HTMLElement | null>;
@@ -42,6 +44,7 @@ export function ConfirmDialog({
   pendingLabel = confirmLabel,
   cancelLabel = "Cancel",
   confirmVariant = "destructive",
+  confirmDisabled = false,
   onConfirm,
   finalFocus,
 }: ConfirmDialogProps) {
@@ -76,7 +79,7 @@ export function ConfirmDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button variant={confirmVariant} onClick={handleConfirm} disabled={pending}>
+          <Button variant={confirmVariant} onClick={handleConfirm} disabled={pending || confirmDisabled}>
             {pending ? pendingLabel : confirmLabel}
           </Button>
         </DialogFooter>

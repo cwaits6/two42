@@ -721,8 +721,8 @@ select pg_temp.event('moves', null, 3, false);
 select is(pg_temp.every('sol', array['sol'], 'yes', 'moves'), '', 'Going to every date');
 select is(pg_temp.answer('sid', 'yes', 'moves', 1), '1', 'and someone to one');
 select is(pg_temp.wrote('lee', format('update public.events set start_time = start_time + interval ''1 day'', end_time = end_time + interval ''1 day'' where id = %L', pg_temp.id('moves'))), '1', 'every date moves a day');
-select is((select string_agg((r.occurrence_date - pg_temp.day(0)) || ' ' || p.first_name, ', ' order by r.occurrence_date) from public.rsvps r join public.profiles p on p.id = r.user_id where r.event_id = pg_temp.id('moves')),
-  '1 sol, 7 sid, 8 sol, 15 sol', 'the answer for every date moves along, the other stays as today');
+select is((select string_agg((r.occurrence_date - pg_temp.day(0)) || ' ' || p.first_name, ', ' order by r.occurrence_date, p.first_name) from public.rsvps r join public.profiles p on p.id = r.user_id where r.event_id = pg_temp.id('moves')),
+  '1 sol, 8 sid, 8 sol, 15 sol', 'the answers for every date move along, and so does the other');
 insert into public.events (org_id, group_id, title, start_time, series_id, series_occurrence_date, is_rsvp_enabled) values
   (pg_temp.id('org_a'), pg_temp.id('grp'), 'edited', pg_temp.at(5), pg_temp.id('moves'), pg_temp.at(0) + interval '1 day', true);
 select is(pg_temp.answer('sol', 'no', 'moves', 1), '1', 'a day it no longer falls on');

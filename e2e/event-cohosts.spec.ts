@@ -165,7 +165,7 @@ test.describe("the co-host, with no permission", () => {
     await page.waitForURL((url) => url.pathname === `/g/${GROUP_B}/calendar`);
 
     const [date, kept, length] = sql(
-      `select id, series_occurrence_date = '${second}', end_time - start_time
+      `select id, date_trunc('milliseconds', series_occurrence_date) = '${second}', end_time - start_time
        from public.events where series_id = '${HOSTED}' and title = 'Porch breakfast'`
     ).split("|");
     expect([kept, length]).toEqual(["t", "01:30:00"]);

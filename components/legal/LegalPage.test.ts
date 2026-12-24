@@ -54,6 +54,15 @@ describe("the privacy policy", () => {
     expect(privacyText).toContain("35 days after the event's last date");
   });
 
+  it("says what a notice about a changed event carries, who reads a host's note, and that the note stays", () => {
+    for (const line of [
+      "a change to an event, with the event's title, time and place, a host's note, and the first name of anyone in your household it is for",
+      "Notes a host writes when they change, cancel or restore an event.",
+      "A note a host writes when they change, cancel or restore an event is seen on the event's page by the people who were told about it.",
+      "Keeps notes the person sent when they changed, cancelled or restored an event, without their name.",
+    ]) expect(privacyText).toContain(line);
+  });
+
   it("gives the privacy contact address", () => {
     expect(pages[0].html).toContain('href="mailto:privacy@two42.io"');
   });

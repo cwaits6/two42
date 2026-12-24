@@ -62,8 +62,8 @@ export function everyDateTimeChanges(
 }
 
 /**
- * The start and end a This date only save stores. A time the leader left alone keeps the date's own
- * instant. `shownEnd` is the end the form opened with: a suggested hour when the date has no later end
+ * The start and end a This date only save stores, neither when both stay: the date may have been
+ * changed since. A time the leader left alone keeps the date's own instant. `shownEnd` is the end the form opened with: a suggested hour when the date has no later end
  * of its own, which counts as typed only once the start changes with it.
  */
 export function oneDateTimes(
@@ -73,11 +73,13 @@ export function oneDateTimes(
   timeZone: string,
   series: Pick<Event, "start_time" | "end_time">,
   occurrenceISO: string
-): { start_time: string; end_time: string | null } {
+): { start_time?: string; end_time?: string | null } {
   const shown = { ...loaded, end: shownEnd, endAt: shownEnd === loaded.end ? loaded.endAt : undefined };
+  const changes = everyDateTimeChanges(values, shown, timeZone, occurrenceISO);
+  if (Object.keys(changes).length === 0) return {};
   return {
     start_time: new Date(occurrenceISO).toISOString(),
     end_time: occurrenceEndTime(series, occurrenceISO),
-    ...everyDateTimeChanges(values, shown, timeZone, occurrenceISO),
+    ...changes,
   };
 }

@@ -13,7 +13,7 @@ import { EventDetail } from "./EventDetail";
 
 jest.mock("@/services", () => ({
   backend: {
-    event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), setEveryDate: jest.fn(), eventChat: jest.fn(),
+    event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), setEveryDate: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(),
   },
 }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
@@ -78,6 +78,7 @@ beforeEach(() => {
   setEveryDate.mockResolvedValue({ ok: true, refused: [] });
   setHouseholdReply.mockResolvedValue({ ok: true });
   jest.mocked(backend.eventChat).mockResolvedValue(null);
+  jest.mocked(backend.hostNotes).mockResolvedValue([]);
   replyChanges.set(null);
 });
 

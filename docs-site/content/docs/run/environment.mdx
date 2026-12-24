@@ -62,6 +62,12 @@ Set them in `.env.local` locally and in the host's environment in production. Th
 | `NEXT_PUBLIC_EMAIL_FROM` | public | in production | The `From:` address, in the form `Name <address>`. Defaults to `two42 <noreply@two42.io>`, which Resend refuses for any other account. Use an address on a domain you have verified in Resend. See [Email](/docs/run/email). |
 | `ORG_EMAIL_DOMAIN_CAP` | secret | no | Platform-wide cap on claimed custom sending domains. Default 8. Keep it below your Resend plan's domain limit. Church admins cannot claim a domain in this release, so it has no effect yet; see [Email](/docs/run/email#custom-sending-domains). |
 
+### Push notifications
+
+| Variable | Kind | Required | What it does, and what breaks without it |
+|---|---|---|---|
+| `EXPO_ACCESS_TOKEN` | secret | no | Sent with the pushes the app itself sends to Expo, the notices about a changed or cancelled event. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. When the project requires one and it is missing, those pushes are refused and the notices go by email. Use the same value in the [edge function secrets](#edge-function-secrets). |
+
 ### Prayer requests
 
 | Variable | Kind | Required | What it does, and what breaks without it |

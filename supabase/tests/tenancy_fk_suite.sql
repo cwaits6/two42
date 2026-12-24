@@ -107,6 +107,12 @@ begin
   insert into public.teams (org_id, group_id, name, is_serving_role)
     values (org_b, grp_b, 'B serving team', true) returning id into v;
   perform set_config('fk.group_b', v::text, true);
+  insert into public.event_notices (org_id, group_id, author_id, request_id, action, scope, opened_xid)
+    values (org_a, current_setting('fk.grp_a')::uuid, owner_a, gen_random_uuid(), 'delete', 'event', 1) returning id into v;
+  perform set_config('fk.notice_a', v::text, true);
+  insert into public.event_notices (org_id, group_id, author_id, request_id, action, scope, opened_xid)
+    values (org_b, grp_b, owner_b, gen_random_uuid(), 'delete', 'event', 1) returning id into v;
+  perform set_config('fk.notice_b', v::text, true);
 end $$;
 
 -- ── 1. Cross-org references are FK violations ──────────────────────────────
@@ -136,6 +142,18 @@ from (values
     format('%L, %L, %L, 1', current_setting('fk.counts_a'), current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
   ('event_removals', 'event_id, group_id, profile_id',
     format('%L, %L, %L', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'event'),
+  ('event_notices', 'event_id, group_id, author_id, request_id, action, scope, opened_xid',
+    format('%L, %L, %L, gen_random_uuid(), ''change'', ''event'', 1', current_setting('fk.event_b'), current_setting('fk.grp_a'), current_setting('fk.owner_a')), 'event'),
+  ('event_notices', 'group_id, author_id, request_id, action, scope, opened_xid',
+    format('%L, %L, gen_random_uuid(), ''delete'', ''event'', 1', current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'group'),
+  ('event_notices', 'group_id, author_id, request_id, action, scope, opened_xid',
+    format('%L, %L, gen_random_uuid(), ''delete'', ''event'', 1', current_setting('fk.grp_a'), current_setting('fk.owner_b')), 'author'),
+  ('event_notice_dates', 'notice_id, event_id, occurrence_date, is_about',
+    format('%L, %L, current_date, true', current_setting('fk.notice_a'), current_setting('fk.event_b')), 'event'),
+  ('event_notice_readers', 'notice_id, profile_id, is_own',
+    format('%L, %L, true', current_setting('fk.notice_b'), current_setting('fk.owner_a')), 'notice'),
+  ('event_notice_readers', 'notice_id, profile_id, is_own',
+    format('%L, %L, true', current_setting('fk.notice_a'), current_setting('fk.owner_b')), 'reader'),
   ('event_series_answers', 'event_id, group_id, profile_id, status',
     format('%L, %L, %L, ''yes''', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'event'),
   ('event_series_food_needs', 'event_id, profile_id, food_needs',

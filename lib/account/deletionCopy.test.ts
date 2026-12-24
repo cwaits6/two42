@@ -36,6 +36,13 @@ describe("deletionCopy", () => {
     expect(goes.join(" ")).not.toContain("Mission trip");
   });
 
+  it("says the notes sent with a change to an event stay without a name, and are in the download", () => {
+    for (const subject of ["self", "other"] as const) {
+      expect(deletionCopy(base, subject).stays).toContain("Notes sent when an event was changed, cancelled or restored, without a name");
+    }
+    expect(DOWNLOAD_COVERS).toContain("the notes you sent when you changed, cancelled or restored an event");
+  });
+
   it("says a fund goes to the second person, off Give until a leader confirms it", () => {
     const { goes, stays } = deletionCopy(
       {

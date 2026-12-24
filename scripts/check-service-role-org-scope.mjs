@@ -78,6 +78,8 @@ const FANOUTS = [
   { file: "supabase/functions/_shared/supper-reminders.ts", fn: "readSuppers", table: "suppers" },
   { file: "lib/supperClub/notify.ts", fn: null, table: "supper_party_members" },
   { file: "lib/messages/reportEmail.ts", fn: "notifyChurchAdminsOfReport", table: "profiles" },
+  // The recipients live in SQL, so this pins the call that reads them.
+  { file: "lib/events/sendNotice.ts", fn: "sendNotice", rpc: "event_notice_outbox" },
 ];
 
 const INVENTORY = "docs/security/service-role-inventory.md";
@@ -611,20 +613,21 @@ function main() {
   // not be excused (or double-reported) by the pass below.
   const tierAChains = new Set();
   for (const spec of FANOUTS) {
+    const name = spec.rpc ?? spec.table;
     const matches = allChains.filter(
       (c) =>
         c.file === spec.file &&
-        c.table === spec.table &&
-        !c.isRpc &&
+        c.table === name &&
+        c.isRpc === (spec.rpc !== undefined) &&
         (spec.fn === null || c.fnName === spec.fn)
     );
     if (matches.length === 0) {
       fail(
         spec.file,
         0,
-        spec.table,
+        name,
         "A",
-        `expected email fan-out chain on "${spec.table}"${spec.fn ? ` in ${spec.fn}()` : ""} not found — ` +
+        `expected email fan-out chain on "${name}"${spec.fn ? ` in ${spec.fn}()` : ""} not found — ` +
           `if it moved or was renamed, update FANOUTS in this script in the same PR`
       );
       continue;

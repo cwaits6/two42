@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to add co-hosts and give an event a chat, how hosts hear about answers, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell people about a change, how to add co-hosts and give an event a chat, how hosts hear about answers, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -8,6 +8,17 @@ sources:
   - "components/events/NewEventForm.tsx"
   - "components/events/CancelActionDialog.tsx"
   - "components/events/CancelledEventsDialog.tsx"
+  - "components/events/TellPeople.tsx"
+  - "components/events/TellChangeDialog.tsx"
+  - "components/events/useTell.ts"
+  - "lib/events/tell.ts"
+  - "lib/events/tellActions.ts"
+  - "lib/events/noticeText.ts"
+  - "lib/events/sendNotice.ts"
+  - "lib/email/eventNotice.ts"
+  - "app/api/events/[id]/act/**"
+  - "supabase/migrations/20270101010000_event_dates_move.sql"
+  - "supabase/migrations/20270101020000_event_change_notices.sql"
   - "components/events/HeadCountFields.tsx"
   - "components/events/SpotFields.tsx"
   - "components/events/QuestionsSection.tsx"
@@ -47,6 +58,8 @@ sources:
   - "mobile/src/screens/calendar/CoHosts.tsx"
   - "mobile/src/screens/calendar/AnswerNotices.tsx"
   - "mobile/src/data/eventHosts.ts"
+  - "mobile/src/screens/calendar/TellSheet.tsx"
+  - "mobile/src/data/eventTell.ts"
 ---
 
 ## Who adds, edits, cancels and deletes events
@@ -138,7 +151,7 @@ The chat needs **Let the group see who's coming**, because the people in it see 
 - People join and leave the chat with their answers and with the group; nobody adds or removes them. See [Event chats](/docs/use/messages#event-chats).
 - Every host can remove anyone's message until the chat closes, and everyone then sees "Removed by a host".
 - The chat closes 7 days after the event ends, for hosts too. Its messages can still be read. If you move the event, the close moves with it.
-- Moving the event to another day takes everyone but the hosts out of the chat, because answers are for a day. People answer again to be in it, and see only messages from then on. A move within the same day keeps everyone.
+- Moving the event, to another day too, keeps everyone in the chat, because their [answers move with it](#move-an-event-to-another-day).
 - Turning the setting off hides the chat for everyone and stops new messages. The messages already sent show again when you turn it back on. Turning off **Ask for RSVPs** or **Let the group see who's coming** does the same, and two42 keeps your choice for the chat.
 - [Deleting the event](#delete-an-event) deletes the chat and its messages for everyone.
 
@@ -191,9 +204,53 @@ Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-funct
 
 1. Open the event and choose **Edit event**.
 2. For a repeating event opened from one of its dates, choose whether to save the changes for **This date only** or **Every date**.
-3. Choose **Save changes**.
+3. Choose **Save changes**. If you changed the start, the end or the location, two42 asks "Tell people about this change?". See [Tell people about a change](#tell-people-about-a-change).
 
 A time changed for **Every date** applies to every date, so the event keeps its first date. A new day or time for **This date only** applies to that date alone: the other dates keep theirs, and the answers people gave for the date stay with it. A date saved for **This date only** has no **Let the group see who's coming**, head count settings, **Limit spots**, **Questions**, **Ask about food needs**, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of **Let the group see who's coming**, the head count settings, the spot limit and the questions, the form says "Co-hosts and other event settings are set on the whole event."
+
+### Move an event to another day
+
+Everything people gave moves with the event: their answers, others coming and childcare, notes, food needs, answers to your questions, spots and the order of the waiting list. Nobody has to answer again, and hosts aren't told about answers because of a move.
+
+When you move every date of a repeating event:
+
+- Each date's answers go to the day that date moves to.
+- A date that moves past the event's last day no longer shows. Its answers are kept, and show again if you move the event back.
+- A date you edited, cancelled or deleted on its own stays on its own day, as it is, with its own answers. The day it would have moved to gets a date with no answers but those for every date.
+- When another date moves onto the day of a date that stayed, they are two separate dates. Both show on that day, unless the one that stayed was deleted. A cancelled one shows **Cancelled** beside the other.
+- If you move the event back, the date that stayed takes its place in the event again.
+
+Dates hidden by a move made before this version stay hidden.
+
+## Tell people about a change
+
+When you change an event's start, end or location, or cancel, restore or delete it, the question has the switch **Tell people who are going, maybe or on the waiting list**. It is on each time. With it on, "They get a notification, or an email if we can't reach their phone." With it off, "Nobody is told."
+
+Add a **Note (optional)** of up to 500 characters if you like. The email has all of it. A notification has the start of it when there is room, and people read the rest on the event's page. After a delete there is no page, so put what matters first.
+
+After a change, the question has **Save changes** and **Keep editing**. **Keep editing** saves nothing and tells nobody, and the form keeps your changes.
+
+### Who is told
+
+- For one date, the people who are **Going**, **Maybe** or on the waiting list for that date. For the whole event, the people of every date still to come that changes, an answer for every date included. Each gets one notice, whatever the number of dates.
+- For someone without an account, the members of their household who have an account and are in the event's group. The notice names the person.
+- People who answered **Can't go** or didn't answer aren't told about themselves. People who left the group or are waiting for approval aren't told at all.
+- You get nothing yourself, for your own answer or for someone in your household.
+- When every date changes, the people of a date you edited on its own aren't told, because their date stays as it is.
+
+Each person's **Changes and cancellations** switches in [Settings](/docs/use/settings#choose-your-notifications) apply. **Send event reminders** in Group settings doesn't stop a notice.
+
+### When there is no question
+
+A change saves without asking when only other things changed, such as the title, the description or the questions, when nobody else is going, maybe or on the waiting list, or when the new start has passed.
+
+Cancel, restore and delete always ask. When nobody else has such an answer, they say "Nobody else is going, maybe or on the waiting list, so nobody is told." Deleting an event or date that has started or is already cancelled tells nobody, and says nothing about it.
+
+### If some people weren't told
+
+"Saved, but some people weren't told." or "Done, but some people weren't told." means a notice couldn't be sent to someone. What you did is kept, and two42 doesn't try again, so let people know yourself. It doesn't say who.
+
+two42 can also say this when the church's [daily email limit](/docs/run/email#when-resend-limits-sending) is reached and the event starts before the limit resets.
 
 ## Attendee list
 
@@ -256,7 +313,7 @@ To remove a co-host, tap the **x** next to their name. They can't edit the event
 
 ## Cancel an event
 
-Cancel an event when it won't happen but people should see that. It stays on the calendar marked **Cancelled**, keeps the answers it had and takes no new ones. two42 tells nobody, so let people know yourself.
+Cancel an event when it won't happen but people should see that. It stays on the calendar marked **Cancelled**, keeps the answers it had and takes no new ones. You can [tell people](#tell-people-about-a-change) in the same question.
 
 1. Open the event and choose **Edit event**. For a repeating event, open it from the date you want.
 2. Choose **Cancel event**, or **Cancel this date** for one date of a repeating event.
@@ -280,8 +337,8 @@ You can restore an event or a date until it starts, and a repeating event while 
 
 A cancelled event that is still on the calendar can also be opened there.
 
-- It comes back with the answers it had, and nobody is told. If spots are free, people on the waiting list move in then and are told as usual.
-- It comes back for everyone who removed it from their calendar.
+- It comes back with the answers it had, and you can [tell people](#tell-people-about-a-change) that it is back on. If spots are free, people on the waiting list move in then and are told as usual.
+- It comes back for everyone who removed it from their calendar, and those of them who were going, maybe or on the waiting list are told with the others.
 - Restoring a repeating event brings back its dates still to come. A date you cancelled on its own stays cancelled, and a deleted date stays deleted.
 - A reminder still to come goes out as usual. One whose time passed while the event was cancelled isn't sent late.
 
@@ -292,6 +349,8 @@ To let people see that an event is off, or to keep a way back, [cancel it](#canc
 1. Open the event, choose **Edit event**, then **Delete event**. A cancelled event has **Delete event** on its own page.
 2. For a repeating event opened from one of its dates, choose **This date only** or **Delete all dates**. Otherwise, confirm with **Delete event**.
 
+You can [tell people](#tell-people-about-a-change) in the same question. They read that the event is cancelled, and the email has no button, because the page is gone. If you choose **All dates**, the next question keeps your choice and your note. A delete also deletes the notes sent about the event.
+
 Deleting a date saved for **This date only** deletes just that date. Deleting an event with a [chat](#give-an-event-a-chat) deletes the chat and its messages for everyone. A report on one of its messages stays for the church admins. Deleting can't be undone.
 
 ## In the iPhone app
@@ -299,7 +358,7 @@ Deleting a date saved for **This date only** deletes just that date. Deleting an
 The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit, cancel, restore and delete events there too, and hosts work on their own events:
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs** and **Chat for this event** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
-- An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
+- An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), and the same [**Tell me about answers**](#hear-about-answers).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.

@@ -204,7 +204,7 @@ select is(pg_temp.claim('late_rsvps', true, true),
 select pg_temp.event('moved_day');
 update public.events set start_time = '2031-05-11 12:00-05' where id = pg_temp.id('moved_day');
 select is(pg_temp.claim('moved_day', true, true), '-', 'a day the event is no longer on sends nothing');
-select is(pg_temp.claim('moved_day', true, true, _date => '2031-05-11'), 'cant:request>Sam+Sue going:request>Sam+Sue hidden:request lead:request noemail:request silent:request>Sam+Sue waiting:request', 'the new day is a new date');
+select is(pg_temp.claim('moved_day', true, true, _date => '2031-05-11'), 'cant:household>Sam going:reminder>Sam hidden:request lead:request noemail:request silent:request>Sam', 'the answers are on the new day');
 select pg_temp.event('later_time');
 select isnt(pg_temp.claim('later_time', true, true), '-', 'a list is made');
 update public.events set start_time = '2031-05-10 15:00-05' where id = pg_temp.id('later_time');

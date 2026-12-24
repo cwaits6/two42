@@ -1,0 +1,171 @@
+# Signs in to the demo build as EMAIL, who leads the group the app opens on.
+# Canoe Trip shows a note from another host. Changing its location asks whether
+# to tell people: closing the question keeps the form, and saving with a note
+# goes back to the event. Changing only the description asks nothing. Deleting
+# asks with the same choice, and one date of a repeating event asks which dates
+# first and keeps the note for the next question. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: ".*Canoe Trip.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: ".*Canoe Trip.*"
+- extendedWaitUntil:
+    visible: "Note from .*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-1-note
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Edit event"
+    timeout: 10000
+- tapOn: "Edit event"
+- extendedWaitUntil:
+    visible:
+      id: "event-location"
+    timeout: 30000
+- tapOn:
+    id: "event-location"
+- eraseText: 60
+- inputText: "North landing"
+- hideKeyboard
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Tell people about this change."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-question
+- tapOn:
+    id: "tell-keep"
+- extendedWaitUntil:
+    notVisible:
+      id: "tell-sheet"
+    timeout: 10000
+- assertVisible: "North landing"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible:
+      id: "tell-note"
+    timeout: 30000
+- tapOn:
+    id: "tell-note"
+- inputText: "Park along Mill Road."
+- takeScreenshot: ${SHOT}-3-note-typed
+# The keyboard moves the sheet up, so its buttons still take a tap.
+- scrollUntilVisible:
+    element:
+      id: "tell-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "tell-confirm"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "North landing"
+    direction: DOWN
+    timeout: 60000
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Edit event"
+    timeout: 10000
+- tapOn: "Edit event"
+- extendedWaitUntil:
+    visible:
+      id: "event-description"
+    timeout: 30000
+- tapOn:
+    id: "event-description"
+- inputText: "Bring water. "
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Delete event"
+    timeout: 10000
+- tapOn: "Delete event"
+- extendedWaitUntil:
+    visible: "Delete this event."
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "tell-switch"
+    timeout: 10000
+- tapOn:
+    id: "tell-switch"
+- extendedWaitUntil:
+    visible: "Nobody is told."
+    timeout: 10000
+- assertNotVisible:
+    id: "tell-note"
+- takeScreenshot: ${SHOT}-4-delete-choice-off
+- tapOn:
+    id: "tell-keep"
+- extendedWaitUntil:
+    notVisible:
+      id: "tell-sheet"
+    timeout: 10000
+# One date of a repeating event, opened from the List.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- runFlow:
+    when:
+      notVisible:
+        id: "calendar-subscribe"
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ".*Sunday Class.*"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    text: ".*Sunday Class.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Delete event"
+    timeout: 10000
+- tapOn: "Delete event"
+- extendedWaitUntil:
+    visible: "Delete which dates."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-5-delete-which-dates
+- tapOn:
+    id: "tell-other"
+- extendedWaitUntil:
+    visible: "Delete every date."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-6-delete-every-date
+- tapOn:
+    id: "tell-keep"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000

@@ -1,0 +1,3 @@
+# The question a change to an event's time or place asks, the same choice when it
+# is deleted, and a host's note on its page. Only someone who leads the group is asked.
+pr|event-tell-leader|event-tell.yaml|leader
