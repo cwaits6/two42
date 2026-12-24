@@ -16,12 +16,12 @@ const { SignUpForm } = await import("./SignUpForm");
 const ADDRESS = { address_line1: "", address_line2: "", city: "", state: "", postal_code: "" };
 let root: Root;
 
-let observed: (() => void)[] = [];
+let observed: { el: Element; measure: () => void }[] = [];
 globalThis.ResizeObserver = class {
-  constructor(callback: () => void) {
-    observed.push(callback);
+  constructor(private callback: () => void) {}
+  observe(el: Element) {
+    observed.push({ el, measure: this.callback });
   }
-  observe() {}
   unobserve() {}
   disconnect() {}
 } as unknown as typeof ResizeObserver;
@@ -29,6 +29,7 @@ globalThis.ResizeObserver = class {
 afterEach(async () => {
   observed = [];
   vi.restoreAllMocks();
+  Reflect.deleteProperty(document, "fonts");
   await act(async () => root.unmount());
   document.body.innerHTML = "";
 });
@@ -182,7 +183,19 @@ describe("About hosting in the sign-up form", () => {
     heights(112, 112);
     await mount(null, null, TEXT);
     heights(196, 112);
-    await act(async () => observed.forEach((measure) => measure()));
+    await act(async () => observed.filter(({ el }) => el === body()).forEach(({ measure }) => measure()));
+    expect(more()).toBeDefined();
+  });
+
+  it("offers Read more once a font that loads late makes the text longer", async () => {
+    let loaded = () => {};
+    const ready = new Promise<void>((resolve) => (loaded = resolve));
+    Object.defineProperty(document, "fonts", { configurable: true, value: { ready } });
+    heights(112, 112);
+    await mount(null, null, TEXT);
+    heights(196, 112);
+    expect(more()).toBeUndefined();
+    await act(async () => loaded());
     expect(more()).toBeDefined();
   });
 });

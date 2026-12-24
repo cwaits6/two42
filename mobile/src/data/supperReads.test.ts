@@ -193,7 +193,9 @@ describe("readSupperClub", () => {
       group_settings: [rowsOf({ supper_about_hosting: "One\n\nTwo" })],
     });
     expect((await readSupperClub(client, member, group, NOW)).aboutHosting).toBe("One\n\nTwo");
-    expect(calls.find((c) => c.table === "group_settings")!.filters).toContainEqual(["eq", "group_id", "g1"]);
+    const read = calls.find((c) => c.table === "group_settings")!;
+    expect(read.select).toBe("supper_about_hosting");
+    expect(read.filters).toContainEqual(["eq", "group_id", "g1"]);
   });
 
   it("fails rather than say there is no hosting text when it couldn't be read", async () => {

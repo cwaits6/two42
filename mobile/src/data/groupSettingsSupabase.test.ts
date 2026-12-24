@@ -48,7 +48,9 @@ describe("readGroupDetails", () => {
       },
     });
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
-    expect(statements.find((s) => s.table === "group_settings")?.columns).toContain("chat_enabled");
+    const columns = statements.find((s) => s.table === "group_settings")?.columns;
+    expect(columns).toContain("chat_enabled");
+    expect(columns).toContain("supper_about_hosting");
   });
 
   it("reads a group with no settings row or calendar as the web's defaults", async () => {
