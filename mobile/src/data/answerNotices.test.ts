@@ -5,8 +5,10 @@ import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const SERIES = { id: "s1", start_time: "2026-01-01T15:00:00Z", end_time: null, is_rsvp_enabled: true, recurrence_frequency: "weekly", recurrence_end_mode: "never" };
+// The paged read of edited dates is sent first, so its empty page is the first answer.
+const events = (series: unknown) => [ok([]), ok(series)];
 const answers = (over: Record<string, Answer | Answer[]> = {}) => ({
-  events: [ok(SERIES), ok([])],
+  events: events(SERIES),
   event_answer_choices: ok(null),
   notification_choices: ok({ push_answers: true, email_answers: false }),
   ...over,
@@ -37,7 +39,7 @@ describe("when a host is told about answers", () => {
   });
 
   it("is nothing for an event with no answers to come", async () => {
-    const { client } = recordingClient(answers({ events: [ok({ ...SERIES, recurrence_frequency: null }), ok([])] }));
+    const { client } = recordingClient(answers({ events: events({ ...SERIES, recurrence_frequency: null }) }));
     expect(await createSupabaseAnswerNotices(client).answerNotices(viewer, "g1", "s1")).toBeNull();
   });
 

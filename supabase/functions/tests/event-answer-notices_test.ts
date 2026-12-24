@@ -271,6 +271,19 @@ for (const [kind, run] of Object.entries(KINDS)) {
     });
   }
 
+  Deno.test(`${kind}: what the host was told before stays with the notice until it goes`, async () => {
+    const over = { event: "weekly" };
+    const tells = [
+      every("ava", { w1: ["none", "yes"] }, over),
+      tell("ava", "yes", "no", { ...over, date: "w1" }),
+      every("ava", { w1: ["no", "no"] }, over),
+    ];
+    const { named, pushes } = await run(host(tells), "unsent");
+    assertEquals(named("event_answer_drop"), []);
+    assertEquals(pushes.length, 1);
+    assertEquals([...named("event_answer_stamp")[0]._change_ids as number[]].sort(), tells.map((t) => t.change).sort());
+  });
+
   Deno.test(`${kind}: a notice is stamped before its push goes`, async () => {
     const order: string[] = [];
     const db = database([[host([tell("ava", "none", "yes")])]]);

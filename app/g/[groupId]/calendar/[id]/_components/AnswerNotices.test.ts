@@ -16,9 +16,11 @@ const FAILED = "Couldn't save your choice. Try again.";
 
 async function show(over: Partial<AnswerNoticesState> = {}) {
   const initial: AnswerNoticesState = { choice: "daily", push: true, email: false, repeats: false, ...over };
-  await mountControl(createElement(AnswerNotices, { eventId: "e1", initial }));
+  const view = await mountControl(createElement(AnswerNotices, { eventId: "e1", initial }));
   const buttons = () => Array.from(document.querySelectorAll("button"));
   return {
+    refreshed: (choice: AnswerNoticesState["choice"]) =>
+      view.rerender(createElement(AnswerNotices, { eventId: "e1", initial: { ...initial, choice } })),
     text: () => document.body.textContent,
     pressed: () => buttons().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent),
     press: (...labels: string[]) =>
@@ -64,6 +66,22 @@ describe("AnswerNotices", () => {
     expect(stub.writes.map((w) => w.args._choice)).toEqual(["each", "off"]);
     expect(view.pressed()).toEqual(["Each answer"]);
     expect(view.text()).toContain(FAILED);
+  });
+
+  it("keeps a later pick of the same choice when an earlier save of it fails", async () => {
+    const view = await show();
+    results = [writeFailed()];
+    await view.press("Each answer", "Off", "Each answer");
+    expect(view.pressed()).toEqual(["Each answer"]);
+    expect(view.text()).not.toContain(FAILED);
+  });
+
+  it("shows a choice a refresh brings from elsewhere", async () => {
+    const view = await show();
+    await view.refreshed("off");
+    expect(view.pressed()).toEqual(["Off"]);
+    await view.press("Once a day");
+    expect(stub.writes.map((w) => w.args._choice)).toEqual(["daily"]);
   });
 
   it("says how a notice reaches the host, linked to the switches, and nothing of it when Off", async () => {

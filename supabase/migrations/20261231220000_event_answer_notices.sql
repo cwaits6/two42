@@ -879,14 +879,16 @@ begin
   if coalesce(_was, 'daily') <> _choice then
     delete from public.event_answer_tells t
     using public.event_answer_changes c
-    where t.org_id = _org and t.host_id = _me and t.settled_at is null
+    where t.org_id = _org and t.host_id = _me and (t.settled_at is null or exists (
+        select 1 from public.queued_emails w
+        where w.org_id = _org and w.answer_notice_id = t.notice_id and w.claimed_at is null and w.attempts = 0))
       and c.id = t.change_id and c.org_id = _org and c.event_id = _root;
   end if;
 end;
 $$;
 
 comment on function public.event_answer_choice_set(uuid, text) is
-  'Saves when the caller is told about answers to an event, for every date of a repeating one whichever date is named. A new choice counts from now: what the old one had not told yet is dropped. SECURITY DEFINER because no client role writes these tables. Tenant anchor: auth.uid() and app_current_org_id(); can_manage_event() decides, else 42501, and only the caller''s own rows are written. 22023 for an unknown choice.';
+  'Saves when the caller is told about answers to an event, for every date of a repeating one whichever date is named. A new choice counts from now: what the old one had not told yet is dropped, an email still waiting included. SECURITY DEFINER because no client role writes these tables. Tenant anchor: auth.uid() and app_current_org_id(); can_manage_event() decides, else 42501, and only the caller''s own rows are written. 22023 for an unknown choice.';
 
 -- ── When a host is paused ───────────────────────────────────────────────────
 create function public.event_answer_tells_pause()
@@ -897,23 +899,29 @@ begin
   if tg_table_name = 'events' then
     delete from public.event_answer_tells t
     using public.event_answer_changes c
-    where t.org_id = new.org_id and t.settled_at is null
+    where t.org_id = new.org_id and (t.settled_at is null or exists (
+        select 1 from public.queued_emails w
+        where w.org_id = new.org_id and w.answer_notice_id = t.notice_id and w.claimed_at is null and w.attempts = 0))
       and c.id = t.change_id and c.org_id = new.org_id and c.event_id = coalesce(new.series_id, new.id)
       and case when c.occurrence_date is null then new.series_id is null
                else (select f.rsvps_on from public.event_date_facts(c.event_id, c.occurrence_date) f) is not true end;
   elsif tg_table_name = 'profiles' then
     delete from public.event_answer_tells t
-    where t.org_id = new.org_id and t.host_id = new.id and t.settled_at is null;
+    where t.org_id = new.org_id and t.host_id = new.id and (t.settled_at is null or exists (
+        select 1 from public.queued_emails w
+        where w.org_id = new.org_id and w.answer_notice_id = t.notice_id and w.claimed_at is null and w.attempts = 0));
   elsif not public.event_answer_reachable(new.org_id, new.profile_id) then
     delete from public.event_answer_tells t
-    where t.org_id = new.org_id and t.host_id = new.profile_id and t.settled_at is null;
+    where t.org_id = new.org_id and t.host_id = new.profile_id and (t.settled_at is null or exists (
+        select 1 from public.queued_emails w
+        where w.org_id = new.org_id and w.answer_notice_id = t.notice_id and w.claimed_at is null and w.attempts = 0));
   end if;
   return null;
 end;
 $$;
 
 comment on function public.event_answer_tells_pause() is
-  'Trigger: when an event, or a date edited on its own, stops asking for RSVPs, or a host is set to Pending or turns off the last switch that reaches them, drops what they were not told yet, so they hear only of answers from after the pause. SECURITY DEFINER because no client role writes the table. The org_id is the changed row''s own.';
+  'Trigger: when an event, or a date edited on its own, stops asking for RSVPs, or a host is set to Pending or turns off the last switch that reaches them, drops what they were not told yet, an email still waiting included, so they hear only of answers from after the pause. SECURITY DEFINER because no client role writes the table. The org_id is the changed row''s own.';
 
 create trigger events_pause_answer_tells
   after update of is_rsvp_enabled on public.events

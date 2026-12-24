@@ -1,4 +1,5 @@
 // Copied from lib/events/answerNotices.ts in the web app; keep the two in step.
+import { DEFAULT_EVENT_DURATION_MS } from "./meetings";
 import { expandOccurrences } from "./recurrence";
 import { replyOpen } from "./replies";
 import { dayKey } from "./zone";
@@ -65,5 +66,7 @@ export function takesAnswers(event: Event, edited: readonly DateRow[], timeZone:
   const days = new Set(edited.flatMap((e) => (e.series_occurrence_date ? [dayKey(e.series_occurrence_date, timeZone)] : [])));
   const last = new Date(now);
   last.setFullYear(last.getFullYear() + LAST_DATE_YEARS);
-  return expandOccurrences(event, timeZone, days, last, now).some(open);
+  // Expanding skips dates that started before its "now", so ask from one date's length ago.
+  const span = event.end_time ? Date.parse(event.end_time) - Date.parse(event.start_time) : DEFAULT_EVENT_DURATION_MS;
+  return expandOccurrences(event, timeZone, days, last, new Date(now.getTime() - span)).some(open);
 }

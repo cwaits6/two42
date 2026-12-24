@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import {
   ANSWER_CHOICES,
@@ -27,11 +27,23 @@ export function AnswerNotices({ eventId, initial }: { eventId: string; initial: 
   const picked = useRef(initial.choice);
   // One at a time, so the last choice tapped is the last one saved.
   const saves = useRef(Promise.resolve());
+  // The newest save asked for, and how many have not settled.
+  const latest = useRef(0);
+  const pending = useRef(0);
 
-  const save = async (next: AnswerChoice) => {
+  // A refresh can bring a choice made elsewhere; one still saving here wins.
+  useEffect(() => {
+    if (pending.current > 0) return;
+    saved.current = initial.choice;
+    picked.current = initial.choice;
+    setChoice(initial.choice);
+  }, [initial.choice]);
+
+  const save = async (next: AnswerChoice, turn: number) => {
     const { error } = await createClient()
       .rpc("event_answer_choice_set", { _event_id: eventId, _choice: next })
       .then((result) => result, (error: unknown) => ({ error }));
+    pending.current -= 1;
     if (!error) {
       saved.current = next;
       // Another date of the event kept from before would still show the old choice.
@@ -39,7 +51,7 @@ export function AnswerNotices({ eventId, initial }: { eventId: string; initial: 
       return;
     }
     logError("Failed to save when a host is told about answers", error, { ids: { event: eventId } });
-    if (picked.current !== next) return;
+    if (turn !== latest.current) return;
     picked.current = saved.current;
     setChoice(saved.current);
     setFailed(true);
@@ -50,7 +62,9 @@ export function AnswerNotices({ eventId, initial }: { eventId: string; initial: 
     picked.current = next;
     setChoice(next);
     setFailed(false);
-    saves.current = saves.current.then(() => save(next));
+    pending.current += 1;
+    const turn = ++latest.current;
+    saves.current = saves.current.then(() => save(next, turn));
   };
 
   const [before, after] = reachLine(initial);

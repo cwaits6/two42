@@ -210,9 +210,28 @@ interface Notice {
   id: string;
   hostId: string;
   changes: number[];
+  /** The event and person of each answer it tells, as answerKey() writes them. */
+  answers: string[];
   push: PushNotice | null;
   /** Null when the host can't get an email. */
   email: { payload: Record<string, unknown>; expiresAt: Date } | null;
+}
+
+const answerKey = (of: { event: string; person: string }) => `${of.event} ${of.person}`;
+
+/**
+ * Ties each change no notice names to a notice about the same person and event:
+ * it is what the host was told before, so it must stay with the notice until
+ * that goes. One that may have been pushed is left out, so it can't be handed
+ * back and pushed again. Returns the changes no notice has a use for.
+ */
+function tie(notices: readonly Notice[], tells: readonly ClaimedTell[]): number[] {
+  const told = new Set(notices.flatMap((n) => n.changes));
+  return tells.filter((t) => !told.has(t.change)).flatMap((tell) => {
+    const notice = tell.pushed ? undefined : notices.find((n) => n.answers.includes(answerKey(tell)));
+    notice?.changes.push(tell.change);
+    return notice ? [] : [tell.change];
+  });
 }
 
 interface Target {
@@ -277,6 +296,7 @@ export function eachNotices(host: ClaimedHost, net: readonly NetAnswer[], ctx: C
       id: crypto.randomUUID(),
       hostId: host.host_id,
       changes: answers.flatMap((a) => a.changes),
+      answers: answers.map(answerKey),
       push: canPush ? { profileId: host.host_id, title, body: line, data: target.data } : null,
       email: host.can_email && host.email
         ? {
@@ -359,6 +379,7 @@ export async function summaryNotice(
     id: crypto.randomUUID(),
     hostId: host.host_id,
     changes: net.flatMap((a) => a.changes),
+    answers: net.map(answerKey),
     push: canPush
       ? {
         profileId: host.host_id,
@@ -459,8 +480,7 @@ async function run(
         try {
           const notices = await noticesFor(host, ctx, call);
           // An answer back where it was, one the host knows, or one with no date left to open.
-          const told = new Set(notices.flatMap((n) => n.changes));
-          const nothing = host.tells.map((t) => t.change).filter((change) => !told.has(change));
+          const nothing = tie(notices, host.tells);
           if (nothing.length > 0) await call("event_answer_drop", { _host_id: host.host_id, _change_ids: nothing });
           for (const notice of notices) {
             const whole = await call<boolean>("event_answer_stamp", {

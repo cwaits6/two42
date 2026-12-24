@@ -8,6 +8,7 @@ import {
   type AnswerChoice,
   type AnswerNoticesState,
 } from "@/shared/answerNotices";
+import { fetchAll } from "@/shared/fetchAll";
 
 import { ReadError, type WriteResult } from "./backend";
 import type { Event, Viewer } from "./types";
@@ -27,7 +28,7 @@ export function createSupabaseAnswerNotices(client: SupabaseClient): AnswerNotic
       const dates = () => client.from("events").select("*").eq("org_id", viewer.orgId).eq("group_id", groupId);
       const [root, edited, choice, switches] = await Promise.all([
         dates().eq("id", eventId).maybeSingle(),
-        dates().eq("series_id", eventId),
+        fetchAll<Event, unknown>((from, to) => dates().eq("series_id", eventId).order("id").range(from, to)),
         client
           .from("event_answer_choices")
           .select("choice")

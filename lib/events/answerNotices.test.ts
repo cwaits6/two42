@@ -77,4 +77,9 @@ describe("an event has answers to come", () => {
     expect(takes(series, [event(last)])).toBe(false);
     expect(takes(weekly(), [event({ ...last, series_occurrence_date: "2026-11-08T15:00:00Z", start_time: "2026-11-20T15:00:00Z", end_time: null })])).toBe(true);
   });
+
+  it("counts a date still running though a later one should have followed it", () => {
+    const long = weekly({ recurrence_frequency: "daily", start_time: "2026-11-05T18:00:00Z", end_time: "2026-11-09T18:00:00Z" });
+    expect(takes(long)).toBe(true);
+  });
 });

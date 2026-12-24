@@ -620,6 +620,25 @@ select pg_temp.waiting();
 delete from public.event_answer_changes where profile_id = pg_temp.id('hal');
 select is(pg_temp.emails(), 0::bigint, 'nor one that names someone whose account is gone');
 
+select pg_temp.waiting();
+select pg_temp.choose('lee', 'off', 'once');
+select is(pg_temp.emails(), 0::bigint, 'a new choice takes back the email still waiting');
+select pg_temp.choose('lee', 'daily', 'once');
+select pg_temp.waiting();
+update public.events set is_rsvp_enabled = false where id = pg_temp.id('once');
+select is(pg_temp.emails(), 0::bigint, 'so does an event that stops asking');
+update public.events set is_rsvp_enabled = true where id = pg_temp.id('once');
+select pg_temp.reach('cohost', true, true);
+insert into public.event_hosts (org_id, event_id, group_id, profile_id)
+  select org_id, id, group_id, pg_temp.id('cohost') from public.events where id = pg_temp.id('once');
+select pg_temp.fresh();
+select pg_temp.claim();
+select pg_temp.stamp('cohost', pg_temp.n(7), false);
+select pg_temp.settle(pg_temp.n(7), true);
+delete from public.event_hosts where event_id = pg_temp.id('once') and profile_id = pg_temp.id('cohost');
+select is(pg_temp.prune(), 0::bigint, 'and a co-host removed since gets no waiting email');
+select pg_temp.reach('cohost', false);
+
 -- ── The totals ──────────────────────────────────────────────────────────────
 select pg_temp.event('counted', 1, 6);
 update public.events set allow_others = true where id = pg_temp.id('counted');

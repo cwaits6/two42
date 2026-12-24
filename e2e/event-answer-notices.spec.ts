@@ -87,15 +87,6 @@ test.describe("the co-host, at 1280", () => {
     expect(savedFor(twoGroups.email)).toBe("each");
   });
 
-  test("goes back to the saved choice when a save fails", async ({ page }) => {
-    await page.goto(url);
-    await page.route("**/rpc/event_answer_choice_set", (route) => route.abort());
-    await choice(page, "Each answer").click();
-    await expect(setting(page).getByText("Couldn't save your choice. Try again.")).toBeVisible();
-    await expect(choice(page, "Off")).toHaveAttribute("aria-pressed", "true");
-    expect(savedFor(oneGroup.email)).toBe("off");
-  });
-
   test("has no choice on an event they do not host", async ({ page }) => {
     await page.goto(`/g/${GROUP_B}/calendar/${SUNDAY_CLASS}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

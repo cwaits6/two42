@@ -697,8 +697,11 @@ foreign keys that cascade.
 
 Whether a person is a host is asked of `event_chat_host()`, the same check as
 `can_manage_event()` for a named person, when the answer is saved and again when
-the notice is sent. The nightly job deletes changes 35 days after their date
-through `event_answer_changes_prune()`, and the tells go with them.
+the notice is sent. The nightly job deletes changes through
+`event_answer_changes_prune()`, and the tells go with them: 35 days after their
+date, or, for a save for every date, 35 days after the event's last date. One for
+every date of an event with no end is kept until the event or the person is
+deleted.
 `event_answer_notices_suite.sql` pins all of it.
 
 ### Usage counts
