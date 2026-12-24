@@ -5,7 +5,7 @@ import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
 import type { Event } from "@/lib/types";
 
-const DATE_COLUMNS = "start_time, end_time, series_occurrence_date, is_cancelled";
+const DATE_COLUMNS = "start_time, end_time, series_occurrence_date, is_cancelled, is_rsvp_enabled";
 
 /**
  * A host's own choice of when to be told about answers to an event; null when

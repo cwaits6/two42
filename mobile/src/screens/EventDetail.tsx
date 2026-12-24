@@ -291,7 +291,7 @@ export function EventDetail({
 
       <HostedBy hosts={detail.hosts} />
 
-      {detail.access.canEdit && event.is_rsvp_enabled ? <AnswerNotices eventId={eventRootId(event)} /> : null}
+      {detail.access.canEdit ? <AnswerNotices eventId={eventRootId(event)} /> : null}
 
       {replies ? (
         <Card>

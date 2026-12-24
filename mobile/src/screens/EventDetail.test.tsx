@@ -113,7 +113,8 @@ describe("an event's hosts", () => {
   it("gives a host, and no one else, when to be told about answers, for the whole event", async () => {
     const answerNotices = jest.mocked(backend.answerNotices);
     answerNotices.mockResolvedValue({ choice: "daily", push: true, email: true, repeats: true });
-    const moved = { ...detail(null), event: { ...event, series_id: "s1" } };
+    // Its own RSVPs are off; the choice is for the series, which decides whether there is one.
+    const moved = { ...detail(null), event: { ...event, series_id: "s1", is_rsvp_enabled: false } };
     readEvent.mockResolvedValue(moved);
     await show();
     expect(answerNotices).not.toHaveBeenCalled();

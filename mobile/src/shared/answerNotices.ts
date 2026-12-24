@@ -45,24 +45,25 @@ export function reachLine({ push, email }: Pick<AnswerNoticesState, "push" | "em
   return ["You get nothing, because Push and Email are off in your ", "."];
 }
 
-type DateRow = Pick<Event, "start_time" | "end_time" | "series_occurrence_date" | "is_cancelled">;
+type DateRow = Pick<Event, "start_time" | "end_time" | "series_occurrence_date" | "is_cancelled" | "is_rsvp_enabled">;
 
 /** Far enough for any event with an end; one without an end always has a date to come. */
 const LAST_DATE_YEARS = 100;
 
 /**
- * Whether the event asks for RSVPs and has a date that has not ended. `event`
- * is the series for any of its dates, and `edited` its dates with a row of
- * their own, cancelled ones included.
+ * Whether the event asks for RSVPs on a date that has not ended. `event` is the
+ * series for any of its dates, and `edited` its dates with a row of their own,
+ * cancelled ones included; each of those asks, or not, for itself.
  */
 export function takesAnswers(event: Event, edited: readonly DateRow[], timeZone: string, now: Date): boolean {
-  if (!event.is_rsvp_enabled || event.is_cancelled) return false;
-  if (!event.recurrence_frequency) return replyOpen(now, event.start_time, event.end_time);
+  const open = (date: Pick<DateRow, "start_time" | "end_time">) => replyOpen(now, date.start_time, date.end_time);
+  if (event.is_cancelled) return false;
+  if (!event.recurrence_frequency) return event.is_rsvp_enabled && open(event);
+  if (edited.some((e) => e.is_rsvp_enabled && !e.is_cancelled && open(e))) return true;
+  if (!event.is_rsvp_enabled) return false;
   if (event.recurrence_end_mode !== "count" && event.recurrence_end_mode !== "until") return true;
   const days = new Set(edited.flatMap((e) => (e.series_occurrence_date ? [dayKey(e.series_occurrence_date, timeZone)] : [])));
   const last = new Date(now);
   last.setFullYear(last.getFullYear() + LAST_DATE_YEARS);
-  return [...edited.filter((e) => !e.is_cancelled), ...expandOccurrences(event, timeZone, days, last, now)].some((date) =>
-    replyOpen(now, date.start_time, date.end_time),
-  );
+  return expandOccurrences(event, timeZone, days, last, now).some(open);
 }

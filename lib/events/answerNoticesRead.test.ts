@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Answer = { data: unknown; error: { code: string } | null };
 let answers: Record<"root" | "edited" | "event_answer_choices" | "notification_choices", Answer>;
+let selected: string[];
 let filters: Record<string, [string, unknown][]>;
 
 const logError = vi.fn();
@@ -11,7 +12,10 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       const mine: [string, unknown][] = [];
       const chain = {
-        select: () => chain,
+        select: (columns: string) => {
+          selected.push(columns);
+          return chain;
+        },
         order: () => chain,
         eq: (column: string, value: unknown) => {
           mine.push([column, value]);
@@ -22,9 +26,9 @@ vi.mock("@/lib/supabase/server", () => ({
           filters[key] = mine;
           return answers[key];
         },
-        range: async () => {
+        range: async (from: number) => {
           filters.edited = mine;
-          return answers.edited;
+          return from === 0 ? answers.edited : ok([]);
         },
       };
       return chain;
@@ -47,6 +51,7 @@ const read = (event = { id: "s1", series_id: null as string | null }) => getAnsw
 
 beforeEach(() => {
   filters = {};
+  selected = [];
   answers = {
     root: ok(SERIES),
     edited: ok([]),
@@ -71,6 +76,13 @@ describe("getAnswerNotices", () => {
   it("is nothing for an event with no answers to come", async () => {
     answers.root = ok({ ...SERIES, is_rsvp_enabled: false });
     expect(await read()).toBeNull();
+  });
+
+  it("is there when only one date of the event asks for RSVPs", async () => {
+    answers.root = ok({ ...SERIES, is_rsvp_enabled: false });
+    answers.edited = ok([{ start_time: "2999-01-01T15:00:00Z", end_time: null, series_occurrence_date: "2999-01-01T15:00:00Z", is_cancelled: false, is_rsvp_enabled: true }]);
+    expect(await read()).toMatchObject({ choice: "daily", repeats: true });
+    expect(selected.some((columns) => columns.includes("is_cancelled, is_rsvp_enabled"))).toBe(true);
   });
 
   it.each(["root", "edited", "event_answer_choices", "notification_choices"] as const)(

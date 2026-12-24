@@ -196,7 +196,7 @@ create function pg_temp.claim(_mode text default 'daily', _before timestamptz de
       from jsonb_array_elements(h.tells) t), ' | ' order by pg_temp.name(h.host_id))
     from public.event_answer_claim(%L, %L, %L, 20) h$q$, pg_temp.id(_org), _mode, _before));
 $$;
-grant execute on function pg_temp.name(uuid), pg_temp.id(text) to service_role;
+grant execute on function pg_temp.name(uuid), pg_temp.id(text), pg_temp.day(int) to service_role;
 -- What stands claimed becomes stale, as after a firing that was cut off.
 create function pg_temp.stale() returns void language sql as $$
   update public.event_answer_tells set claimed_at = now() - interval '11 minutes' where claimed_at is not null;
@@ -232,6 +232,13 @@ select is(pg_temp.save('dana', array['dana', 'ramon', 'sam'], 'yes', 'once'), ''
 select is(pg_temp.logged('once'), 'dana 0 none>yes; ramon 0 none>yes; sam 0 none>yes', 'the notice is about each of them');
 select is((select count(distinct save_id) from public.event_answer_changes where event_id = pg_temp.id('once')), 1::bigint, 'as one save');
 select pg_temp.forget();
+select is(pg_temp.save('dana', array['dana', 'sam'], null, 'once'), '', 'they clear it for two of them');
+select is(pg_temp.logged('once'), 'dana 0 yes>none; sam 0 yes>none', 'which is told of each');
+select is((select count(distinct save_id) from public.event_answer_changes where event_id = pg_temp.id('once')), 1::bigint, 'as one save too');
+select pg_temp.forget();
+select is(pg_temp.save('dana', array['dana', 'sam'], 'yes', 'once', 0, 1), '', 'a new answer saved together with head counts');
+select is(pg_temp.logged('once'), 'dana 0 none>yes; sam 0 none>yes', 'is told like any other');
+select pg_temp.forget();
 select is(pg_temp.save('dana', array['dana', 'ramon', 'sam'], 'yes', 'once', 0, 2), '', 'head counts alone');
 select is(pg_temp.act('dana', format('select public.rsvp_answer_set(_event_id => %L, _occurrence_date => %L, _profile_ids => %L, _status => ''yes'', _note => ''Bringing pie'', _short_answers => ''[]'', _people => %L)',
   pg_temp.id('once'), pg_temp.day(0), pg_temp.ids(array['dana']),
@@ -258,7 +265,14 @@ select is(pg_temp.logged('full'), 'n1 0 waiting>yes', 'so does a higher limit, s
 select is(pg_temp.queued('full'), 'lee daily', 'and is told');
 select pg_temp.forget();
 select pg_temp.act('lee', format('update public.events set spot_limit = 4 where id = %L returning 1', pg_temp.id('full')));
-select is(pg_temp.queued('full'), 'lee daily (known)', 'a move a host''s own save caused, and their own move, they know already');
+select is(pg_temp.queued('full'), 'lee daily (known)', 'a move a host''s own save caused they know already');
+select pg_temp.event('moving', 1, 1);
+select pg_temp.answer('n1', 'yes', 'moving');
+select pg_temp.save('lee', array['lee'], 'yes', 'moving');
+select pg_temp.forget();
+select pg_temp.answer('n1', 'no', 'moving');
+select is(pg_temp.logged('moving'), 'lee 0 waiting>yes; n1 0 yes>no', 'someone else''s answer moves a host in');
+select is(pg_temp.queued('moving'), 'lee daily, lee daily (known)', 'and the host is told of that answer, not of their own move');
 
 -- ── Every date ──────────────────────────────────────────────────────────────
 select pg_temp.event('weekly', 4);
@@ -416,7 +430,7 @@ select is(pg_temp.claim(), 'lee: dana none>yes, dana yes>maybe, sol yes>no', 'th
 select is(pg_temp.claim(), '', 'and a second firing at the same time finds nothing');
 select pg_temp.stale();
 select is(pg_temp.claim(), 'lee: dana none>yes, dana yes>maybe, sol yes>no', 'what a firing claimed and never finished is claimed again');
-select is((select pg_get_function_result('public.event_answer_claim(uuid, text, timestamptz, integer)'::regprocedure)),
+select is((select pg_get_function_result('public.event_answer_claim(uuid, text, timestamptz, integer, uuid[])'::regprocedure)),
   'TABLE(host_id uuid, email text, can_push boolean, can_email boolean, tells jsonb, people jsonb, events jsonb, dates jsonb)', 'a claim hands over these');
 select pg_temp.stale();
 select is(pg_temp.serve(format($q$
@@ -486,6 +500,55 @@ select is(pg_temp.serve(format($q$
   from public.event_answer_claim(%L, 'daily', now() + interval '1 second', 20)$q$, pg_temp.id('org_a'))),
   'moved 2 true | 0 | true', 'the claim names each date and the next one, by its own row when it was edited');
 
+-- An every-date answer, with the first of its dates over and the second cancelled.
+create function pg_temp.claimed_days() returns text language sql as $$
+  select pg_temp.serve(format($q$
+    select string_agg(((d.key::date - pg_temp.day(0)) / 7) || ' ' || (d.value ->> 0) || '>' || (d.value ->> 1), ', ' order by d.key)
+    from public.event_answer_claim(%L, 'daily', now() + interval '1 second', 20) h
+    cross join jsonb_array_elements(h.tells) t cross join jsonb_each(t -> 'changes') d$q$, pg_temp.id('org_a')));
+$$;
+select pg_temp.event('trimmed', 3);
+select pg_temp.forget();
+select pg_temp.every('ramon', array['ramon'], 'yes', 'trimmed');
+insert into public.events (org_id, group_id, title, start_time, end_time, series_id, series_occurrence_date, is_cancelled) values
+  (pg_temp.id('org_a'), pg_temp.id('grp'), 'over', now() - interval '2 hours', now() - interval '1 hour', pg_temp.id('trimmed'), pg_temp.at(0), false),
+  (pg_temp.id('org_a'), pg_temp.id('grp'), 'off', pg_temp.at(1), pg_temp.at(1) + interval '1 hour', pg_temp.id('trimmed'), pg_temp.at(1), true);
+select is(pg_temp.logged('trimmed'), 'ramon * none>yes 3', 'an answer to every date changed three');
+select is(pg_temp.claimed_days(), '2 none>yes', 'and the claim counts only the one still to come');
+
+-- One date that asks for RSVPs when the event does not, and the other way round.
+select pg_temp.event('asks', 3);
+update public.events set is_rsvp_enabled = false where id = pg_temp.id('asks');
+insert into public.events (org_id, group_id, title, start_time, end_time, series_id, series_occurrence_date, is_rsvp_enabled)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), 'asks alone', pg_temp.at(1), pg_temp.at(1) + interval '1 hour', pg_temp.id('asks'), pg_temp.at(1), true);
+select pg_temp.forget();
+select is(pg_temp.answer('sol', 'yes', 'asks', 1), 'yes', 'someone answers the one date that asks');
+select is(pg_temp.queued('asks'), 'lee daily', 'and its hosts are to be told');
+update public.events set is_rsvp_enabled = true where id = pg_temp.id('asks');
+update public.events set is_rsvp_enabled = false where id = pg_temp.id('asks');
+select is(pg_temp.queued('asks'), 'lee daily', 'the event itself turned off leaves that date''s');
+select is(pg_temp.claim(), 'lee: sol none>yes', 'and the claim hands it over');
+update public.events set is_rsvp_enabled = false where series_id = pg_temp.id('asks');
+select is(pg_temp.queued('asks'), '', 'the date turned off drops it');
+
+-- A host with nothing left still has a row, and a newer answer waits for one under way.
+select pg_temp.fresh();
+delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('hal');
+select is(pg_temp.serve(format('select string_agg(pg_temp.name(host_id) || tells::text || people || events || dates, '','') from public.event_answer_claim(%L, ''daily'', now() + interval ''1 second'', 20)',
+  pg_temp.id('org_a'))), 'lee[][][][]', 'a host whose changes no longer hold is a row with none, so the job goes on to the next hosts');
+select is(pg_temp.serve(format('select count(*) from public.event_answer_claim(%L, ''daily'', now() + interval ''1 second'', 20)', pg_temp.id('org_a'))), '0',
+  'and then there is no row at all');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('hal'));
+select pg_temp.fresh();
+select is(pg_temp.serve(format('select count(*) from public.event_answer_claim(%L, ''daily'', now() + interval ''1 second'', 20, array[%L]::uuid[])', pg_temp.id('org_a'), pg_temp.id('lee'))), '0',
+  'a host this firing handed back is left alone');
+select is(pg_temp.claim(), 'lee: hal none>yes', 'until the next');
+select pg_temp.answer('hal', 'maybe', 'once');
+select pg_temp.answer('n2', 'yes', 'once');
+select is(pg_temp.claim(), 'lee: n2 none>yes', 'a newer answer waits while an older one of the same person is claimed, and others do not');
+select pg_temp.stale();
+select is(pg_temp.claim(), 'lee: hal none>yes, hal yes>maybe, n2 none>yes', 'and both come together once that claim is stale');
+
 -- ── Sending ─────────────────────────────────────────────────────────────────
 create function pg_temp.n(_n int) returns uuid language sql immutable as $$ select ('00000000-0000-4000-8000-00000000000' || _n)::uuid; $$;
 select pg_temp.fresh();
@@ -500,6 +563,13 @@ select is(pg_temp.queued('once'), '', 'and it is told');
 select is(pg_temp.settle(pg_temp.n(9), true) || pg_temp.emails(), 'false1', 'a notice nothing is left of queues nothing');
 
 select pg_temp.answer('sol', 'yes', 'once');
+select pg_temp.answer('n3', 'yes', 'once');
+select set_config('an.both', (select array_agg(t.change_id)::text from public.event_answer_tells t
+  where t.host_id = pg_temp.id('lee') and t.settled_at is null), true);
+delete from public.event_answer_changes where profile_id = pg_temp.id('n3');
+select is(pg_temp.serve(format('select public.event_answer_stamp(%L, %L, %L, %L, true)', pg_temp.id('org_a'), pg_temp.id('lee'), pg_temp.n(8), current_setting('an.both'))),
+  'false', 'a notice part of which is gone since the claim must not go');
+select pg_temp.serve(format('select public.event_answer_release(%L, %L)', pg_temp.id('org_a'), pg_temp.n(8)));
 update public.event_answer_changes set created_at = now() - interval '1 hour';
 select is(pg_temp.claim('daily', now()), '', 'a host whose summary went today gets no second one at 16:00 or 17:00');
 update public.event_answer_tells set settled_at = now() - interval '1 day' where settled_at is not null;

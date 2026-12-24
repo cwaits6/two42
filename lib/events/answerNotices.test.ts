@@ -59,6 +59,17 @@ describe("an event has answers to come", () => {
     expect(takes(weekly({ start_time: "2030-11-01T15:00:00Z", end_time: null }))).toBe(true);
   });
 
+  it("when one date edited on its own asks and the rest do not, and not when only that one does not", () => {
+    const moved = { series_id: "e1", series_occurrence_date: "2026-11-15T15:00:00Z", start_time: "2026-11-15T15:00:00Z", end_time: null };
+    const quiet = weekly({ recurrence_end_mode: "never", is_rsvp_enabled: false });
+    expect(takes(quiet)).toBe(false);
+    expect(takes(quiet, [event({ ...moved, is_rsvp_enabled: false })])).toBe(false);
+    expect(takes(quiet, [event(moved)])).toBe(true);
+    expect(takes(quiet, [event({ ...moved, is_cancelled: true })])).toBe(false);
+    expect(takes(quiet, [event({ ...moved, start_time: "2026-11-05T15:00:00Z" })])).toBe(false);
+    expect(takes(weekly({ recurrence_count: 3 }), [event({ ...moved, is_rsvp_enabled: false })])).toBe(false);
+  });
+
   it("by the dates edited on their own, not the ones they replace", () => {
     const last = { series_id: "e1", series_occurrence_date: "2026-11-15T15:00:00Z" };
     const series = weekly({ recurrence_count: 3 });

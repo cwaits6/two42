@@ -4908,7 +4908,7 @@ isOneToOne: false
 { Args: { "_choice": string,"_event_id": string }; Returns: undefined
                            },
 "event_answer_claim":
-{ Args: { "_before": string,"_limit": number,"_mode": string,"_org_id": string }; Returns: {
+{ Args: { "_before": string,"_limit": number,"_mode": string,"_org_id": string,"_skip_hosts"?: (string)[] }; Returns: {
               "can_email": boolean,"can_push": boolean,"dates": Json,"email": string,"events": Json,"host_id": string,"people": Json,"tells": Json
             }[]
                            },

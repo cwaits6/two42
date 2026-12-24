@@ -34,7 +34,7 @@ import {
 import { announcementParagraphs } from "../_shared/announcement-text.ts";
 import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared/branding.ts";
 import { answerEmails } from "../_shared/event-answer-email.ts";
-import { type AnswerNoticesClient, runEachAnswerNotices } from "../_shared/event-answer-notices.ts";
+import { type AnswerNoticesClient, finishAnswerNotices, runEachAnswerNotices } from "../_shared/event-answer-notices.ts";
 import { announcementEmail, greetingName, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import {
@@ -136,7 +136,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       remainingMs,
       email: spotNoticeEmails,
     });
-    const answers = await runEachAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
+    const answerRun = await runEachAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
       now: new Date(startedAt),
       pusher,
       remainingMs,
@@ -155,7 +155,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       remainingMs,
     });
     // Before the queue is sent, so an email in place of a refused push goes now.
-    await answers.settleLate(await pusher.finish());
+    const answers = await finishAnswerNotices(answerRun, pusher);
 
     let lastSendAt = 0;
     const queue = await runQueuedEmails(supabase as unknown as QueuedEmailsClient, orgs, {
@@ -178,11 +178,11 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
     const failed = run.failed.length > 0 || run.failedItems.length > 0 || comments.failed.length > 0 ||
       comments.failedItems.length > 0 || spots.failed.length > 0 || spots.failedItems.length > 0 ||
-      answers.summary.failed.length > 0 || answers.summary.failedItems.length > 0 ||
+      answers.failed.length > 0 || answers.failedItems.length > 0 ||
       queue.failed.length > 0;
     // One line at most, and none for a firing that did nothing.
     if (
-      run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || answers.summary.notices > 0 || run.emailsQueued > 0 ||
+      run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || answers.notices > 0 || run.emailsQueued > 0 ||
       spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
     ) {
       logInfo("announcement push run", {
@@ -191,18 +191,18 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           announcements: run.announcements,
           comments: comments.comments,
           spotNotices: spots.notices,
-          answerNotices: answers.summary.notices,
+          answerNotices: answers.notices,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
-          orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + answers.summary.failed.length +
+          orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + answers.failed.length +
             queue.failed.length,
           announcementsFailed: run.failedItems.length,
           commentsFailed: comments.failedItems.length,
           spotNoticesFailed: spots.failedItems.length,
-          answerNoticesFailed: answers.summary.failedItems.length,
-          emailsQueued: run.emailsQueued + spots.emailsQueued + answers.summary.emailsQueued,
+          answerNoticesFailed: answers.failedItems.length,
+          emailsQueued: run.emailsQueued + spots.emailsQueued + answers.emailsQueued,
           emailsSent: queue.sent,
           emailsDeferred: queue.deferred,
           emailsExpired: queue.expired,
@@ -210,7 +210,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, comments, spots, answers: answers.summary, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, spots, answers, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });

@@ -9,13 +9,15 @@ import {
   type AnswerNoticesDeps,
   type ClaimedHost,
   type ClaimedTell,
+  finishAnswerNotices,
   HOST_PAGE,
   netAnswers,
   runDailyAnswerNotices,
   runEachAnswerNotices,
 } from "../_shared/event-answer-notices.ts";
 import type { AnswerState, AnswerTotals } from "../_shared/event-answer-text.ts";
-import type { PushNotice, PushOutcome, UndeliveredPush } from "../_shared/expo-push.ts";
+import { cycleStart } from "../_shared/event-reminder-due.ts";
+import { createExpoPusher, type PushDevicesClient, type PushNotice, type PushOutcome, type UndeliveredPush } from "../_shared/expo-push.ts";
 import type { Org } from "../_shared/orgs.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -154,7 +156,7 @@ const each = async (h: ClaimedHost, outcome: Parameters<typeof phones>[0] = "rea
 const daily = async (h: ClaimedHost, outcome: Parameters<typeof phones>[0] = "reached") => {
   const db = database([[h]]);
   const phone = phones(outcome);
-  const run = await runDailyAnswerNotices(db.client, [church("a")], { ...deps(phone.pusher), before: NOW });
+  const run = await runDailyAnswerNotices(db.client, [church("a")], deps(phone.pusher));
   return { ...db, ...phone, run };
 };
 const KINDS = { each, daily };
@@ -204,6 +206,28 @@ Deno.test("an answer for one date folds into a later one for every date, and sta
   assertEquals(netOf([all({ w1: ["none", "yes"] }), all({ w1: ["yes", "none"] })]), []);
 });
 
+Deno.test("an answer for one date that a later every-date save left alone keeps its own line", () => {
+  const kept = (every_: AnswerState, one: AnswerState) => {
+    const single = tell("ava", every_, one, { event: "weekly", date: "w2" });
+    const cleared = every("ava", { w1: [every_, "none"], w3: [every_, "none"] }, { event: "weekly" });
+    const net = netAnswers([single, cleared]);
+    // Each change belongs to one notice.
+    assertEquals(net.map((a) => a.changes), [[cleared.change], [single.change]]);
+    return net.map((a) => [a.date, a.was, a.now]);
+  };
+  assertEquals(kept("yes", "no"), [[null, "yes", "none"], ["w2", "yes", "no"]]);
+  assertEquals(kept("no", "yes"), [[null, "no", "none"], ["w2", "no", "yes"]]);
+});
+
+Deno.test("an every-date answer with no changed date still to come leaves the other answers to speak", () => {
+  const one = tell("ava", "none", "yes", { event: "weekly", date: "w2" });
+  assertEquals(netOf([one, every("ava", {}, { event: "weekly" })]), [["ava", "w2", null, "yes"]]);
+  assertEquals(
+    netOf([every("ava", { w2: ["none", "no"] }, { event: "weekly" }), every("ava", {}, { event: "weekly" })]),
+    [["ava", null, null, "no"]],
+  );
+});
+
 // ── Push or email, for both kinds ────────────────────────────────────────────
 
 for (const [kind, run] of Object.entries(KINDS)) {
@@ -242,8 +266,8 @@ for (const [kind, run] of Object.entries(KINDS)) {
       const { emails, told, named, run: r } = await run(host([tell("ava", "none", "yes")]), outcome);
       assertEquals([emails.length, told.size, r.summary.notices], [0, 0, 0]);
       assertEquals(named("event_answer_release").length, 1);
-      // Claiming again at once would only find the same.
-      assertEquals(named("event_answer_claim").length, 1);
+      // Claiming that host again at once would only find the same.
+      assertEquals(named("event_answer_claim").map((a) => a._skip_hosts).at(-1), ["lee"]);
     });
   }
 
@@ -254,7 +278,7 @@ for (const [kind, run] of Object.entries(KINDS)) {
     db.client.rpc = (fn, args) => (order.push(fn), rpc(fn, args));
     const pusher = { pushEach: (_o: string, _t: unknown, n: PushNotice[]) => (order.push("push"), Promise.resolve(n.map(() => "reached" as const))) };
     if (kind === "each") await runEachAnswerNotices(db.client, [church("a")], deps(pusher));
-    else await runDailyAnswerNotices(db.client, [church("a")], { ...deps(pusher), before: NOW });
+    else await runDailyAnswerNotices(db.client, [church("a")], deps(pusher));
     assertEquals(order.filter((s) => !/claim|totals|take_back/.test(s)), ["event_answer_stamp", "push", "event_answer_settle"]);
   });
 
@@ -282,7 +306,7 @@ for (const [kind, run] of Object.entries(KINDS)) {
     const db = database([[host([tell("ava", "none", "yes")])]], { partial: true });
     const phone = phones();
     if (kind === "each") await runEachAnswerNotices(db.client, [church("a")], deps(phone.pusher));
-    else await runDailyAnswerNotices(db.client, [church("a")], { ...deps(phone.pusher), before: NOW });
+    else await runDailyAnswerNotices(db.client, [church("a")], deps(phone.pusher));
     assertEquals([phone.pushes.length, db.emails.length, db.named("event_answer_release").length], [0, 0, 1]);
   });
 
@@ -294,18 +318,19 @@ for (const [kind, run] of Object.entries(KINDS)) {
   });
 
   Deno.test(`${kind}: every call names the church it is for, and one church's failure leaves the next alone`, async () => {
-    const db = database([[host([tell("ava", "none", "yes")])], [host([tell("ben", "none", "yes")])]]);
+    // The empty page is where the first church's run ends.
+    const db = database([[host([tell("ava", "none", "yes")])], [], [host([tell("ben", "none", "yes")])]]);
     const phone = phones("no_phone");
     const orgs = [church("a"), church("b")];
     if (kind === "each") await runEachAnswerNotices(db.client, orgs, deps(phone.pusher));
-    else await runDailyAnswerNotices(db.client, orgs, { ...deps(phone.pusher), before: NOW });
+    else await runDailyAnswerNotices(db.client, orgs, deps(phone.pusher));
     assert(db.calls.every(([, args]) => args._org_id === "a" || args._org_id === "b"));
     assertEquals(db.emails.map((e) => e.org), ["a", "b"]);
 
     const broken = database([], { fail: "event_answer_claim" });
     const run = kind === "each"
       ? await runEachAnswerNotices(broken.client, orgs, deps(phone.pusher))
-      : await runDailyAnswerNotices(broken.client, orgs, { ...deps(phone.pusher), before: NOW });
+      : await runDailyAnswerNotices(broken.client, orgs, deps(phone.pusher));
     assertEquals(run.summary.failed.map((f) => f.org), ["a", "b"]);
   });
 
@@ -313,8 +338,52 @@ for (const [kind, run] of Object.entries(KINDS)) {
     const db = database([[host([tell("ava", "none", "yes")])]]);
     const late = deps(phones().pusher, { remainingMs: () => 0 });
     if (kind === "each") await runEachAnswerNotices(db.client, [church("a")], late);
-    else await runDailyAnswerNotices(db.client, [church("a")], { ...late, before: NOW });
+    else await runDailyAnswerNotices(db.client, [church("a")], late);
     assertEquals(db.calls, []);
+  });
+
+  Deno.test(`${kind}: a short page, a host with nothing left and one handed back don't end the run`, async () => {
+    const db = database([
+      [host([tell("ava", "none", "yes")], { host_id: "h1" }), host([], { host_id: "h2", people: [], events: [], dates: [] })],
+      [host([], { host_id: "h3", people: [], events: [], dates: [] })],
+      [host([tell("ava", "none", "yes")], { host_id: "h4" })],
+    ]);
+    const phone = phones((n) => (n.profileId === "h1" ? "unsent" : "reached"));
+    if (kind === "each") await runEachAnswerNotices(db.client, [church("a")], deps(phone.pusher));
+    else await runDailyAnswerNotices(db.client, [church("a")], deps(phone.pusher));
+    assertEquals(phone.pushes.map((p) => p.profileId), ["h1", "h4"]);
+    assertEquals([db.told.size, db.named("event_answer_claim").length], [1, 4]);
+  });
+
+  Deno.test(`${kind}: a push every phone refuses in its receipt goes by email, through the pusher the jobs use`, async () => {
+    const rows = [{ id: "d1", profile_id: "lee", expo_push_token: "ExponentPushToken[lee]" }];
+    const chain = (after = false): Record<string, unknown> => ({
+      eq: () => chain(after),
+      in: () => chain(after),
+      order: () => chain(after),
+      limit: () => chain(after),
+      gt: () => chain(true),
+      select: () => Promise.resolve({ data: rows, error: null }),
+      then: (done: (answer: unknown) => unknown) => Promise.resolve({ data: after ? [] : rows, error: null }).then(done),
+    });
+    const devices = { from: () => ({ select: () => chain(), delete: () => chain() }) } as unknown as PushDevicesClient;
+    const run = async (receipt: unknown) => {
+      const pusher = createExpoPusher(devices, {
+        fetch: ((url: string) =>
+          Promise.resolve(Response.json({
+            data: url.includes("getReceipts") ? { t1: receipt } : [{ status: "ok", id: "t1" }],
+          }))) as unknown as typeof fetch,
+      });
+      const db = database([[host([tell("ava", "none", "yes")])]]);
+      const answers = kind === "each"
+        ? await runEachAnswerNotices(db.client, [church("a")], deps(pusher))
+        : await runDailyAnswerNotices(db.client, [church("a")], deps(pusher));
+      assertEquals(db.emails.length, 0);
+      const summary = await finishAnswerNotices(answers, pusher);
+      return [db.emails.length, summary.emailsQueued];
+    };
+    assertEquals(await run({ status: "error", details: { error: "DeviceNotRegistered" } }), [1, 1]);
+    assertEquals(await run({ status: "ok" }), [0, 0]);
   });
 
   Deno.test(`${kind}: a full page of hosts is followed by another claim`, async () => {
@@ -322,8 +391,8 @@ for (const [kind, run] of Object.entries(KINDS)) {
     const db = database([page, [host([tell("ava", "none", "yes")])]]);
     const phone = phones();
     if (kind === "each") await runEachAnswerNotices(db.client, [church("a")], deps(phone.pusher));
-    else await runDailyAnswerNotices(db.client, [church("a")], { ...deps(phone.pusher), before: NOW });
-    assertEquals([db.named("event_answer_claim").length, phone.pushes.length], [2, HOST_PAGE + 1]);
+    else await runDailyAnswerNotices(db.client, [church("a")], deps(phone.pusher));
+    assertEquals([db.named("event_answer_claim").length, phone.pushes.length], [3, HOST_PAGE + 1]);
   });
 }
 
@@ -410,6 +479,23 @@ Deno.test("each answer: a stopped notice and a newer answer stay two", async () 
   assertEquals(emails.map((e) => e.payload.line), [`Ava Stone is going on ${when(at(3))}.`]);
 });
 
+Deno.test("each answer: a stopped notice says nothing of an answer given again since", async () => {
+  const stopped = { pushed: true, notice: "n-1", save: "s" };
+  const tells = [
+    tell("ava", "none", "yes", stopped),
+    tell("ben", "none", "yes", stopped),
+    tell("ava", "yes", "maybe"),
+  ];
+  const { pushes, emails, named } = await each(host(tells));
+  assertEquals(pushes.map((p) => p.body), [`Ava Stone might go on ${when(at(3))}.`]);
+  assertEquals(emails.map((e) => e.payload.line), [`Ben Stone is going on ${when(at(3))}.`]);
+  assertEquals(named("event_answer_drop").map((a) => a._change_ids), [[tells[0].change]]);
+  // Another date answered since leaves it standing.
+  const weekly = (day: string, became: AnswerState, over = {}) => tell("ava", "none", became, { event: "weekly", date: day, ...over });
+  const apart = await each(host([weekly("w1", "yes", stopped), weekly("w2", "no")]));
+  assertEquals([apart.pushes.length, apart.emails.length], [1, 1]);
+});
+
 Deno.test("each answer: with no date left to open, an every-date answer is dropped", async () => {
   const events = EVENTS.map((e) => ({ ...e, next: null }));
   const { pushes, named } = await each(host([every("ava", {}, { event: "weekly" })], { events }));
@@ -481,10 +567,22 @@ Deno.test("once a day: the email lists each answer under its date, with the tota
 
 Deno.test("once a day: the last summary's emails still waiting are taken back before the claim, up to the same cut-off", async () => {
   const { calls } = await daily(host([tell("ava", "none", "yes")]));
+  const cutOff = cycleStart(NOW).toISOString();
   assertEquals(calls.slice(0, 2).map(([fn, args]) => [fn, args._before]), [
-    ["event_answer_email_take_back", NOW.toISOString()],
-    ["event_answer_claim", NOW.toISOString()],
+    ["event_answer_email_take_back", cutOff],
+    ["event_answer_claim", cutOff],
   ]);
+});
+
+Deno.test("once a day: every firing of a day cuts off at 15:00 UTC, so a later one sends no second summary", async () => {
+  for (const firing of ["15:00:04", "16:00:04", "17:00:04"]) {
+    const db = database([]);
+    await runDailyAnswerNotices(db.client, [church("a")], deps(phones().pusher, { now: new Date(`2026-03-10T${firing}Z`) }));
+    assertEquals(db.calls.map(([fn, args]) => [fn, args._before]), [
+      ["event_answer_email_take_back", "2026-03-10T15:00:00.000Z"],
+      ["event_answer_claim", "2026-03-10T15:00:00.000Z"],
+    ]);
+  }
 });
 
 Deno.test("once a day: after a firing that stopped, a host with Email on gets all of it in one email", async () => {
@@ -500,6 +598,6 @@ Deno.test("once a day: after a firing that stopped, a host with Email on gets al
 Deno.test("once a day: totals that can't be read fail that host alone, untold", async () => {
   const db = database([[host([tell("ava", "none", "yes")])]], { fail: "event_answer_totals" });
   const phone = phones();
-  const run = await runDailyAnswerNotices(db.client, [church("a")], { ...deps(phone.pusher), before: NOW });
+  const run = await runDailyAnswerNotices(db.client, [church("a")], deps(phone.pusher));
   assertEquals([phone.pushes.length, db.told.size, run.summary.failedItems.length], [0, 0, 1]);
 });

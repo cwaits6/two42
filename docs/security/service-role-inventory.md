@@ -889,20 +889,20 @@ and whom a push or an email can reach. Everything is filtered on the event's own
 **`rsvps_log_move_in()`**, **`event_answer_tells_pause()`** and
 **`event_answer_tells_gone()`** — trigger functions. The first writes down a move
 in from the waiting list. The second drops what a host was not told yet when the
-event stops asking for RSVPs, or when the host is set to pending or turns off the
+event, or a date edited on its own, stops asking for RSVPs, or when the host is set to pending or turns off the
 last switch that reaches them. The third takes back waiting emails that name a
 person whose account is deleted. The org is the row's own.
 
 `rsvp_set()`, `rsvp_set_for()` and `rsvp_set_every_date()` are remade to call the
 pair above. Their arguments, anchors and refusals are as before.
 
-**`event_answer_claim(_org_id, _mode, _before, _limit)`** — EXECUTE:
+**`event_answer_claim(_org_id, _mode, _before, _limit, _skip_hosts)`** — EXECUTE:
 `service_role` only. **It is the recipient query of a push and email fan-out**,
 and lives in SQL, where the Tier A guard cannot see it. `send-announcement-pushes`
 calls it for `each` and `send-event-reminders` for `daily`, with an id
 `listActiveOrgs()` returned. Every table it reads is filtered on `_org_id`. It
 checks again that the person is a host and not pending, that their choice still
-stands, that the event asks for RSVPs, that the date is still to end, and that
+stands, that the date answered asks for RSVPs and is still to end, and that
 whoever answered is still a member of the group. `event_answer_stamp()`,
 `event_answer_settle()`, `event_answer_release()`, `event_answer_drop()` and
 `event_answer_email_take_back()` mark, finish or hand back what it claimed, and

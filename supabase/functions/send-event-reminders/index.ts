@@ -36,8 +36,7 @@ import {
   resolveEmailBranding,
 } from "../_shared/branding.ts";
 import { answerEmails } from "../_shared/event-answer-email.ts";
-import { type AnswerNoticesClient, runDailyAnswerNotices } from "../_shared/event-answer-notices.ts";
-import { cycleStart } from "../_shared/event-reminder-due.ts";
+import { type AnswerNoticesClient, finishAnswerNotices, runDailyAnswerNotices } from "../_shared/event-answer-notices.ts";
 import { noticeExpiry, renderNotice } from "../_shared/event-notice-email.ts";
 import {
   type EventNotice,
@@ -183,10 +182,8 @@ async function runSummaries(supabase: ServiceClient, orgs: Org[], startedAt: num
     accessToken: EXPO_ACCESS_TOKEN,
     remainingMs: () => SUMMARY_PUSH_DEADLINE_MS - elapsed(),
   });
-  const now = new Date(startedAt);
   const run = await runDailyAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
-    now,
-    before: cycleStart(now),
+    now: new Date(startedAt),
     pusher,
     remainingMs: () => SUMMARY_BUDGET_MS - elapsed(),
     siteUrl: SITE_URL,
@@ -194,8 +191,8 @@ async function runSummaries(supabase: ServiceClient, orgs: Org[], startedAt: num
   });
   const wait = Math.min(RECEIPT_WAIT_MS, SUMMARY_BUDGET_MS - elapsed());
   if (pusher.totals.sent > 0 && wait > 0) await sleep(wait);
-  await run.settleLate(await pusher.finish());
-  return { ...run.summary, pushes: pusher.totals };
+  const summary = await finishAnswerNotices(run, pusher);
+  return { ...summary, pushes: pusher.totals };
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────

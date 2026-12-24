@@ -28,6 +28,7 @@ import {
   summaryRow,
   totalsLine,
 } from "./event-answer-text.ts";
+import { cycleStart } from "./event-reminder-due.ts";
 import { formatReminderDate } from "./event-time.ts";
 import type { ExpoPusher, PushNotice, PushOutcome, UndeliveredPush } from "./expo-push.ts";
 import { logError } from "./log.ts";
@@ -110,24 +111,28 @@ const everyReading = (state: AnswerState): AnswerState => (state === "waiting" ?
 
 function netOfPerson(tells: ClaimedTell[]): NetAnswer[] {
   const { event, person } = tells[0];
-  const days = new Map<string, { known: AnswerState; now: AnswerState; last: number }>();
-  let lastEvery = -1;
-  tells.forEach((tell, i) => {
-    if (tell.date === null) lastEvery = i;
-    for (const [day, [was, became]] of Object.entries(tell.changes)) {
-      const held = days.get(day) ?? { known: was, now: was, last: i };
-      days.set(day, { known: tell.known ? became : held.known, now: became, last: i });
+  const days = new Map<string, { known: AnswerState; now: AnswerState; last: ClaimedTell }>();
+  let lastEvery: ClaimedTell | null = null;
+  for (const tell of tells) {
+    const changes = Object.entries(tell.changes);
+    // One with no date still to come says nothing about the dates that are.
+    if (tell.date === null && changes.length > 0) lastEvery = tell;
+    for (const [day, [was, became]] of changes) {
+      const known = days.get(day)?.known ?? was;
+      days.set(day, { known: tell.known ? became : known, now: became, last: tell });
     }
-  });
+  }
 
   const net: NetAnswer[] = [];
   const folded = new Set<string>();
-  if (lastEvery >= 0) {
-    const became = Object.values(tells[lastEvery].changes).map(([, state]) => everyReading(state));
+  if (lastEvery) {
+    const became = Object.values(lastEvery.changes).map(([, state]) => everyReading(state));
     const now = (["yes", "no"] as const).find((state) => became.includes(state)) ?? "none";
     const changed: AnswerState[] = [];
     for (const [day, held] of days) {
-      if (held.last > lastEvery && everyReading(held.now) !== now) continue;
+      // A date answered on its own that reads differently keeps its own line,
+      // whichever was saved first: clearing every date leaves such an answer.
+      if (held.last.date !== null && everyReading(held.now) !== now) continue;
       folded.add(day);
       if (held.known !== held.now) changed.push(everyReading(held.known));
     }
@@ -139,8 +144,8 @@ function netOfPerson(tells: ClaimedTell[]): NetAnswer[] {
         date: null,
         now,
         was: same === "none" || same === now ? null : same,
-        save: tells[lastEvery].save,
-        changes: tells.filter((t, i) => i <= lastEvery || folded.has(t.date!)).map((t) => t.change),
+        save: lastEvery.save,
+        changes: tells.filter((t) => t.date === null || folded.has(t.date)).map((t) => t.change),
       });
     }
   }
@@ -152,11 +157,22 @@ function netOfPerson(tells: ClaimedTell[]): NetAnswer[] {
       date: day,
       now,
       was: known === "none" ? null : known,
-      save: tells[last].save,
-      changes: tells.filter((t, i) => i > lastEvery && t.date === day).map((t) => t.change),
+      save: last.save,
+      changes: tells.filter((t) => t.date === day).map((t) => t.change),
     });
   }
   return net;
+}
+
+/** What is left of a stopped notice's changes once the dates the person answered again since are taken out. */
+function stillCurrent(stopped: readonly ClaimedTell[], all: readonly ClaimedTell[]): ClaimedTell[] {
+  return stopped.flatMap((tell) => {
+    const since = all.filter((t) =>
+      t.change > tell.change && t.event === tell.event && t.person === tell.person && t.notice !== tell.notice
+    );
+    const changes = Object.fromEntries(Object.entries(tell.changes).filter(([day]) => !since.some((t) => day in t.changes)));
+    return Object.keys(changes).length > 0 ? [{ ...tell, changes }] : [];
+  });
 }
 
 /** What a host's changes come to; none for an answer back where it was, or one the host knows. */
@@ -424,6 +440,8 @@ async function run(
     if (deps.remainingMs() <= 0) return { sent, sendFailures: 0 };
     if (mode === "daily") await call("event_answer_email_take_back", { _before: before!.toISOString() });
 
+    // Handed back in this firing: claimed again at once, they would only come to the same.
+    const handedBack: string[] = [];
     for (;;) {
       // What a firing claims and does not finish is claimed again once stale.
       if (deps.remainingMs() <= 0) break;
@@ -431,10 +449,12 @@ async function run(
         _mode: mode,
         _before: before?.toISOString() ?? null,
         _limit: HOST_PAGE,
+        _skip_hosts: handedBack,
       }) ?? [];
+      // A page with fewer hosts than asked for is not the last one.
+      if (hosts.length === 0) break;
 
       const ready: Notice[] = [];
-      let released = false;
       for (const host of hosts) {
         try {
           const notices = await noticesFor(host, ctx, call);
@@ -452,7 +472,7 @@ async function run(
             // Part of it was dropped since the claim, by a new choice for example.
             if (whole) ready.push(notice);
             else {
-              released = true;
+              handedBack.push(notice.hostId);
               await call("event_answer_release", { _notice_id: notice.id });
             }
           }
@@ -477,7 +497,7 @@ async function run(
         const outcome = outcomeOf.get(notice);
         try {
           if (outcome === "unsent") {
-            released = true;
+            handedBack.push(notice.hostId);
             await call("event_answer_release", { _notice_id: notice.id });
             continue;
           }
@@ -488,8 +508,6 @@ async function run(
           fail(notice.hostId, err);
         }
       }
-      // What was handed back would only be claimed again at once.
-      if (hosts.length < HOST_PAGE || released) break;
     }
     return { sent, sendFailures: 0, itemFailures };
   });
@@ -523,6 +541,19 @@ async function run(
   };
 }
 
+/**
+ * Reads the receipts of every push of the firing and queues the email for each
+ * host none of theirs reached. Both jobs take their summary from here, so
+ * neither can leave it out.
+ */
+export async function finishAnswerNotices(
+  run: AnswerNoticesRun,
+  pusher: Pick<ExpoPusher, "finish">,
+): Promise<AnswerNoticesSummary> {
+  await run.settleLate(await pusher.finish());
+  return run.summary;
+}
+
 /** Tells hosts who chose Each answer. */
 export function runEachAnswerNotices(
   supabase: AnswerNoticesClient,
@@ -535,9 +566,10 @@ export function runEachAnswerNotices(
     notices: (host, ctx) => {
       const notices = eachNotices(host, netAnswers(host.tells.filter((t) => !t.pushed)), ctx);
       // An earlier firing stopped with these under way: each may have been
-      // pushed, so what it said goes by email or not at all.
+      // pushed, so what it said goes by email or not at all. An answer given
+      // again since is told by the newer one alone.
       for (const id of new Set(host.tells.filter((t) => t.pushed).map((t) => t.notice))) {
-        const stopped = netAnswers(host.tells.filter((t) => t.pushed && t.notice === id));
+        const stopped = netAnswers(stillCurrent(host.tells.filter((t) => t.pushed && t.notice === id), host.tells));
         notices.push(...eachNotices(host, stopped, ctx, false));
       }
       return Promise.resolve(notices);
@@ -545,15 +577,15 @@ export function runEachAnswerNotices(
   });
 }
 
-/** Tells hosts who chose Once a day, about what changed before `before`. */
+/** Tells hosts who chose Once a day, about what changed before the day's first firing, so a later one can't send a second. */
 export function runDailyAnswerNotices(
   supabase: AnswerNoticesClient,
   orgs: Org[],
-  deps: AnswerNoticesDeps & { before: Date },
+  deps: AnswerNoticesDeps,
 ): Promise<AnswerNoticesRun> {
   return run(supabase, orgs, deps, {
     mode: "daily",
-    before: deps.before,
+    before: cycleStart(deps.now),
     notices: async (host, ctx, call) => {
       // With email the whole of it goes that way, once. Without, what may have
       // been pushed counts as told and the rest goes on as usual.

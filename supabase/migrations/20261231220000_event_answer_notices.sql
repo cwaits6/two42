@@ -169,7 +169,10 @@ begin
   join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id
   join public.profiles p on p.id = gm.profile_id and p.org_id = e.org_id
   left join public.event_answer_choices c on c.event_id = e.id and c.org_id = e.org_id and c.profile_id = p.id
-  where e.id = _event_id and e.org_id = _org_id and e.is_rsvp_enabled
+  where e.id = _event_id and e.org_id = _org_id
+    -- A date edited on its own can ask when the rest do not, or not when they do.
+    and case when _date is null then e.is_rsvp_enabled
+             else (select f.rsvps_on from public.event_date_facts(e.id, _date) f) end
     and coalesce(c.choice, 'daily') <> 'off'
     and public.event_answer_reachable(e.org_id, p.id)
     and public.event_chat_host(e.id, p.id);
@@ -895,7 +898,9 @@ begin
     delete from public.event_answer_tells t
     using public.event_answer_changes c
     where t.org_id = new.org_id and t.settled_at is null
-      and c.id = t.change_id and c.org_id = new.org_id and c.event_id = new.id;
+      and c.id = t.change_id and c.org_id = new.org_id and c.event_id = coalesce(new.series_id, new.id)
+      and case when c.occurrence_date is null then new.series_id is null
+               else (select f.rsvps_on from public.event_date_facts(c.event_id, c.occurrence_date) f) is not true end;
   elsif tg_table_name = 'profiles' then
     delete from public.event_answer_tells t
     where t.org_id = new.org_id and t.host_id = new.id and t.settled_at is null;
@@ -908,11 +913,11 @@ end;
 $$;
 
 comment on function public.event_answer_tells_pause() is
-  'Trigger: when an event stops asking for RSVPs, or a host is set to Pending or turns off the last switch that reaches them, drops what they were not told yet, so they hear only of answers from after the pause. SECURITY DEFINER because no client role writes the table. The org_id is the changed row''s own.';
+  'Trigger: when an event, or a date edited on its own, stops asking for RSVPs, or a host is set to Pending or turns off the last switch that reaches them, drops what they were not told yet, so they hear only of answers from after the pause. SECURITY DEFINER because no client role writes the table. The org_id is the changed row''s own.';
 
 create trigger events_pause_answer_tells
   after update of is_rsvp_enabled on public.events
-  for each row when (old.is_rsvp_enabled and not new.is_rsvp_enabled and new.series_id is null)
+  for each row when (old.is_rsvp_enabled and not new.is_rsvp_enabled)
   execute function public.event_answer_tells_pause();
 create trigger profiles_pause_answer_tells
   after update of role on public.profiles
@@ -972,20 +977,21 @@ as $$
     join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id and gm.profile_id = _profile_id
     join public.profiles p on p.id = gm.profile_id and p.org_id = e.org_id and p.role <> 'pending'
     left join public.event_answer_choices c on c.event_id = e.id and c.org_id = e.org_id and c.profile_id = h.id
-    where e.id = _event_id and e.org_id = _org_id and e.is_rsvp_enabled
+    where e.id = _event_id and e.org_id = _org_id
       and coalesce(c.choice, 'daily') = _mode
       and public.event_chat_host(e.id, h.id)
-      and (_date is null or exists (
+      and case when _date is null then e.is_rsvp_enabled else exists (
         select 1
         from public.event_date_facts(e.id, _date) f
         cross join lateral public.event_date_times(e.id, _date) t
-        where f.is_held and f.rsvps_on and t.ends_at > pg_catalog.now())));
+        where f.is_held and f.rsvps_on and t.ends_at > pg_catalog.now()) end);
 $$;
 
 comment on function public.event_answer_holds(uuid, uuid, text, uuid, uuid, date) is
-  'Internal: whether a host is still to be told of this person''s answer: still a host and not Pending, the same choice, the person still in the group and not Pending, and the event and the date still ask for RSVPs, with the date held and not over. A null _date, for every date, leaves the dates to the caller. Tenant anchor: the events row, whose org must equal _org_id.';
+  'Internal: whether a host is still to be told of this person''s answer: still a host and not Pending, the same choice, the person still in the group and not Pending, and the date still asks for RSVPs, is held and is not over. With a null _date, for every date, the event must still ask, and the dates are left to the caller. Tenant anchor: the events row, whose org must equal _org_id.';
 
-create function public.event_answer_claim(_org_id uuid, _mode text, _before timestamptz, _limit integer)
+create function public.event_answer_claim(
+  _org_id uuid, _mode text, _before timestamptz, _limit integer, _skip_hosts uuid[] default '{}')
   returns table (
     host_id uuid, email text, can_push boolean, can_email boolean,
     tells jsonb, people jsonb, events jsonb, dates jsonb)
@@ -1001,9 +1007,17 @@ begin
     select t.host_id
     from public.event_answer_tells t
     join public.event_answer_changes c on c.id = t.change_id and c.org_id = _org_id
-    where t.org_id = _org_id and t.mode = _mode and t.settled_at is null
+    where t.org_id = _org_id and t.mode = _mode and t.settled_at is null and t.host_id <> all (_skip_hosts)
       and (_before is null or c.created_at < _before)
       and (t.claimed_at is null or t.claimed_at < pg_catalog.now() - interval '10 minutes')
+      -- A newer answer waits for an older one a firing still holds, so it can't be overtaken by it.
+      and not exists (
+        select 1
+        from public.event_answer_tells o
+        join public.event_answer_changes oc on oc.id = o.change_id and oc.org_id = _org_id
+        where o.org_id = _org_id and o.host_id = t.host_id and o.change_id < t.change_id and o.settled_at is null
+          and o.claimed_at >= pg_catalog.now() - interval '10 minutes'
+          and oc.event_id = c.event_id and oc.profile_id = c.profile_id)
       -- One summary a day, whatever a later firing finds.
       and (_mode <> 'daily' or not exists (
         select 1 from public.event_answer_tells done
@@ -1020,6 +1034,14 @@ begin
     where t.org_id = _org_id and t.mode = _mode and t.settled_at is null and t.host_id = any (_hosts)
       and (_before is null or c.created_at < _before)
       and (t.claimed_at is null or t.claimed_at < pg_catalog.now() - interval '10 minutes')
+      -- A newer answer waits for an older one a firing still holds, so it can't be overtaken by it.
+      and not exists (
+        select 1
+        from public.event_answer_tells o
+        join public.event_answer_changes oc on oc.id = o.change_id and oc.org_id = _org_id
+        where o.org_id = _org_id and o.host_id = t.host_id and o.change_id < t.change_id and o.settled_at is null
+          and o.claimed_at >= pg_catalog.now() - interval '10 minutes'
+          and oc.event_id = c.event_id and oc.profile_id = c.profile_id)
     for update of t skip locked
   ),
   claimed as (
@@ -1093,8 +1115,11 @@ begin
   select p.id, p.email,
     coalesce(h.push_answers, true),
     coalesce(h.email_answers, false) and pg_catalog.btrim(coalesce(p.email, '')) <> '',
-    mine.tells, mine.people, mine.events, mine.dates
-  from (
+    coalesce(mine.tells, '[]'), coalesce(mine.people, '[]'), coalesce(mine.events, '[]'), coalesce(mine.dates, '[]')
+  -- Every host claimed, also one with nothing left: no row at all is how the job knows it has reached the last.
+  from (select distinct u.id from unnest(_claimed_hosts) as u (id)) q
+  join public.profiles p on p.id = q.id and p.org_id = _org_id
+  left join (
     select held.host_id,
       pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
         'change', held.change_id, 'event', held.event_id, 'date', held.occurrence_date, 'person', held.profile_id,
@@ -1116,15 +1141,14 @@ begin
     from held
     left join coming g on g.change_id = held.change_id
     group by held.host_id
-  ) mine
-  join public.profiles p on p.id = mine.host_id and p.org_id = _org_id
+  ) mine on mine.host_id = p.id
   left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id
   order by p.id;
 end;
 $$;
 
-comment on function public.event_answer_claim(uuid, text, timestamptz, integer) is
-  'Claims what at most _limit hosts of one church are due to hear, each, or daily from before _before, and returns one row a host: their switches, the changes, and the names, events and dates those speak of. Drops what no longer holds. A claim over 10 minutes old is claimed again, marked pushed when its push may have gone. A host whose daily summary went since _before is left for the next day. Returns no note, food need or answer to a question. Tenant anchor: the _org_id predicate on every row. service_role only.';
+comment on function public.event_answer_claim(uuid, text, timestamptz, integer, uuid[]) is
+  'Claims what at most _limit hosts of one church are due to hear, each, or daily from before _before, and returns one row a host: their switches, the changes, and the names, events and dates those speak of. Drops what no longer holds; a host left with nothing still has a row, with no changes, so no row means no host is due. _skip_hosts are left alone: the ones this firing already handed back. A newer answer waits while an older one by the same person to the same event is claimed. A claim over 10 minutes old is claimed again, marked pushed when its push may have gone. A host whose daily summary went since _before is left for the next day. Returns no note, food need or answer to a question. Tenant anchor: the _org_id predicate on every row. service_role only.';
 
 create function public.event_answer_stamp(
   _org_id uuid, _host_id uuid, _notice_id uuid, _change_ids bigint[], _is_push boolean) returns boolean
@@ -1447,7 +1471,7 @@ revoke execute on function
   public.event_answer_tells_gone(),
   public.event_answer_reopen(uuid, uuid[]),
   public.event_answer_holds(uuid, uuid, text, uuid, uuid, date),
-  public.event_answer_claim(uuid, text, timestamptz, integer),
+  public.event_answer_claim(uuid, text, timestamptz, integer, uuid[]),
   public.event_answer_stamp(uuid, uuid, uuid, bigint[], boolean),
   public.event_answer_settle(uuid, uuid, jsonb, timestamptz),
   public.event_answer_release(uuid, uuid),
@@ -1461,7 +1485,7 @@ revoke execute on function
 grant execute on function
   public.event_answer_reopen(uuid, uuid[]),
   public.event_answer_holds(uuid, uuid, text, uuid, uuid, date),
-  public.event_answer_claim(uuid, text, timestamptz, integer),
+  public.event_answer_claim(uuid, text, timestamptz, integer, uuid[]),
   public.event_answer_stamp(uuid, uuid, uuid, bigint[], boolean),
   public.event_answer_settle(uuid, uuid, jsonb, timestamptz),
   public.event_answer_release(uuid, uuid),
