@@ -87,6 +87,17 @@ describe("syncRegistration", () => {
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
   });
 
+  it("registers again when notifications are allowed while the pause is on its way", async () => {
+    allow("denied");
+    const push = phone();
+    jest.mocked(push.pause).mockImplementationOnce(async () => {
+      allow("granted");
+      return "ok";
+    });
+    await expect(syncRegistration(push)).resolves.toBe("ok");
+    expect(push.register).toHaveBeenCalledWith("ExponentPushToken[abc]", "ios");
+  });
+
   it("asks the phone nothing in a build with no push devices", async () => {
     await expect(syncRegistration(null)).resolves.toBe("off");
     expect(notifications.getPermissionsAsync).not.toHaveBeenCalled();

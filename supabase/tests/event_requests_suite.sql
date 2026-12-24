@@ -191,11 +191,20 @@ select is(pg_temp.claim('passed', false, true), '-', 'nothing is asked after the
 select is((select count(*)::int from public.event_reminder_passes where event_id = pg_temp.id('passed')), 0, 'and no list is made');
 select is(pg_temp.claim('passed', true, true), 'going:reminder', 'the reminder still goes');
 
+-- ── RSVPs turned on after the reminder list was made ────────────────────────
+select pg_temp.event('late_rsvps');
+update public.events set is_rsvp_enabled = false where id = pg_temp.id('late_rsvps');
+select is(pg_temp.claim('late_rsvps', true, true), 'going:reminder', 'with RSVPs off the list holds only who is coming');
+update public.events set is_rsvp_enabled = true where id = pg_temp.id('late_rsvps');
+select is(pg_temp.claim('late_rsvps', true, true),
+  'cant:household>Sam hidden:request lead:request noemail:request silent:request>Sam',
+  'the silent are asked once RSVPs are on, and nobody is reminded twice');
+
 -- ── Dates that are off ──────────────────────────────────────────────────────
 select pg_temp.event('moved_day');
 update public.events set start_time = '2031-05-11 12:00-05' where id = pg_temp.id('moved_day');
 select is(pg_temp.claim('moved_day', true, true), '-', 'a day the event is no longer on sends nothing');
-select isnt(pg_temp.claim('moved_day', true, true, _date => '2031-05-11'), '-', 'the new day is a new date');
+select is(pg_temp.claim('moved_day', true, true, _date => '2031-05-11'), 'cant:request>Sam+Sue going:request>Sam+Sue hidden:request lead:request noemail:request silent:request>Sam+Sue waiting:request', 'the new day is a new date');
 select pg_temp.event('later_time');
 select isnt(pg_temp.claim('later_time', true, true), '-', 'a list is made');
 update public.events set start_time = '2031-05-10 15:00-05' where id = pg_temp.id('later_time');

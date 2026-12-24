@@ -135,10 +135,11 @@ export function useAnswerDraft({
   /**
    * Saves an emailed link's answer for the member alone, whoever is chosen. Theirs
    * already, or one the date no longer takes, changes nothing: `choose` would clear it.
+   * `overSave` saves it even when it looks like theirs, since a save ahead of it may change that.
    */
-  const answerFromLink = async (next: RsvpStatus) => {
+  const answerFromLink = async (next: RsvpStatus, overSave: boolean) => {
     const mine = statuses[viewerId] ?? null;
-    if (mine === next || replyRules(spots, viewerId, [viewerId], mine).off.includes(next)) return;
+    if ((mine === next && !overSave) || replyRules(spots, viewerId, [viewerId], mine).off.includes(next)) return;
     if (!(await onSave([viewerId], next, next))) return;
     settle();
     setOpen(false);

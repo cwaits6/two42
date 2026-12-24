@@ -149,6 +149,29 @@ create trigger profiles_mirror_event_reminders
   when (old.email_event_reminders is distinct from new.email_event_reminders)
   execute function public.notification_choices_from_profile();
 
+-- A save to a phone or a profile locks its own row and then, through the
+-- triggers, the person's choices; a save to the choices goes the other way
+-- round. Taking the choices first, before any row is locked, keeps one order.
+create function public.notification_choices_lock() returns trigger
+  language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform 1
+  from public.notification_choices c
+  where c.profile_id = (select auth.uid()) and c.org_id = (select public.app_request_org_id())
+  for update;
+  return null;
+end;
+$$;
+
+create trigger profiles_lock_notification_choices
+  before update of email_event_reminders on public.profiles
+  for each statement execute function public.notification_choices_lock();
+
+create trigger push_devices_lock_choices
+  before update of event_reminders, announcements on public.push_devices
+  for each statement execute function public.notification_choices_lock();
+
 -- A phone that moves to another person takes that person's choices in
 -- register_push_device(), so only a change under the same owner is a choice.
 create function public.notification_choices_from_phone() returns trigger
@@ -203,11 +226,14 @@ create trigger notification_choices_mirror
   after update on public.notification_choices
   for each row execute function public.notification_choices_mirror();
 
+revoke execute on function public.notification_choices_lock() from public, anon, authenticated;
 revoke execute on function public.notification_choices_start() from public, anon, authenticated;
 revoke execute on function public.notification_choices_from_profile() from public, anon, authenticated;
 revoke execute on function public.notification_choices_from_phone() from public, anon, authenticated;
 revoke execute on function public.notification_choices_mirror() from public, anon, authenticated;
 
+comment on function public.notification_choices_lock() is
+  'Trigger: locks the caller''s own notification choices before a statement that writes the old switches. Tenant anchor: auth.uid() and app_request_org_id(); it locks nothing without a signed-in caller.';
 comment on function public.notification_choices_start() is
   'Trigger: gives a new profile its row of notification choices. SECURITY DEFINER because no client may insert one. Tenant anchor: the new profiles row''s own id and org_id.';
 comment on function public.notification_choices_from_profile() is
@@ -257,7 +283,7 @@ begin
   select c.push_reminders, c.push_announcements into _reminders, _announcements
   from public.notification_choices c
   where c.profile_id = _profile and c.org_id = _org
-  for share;
+  for update;
 
   insert into public.push_devices (org_id, profile_id, expo_push_token, platform, event_reminders, announcements)
   values (_org, _profile, p_token, p_platform, coalesce(_reminders, true), coalesce(_announcements, true))
@@ -410,6 +436,7 @@ declare
   _facts record;
   _kind text := case when _remind then 'reminder' else 'request' end;
   _asking boolean;
+  _new boolean;
 begin
   select f.* into _facts from public.event_date_facts(_event_id, _occurrence_date) f;
 
@@ -438,60 +465,60 @@ begin
   values (_org_id, _event_id, _occurrence_date, _kind)
   on conflict do nothing;
 
-  if found then
-    if _remind then
-      insert into public.event_reminder_sends (org_id, event_id, occurrence_date, kind, profile_id, message)
-      select _org_id, _event_id, _occurrence_date, _kind, p.id, 'reminder'
+  _new := found;
+  if _new and _remind then
+    insert into public.event_reminder_sends (org_id, event_id, occurrence_date, kind, profile_id, message)
+    select _org_id, _event_id, _occurrence_date, _kind, p.id, 'reminder'
+    from public.profiles p
+    join public.group_members gm
+      on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
+    join public.rsvps r
+      on r.org_id = _org_id and r.event_id = _event_id and r.occurrence_date = _occurrence_date
+     and r.user_id = p.id and r.status in ('yes', 'maybe') and r.waiting_order is null
+    where p.org_id = _org_id and p.has_login and p.role <> 'pending';
+  end if;
+
+  -- The request list goes by its own pass: RSVPs may be turned on after the reminder list was made.
+  if _asking and _remind then
+    insert into public.event_reminder_passes (org_id, event_id, occurrence_date, kind)
+    values (_org_id, _event_id, _occurrence_date, 'request')
+    on conflict do nothing;
+    _new := found;
+  end if;
+
+  if _asking and _new then
+    with silent as (
+      select p.id, p.has_login, p.family_id
       from public.profiles p
       join public.group_members gm
         on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
-      join public.rsvps r
-        on r.org_id = _org_id and r.event_id = _event_id and r.occurrence_date = _occurrence_date
-       and r.user_id = p.id and r.status in ('yes', 'maybe') and r.waiting_order is null
-      where p.org_id = _org_id and p.has_login and p.role <> 'pending';
-
-      if _asking then
-        insert into public.event_reminder_passes (org_id, event_id, occurrence_date, kind)
-        values (_org_id, _event_id, _occurrence_date, 'request')
-        on conflict do nothing;
-        _asking := found;
-      end if;
-    end if;
-
-    if _asking then
-      with silent as (
-        select p.id, p.has_login, p.family_id
-        from public.profiles p
-        join public.group_members gm
-          on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
-        where p.org_id = _org_id and p.role <> 'pending'
-          and not exists (
-            select 1 from public.rsvps r
-            where r.org_id = _org_id and r.event_id = _event_id
-              and r.occurrence_date = _occurrence_date and r.user_id = p.id)
-          and not exists (
-            select 1 from public.event_series_answers a
-            where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = p.id)
-      ),
-      listed as (
-        select s.id, case when s.has_login then 'request' else 'subject' end as message
-        from silent s
-        where s.has_login or s.family_id is not null
-        union all
-        -- The people of the group each household of someone without an account can be told through.
-        select p.id, 'household'
-        from public.profiles p
-        join public.group_members gm
-          on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
-        where p.org_id = _org_id and p.has_login and p.role <> 'pending'
-          and p.family_id in (select s.family_id from silent s where not s.has_login)
-          and p.id not in (select s.id from silent s)
-      )
-      insert into public.event_reminder_sends (org_id, event_id, occurrence_date, kind, profile_id, message)
-      select _org_id, _event_id, _occurrence_date, _kind, l.id, l.message
-      from listed l
-      on conflict do nothing;
-    end if;
+      where p.org_id = _org_id and p.role <> 'pending'
+        and not exists (
+          select 1 from public.rsvps r
+          where r.org_id = _org_id and r.event_id = _event_id
+            and r.occurrence_date = _occurrence_date and r.user_id = p.id)
+        and not exists (
+          select 1 from public.event_series_answers a
+          where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = p.id)
+    ),
+    listed as (
+      select s.id, case when s.has_login then 'request' else 'subject' end as message
+      from silent s
+      where s.has_login or s.family_id is not null
+      union all
+      -- The people of the group each household of someone without an account can be told through.
+      select p.id, 'household'
+      from public.profiles p
+      join public.group_members gm
+        on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
+      where p.org_id = _org_id and p.has_login and p.role <> 'pending'
+        and p.family_id in (select s.family_id from silent s where not s.has_login)
+        and p.id not in (select s.id from silent s)
+    )
+    insert into public.event_reminder_sends (org_id, event_id, occurrence_date, kind, profile_id, message)
+    select _org_id, _event_id, _occurrence_date, _kind, l.id, l.message
+    from listed l
+    on conflict do nothing;
   end if;
 
   -- The list may have been made by an earlier call, so whether to ask is read again.

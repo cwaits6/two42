@@ -300,6 +300,7 @@ export async function runEventReminders(
         .in("profile_id", part);
       if (onlyUnpushed) query = query.is("pushed_at", null);
       const { data, error } = await query.select("profile_id");
+      if (error) logError("event_reminder_sends update failed", error, { ids: { org: orgId, event: date.recordEventId } });
       if (error) fail(`event_reminder_sends update failed: ${error.message}`);
       else for (const row of data ?? []) updated.add(row.profile_id);
     }
@@ -491,6 +492,7 @@ export async function runEventReminders(
             _limit: CLAIM_PAGE,
           });
         if (claimError) {
+          logError("event_notice_claim failed", claimError, { ids: { org: org.id, event: date.recordEventId } });
           fail(`event_notice_claim failed: ${claimError.message}`);
           break;
         }

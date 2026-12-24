@@ -49,6 +49,7 @@ export function EventAnswer({
   goingPicked = false,
   everyDatePicked = false,
   link = NO_EVENT_LINK,
+  linkOverSave = false,
   onToggle,
   onChooseOnlySelf,
   onSave,
@@ -69,6 +70,8 @@ export function EventAnswer({
   everyDatePicked?: boolean;
   /** The emailed link that opened the page, until it has been acted on. */
   link?: EventLink;
+  /** A save was under way when the link opened, so its answer is saved even if it looks like theirs already. */
+  linkOverSave?: boolean;
   onToggle: (id: string) => void;
   onChooseOnlySelf: () => void;
   onSave: SaveAnswer;
@@ -95,7 +98,7 @@ export function EventAnswer({
   });
   // Out of the address before the save, and once: the page can be loaded again while it is open.
   const followLink = useEffectEvent(() => {
-    if (link.take() && link.reply && !linkOpensForm) void draft.answerFromLink(link.reply);
+    if (link.take() && link.reply && !linkOpensForm) void draft.answerFromLink(link.reply, linkOverSave);
   });
   useEffect(() => {
     if (link.opened > 0) followLink();

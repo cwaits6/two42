@@ -99,7 +99,7 @@ function from(table: string) {
       replyFilter = filter;
       return chain;
     },
-    range: (start: number) => Promise.resolve(page(said[table] ?? rsvps, start)),
+    range: (start: number) => Promise.resolve(page(said[table] ?? (table === "events" ? edited : rsvps), start)),
     limit: () => Promise.resolve(said[table]),
     in: (_column: string, ids: string[]) => {
       if (table === "supper_party_notes") {
@@ -606,7 +606,8 @@ describe("EventDetailPage reply date", () => {
   it("sends a series date that was edited on its own to the edited date's page", async () => {
     edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
     await expect(render("s1", SUNDAY)).rejects.toThrow("redirect /g/g1/calendar/x1");
-    expect(editedOrder).toEqual(["created_at", "id"]);
+    // Each page of the read is ordered the same way.
+    expect(editedOrder.slice(0, 2)).toEqual(["created_at", "id"]);
   });
 
   it("sends a series link with no date to the first date's edited page", async () => {

@@ -30,6 +30,12 @@ describe("seriesHeldOn", () => {
     }
   });
 
+  it("reaches the end of a day the clocks go back on", () => {
+    // 11:30 PM on 2 November 2031 in New York, a 25-hour day, asked for by its first minute.
+    const late = { ...monthly, start_time: "2031-11-03T04:30:00.000Z" } as Event;
+    expect(seriesHeldOn(late, "2031-11-02T04:00:00.000Z", ZONE)).toBe(true);
+  });
+
   it("is not held on a cancelled day", () => {
     const instant = "2030-04-06T00:30:00.000Z";
     expect(seriesHeldOn(monthly, instant, ZONE, new Set(["2030-04-05"]))).toBe(false);

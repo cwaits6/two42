@@ -92,6 +92,11 @@ export function EventDetail({
   const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}|${everyDatePicked}|${link.opened}`;
   const [picked, setPicked] = useState<{ asked: string; ids: readonly string[] } | null>(null);
   const [answered, setAnswered] = useState<string | null>(null);
+  // As the page stood when the link opened: a later quick Going is not the link's, and a save still on its way
+  // means the answer read may not be the one the link finds.
+  const atLink = () => ({ opened: link.opened, asked, overSave: saving !== null || savingEvery !== null });
+  const [linked, setLinked] = useState(atLink);
+  if (linked.opened !== link.opened) setLinked(atLink());
   const self = useId();
   // The read as it is when a save returns, which may not be the one it was tapped on.
   const latest = useRef(state);
@@ -132,7 +137,7 @@ export function EventDetail({
   const canReply = !!replies && replyOpen(now, event.start_time, event.end_time);
 
   const hasChooser = !!replies && replies.household.length > 1;
-  const linkedIds = hasChooser && answered !== asked ? link.people.filter((id) => replies.household.some((p) => p.id === id)) : [];
+  const linkedIds = hasChooser && answered !== asked && linked.asked === asked ? link.people.filter((id) => replies.household.some((p) => p.id === id)) : [];
   const pickedIds = picked?.asked === asked ? picked.ids : linkedIds.length > 0 ? linkedIds : [viewer.userId];
   // A read since can drop someone who left the group while they were chosen.
   const chosenIds = hasChooser ? pickedIds.filter((id) => replies.household.some((p) => p.id === id)) : [viewer.userId];
@@ -298,6 +303,7 @@ export function EventDetail({
               goingPicked={goingPicked > 0 && answered !== asked}
               everyDatePicked={everyDatePicked > 0 && answered !== asked}
               link={answered === asked ? NO_EVENT_LINK : link}
+              linkOverSave={linked.overSave}
               onToggle={toggleChosen}
               onChooseOnlySelf={() => setPicked({ asked, ids: [viewer.userId] })}
               settings={event}

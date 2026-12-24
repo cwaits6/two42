@@ -207,13 +207,16 @@ export default async function EventDetailPage({
   // may be edited too.
   if (event.recurrence_frequency && !event.series_id) {
     const day = dayKey(displayStartTime, timeZone);
-    const { data: edited, error: editedError } = await supabase
-      .from("events")
-      .select("id, series_occurrence_date, is_cancelled")
-      .eq("series_id", event.id)
-      .eq("group_id", group.id)
-      .order("created_at")
-      .order("id");
+    const { data: edited, error: editedError } = await fetchAll((from, to) =>
+      supabase
+        .from("events")
+        .select("id, series_occurrence_date, is_cancelled")
+        .eq("series_id", event.id)
+        .eq("group_id", group.id)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    );
     const match = (edited ?? []).find(
       (e) => !e.is_cancelled && e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
     );

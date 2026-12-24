@@ -54,9 +54,9 @@ function read({ on = plain, mine, theirs, questions = [] }: Options = {}): Event
 function link(reply: LinkAnswer | null, people: string[] = [], opened = 1): EventLink & { take: jest.Mock } {
   return { opened, reply, people, take: jest.fn(() => false).mockReturnValueOnce(true) };
 }
-const page = (opened: EventLink) => (
+const page = (opened: EventLink, goingPicked = 0) => (
   <GroupContext.Provider value={{ viewer, group }}>
-    <EventDetail eventId="potluck" occurrence={null} link={opened} />
+    <EventDetail eventId="potluck" occurrence={null} link={opened} goingPicked={goingPicked} />
   </GroupContext.Provider>
 );
 async function open(first: EventDetailRead, opened: EventLink) {
@@ -132,6 +132,18 @@ describe("an emailed answer", () => {
     await screen.rerender(page(link("no", [], 2)));
     await waitFor(() => expect(setHouseholdReply).toHaveBeenLastCalledWith(viewer, plain, ["me"], "no"));
   });
+
+  it("saves a second link while the first is still saving, though the page still shows its answer", async () => {
+    let land!: () => void;
+    setHouseholdReply.mockImplementationOnce(() => new Promise((resolve) => (land = () => resolve({ ok: true }))));
+    await open(read({ mine: "no" }), link("maybe"));
+    await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledTimes(1));
+    await screen.rerender(page(link("no", [], 2)));
+    await screen.findByText("Potluck Dinner");
+    land();
+    await waitFor(() => expect(setHouseholdReply).toHaveBeenLastCalledWith(viewer, plain, ["me"], "no"));
+    expect(setHouseholdReply).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("an emailed answer for an event already open", () => {
@@ -152,6 +164,14 @@ describe("a link to answer for the household", () => {
     expect(setHouseholdReply).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole("button", { name: "Going" }));
     await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["chloe"], "yes"));
+  });
+
+  it("leaves a later quick Going to the member alone", async () => {
+    const opened = link(null, ["chloe"]);
+    await open(read(), opened);
+    expect(chosen()).toEqual(["Chloe Mockingham"]);
+    await screen.rerender(page(opened, 1));
+    expect(chosen()).toEqual(["You"]);
   });
 
   it("chooses the member when it names nobody in their household", async () => {

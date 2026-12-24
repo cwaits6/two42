@@ -112,7 +112,10 @@ export async function syncRegistration(push: PushDevices | null): Promise<Regist
   if ((await permission()) === "granted") return registerIfAllowed(push);
   const token = await registeredToken();
   if (!token || stopping) return "off";
-  const pausing = push.pause(token).then((): Registration => "off");
+  // Notifications may have been allowed while the pause was on its way, and it can land after that registration.
+  const pausing = push.pause(token).then(async (): Promise<Registration> =>
+    (await permission()) === "granted" ? registerIfAllowed(push) : "off",
+  );
   track(running, pausing);
   return pausing;
 }

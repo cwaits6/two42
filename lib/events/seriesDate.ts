@@ -1,8 +1,6 @@
 import { expandOccurrences } from "@/lib/recurrence";
-import { dayKey } from "@/lib/time/zone";
+import { dayKey, zoned } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
-
-const DAY_MS = 86_400_000;
 
 /**
  * Whether a repeating event is held on `instant`'s day in `timeZone`: its
@@ -11,8 +9,9 @@ const DAY_MS = 86_400_000;
  */
 export function seriesHeldOn(series: Event, instant: string, timeZone: string, cancelledDays?: Set<string>): boolean {
   const day = dayKey(instant, timeZone);
-  const asked = new Date(instant);
-  return expandOccurrences(series, timeZone, cancelledDays, new Date(asked.getTime() + DAY_MS), asked).some(
+  // Calendar arithmetic, because a day the clocks change is not 24 hours long.
+  const nextMidnight = zoned(instant, timeZone).startOf("day").plus({ days: 1 }).toJSDate();
+  return expandOccurrences(series, timeZone, cancelledDays, nextMidnight, new Date(instant)).some(
     (date) => dayKey(date.start_time, timeZone) === day,
   );
 }
