@@ -5,7 +5,7 @@ import type { AuthEvent, AuthPort } from "@/auth/session";
 import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend, WriteResult } from "@/data/backend";
 import { NOT_CANCELLED } from "@/data/cancelledEvents";
-import { eventDate, hasDateToCome } from "@/data/eventDate";
+import { eventDate, hasDateToCome, isFirstDateDeleted } from "@/data/eventDate";
 import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import { hiddenDirectoryRow } from "@/data/hiddenPeople";
@@ -88,6 +88,7 @@ import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving
 import { createDemoCancelledEvents } from "./cancelledEvents";
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoAnswerNotices } from "./answerNotices";
+import { createDemoHostMessages } from "./hostMessages";
 import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
 import { createDemoEveryDate } from "./everyDate";
@@ -1465,6 +1466,39 @@ export function createDemoBackend(): Backend {
     manages: async (viewer, event) => (await eventHosts.eventAccess(viewer, event.group_id, event.id)).canEdit,
     switches: account.noticeChoices,
   });
+  const hostMessages = createDemoHostMessages({
+    events,
+    // The seed has no messages from hosts; this one is for the member and a child of theirs.
+    seeded: [
+      {
+        id: "f1000000-0000-0000-0000-000000000001",
+        eventId: POTLUCK,
+        date: dayKey(daysFromToday(16, "18:00"), ZONE),
+        senderId: DEMO_ADMIN_ID,
+        choice: "everyone",
+        body: "We have plenty of desserts. If you can, please bring a main dish or a salad.\n\nDoors open at 5:30.",
+        sentAt: daysFromToday(-1, "15:05"),
+        readers: {
+          "a0000000-0000-0000-0000-000000000111": { isOwn: true, about: ["d0000000-0000-0000-0000-000000000013"] },
+          "a0000000-0000-0000-0000-000000000101": { isOwn: true, about: [] },
+          "a0000000-0000-0000-0000-000000000105": { isOwn: true, about: [] },
+        },
+      },
+    ],
+    me: () => me().id,
+    detail: async (event, date) => {
+      const viewer = await backend.viewer();
+      return viewer && backend.event(viewer, event.group_id, event.id, event.recurrence_frequency ? `${date}T12:00:00Z` : null);
+    },
+    signsIn: memberSignsIn,
+    household: (id) => {
+      const home = profileOf(id).family_id;
+      return home ? membersIn(home) : [id];
+    },
+    inGroup: (groupId, id) => inGroup(groupId).some((p) => p.id === id),
+    named,
+    address: (id) => emailOf(anyone(id)),
+  });
 
   const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE);
   const eventTell = createDemoEventTell({
@@ -1492,7 +1526,7 @@ export function createDemoBackend(): Backend {
     })),
   });
 
-  return {
+  const backend: Backend = {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
@@ -1557,6 +1591,7 @@ export function createDemoBackend(): Backend {
     ...cancels.backend,
     ...eventHosts,
     ...answerNotices,
+    ...hostMessages,
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({
       me: () => me().id,
@@ -1903,6 +1938,7 @@ export function createDemoBackend(): Backend {
       const wrote = new Set([...(host?.notes ?? []), ...(host?.shortAnswers ?? [])].map((row) => row.profile_id));
       return {
         event: dated,
+        isDateGone: shown === anchor && isFirstDateDeleted(anchor, edited, ZONE),
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
           going: lists.going.count,
@@ -2783,4 +2819,5 @@ export function createDemoBackend(): Backend {
       return { ok: true };
     },
   };
+  return backend;
 }

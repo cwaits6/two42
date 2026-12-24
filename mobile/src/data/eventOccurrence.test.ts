@@ -24,7 +24,7 @@ function stubClient(single: Event, list: Event[], other: Result): SupabaseClient
     );
   return {
     from: (table: string) =>
-      query(() => (table === "events" ? { data: list, error: null } : other)),
+      query(() => (table === "events" ? { data: list, error: null } : table === "event_removals" ? { data: [], error: null } : other)),
     rpc: (name: string) => (name === HIDDEN_RPC ? hiddenRpc() : Promise.resolve({ data: false, error: null })),
   } as unknown as SupabaseClient;
 }
@@ -93,6 +93,21 @@ describe("opening one date of a repeating event", () => {
   it("shows the next date when none is asked for", async () => {
     const detail = await backend().event(viewer, "g1", "s1", null);
     expect(Date.parse(detail!.event.start_time)).toBe(Date.parse(week(0)));
+  });
+});
+
+describe("opening a repeating event with no date left to show", () => {
+  const once = { ...series, recurrence_end_mode: "count", recurrence_count: 1 } as Event;
+  const firstDate = { ...cancelledSecondWeek, series_occurrence_date: week(0), start_time: week(0) } as Event;
+  const open = (rows: Event[]) =>
+    createSupabaseBackend(stubClient(once, rows, { data: { name: "Tuesday group" }, error: null })).event(viewer, "g1", "s1", null);
+
+  it("shows its first date, and says when that one was deleted", async () => {
+    const detail = await open([firstDate]);
+    expect(detail).toMatchObject({ event: { id: "s1", start_time: week(0) }, isDateGone: true });
+    expect((await open([]))!.isDateGone).toBeUndefined();
+    expect((await open([{ ...firstDate, date_cancelled_at: week(-1), cancel_placeholder: true }]))!.isDateGone).toBeUndefined();
+    expect((await open([firstDate, { ...firstDate, id: "x1", is_cancelled: false }]))!.isDateGone).toBeUndefined();
   });
 });
 

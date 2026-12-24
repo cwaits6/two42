@@ -187,6 +187,8 @@ vi.mock("./_components/AnswerNotices", () => ({ AnswerNotices: () => null }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventAnswer() { return null; } }));
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
+vi.mock("./_components/SendMessage", () => ({ SendMessage: () => null }));
+vi.mock("./_components/HostMessages", () => ({ HostMessages: () => null }));
 vi.mock("./_components/NotesAndAnswers", () => ({ NotesAndAnswers: () => null }));
 vi.mock("@/components/events/AddToCalendarButton", () => ({ AddToCalendarButton: () => null }));
 vi.mock("@/components/events/EventMap", () => ({ EventMap: () => null }));
@@ -197,6 +199,8 @@ const { dayKey } = await import("@/lib/time/zone");
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
+const { SendMessage } = await import("./_components/SendMessage");
+const { HostMessages } = await import("./_components/HostMessages");
 const { CancelledEvent } = await import("./_components/CancelledEvent");
 const { SubscribeToEventButton } = await import("@/components/events/SubscribeToEventButton");
 const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock");
@@ -222,10 +226,10 @@ function flatten(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
   return out;
 }
 
-async function render(id = "e1", occurrence?: string, answer?: string) {
+async function render(id = "e1", occurrence?: string, answer?: string, message?: string) {
   const element = await EventDetailPage({
     params: Promise.resolve({ groupId: "g1", id }),
-    searchParams: Promise.resolve({ ...(occurrence && { occurrence }), ...(answer && { answer }) }),
+    searchParams: Promise.resolve({ ...(occurrence && { occurrence }), ...(answer && { answer }), ...(message && { message }) }),
   });
   return flatten(element);
 }
@@ -308,7 +312,15 @@ beforeEach(() => {
   supperParties = none;
   supperPartiesAsked = null;
   hostNotes = none;
-  hostReads = { my_household_every_date: none, event_choice_totals: none, event_food_needs: none, event_attendee_choices: none };
+  hostReads = {
+    my_household_every_date: none,
+    event_choice_totals: none,
+    event_food_needs: none,
+    event_attendee_choices: none,
+    event_messages_sent: none,
+    event_messages_received: none,
+    event_message_place: { data: null, error: null },
+  };
   permissions = [];
   rpcCalls = [];
   namesAsked = null;
@@ -862,7 +874,7 @@ describe("EventDetailPage head counts", () => {
   it("reads no counts for an event that doesn't ask", async () => {
     events.e1 = EVENT;
     expect(strip(await render()).totals).toBeNull();
-    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["my_household_profile_ids", "event_group_people", "event_notes"]));
+    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["event_messages_received", "my_household_profile_ids", "event_group_people", "event_notes"]));
     expect(countsKey).toEqual({});
   });
 
@@ -1129,6 +1141,88 @@ describe("EventDetailPage spots", () => {
   });
 });
 
+describe("EventDetailPage messages from hosts", () => {
+  const MESSAGE = "33333333-3333-4333-8333-333333333333";
+  const ROW = { id: "m1", body: "Hi", sent_at: UPCOMING };
+  /** The button, which goes above the lists of who's coming. */
+  const action = (els: ReactElement[]) =>
+    (els.find((e) => e.type === AttendeeStrip)?.props as { action?: ReactElement<Record<string, unknown>> | false }).action;
+
+  it("gives only a host the button, above who's coming", async () => {
+    expect(action(await render())).toBe(false);
+    access = { canManage: true, canDelete: false };
+    const button = action(await render()) as ReactElement<Record<string, unknown>>;
+    expect(button.type).toBe(SendMessage);
+    expect(button.props).toMatchObject({ eventId: "e1", title: "Supper", date: dayKey(UPCOMING, "America/New_York"), hasWaitingList: false });
+  });
+
+  it("keeps the button when the replies can't be loaded", async () => {
+    access = { canManage: true, canDelete: false };
+    rsvps = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(types).toContain(SendMessage);
+    expect(types.indexOf(SendMessage)).toBeLessThan(types.indexOf(ErrorState));
+  });
+
+  it("has no button once the event stops taking RSVPs, and keeps what was sent", async () => {
+    access = { canManage: true, canDelete: false };
+    events.e1 = { ...EVENT, is_rsvp_enabled: false };
+    hostReads.event_messages_sent = { data: [ROW], error: null };
+    const types = await renderedTypes();
+    expect(types).not.toContain(SendMessage);
+    expect(types).toContain(HostMessages);
+  });
+
+  it("keeps the button after the date", async () => {
+    access = { canManage: true, canDelete: false };
+    events.e1 = { ...EVENT, start_time: new Date(Date.now() - 86400000).toISOString() };
+    expect((action(await render()) as ReactElement).type).toBe(SendMessage);
+  });
+
+  it("has no button on a repeating event whose first date is gone", async () => {
+    access = { canManage: true, canDelete: false };
+    expect(action(await render("s1"))).toMatchObject({ type: SendMessage });
+    edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time, is_cancelled: true }], error: null };
+    expect(action(await render("s1"))).toBe(false);
+  });
+
+  it("asks about the date the page shows, a moved one under its own id", async () => {
+    access = { canManage: true, canDelete: false };
+    expect(action(await render("s1", SUNDAY))).toMatchObject({ props: { eventId: "s1", date: SUNDAY_DAY } });
+    expect(rpcCalls).toContainEqual({ fn: "event_messages_sent", args: { _event_id: "s1", _date: SUNDAY_DAY } });
+    expect(action(await render("x1"))).toMatchObject({ props: { eventId: "x1" } });
+  });
+
+  it("shows a member only the messages sent to them, under who's coming", async () => {
+    hostReads.event_messages_received = { data: [ROW], error: null };
+    const types = await renderedTypes();
+    expect(types.indexOf(HostMessages)).toBeGreaterThan(types.indexOf(AttendeeStrip));
+    expect(rpcCalls.map((c) => c.fn)).not.toContain("event_messages_sent");
+  });
+
+  it("shows no messages card without a message, and one that says so when they can't be loaded", async () => {
+    expect(await renderedTypes()).not.toContain(HostMessages);
+    hostReads.event_messages_received = { data: null, error: FAILED };
+    expect(await renderedTypes()).toContain(HostMessages);
+  });
+
+  it("opens a message's date where it is now", async () => {
+    hostReads.event_message_place = { data: { event_id: "s1", occurrence: SUNDAY }, error: null };
+    const at = encodeURIComponent(new Date(SUNDAY).toISOString());
+    await expect(render("e1", undefined, undefined, MESSAGE)).rejects.toThrow(`redirect /g/g1/calendar/s1?occurrence=${at}`);
+    hostReads.event_message_place = { data: { event_id: "x1", occurrence: null }, error: null };
+    await expect(render("s1", SUNDAY, undefined, MESSAGE)).rejects.toThrow(/redirect \/g\/g1\/calendar\/x1$/);
+  });
+
+  it("is not found when the message's date is gone, and opens as linked when the message isn't theirs", async () => {
+    hostReads.event_message_place = { data: { event_id: null, occurrence: null }, error: null };
+    await expect(render("e1", undefined, undefined, MESSAGE)).rejects.toThrow("not found");
+    hostReads.event_message_place = { data: null, error: null };
+    expect((await render("e1", undefined, undefined, MESSAGE)).map((e) => e.type)).toContain(EventAnswer);
+    expect((await render("e1", undefined, undefined, "nonsense")).map((e) => e.type)).toContain(EventAnswer);
+  });
+});
+
 describe("EventDetailPage of a cancelled event", () => {
   const DAY = 86400000;
   const ago = new Date(Date.now() - DAY).toISOString();
@@ -1151,6 +1245,34 @@ describe("EventDetailPage of a cancelled event", () => {
     expect(types).toEqual(expect.arrayContaining([CancelledEvent, AttendeeStrip, SubscribeToEventButton]));
     for (const gone of [EventAnswer, JoinMeetingBlock, AddToCalendarButton]) expect(types).not.toContain(gone);
     expect(editOf(elements)).toBeFalsy();
+  });
+
+  it("keeps the button and the messages, for a whole event and for one date", async () => {
+    const MESSAGE_ROW = { id: "m1", body: "Hi", sent_at: UPCOMING };
+    const messageButton = (elements: ReactElement[]) =>
+      (elements.find((e) => e.type === AttendeeStrip)?.props as { action?: ReactElement<Record<string, unknown>> | false } | undefined)?.action;
+    const types = (elements: ReactElement[]) => elements.map((e) => e.type);
+    events.e1 = { ...EVENT, event_cancelled_at: ago };
+    edited = { data: [placeholder], error: null };
+    hostReads.event_messages_received = { data: [MESSAGE_ROW], error: null };
+    for (const read of [await render(), await render("s1", SUNDAY)]) {
+      expect(messageButton(read)).toBeFalsy();
+      expect(types(read)).toEqual(expect.arrayContaining([CancelledEvent, HostMessages]));
+    }
+    access = { canManage: true, canDelete: false };
+    hostReads.event_messages_sent = { data: [MESSAGE_ROW], error: null };
+    const [whole, date] = [await render(), await render("s1", SUNDAY)];
+    expect(messageButton(whole)).toMatchObject({ type: SendMessage, props: { eventId: "e1" } });
+    expect(messageButton(date)).toMatchObject({ type: SendMessage, props: { eventId: "s1", date: SUNDAY_DAY } });
+    for (const read of [whole, date]) expect(types(read)).toEqual(expect.arrayContaining([CancelledEvent, HostMessages]));
+    expect(rpcCalls).toContainEqual({ fn: "event_messages_sent", args: { _event_id: "s1", _date: SUNDAY_DAY } });
+  });
+
+  it("keeps the button on a repeating event whose first date is cancelled", async () => {
+    access = { canManage: true, canDelete: false };
+    edited = { data: [{ ...placeholder, series_occurrence_date: SERIES.start_time, start_time: SERIES.start_time }], error: null };
+    const strip = (await render("s1")).find((e) => e.type === AttendeeStrip);
+    expect(strip?.props).toMatchObject({ action: { type: SendMessage } });
   });
 
   it("shows a member the removal alone, and a host what the database still lets them restore", async () => {

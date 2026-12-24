@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { queueUnder, sendEmail } from "@/lib/email/send";
+import { OUT_OF_TIME, queueUnder, sendEmail } from "@/lib/email/send";
 import { MAX_SEND_ATTEMPTS } from "@/supabase/functions/_shared/rate-limit";
 
 const PAYLOAD = { from: "Hillside <noreply@hillside.example>", to: "ann@hillside.church", subject: "Hi", html: "<p>Hi</p>" };
@@ -72,6 +72,24 @@ describe("sendEmail", () => {
     const r = resendAnswering({ data: null, error: { name: "validation_error", statusCode: 422, message: "Bad" }, headers: null });
     expect((await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } })).error?.name).toBe("validation_error");
     expect(r.send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sendEmail inside a request", () => {
+  const now = () => new Date(0);
+
+  it("takes no wait that would run past the time left", async () => {
+    const sleep = vi.fn(async () => {});
+    const send = vi.fn(async () => RATE_LIMITED("5"));
+    const { error } = await sendEmail(PAYLOAD, { emails: { send } as never, sleep, now, until: 4000 });
+    expect(error?.statusCode).toBe(429);
+    expect(send).toHaveBeenCalledOnce();
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting for an answer when the time is up", async () => {
+    const send = vi.fn(() => new Promise<never>(() => {}));
+    expect(await sendEmail(PAYLOAD, { emails: { send } as never, now, until: 5 })).toEqual({ error: OUT_OF_TIME });
   });
 });
 

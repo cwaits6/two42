@@ -19,6 +19,16 @@ describe("pushTarget", () => {
     expect(at(7)).toBe(`/g/${GROUP}/calendar/${EVENT}`);
   });
 
+  it("carries the host's message a notification is about, and leaves out a made-up one", () => {
+    const about = (messageId: unknown, occurrence?: string) =>
+      pushTarget({ kind: "event_reminder", groupId: GROUP, eventId: EVENT, occurrence, messageId });
+    expect(about(CONVERSATION)).toBe(`/g/${GROUP}/calendar/${EVENT}?message=${CONVERSATION}`);
+    expect(about(CONVERSATION, "2026-12-06T18:00:00.000Z")).toBe(
+      `/g/${GROUP}/calendar/${EVENT}?occurrence=2026-12-06T18%3A00%3A00.000Z&message=${CONVERSATION}`,
+    );
+    expect(about("x&reply=yes")).toBe(`/g/${GROUP}/calendar/${EVENT}`);
+  });
+
   it("opens the event on its new day for a notice that it changed, sent as the kind installed apps open", () => {
     const data = { kind: "event_reminder", groupId: GROUP, eventId: EVENT, occurrence: "2026-12-07T00:00:00+00:00" };
     expect(pushTarget(data)).toBe(`/g/${GROUP}/calendar/${EVENT}?occurrence=${encodeURIComponent("2026-12-07T00:00:00+00:00")}`);

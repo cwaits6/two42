@@ -1,0 +1,143 @@
+# Signs in to the demo build as EMAIL and works through messages from an
+# event's hosts. ROLE is "leader" or "member". The leader hosts Canoe Trip,
+# which has a waiting list: the form counts who gets the message, says Everyone
+# includes the list, asks before a written message is lost and sends it, and
+# the page shows the result and the message under Sent messages. The leader then
+# cancels the event, and the button and the message stay. The member was
+# sent one about Potluck Dinner: the page shows it whole with who it is for, and
+# has no button. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*Canoe Trip.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn: ".*Canoe Trip.*"
+      - extendedWaitUntil:
+          visible: "Event actions"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "event-send-message"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-1-button
+      - tapOn:
+          id: "event-send-message"
+      - extendedWaitUntil:
+          visible: "Send a message about Canoe Trip"
+          timeout: 30000
+      - assertVisible: "Who gets it\\?"
+      - takeScreenshot: ${SHOT}-2-form
+      - tapOn: "Everyone"
+      - extendedWaitUntil:
+          visible: "Includes the waiting list."
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: ".* people will get this."
+          timeout: 30000
+      - tapOn:
+          id: "event-message-text"
+      - inputText: "Bring a hat and water."
+      - takeScreenshot: ${SHOT}-3-written
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible: "Leave without sending\\?"
+          timeout: 10000
+      - tapOn: "Keep editing"
+      - tapOn: "Send to .* people"
+      - extendedWaitUntil:
+          visible:
+            id: "event-message-result"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-sent
+      - scrollUntilVisible:
+          element:
+            text: "Bring a hat and water."
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Sent messages"
+      - assertVisible: "To Everyone.*Zoe Dummyfield.*"
+      - takeScreenshot: ${SHOT}-5-sent-messages
+      # Cancelled, the page keeps the button and what was sent.
+      - tapOn: "Event actions"
+      - extendedWaitUntil:
+          visible: "Cancel event"
+          timeout: 10000
+      - tapOn: "Cancel event"
+      - extendedWaitUntil:
+          visible: "Cancel this event."
+          timeout: 10000
+      - tapOn: "Cancel event"
+      - scrollUntilVisible:
+          element:
+            text: "This event is cancelled."
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+      - scrollUntilVisible:
+          element:
+            id: "event-send-message"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-6-cancelled-button
+      - scrollUntilVisible:
+          element:
+            text: "Bring a hat and water."
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Sent messages"
+      - takeScreenshot: ${SHOT}-7-cancelled-sent-messages
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*Potluck Dinner.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: ".*Potluck Dinner.*"
+      - extendedWaitUntil:
+          visible:
+            id: "event-reply-maybe"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "We have plenty of desserts.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Messages from hosts"
+      - assertVisible: "This is for you and Jack."
+      - assertNotVisible:
+          id: "event-send-message"
+      - takeScreenshot: ${SHOT}-1-messages-from-hosts

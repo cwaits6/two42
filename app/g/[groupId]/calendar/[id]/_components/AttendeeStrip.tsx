@@ -35,6 +35,8 @@ interface AttendeeStripProps {
   /** For a host only: what the event asks, and the choices of each household's others coming. */
   questions?: readonly EventQuestion[];
   details?: HostDetails;
+  /** What a host does with the lists, above them. */
+  action?: ReactNode;
 }
 
 const ROW_HEIGHT_PX = 48;
@@ -192,6 +194,7 @@ export function AttendeeStrip({
   totals,
   questions = [],
   details = NO_HOST_DETAILS,
+  action,
 }: AttendeeStripProps) {
   const { going, maybe, no, noReply } = lists;
   const parts = countParts({
@@ -199,7 +202,7 @@ export function AttendeeStrip({
     maybe: maybe.count,
     ...(view === "host" ? { no: no.count, noReply: noReply.count } : {}),
   });
-  if (parts.length === 0 && waiting.size === 0) return null;
+  if (parts.length === 0 && waiting.size === 0 && !action) return null;
   const [first, ...rest] = parts;
   const named = view === "names" && going.people.length + maybe.people.length > 0;
 
@@ -216,6 +219,7 @@ export function AttendeeStrip({
           </span>
         )}
       </div>
+      {action && <div className="mb-5">{action}</div>}
       {view === "host" && (
         <HostLists lists={lists} householdCounts={householdCounts} questions={questions} details={details} />
       )}

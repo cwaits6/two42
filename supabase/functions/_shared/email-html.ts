@@ -294,6 +294,36 @@ ${stopEmails("Requests to answer", opts.settingsUrl)}`,
   };
 }
 
+/** A host's own message to one reader. It names no other reader and not whom the host chose. */
+export function eventHostMessageEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  title: string;
+  dateLabel: string;
+  /** The host's name; null with none saved. */
+  host: string | null;
+  /** "This is for Sam.", when it is about someone without an account. */
+  forLine: string | null;
+  message: string;
+  eventUrl: string;
+  settingsUrl: string;
+}): RenderedEmail {
+  const host = opts.host ? strong(opts.host) : "A host";
+  return {
+    subject: `${opts.title}, ${opts.dateLabel}: a message from ${opts.host ?? "a host"}`.replace(/[\r\n]+/g, " "),
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.title)}
+${paragraph(`${greeting(opts.name)} ${host} sent a message about ${strong(opts.title)} on ${escapeHtml(opts.dateLabel)}.`)}
+${opts.forLine ? `${paragraph(escapeHtml(opts.forLine))}\n` : ""}${panel(escapeHtml(opts.message).replace(/\n/g, "<br />"))}
+<div style="margin:0 0 16px;">${button(opts.eventUrl, "View event", opts.accent)}</div>
+${paragraph(`Reply to this email to answer ${opts.host ? escapeHtml(opts.host) : "the host"}.`)}
+${stopEmails("Messages from hosts", opts.settingsUrl)}`,
+    ),
+  };
+}
+
 /** To someone who moved in from a waiting list, or to the household of someone without an account who did. */
 export function spotNoticeEmail(opts: {
   orgName: string;

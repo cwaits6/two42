@@ -1,0 +1,4 @@
+# Messages from an event's hosts: a leader counts who gets one, sends it and
+# finds it under Sent messages; a member reads the one sent to them.
+pr|event-messages-leader|event-messages.yaml|leader
+full|event-messages-member|event-messages.yaml|member

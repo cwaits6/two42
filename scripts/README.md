@@ -186,7 +186,7 @@ binding in some files and an authenticated one in others.
 
 | Tier | Applies to | Escape hatch |
 |------|------------|--------------|
-| A | The email fan-out chains (feedback admins, serving broadcast, leader cancel notices, the event reminder job's event read, the message report email to church admins, the notice about a changed event), pinned by file + table or `rpc` in `FANOUTS` | **None** — see below |
+| A | The email fan-out chains (feedback admins, serving broadcast, leader cancel notices, the event reminder job's event read, the message report email to church admins, a host's message about an event, the notice about a changed event), pinned by file + table or `rpc` in `FANOUTS` | **None** — see below |
 | B | Every other chain rooted at a `createServiceClient()` binding | `// org-anchor: <reason>` |
 | C | Chains rooted at a `SupabaseClient`-typed parameter of an exported `lib/` function | None for `.from()` chains; an `.rpc()` call that *is* the org resolver may carry `// org-anchor: <reason>` |
 | edge | Every chain in `supabase/functions/` (entry points and `_shared/`), whatever its root | `// org-anchor: <reason>`; the `organizations` tenant root is exempt |

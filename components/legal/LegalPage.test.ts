@@ -54,6 +54,20 @@ describe("the privacy policy", () => {
     expect(privacyText).toContain("35 days after the event's last date");
   });
 
+  it.each([
+    "Messages a host sends about an event, and who each one was sent to.",
+    "A message a host sends about an event is seen by the people it is sent to and by that event's hosts. The people who get it by email can see the host's email address.",
+    "the start of a message a host sends about an event, with the host's name, the event's title and the first name of anyone in your household it is for",
+    "Keeps messages the person sent about events, without their name.",
+    "Emails already sent, or waiting for the daily email limit, keep the sender's name and address.",
+    "Removes the record of which messages about events were sent to the person.",
+    "Events, answers and messages from hosts are not end-to-end encrypted, because two42 shows them on the web and sends them by email. We don't read them as part of running two42.",
+    "You can hide your email address from everyone but yourself and church admins, except when you send a message as an event's host. The people who get it by email can see your address.",
+    "the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now",
+  ])("covers messages from hosts: %s", (sentence) => {
+    expect(privacyText).toContain(sentence);
+  });
+
   it("says what a notice about a changed event carries, who reads a host's note, and that the note stays", () => {
     for (const line of [
       "a change to an event, with the event's title, time and place, a host's note, and the first name of anyone in your household it is for",

@@ -11,9 +11,10 @@ import { NO_DETAILS, type AnswerAsks } from "@/shared/answerDetails";
 import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
 
+import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn() } }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
@@ -27,6 +28,8 @@ const setReply = jest.mocked(backend.setReply);
 const setHouseholdReply = jest.mocked(backend.setHouseholdReply);
 const saveAnswer = jest.mocked(backend.saveAnswer);
 const eventChat = jest.mocked(backend.eventChat);
+const eventMessages = jest.mocked(backend.eventMessages);
+const hostMessagePlace = jest.mocked(backend.hostMessagePlace);
 const hostNotes = jest.mocked(backend.hostNotes);
 
 const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
@@ -53,10 +56,10 @@ const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { 
   access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false,
 });
 
-async function show() {
+async function show(message?: string) {
   await render(
     <GroupContext.Provider value={{ viewer, group }}>
-      <EventDetail eventId="potluck" occurrence={null} />
+      <EventDetail eventId="potluck" occurrence={null} message={message} />
     </GroupContext.Provider>,
   );
   await screen.findByText("Potluck Dinner");
@@ -66,6 +69,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   replyChanges.set(null);
   eventChat.mockResolvedValue(null);
+  eventMessages.mockResolvedValue({ view: "received", rows: [] });
   hostNotes.mockResolvedValue([]);
   jest.mocked(backend.checkTell).mockResolvedValue("ask");
 });
@@ -98,6 +102,103 @@ describe("an event's chat", () => {
     eventChat.mockResolvedValue("c9");
     await fireEvent.press(screen.getByTestId("event-reply-maybe"));
     expect(await screen.findByTestId("event-chat")).toBeTruthy();
+  });
+});
+
+describe("messages from hosts", () => {
+  beforeEach(() => jest.mocked(backend.answerNotices).mockResolvedValue(null));
+  const sender = { first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null };
+  const received = { id: "m1", body: "Bring a chair\nThanks", sent_at: start, ...sender, is_own: false, about_names: ["Sam"] };
+  const forHost = (over: Partial<EventDetailRead> = {}) => ({ ...detail(null), access: { canEdit: true, canDelete: false }, ...over });
+
+  it("shows a member the ones sent to them, and no button", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    eventMessages.mockResolvedValue({ view: "received", rows: [received] });
+    await show();
+    expect(await screen.findByText("Messages from hosts")).toBeTruthy();
+    expect(screen.getByText("This is for Sam.")).toBeTruthy();
+    expect(screen.getByText("Bring a chair\nThanks")).toBeTruthy();
+    expect(eventMessages).toHaveBeenCalledWith("potluck", date, false);
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("gives a host the button and every message, with who it went to", async () => {
+    readEvent.mockResolvedValue(forHost());
+    eventMessages.mockResolvedValue({ view: "sent", rows: [{ id: "m1", body: "Hi", sent_at: start, ...sender, choice: "no_reply", people: 1 }] });
+    await show();
+    expect(await screen.findByText("Sent messages")).toBeTruthy();
+    expect(screen.getByText(/^To No reply yet · 1 person · Zoe Dummyfield · /)).toBeTruthy();
+    expect(eventMessages).toHaveBeenCalledWith("potluck", date, true);
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+  });
+
+  it("takes the button away when the event stops asking for RSVPs, and keeps the list", async () => {
+    readEvent.mockResolvedValue(forHost({ event: { ...event, is_rsvp_enabled: false }, replies: null }));
+    eventMessages.mockResolvedValue({ view: "sent", rows: [{ id: "m1", body: "Hi", sent_at: start, ...sender, choice: "going", people: 1 }] });
+    await show();
+    expect(await screen.findByText("Sent messages")).toBeTruthy();
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("has no button on a repeating event whose only date left to show is gone", async () => {
+    readEvent.mockResolvedValue(forHost({ isDateGone: true }));
+    await show();
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("shows the result and the message on a date another host edited while the form was open", async () => {
+    const series = { ...event, recurrence_frequency: "weekly" } as Event;
+    readEvent.mockResolvedValue(forHost({ event: series }));
+    await show();
+    readEvent.mockResolvedValue(forHost({ event: { ...event, id: "x1", series_id: "potluck", series_occurrence_date: start } }));
+    await act(async () => publishMessageSent({ rootId: "potluck", date, result: { sent: 8, waiting: 0, missed: 0 } }));
+    await waitFor(() => expect(eventMessages).toHaveBeenLastCalledWith("x1", date, true));
+    expect(screen.getByTestId("event-message-result")).toHaveTextContent("Sent to 8 people.");
+  });
+
+  it("shows the result on an event that does not repeat, moved while the form was open", async () => {
+    readEvent.mockResolvedValue(forHost());
+    await show();
+    await act(async () => publishMessageSent({ rootId: "potluck", date: "", result: { sent: 8, waiting: 0, missed: 0 } }));
+    expect(screen.getByTestId("event-message-result")).toHaveTextContent("Sent to 8 people.");
+  });
+
+  it("keeps the button when the replies couldn't be read, and says when the messages couldn't", async () => {
+    readEvent.mockResolvedValue(forHost({ replies: "unavailable" }));
+    eventMessages.mockRejectedValue(new Error("offline"));
+    await show();
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    expect(await screen.findByText("Couldn’t load sent messages.")).toBeTruthy();
+  });
+
+  it("opens a message's date where it is now", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    hostMessagePlace.mockResolvedValue({ eventId: "s1", occurrence: "2026-11-19T15:00:00Z" });
+    await show("m1");
+    expect(hostMessagePlace).toHaveBeenCalledWith("m1");
+    expect(readEvent).toHaveBeenCalledTimes(1);
+    expect(readEvent).toHaveBeenCalledWith(viewer, "g1", "s1", "2026-11-19T15:00:00Z");
+  });
+
+  it.each([
+    ["isn't theirs", () => hostMessagePlace.mockResolvedValue(null)],
+    ["couldn't be found", () => hostMessagePlace.mockRejectedValue(new Error("offline"))],
+  ])("opens the linked date when the message %s", async (_why, answer) => {
+    readEvent.mockResolvedValue(detail(null));
+    answer();
+    await show("m1");
+    expect(readEvent).toHaveBeenCalledWith(viewer, "g1", "potluck", null);
+  });
+
+  it("says the event is gone when the message's date is", async () => {
+    hostMessagePlace.mockResolvedValue({ eventId: null, occurrence: null });
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} message="m1" />
+      </GroupContext.Provider>,
+    );
+    expect(await screen.findByText("This event isn’t on the calendar any more.")).toBeTruthy();
+    expect(readEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -958,6 +1059,22 @@ describe("a cancelled event's page", () => {
     expect(screen.getByText("This event is cancelled.")).toBeTruthy();
     expect(screen.getByText("Replies unavailable. Try again later.")).toBeTruthy();
     expect(screen.getByTestId("event-restore")).toBeTruthy();
+  });
+
+  it("keeps Send a message for a host and the messages for everyone they went to", async () => {
+    const row = { id: "m1", body: "Come at 10 anyway.", sent_at: start, first_name: "Zoe", last_name: null, preferred_name: null, suffix: null };
+    eventMessages.mockResolvedValue({ view: "sent", rows: [{ ...row, choice: "going", people: 1 }] });
+    await showTo(leader, read({ access: { canEdit: true, canDelete: false } }));
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    expect(await screen.findByText("Sent messages")).toBeTruthy();
+    await screen.unmount();
+    await showTo(leader, read({ access: { canEdit: true, canDelete: false }, replies: "unavailable" }));
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    await screen.unmount();
+    eventMessages.mockResolvedValue({ view: "received", rows: [{ ...row, is_own: true, about_names: [] }] });
+    await showTo(group, read());
+    expect(await screen.findByText("Come at 10 anyway.")).toBeTruthy();
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
   });
 
   it("offers Restore to a host only, and only while it can be restored", async () => {

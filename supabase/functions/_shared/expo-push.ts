@@ -28,8 +28,11 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 /** What the phone app opens when the notification is tapped. */
 export type PushData =
-  /** `occurrence` is the date's start, for one date of a repeating event. */
-  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
+  /**
+   * `occurrence` is the date's start, for one date of a repeating event. `messageId` is a host's message about
+   * the date, which finds it after it moves; an app version that does not know it opens the date it was sent for.
+   */
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string; messageId?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };

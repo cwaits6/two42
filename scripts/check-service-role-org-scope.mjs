@@ -77,6 +77,7 @@ const FANOUTS = [
   { file: "supabase/functions/_shared/event-reminders.ts", fn: "readEvents", table: "events" },
   { file: "supabase/functions/_shared/supper-reminders.ts", fn: "readSuppers", table: "suppers" },
   { file: "lib/supperClub/notify.ts", fn: null, table: "supper_party_members" },
+  { file: "lib/events/sendMessage.ts", fn: null, rpc: "event_message_outbox" },
   { file: "lib/messages/reportEmail.ts", fn: "notifyChurchAdminsOfReport", table: "profiles" },
   // The recipients live in SQL, so this pins the call that reads them.
   { file: "lib/events/sendNotice.ts", fn: "sendNotice", rpc: "event_notice_outbox" },

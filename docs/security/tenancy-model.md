@@ -729,6 +729,27 @@ every date of an event with no end is kept until the event or the person is
 deleted.
 `event_answer_notices_suite.sql` pins all of it.
 
+### Messages from hosts
+
+`20270101030000_event_host_messages.sql` adds two tables, each with `org_id` and
+its fail-closed default, the restrictive isolation floor and composite foreign
+keys. **Neither has a permissive policy or a client grant.**
+
+- `event_messages` is what a host sent about one date, its numbers and its
+  sender. It goes with its event, and keeps no sender once their account is
+  deleted.
+- `event_message_readers` is who each message was sent to and what became of it.
+  **No host and no church admin reads it**; it only shows a message to the people
+  it was sent to and fills their own download. It goes with the message or the
+  reader's account.
+
+A host reads their event's messages and numbers through `event_messages_sent()`,
+a reader their own through `event_messages_received()`, and both checks are made
+again on every read. Both work the same for a cancelled event or date; only a
+deleted date shows none. Only the service key reads who to send to, through
+`event_message_outbox()` on `_org_id`.
+`event_host_messages_suite.sql` pins all of it.
+
 ### Usage counts
 
 `usage_counts` (`20261126000000_usage_counts.sql`) holds one running total per

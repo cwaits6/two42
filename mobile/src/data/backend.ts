@@ -25,6 +25,7 @@ import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
 import type { ChurchSettingsBackend } from "./churchSettingsBackend";
 import type { AnswerForm } from "./eventDetails";
 import type { AnswerNoticesBackend } from "./answerNotices";
+import type { HostMessagesBackend } from "./hostMessages";
 import type { EventAccess, EventHostsBackend } from "./eventHosts";
 import type { ListSpots } from "./eventSpots";
 import type { EventTellBackend } from "./eventTell";
@@ -102,6 +103,8 @@ export type EventDetail = {
   replies: ReplySummary | "unavailable" | null;
   hosts: EventHosts | "unavailable";
   access: EventAccess;
+  /** The date shown was deleted: a repeating event with no date left to show opens on its first. */
+  isDateGone?: boolean;
   /** The event has a date that hasn't started, a cancelled one included, so it can be cancelled or restored as a whole. */
   hasDateToCome: boolean;
   /** The member took this cancelled event or date off their own calendar. */
@@ -287,4 +290,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

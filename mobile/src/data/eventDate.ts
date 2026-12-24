@@ -56,6 +56,13 @@ export function eventDate(series: Event, edited: readonly Event[], occurrence: s
   return coming.find((date) => !isCancelledDate(dateState(date, date.start_time))) ?? coming[0] ?? series;
 }
 
+/** Whether a repeating event's own page, open with no date to show, stands on a first date that was deleted. */
+export function isFirstDateDeleted(event: Event, edited: readonly Event[], zone: string): boolean {
+  if (!event.recurrence_frequency) return false;
+  const rows = edited.filter((row) => dayOf(row, zone) === dayKey(event.start_time, zone));
+  return rows.length > 0 && rows.every(isDeleted);
+}
+
 /**
  * Whether the event can still be cancelled or restored as a whole: it has a date that hasn't started,
  * cancelled ones included and deleted ones not.

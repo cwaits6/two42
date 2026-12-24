@@ -22,7 +22,7 @@ import { readAnswerDetails, readFormEventIds, saveAnswer } from "./eventDetails"
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { createSupabaseCancelledEvents, readRemovals, withCancelledSeries } from "./cancelledEvents";
-import { eventDate, hasDateToCome } from "./eventDate";
+import { eventDate, hasDateToCome, isFirstDateDeleted } from "./eventDate";
 import { readEventsBetween } from "./eventRange";
 import { readListSpots, readSpots } from "./eventSpots";
 import { readEveryDate, readEveryDateSaved, saveEveryDate } from "./everyDate";
@@ -89,6 +89,7 @@ import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettin
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
 import { createSupabaseAnswerNotices } from "./answerNotices";
+import { createSupabaseHostMessages } from "./hostMessages";
 import { createSupabaseEventHosts, readEventAccess, readEventHosts, type EventAccess } from "./eventHosts";
 import { createSupabaseEventTell } from "./eventTell";
 import { createSupabaseEventWrites } from "./eventWrites";
@@ -693,6 +694,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         access,
         hasDateToCome: hasDateToCome(root ?? event, edited, zone, now),
         removed: isRemoved(removed, replyKey(event, zone), state),
+        ...(picked === asked && isFirstDateDeleted(asked, edited, zone) ? { isDateGone: true } : {}),
       };
     },
 
@@ -1049,6 +1051,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseCancelledEvents(client),
     ...createSupabaseEventHosts(client),
     ...createSupabaseAnswerNotices(client),
+    ...createSupabaseHostMessages(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseGroupSettings(client),

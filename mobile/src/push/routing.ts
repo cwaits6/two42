@@ -1,8 +1,11 @@
 // The payloads the push sender writes into a notification's data, shared with
 // the backend that sends them.
 export type PushPayload =
-  /** `occurrence` is the date's start, for one date of a repeating event. */
-  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
+  /**
+   * `occurrence` is the date's start, for one date of a repeating event. `messageId` is a host's message about
+   * the date, which finds it after it moves; an app version that does not know it opens the date it was sent for.
+   */
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string; messageId?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };
@@ -32,7 +35,9 @@ export function pushTarget(data: unknown, activeGroupId: string | null = null): 
     if (!eventId) return null;
     // A repeating event's own date; without it the page would open the next one.
     const occurrence = typeof fields.occurrence === "string" && !Number.isNaN(Date.parse(fields.occurrence)) ? fields.occurrence : null;
-    return `/g/${groupId}/calendar/${eventId}${occurrence ? `?occurrence=${encodeURIComponent(occurrence)}` : ""}`;
+    const messageId = id(fields.messageId);
+    const query = [occurrence && `occurrence=${encodeURIComponent(occurrence)}`, messageId && `message=${messageId}`].filter(Boolean).join("&");
+    return `/g/${groupId}/calendar/${eventId}${query ? `?${query}` : ""}`;
   }
   if (fields.kind === "announcement") {
     const announcementId = id(fields.announcementId);
