@@ -121,7 +121,6 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
-          centerElement: true
       - tapOn:
           id: "add-co-host"
       - scrollUntilVisible:
