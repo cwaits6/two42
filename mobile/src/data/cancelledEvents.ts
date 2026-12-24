@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
 import {
@@ -13,6 +13,7 @@ import {
   type Removal,
 } from "@/shared/cancelled";
 import type { CancelledNotice } from "@/shared/cancelledNotices";
+import { fetchAll } from "@/shared/fetchAll";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError, type WriteResult } from "./backend";
@@ -68,9 +69,17 @@ async function changeCancelled(client: SupabaseClient, action: CancelAction, { e
 }
 
 async function readCancelledEvents(client: SupabaseClient, groupId: string | null): Promise<CancelledEventRow[]> {
-  const { data, error } = await client.rpc("cancelled_events", groupId ? { _group_id: groupId } : {});
+  const { data, error } = await fetchAll<CancelledEventRow, PostgrestError>((from, to) =>
+    client
+      .rpc("cancelled_events", groupId ? { _group_id: groupId } : {})
+      .order("starts_at")
+      .order("title")
+      .order("event_id")
+      .order("occurrence_date")
+      .range(from, to),
+  );
   if (error) throw new ReadError(logError("Cancelled events read failed", error, { route: ROUTE, step: "cancelled_events" }));
-  return (data ?? []) as CancelledEventRow[];
+  return data ?? [];
 }
 
 /**

@@ -50,6 +50,12 @@ describe("what can be restored", () => {
     ]);
   });
 
+  it("is read past the most rows one answer holds", async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => ({ event_id: `e${i}` }));
+    const { client } = recordingClient({}, { rpc: { cancelled_events: ok(rows) } });
+    expect(await createSupabaseCancelledEvents(client).cancelledEvents(viewer, null)).toHaveLength(1001);
+  });
+
   it("tells a failed read from an empty list", async () => {
     const { client } = recordingClient({}, { rpc: { cancelled_events: code("500") } });
     await expect(createSupabaseCancelledEvents(client).cancelledEvents(viewer, null)).rejects.toBeInstanceOf(ReadError);

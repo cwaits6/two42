@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 import type { WriteResult } from "@/data/backend";
 import { cancelActionFailed, NOT_CANCELLED, type CancelledEventsBackend, type CancelSubject } from "@/data/cancelledEvents";
 import type { EventAccess } from "@/data/eventHosts";
-import { hasDateToCome } from "@/data/eventDate";
+import { farFrom, hasDateToCome } from "@/data/eventDate";
 import type { Event, Viewer } from "@/data/types";
 import { CANCELLED_EDIT, dateState, isCancelledDate, STARTED_EDIT, type CancelledEventRow, type Removal } from "@/shared/cancelled";
 import { expandOccurrences } from "@/shared/recurrence";
@@ -70,7 +70,8 @@ export function createDemoCancelledEvents({
       events.push({
         ...found.date,
         ...marks,
-        id: `e2000000-0000-4000-8000-${root.id.slice(-4)}${day.replaceAll("-", "")}`,
+        // The series' id with the day in the middle, where every id of the demo is the same.
+        id: `${root.id.slice(0, 9)}${day.slice(0, 4)}-${day.slice(5).replace("-", "")}${root.id.slice(18)}`,
         series_id: root.id,
         series_occurrence_date: found.date.start_time,
         recurrence_frequency: null,
@@ -127,7 +128,7 @@ export function createDemoCancelledEvents({
             if (!started(root.start_time, now)) rows.push({ ...base, occurrence_date: null, starts_at: root.start_time, is_every_date: false });
             continue;
           }
-          const own = expandOccurrences({ ...root, ...NOT_CANCELLED }, zone, new Set(dates.map(dayOf)), undefined, now);
+          const own = expandOccurrences({ ...root, ...NOT_CANCELLED }, zone, new Set(dates.map(dayOf)), farFrom(now), now);
           const next = [...own, ...dates.filter((e) => dateState(e, e.start_time) !== "deleted")]
             .filter((e) => !started(e.start_time, now))
             .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))[0];

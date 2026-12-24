@@ -41,7 +41,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-23",
+  lastUpdated: "2026-12-24",
   sections: [
     {
       heading: "What this policy covers",

@@ -632,14 +632,16 @@ Deno.test("a notification opens a date edited on its own, or else the event on i
 
 const emailOnly = { push_reminders: false };
 
-Deno.test("a date cancelled between the claim and the push reaches nobody, and releases everyone unmarked", async () => {
+Deno.test("a date cancelled between the claim and the push reaches nobody, and releases everyone, never marked as pushed", async () => {
   const run = await runOne([], { phones: { ann: "reached", cy: "reached" } }, {
     events: { o: [event("e", 3), event("f", 4)] },
     claims: { e: [[claim("ann"), claim("ask", { message: "request" })]], f: [[claim("cy")]] },
     dateOn: { e: [false] },
   });
   assertEquals([run.pushed, run.mailed], [["cy"], []], "the next date still goes out");
-  assertEquals([run.released, run.unpushed, run.settled], [["ann", "ask"], ["ann", "ask"], ["cy"]]);
+  assertEquals([run.released, run.settled], [["ann", "ask"], ["cy"]]);
+  // No mark was made, so none can outlive a clean-up that fails and pass for a push that went.
+  assertEquals(settles(run.queries).filter((w) => w.values && "pushed_at" in w.values && w.filters.includes("event_id=e")), []);
   assertEquals([run.summary.emailsSent, run.summary.emailsFailed, run.summary.failedItems.length], [0, 0, 0]);
   assertEquals(run.queries.find((q) => q.rpc === "event_date_is_on")!.args, {
     _org_id: "o",

@@ -15,6 +15,7 @@ import { getGroupSettings } from "@/lib/groups/settings";
 import { groupSharing } from "@/lib/calendar/sharing";
 import { dateState, isCancelledDate, type CancelTarget } from "@/lib/events/cancelled";
 import { nextComingDate } from "@/lib/events/comingDates";
+import { seriesDateOn } from "@/lib/events/seriesDate";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { QUESTION_COLUMNS, questionsFrom, type QuestionRow } from "@/lib/events/questions";
 import { getMessagesOn } from "@/lib/messages/web";
@@ -123,9 +124,9 @@ async function cancelChoices(
   const now = new Date();
   const opened = event.series_id || !repeats ? event.start_time : occurrence && !isNaN(Date.parse(occurrence)) ? occurrence : null;
   const date = dayKey(event.series_occurrence_date ?? opened ?? event.start_time, timeZone);
-  const dateLabel = formatInZone(opened ?? event.start_time, timeZone, { weekday: "long", month: "long", day: "numeric" });
-  const isComing = !!opened && Date.parse(opened) > now.getTime();
-  if (!repeats) return { eventId, date, dateLabel, targets: isComing ? ["event"] : [] };
+  const labelOf = (start: string) => formatInZone(start, timeZone, { weekday: "long", month: "long", day: "numeric" });
+  const isComing = (start: string | null | undefined) => !!start && Date.parse(start) > now.getTime();
+  if (!repeats) return { eventId, date, dateLabel: labelOf(event.start_time), targets: isComing(event.start_time) ? ["event"] : [] };
 
   const { data, error } = await fetchAll((from, to) =>
     supabase
@@ -139,12 +140,15 @@ async function cancelChoices(
   if (error) logError("Failed to load the event's dates", error, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
   const rows = (data ?? []) as Event[];
   const held = rows.filter((e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === date);
-  if (!event.series_id && opened && !held.some((e) => !e.is_cancelled) && held.some((e) => e.date_cancelled_at)) return "cancelled";
+  const live = held.find((e) => !e.is_cancelled);
+  if (!event.series_id && opened && held.length > 0 && !live) return held.some((e) => e.date_cancelled_at) ? "cancelled" : "deleted";
+  // A link keeps the time it was made with, and the date may have moved since.
+  const start = event.series_id || !opened ? opened : (live?.start_time ?? seriesDateOn(event, opened, timeZone)?.start_time);
   const targets: CancelTarget[] = [
-    ...(isComing ? (["date"] as const) : []),
+    ...(isComing(start) ? (["date"] as const) : []),
     ...(error || nextComingDate(rows, timeZone, now) ? (["series"] as const) : []),
   ];
-  return { eventId, date, dateLabel, targets };
+  return { eventId, date, dateLabel: labelOf(start ?? opened ?? event.start_time), targets };
 }
 
 /** Null when either read failed: a form that can't tell what is answered would offer changes the save refuses. */

@@ -20,6 +20,8 @@ const TOKEN = "11111111-1111-4111-8111-111111111111";
 
 type Row = Record<string, unknown>;
 type Result = { data: unknown; error: unknown };
+/** The API gives at most this many rows of one answer. */
+const MAX_ROWS = 1000;
 
 // A read resolves to the held rows after the recorded `.eq()` predicates are
 // applied; `.single()` answers the way PostgREST does when none match.
@@ -40,13 +42,15 @@ function filteredChain(rows: Row[], record: (filter: [string, unknown]) => void)
     },
     // Only the group_settings read uses .or(), and its rows here are empty.
     or: () => obj,
+    order: () => obj,
+    range: async (from: number, to: number): Promise<Result> => ({ data: matches().slice(from, to + 1), error: null }),
     single: async (): Promise<Result> => {
       const [row] = matches();
       return row ? { data: row, error: null } : { data: null, error: { code: "PGRST116" } };
     },
     maybeSingle: async (): Promise<Result> => ({ data: matches()[0] ?? null, error: null }),
     then: (resolve: (v: Result) => unknown, reject?: (e: unknown) => unknown) =>
-      Promise.resolve({ data: matches(), error: null }).then(resolve, reject),
+      Promise.resolve({ data: matches().slice(0, MAX_ROWS), error: null }).then(resolve, reject),
   };
   return obj;
 }
@@ -58,6 +62,8 @@ function tokenChain(terminal: Result, awaited = false) {
     eq: () => obj,
     single: async () => terminal,
     maybeSingle: async () => terminal,
+    order: () => obj,
+    range: async () => terminal,
     then: (resolve: (v: Result) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(awaited ? terminal : { data: null, error: null }).then(resolve, reject),
   };
@@ -215,6 +221,12 @@ describe("GET /api/events/[id]/ics", () => {
     expect(res.status).toBe(200);
     expect(body).toContain("BEGIN:VCALENDAR");
     expect(body).not.toContain("BEGIN:VEVENT");
+  });
+
+  it("leaves out a removed event past the most rows one answer holds", async () => {
+    const dates = Array.from({ length: MAX_ROWS }, (_, i) => removal({ occurrence_date: `past-${i}` }));
+    createServiceClient.mockResolvedValue(makeServiceClient([...dates, removal()]).client);
+    expect(await (await icsRequest("called-off")).text()).not.toContain("BEGIN:VEVENT");
   });
 
   it("fails rather than bring back what its owner removed", async () => {

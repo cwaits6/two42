@@ -398,38 +398,38 @@ export async function runEventReminders(
         const gone = new Set<Person>();
         const reached = new Set<Person>();
         if (toPush.length > 0) {
-          let unmarked = false;
-          const marked = await update(
-            org.id, date, { pushed_at: deps.now.toISOString() }, toPush.map((p) => p.row.profile_id),
-            (message) => {
-              unmarked = true;
-              fail(message);
-            },
-            true,
-          );
-          const pushable: Person[] = [];
-          for (const person of toPush) {
-            if (marked.has(person.row.profile_id)) {
-              pushable.push(person);
-              continue;
-            }
-            // Gone with their event or account, unless the write itself failed.
-            gone.add(person);
-            if (unmarked) released.push(person.row.profile_id);
-          }
-
           const clear: string[] = [];
           for (const toggle of ["event_reminders", null] as const) {
-            const people = pushable.filter((p) => (p.messages[0] === "reminder") === (toggle !== null));
-            if (people.length === 0) continue;
+            const wanted = toPush.filter((p) => (p.messages[0] === "reminder") === (toggle !== null));
+            if (wanted.length === 0) continue;
+            // Before the mark: one left behind by a failed clean-up would pass for a push that went.
             if (!(await stillOn())) {
-              for (const person of people) {
+              for (const person of wanted) {
                 gone.add(person);
-                clear.push(person.row.profile_id);
                 released.push(person.row.profile_id);
               }
               continue;
             }
+            let unmarked = false;
+            const marked = await update(
+              org.id, date, { pushed_at: deps.now.toISOString() }, wanted.map((p) => p.row.profile_id),
+              (message) => {
+                unmarked = true;
+                fail(message);
+              },
+              true,
+            );
+            const people: Person[] = [];
+            for (const person of wanted) {
+              if (marked.has(person.row.profile_id)) {
+                people.push(person);
+                continue;
+              }
+              // Gone with their event or account, unless the write itself failed.
+              gone.add(person);
+              if (unmarked) released.push(person.row.profile_id);
+            }
+            if (people.length === 0) continue;
             const notices = people.map((p) =>
               eventPushNotice({ date, message: p.messages[0], profileId: p.row.profile_id, about: p.row.about }, org.timezone));
             let outcomes: PushOutcome[];

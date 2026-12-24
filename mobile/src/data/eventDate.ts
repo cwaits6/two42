@@ -7,6 +7,9 @@ import type { Event } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Far enough for the next date of an event that repeats every few years, past the two years an expansion covers by default. */
+export const farFrom = (now: Date) => new Date(now.getTime() + 100 * 366 * DAY_MS);
+
 const dayOf = (row: Event, zone: string) => dayKey(row.series_occurrence_date ?? row.start_time, zone);
 const isDeleted = (row: Event) => dateState(row, row.start_time) === "deleted";
 const startsAfter = (row: Pick<Event, "start_time">, now: Date) => Date.parse(row.start_time) > now.getTime();
@@ -43,8 +46,11 @@ export function eventDate(series: Event, edited: readonly Event[], occurrence: s
     const date = dates.find((d) => dayKey(d.start_time, zone) === wanted);
     return date ? showing(date) : null;
   }
-  // Judged by the time it shows: a date moved into the past is over.
-  const coming = dates.map(showing).filter((date) => Date.parse(date.start_time) >= now.getTime());
+  // Judged and ordered by the time it shows: a date moved into the past is over, and one moved later waits its turn.
+  const coming = dates
+    .map(showing)
+    .filter((date) => Date.parse(date.start_time) >= now.getTime())
+    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
   return coming.find((date) => !isCancelledDate(dateState(date, date.start_time))) ?? coming[0] ?? series;
 }
 
@@ -56,5 +62,5 @@ export function hasDateToCome(event: Event, edited: readonly Event[], zone: stri
   if (!event.recurrence_frequency) return startsAfter(event, now);
   if (edited.some((row) => !isDeleted(row) && startsAfter(row, now))) return true;
   const replaced = new Set(edited.map((row) => dayOf(row, zone)));
-  return ownDates(event, zone, replaced, { from: new Date(now.getTime() - DAY_MS) }).some((date) => startsAfter(date, now));
+  return ownDates(event, zone, replaced, { from: new Date(now.getTime() - DAY_MS), to: farFrom(now) }).some((date) => startsAfter(date, now));
 }

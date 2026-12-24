@@ -695,19 +695,21 @@ describe("EventDetailPage reply date", () => {
     await expect(render("s1", addRecurrenceInterval(SUNDAY, "daily", 1, "America/New_York"))).rejects.toThrow("not found");
   });
 
-  it("shows the replies as unavailable when the series' edited dates can't be read", async () => {
+  it("shows an error, not a date that may be cancelled as on, when the series' edited dates can't be read", async () => {
     edited = { data: null, error: FAILED };
-    const types = (await render("s1", SUNDAY)).map((e) => e.type);
-    expect(types).toContain(ErrorState);
-    expect(types).not.toContain(EventAnswer);
+    for (const is_rsvp_enabled of [true, false]) {
+      events.s1 = { ...SERIES, is_rsvp_enabled };
+      const elements = await render("s1", SUNDAY);
+      const types = elements.map((e) => e.type);
+      expect(elements.find((e) => e.type === ErrorState)?.props).toEqual({ thing: "the event" });
+      for (const gone of [EventAnswer, AttendeeStrip, AddToCalendarButton]) expect(types).not.toContain(gone);
+    }
   });
 
-  it("shows no replies error when that read fails on a series that takes no replies", async () => {
-    events.s1 = { ...SERIES, is_rsvp_enabled: false };
-    edited = { data: null, error: FAILED };
-    const types = (await render("s1", SUNDAY)).map((e) => e.type);
-    expect(types).not.toContain(ErrorState);
-    expect(types).not.toContain(EventAnswer);
+  it("shows a date at the time the event has now, whatever time the link holds", async () => {
+    const link = new Date(Date.parse(SUNDAY) - 60000).toISOString();
+    const elements = await render("s1", link);
+    expect(elements.find((e) => e.type === AddToCalendarButton)?.props).toMatchObject({ startTime: SUNDAY });
   });
 });
 
@@ -1135,6 +1137,21 @@ describe("EventDetailPage of a cancelled event", () => {
     expect(elements.find((e) => e.type === EventAnswer)?.props).toMatchObject({ everyDate: null });
     expect(editOf(elements)).toBeFalsy();
     await expect(render("s1")).rejects.toThrow("redirect /g/g1/calendar/s1?occurrence=");
+  });
+
+  it("opens the next date from a link that names none, once a first date that was cancelled too has passed", async () => {
+    const first = new Date(Date.now() - 2 * DAY).toISOString();
+    events.s1 = { ...SERIES, start_time: first, ...WHOLE, event_cancelled_at: new Date(Date.now() - 3 * DAY).toISOString() };
+    const next = addRecurrenceInterval(first, "weekly", 1, "America/New_York");
+    await expect(render("s1")).rejects.toThrow(`redirect /g/g1/calendar/s1?occurrence=${encodeURIComponent(next)}`);
+  });
+
+  it("goes by the date's own start, not the time in a link made before the event moved", async () => {
+    // Cancelled an hour before it starts, and the link is from when it started two hours before that.
+    const day = dayKey(new Date(Date.now() - 2 * DAY).toISOString(), "America/New_York");
+    const noon = Date.parse(`${day}T17:00:00.000Z`);
+    events.s1 = { ...SERIES, start_time: new Date(noon).toISOString(), ...WHOLE, event_cancelled_at: new Date(noon - 3600000).toISOString() };
+    expect(blockOf(await render("s1", new Date(noon - 3 * 3600000).toISOString()))).toMatchObject({ subject: { target: "series" } });
   });
 
   it("tells someone who removed it, by the event or by the date", async () => {

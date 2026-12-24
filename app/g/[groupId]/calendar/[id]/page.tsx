@@ -73,7 +73,7 @@ import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { getEventChatOpen } from "@/lib/messages/web";
-import { seriesHeldOn } from "@/lib/events/seriesDate";
+import { seriesDateOn } from "@/lib/events/seriesDate";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -236,8 +236,23 @@ export default async function EventDetailPage({
         .order("id")
         .range(from, to),
     );
+    if (editedError) {
+      logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
+      // These rows say whether the date is on, so without them it can't be shown as on.
+      return (
+        <PageContainer size="wide">
+          <PageHeader
+            title={event.title}
+            subtitle={group.name}
+            backHref={groupPath(group.id, "/calendar")}
+            backLabel="Back to Calendar"
+          />
+          <ErrorState thing="the event" />
+        </PageContainer>
+      );
+    }
     const rows = (edited ?? []) as Event[];
-    if (!occurrence && event.event_cancelled_at && dateState(event, displayStartTime) === "on") {
+    if (!occurrence && event.event_cancelled_at) {
       const next = nextComingDate([event, ...rows], timeZone);
       if (next) redirect(next.series_id ? groupPath(group.id, `/calendar/${next.id}`) : occurrenceHref(group.id, event.id, next.start_time));
     }
@@ -256,12 +271,16 @@ export default async function EventDetailPage({
       const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
       redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
     }
-    if (editedError) {
-      logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
-      repliesFailed = event.is_rsvp_enabled;
-    } else if (!match && !seriesHeldOn(event, displayStartTime, timeZone)) {
-      if (dateAsked) notFound();
-      linkReply = null;
+    if (!match) {
+      const date = seriesDateOn(event, displayStartTime, timeZone);
+      if (date) {
+        // A link keeps the time it was made with; the event may have moved since.
+        displayStartTime = date.start_time;
+        displayEndTime = date.end_time;
+      } else {
+        if (dateAsked) notFound();
+        linkReply = null;
+      }
     }
   }
 

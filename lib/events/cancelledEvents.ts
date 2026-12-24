@@ -6,9 +6,17 @@ import { createClient } from "@/lib/supabase/server";
 /** What the signed-in person can still restore, in one group or in all of theirs; null when it couldn't be read. */
 export async function getCancelledEvents(groupId?: string): Promise<CancelledEventRow[] | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("cancelled_events", groupId ? { _group_id: groupId } : {});
+  const { data, error } = await fetchAll((from, to) =>
+    supabase
+      .rpc("cancelled_events", groupId ? { _group_id: groupId } : {})
+      .order("starts_at")
+      .order("title")
+      .order("event_id")
+      .order("occurrence_date")
+      .range(from, to),
+  );
   if (error) logError("Failed to load the cancelled events", error);
-  return error ? null : (data as CancelledEventRow[]);
+  return data as CancelledEventRow[] | null;
 }
 
 /**

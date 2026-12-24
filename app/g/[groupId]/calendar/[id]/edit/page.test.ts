@@ -192,8 +192,34 @@ describe("what the edit page can cancel", () => {
     await expect(render(NEXT)).rejects.toThrow(`redirect /g/g1/calendar/${EVENT.id}?occurrence=${encodeURIComponent(NEXT)}`);
   });
 
-  it("finds no deleted date to edit", async () => {
+  it("finds no deleted date to edit, by its own link or its series'", async () => {
     event = { ...moved, is_cancelled: true };
     await expect(render()).rejects.toThrow("notFound");
+    dates = [SERIES, event];
+    event = SERIES;
+    await expect(render(NEXT)).rejects.toThrow("notFound");
+  });
+
+  it("goes by a moved date's own start when it is opened by its series", async () => {
+    event = SERIES;
+    dates = [SERIES, moved];
+    await render(NEXT);
+    expect(choices()).toMatchObject({ date: "2099-03-08", dateLabel: "Monday, March 9", targets: ["date", "series"] });
+    dates = [SERIES, { ...moved, start_time: "2020-01-01T14:00:00Z" }];
+    await render(NEXT);
+    expect(choices().targets).toEqual(["series"]);
+  });
+
+  it("goes by the date's time now, not the one in a link made before the event moved", async () => {
+    // The link says two hours ago, and the event now starts in an hour.
+    vi.useFakeTimers({ now: new Date("2099-03-08T15:00:00Z"), toFake: ["Date"] });
+    try {
+      event = { ...SERIES, start_time: "2099-03-01T17:00:00Z" };
+      dates = [event];
+      await render("2099-03-08T13:00:00Z");
+      expect(choices().targets).toEqual(["date", "series"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

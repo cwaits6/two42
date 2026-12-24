@@ -1,5 +1,9 @@
 // The check just before a reminder for an event's date goes out: a host can
-// cancel the date after the job read it.
+// cancel the date after the job read it. A cancel in the moment between this
+// answer and the email or push service taking the message is not caught: that
+// would mean holding the event locked while the service answers.
+
+import { logError } from "./log.ts";
 
 type QueryError = { message: string } | null;
 
@@ -26,6 +30,7 @@ export async function eventDateIsOn(
     _event_id: eventId,
     _occurrence_date: occurrenceDate,
   });
+  if (error) logError("event_date_is_on failed", error, { ids: { org: orgId, event: eventId } });
   if (error) throw new Error(`event_date_is_on failed: ${error.message}`);
   return data === true;
 }

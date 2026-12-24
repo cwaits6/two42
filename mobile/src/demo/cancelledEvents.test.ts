@@ -1,7 +1,11 @@
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
+import type { EventAccess } from "@/data/eventHosts";
+import type { Event, Viewer } from "@/data/types";
 import { dateState, type CancelTarget } from "@/shared/cancelled";
 import { replyKey } from "@/shared/replies";
 
 import { createDemoBackend } from "./backend";
+import { createDemoCancelledEvents } from "./cancelledEvents";
 import { SEED_PASSWORD } from "./seedPeople";
 
 const GAME_NIGHT = "e0000000-0000-0000-0000-000000000010";
@@ -29,6 +33,18 @@ describe("the demo's cancelled events", () => {
     expect((await backend.changeCancelled(viewer, "remove", of)).ok).toBe(true);
     expect((await backend.upcomingEvents(viewer, group.groupId)).some((e) => e.title === "Game Night")).toBe(false);
     expect((await backend.event(viewer, group.groupId, GAME_NIGHT, null))?.removed).toBe(true);
+  });
+
+  it("keep the cancelled dates of two repeating events on one day apart", async () => {
+    const weekly = (id: string) =>
+      ({ ...NOT_CANCELLED, id, group_id: "g1", title: id, start_time: "2099-03-01T15:00:00.000Z", end_time: null, series_id: null, recurrence_frequency: "weekly", recurrence_interval: 1 }) as Event;
+    const events = [weekly("e0000000-0000-0000-0000-000000000001"), weekly("e1000000-0000-4000-8000-000000000001")];
+    const { backend } = createDemoCancelledEvents({ events, zone: "America/New_York", access: async () => ({ canEdit: true }) as EventAccess, groupIds: () => ["g1"] });
+    for (const { id } of events.slice()) {
+      expect(await backend.changeCancelled({ userId: "u1" } as Viewer, "cancel", { eventId: id, date: "2099-03-08", target: "date" })).toEqual({ ok: true });
+    }
+    expect(events).toHaveLength(4);
+    expect(new Set(events.map((e) => e.id)).size).toBe(4);
   });
 
   it.each<[CancelTarget]>([["date"], ["series"]])("cancel and restore a repeating event by %s, with its answers", async (target) => {

@@ -13,6 +13,7 @@ import { orgTimeZoneById } from "@/lib/time/orgZone";
 import { calendarSharingByGroup, keepOutFor } from "@/lib/calendar/keepOut";
 import type { SharingColumns } from "@/lib/calendar/sharing";
 import { logError } from "@/lib/log";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 
 export async function GET(
   request: Request,
@@ -161,12 +162,16 @@ export async function GET(
 
   // The owner's own removals only. The subscription stays valid and empty, and
   // fills again after a restore.
-  const { data: removals, error: removalsError } = await supabase
-    .from("event_removals")
-    .select("event_id, occurrence_date")
-    .eq("org_id", sub.org_id)
-    .eq("profile_id", sub.user_id)
-    .eq("event_id", typedEvent.series_id ?? typedEvent.id);
+  const { data: removals, error: removalsError } = await fetchAll((from, to) =>
+    supabase
+      .from("event_removals")
+      .select("event_id, occurrence_date")
+      .eq("org_id", sub.org_id)
+      .eq("profile_id", sub.user_id)
+      .eq("event_id", typedEvent.series_id ?? typedEvent.id)
+      .order("id")
+      .range(from, to)
+  );
   if (removalsError) {
     logError("Failed to fetch the owner's removals for event ICS", removalsError, { route: "/api/events/[id]/ics" });
     return new Response("Something went wrong", { status: 500 });
@@ -178,16 +183,20 @@ export async function GET(
   const cancelled = { cancelled: true };
   let entries = withoutRemoved(
     isShown(typedEvent, typedEvent.start_time, cancelled) ? [typedEvent] : [],
-    removals,
+    removals ?? [],
     timeZone
   ).map((shown) => ({ event: shown, uid: shown.id }));
   if (!typedEvent.series_id && typedEvent.recurrence_frequency) {
-    const { data: exceptions, error: exceptionsError } = await supabase
-      .from("events")
-      .select("*")
-      .eq("series_id", typedEvent.id)
-      .eq("org_id", sub.org_id)
-      .eq("group_id", typedEvent.group_id);
+    const { data: exceptions, error: exceptionsError } = await fetchAll((from, to) =>
+      supabase
+        .from("events")
+        .select("*")
+        .eq("series_id", typedEvent.id)
+        .eq("org_id", sub.org_id)
+        .eq("group_id", typedEvent.group_id)
+        .order("id")
+        .range(from, to)
+    );
     if (exceptionsError) {
       logError(
         "Failed to fetch moved and deleted dates for event ICS",
@@ -202,7 +211,7 @@ export async function GET(
       timeZone,
       start,
       end,
-      removals
+      removals ?? []
     );
   }
 

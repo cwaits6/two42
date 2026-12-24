@@ -33,6 +33,11 @@ describe("the date an event's page shows", () => {
     expect(eventDate(series, [cancelledDate(NOV_3)], null, ZONE, NOW)?.start_time).toBe(NOV_10);
   });
 
+  it("is the next one by the time it shows, not by the day it was moved from", () => {
+    const later = own(NOV_3, { start_time: "2026-11-20T00:00:00.000Z" });
+    expect(eventDate(series, [later], null, ZONE, NOW)?.start_time).toBe(NOV_10);
+  });
+
   it("names a cancelled date by its series, marked", () => {
     expect(eventDate(series, [cancelledDate(NOV_10)], NOV_10, ZONE, NOW)).toMatchObject({
       id: "s1",
@@ -68,6 +73,10 @@ describe("whether an event has a date to come", () => {
   it("goes by a moved date's own start", () => {
     const moved = own(NOV_3, { start_time: "2026-11-03T13:00:00.000Z" });
     expect(hasDateToCome(ending, [moved], ZONE, NOW)).toBe(false);
+  });
+
+  it("finds the next date of an event that repeats every few years", () => {
+    expect(hasDateToCome({ ...series, recurrence_frequency: "yearly", recurrence_interval: 3 }, [], ZONE, NOW)).toBe(true);
   });
 
   it("still finds one after the four weeks of a cancelled event", () => {
