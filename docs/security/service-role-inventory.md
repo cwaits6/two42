@@ -863,7 +863,7 @@ account linking, account deletion and scheduled jobs suites.
 ## Event notice claim — service-key only, SECURITY INVOKER
 
 `event_notice_claim(_org_id, _event_id, _occurrence_date, _edited_id, _remind,
-_ask, _after, _limit)` (`20261231200000_requests_to_answer.sql`) is what the
+_ask, _after, _limit)` (`20261231210000_requests_to_answer.sql`) is what the
 `send-event-reminders` job calls for each date due, a page at a time, before it
 pushes or mails anyone. It starts the pass for that date when it has none,
 fixing who is told and what, then claims the unsettled rows atomically and
@@ -1969,7 +1969,7 @@ is one phone that another person signed in on: it moves to the caller's person
 and org, and its `messages` switch goes back on. A new or moved phone takes
 `event_reminders` and `announcements` from the person's own
 `notification_choices`, and registering clears `is_paused` (the current body is
-in `20261231200000_requests_to_answer.sql`).
+in `20261231210000_requests_to_answer.sql`).
 `unregister_push_device`
 deletes only a row carrying the caller's own `profile_id` and org.
 `search_path = ''`; EXECUTE revoked from `public, anon` and granted to

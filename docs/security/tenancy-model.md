@@ -637,7 +637,7 @@ the cascade.
 
 `event_reminder_passes` and `event_reminder_sends`
 (`20261117000000_event_reminder_choices.sql`, widened in
-`20261231200000_requests_to_answer.sql`) record which date of which event had
+`20261231210000_requests_to_answer.sql`) record which date of which event had
 its messages handled, and which person's was claimed and settled. `kind` is in
 every key: `reminder` is the pass before the event, `request` the one before a
 reply-by date. They are built like the serving pair above: `org_id` with the
@@ -655,7 +655,7 @@ grants, the claim, the cascades and the cut-over.
 
 ### Notification choices
 
-`notification_choices` (`20261231200000_requests_to_answer.sql`) holds one row
+`notification_choices` (`20261231210000_requests_to_answer.sql`) holds one row
 for each profile: which event notices and announcements the person wants by
 push and by email. `org_id` has the fail-closed default, the isolation floor is
 restrictive, and the composite foreign key to `profiles` cascades. Its only
