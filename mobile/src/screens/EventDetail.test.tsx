@@ -890,6 +890,26 @@ describe("the hosts' notes", () => {
     expect(hostNotes).toHaveBeenCalledWith(viewer, { eventId: "potluck", date }, false);
   });
 
+  it("include those about the whole event only while a repeating event is open without a date", async () => {
+    const show = async (occurrence: string | null) => {
+      hostNotes.mockClear();
+      readEvent.mockReset();
+      readEvent.mockResolvedValue({ ...detail("yes"), event: { ...event, recurrence_frequency: "weekly" } as Event });
+      const page = await render(
+        <GroupContext.Provider value={{ viewer, group }}>
+          <EventDetail eventId="potluck" occurrence={occurrence} />
+        </GroupContext.Provider>,
+      );
+      await screen.findByText("Potluck Dinner");
+      await act(async () => {});
+      const asked = hostNotes.mock.calls.map((call) => call[2]);
+      await page.unmount();
+      return asked;
+    };
+    expect(await show(null)).toEqual([true]);
+    expect(await show(event.start_time)).toEqual([false]);
+  });
+
   it("say when they couldn't be read, with the rest of the page still there", async () => {
     hostNotes.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([note]);
     await showIt(detail("yes"));

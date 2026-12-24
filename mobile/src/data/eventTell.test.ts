@@ -1,10 +1,11 @@
-import { STARTED_EDIT } from "@/shared/cancelled";
+import { CANCELLED_EDIT, STARTED_EDIT } from "@/shared/cancelled";
 
 import { ReadError } from "./backend";
 import { createSupabaseEventTell } from "./eventTell";
 import { ok, recordingClient, refused, respond, SIGN_IN_PAGE, type Answer } from "./testing/recordingClient";
 import type { Viewer } from "./types";
 
+jest.mock("expo-crypto", () => ({ randomUUID: () => "r2" }));
 jest.mock("@/config", () => ({ webUrl: (path: string) => `https://web.test${path}` }));
 const mockLog = jest.fn((..._args: unknown[]) => "ref-1");
 jest.mock("@/log", () => ({ logError: (...args: unknown[]) => mockLog(...args) }));
@@ -37,6 +38,26 @@ describe("whether to offer the choice", () => {
 
   it("is yes when the check fails", async () => {
     expect(await backendWith(refused).tellBackend.checkTell(viewer, question)).toBe("ask");
+  });
+});
+
+describe("one date saved without telling anyone", () => {
+  const saving = (answer: Answer) => {
+    const { client, rpcs } = recordingClient({}, { rpc: { event_act: answer } });
+    return { rpcs, saved: createSupabaseEventTell(client).saveEventDate(viewer, "s1", "2027-01-10", { title: "Study" }) };
+  };
+
+  it("goes to the database by its day, so a second try changes the row the first one made", async () => {
+    const { rpcs, saved } = saving(ok([]));
+    expect(await saved).toEqual({ ok: true });
+    expect(rpcs).toEqual([
+      ["event_act", { _action: "change", _event_id: "s1", _occurrence_date: "2027-01-10", _change: { title: "Study" }, _request_id: "r2", _tells: false }],
+    ]);
+  });
+
+  it("says why it was refused, and the plain line otherwise", async () => {
+    expect(await saving({ data: null, error: { code: "EC002" } } as Answer).saved).toEqual({ ok: false, message: CANCELLED_EDIT });
+    expect(await saving(refused).saved).toEqual({ ok: false, message: FAILED });
   });
 });
 

@@ -1,12 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "expo-crypto";
 
 import { logError } from "@/log";
+import type { EventUpdate } from "@/screens/calendar/eventFormRows";
 import { cancelRefusal } from "@/shared/cancelled";
+import { failureMessage } from "@/shared/errorCopy";
 import type { HostNote } from "@/shared/hostNotes";
 import type { ReplyKey } from "@/shared/replies";
 import { tellCheck, type Tell, type TellCheck, type TellQuestion } from "@/shared/tell";
 
-import { ReadError } from "./backend";
+import { ReadError, type WriteResult } from "./backend";
 import { callWeb, field, text, type WebAnswer } from "./householdWrites";
 import type { Viewer } from "./types";
 
@@ -24,6 +27,8 @@ export type EventTellBackend = {
   checkTell(viewer: Viewer, question: TellQuestion): Promise<TellCheck>;
   /** Does the action and tells people, all or nothing; `failed` is what to say when it wasn't done. */
   actAndTell(viewer: Viewer, question: TellQuestion, tell: Tell, failed: string): Promise<Acted>;
+  /** Saves one date of a series and tells nobody. A date that has a row already is changed, not added twice. */
+  saveEventDate(viewer: Viewer, eventId: string, date: string, change: EventUpdate): Promise<WriteResult>;
   /**
    * The hosts' notes the member was told of, newest first. `isWhole` is for a repeating event opened without
    * a date, which also shows those about the whole event. Throws ReadError when they couldn't be read.
@@ -68,6 +73,20 @@ export function createSupabaseEventTell(client: SupabaseClient): EventTellBacken
         ids: { event: eventId },
       });
       return { ok: false, message: cancelRefusal(code ?? undefined) ?? failed };
+    },
+
+    async saveEventDate(_viewer, eventId, date, change) {
+      const { error } = await client.rpc("event_act", {
+        _action: "change",
+        _event_id: eventId,
+        _occurrence_date: date,
+        _change: change,
+        _request_id: randomUUID(),
+        _tells: false,
+      });
+      if (!error) return { ok: true };
+      logError("Saving one date of an event failed", error, { route: ROUTE, step: "event_act", ids: { event: eventId } });
+      return { ok: false, message: cancelRefusal(error.code) ?? failureMessage("save this date") };
     },
 
     async hostNotes(_viewer, { eventId, date }, isWhole) {

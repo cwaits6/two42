@@ -336,7 +336,7 @@ describe("Edit event", () => {
       message: "You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date.",
       options: ["This date only", "Every date", "Cancel"],
     });
-    expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, expect.objectContaining({ title: "Study at the park", series_id: "s1", start_time: occurrence }));
+    expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, "s1", "2027-03-17", { title: "Study at the park", description: null, is_rsvp_enabled: true });
     expect(backend.saveEvent).not.toHaveBeenCalled();
     expect(mockBack).toHaveBeenCalled();
   });
@@ -354,12 +354,9 @@ describe("Edit event", () => {
     expect(backend.saveEventDate).toHaveBeenCalledTimes(1);
     expect(backend.saveEventDate).toHaveBeenCalledWith(
       viewer,
-      expect.objectContaining({
-        start_time: "2027-03-18T23:00:00.000Z",
-        end_time: "2027-03-19T00:30:00.000Z",
-        series_id: "s1",
-        series_occurrence_date: occurrence,
-      }),
+      "s1",
+      "2027-03-17",
+      expect.objectContaining({ start_time: "2027-03-18T23:00:00.000Z", end_time: "2027-03-19T00:30:00.000Z" }),
     );
     expect(backend.saveEvent).not.toHaveBeenCalled();
   });
@@ -392,7 +389,7 @@ describe("Edit event", () => {
     expect(sheet.mock.calls[0][0].message).toMatch(
       / Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
     );
-    expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("ask_head_counts");
+    expect(jest.mocked(backend.saveEventDate).mock.calls[0][3]).not.toHaveProperty("ask_head_counts");
     expect(backend.saveEvent).not.toHaveBeenCalled();
   });
 
@@ -500,6 +497,7 @@ describe("Questions and food needs", () => {
   });
 
   it("sends an undone question again after the questions saved and the event did not", async () => {
+    jest.mocked(backend.checkTell).mockResolvedValue("nobody");
     await editing([meal]);
     jest.mocked(backend.saveEvent).mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
     await press("Add question");
@@ -599,7 +597,7 @@ describe("Let the group see who's coming", () => {
     await fireEvent(field()!, "valueChange", false);
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toContain("who can see who’s coming");
-    expect(jest.mocked(backend.saveEventDate).mock.calls[0][1]).not.toHaveProperty("show_attendee_list");
+    expect(jest.mocked(backend.saveEventDate).mock.calls[0][3]).not.toHaveProperty("show_attendee_list");
   });
 });
 
@@ -1004,6 +1002,8 @@ describe("Telling people about a change", () => {
 
   it("asks before anything is saved, and closing the question keeps the form", async () => {
     await change();
+    await fireEvent.press(screen.getByLabelText("Add question"));
+    await fireEvent.changeText(screen.getByTestId("question-1-prompt"), "Bringing?");
     await save();
     expect(screen.getByText("Tell people about this change?")).toBeTruthy();
     expect(screen.getByTestId("tell-switch").props.value).toBe(true);
@@ -1072,7 +1072,7 @@ describe("Telling people about a change", () => {
     await pressSheet("tell-confirm");
     const [, question] = jest.mocked(backend.actAndTell).mock.calls[0];
     expect(question).toMatchObject({ action: "change", eventId: "s1", date: "2027-03-17" });
-    expect(Object.keys(question.change!).sort()).toEqual(["description", "end_time", "is_rsvp_enabled", "location", "start_time", "title"]);
+    expect(Object.keys(question.change!).sort()).toEqual(["description", "is_rsvp_enabled", "location", "title"]);
     expect(backend.saveEventDate).not.toHaveBeenCalled();
   });
 
@@ -1085,6 +1085,21 @@ describe("Telling people about a change", () => {
     await pressSheet("tell-confirm");
     const ids = jest.mocked(backend.actAndTell).mock.calls.map((call) => call[2].requestId);
     expect(ids[0]).toBe(ids[1]);
+  });
+
+  it("asks again and sends everything after a save that may have landed, though the form is back as it was", async () => {
+    jest.mocked(backend.actAndTell).mockResolvedValue({ ok: false, message: "Couldn't save this date. Try again." });
+    chooseFromSheet("This date only");
+    await change("s1");
+    await save();
+    await pressSheet("tell-confirm");
+    await pressSheet("tell-keep");
+    await fireEvent.changeText(screen.getByTestId("event-location"), "");
+    jest.mocked(backend.checkTell).mockResolvedValue("nobody");
+    await save();
+    const all = expect.objectContaining({ location: null, start_time: occurrence, end_time: "2027-03-18T02:30:00.000Z" });
+    expect(backend.checkTell).toHaveBeenLastCalledWith(viewer, { action: "change", eventId: "s1", date: "2027-03-17", change: all });
+    expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, "s1", "2027-03-17", all);
   });
 
   it("goes back to the form with the reason when the event was cancelled since", async () => {

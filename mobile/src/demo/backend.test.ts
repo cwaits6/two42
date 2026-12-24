@@ -2,6 +2,7 @@ import { buildGroupHome } from "@/screens/home/groupHome";
 import { readFileSync } from "node:fs";
 
 import { lessonPage, library, recording } from "@/screens/lessonLibrary";
+import { replyKey } from "@/shared/replies";
 
 import { createDemoBackend } from "./backend";
 import { DEMO_HIDDEN_PERSON, DEMO_UNAVAILABLE_GRADE } from "./directoryExtras";
@@ -417,14 +418,17 @@ describe("demo calendar", () => {
   });
 
   it("opens a date saved on its own at its new time, with the answer given before it moved", async () => {
-    const { backend, viewer } = await signIn("henry.mockingham@example.test");
-    const [group] = await backend.memberships(viewer);
-    const MEETING = "e0000000-0000-0000-0000-000000000001";
-    const date = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.id === MEETING)[1];
+    const { backend, viewer } = await signIn("zoe.dummyfield@example.test");
+    const group = (await backend.memberships(viewer)).find((g) => g.isLeader)!;
+    const date = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.title === "Sunday Class")[1];
+    const MEETING = date.id;
     await backend.setReply(viewer, date, "maybe");
     const [start, end] = [24, 25].map((hours) => new Date(Date.parse(date.start_time) + hours * 60 * 60 * 1000).toISOString());
-    const row = { title: date.title, group_id: group.groupId, start_time: start, end_time: end, series_id: MEETING, series_occurrence_date: date.start_time };
-    await backend.saveEventDate(viewer, row as Parameters<typeof backend.saveEventDate>[1]);
+    const day = replyKey(date, viewer.timeZone).date;
+    // The second save changes the date's row, and leaves what it doesn't name.
+    expect(await backend.saveEventDate(viewer, MEETING, day, { start_time: start, end_time: end })).toEqual({ ok: true });
+    expect(await backend.saveEventDate(viewer, MEETING, day, { location: "Library" })).toEqual({ ok: true });
+    expect((await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.series_id === MEETING)).toHaveLength(1);
 
     const detail = await backend.event(viewer, group.groupId, MEETING, date.start_time);
     expect(detail).toMatchObject({ event: { start_time: start, end_time: end, series_id: MEETING }, replies: { mine: "maybe" } });

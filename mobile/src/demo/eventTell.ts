@@ -4,14 +4,16 @@ import type { WriteResult } from "@/data/backend";
 import { NOT_CANCELLED, type CancelledEventsBackend } from "@/data/cancelledEvents";
 import type { EventAccess } from "@/data/eventHosts";
 import type { EventTellBackend } from "@/data/eventTell";
-import type { EventWritesBackend } from "@/data/eventWrites";
 import type { Event, Viewer } from "@/data/types";
 import { cancelledDateRow, type EventUpdate } from "@/screens/calendar/eventFormRows";
 import { dateState } from "@/shared/cancelled";
+import { failureMessage } from "@/shared/errorCopy";
 import type { NameParts } from "@/shared/names";
 import { expandOccurrences, occurrenceEndTime } from "@/shared/recurrence";
 import { needsQuestion, type TellQuestion } from "@/shared/tell";
 import { dayKey } from "@/shared/zone";
+
+import type { DemoEventWrites } from "./eventWrites";
 
 /** What a host wrote, and who was told: `date` is null when it was about the whole event. */
 export type DemoNote = { eventId: string; date: string | null; by: string; readers: ReadonlySet<string>; note: string; toldAt: string };
@@ -33,7 +35,7 @@ export function createDemoEventTell({
   events: Event[];
   zone: string;
   access: (viewer: Viewer, groupId: string, eventId: string) => Promise<EventAccess>;
-  writes: EventWritesBackend;
+  writes: DemoEventWrites;
   cancels: Pick<CancelledEventsBackend, "changeCancelled">;
   /** The people with an account who are Going, waiting or Maybe on a date. */
   answered: (date: Event) => readonly string[];
@@ -85,7 +87,7 @@ export function createDemoEventTell({
     const [shown] = day ? datesOf(root, day) : [];
     if (!shown) return { ok: false, message: "" };
     if (action === "delete") return writes.cancelEventDate(viewer, cancelledDateRow(root, shown.start_time));
-    return writes.saveEventDate(viewer, {
+    return writes.addEventDate({
       title: root.title,
       description: root.description,
       location: root.location,
@@ -123,6 +125,11 @@ export function createDemoEventTell({
         notes.push({ eventId: of.root.id, date: of.day, by: viewer.userId, readers, note: tell.note, toldAt: new Date().toISOString() });
       }
       return { ok: true, missed: false };
+    },
+
+    async saveEventDate(viewer, eventId, date, change) {
+      const done = await act(viewer, { action: "change", eventId, date, change });
+      return done.ok ? done : { ok: false, message: done.message || failureMessage("save this date") };
     },
 
     async hostNotes(viewer, { eventId, date }) {

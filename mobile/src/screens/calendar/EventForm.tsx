@@ -43,7 +43,7 @@ import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
   chatForm,
-  dateOnlyRow,
+  dateOnlyUpdate,
   editEventErrors,
   editEventValues,
   END_MODE_LABELS,
@@ -78,7 +78,7 @@ type Plan = {
   /** What failed, in the words of failureMessage(). */
   failed: string;
   /** Saves it and tells nobody. */
-  silently: () => Promise<WriteResult>;
+  silently: (change: EventUpdate) => Promise<WriteResult>;
 };
 
 const NO_QUESTIONS: EventQuestionsRead = { asked: [], answeredIds: [] };
@@ -256,6 +256,8 @@ function EventFormBody({
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A failed save may still have landed, so what the form no longer changes from how it loaded is sent too.
+  const [mayBeSaved, setMayBeSaved] = useState(false);
   const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
@@ -381,10 +383,14 @@ function EventFormBody({
     if (!event) return;
     setSaving(true);
     setFailure(null);
-    const question: TellQuestion = { action: "change", eventId: event.id, date: plan.date, change: plan.change };
-    if (!needsQuestion(plan.before, plan.change) || (await backend.checkTell(viewer, question)) !== "ask") {
+    const { start_time, end_time, location } = plan.before;
+    const change: EventUpdate = mayBeSaved ? { start_time, end_time, location, ...plan.change } : plan.change;
+    const question: TellQuestion = { action: "change", eventId: event.id, date: plan.date, change };
+    if (!(mayBeSaved || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
       const refusal = plan.asksQuestions ? await saveQuestions() : null;
-      await finish(refusal ?? (await plan.silently()));
+      const result = refusal ?? (await plan.silently(change));
+      if (!refusal) setMayBeSaved(!result.ok);
+      await finish(result);
       return;
     }
     setSaving(false);
@@ -399,7 +405,8 @@ function EventFormBody({
         setFailure(null);
         const failed = failureMessage(plan.failed);
         const refusal = plan.asksQuestions ? await saveQuestions() : null;
-        const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently());
+        const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
+        if (!refusal) setMayBeSaved(!result.ok);
         // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
         if (!result.ok) return result.message === failed && !(refusal && refusal.stale) ? { failure: failed } : { after: () => setFailure(result.message) };
         if (!("missed" in result && result.missed)) return { after: close };
@@ -422,21 +429,20 @@ function EventFormBody({
       change,
       asksQuestions: true,
       failed: "save the event",
-      silently: () => backend.saveEvent(viewer, group.groupId, event.id, change),
+      silently: (saved) => backend.saveEvent(viewer, group.groupId, event.id, saved),
     });
   }
 
   async function saveDate() {
     if (!event || !occurrence) return;
-    const row = dateOnlyRow(event, occurrence, values, group.groupId, zone);
-    const { title, description, location, start_time, end_time, is_rsvp_enabled } = row;
+    const date = dayKey(occurrence, zone);
     await submit({
-      date: dayKey(occurrence, zone),
+      date,
       before: { start_time: occurrence, end_time: occurrenceEndTime(event, occurrence), location: event.location },
-      change: { title, description, location, start_time, end_time, is_rsvp_enabled },
+      change: dateOnlyUpdate(event, occurrence, values, zone),
       asksQuestions: false,
       failed: "save this date",
-      silently: () => backend.saveEventDate(viewer, row),
+      silently: (change) => backend.saveEventDate(viewer, event.id, date, change),
     });
   }
 

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
-import type { CancelledDateRow, DateOnlyRow, EventUpdate, NewEvent } from "@/screens/calendar/eventFormRows";
+import type { CancelledDateRow, EventUpdate, NewEvent } from "@/screens/calendar/eventFormRows";
 import { cancelRefusal } from "@/shared/cancelled";
 import { groupSharing, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
@@ -55,8 +55,6 @@ export type EventWritesBackend = {
   deleteEventQuestion(viewer: Viewer, eventId: string, questionId: string): Promise<WriteResult>;
   /** Saves a one-off, every date of a series, or a date already moved on its own. */
   saveEvent(viewer: Viewer, groupId: string, eventId: string, update: EventUpdate): Promise<WriteResult>;
-  /** Saves one date of a series as a row of its own. */
-  saveEventDate(viewer: Viewer, row: DateOnlyRow): Promise<WriteResult>;
   /** Deletes one date of a series. */
   cancelEventDate(viewer: Viewer, row: CancelledDateRow): Promise<WriteResult>;
   /** Deletes a date already moved on its own, keeping it out of its series as a cancelled row. */
@@ -229,14 +227,6 @@ export async function saveEvent(
   return cancelled ? { ok: false, message: cancelled } : failure;
 }
 
-export async function saveEventDate(client: SupabaseClient, viewer: Viewer, row: DateOnlyRow): Promise<WriteResult> {
-  const written = await client
-    .from("events")
-    .insert({ ...row, created_by: viewer.userId })
-    .select("id");
-  return landed(written) ? { ok: true } : refused(written, "events", "save this date", { event: row.series_id });
-}
-
 export async function cancelEventDate(client: SupabaseClient, viewer: Viewer, row: CancelledDateRow): Promise<WriteResult> {
   const written = await client
     .from("events")
@@ -277,7 +267,6 @@ export function createSupabaseEventWrites(client: SupabaseClient): EventWritesBa
     saveEventQuestions: (_viewer, eventId, questions, stored) => saveEventQuestions(client, eventId, questions, stored),
     deleteEventQuestion: (viewer, eventId, questionId) => deleteEventQuestion(client, viewer, eventId, questionId),
     saveEvent: (viewer, groupId, eventId, update) => saveEvent(client, viewer, groupId, eventId, update),
-    saveEventDate: (viewer, row) => saveEventDate(client, viewer, row),
     cancelEventDate: (viewer, row) => cancelEventDate(client, viewer, row),
     cancelMovedDate: (viewer, groupId, eventId) => cancelMovedDate(client, viewer, groupId, eventId),
     deleteEvent: (viewer, groupId, eventId) => deleteEvent(client, viewer, groupId, eventId),
