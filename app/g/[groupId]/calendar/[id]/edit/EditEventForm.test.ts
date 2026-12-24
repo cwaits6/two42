@@ -34,7 +34,14 @@ let section: SectionProps | null = null;
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
 const { checkTell, actAndTell } = vi.hoisted(() => ({ checkTell: vi.fn(), actAndTell: vi.fn() }));
-vi.mock("@/lib/events/tellActions", () => ({ checkTell, actAndTell }));
+vi.mock("@/lib/events/tellActions", () => ({
+  checkTell,
+  actAndTell,
+  saveDateOnly: async (_client: unknown, id: string, date: string, change: object) => {
+    insert({ id, date, ...change });
+    return writeError ? { ok: false, code: writeError.code } : { ok: true };
+  },
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace, refresh }),
   useSearchParams: () => search,
@@ -42,7 +49,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (line: string) => said(line), info: vi.fn(), warning: (line: string) => warned(line) } }));
 vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
 vi.mock("@/components/events/LocationInput", () => ({
-  LocationInput: ({ id, name }: { id: string; name: string }) => createElement("input", { id, name }),
+  LocationInput: ({ id, name, value, onChange }: { id: string; name: string; value: string; onChange: (value: string) => void }) =>
+    createElement("input", { id, name, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),
 }));
 // The real field is a listbox jsdom cannot open; this stands in for a choice.
 vi.mock("@/components/events/ReminderField", () => ({
@@ -81,10 +89,6 @@ vi.mock("@/lib/supabase/client", () => {
           order.push("update");
           update(row);
           return chain;
-        },
-        insert: async (row: unknown) => {
-          insert(row);
-          return { error: writeError };
         },
         delete: () => {
           remove();
@@ -455,6 +459,34 @@ describe("EditEventForm asking whether to tell people", () => {
     expect(warned).toHaveBeenCalledWith("Saved, but some people weren't told.");
   });
 
+  it("leaves out a location nobody changed, so another host's stays", async () => {
+    const { container, submit } = await mount({ ...event, location: "Hall " } as Event);
+    await set(container, "title", "Supper outside");
+    await submit();
+    expect(checkTell).not.toHaveBeenCalled();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("location");
+    await set(container, "location", "");
+    await submit();
+    expect(checkTell.mock.calls[0][1].change).toMatchObject({ location: null });
+  });
+
+  it("asks again and sends everything after a save that may have landed, though the form is back as it was", async () => {
+    const { container, submit } = await mount({ ...series, location: "Hall" } as Event);
+    await pickScope(container, "This date only");
+    await set(container, "location", "Park");
+    await submit();
+    actAndTell.mockResolvedValue({ ok: false });
+    await press("Save changes");
+    await press("Keep editing");
+    await set(container, "location", "Hall");
+    checkTell.mockResolvedValue("nobody");
+    await submit();
+    expect(checkTell).toHaveBeenCalledTimes(2);
+    expect(insert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "e1", date: "2027-03-17", location: "Hall", start_time: "2027-03-18T00:00:00.000Z", end_time: "2027-03-18T01:00:00.000Z" }),
+    );
+  });
+
   it("saves as before with the choice off", async () => {
     const { container, submit } = await mount(series);
     await set(container, "start_time", "2027-03-17T18:00");
@@ -529,8 +561,8 @@ describe("EditEventForm on this date only", () => {
     expect(saved()).toMatchObject({
       start_time: "2027-03-17T23:00:00.000Z",
       end_time: "2027-03-18T00:30:00.000Z",
-      series_id: "e1",
-      series_occurrence_date: date,
+      id: "e1",
+      date: "2027-03-17",
     });
   });
 
@@ -541,21 +573,21 @@ describe("EditEventForm on this date only", () => {
     expect(saved()).toMatchObject({
       start_time: "2027-03-18T23:00:00.000Z",
       end_time: "2027-03-19T00:00:00.000Z",
-      series_occurrence_date: date,
+      date: "2027-03-17",
     });
   });
 
-  it("keeps both times when only the title changes", async () => {
-    const { set, submit } = await open();
+  it("leaves the times and the location out when only the title changes", async () => {
+    const { set, submit } = await open({ ...series, location: "Hall" } as Event);
     await set("title", "Supper outside");
     await submit();
-    expect(saved()).toMatchObject({ title: "Supper outside", start_time: date, end_time: "2027-03-18T01:00:00.000Z" });
+    expect(saved()).toEqual({ id: "e1", date: "2027-03-17", title: "Supper outside", description: null, is_rsvp_enabled: false });
   });
 
   it("keeps a date without an end time that way", async () => {
     const { submit } = await open({ ...series, end_time: null });
     await submit();
-    expect(saved()).toMatchObject({ start_time: date, end_time: null });
+    expect(saved()).not.toHaveProperty("end_time");
   });
 
   it("never saves the end it suggested for a date with no later end of its own", async () => {
@@ -563,7 +595,7 @@ describe("EditEventForm on this date only", () => {
     expect(container.querySelector<HTMLInputElement>("#end_time")!.value).toBe("2027-03-17T20:00");
     await set("title", "Supper outside");
     await submit();
-    expect(saved()).toMatchObject({ start_time: date, end_time: date });
+    expect(saved()).not.toHaveProperty("end_time");
   });
 
   it("saves no end time once it is emptied", async () => {

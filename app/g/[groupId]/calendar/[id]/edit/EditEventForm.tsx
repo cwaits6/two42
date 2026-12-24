@@ -47,7 +47,7 @@ import { failureMessage } from "@/lib/errorCopy";
 import type { HeadCountSettings } from "@/lib/events/headCounts";
 import { CANCELLED_EDIT, cancelRefusal, dateState, isCancelledDate, STARTED_EDIT } from "@/lib/events/cancelled";
 import { needsQuestion, SAVED_NOT_ALL_TOLD, type Tell } from "@/lib/events/tell";
-import { actAndTell, checkTell } from "@/lib/events/tellActions";
+import { actAndTell, checkTell, saveDateOnly } from "@/lib/events/tellActions";
 import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { occurrenceEndTime } from "@/lib/recurrence";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
@@ -162,7 +162,8 @@ export function EditEventForm({
     ask_childcare: event.ask_childcare ?? false,
   });
   const [spots, setSpots] = useState(() => spotDraftOf(event, timeZone));
-  const [location, setLocation] = useState(event.location ?? "");
+  const [loadedLocation] = useState(event.location ?? "");
+  const [location, setLocation] = useState(loadedLocation);
   const [startTime, setStartTime] = useState(loaded.start);
   const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
   const [endTime, setEndTime] = useState(shownEnd);
@@ -192,6 +193,8 @@ export function EditEventForm({
   const [startedFrom, setStartedFrom] = useState<readonly EventQuestion[]>(storedQuestions?.asked ?? []);
   // A failed save may still have landed, so the next one sends the questions even if they look unchanged.
   const [unsure, setUnsure] = useState(false);
+  // The same for the event itself: what the form no longer changes from how it loaded may be stored all the same.
+  const [mayBeSaved, setMayBeSaved] = useState(false);
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(event.ask_food_needs ?? false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   // A refused save means the questions changed since they were read, so the
@@ -332,7 +335,14 @@ export function EditEventForm({
     const title = formData.get("title") as string;
     const description = (formData.get("description") as string) || null;
 
-    const both = { title, description, location: nextLocation || null, is_rsvp_enabled: isRsvpEnabled };
+    const place = nextLocation || null;
+    const both = {
+      title,
+      description,
+      // Left out when it wasn't changed, as the times are: another host may have changed it since.
+      ...(nextLocation !== loadedLocation.trim() ? { location: place } : {}),
+      is_rsvp_enabled: isRsvpEnabled,
+    };
     let save: Save;
     let before = { start_time: event.start_time, end_time: event.end_time, location: event.location };
     if (isSingleOccurrenceEdit && occurrenceISO) {
@@ -379,8 +389,9 @@ export function EditEventForm({
       };
     }
 
+    if (mayBeSaved) save.change = { ...before, location: place, ...save.change };
     const question = { action: "change" as const, eventId, date: save.date, change: save.change };
-    if (needsQuestion(before, save.change) && (await checkTell(supabase, question)) === "ask") {
+    if ((mayBeSaved || needsQuestion(before, save.change)) && (await checkTell(supabase, question)) === "ask") {
       setLoading(false);
       setAsking({ save, requestId: crypto.randomUUID() });
       setIsAsking(true);
@@ -401,31 +412,14 @@ export function EditEventForm({
     if (failedQuestions) return failed(failedQuestions.code);
 
     let missed = false;
+    setMayBeSaved(true);
     if (tell) {
       const done = await actAndTell({ action: "change", eventId, date: save.date, change: save.change }, tell);
       if (!done.ok) return failed(done.code);
       missed = done.missed;
-    } else if (save.date && occurrenceISO) {
-      // A one-off exception row for just this occurrence. The anchor is
-      // untouched; expandOccurrences skips this date. It inherits the
-      // anchor's group and calendar.
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      const { error } = await supabase.from("events").insert({
-        ...(save.change as Pick<Event, "title" | "start_time">),
-        group_id: groupId,
-        calendar_id: event.calendar_id,
-        created_by: user?.id,
-        recurrence_frequency: null,
-        recurrence_interval: 1,
-        recurrence_end_mode: null,
-        recurrence_count: null,
-        recurrence_until: null,
-        series_id: eventId,
-        series_occurrence_date: new Date(occurrenceISO).toISOString(),
-      });
-      if (error) return failed(error.code);
+    } else if (save.date) {
+      const done = await saveDateOnly(supabase, eventId, save.date, save.change);
+      if (!done.ok) return failed(done.code);
     } else {
       // Edit all events in the series (or a one-off / exception event). A
       // zero-row match is a stale or cross-group id, not a success.
@@ -447,6 +441,7 @@ export function EditEventForm({
       }
     }
 
+    setMayBeSaved(false);
     setIsAsking(false);
     if (missed) toast.warning(SAVED_NOT_ALL_TOLD);
     else toast.success(save.date ? "Date saved." : "Event saved.");

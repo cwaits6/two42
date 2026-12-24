@@ -21,6 +21,26 @@ export async function checkTell(supabase: BrowserClient, { action, eventId, date
   return error ? "ask" : tellCheck(data);
 }
 
+/** Saves one date of a repeating event and tells nobody. In the database, so a date that has a row already is changed, not added twice. */
+export async function saveDateOnly(
+  supabase: BrowserClient,
+  eventId: string,
+  date: string,
+  change: Record<string, unknown>,
+): Promise<{ ok: true } | { ok: false; code?: string }> {
+  const { error } = await supabase.rpc("event_act", {
+    _action: "change",
+    _event_id: eventId,
+    _occurrence_date: date,
+    _change: change as Json,
+    _request_id: crypto.randomUUID(),
+    _tells: false,
+  });
+  if (!error) return { ok: true };
+  logError("Failed to save one date of an event", error, { step: "change", ids: { event: eventId } });
+  return { ok: false, code: error.code };
+}
+
 export type ActResult = { ok: true; missed: boolean } | { ok: false; code?: string };
 
 /** Does the action and tells people, all or nothing. */

@@ -47,6 +47,17 @@ describe("POST /api/events/[id]/act", () => {
     expect(h.after).toHaveBeenCalledTimes(1);
   });
 
+  it("follows up after it answers, for the phones that refuse the push late", async () => {
+    for (const followUp of [vi.fn(), vi.fn().mockRejectedValue(new Error("no"))]) {
+      h.after.mockClear();
+      h.send.mockResolvedValue({ missed: false, followUp });
+      expect((await post(change)).status).toBe(200);
+      expect(followUp).not.toHaveBeenCalled();
+      await expect(h.after.mock.calls[0][0]()).resolves.toBeUndefined();
+      expect(followUp).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("names one date by its day", async () => {
     await post({ action: "cancel", date: "2027-01-10", requestId: REQUEST });
     expect(acted()[0][1]).toEqual({ _action: "cancel", _event_id: EVENT, _occurrence_date: "2027-01-10", _request_id: REQUEST });

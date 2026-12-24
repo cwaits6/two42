@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { actAndTell, checkTell } from "@/lib/events/tellActions";
+import { actAndTell, checkTell, saveDateOnly } from "@/lib/events/tellActions";
 
 vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
@@ -18,6 +18,19 @@ describe("checkTell", () => {
   });
   it("offers the choice when the check fails", async () => {
     expect(await checkTell(client({ data: null, error: { code: "57014" } }).supabase, { action: "delete", eventId: "e1" })).toBe("ask");
+  });
+});
+
+describe("saveDateOnly", () => {
+  it("saves the date by its day and tells nobody", async () => {
+    const rpc = vi.fn(async () => ({ error: null as { code: string } | null }));
+    const save = () => saveDateOnly({ rpc } as unknown as Client, "s1", "2027-01-10", { title: "Study" });
+    expect(await save()).toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("event_act", {
+      _action: "change", _event_id: "s1", _occurrence_date: "2027-01-10", _change: { title: "Study" }, _request_id: expect.any(String), _tells: false,
+    });
+    rpc.mockResolvedValue({ error: { code: "EC002" } });
+    expect(await save()).toEqual({ ok: false, code: "EC002" });
   });
 });
 
