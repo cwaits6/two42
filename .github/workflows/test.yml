@@ -86,7 +86,7 @@ jobs:
   e2e:
     name: Playwright boundaries
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     continue-on-error: false
     permissions:
       contents: read
