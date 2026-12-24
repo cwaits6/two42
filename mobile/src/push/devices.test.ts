@@ -44,15 +44,20 @@ describe("push devices", () => {
     expect(logError).toHaveBeenCalledTimes(2);
   });
 
-  it("reads this phone's switches by its push token, on unless turned off", async () => {
-    const fake = fakeDb(null, { event_reminders: false, announcements: null, messages: false });
-    expect(await createPushDevices(fake.db).settings("t")).toEqual({ event_reminders: false, announcements: true, messages: false });
-    expect(await createPushDevices(fakeDb(null, { event_reminders: true, announcements: true }).db).settings("t")).toEqual({
-      event_reminders: true,
-      announcements: true,
-      messages: true,
-    });
+  it("reads this phone's own switch by its push token, on unless turned off", async () => {
+    const fake = fakeDb(null, { messages: false });
+    expect(await createPushDevices(fake.db).settings("t")).toEqual({ messages: false });
+    expect(await createPushDevices(fakeDb(null, {}).db).settings("t")).toEqual({ messages: true });
     expect(fake.eqRead).toHaveBeenCalledWith("expo_push_token", "t");
+  });
+
+  it("pauses this phone's row, and says when the server didn't", async () => {
+    const paused = fakeDb(null, null, [{ expo_push_token: "t" }]);
+    expect(await createPushDevices(paused.db).pause("t")).toBe("ok");
+    expect(paused.update).toHaveBeenCalledWith({ is_paused: true });
+    expect(paused.eqUpdate).toHaveBeenCalledWith("expo_push_token", "t");
+    expect(await createPushDevices(fakeDb({ code: "PGRST205" }).db).pause("t")).toBe("unavailable");
+    expect(await createPushDevices(fakeDb({ code: "42501" }).db).pause("t")).toBe("failed");
   });
 
   it("has no switches while the table is missing", async () => {
@@ -63,7 +68,7 @@ describe("push devices", () => {
 
   it("saves the switches on this phone's row and reports a refusal", async () => {
     const saved = fakeDb(null, null, [{ expo_push_token: "t" }]);
-    const settings = { event_reminders: true, announcements: false, messages: false };
+    const settings = { messages: false };
     expect(await createPushDevices(saved.db).saveSettings("t", settings)).toEqual({ ok: true });
     expect(saved.update).toHaveBeenCalledWith(settings);
     expect(saved.eqUpdate).toHaveBeenCalledWith("expo_push_token", "t");

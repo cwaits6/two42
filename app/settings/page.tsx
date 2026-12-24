@@ -15,6 +15,9 @@ import { getOptionalUser } from "@/lib/supabase/current-user";
 import { NO_ROW } from "@/lib/landing";
 import { getPlatformAdmin } from "@/lib/platform/access";
 import { isMemberRole } from "@/lib/roles";
+import { logError } from "@/lib/log";
+import { NOTICE_COLUMNS, PROFILE_NOTICE_COLUMNS } from "@/lib/notifications/choices";
+import { ErrorState } from "@/components/states/ErrorState";
 import { pageTitle } from "@/lib/pageTitle";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -29,7 +32,7 @@ export default async function SettingsPage() {
 
   const { data: profile, error } = await supabase
     .from("profiles")
-    .select("role, email_announcements, email_group_announcements, email_event_reminders, email_supper_club")
+    .select(`role, ${PROFILE_NOTICE_COLUMNS}` as const)
     .eq("id", user.id)
     .single();
 
@@ -40,6 +43,11 @@ export default async function SettingsPage() {
     const isOperator = error?.code === NO_ROW && (await getPlatformAdmin()) !== null;
     if (!isOperator) redirect("/dashboard");
   }
+
+  const { data: choices, error: choicesError } = member
+    ? await supabase.from("notification_choices").select(NOTICE_COLUMNS).eq("profile_id", user.id).maybeSingle()
+    : { data: null, error: null };
+  if (member && !choices) logError("Failed to load the notification settings", choicesError ?? { code: "no_rows" });
 
   const orgId = member ? await resolveRequestOrgId(supabase, { label: "Settings blocked people" }) : null;
   const blocked = orgId ? await listBlockedPeople(supabase, orgId, user.id, await readHiddenPeople()) : null;
@@ -57,15 +65,19 @@ export default async function SettingsPage() {
         <SignInSecurityCard currentEmail={user.email ?? ""} />
         {member && (
           <>
-            <NotificationsCard
-              userId={user.id}
-              initial={{
-                email_group_announcements: member.email_group_announcements ?? true,
-                email_announcements: member.email_announcements ?? true,
-                email_event_reminders: member.email_event_reminders ?? true,
-                email_supper_club: member.email_supper_club ?? true,
-              }}
-            />
+            {choices ? (
+              <NotificationsCard
+                userId={user.id}
+                initial={{
+                  ...choices,
+                  email_group_announcements: member.email_group_announcements ?? true,
+                  email_announcements: member.email_announcements ?? true,
+                  email_supper_club: member.email_supper_club ?? true,
+                }}
+              />
+            ) : (
+              <ErrorState thing="your notification settings" className="py-8" />
+            )}
             <BlockedPeopleCard people={blocked} />
             <FeedbackCard />
             <YourDataCard />

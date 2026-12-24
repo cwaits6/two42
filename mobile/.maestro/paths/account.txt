@@ -1,3 +1,4 @@
 account|mobile/src/data/accountWrites*
 account|mobile/src/demo/account*
 account|mobile/src/app/(member)/profile/export-messages*
+account|mobile/src/shared/notificationChoices.ts

@@ -1,24 +1,24 @@
-// Settings for the demo backend: email switches, feedback, the data download and
+// Settings for the demo backend: notification choices, feedback, the data download and
 // account deletion. The demo build's web address is the live site, so nothing here
 // makes a request; deleting an account runs the demo's own deletion.
 import {
   FEEDBACK_EMPTY,
   FEEDBACK_MAX,
   reviewOf,
-  type EmailSettings,
   type FeedbackKind,
 } from "@/data/accountWrites";
 import type { Backend } from "@/data/backend";
 import type { HouseholdPerson } from "@/data/types";
 import { LAST_CHURCH_ADMIN_MESSAGE, type DeletionSummary } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
+import type { NoticeChoices } from "@/shared/notificationChoices";
 
 import type { DemoDeletionRoutine } from "./deletion";
 import type { DemoHousehold } from "./types";
 
 type DemoAccount = Pick<
   Backend,
-  "emailSettings" | "saveEmailSetting" | "sendFeedback" | "exportOwnData" | "deletionReview" | "deleteOwnAccount"
+  "noticeChoices" | "saveNoticeChoice" | "sendFeedback" | "exportOwnData" | "deletionReview" | "deleteOwnAccount"
 >;
 
 /** The signed-in demo person, as much of them as these calls read. */
@@ -32,10 +32,21 @@ export type DemoSelf = {
   admin: boolean;
 };
 
-const ALL_ON: EmailSettings = {
+/** What a new member starts with. */
+const STARTING: NoticeChoices = {
+  push_reminders: true,
+  email_reminders: false,
+  push_requests: true,
+  email_requests: false,
+  push_changes: true,
+  email_changes: true,
+  push_host_messages: true,
+  email_host_messages: true,
+  push_answers: true,
+  email_answers: false,
+  push_announcements: true,
   email_group_announcements: true,
   email_announcements: true,
-  email_event_reminders: true,
   email_supper_club: true,
 };
 
@@ -83,7 +94,7 @@ export function demoDeletionSummary(self: DemoSelf, world: DemoWorld): DeletionS
 }
 
 export function createDemoAccount(me: () => DemoSelf, world: DemoWorld, deletions?: DemoDeletionRoutine): DemoAccount {
-  const settings = new Map<string, EmailSettings>();
+  const settings = new Map<string, NoticeChoices>();
   const feedback: { personId: string | null; type: FeedbackKind; message: string; created_at: string }[] = [];
   // Feedback already sent stays, without a name.
   deletions?.onDelete((profileId) => {
@@ -92,13 +103,13 @@ export function createDemoAccount(me: () => DemoSelf, world: DemoWorld, deletion
   });
 
   return {
-    async emailSettings() {
-      return settings.get(me().id) ?? ALL_ON;
+    async noticeChoices() {
+      return settings.get(me().id) ?? STARTING;
     },
 
-    async saveEmailSetting(_viewer, key, value) {
+    async saveNoticeChoice(_viewer, choice, value) {
       const self = me();
-      settings.set(self.id, { ...(settings.get(self.id) ?? ALL_ON), [key]: value });
+      settings.set(self.id, { ...(settings.get(self.id) ?? STARTING), [choice]: value });
       return { ok: true };
     },
 

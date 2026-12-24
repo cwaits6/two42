@@ -2,7 +2,8 @@
 # Canoe Trip has three spots and is full, with two answers waiting: the List
 # says so, and Going on its page saves with one tap and shows the third place
 # on the waiting list, never "You're going." The host sees the list, and Edit
-# event shows the limit and the reply-by date. SHOT names the screenshots.
+# event shows the limit, the reply-by date and when the members who have not
+# answered are asked. SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -72,3 +73,11 @@ appId: app.two42.mobile
     id: "event-spot-limit"
     text: "3"
 - takeScreenshot: ${SHOT}-5-edit-event
+# With a reply-by date, the form says what the reminder's days are counted from.
+- scrollUntilVisible:
+    element:
+      id: "reminder-reply-by-help"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-6-reminder-help

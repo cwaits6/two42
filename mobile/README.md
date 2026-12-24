@@ -26,8 +26,8 @@ next to the TestFlight one: bundle ID `app.two42.mobile.dev`, scheme
 `two42-dev://`, redirect `two42-dev://auth/callback`, named "two42 Dev". See
 [Run it on your iPhone](#run-it-on-your-iphone).
 | Push registration | `register_push_device(p_token, p_platform)`, `unregister_push_device(p_token)` |
-| Push switches | `event_reminders`, `announcements` on the member's own `push_devices` rows |
-| Push tap data | `kind: "event_reminder"` with `groupId`, `eventId`; `kind: "announcement"` with `groupId`, `announcementId` |
+| Notification choices | the member's own `notification_choices` row and three `email_*` columns on `profiles`, for the person; `messages` and `is_paused` on the phone's own `push_devices` row |
+| Push tap data | `kind: "event_reminder"` with `groupId`, `eventId` and, for a repeating event, `occurrence`; `kind: "announcement"` with `groupId`, `announcementId` |
 
 ## Environment
 

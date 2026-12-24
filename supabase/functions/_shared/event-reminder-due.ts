@@ -1,4 +1,5 @@
-// Which event dates are due a reminder at a firing. Pure, so every boundary
+// Which event dates are due a reminder, a request to answer, or both, at a
+// firing. Pure, so every boundary
 // is unit tested: the entry point only reads the rows and wires this in.
 //
 // The day runs from one 15:00 UTC to the next, and an event that chose N days
@@ -7,6 +8,10 @@
 // own clock and not in the church's calendar days, so consecutive cycles
 // leave no gap and no overlap across a clock change, and every firing inside
 // one cycle sees the same window.
+//
+// A request counts back from the reply-by date when there is one, and from
+// the start otherwise. When both land in one cycle they are due together, and
+// the claim gives each person one of them.
 
 import { localDay, seriesDatesBetween, type SeriesRule } from "./event-dates.ts";
 import { DAYS_BEFORE, REMINDER_FIRING_HOUR_UTC } from "./event-reminder-schedule.ts";
@@ -46,9 +51,11 @@ export interface ReminderEventRow extends SeriesRule {
   series_occurrence_date: string | null;
   is_cancelled: boolean;
   reminder_days_before: number;
+  is_rsvp_enabled: boolean;
+  reply_by: string | null;
 }
 
-/** One date whose reminder goes out in this cycle. */
+/** One date with a message to send in this cycle. */
 export interface DueDate {
   groupId: string;
   /** The event the sent record is kept under: the series for any of its dates. */
@@ -62,6 +69,24 @@ export interface DueDate {
   startIso: string;
   title: string;
   location: string | null;
+  /** The date itself is due: people coming are reminded. */
+  remind: boolean;
+  /** People with no answer are due to be asked. */
+  ask: boolean;
+  replyByIso: string | null;
+  /** The instant the event page opens a series on; null for a single event or a date edited on its own. */
+  occurrenceIso: string | null;
+}
+
+/**
+ * Whether an event asks the people who have not answered: a single event, or
+ * one that repeats less often than weekly.
+ */
+export function asksUnanswered(rule: Pick<SeriesRule, "recurrence_frequency" | "recurrence_interval">): boolean {
+  const every = Math.max(1, rule.recurrence_interval ?? 1);
+  if (rule.recurrence_frequency === "daily") return every > 7;
+  if (rule.recurrence_frequency === "weekly") return every > 1;
+  return true;
 }
 
 export interface DueInput {
@@ -112,12 +137,20 @@ export function dueDates({ rows, groupsOff, zone, now }: DueInput): DueDate[] {
         startIso: new Date(row.start_time).toISOString(),
         title: row.title,
         location: row.location,
+        remind: true,
+        ask: row.is_rsvp_enabled && asksUnanswered(parent),
+        replyByIso: null,
+        occurrenceIso: null,
       });
       continue;
     }
 
     if (!row.recurrence_frequency) {
-      if (!inWindow(row.start_time, row.reminder_days_before)) continue;
+      if (new Date(row.start_time).getTime() <= now.getTime()) continue;
+      const remind = inWindow(row.start_time, row.reminder_days_before);
+      const ask = row.is_rsvp_enabled &&
+        (row.reply_by ? inWindow(row.reply_by, row.reminder_days_before) : remind);
+      if (!remind && !ask) continue;
       due.push({
         groupId: row.group_id,
         recordEventId: row.id,
@@ -127,6 +160,10 @@ export function dueDates({ rows, groupsOff, zone, now }: DueInput): DueDate[] {
         startIso: new Date(row.start_time).toISOString(),
         title: row.title,
         location: row.location,
+        remind,
+        ask,
+        replyByIso: row.reply_by ? new Date(row.reply_by).toISOString() : null,
+        occurrenceIso: null,
       });
       continue;
     }
@@ -144,6 +181,10 @@ export function dueDates({ rows, groupsOff, zone, now }: DueInput): DueDate[] {
         startIso,
         title: row.title,
         location: row.location,
+        remind: true,
+        ask: row.is_rsvp_enabled && asksUnanswered(row),
+        replyByIso: null,
+        occurrenceIso: startIso,
       });
     }
   }

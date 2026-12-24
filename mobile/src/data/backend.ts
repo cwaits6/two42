@@ -4,12 +4,13 @@ import type { AboutChanges } from "@/shared/aboutChanges";
 import type { EventHosts } from "@/shared/coHosts";
 import type { EveryDateStatus } from "@/shared/everyDate";
 import type { AnswerCounts } from "@/shared/headCounts";
+import type { NoticeChoice, NoticeChoices } from "@/shared/notificationChoices";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
 
-import type { DataExport, DeletionResult, DeletionReview, EmailSetting, EmailSettings, FeedbackKind, FeedbackResult } from "./accountWrites";
+import type { DataExport, DeletionResult, DeletionReview, FeedbackKind, FeedbackResult } from "./accountWrites";
 import type { AnnouncementResponsesBackend } from "./announcementResponses";
 import type { ContentReportsBackend } from "./contentReports";
 import type { EveryDateRead, EveryDateResult } from "./everyDate";
@@ -267,9 +268,9 @@ export type Backend = {
   aboutCandidates(viewer: Viewer, groupId: string): Promise<AboutPerson[]>;
   /** Saves only what the leader changed on the About page. */
   saveAbout(viewer: Viewer, groupId: string, changes: AboutChanges): Promise<WriteResult>;
-  /** Which emails the member gets; a setting never chosen reads as on. */
-  emailSettings(viewer: Viewer): Promise<EmailSettings>;
-  saveEmailSetting(viewer: Viewer, key: EmailSetting, value: boolean): Promise<WriteResult>;
+  /** Which notices the member gets by push and by email. */
+  noticeChoices(viewer: Viewer): Promise<NoticeChoices>;
+  saveNoticeChoice(viewer: Viewer, choice: NoticeChoice, value: boolean): Promise<WriteResult>;
   sendFeedback(kind: FeedbackKind, message: string): Promise<FeedbackResult>;
   /** The member's own data as the text of the file the web downloads. */
   exportOwnData(): Promise<DataExport>;

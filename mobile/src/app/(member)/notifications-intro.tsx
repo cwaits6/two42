@@ -33,8 +33,8 @@ export default function NotificationsIntro() {
           Stay in the loop
         </Text>
         <Text variant="body" color={colors.subtle} style={styles.center}>
-          two42 can remind you before events you’re going to, and tell you when your group posts an announcement.
-          Nothing else. You can change this any time: tap your photo, then Notifications.
+          two42 can remind you before your group’s events, and tell you when your group posts an announcement or
+          someone sends you a message. You can change this any time: tap your photo, then Notifications.
         </Text>
       </View>
       <View style={styles.actions}>

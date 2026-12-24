@@ -22,12 +22,13 @@ vi.mock("@/components/events/LocationInput", () => ({
 }));
 // The real field is a listbox jsdom cannot open; this stands in for a choice.
 vi.mock("@/components/events/ReminderField", () => ({
-  ReminderField: ({ value, onChange, groupOff }: { value: number; onChange: (days: number) => void; groupOff: boolean }) =>
+  ReminderField: ({ value, onChange, groupOff, hasReplyBy }: { value: number; onChange: (days: number) => void; groupOff: boolean; hasReplyBy: boolean }) =>
     createElement("button", {
       type: "button",
       id: "reminder",
       "data-value": value,
       "data-group-off": groupOff,
+      "data-has-reply-by": hasReplyBy,
       onClick: () => onChange(0),
     }),
 }));
@@ -118,6 +119,18 @@ describe("NewEventForm", () => {
     await type("title", "Supper");
     await submit();
     expect(insert.mock.calls[0][0]).toMatchObject({ reminder_days_before: 0 });
+  });
+
+  it("tells the reminder about a reply-by date only while the event takes one", async () => {
+    const { input, type, reminder } = await mount();
+    expect(reminder.dataset.hasReplyBy).toBe("false");
+    await type("reply_by", "2026-11-04T12:00");
+    expect(reminder.dataset.hasReplyBy).toBe("true");
+    await act(async () => input("is_recurring").click());
+    expect(reminder.dataset.hasReplyBy).toBe("false");
+    await act(async () => input("is_recurring").click());
+    await act(async () => input("is_rsvp_enabled").click());
+    expect(reminder.dataset.hasReplyBy).toBe("false");
   });
 
   it("lets the group see who's coming unless it is turned off, and asks only with RSVPs", async () => {

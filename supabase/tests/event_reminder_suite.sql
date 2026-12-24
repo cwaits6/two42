@@ -125,7 +125,7 @@ begin
     (org_a, series, nope, 'yes', '2031-03-12'),
     (org_a, series, silent, 'maybe', '2031-03-12'),
     (org_a, moved, maybe, 'yes', '2031-03-12');
-  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values (org_b, event_b, owner_b, 'yes', '2031-03-07');
+  insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date) values (org_b, event_b, owner_b, 'yes', '2031-03-08');
 
   perform set_config('er.org_a', org_a::text, true);
   perform set_config('er.org_b', org_b::text, true);
@@ -180,9 +180,9 @@ begin
   set local role service_role;
   begin
     select array_agg(c.profile_id) into ids
-    from public.event_reminder_claim(
+    from public.event_notice_claim(
       current_setting(_org)::uuid, current_setting(_event)::uuid, _date,
-      case when _reply is null then null else current_setting(_reply)::uuid end) c;
+      case when _reply is null then null else current_setting(_reply)::uuid end, true, false, null, 100) c;
   exception when others then
     failed := sqlstate;
   end;
@@ -213,8 +213,8 @@ select col_default_is('public', 'group_settings', 'event_reminder_default_days',
 select col_not_null('public', 'group_settings', 'event_reminder_default_days', 'and is NOT NULL');
 select col_type_is('public', 'profiles', 'email_event_reminders', 'boolean', 'profiles.email_event_reminders is boolean');
 select col_not_null('public', 'profiles', 'email_event_reminders', 'and is NOT NULL');
-select col_default_is('public', 'profiles', 'email_event_reminders', 'true',
-  'a person defaults to on, existing people included');
+select col_default_is('public', 'profiles', 'email_event_reminders', 'false',
+  'a person starts with event reminder emails off: the push is what they get');
 select is(
   (select reminder_days_before from public.events where id = current_setting('er.single')::uuid), 1::smallint,
   'an event inserted without the column sends 1 day before');
@@ -375,12 +375,19 @@ select ok(
   and not has_function_privilege('authenticated', 'public.event_reminder_claim(uuid,uuid,date,uuid)', 'execute')
   and has_function_privilege('service_role', 'public.event_reminder_claim(uuid,uuid,date,uuid)', 'execute'),
   'only service_role may execute event_reminder_claim');
+select isnt_definer('public', 'event_notice_claim', array['uuid', 'uuid', 'date', 'uuid', 'boolean', 'boolean', 'uuid', 'integer'],
+  'event_notice_claim is SECURITY INVOKER: it runs as the service key, which is its only caller');
+select ok(
+  not has_function_privilege('anon', 'public.event_notice_claim(uuid,uuid,date,uuid,boolean,boolean,uuid,integer)', 'execute')
+  and not has_function_privilege('authenticated', 'public.event_notice_claim(uuid,uuid,date,uuid,boolean,boolean,uuid,integer)', 'execute')
+  and has_function_privilege('service_role', 'public.event_notice_claim(uuid,uuid,date,uuid,boolean,boolean,uuid,integer)', 'execute'),
+  'only service_role may execute event_notice_claim');
 
 -- ── Who a date's reminder goes to ───────────────────────────────────────────
-select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-05'), 'maybe,quiet,yes',
-  'Yes and Maybe for the date, still in the group, not pending, with an email and the setting on; announcements off does not matter');
-select is(pg_temp.sends('er.series', '2031-03-05'), 'maybe:claimed,quiet:claimed,yes:claimed',
-  'No, no reply, left the group, pending, no email and the setting off have no send');
+select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-05'), 'maybe,noemail,optout,quiet,yes',
+  'Yes and Maybe for the date, still in the group, not pending; the switches and a missing email are the job''s to weigh, not the list''s');
+select is(pg_temp.sends('er.series', '2031-03-05'), 'maybe:claimed,noemail:claimed,optout:claimed,quiet:claimed,yes:claimed',
+  'No, no reply, left the group and pending have no send');
 
 select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-12', 'er.moved'), 'nope,silent',
   'a date edited on its own goes to the Yes and Maybe for its series day, read from the series row: a reply for another date, or a row on the edited date''s own id, is not one');
@@ -403,7 +410,7 @@ update public.event_reminder_sends set claimed_at = null
 
 select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-05'), 'maybe',
   'a later claim returns the released send only: a reply after the pass started is not added');
-select is(pg_temp.sends('er.series', '2031-03-05'), 'maybe:claimed,quiet:claimed,yes:sent',
+select is(pg_temp.sends('er.series', '2031-03-05'), 'maybe:claimed,noemail:claimed,optout:claimed,quiet:claimed,yes:sent',
   'the sent one stays sent');
 select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-19'), 'late,maybe,quiet,yes',
   'the next date of the series has its own pass, with its own replies and the late one');
@@ -420,16 +427,24 @@ update public.event_reminder_sends set claimed_at = now() - interval '11 minutes
     and profile_id = current_setting('er.maybe')::uuid;
 select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-05'), 'maybe', 'a claim older than ten minutes is claimed again');
 
--- Someone who turns the setting off between firings is not handed out.
+-- Someone who changes their answer between firings is not handed out.
 update public.event_reminder_sends set claimed_at = null
   where event_id = current_setting('er.series')::uuid and occurrence_date = '2031-03-05';
-update public.profiles set email_event_reminders = false where id = current_setting('er.quiet')::uuid;
-select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-05'), 'maybe',
-  'a person who turned the setting off after the pass started is not mailed');
-update public.profiles set email_event_reminders = true where id = current_setting('er.quiet')::uuid;
+update public.rsvps set status = 'no' where event_id = current_setting('er.series')::uuid
+  and occurrence_date = '2031-03-05' and user_id = current_setting('er.quiet')::uuid;
+select is(pg_temp.claim('er.org_a', 'er.series', '2031-03-05'), 'maybe,noemail,optout',
+  'a person who answered Can''t go after the pass started is not reminded');
+
+-- The claim the job made before two messages a date finds nobody now.
+select is(
+  (select count(*)::int from public.event_reminder_claim(
+    current_setting('er.org_a')::uuid, current_setting('er.series')::uuid, '2031-04-09', null))
+  + (select count(*)::int from public.event_reminder_passes
+      where event_id = current_setting('er.series')::uuid and occurrence_date = '2031-04-09'),
+  0, 'the old claim returns nobody and starts no pass');
 
 -- ── Tenant boundary ─────────────────────────────────────────────────────────
-select is(pg_temp.claim('er.org_a', 'er.event_b', '2031-03-07'), 'ER001', 'an event from another church is refused');
+select is(pg_temp.claim('er.org_a', 'er.event_b', '2031-03-08'), 'ER001', 'an event from another church is refused');
 select is(pg_temp.claim('er.org_b', 'er.series', '2031-03-05'), 'ER001', 'and so is this church''s event under another church''s id');
 select is(
   (select count(*)::int from public.event_reminder_passes where event_id = current_setting('er.event_b')::uuid),
@@ -442,7 +457,7 @@ select is(
   (select count(*)::int from public.event_reminder_passes
     where event_id = current_setting('er.series')::uuid and occurrence_date = '2031-03-26'),
   0, 'neither wrote a pass');
-select is(pg_temp.claim('er.org_b', 'er.event_b', '2031-03-07'), 'owner-b', 'the other church claims its own');
+select is(pg_temp.claim('er.org_b', 'er.event_b', '2031-03-08'), 'owner-b', 'the other church claims its own');
 
 -- ── A person's rows go with the person, and a pass with its event ───────────
 do $$
@@ -450,7 +465,7 @@ begin
   perform public.delete_person(
     _org_id => current_setting('er.org_a')::uuid, _person_id => current_setting('er.maybe')::uuid);
 end $$;
-select is(pg_temp.sends('er.series', '2031-03-05'), 'quiet:claimed,yes:sent',
+select is(pg_temp.sends('er.series', '2031-03-05'), 'noemail:claimed,optout:claimed,quiet:open,yes:sent',
   'deleting a person removes their sends and leaves the others''');
 select is(
   (select count(*)::int from public.event_reminder_sends where profile_id = current_setting('er.maybe')::uuid),

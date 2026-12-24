@@ -6,7 +6,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import payloads from "../../../mobile/src/push/payloads.json" with { type: "json" };
 import { announcementNotice } from "../_shared/announcement-pushes.ts";
-import { eventReminderNotice } from "../_shared/event-reminders.ts";
+import { eventPushNotice } from "../_shared/event-reminders.ts";
 import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
 import type { PushData } from "../_shared/expo-push.ts";
@@ -22,7 +22,7 @@ true satisfies Same<PushData, PushPayload>;
 // A format that differs from the sender's only in its last member must not pass. If the comparison
 // stops telling them apart, the directive below goes unused and type checking fails.
 type Drifted =
-  | { kind: "event_reminder"; groupId: string; eventId: string }
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   | { kind: "message"; conversationId: string; seq: string; ciphertext?: string };
 // @ts-expect-error Drifted is not the sender's format
@@ -34,22 +34,24 @@ payloads satisfies Record<PushData["kind"], unknown>;
 
 Deno.test("an event reminder carries the example event_reminder payload", () => {
   const example = payloads.event_reminder;
-  const notice = eventReminderNotice(
+  const notice = eventPushNotice(
     {
-      orgId: "o",
+      message: "reminder",
       profileId: "ann",
-      email: "ann@example.test",
-      firstName: "Ann",
-      preferredName: null,
+      about: [],
       date: {
         groupId: example.groupId,
-        recordEventId: "series",
+        recordEventId: example.eventId,
         occurrenceDate: "2026-11-10",
-        replyEventId: example.eventId,
-        linkPath: "/events/series?date=2026-11-10",
-        startIso: "2026-11-11T01:00:00Z",
+        replyEventId: null,
+        linkPath: "",
+        startIso: example.occurrence,
         title: "Bible study",
         location: null,
+        remind: true,
+        ask: true,
+        replyByIso: null,
+        occurrenceIso: example.occurrence,
       },
     },
     "America/Chicago",
@@ -58,7 +60,8 @@ Deno.test("an event reminder carries the example event_reminder payload", () => 
 });
 
 Deno.test("a moved-in notice carries the payload installed apps open the event page for", () => {
-  const example = payloads.event_reminder;
+  // Without the date, which no app version needs to open the page.
+  const example = Object.fromEntries(Object.entries(payloads.event_reminder).filter(([field]) => field !== "occurrence"));
   for (const about_recipient of [true, false]) {
     const notice = spotPushNotice(
       {

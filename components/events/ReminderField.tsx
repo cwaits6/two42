@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { REMINDER_ITEMS, reminderLabel } from "@/lib/events/reminders";
+import { REMINDER_ITEMS, reminderLabel, REPLY_BY_REMINDER_HELP } from "@/lib/events/reminders";
 
 interface ReminderFieldProps {
   /** Days before the event, 0 for none. */
@@ -16,9 +16,18 @@ interface ReminderFieldProps {
   onChange: (days: number) => void;
   /** The group's leader turned event reminders off; the choice is kept for when they're back on. */
   groupOff: boolean;
+  /** The date takes answers until a reply-by date, which is what the same choice then counts back from for them. */
+  hasReplyBy: boolean;
 }
 
-export function ReminderField({ value, onChange, groupOff }: ReminderFieldProps) {
+const HELP_ID = "reminder_days_before-help";
+
+export function ReminderField({ value, onChange, groupOff, hasReplyBy }: ReminderFieldProps) {
+  const help = groupOff
+    ? "Event reminders are off for this group."
+    : hasReplyBy && value > 0
+      ? REPLY_BY_REMINDER_HELP
+      : null;
   return (
     <div className="space-y-2">
       <Label htmlFor="reminder_days_before" className="text-lg">Send a reminder</Label>
@@ -30,7 +39,7 @@ export function ReminderField({ value, onChange, groupOff }: ReminderFieldProps)
         <SelectTrigger
           id="reminder_days_before"
           className="w-full text-lg"
-          aria-describedby={groupOff ? "reminder_days_before-off" : undefined}
+          aria-describedby={help ? HELP_ID : undefined}
         >
           <SelectValue>{reminderLabel(value)}</SelectValue>
         </SelectTrigger>
@@ -42,9 +51,9 @@ export function ReminderField({ value, onChange, groupOff }: ReminderFieldProps)
           ))}
         </SelectContent>
       </Select>
-      {groupOff && (
-        <p id="reminder_days_before-off" className="text-base text-muted-foreground">
-          Event reminders are off for this group.
+      {help && (
+        <p id={HELP_ID} className="text-base text-muted-foreground">
+          {help}
         </p>
       )}
     </div>

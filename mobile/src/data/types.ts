@@ -439,8 +439,6 @@ export type HouseholdUpdate = Partial<
 };
 
 export interface PushSettings {
-  event_reminders: boolean;
-  announcements: boolean;
   messages: boolean;
 }
 

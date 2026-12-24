@@ -795,7 +795,7 @@ select is(pg_temp.stale('stale_shifted', 'with gone as (delete from public.event
 select pg_temp.event('remind', 1);
 select is(pg_temp.answer('sol', 'yes', 'remind'), '1', 'one has the spot');
 select is(pg_temp.answer('pat', 'yes', 'remind'), '1', 'one waits');
-select is((select string_agg(first_name, ' ') from public.event_reminder_claim(pg_temp.id('org_a'), pg_temp.id('remind'), '2031-11-02', null)), 'sol',
+select is((select string_agg(first_name, ' ') from public.event_notice_claim(pg_temp.id('org_a'), pg_temp.id('remind'), '2031-11-02', null, true, false, null, 100)), 'sol',
   'the reminder leaves the waiting list out');
 
 -- ── Another church ──────────────────────────────────────────────────────────

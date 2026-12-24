@@ -162,9 +162,18 @@ Under **Calendar subscriptions**, an event uses the group's settings from **Grou
 
 ## Set a reminder
 
-An event reminder is an email sent before a date of the event to the members who answered Yes or Maybe for that date. **Send a reminder** offers **1 day before**, **2 days before**, **1 week before** or **No reminder**. It starts on the group's **Default for new events**.
+**Send a reminder** sends two messages before a date of the event:
 
-If the group's **Send event reminders** is off, the field says "Event reminders are off for this group." and no reminder goes out, whatever the event says. Each member can also stop getting reminders in their own Settings. See [Settings](/docs/use/settings).
+- **An event reminder** to the members who answered **Going** or **Maybe** for that date.
+- **A request to answer** to the group's members who haven't answered, when **Ask for RSVPs** is on and the event happens once or repeats less often than every week. When a person without an account hasn't answered, the members of their household in the group are told instead.
+
+It offers **1 day before**, **2 days before**, **1 week before** or **No reminder**, which sends neither. It starts on the group's **Default for new events**.
+
+With a **Reply by** date, the request to answer counts back from that date and the reminder still counts back from the event. The form then says "Members who haven't answered are asked this long before the reply-by date." If you set the event, its RSVPs or its reply-by date after the day the request would have gone out, nobody is asked for that date.
+
+Each message goes to a person's phone first, and by email only when it can't reach their phone and they turned that email on. A member with no phone in the app and those emails off gets neither message. See [Get event reminders](/docs/use/calendar#get-event-reminders).
+
+If the group's **Send event reminders** is off, the field says "Event reminders are off for this group." and neither message goes out, whatever the event says. Each member can also stop either message in their own Settings. See [Settings](/docs/use/settings).
 
 Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-functions).
 

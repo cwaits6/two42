@@ -4,6 +4,7 @@
 
 import { assertEquals } from "jsr:@std/assert@1";
 import {
+  asksUnanswered,
   cycleStart,
   type DueDate,
   dueDates,
@@ -32,6 +33,8 @@ const row = (id: string, start_time: string, rest: Partial<ReminderEventRow> = {
   series_occurrence_date: null,
   is_cancelled: false,
   reminder_days_before: 1,
+  is_rsvp_enabled: true,
+  reply_by: null,
   ...rest,
 });
 
@@ -117,6 +120,10 @@ Deno.test("the job as it ran before never reached a later date of a series, and 
     startIso: "2026-11-05T01:00:00.000Z",
     title: "Event s",
     location: null,
+    remind: true,
+    ask: false,
+    replyByIso: null,
+    occurrenceIso: "2026-11-05T01:00:00.000Z",
   }]);
 });
 
@@ -200,6 +207,10 @@ Deno.test("a date edited on its own uses its own time and title and its series' 
     startIso: "2026-11-07T00:30:00.000Z",
     title: "Group night at the park",
     location: "Riverside Park",
+    remind: true,
+    ask: false,
+    replyByIso: null,
+    occurrenceIso: null,
   }]);
 });
 
@@ -219,5 +230,63 @@ Deno.test("a single event is recorded under its own id and local day", () => {
     startIso: "2026-11-06T03:30:00.000Z",
     title: "Event e",
     location: "Room 4",
+    remind: true,
+    ask: true,
+    replyByIso: null,
+    occurrenceIso: null,
   }]);
+});
+
+// ── Requests to answer ──────────────────────────────────────────────────────
+
+Deno.test("single events and events less often than weekly ask; daily and weekly ones do not", () => {
+  const asks = (recurrence_frequency: "daily" | "weekly" | "monthly" | "yearly" | null, recurrence_interval = 1) =>
+    asksUnanswered({ recurrence_frequency, recurrence_interval });
+  assertEquals([asks(null), asks("weekly", 2), asks("daily", 8), asks("monthly"), asks("yearly")], [true, true, true, true, true]);
+  assertEquals([asks("daily"), asks("daily", 2), asks("daily", 7), asks("weekly")], [false, false, false, false]);
+});
+
+const kinds = (rows: ReminderEventRow[], now = FIRING) => due(rows, now).map((d) => [d.remind, d.ask]);
+
+Deno.test("with no reply-by date the request is due with the reminder", () => {
+  assertEquals(kinds([row("e", plus(FIRING, 3 * HOUR))]), [[true, true]]);
+  assertEquals(kinds([row("e", plus(FIRING, 3 * HOUR), { is_rsvp_enabled: false })]), [[true, false]]);
+  assertEquals(kinds([row("e", plus(FIRING, 3 * HOUR), { reminder_days_before: 0 })]), []);
+  assertEquals(kinds([weekly("s", plus(FIRING, 3 * HOUR))]), [[true, false]]);
+});
+
+Deno.test("with a reply-by date the request counts back from it, and the reminder from the start", () => {
+  const event = row("e", plus(FIRING, 20 * DAY), { reminder_days_before: 2, reply_by: plus(FIRING, 10 * DAY) });
+  const cycles = [];
+  for (let day = 0; day <= 21; day++) {
+    for (const d of due([event], new Date(FIRING.getTime() + day * DAY))) cycles.push([day, d.remind, d.ask, d.replyByIso]);
+  }
+  assertEquals(cycles, [[8, false, true, event.reply_by], [18, true, false, event.reply_by]]);
+});
+
+Deno.test("both on the same day are due together, until the reply-by date has passed", () => {
+  const event = row("e", plus(FIRING, 10 * HOUR), { reply_by: plus(FIRING, 90 * 60_000) });
+  assertEquals(kinds([event]), [[true, true]]);
+  assertEquals(kinds([event], new Date(FIRING.getTime() + HOUR)), [[true, true]]);
+  assertEquals(kinds([event], new Date(FIRING.getTime() + 2 * HOUR)), [[true, false]]);
+});
+
+Deno.test("a reply-by date still ahead of an event that has begun asks nobody", () => {
+  assertEquals(kinds([row("e", plus(FIRING, -HOUR), { reply_by: plus(FIRING, HOUR) })]), []);
+});
+
+Deno.test("a date edited on its own asks by its series' rule and its own RSVP switch", () => {
+  const start = plus(FIRING, 3 * HOUR);
+  const monthly = weekly("m", start, { recurrence_frequency: "monthly" });
+  const moved = (over: Partial<ReminderEventRow> = {}) =>
+    row("own", plus(FIRING, 5 * HOUR), { series_id: "m", series_occurrence_date: start, ...over });
+  assertEquals(kinds([monthly, moved()]), [[true, true]]);
+  assertEquals(kinds([monthly, moved({ is_rsvp_enabled: false })]), [[true, false]]);
+  assertEquals(kinds([weekly("m", start), moved()]), [[true, false]]);
+});
+
+Deno.test("a date of a series carries the start the page opens on, and any other date does not", () => {
+  const start = plus(FIRING, 3 * HOUR);
+  assertEquals(due([weekly("s", start)], FIRING)[0].occurrenceIso, start);
+  assertEquals(due([row("e", start)], FIRING)[0].occurrenceIso, null);
 });

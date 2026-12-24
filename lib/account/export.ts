@@ -14,6 +14,7 @@
  * event's title or its own name, is included only for a group they are in now.
  */
 import type { PostgrestError } from "@supabase/supabase-js";
+import { NOTICE_COLUMNS } from "@/lib/notifications/choices";
 import { decryptBody } from "@/lib/prayer/crypto";
 import { hashedCommentsOf, type HashedCommentRow } from "@/lib/prayer/commentThread";
 import { hashedRequestsOf } from "@/lib/prayer/hashedRequests";
@@ -42,7 +43,7 @@ const PROFILE_COLUMNS =
   "address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, " +
   "anniversary, occupation, employer, phonetic_first_name, phonetic_last_name, work_email, website_url, " +
   "website_kind, social_profiles, bio, relationship, role, is_unlisted, hide_email, " +
-  "email_announcements, email_group_announcements, email_event_reminders, email_supper_club, created_at";
+  "email_announcements, email_group_announcements, email_supper_club, created_at";
 
 const HOUSEHOLD_COLUMNS =
   "family_name, address_line1, address_line2, city, state, postal_code, phone_home, " +
@@ -73,7 +74,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, notices] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -328,6 +329,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("event_id")
         .range(from, to),
     ),
+    service.from("notification_choices").select(NOTICE_COLUMNS).eq("org_id", orgId).eq("profile_id", personId),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -380,6 +382,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
 
   return {
     profile: ownProfile,
+    notification_choices: rowsOf<Record<string, boolean>>(notices, "notification choices")[0] ?? null,
     household: rowsOf<Record<string, unknown>>(households, "household")[0] ?? null,
     household_entries: rowsOf<Record<string, unknown>>(entries, "household entries"),
     groups: memberships.map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),

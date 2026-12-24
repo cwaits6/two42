@@ -17,12 +17,18 @@ vi.mock("@/lib/supabase/current-user", () => ({
 }));
 
 const profileResult = vi.fn();
+let choicesResult: { data: object | null; error: { code: string } | null };
+let choicesFor: unknown[];
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => ({
+    from: (table: string) => ({
       select: () => ({
-        eq: () => ({
+        eq: (...filter: unknown[]) => ({
           single: () => profileResult(),
+          maybeSingle: async () => {
+            choicesFor = [table, ...filter];
+            return choicesResult;
+          },
         }),
       }),
     }),
@@ -34,6 +40,7 @@ vi.mock("@/lib/platform/access", () => ({
   getPlatformAdmin: () => getPlatformAdmin(),
 }));
 
+vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("./DisplayCard", () => ({ DisplayCard: () => null }));
 vi.mock("./SignInSecurityCard", () => ({ SignInSecurityCard: () => null }));
 vi.mock("./NotificationsCard", () => ({ NotificationsCard: () => null }));
@@ -50,6 +57,7 @@ const { SignInSecurityCard } = await import("./SignInSecurityCard");
 const { NotificationsCard } = await import("./NotificationsCard");
 const { YourDataCard } = await import("./YourDataCard");
 const { BlockedPeopleCard } = await import("./BlockedPeopleCard");
+const { ErrorState } = await import("@/components/states/ErrorState");
 const { default: SettingsPage } = await import("./page");
 
 type Node = { type?: unknown; props?: { children?: unknown } } | null | undefined | false;
@@ -73,6 +81,8 @@ beforeEach(() => {
   getPlatformAdmin.mockReset();
   getPlatformAdmin.mockResolvedValue(null);
   listBlockedPeople.mockClear();
+  choicesResult = { data: { push_reminders: true, email_reminders: false }, error: null };
+  choicesFor = [];
 });
 
 /** Every element in the rendered tree whose type is `type`. */
@@ -90,7 +100,7 @@ function elementsOf(node: unknown, type: unknown, found: { props: Record<string,
 describe("SettingsPage", () => {
   it("shows a member every card without asking the operator gate", async () => {
     profileResult.mockResolvedValue({
-      data: { role: "member", email_announcements: true, email_event_reminders: false },
+      data: { role: "member", email_announcements: true },
       error: null,
     });
 
@@ -100,6 +110,22 @@ describe("SettingsPage", () => {
     expect(types).toContain(NotificationsCard);
     expect(types).toContain(YourDataCard);
     expect(getPlatformAdmin).not.toHaveBeenCalled();
+  });
+
+  it("hands the switches the member's own choices", async () => {
+    profileResult.mockResolvedValue({ data: { role: "member", email_supper_club: false }, error: null });
+    const [card] = elementsOf(await SettingsPage(), NotificationsCard);
+    expect(choicesFor).toEqual(["notification_choices", "profile_id", "user-1"]);
+    expect(card.props.initial).toMatchObject({ push_reminders: true, email_reminders: false, email_supper_club: false });
+  });
+
+  it("says the switches couldn't be loaded rather than showing made-up ones", async () => {
+    profileResult.mockResolvedValue({ data: { role: "member" }, error: null });
+    choicesResult = { data: null, error: { code: "57014" } };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const types = typesIn(await SettingsPage());
+    expect(types).toContain(ErrorState);
+    expect(types).not.toContain(NotificationsCard);
   });
 
   it("lists a member's blocked people, read for them in their own church", async () => {

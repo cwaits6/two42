@@ -121,6 +121,11 @@ function setup() {
       { org_id: ORG, event_id: "e1", profile_id: "ben", food_needs: "Bens every need", event_series_answers: { events: PICNIC } },
       { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", food_needs: "Other church every need", event_series_answers: { events: PICNIC } },
     ],
+    notification_choices: [
+      { org_id: ORG, profile_id: "ben", push_reminders: false },
+      { org_id: OTHER_ORG, profile_id: "ada", push_reminders: false },
+      { org_id: ORG, profile_id: "ada", push_reminders: true },
+    ],
     serving_signup_attendees: [
       { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { group_id: "g-grace", name: "Set-up" } } },
       { org_id: ORG, profile_id: "ben", serving_signups: { service_date: "2026-12-01", teams: { group_id: "g-grace", name: "Set-up" } } },
@@ -279,7 +284,13 @@ describe("buildAccountExport", () => {
     }
   });
 
-  it("includes their anonymous prayer requests, found by the hash and opened, newest first", async () => {
+  it("includes which notices they want, by push and by email", async () => {
+  setup();
+  const file = await buildAccountExport(ORG, "ada");
+  expect(file?.notification_choices).toMatchObject({ push_reminders: true });
+});
+
+it("includes their anonymous prayer requests, found by the hash and opened, newest first", async () => {
     setup();
     const data = await buildAccountExport(ORG, "ada");
     expect(data?.prayer_requests.map((p) => [p.body, p.anonymous])).toEqual([
@@ -572,6 +583,7 @@ describe("buildAccountExport", () => {
       "giving_funds",
       "group_members",
       "group_requests",
+      "notification_choices",
       "prayer_comments",
       "prayer_requests",
       "profiles",

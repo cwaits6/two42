@@ -3,7 +3,7 @@
 
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  eventReminderIdempotencyKey,
+  eventNoticeIdempotencyKey,
   resendOutcome,
   sendThroughResend,
   servingReminderIdempotencyKey,
@@ -124,9 +124,11 @@ Deno.test("the idempotency key is the record's key, the same on every attempt", 
 
 Deno.test("an event reminder's key names the event, the date and the person", () => {
   const key = { eventId: "e1", occurrenceDate: "2026-11-05", profileId: "ann" };
-  assertEquals(eventReminderIdempotencyKey(key), "event-reminder/e1/2026-11-05/ann");
+  assertEquals(eventNoticeIdempotencyKey("reminder", key), "event-reminder/e1/2026-11-05/ann");
+  assertEquals(eventNoticeIdempotencyKey("request", key), "event-request/e1/2026-11-05/ann");
+  assertEquals(eventNoticeIdempotencyKey("household", key), "event-household/e1/2026-11-05/ann");
   // The next date of the same series is a different reminder.
-  assertEquals(eventReminderIdempotencyKey({ ...key, occurrenceDate: "2026-11-12" }) === eventReminderIdempotencyKey(key), false);
+  assertEquals(eventNoticeIdempotencyKey("reminder", { ...key, occurrenceDate: "2026-11-12" }) === eventNoticeIdempotencyKey("reminder", key), false);
 });
 
 Deno.test("an email to an address that takes no mail is answered as sent, without asking Resend", async () => {

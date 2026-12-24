@@ -1,8 +1,8 @@
 -- push_devices and the functions the phone app registers a phone through.
 -- Pins the grants, that the org and person come from the caller's own
 -- profile, that a member sees and changes only their own phones, that a
--- token moves to whoever signs in on the phone next with every switch back
--- on, and that the record of announcement pushes is service key only.
+-- token moves to whoever signs in on the phone next with that person's own
+-- choices, and that the record of announcement pushes is service key only.
 --
 -- Orgs are provisioned fresh; this suite never touches the seeded org.
 --
@@ -209,7 +209,7 @@ select is(
   (select row(profile_id, event_reminders, announcements, messages)::text
      from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
   row(current_setting('push.member_a2')::uuid, true, true, true)::text,
-  'the token moves to the new person with every switch back on');
+  'the token moves to the new person with their own choices, not the last one''s');
 select is((select count(*)::int from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
   1, 'the token is still one row');
 select is(pg_temp.visible_tokens(current_setting('push.member_a')), '',

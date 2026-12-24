@@ -104,6 +104,23 @@ export function registerIfAllowed(push: PushDevices | null): Promise<Registratio
 }
 
 /**
+ * Tells the server whether this phone can get a push: registers it while notifications are allowed,
+ * and pauses it once they are off, so what would have come here can go by email. For each launch and return.
+ */
+export async function syncRegistration(push: PushDevices | null): Promise<Registration> {
+  if (!push) return "off";
+  if ((await permission()) === "granted") return registerIfAllowed(push);
+  const token = await registeredToken();
+  if (!token || stopping) return "off";
+  // Notifications may have been allowed while the pause was on its way, and it can land after that registration.
+  const pausing = push.pause(token).then(async (): Promise<Registration> =>
+    (await permission()) === "granted" ? registerIfAllowed(push) : "off",
+  );
+  track(running, pausing);
+  return pausing;
+}
+
+/**
  * Forgets this phone's saved registration without telling the server, whose copy went with the deleted account.
  * It waits only for token writes on this phone, never for the server, so a stalled request can't hold up sign-out.
  */

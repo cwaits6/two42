@@ -1,6 +1,8 @@
 import { logError, logWarn } from "@/log";
 import type { WriteResult } from "@/data/backend";
 import type { PushSettings } from "@/data/types";
+import { failureMessage } from "@/shared/errorCopy";
+import { NOTICE_SAVE_ACTION } from "@/shared/notificationChoices";
 
 type DbError = { code?: string } | null;
 
@@ -11,7 +13,7 @@ export type PushDb = {
     select(columns: string): {
       eq(column: string, value: string): { maybeSingle(): PromiseLike<{ data: unknown; error: DbError }> };
     };
-    update(values: PushSettings): {
+    update(values: PushSettings | { is_paused: true }): {
       eq(column: string, value: string): { select(columns: string): PromiseLike<{ data: unknown[] | null; error: DbError }> };
     };
   };
@@ -61,11 +63,17 @@ export function createPushDevices(db: PushDb) {
       return outcome(error, "Push unregistration skipped: the server has no push devices yet", "Push unregistration failed");
     },
 
-    /** This phone's switches, or null when the server can't store them. */
+    /** Stops counting this phone as one a push can reach; registering it again undoes that. */
+    async pause(token: string): Promise<PushOutcome> {
+      const { error } = await db.from("push_devices").update({ is_paused: true }).eq(TOKEN, token).select(TOKEN);
+      return outcome(error, "Push pause skipped: the server has no push devices yet", "Push pause failed");
+    },
+
+    /** This phone's own switch, or null when the server can't store them. */
     async settings(token: string): Promise<PushSettings | null> {
       const { data, error } = await db
         .from("push_devices")
-        .select("event_reminders, announcements, messages")
+        .select("messages")
         .eq(TOKEN, token)
         .maybeSingle();
       if (isMissing(error)) {
@@ -77,9 +85,7 @@ export function createPushDevices(db: PushDb) {
         return null;
       }
       const row = data as Partial<PushSettings> | null;
-      return row
-        ? { event_reminders: row.event_reminders !== false, announcements: row.announcements !== false, messages: row.messages !== false }
-        : null;
+      return row ? { messages: row.messages !== false } : null;
     },
 
     async saveSettings(token: string, settings: PushSettings): Promise<WriteResult> {
@@ -87,7 +93,7 @@ export function createPushDevices(db: PushDb) {
       if (!error && data && data.length > 0) return { ok: true };
       if (isMissing(error)) logWarn("Notification settings not saved: the server has no push devices yet", error, { route: ROUTE });
       else logError("Notification settings save failed", error ?? { code: "no_rows" }, { route: ROUTE });
-      return { ok: false, message: "Couldn't save your notification settings. Try again." };
+      return { ok: false, message: failureMessage(NOTICE_SAVE_ACTION) };
     },
   };
 }

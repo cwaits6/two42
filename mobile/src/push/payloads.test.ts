@@ -25,8 +25,8 @@ const members = (name: string, source: string) => {
 
 describe("the push payloads the sender writes", () => {
   it("opens the event for the event_reminder example", () => {
-    const { groupId, eventId } = payloads.event_reminder;
-    expect(pushTarget(payloads.event_reminder)).toBe(`/g/${groupId}/calendar/${eventId}`);
+    const { groupId, eventId, occurrence } = payloads.event_reminder;
+    expect(pushTarget(payloads.event_reminder)).toBe(`/g/${groupId}/calendar/${eventId}?occurrence=${encodeURIComponent(occurrence)}`);
   });
 
   it("opens the announcement for the announcement example", () => {

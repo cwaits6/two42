@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { AttendeeLists } from "@/lib/events/attendees";
 import type { EventHosts } from "@/lib/events/coHosts";
+import { addRecurrenceInterval } from "@/lib/recurrence";
 
 type Result = { data: unknown; error: { code: string; message: string } | null };
 
@@ -98,7 +99,7 @@ function from(table: string) {
       replyFilter = filter;
       return chain;
     },
-    range: (start: number) => Promise.resolve(page(said[table] ?? rsvps, start)),
+    range: (start: number) => Promise.resolve(page(said[table] ?? (table === "events" ? edited : rsvps), start)),
     limit: () => Promise.resolve(said[table]),
     in: (_column: string, ids: string[]) => {
       if (table === "supper_party_notes") {
@@ -219,7 +220,7 @@ async function replyProps(id: string, occurrence?: string) {
 // A weekly series of Sunday mornings in New York, with the 8 days-out Sunday
 // moved to Monday evening on its own.
 const SERIES_START = new Date(Date.now() + 86400000);
-const SUNDAY = new Date(SERIES_START.getTime() + 7 * 86400000).toISOString();
+const SUNDAY = addRecurrenceInterval(SERIES_START.toISOString(), "weekly", 1, "America/New_York");
 const SERIES = {
   ...EVENT,
   id: "s1",
@@ -605,7 +606,8 @@ describe("EventDetailPage reply date", () => {
   it("sends a series date that was edited on its own to the edited date's page", async () => {
     edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
     await expect(render("s1", SUNDAY)).rejects.toThrow("redirect /g/g1/calendar/x1");
-    expect(editedOrder).toEqual(["created_at", "id"]);
+    // Each page of the read is ordered the same way.
+    expect(editedOrder.slice(0, 2)).toEqual(["created_at", "id"]);
   });
 
   it("sends a series link with no date to the first date's edited page", async () => {
@@ -623,6 +625,7 @@ describe("EventDetailPage reply date", () => {
   });
 
   it("leaves a late-evening date alone when the edited row is on the next day in the church's zone", async () => {
+    events.s1 = { ...SERIES, start_time: LATE_EVENING };
     edited = { data: [{ id: "x1", series_occurrence_date: "2030-01-06T15:00:00.000Z" }], error: null };
     await expect(render("s1", LATE_EVENING)).resolves.toBeDefined();
   });
@@ -631,6 +634,14 @@ describe("EventDetailPage reply date", () => {
     edited = { data: [{ id: "x1", series_occurrence_date: SERIES_START.toISOString() }], error: null };
     expect(await replyProps("s1", SUNDAY)).toMatchObject({ eventId: "s1", occurrenceDate: SUNDAY_DAY });
     expect(replyFilter).not.toContain("x1");
+  });
+
+  it("has no page for a date that was cancelled, or that the series no longer falls on", async () => {
+    edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY, is_cancelled: true }], error: null };
+    await expect(render("s1", SUNDAY)).rejects.toThrow("not found");
+    await expect(render("s1", addRecurrenceInterval(SUNDAY, "weekly", 1, "America/New_York"))).resolves.toBeDefined();
+    edited = { data: [], error: null };
+    await expect(render("s1", addRecurrenceInterval(SUNDAY, "daily", 1, "America/New_York"))).rejects.toThrow("not found");
   });
 
   it("shows the replies as unavailable when the series' edited dates can't be read", async () => {
@@ -881,6 +892,49 @@ describe("EventDetailPage what people say with an answer", () => {
     expect(answer(await render("e1", undefined, "yes")).goingPicked).toBe(true);
     edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
     await expect(render("s1", SUNDAY, "yes")).rejects.toThrow("redirect /g/g1/calendar/x1?answer=yes");
+  });
+
+  describe("from an emailed link", () => {
+    const SAM = "a0000000-0000-4000-8000-000000000001";
+    const opened = async (id: string, params: Record<string, string>) =>
+      flatten(
+        await EventDetailPage({
+          params: Promise.resolve({ groupId: "g1", id }),
+          searchParams: Promise.resolve(params),
+        }),
+      );
+
+    it("hands on the answer and the people it names, and nothing made up", async () => {
+      expect(answer(await opened("e1", { reply: "maybe" }))).toMatchObject({ linkReply: "maybe", linkFor: [], goingPicked: false });
+      expect(answer(await opened("e1", { for: `${SAM},x` }))).toMatchObject({ linkReply: null, linkFor: [SAM] });
+      expect(answer(await opened("e1", { reply: "always" }))).toMatchObject({ linkReply: null });
+    });
+
+    it("keeps both on the way to an edited date", async () => {
+      edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
+      await expect(opened("s1", { occurrence: SUNDAY, reply: "no" })).rejects.toThrow("redirect /g/g1/calendar/x1?reply=no");
+      await expect(opened("s1", { occurrence: SUNDAY, for: SAM })).rejects.toThrow(`redirect /g/g1/calendar/x1?for=${SAM}`);
+    });
+
+    it("gives no answer block to save in on a date cancelled or moved off the schedule since", async () => {
+      edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY, is_cancelled: true }], error: null };
+      await expect(opened("s1", { occurrence: SUNDAY, reply: "yes" })).rejects.toThrow("not found");
+      edited = { data: [], error: null };
+      const monday = addRecurrenceInterval(SUNDAY, "daily", 1, "America/New_York");
+      await expect(opened("s1", { occurrence: monday, reply: "yes" })).rejects.toThrow("not found");
+      expect(answer(await opened("s1", { occurrence: SUNDAY, reply: "yes" }))).toMatchObject({ linkReply: "yes" });
+    });
+
+    it("drops the answer when a series opens on its first date and that one is cancelled", async () => {
+      edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time, is_cancelled: true }], error: null };
+      expect(answer(await opened("s1", { reply: "yes" }))).toMatchObject({ linkReply: null });
+    });
+
+    it("saves nothing itself, and gives no answer block on a date that takes none", async () => {
+      events.e1 = { ...EVENT, is_rsvp_enabled: false };
+      expect((await opened("e1", { reply: "yes" })).map((e) => e.type)).not.toContain(EventAnswer);
+      expect(rpcCalls.some(({ fn }) => fn.startsWith("rsvp_"))).toBe(false);
+    });
   });
 
   // A form opened without what was saved would delete it on Save.

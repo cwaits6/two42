@@ -969,14 +969,14 @@ isOneToOne: false
                   ]
                 },"event_reminder_passes": {
                   Row: {
-                    "event_id": string,"occurrence_date": string,"org_id": string,"started_at": string
+                    "event_id": string,"kind": string,"occurrence_date": string,"org_id": string,"started_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "event_id": string,"occurrence_date": string,"org_id"?: string,"started_at"?: string
+                    "event_id": string,"kind"?: string,"occurrence_date": string,"org_id"?: string,"started_at"?: string
                   }
                   Update: {
-                    "event_id"?: string,"occurrence_date"?: string,"org_id"?: string,"started_at"?: string
+                    "event_id"?: string,"kind"?: string,"occurrence_date"?: string,"org_id"?: string,"started_at"?: string
                   }
                   Relationships: [
                     {
@@ -995,14 +995,14 @@ isOneToOne: false
                   ]
                 },"event_reminder_sends": {
                   Row: {
-                    "claimed_at": string | null,"event_id": string,"occurrence_date": string,"org_id": string,"profile_id": string,"sent_at": string | null
+                    "claimed_at": string | null,"event_id": string,"kind": string,"message": string,"occurrence_date": string,"org_id": string,"profile_id": string,"pushed_at": string | null,"sent_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "claimed_at"?: string | null,"event_id": string,"occurrence_date": string,"org_id"?: string,"profile_id": string,"sent_at"?: string | null
+                    "claimed_at"?: string | null,"event_id": string,"kind"?: string,"message"?: string,"occurrence_date": string,"org_id"?: string,"profile_id": string,"pushed_at"?: string | null,"sent_at"?: string | null
                   }
                   Update: {
-                    "claimed_at"?: string | null,"event_id"?: string,"occurrence_date"?: string,"org_id"?: string,"profile_id"?: string,"sent_at"?: string | null
+                    "claimed_at"?: string | null,"event_id"?: string,"kind"?: string,"message"?: string,"occurrence_date"?: string,"org_id"?: string,"profile_id"?: string,"pushed_at"?: string | null,"sent_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -1013,10 +1013,10 @@ isOneToOne: false
       referencedColumns: ["id"]
     },{
       foreignKeyName: "event_reminder_sends_pass_fkey"
-      columns: ["event_id","occurrence_date","org_id"]
+      columns: ["event_id","occurrence_date","kind","org_id"]
 isOneToOne: false
       referencedRelation: "event_reminder_passes"
-      referencedColumns: ["event_id","occurrence_date","org_id"]
+      referencedColumns: ["event_id","occurrence_date","kind","org_id"]
     },{
       foreignKeyName: "event_reminder_sends_profile_id_fkey"
       columns: ["profile_id","org_id"]
@@ -2431,6 +2431,38 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"notification_choices": {
+                  Row: {
+                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_reminders": boolean,"push_requests": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
+                  }
+                  Update: {
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "notification_choices_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notification_choices_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "notification_choices_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"org_domain_worker_events": {
                   Row: {
                     "acknowledged_at": string | null,"created_at": string,"detail": string | null,"domain": string,"event": string,"id": string,"org_id": string
@@ -2737,14 +2769,14 @@ isOneToOne: false
                   ]
                 },"push_devices": {
                   Row: {
-                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"last_seen_at": string,"messages": boolean,"org_id": string,"platform": string,"profile_id": string
+                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"is_paused": boolean,"last_seen_at": string,"messages": boolean,"org_id": string,"platform": string,"profile_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform": string,"profile_id": string
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"is_paused"?: boolean,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform": string,"profile_id": string
                   }
                   Update: {
-                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform"?: string,"profile_id"?: string
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"is_paused"?: boolean,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform"?: string,"profile_id"?: string
                   }
                   Relationships: [
                     {
@@ -2769,14 +2801,14 @@ isOneToOne: false
                   ]
                 },"queued_emails": {
                   Row: {
-                    "announcement_id": string | null,"attempts": number,"claimed_at": string | null,"created_at": string,"expires_at": string,"id": string,"idempotency_key": string,"org_id": string,"payload": NonNullable<Json>,"profile_id": string | null,"send_after": string
+                    "announcement_id": string | null,"attempts": number,"claimed_at": string | null,"created_at": string,"event_about": (string)[] | null,"event_date": string | null,"event_id": string | null,"event_message": string | null,"expires_at": string,"id": string,"idempotency_key": string,"org_id": string,"payload": NonNullable<Json>,"profile_id": string | null,"send_after": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"expires_at": string,"id"?: string,"idempotency_key": string,"org_id"?: string,"payload": NonNullable<Json>,"profile_id"?: string | null,"send_after"?: string
+                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"event_about"?: (string)[] | null,"event_date"?: string | null,"event_id"?: string | null,"event_message"?: string | null,"expires_at": string,"id"?: string,"idempotency_key": string,"org_id"?: string,"payload": NonNullable<Json>,"profile_id"?: string | null,"send_after"?: string
                   }
                   Update: {
-                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"idempotency_key"?: string,"org_id"?: string,"payload"?: NonNullable<Json>,"profile_id"?: string | null,"send_after"?: string
+                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"event_about"?: (string)[] | null,"event_date"?: string | null,"event_id"?: string | null,"event_message"?: string | null,"expires_at"?: string,"id"?: string,"idempotency_key"?: string,"org_id"?: string,"payload"?: NonNullable<Json>,"profile_id"?: string | null,"send_after"?: string
                   }
                   Relationships: [
                     {
@@ -2784,6 +2816,12 @@ isOneToOne: false
       columns: ["announcement_id","org_id"]
 isOneToOne: false
       referencedRelation: "announcements"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "queued_emails_event_fkey"
+      columns: ["event_id","org_id"]
+isOneToOne: false
+      referencedRelation: "events"
       referencedColumns: ["id","org_id"]
     },{
       foreignKeyName: "queued_emails_org_id_fkey"
@@ -4849,6 +4887,11 @@ isOneToOne: false
 "event_is_root":
 { Args: { "_event_id": string }; Returns: boolean
                            },
+"event_notice_claim":
+{ Args: { "_after": string,"_ask": boolean,"_edited_id": string,"_event_id": string,"_limit": number,"_occurrence_date": string,"_org_id": string,"_remind": boolean }; Returns: {
+              "about": Json,"email": string,"email_reminders": boolean,"email_requests": boolean,"first_name": string,"message": string,"preferred_name": string,"profile_id": string,"push_reminders": boolean,"push_requests": boolean,"was_pushed": boolean
+            }[]
+                           },
 "event_open_dates":
 { Args: { "_event_id": string }; Returns: {
               "occurrence_date": string,"starts_at": string
@@ -5243,6 +5286,9 @@ isOneToOne: false
                            },
 "provision_organization":
 { Args: { "_name": string,"_owner_email": string }; Returns: string
+                           },
+"queued_event_emails_prune":
+{ Args: { "_org_id": string }; Returns: number
                            },
 "records_add_suggested_child":
 { Args: { "_suggestion_id": string }; Returns: string

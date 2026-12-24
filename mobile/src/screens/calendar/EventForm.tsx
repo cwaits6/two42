@@ -15,7 +15,7 @@ import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
 import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
-import { REMINDER_DAYS, reminderLabel } from "@/shared/eventReminders";
+import { REMINDER_DAYS, reminderLabel, REPLY_BY_REMINDER_HELP } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
 import { questionErrors, QUESTIONS_TITLE, questionsChanged, stillEmpty } from "@/shared/questions";
@@ -595,6 +595,10 @@ function EventFormBody({
         {!moved && !settings.reminders.enabled ? (
           <Text variant="caption" color={colors.muted}>
             Event reminders are off for this group.
+          </Text>
+        ) : !moved && !repeating && values.rsvp && values.spots.replyBy !== "" && values.reminderDays > 0 ? (
+          <Text variant="caption" color={colors.muted} testID="reminder-reply-by-help">
+            {curly(REPLY_BY_REMINDER_HELP)}
           </Text>
         ) : null}
 

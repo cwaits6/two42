@@ -40,3 +40,6 @@ export function groupReminders(
 ): GroupReminders {
   return { enabled: settings.event_reminders_enabled, defaultDays: settings.event_reminder_default_days };
 }
+
+export const REPLY_BY_REMINDER_HELP =
+  "Members who haven't answered are asked this long before the reply-by date.";

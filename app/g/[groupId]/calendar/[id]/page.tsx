@@ -41,6 +41,7 @@ import {
   withGoingPicked,
   type QuestionRow,
 } from "@/lib/events/questions";
+import { answerForLink, answerLink, FOR_PARAM, linkAnswer, linkPeople, REPLY_PARAM } from "@/lib/events/eventLink";
 import type { HeldStatuses, HouseholdPerson } from "@/lib/events/householdReply";
 import {
   COUNTS_COLUMNS,
@@ -65,6 +66,7 @@ import {
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { getEventChatOpen } from "@/lib/messages/web";
+import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -141,12 +143,14 @@ export default async function EventDetailPage({
   searchParams,
 }: {
   params: Promise<{ groupId: string; id: string }>;
-  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string }>;
+  searchParams: Promise<{ occurrence?: string; [ANSWER_PARAM]?: string; [REPLY_PARAM]?: string; [FOR_PARAM]?: string }>;
 }) {
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const lecturesHref = groupPath(group.id, "/lectures");
-  const { occurrence, [ANSWER_PARAM]: answer } = await searchParams;
+  const { occurrence, [ANSWER_PARAM]: answer, [REPLY_PARAM]: reply, [FOR_PARAM]: askedFor } = await searchParams;
+  let linkReply = linkAnswer(reply);
+  const linkFor = linkPeople(askedFor);
   const goingPicked = answer === "yes";
   const everyDatePicked = answer === EVERY_DATE_ANSWER;
   const supabase = await createClient();
@@ -173,6 +177,7 @@ export default async function EventDetailPage({
   // start/end times to that occurrence's date while preserving the event duration.
   let displayStartTime = event.start_time;
   let displayEndTime = event.end_time;
+  let dateAsked = false;
 
   if (occurrence && event.recurrence_frequency && !event.series_id) {
     try {
@@ -180,6 +185,7 @@ export default async function EventDetailPage({
       const parsedOccurrence = new Date(occurrenceISO);
       if (!isNaN(parsedOccurrence.getTime())) {
         displayStartTime = occurrenceISO;
+        dateAsked = true;
         if (event.end_time) {
           const duration =
             new Date(event.end_time).getTime() - new Date(event.start_time).getTime();
@@ -201,24 +207,39 @@ export default async function EventDetailPage({
   // may be edited too.
   if (event.recurrence_frequency && !event.series_id) {
     const day = dayKey(displayStartTime, timeZone);
-    const { data: edited, error: editedError } = await supabase
-      .from("events")
-      .select("id, series_occurrence_date")
-      .eq("series_id", event.id)
-      .eq("group_id", group.id)
-      .eq("is_cancelled", false)
-      .order("created_at")
-      .order("id");
+    const { data: edited, error: editedError } = await fetchAll((from, to) =>
+      supabase
+        .from("events")
+        .select("id, series_occurrence_date, is_cancelled")
+        .eq("series_id", event.id)
+        .eq("group_id", group.id)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    );
     const match = (edited ?? []).find(
-      (e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
+      (e) => !e.is_cancelled && e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
     );
     if (match) {
-      const href = groupPath(group.id, `/calendar/${match.id}`);
+      const page = groupPath(group.id, `/calendar/${match.id}`);
+      const replied = linkReply ? answerLink(page, linkReply) : page;
+      const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
       redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
     }
     if (editedError) {
       logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
+    } else {
+      const cancelledDays = new Set(
+        (edited ?? []).flatMap((e) =>
+          e.is_cancelled && e.series_occurrence_date ? [dayKey(e.series_occurrence_date, timeZone)] : [],
+        ),
+      );
+      if (!seriesHeldOn(event, displayStartTime, timeZone, cancelledDays)) {
+        if (dateAsked) notFound();
+        // The series' own page still opens when its first date is cancelled, but a link must not answer that date.
+        linkReply = null;
+      }
     }
   }
 
@@ -737,6 +758,8 @@ export default async function EventDetailPage({
                       details={ownDetails}
                       prefill={prefill}
                       goingPicked={goingPicked}
+                      linkReply={linkReply}
+                      linkFor={linkFor}
                       spots={spots}
                       waitingIds={waitingIds}
                       fromSeriesIds={fromSeriesIds}

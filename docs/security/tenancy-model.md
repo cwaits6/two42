@@ -636,20 +636,38 @@ the cascade.
 ### Event reminder record
 
 `event_reminder_passes` and `event_reminder_sends`
-(`20261117000000_event_reminder_choices.sql`) record which date of which
-event had its reminder handled and which person's reminder was claimed and
-sent. They are built like the serving pair above: `org_id` with the
+(`20261117000000_event_reminder_choices.sql`, widened in
+`20261231210000_requests_to_answer.sql`) record which date of which event had
+its messages handled, and which person's was claimed and settled. `kind` is in
+every key: `reminder` is the pass before the event, `request` the one before a
+reply-by date. They are built like the serving pair above: `org_id` with the
 fail-closed default, the restrictive isolation floor, composite foreign keys
 (to `events`, to the pass, and to `profiles`, both cascading) and **no
-permissive policy or client grant**. Only the service key reads or writes
-them, through `event_reminder_claim()` and the job's settle updates, every
-chain carrying the church's id. A pass is keyed by the event (the series, for
-any date of a repeating event) and the date's calendar day in the church's
-zone. The nightly `clean-up-expired-data` job deletes a church's passes with
-an `occurrence_date` older than 35 days through
+permissive policy or client grant**: a row says who has not answered. Only the
+service key reads or writes them, through `event_notice_claim()` and the job's
+settle updates, every chain carrying the church's id. A pass is keyed by the
+event (the series, for any date of a repeating event) and the date's calendar
+day in the church's zone. The nightly `clean-up-expired-data` job deletes a
+church's passes with an `occurrence_date` older than 35 days through
 `event_reminder_passes_prune()`, at most 500 per call, and the sends go with
-them. `event_reminder_suite.sql` pins the grants, the claim, the cascades and
-the cut-over.
+them. `event_reminder_suite.sql` and `event_requests_suite.sql` pin the
+grants, the claim, the cascades and the cut-over.
+
+### Notification choices
+
+`notification_choices` (`20261231210000_requests_to_answer.sql`) holds one row
+for each profile: which event notices and announcements the person wants by
+push and by email. `org_id` has the fail-closed default, the isolation floor is
+restrictive, and the composite foreign key to `profiles` cascades. Its only
+permissive policies are select and update of the person's own row, and the
+update grant names the choices alone, so **no leader or church admin reads or
+changes another person's**. It is a table of its own because a group can read
+profile rows. Nobody can insert or delete: a definer trigger adds the row with
+the profile. While installed app versions still use them,
+`profiles.email_event_reminders` and the `event_reminders` and `announcements`
+columns of `push_devices` are kept equal to it by triggers, so the email choice
+for reminders stays readable to whoever can read the profile row.
+`notification_choices_suite.sql` pins all of it.
 
 ### Moved-in notices
 
@@ -1817,9 +1835,8 @@ The lint reads the `public` schema only. Policies on `realtime.messages` and
   bound in the function.
 - The edge functions' `group_id` / `team_id` bindings are review-enforced:
   `check-service-role-org-scope.mjs` proves each chain names the predicate,
-  not that it binds the right variable. `_shared/event-recipients.ts` and
-  `_shared/groups.ts` are pure modules with recorded-chain tests for that
-  reason.
+  not that it binds the right variable. `_shared/groups.ts` is a pure
+  module with recorded-chain tests for that reason.
 
 - The serving signup write path is a `SECURITY DEFINER` pair
   (`serving_signup_apply` / `serving_signup_create`,

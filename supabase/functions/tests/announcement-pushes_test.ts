@@ -49,7 +49,7 @@ interface FakeOptions {
   attemptedClaims?: string[];
   /** Per person, their address; a person missing here has none. */
   emails?: Record<string, string>;
-  /** People with Email me announcements off. */
+  /** People with Email for Announcements off. */
   emailOff?: string[];
   /** Members without an account. */
   noLogin?: string[];
@@ -179,7 +179,8 @@ function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) =>
       pushes.push({ orgId, toggle, notices });
       return Promise.resolve(answer(notices));
     },
-    finish: () => Promise.resolve(),
+    pushEach: () => Promise.reject(new Error("not used here")),
+    finish: () => Promise.resolve([]),
   };
   return { pusher, pushes };
 }

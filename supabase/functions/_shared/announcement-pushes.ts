@@ -10,7 +10,7 @@
 // may have reached Expo.
 //
 // Before a claim is marked attempted, the announcement's emails are added to
-// queued_emails, one per member with Email me announcements on, under a key
+// queued_emails, one per member with Email for Announcements on, under a key
 // per announcement and person. Adding them again after a failed attempt adds
 // nothing, and the queued email run (email-queue.ts) sends them.
 //
@@ -192,7 +192,7 @@ export function announcementEmailKey(announcementId: string, profileId: string):
   return `announcement/${announcementId}/${profileId}`;
 }
 
-/** Adds the announcement's emails to the queue for those of `people` with Email me announcements on. */
+/** Adds the announcement's emails to the queue for those of `people` with Email for Announcements on. */
 async function queueEmails(
   supabase: AnnouncementPushesClient,
   orgId: string,

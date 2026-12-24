@@ -14,6 +14,7 @@ const insert = vi.fn();
 const remove = vi.fn();
 const rpc = vi.fn();
 const refresh = vi.fn();
+const replace = vi.fn();
 /** The rows an update lands on; none is a failed save. */
 let landed = [{ id: "e1" }];
 /** Each write in the order it was made. */
@@ -25,7 +26,7 @@ let section: SectionProps | null = null;
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh }),
+  useRouter: () => ({ push: vi.fn(), replace, refresh }),
   useSearchParams: () => search,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -35,8 +36,8 @@ vi.mock("@/components/events/LocationInput", () => ({
 }));
 // The real field is a listbox jsdom cannot open; this stands in for a choice.
 vi.mock("@/components/events/ReminderField", () => ({
-  ReminderField: ({ onChange }: { onChange: (days: number) => void }) =>
-    createElement("button", { type: "button", id: "reminder", onClick: () => onChange(0) }),
+  ReminderField: ({ onChange, hasReplyBy }: { onChange: (days: number) => void; hasReplyBy: boolean }) =>
+    createElement("button", { type: "button", id: "reminder", "data-has-reply-by": hasReplyBy, onClick: () => onChange(0) }),
 }));
 // The dialog's own choices are covered by its test; this stands in for confirming it.
 vi.mock("./CoHostsSection", () => ({
@@ -116,6 +117,7 @@ beforeEach(() => {
   remove.mockReset();
   rpc.mockReset();
   refresh.mockReset();
+  replace.mockReset();
   order = [];
   search = new URLSearchParams();
 });
@@ -329,6 +331,22 @@ describe("EditEventForm on every date of a repeating event", () => {
       start_time: "2027-03-04T00:00:00.000Z",
       end_time: "2027-03-04T01:00:00.000Z",
     });
+    // Back to the date at its new time.
+    expect(replace).toHaveBeenLastCalledWith("/g/g1/calendar/e1?occurrence=2027-03-17T23%3A00%3A00.000Z");
+  });
+
+  it("goes back to the day a date moved to with the series, and to the event when that is not one of its dates", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container, submit } = await mount(series);
+    await act(async () => type(container.querySelector<HTMLInputElement>("#start_time")!, "2027-03-18T19:00"));
+    await submit();
+    expect(replace).toHaveBeenLastCalledWith("/g/g1/calendar/e1?occurrence=2027-03-19T00%3A00%3A00.000Z");
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+    const ending = await mount({ ...series, recurrence_end_mode: "until", recurrence_until: "2027-03-18T12:00:00.000Z" } as Event);
+    await act(async () => type(ending.container.querySelector<HTMLInputElement>("#start_time")!, "2027-03-18T19:00"));
+    await ending.submit();
+    expect(replace).toHaveBeenLastCalledWith("/g/g1/calendar/e1");
   });
 
   it("shows Co-hosts for every date, and the whole-event line in its place for this date only", async () => {
@@ -771,6 +789,19 @@ describe("EditEventForm spots and reply-by date", () => {
     await type(container, "spot_limit", "");
     await submit();
     expect(update.mock.calls[1][0]).toMatchObject({ spot_limit: null });
+  });
+
+  it("tells the reminder about a reply-by date only while the event takes one", async () => {
+    const told = (container: HTMLElement) => field(container, "reminder")!.dataset.hasReplyBy;
+    const { container } = await mount(asking);
+    expect(told(container)).toBe("true");
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    expect(told(container)).toBe("false");
+    for (const shown of [{ ...asking, reply_by: null }, { ...repeating, reply_by: asking.reply_by }] as Event[]) {
+      act(() => mounted!.root.unmount());
+      mounted!.container.remove();
+      expect(told((await mount(shown)).container)).toBe("false");
+    }
   });
 
   it("refuses a start moved before the reply-by time", async () => {

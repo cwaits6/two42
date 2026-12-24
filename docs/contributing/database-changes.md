@@ -62,4 +62,6 @@ The web app has no installed versions: a tab left open gets the "new version" no
 
 | Object | Replaced by | Deprecated in | Removal raises the minimum to |
 |---|---|---|---|
-| None | | | |
+| `profiles.email_event_reminders` | `notification_choices.email_reminders` | 0.42.0 | 0.42.0 |
+| `push_devices.event_reminders` | `notification_choices.push_reminders` | 0.42.0 | 0.42.0 |
+| `push_devices.announcements` | `notification_choices.push_announcements` | 0.42.0 | 0.42.0 |

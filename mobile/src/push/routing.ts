@@ -1,7 +1,8 @@
 // The payloads the push sender writes into a notification's data, shared with
 // the backend that sends them.
 export type PushPayload =
-  | { kind: "event_reminder"; groupId: string; eventId: string }
+  /** `occurrence` is the date's start, for one date of a repeating event. */
+  | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };
@@ -28,7 +29,10 @@ export function pushTarget(data: unknown, activeGroupId: string | null = null): 
   if (!groupId) return null;
   if (fields.kind === "event_reminder") {
     const eventId = id(fields.eventId);
-    return eventId ? `/g/${groupId}/calendar/${eventId}` : null;
+    if (!eventId) return null;
+    // A repeating event's own date; without it the page would open the next one.
+    const occurrence = typeof fields.occurrence === "string" && !Number.isNaN(Date.parse(fields.occurrence)) ? fields.occurrence : null;
+    return `/g/${groupId}/calendar/${eventId}${occurrence ? `?occurrence=${encodeURIComponent(occurrence)}` : ""}`;
   }
   if (fields.kind === "announcement") {
     const announcementId = id(fields.announcementId);

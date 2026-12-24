@@ -59,7 +59,8 @@ interface Recorded {
   filters: string[];
 }
 
-function fakeQueue(rows: Row[]) {
+/** `outdated` names the event emails the database would find no longer hold. */
+function fakeQueue(rows: Row[], opts: { outdated?: string[]; failPrune?: boolean } = {}) {
   const queries: Recorded[] = [];
 
   function unclaimed(r: Row, orFilter: string): boolean {
@@ -130,7 +131,15 @@ function fakeQueue(rows: Row[]) {
     return chain;
   }
 
-  const client = { from } as unknown as QueuedEmailsClient;
+  const rpc = (fn: string, args: { _org_id: string }) => {
+    queries.push({ op: fn, filters: [`org_id=${args._org_id}`] });
+    if (opts.failPrune) return Promise.resolve({ data: null, error: { message: "boom" } });
+    const gone = rows.filter((r) => r.org_id === args._org_id && opts.outdated?.includes(r.id));
+    for (const r of gone) rows.splice(rows.indexOf(r), 1);
+    return Promise.resolve({ data: gone.length, error: null });
+  };
+
+  const client = { from, rpc } as unknown as QueuedEmailsClient;
   return { client, queries };
 }
 
@@ -291,6 +300,40 @@ Deno.test("at the quota the email is kept for the reset, and later emails skip R
     ["o2", null, nextQuotaReset(NOW).toISOString(), new Date(NOW.getTime() + QUEUED_EMAIL_EXPIRY_MS).toISOString()],
   ]);
   assertEquals(kept[0].idempotency_key, "r/1");
+});
+
+Deno.test("event emails that no longer hold are dropped before any is claimed", async () => {
+  const rows = [row("o", { id: "answered" }), row("o", { id: "other" }), row("p", { id: "answered-p" })];
+  const { client, queries } = fakeQueue(rows, { outdated: ["answered"] });
+  const { send, sent } = sender();
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  assertEquals(sent.map((e) => e.id), ["other"]);
+  assertEquals([run.outdated, run.sent], [1, 1]);
+  assertEquals(rows.map((r) => r.id), ["answered-p"]);
+  const ops = queries.map((q) => q.op);
+  assertEquals(ops.indexOf("queued_event_emails_prune") < ops.indexOf("update"), true);
+});
+
+Deno.test("when that check fails nothing of the church's is sent, and the rows wait", async () => {
+  const rows = [row("o", { id: "r" })];
+  const { client } = fakeQueue(rows, { failPrune: true });
+  const { send, sent } = sender();
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  assertEquals(sent, []);
+  assertEquals(run.failed.map((f) => f.org), ["o"]);
+  assertEquals(rows.map((r) => r.claimed_at), [null]);
+});
+
+Deno.test("a kept event email carries what it is about, and any other email does not", async () => {
+  const { client, kept } = keeper();
+  const event = { eventId: "e", occurrenceDate: "2026-12-10", message: "request" as const, about: ["sam"] };
+  await sendOrKeep(client, { ...EMAIL, event }, { now: NOW, gate: { reached: true } });
+  await sendOrKeep(client, EMAIL, { now: NOW, gate: { reached: true } });
+  assertEquals(
+    [kept[0].event_id, kept[0].event_date, kept[0].event_message, kept[0].event_about],
+    ["e", "2026-12-10", "request", ["sam"]],
+  );
+  assertEquals("event_id" in kept[1], false);
 });
 
 Deno.test("an email that lapses before the reset is not kept", async () => {

@@ -66,7 +66,7 @@ import {
   saveAnnouncementComment,
   setAnnouncementReaction,
 } from "./announcementResponses";
-import { deleteOwnAccount, deletionReview, emailSettings, exportOwnData, saveEmailSetting, sendFeedback } from "./accountWrites";
+import { deleteOwnAccount, deletionReview, exportOwnData, noticeChoices, saveNoticeChoice, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { groupContactsFile } from "./groupContacts";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -999,8 +999,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     addAnnouncementComment: (viewer, announcementId, body) => addAnnouncementComment(client, viewer, announcementId, body),
     saveAnnouncementComment: (viewer, commentId, body) => saveAnnouncementComment(client, viewer, commentId, body),
     deleteAnnouncementComment: (viewer, commentId) => deleteAnnouncementComment(client, viewer, commentId),
-    emailSettings: (viewer) => emailSettings(client, viewer),
-    saveEmailSetting: (viewer, key, value) => saveEmailSetting(client, viewer, key, value),
+    noticeChoices: (viewer) => noticeChoices(client, viewer),
+    saveNoticeChoice: (viewer, choice, value) => saveNoticeChoice(client, viewer, choice, value),
     sendFeedback: (kind, message) => sendFeedback(client, kind, message),
     exportOwnData: () => exportOwnData(client),
     deletionReview: () => deletionReview(client),

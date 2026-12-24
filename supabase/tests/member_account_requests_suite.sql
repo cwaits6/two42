@@ -612,8 +612,8 @@ select is(pg_temp.complete(current_setting('ma.held')), 'done', 'the server fini
 select is(
   (select row(has_login, email_event_reminders, email_supper_club, org_id)::text
      from public.profiles where id = pg_temp.id('nora')),
-  format('(t,t,t,%s)', pg_temp.id('org_a')),
-  'the same profile now has a sign-in, with event and Supper club email on');
+  format('(t,f,t,%s)', pg_temp.id('org_a')),
+  'the same profile now has a sign-in, with Supper club email on and event reminder email at its starting value');
 select is(pg_temp.holdings('nora'), current_setting('ma.nora_before'),
   'and keeps its group, team and serving date');
 select is((select count(*)::text from public.profiles), current_setting('ma.people_before'),

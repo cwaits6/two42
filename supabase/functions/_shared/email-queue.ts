@@ -4,7 +4,8 @@
 // platform's, so when it answers with its daily or monthly quota, the claimed
 // rows wait for the next reset at 00:00 UTC and the firing stops sending for
 // every church; a church whose rows were not reached finds out on a later
-// firing. A row still unsent at expires_at is deleted unsent.
+// firing. An event email is checked against the date and the answers again
+// first. A row still unsent at expires_at is deleted unsent.
 //
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
@@ -65,6 +66,10 @@ export interface QueuedEmailsClient {
     ): QueueChain<QueuedEmail>;
     delete(): QueueChain<{ id: string }>;
   };
+  rpc(
+    fn: "queued_event_emails_prune",
+    args: { _org_id: string },
+  ): PromiseLike<{ data: number | null; error: QueryError }>;
 }
 
 export interface QueuedEmailsSummary {
@@ -74,6 +79,8 @@ export interface QueuedEmailsSummary {
   dropped: number;
   /** Rows past expires_at, deleted unsent. */
   expired: number;
+  /** Event emails deleted unsent because they no longer hold: an answer came, or the date is off. */
+  outdated: number;
   /** Rows moved to the next quota reset in this firing. */
   deferred: number;
   /** True when Resend answered with its quota in this firing. */
@@ -103,6 +110,7 @@ export async function runQueuedEmails(
   let quotaReached = false;
   let dropped = 0;
   let expired = 0;
+  let outdated = 0;
   let deferred = 0;
 
   const results = await forEachOrg(orgs, async (org) => {
@@ -119,6 +127,13 @@ export async function runQueuedEmails(
     }
 
     if (stopped || (deps.remainingMs && deps.remainingMs() <= 0)) return { sent: 0, sendFailures: 0 };
+
+    // Before the read, so an email that no longer holds is never claimed. When
+    // it fails nothing of the church's goes out: a later firing tries again.
+    const { data: pruned, error: pruneError } = await supabase.rpc("queued_event_emails_prune", { _org_id: org.id });
+    if (pruneError) logError("queued_event_emails_prune failed", pruneError, { ids: { org: org.id } });
+    if (pruneError) throw new Error(`queued_event_emails_prune failed: ${pruneError.message}`);
+    outdated += pruned ?? 0;
 
     const { data: due, error: dueError } = await supabase.from("queued_emails")
       .select("id")
@@ -228,6 +243,7 @@ export async function runQueuedEmails(
     sent: summary.emailsSent,
     dropped,
     expired,
+    outdated,
     deferred,
     quotaReached,
     failed: summary.failed,
@@ -246,10 +262,23 @@ export interface KeepClient {
         idempotency_key: string;
         send_after: string;
         expires_at: string;
+        event_id?: string;
+        event_date?: string;
+        event_message?: string;
+        event_about?: string[];
       },
       options: { onConflict: string; ignoreDuplicates: boolean },
     ): PromiseLike<{ error: QueryError }>;
   };
+}
+
+/** What an event email is about, so a kept one is checked again before it goes. */
+export interface EventEmail {
+  eventId: string;
+  occurrenceDate: string;
+  message: "reminder" | "request" | "household";
+  /** The people without an account it names. */
+  about: string[];
 }
 
 /** Set once Resend answers with its quota in a firing: it holds for every church. */
@@ -266,7 +295,7 @@ export interface QuotaGate {
  */
 export async function sendOrKeep(
   supabase: KeepClient,
-  email: ResendSend & { orgId: string; profileId: string | null; expiresAt?: Date },
+  email: ResendSend & { orgId: string; profileId: string | null; expiresAt?: Date; event?: EventEmail },
   deps: {
     now: Date;
     gate: QuotaGate;
@@ -296,6 +325,14 @@ export async function sendOrKeep(
       idempotency_key: email.idempotencyKey ?? `queued/${crypto.randomUUID()}`,
       send_after: sendAfter.toISOString(),
       expires_at: expiresAt.toISOString(),
+      ...(email.event
+        ? {
+          event_id: email.event.eventId,
+          event_date: email.event.occurrenceDate,
+          event_message: email.event.message,
+          event_about: email.event.about,
+        }
+        : {}),
     },
     { onConflict: "idempotency_key", ignoreDuplicates: true },
   );
