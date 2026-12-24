@@ -9,6 +9,7 @@ import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButt
 import { AttendeeStrip } from "./_components/AttendeeStrip";
 import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { eventAreas } from "./eventAreas";
+import { AnswerNotices } from "./_components/AnswerNotices";
 import { HostedBy } from "./_components/HostedBy";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
@@ -64,6 +65,7 @@ import {
   type WaitingList,
 } from "@/lib/events/spots";
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
+import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { getEventChatOpen } from "@/lib/messages/web";
 import { seriesHeldOn } from "@/lib/events/seriesDate";
@@ -250,6 +252,7 @@ export default async function EventDetailPage({
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
   ]);
   const canManage = access !== "failed" && access.canManage;
+  const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;
 
   // The meeting, whether the group sees who's coming and what a Going answer is
   // asked for live on the series; a moved date's own row holds none of them.
@@ -668,7 +671,7 @@ export default async function EventDetailPage({
   const showRsvp = takesReplies && !repliesFailed;
 
   const hostedBy = hosts ? orderedHosts(hosts) : [];
-  const hasSide = inChat || !hosts || hostedBy.length > 0;
+  const hasSide = inChat || !hosts || hostedBy.length > 0 || !!answerNotices;
   const hasReplies =
     repliesFailed || (!!lists && (view === "host" || lists.going.count + lists.maybe.count + waiting.size > 0));
   const layout = eventAreas({
@@ -791,6 +794,7 @@ export default async function EventDetailPage({
             >
               {inChat && <ChatEntry kind="event" id={event.id} className="sm:flex-col sm:items-stretch" />}
               {hosts ? <HostedBy hosts={hostedBy} /> : <ErrorState thing="the hosts" className="py-8" />}
+              {answerNotices && <AnswerNotices key={event.id} eventId={event.id} initial={answerNotices} />}
             </div>
           )}
 

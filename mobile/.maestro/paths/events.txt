@@ -31,3 +31,6 @@ events roles|mobile/src/demo/eventHosts*
 events roles|mobile/src/shared/everyDate.ts
 events roles|mobile/src/data/everyDate*
 events roles|mobile/src/demo/everyDate*
+events roles|mobile/src/shared/answerNotices.ts
+events roles|mobile/src/data/answerNotices*
+events roles|mobile/src/demo/answerNotices*

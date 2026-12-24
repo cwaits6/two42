@@ -82,6 +82,7 @@ import { createDemoChurchSettings } from "./churchSettings";
 import { createDemoGroupSettingsStore } from "./groupSettings";
 import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventAnswers } from "./eventAnswers";
+import { createDemoAnswerNotices } from "./answerNotices";
 import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
 import { createDemoEveryDate } from "./everyDate";
@@ -1397,6 +1398,25 @@ export function createDemoBackend(): Backend {
     gone: (id) => state.deletedAccounts.has(id),
     hidden: (authorId, groupId) => safety.blocks(me().id, authorId) && !managesWith(groupId, "announcements") && me().id !== DEMO_ADMIN_ID,
   });
+  const account = createDemoAccount(() => {
+    const self = me();
+    const { first_name, last_name } = named(self.id);
+    return {
+      ...self,
+      first_name: first_name ?? "",
+      last_name: last_name ?? "",
+      family_id: profileOf(self.id).family_id,
+      groups: groupsOf(self),
+      admin: self.id === DEMO_ADMIN_ID,
+    };
+  }, accountWorld, deletions);
+  const answerNotices = createDemoAnswerNotices({
+    events,
+    me: () => me().id,
+    manages: async (viewer, event) => (await eventHosts.eventAccess(viewer, event.group_id, event.id)).canEdit,
+    switches: account.noticeChoices,
+  });
+
   return {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
@@ -1459,6 +1479,7 @@ export function createDemoBackend(): Backend {
     ...announcementResponses,
     ...createDemoEventWrites(events, eventMakers, eventAnswers),
     ...eventHosts,
+    ...answerNotices,
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({
       me: () => me().id,
@@ -1636,18 +1657,7 @@ export function createDemoBackend(): Backend {
       () => !!state.session && me().id === DEMO_ADMIN_ID,
     ),
     ...churchSettings,
-    ...createDemoAccount(() => {
-      const self = me();
-      const { first_name, last_name } = named(self.id);
-      return {
-        ...self,
-        first_name: first_name ?? "",
-        last_name: last_name ?? "",
-        family_id: profileOf(self.id).family_id,
-        groups: groupsOf(self),
-        admin: self.id === DEMO_ADMIN_ID,
-      };
-    }, accountWorld, deletions),
+    ...account,
     auth: demoAuth(state),
 
     async viewer() {

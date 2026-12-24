@@ -247,6 +247,12 @@ begin
     values (_org, _event, current_date, _owner);
   insert into public.event_spot_notices (org_id, event_id, occurrence_date, profile_id, recipient_id)
     values (_org, _event, current_date + 7, _owner, _owner);
+  insert into public.event_answer_choices (org_id, event_id, profile_id, choice)
+    values (_org, _event, _owner, 'daily');
+  insert into public.event_answer_changes (org_id, event_id, occurrence_date, profile_id, save_id, changes)
+    values (_org, _event, current_date + 7, _owner, gen_random_uuid(), jsonb_build_object(current_date + 7, '["none", "yes"]'::jsonb));
+  insert into public.event_answer_tells (org_id, change_id, host_id, mode)
+    select _org, c.id, _owner, 'daily' from public.event_answer_changes c where c.event_id = _event;
   insert into public.usage_counts (org_id, usage_date, kind, pattern, total)
     values (_org, current_date, 'view', '/dashboard', 1);
   -- A published Supper club rotation with one table, one supper and its reply.
@@ -562,7 +568,7 @@ begin
                          'member_account_requests', 'queued_emails',
                          'key_packages', 'storage_cleanup_pending', 'removed_device_sends',
                          'mls_message_senders', 'messages_backup_tries', 'event_spot_notices',
-                         'event_chat_people') then
+                         'event_chat_people', 'event_answer_changes', 'event_answer_tells') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -576,8 +582,8 @@ begin
       -- announcement_comment_push_sends / member_account_requests /
       -- queued_emails / key_packages / storage_cleanup_pending /
       -- removed_device_sends / mls_message_senders /
-      -- messages_backup_tries / event_spot_notices / event_chat_people): a privilege
-      -- denial is the intended,
+      -- messages_backup_tries / event_spot_notices / event_chat_people /
+      -- event_answer_changes / event_answer_tells): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.
@@ -1069,6 +1075,24 @@ begin
   reset role;
   insert into tenancy_leak_results
     select is(claimed, 0, 'org A''s notice run claims nothing of org B');
+
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_a)::text, true);
+  set local role authenticated;
+  begin
+    perform public.event_answer_choice_set(event_b, 'off');
+    lock_err := null;
+  exception when others then
+    lock_err := sqlstate;
+  end;
+  reset role;
+  insert into tenancy_leak_results
+    select is(lock_err, '42501', 'org A cannot choose when org B''s hosts are told about answers (42501)');
+
+  set local role service_role;
+  select count(*) into claimed from public.event_answer_claim(org_a, 'daily', now() + interval '1 second', 100) c where c.host_id = owner_b;
+  reset role;
+  insert into tenancy_leak_results
+    select is(claimed, 0, 'org A''s run about answers claims nothing of org B');
 end $$;
 
 -- ── Anon write isolation: no public write path remains ──────────────────────

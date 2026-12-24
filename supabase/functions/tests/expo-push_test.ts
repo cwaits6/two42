@@ -432,6 +432,14 @@ Deno.test("a send with no answer leaves its notices unknown", async () => {
   assertEquals(await createExpoPusher(client, { fetch: fetchFn }).pushEach("org-a", null, [notice("ann")]), ["unknown"]);
 });
 
+Deno.test("a notice nothing was asked of Expo for is unsent: a request refused whole, or out of time", async () => {
+  const { client } = fakeClient([{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" }]);
+  const refused = createExpoPusher(client, { fetch: expo({ sendStatus: 503 }).fetchFn });
+  assertEquals(await refused.pushEach("org-a", null, [notice("ann"), notice("bob")]), ["unsent", "no_phone"]);
+  const late = createExpoPusher(client, { fetch: expo().fetchFn, remainingMs: () => 0 });
+  assertEquals(await late.pushEach("org-a", null, [notice("ann")]), ["unsent"]);
+});
+
 Deno.test("the receipts name the notices that reached nobody after all, and only those", async () => {
   const phone = (profile: string, n: number) => ({ org: "org-a", profile, token: `ExponentPushToken[${profile}-${n}]` });
   const { client } = fakeClient([phone("all", 1), phone("all", 2), phone("one", 1), phone("one", 2), phone("left", 1), phone("fine", 1)]);

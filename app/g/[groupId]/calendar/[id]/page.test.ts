@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { AttendeeLists } from "@/lib/events/attendees";
+import type { AnswerNoticesState } from "@/lib/events/answerNotices";
 import type { EventHosts } from "@/lib/events/coHosts";
 import { addRecurrenceInterval } from "@/lib/recurrence";
 
@@ -41,6 +42,8 @@ let namesAsked: string[] | null;
 /** What the chat's own read says of the viewer, and what it was asked about. */
 let inChat: boolean;
 let chatAsked: string[];
+let answerNotices: AnswerNoticesState | null;
+let answerNoticesAsked: unknown[][];
 
 const EVENT = {
   id: "e1",
@@ -167,6 +170,13 @@ vi.mock("@/lib/events/hosts", () => ({
   getEventAccess: async () => access,
   getEventHosts: async () => hosts,
 }));
+vi.mock("@/lib/events/answerNoticesRead", () => ({
+  getAnswerNotices: async (...args: unknown[]) => {
+    answerNoticesAsked.push(args);
+    return answerNotices;
+  },
+}));
+vi.mock("./_components/AnswerNotices", () => ({ AnswerNotices: () => null }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventAnswer() { return null; } }));
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
@@ -181,6 +191,7 @@ const { ErrorState } = await import("@/components/states/ErrorState");
 const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
+const { AnswerNotices } = await import("./_components/AnswerNotices");
 const { HostedBy } = await import("./_components/HostedBy");
 const { AddToCalendarButton } = await import("@/components/events/AddToCalendarButton");
 const { EventMap } = await import("@/components/events/EventMap");
@@ -242,6 +253,8 @@ const PERSON = { id: "u2", first_name: "Ruth", last_name: null, preferred_name: 
 beforeEach(() => {
   inChat = false;
   chatAsked = [];
+  answerNotices = null;
+  answerNoticesAsked = [];
   events = { e1: EVENT, s1: SERIES, x1: EDITED };
   edited = { data: [], error: null };
   replyFilter = null;
@@ -539,6 +552,26 @@ describe("EventDetailPage hosts", () => {
     expect(elements.find((e) => e.type === ErrorState)!.props).toMatchObject({ thing: "the hosts" });
   });
 
+  it("gives a host when to be told about answers, after Hosted by, and asks nothing for anyone else", async () => {
+    const isaac = { id: "u3", first_name: "Isaac", last_name: "Seed", preferred_name: null, suffix: null, avatar_url: null };
+    hosts = { maker: { id: "u3", person: isaac }, coHosts: [] };
+    answerNotices = { choice: "each", push: true, email: false, repeats: false };
+    expect(await renderedTypes()).not.toContain(AnswerNotices);
+    access = "failed";
+    expect(await renderedTypes()).not.toContain(AnswerNotices);
+    expect(answerNoticesAsked).toEqual([]);
+
+    access = { canManage: true, canDelete: false };
+    const elements = await render();
+    const types = elements.map((e) => e.type);
+    expect(types.indexOf(AnswerNotices)).toBeGreaterThan(types.indexOf(HostedBy));
+    expect(elements.find((e) => e.type === AnswerNotices)!.props).toEqual({ eventId: "e1", initial: answerNotices });
+    expect(answerNoticesAsked).toEqual([[expect.objectContaining({ id: "e1" }), "u1", "America/New_York"]]);
+
+    answerNotices = null;
+    expect(await renderedTypes()).not.toContain(AnswerNotices);
+  });
+
   it("offers Edit event to whoever can manage this event, and to no one when that can't be checked", async () => {
     expect(await actions()).toBeFalsy();
     access = { canManage: true, canDelete: false };
@@ -587,6 +620,14 @@ describe("EventDetailPage layout", () => {
     expect(areasOf(await render())).toBe('"details answer answer" "about answer answer" "replies replies side"');
     events.e1 = { ...FULL, location: null, description: null, is_rsvp_enabled: false };
     expect(areasOf(await render())).toBe('"details details details" "answer answer answer" "side side side"');
+  });
+
+  it("gives a host's own setting the side column even with nobody to name and no chat", async () => {
+    hosts = { maker: null, coHosts: [] };
+    access = { canManage: true, canDelete: true };
+    answerNotices = { choice: "daily", push: true, email: false, repeats: false };
+    events.e1 = { ...FULL, location: null };
+    expect(areasOf(await render())).toBe('"details answer answer" "about answer answer" "replies replies side"');
   });
 
   it("gives who's coming the whole row when nobody hosts and there is no chat", async () => {

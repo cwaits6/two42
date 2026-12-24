@@ -95,10 +95,11 @@ export interface PushResult {
 /**
  * What became of one notice across every phone it went to. reached: Expo took
  * it for at least one. unknown: it took none for sure, and may have taken
- * one. refused: it took none, and a phone is still there to try. gone: every
- * phone is no longer registered. no_phone: there was none to send to.
+ * one. unsent: it was asked for none, or refused a whole request, so the notice
+ * can be tried again. refused: it took none, and a phone is still there to try.
+ * gone: every phone is no longer registered. no_phone: there was none to send to.
  */
-export type PushOutcome = "reached" | "unknown" | "refused" | "gone" | "no_phone";
+export type PushOutcome = "reached" | "unknown" | "unsent" | "refused" | "gone" | "no_phone";
 
 /** A notice Expo first took, whose receipts say no phone got it. */
 export interface UndeliveredPush {
@@ -158,15 +159,25 @@ export function createExpoPusher(
   const pending = new Map<string, { orgId: string; token: string; notice: PushNotice }>();
   const gone = new Map<string, Set<string>>();
   // How each notice's messages stand: taken by Expo, or not and why.
-  type Tally = { taken: number; unknown: number; refused: number; gone: number };
+  type Tally = { taken: number; unknown: number; unsent: number; refused: number; gone: number };
   const tallies = new Map<PushNotice, Tally>();
   const tally = (notice: PushNotice): Tally => {
-    const found = tallies.get(notice) ?? { taken: 0, unknown: 0, refused: 0, gone: 0 };
+    const found = tallies.get(notice) ?? { taken: 0, unknown: 0, unsent: 0, refused: 0, gone: 0 };
     tallies.set(notice, found);
     return found;
   };
-  const outcome = ({ taken, unknown, refused, gone }: Tally): PushOutcome =>
-    taken > 0 ? "reached" : unknown > 0 ? "unknown" : refused > 0 ? "refused" : gone > 0 ? "gone" : "no_phone";
+  const outcome = ({ taken, unknown, unsent, refused, gone }: Tally): PushOutcome =>
+    taken > 0
+      ? "reached"
+      : unknown > 0
+      ? "unknown"
+      : unsent > 0
+      ? "unsent"
+      : refused > 0
+      ? "refused"
+      : gone > 0
+      ? "gone"
+      : "no_phone";
 
   const forget = (orgId: string, token: string) => {
     const tokens = gone.get(orgId) ?? new Set<string>();
@@ -286,7 +297,7 @@ export function createExpoPusher(
         owners = await currentOwners(orgId, toggle, [...new Set(addressed.map((a) => a.message.to))]);
       } catch {
         result.failed += addressed.length;
-        for (const a of addressed) tally(a.notice).refused++;
+        for (const a of addressed) tally(a.notice).unsent++;
         continue;
       }
       const batch = addressed.filter((a) => owners.get(a.message.to) === a.notice.profileId);
@@ -294,7 +305,7 @@ export function createExpoPusher(
       const tickets = await post<Ticket[]>(SEND_URL, batch.map((a) => a.message));
       if (tickets === "refused" || tickets === "late") {
         result.failed += batch.length;
-        for (const a of batch) tally(a.notice).refused++;
+        for (const a of batch) tally(a.notice).unsent++;
         continue;
       }
       if (tickets === "unknown" || !Array.isArray(tickets) || tickets.length !== batch.length) {
@@ -401,7 +412,8 @@ export function createExpoPusher(
 
       const reachedNobody = [...doubted].flatMap((notice): UndeliveredPush[] => {
         const result = outcome(tally(notice));
-        return result === "reached" || result === "no_phone" ? [] : [{ notice, outcome: result }];
+        if (result === "reached" || result === "no_phone") return [];
+        return [{ notice, outcome: result === "unsent" ? "refused" : result }];
       });
       tallies.clear();
       return reachedNobody;

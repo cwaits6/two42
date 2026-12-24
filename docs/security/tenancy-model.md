@@ -680,6 +680,30 @@ event's own `org_id`; only the service key reads and settles it, through
 `event_spot_notices_claim()` and the job's updates, every chain carrying the
 church's id.
 
+### Answers told to hosts
+
+`20261231220000_event_answer_notices.sql` adds three tables, each with `org_id`
+and its fail-closed default, the restrictive isolation floor and composite
+foreign keys that cascade.
+
+- `event_answer_choices` is a host's own choice for one event. Its only
+  permissive policy is select of the person's own row, so **no other host, leader
+  or church admin reads it**. `event_answer_choice_set()` is the only writer.
+- `event_answer_changes` is what each save changed, and `event_answer_tells` which
+  host is to hear of it, or was. Both have **no permissive policy or client
+  grant**: a row says who answered what, and who was told. The save functions
+  write them with the event's own `org_id`; only the service key reads and
+  settles them, through the `event_answer_*` functions, each on `_org_id`.
+
+Whether a person is a host is asked of `event_chat_host()`, the same check as
+`can_manage_event()` for a named person, when the answer is saved and again when
+the notice is sent. The nightly job deletes changes through
+`event_answer_changes_prune()`, and the tells go with them: 35 days after their
+date, or, for a save for every date, 35 days after the event's last date. One for
+every date of an event with no end is kept until the event or the person is
+deleted.
+`event_answer_notices_suite.sql` pins all of it.
+
 ### Usage counts
 
 `usage_counts` (`20261126000000_usage_counts.sql`) holds one running total per
