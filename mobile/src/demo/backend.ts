@@ -1855,6 +1855,7 @@ export function createDemoBackend(): Backend {
       const wrote = new Set([...(host?.notes ?? []), ...(host?.shortAnswers ?? [])].map((row) => row.profile_id));
       return {
         event: dated,
+        isDateGone: shown.is_cancelled,
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
           going: lists.going.count,

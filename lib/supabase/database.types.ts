@@ -5176,6 +5176,9 @@ isOneToOne: false
               "about_names": (string)[],"can_email": boolean,"can_push": boolean,"email": string,"first_name": string,"is_own": boolean,"preferred_name": string,"reader_id": string
             }[]
                            },
+"event_message_page":
+{ Args: { "_date": string,"_event_id": string }; Returns: string
+                           },
 "event_message_people":
 { Args: { "_choice": string,"_day": string,"_event_id": string,"_group_id": string,"_is_over": boolean,"_org_id": string,"_spot_limit": number }; Returns: {
               "family_id": string,"has_login": boolean,"profile_id": string

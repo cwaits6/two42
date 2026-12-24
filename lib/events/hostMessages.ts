@@ -17,9 +17,7 @@ export const CLOSE_LEAVE = "Leave without sending";
 export const SENDING = "Sending…";
 export const SEND_FAILED = "Couldn't send the message. Try again.";
 export const SENT_HEADING = "Sent messages";
-export const SENT_FAILED = "Couldn't load sent messages. Try again.";
 export const RECEIVED_HEADING = "Messages from hosts";
-export const RECEIVED_FAILED = "Couldn't load messages from hosts. Try again.";
 
 /** The most characters a message has; the database refuses more. */
 export const MESSAGE_MAX = 1000;

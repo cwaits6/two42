@@ -1,7 +1,9 @@
 import { StyleSheet, View } from "react-native";
 
+import type { Event } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { eventRootId } from "@/shared/coHosts";
 import { forLine, RECEIVED_HEADING, receivedLine, SENT_HEADING, sentLine } from "@/shared/hostMessages";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
@@ -12,14 +14,14 @@ import { Text } from "@/ui/Text";
 import { useMessageSent } from "./messageSent";
 
 /** "Sent messages" for a host, or "Messages from hosts" for someone they were sent to; nothing without any. */
-export function HostMessages({ eventId, date, isHost }: { eventId: string; date: string; isHost: boolean }) {
+export function HostMessages({ event, date, isHost }: { event: Event; date: string; isHost: boolean }) {
   const { timeZone } = useGroup().viewer;
   const { state, reload, refresh } = useLoad(
-    () => backend.eventMessages(eventId, date, isHost),
-    [eventId, date, isHost],
+    () => backend.eventMessages(event.id, date, isHost),
+    [event.id, date, isHost],
     "/g/[groupId]/calendar/[id]",
   );
-  useMessageSent(eventId, date, refresh);
+  useMessageSent(eventRootId(event), date, refresh);
 
   if (state.status === "failed") {
     return <Failed what={isHost ? "sent messages" : "messages from hosts"} reference={state.reference} onRetry={reload} />;

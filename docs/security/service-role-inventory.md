@@ -939,7 +939,8 @@ host, that the date asks for RSVPs and that the caller has an email address, the
 stores the message and its readers with the event's own `org_id`. It returns the
 event's details, never a reader. The same `_request_id` with the same choice and
 text finds the stored message, so a retry sends nothing twice; with other text it
-is refused.
+is refused. It locks the event's row first, so a date edited at the same moment
+waits and takes the message with it.
 
 **`event_messages_sent(_event_id, _date)`** — EXECUTE: `authenticated`. For the
 event's hosts, else `42501`. The text, the choice, the numbers and the sender's name; no
@@ -953,12 +954,13 @@ account only while they are in the caller's household, and nobody else who got i
 message's date is now, for a reader or a host of the event; anyone else gets
 nothing, as for a message that does not exist.
 
-**`event_message_target()`, `event_message_people()`,
+**`event_message_target()`, `event_message_page()`, `event_message_people()`,
 `event_message_audience()`, `event_message_reach()`, `event_messages_about()`,
 `event_step_of()`, `event_step_day()`, `event_schedule_step()`,
 `event_schedule_day()`** — internal; EXECUTE is revoked from `authenticated` as
 well. `event_message_audience()` chooses who gets a message, and the count and
-the send both read it. Every table is filtered on the event's own `org_id`.
+the send both read it. `event_message_page()` finds the edited date's own row for
+both. Every table is filtered on the event's own `org_id`.
 `event_message_reach()` answers whether a push or an email can reach one person;
 it filters on the `_org_id` it is given, and `service_role` may execute it,
 because `event_message_outbox()` calls it as the invoker.

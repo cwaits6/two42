@@ -17,6 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
+create extension if not exists pgrowlocks with schema extensions;
 select * from no_plan();
 
 do $$
@@ -251,14 +252,24 @@ select ok(pg_temp.who('capped', 'everyone') like '%sol%'
 select pg_temp.act('hal', format('select count(*) from public.rsvp_set_every_date(_event_id => %L, _profile_ids => %L, _status => ''yes'')',
   pg_temp.id(e), array[pg_temp.id('hal')])) from unnest(array['open', 'capped']) e;
 select is(pg_temp.who('open', 'going', pg_temp.day(n)), 'hal', 'an answer for every date is an answer to date ' || n) from generate_series(0, 3) n;
+select pg_temp.act('sol', format('select count(*) from public.rsvp_set_every_date(_event_id => %L, _profile_ids => %L, _status => ''no'')',
+  pg_temp.id('open'), array[pg_temp.id('sol')]));
 -- As before the nightly job fills the date: the triggers would fill it at once.
 set local session_replication_role = replica;
 delete from public.rsvps where event_id in (pg_temp.id('open'), pg_temp.id('capped')) and occurrence_date = pg_temp.day(2);
 set local session_replication_role = origin;
 select is(pg_temp.who('open', 'going', pg_temp.day(2)), 'hal', 'and to a date it has not filled yet');
+select is(pg_temp.who('open', 'no', pg_temp.day(2)), 'sol', 'Can''t go as well as Going');
 select ok(pg_temp.who('capped', 'everyone', pg_temp.day(2)) like '%hal%'
   and pg_temp.who('capped', 'going', pg_temp.day(2)) || pg_temp.who('capped', 'no_reply', pg_temp.day(2)) not like '%hal%',
   'with a limit, nobody has a spot on a date that is not filled yet, but they have answered');
+
+do $$ begin perform pg_temp.event('begun', 'weekly', null, null, pg_temp.day(-3)); end $$;
+select pg_temp.act('hal', format('select count(*) from public.rsvp_set_every_date(_event_id => %L, _profile_ids => %L, _status => ''yes'')',
+  pg_temp.id('begun'), array[pg_temp.id('hal')]));
+select is((select count(*)::int from public.rsvps where event_id = pg_temp.id('begun') and occurrence_date = pg_temp.day(-3)), 0, 'a date that ended first is not filled');
+select ok(pg_temp.who('begun', 'no_reply', pg_temp.day(-3)) like '%hal%' and pg_temp.who('begun', 'going', pg_temp.day(-3)) not like '%hal%',
+  'so someone who answered every date after it has no reply there');
 
 -- ── 3. The count, the switches and who cannot be reached ────────────────────
 select is(pg_temp.count('pat', 'weekly', c),
@@ -316,7 +327,7 @@ from unnest(array['anon', 'authenticated']) r, unnest(array['public.event_messag
   unnest(array['select', 'insert', 'update', 'delete']) p;
 select ok(not has_function_privilege('authenticated', f, 'execute'), f || ' is not for a signed-in client') from unnest(array[
   'public.event_message_audience(uuid,date,text,uuid)', 'public.event_message_people(uuid,uuid,uuid,date,boolean,integer,text)',
-  'public.event_message_reach(uuid,uuid)', 'public.event_messages_about(uuid,date)', 'public.event_message_outbox(uuid,uuid)',
+  'public.event_message_reach(uuid,uuid)', 'public.event_messages_about(uuid,date)', 'public.event_message_page(uuid,date)', 'public.event_message_outbox(uuid,uuid)',
   'public.event_message_mark(uuid,uuid,uuid[],text)', 'public.event_message_finish(uuid,uuid)']) f;
 select ok(not has_function_privilege('anon', f, 'execute'), f || ' is not for an anonymous client') from unnest(array[
   'public.event_message_count(uuid,date,text)', 'public.event_message_start(uuid,date,text,text,uuid)',
@@ -359,6 +370,10 @@ select is(pg_temp.serve(format('select count(*) from public.event_message_outbox
 select is(pg_temp.got('sol', 'weekly') || pg_temp.sent('pat', 'weekly'), '', 'nobody reads a message that has not gone yet');
 select pg_temp.mark(pg_temp.id('m1')::text, array['sol'], 'pushing');
 select is(pg_temp.got('sol', 'weekly'), 'bring a chair', 'someone who taps the push at once can read it');
+select pg_temp.serve(format('select public.event_message_mark(%L, %L, %L, ''failed'')', pg_temp.id('org_b'), pg_temp.id('m1'), array[pg_temp.id('sol')]));
+select is((select state from public.event_message_readers where message_id = pg_temp.id('m1')), 'pushing', 'another church''s send cannot mark its readers');
+select is(pg_temp.serve(format('select count(*) from public.event_message_finish(%L, %L)', pg_temp.id('org_b'), pg_temp.id('m1')))
+    || (select ' ' || (finished_at is null) from public.event_messages where id = pg_temp.id('m1')), '0 true', 'or finish it');
 select is(pg_temp.finish(pg_temp.id('m1')::text), '0/0/1', 'a push that was never confirmed counts as not received');
 select is(pg_temp.sent('lee', 'weekly') || '|' || pg_temp.got('sol', 'weekly'), 'bring a chair|bring a chair', 'but the message stands, and that person can read it');
 select is(pg_temp.act('lee', format('select people from public.event_messages_sent(%L, %L)', pg_temp.id('weekly'), pg_temp.day())), '0', 'with 0 people');
@@ -373,6 +388,8 @@ select is(pg_temp.finish(pg_temp.id('m2')::text), '3/1/4', 'the numbers: pushed,
 select is(pg_temp.got(w, 'weekly'), 'mixed', w || ' reads it') from unnest(array['adam', 'dana', 'ramon']) w;
 select is(pg_temp.got('hal', 'weekly'), '', 'someone the send failed for does not');
 select is(pg_temp.got('sol', 'weekly'), 'bring a chair', 'someone it was not sent to sees no sign of it');
+select isnt(pg_temp.place('dana', pg_temp.id('m2')::text), '', 'a reader can ask which date it is about');
+select is(pg_temp.place(w, pg_temp.id('m2')::text), '', w || ' cannot: not sent it, or the send failed for them') from unnest(array['sol', 'hal']) w;
 select is(pg_temp.got(w, 'weekly'), '', w || ' hosts, so reads it in the list and not twice') from unnest(array['cohost', 'maker', 'lee']) w;
 select is(pg_temp.sent('cohost', 'weekly'), 'bring a chair, mixed', 'where another host sees both');
 
@@ -400,11 +417,13 @@ select is((select count(*)::int from public.event_message_readers r join public.
 update public.profiles set family_id = (select family_id from public.profiles where id = pg_temp.id('lee')) where id = pg_temp.id('sam');
 select is(pg_temp.got('dana', 'weekly'), 'about sam, mixed, to all', 'Sam is not named once they are in another household');
 update public.profiles set family_id = (select family_id from public.profiles where id = pg_temp.id('dana')) where id = pg_temp.id('sam');
-update public.event_message_readers set about = array_replace(about, pg_temp.id('sam'), pg_temp.id('hal')) where reader_id = pg_temp.id('dana');
-update public.profiles set family_id = (select family_id from public.profiles where id = pg_temp.id('dana')) where id = pg_temp.id('hal');
-select alike(pg_temp.got('dana', 'weekly'), 'about sam for hal,%', 'a member who has an account now is still named');
-select alike(pg_get_functiondef('public.member_without_account_link_confirm(text,uuid)'::regprocedure), '%array_replace(r.about, _member, _account)%',
-  'linking an account carries what was sent about the member');
+-- Sam's account is Hal's from here on.
+insert into public.member_account_requests (org_id, kind, member_id, account_id, group_id, token_hash, expires_at, armed_at)
+  values (pg_temp.id('org_a'), 'link', pg_temp.id('sam'), pg_temp.id('hal'), pg_temp.id('grp'),
+          encode(extensions.digest('hm-link', 'sha256'), 'hex'), now() + interval '1 day', now());
+select is(pg_temp.act('hal', format('select count(*) from public.member_without_account_link_confirm(%L, %L)',
+  encode(extensions.digest('hm-link', 'sha256'), 'hex'), (select family_id from public.profiles where id = pg_temp.id('dana')))), '1', 'Sam gets an account');
+select is(pg_temp.got('dana', 'weekly'), 'about sam for hal, mixed, to all for you+hal', 'and what was sent about them still names them');
 update public.profiles set family_id = null where id = pg_temp.id('hal');
 update public.profiles set role = 'pending' where id = pg_temp.id('sol');
 select is(pg_temp.got('sol', 'weekly'), '', 'a reader who becomes Pending can no longer read it');
@@ -451,6 +470,22 @@ select is(pg_temp.sent('pat', 'sundays', pg_temp.day(1, 4)) || pg_temp.got('sol'
 select is(pg_temp.place('sol', pg_temp.id('sun1')::text), 'gone', 'and its link has nowhere to open');
 delete from public.events where id = pg_temp.id('dropped');
 select is(pg_temp.sent('pat', 'sundays', pg_temp.day(1, 4)), 'sunday 1', 'they are back if its row goes');
+
+-- A form opened on the repeating event, for a date another host edits meanwhile.
+do $$ begin perform pg_temp.event('raced', 'weekly', 4); end $$;
+select set_config('hm.req2', gen_random_uuid()::text, true);
+select set_config('hm.r1', pg_temp.start('lee', 'raced', 'everyone', 'before', pg_temp.day(1), pg_temp.id('req2')), true);
+select ok((select 'For Update' = any (l.modes) from extensions.pgrowlocks('public.events') l join public.events e on e.ctid = l.locked_row where e.id = pg_temp.id('raced')),
+  'a send holds the event, so a date edited at the same moment waits and takes the message with it');
+select pg_temp.own_date('edited', 'raced', pg_temp.day(1), false, pg_temp.day(1, 2));
+select is(pg_temp.start('lee', 'raced', 'everyone', 'before', pg_temp.day(1), pg_temp.id('req2')), pg_temp.id('r1')::text, 'a retry after the edit finds the message already sent');
+select is(pg_temp.count('lee', 'raced', 'everyone', pg_temp.day(1)), pg_temp.count('lee', 'edited', 'everyone'), 'the form still counts, as the edited date''s own page does');
+select isnt(pg_temp.count('lee', 'raced', 'everyone', pg_temp.day(1)), '22023', 'and is not refused');
+select set_config('hm.r2', pg_temp.send('lee', 'raced', 'everyone', 'after', pg_temp.day(1)), true);
+select is((select date_event_id from public.event_messages where id = pg_temp.id('r2')), pg_temp.id('edited'), 'a send goes to the edited date');
+select is(pg_temp.sent('pat', 'edited') || '|' || pg_temp.sent('pat', 'raced', pg_temp.day(1)), 'after|', 'and is listed there only');
+update public.events set is_cancelled = true where id = pg_temp.id('edited');
+select is(pg_temp.count('lee', 'raced', 'everyone', pg_temp.day(1)) || pg_temp.start('lee', 'raced', 'everyone', 'x', pg_temp.day(1)), '2202322023', 'a date that was deleted takes none');
 
 -- A daily event whose Wednesday was edited on its own.
 do $$ begin perform pg_temp.event('daily', 'daily', 10); end $$;

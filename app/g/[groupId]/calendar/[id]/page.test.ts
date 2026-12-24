@@ -1103,6 +1103,13 @@ describe("EventDetailPage messages from hosts", () => {
     expect((action(await render()) as ReactElement).type).toBe(SendMessage);
   });
 
+  it("has no button on a repeating event whose first date is gone", async () => {
+    access = { canManage: true, canDelete: false };
+    expect(action(await render("s1"))).toMatchObject({ type: SendMessage });
+    edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time, is_cancelled: true }], error: null };
+    expect(action(await render("s1"))).toBe(false);
+  });
+
   it("asks about the date the page shows, a moved one under its own id", async () => {
     access = { canManage: true, canDelete: false };
     expect(action(await render("s1", SUNDAY))).toMatchObject({ props: { eventId: "s1", date: SUNDAY_DAY } });

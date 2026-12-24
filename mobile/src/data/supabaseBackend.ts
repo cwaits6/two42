@@ -606,6 +606,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (error) fail("Event read failed", error, route, "events");
       if (!data) return null;
       let event = data as Event;
+      let isDateGone = false;
 
       if (event.recurrence_frequency) {
         const now = new Date();
@@ -644,6 +645,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           : (dates.find((date) => new Date(showing(date).start_time) >= now) ?? event);
         if (!shown) return null;
         event = showing(shown);
+        isDateGone = event === shown && cancelledDays.has(dayKey(shown.start_time, viewer.timeZone));
       }
 
       // Every date is answered for the series, so the series must ask for RSVPs too.
@@ -682,7 +684,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         hostsOrUnavailable(viewer, groupId, event),
         accessRead,
       ]);
-      return { event, groupName: group?.name ?? "", replies, hosts, access };
+      return { event, groupName: group?.name ?? "", replies, hosts, access, ...(isDateGone ? { isDateGone } : {}) };
     },
 
     async setReply(viewer, event, status): Promise<WriteResult> {

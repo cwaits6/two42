@@ -258,7 +258,9 @@ function EventDate({
   const shownDate = occurrence ? event.start_time : null;
   const { date } = replyKey(event, zone);
   const sendMessage =
-    detail.access.canEdit && event.is_rsvp_enabled ? <SendMessageButton key={`${event.id}|${date}`} event={event} groupId={group.groupId} date={date} /> : null;
+    detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
+      <SendMessageButton key={`${eventRootId(event)}|${date}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
+    ) : null;
   return (
     <View style={styles.stack}>
       {manage === "header" ? <EventManage event={event} occurrence={shownDate} access={detail.access} placement="header" /> : null}
@@ -354,7 +356,7 @@ function EventDate({
         </Card>
       ) : null}
 
-      <HostMessages eventId={event.id} date={date} isHost={detail.access.canEdit} />
+      <HostMessages event={event} date={date} isHost={detail.access.canEdit} />
 
       {event.location ? (
         <Card>

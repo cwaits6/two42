@@ -329,6 +329,23 @@ $$;
 comment on function public.event_message_target(uuid, date) is
   'Internal: the one date a page shows, as messages know it. A date with its own row is named by that row, whatever _date says; an event that does not repeat has one date. No row for a day of a repeating event that a row of its own covers, that it does not fall on, or that was deleted, so a moved date hidden behind one that stayed never shows its messages there. Every row carries the event''s own org_id.';
 
+create function public.event_message_page(_event_id uuid, _date date) returns uuid
+  language sql stable set search_path = ''
+as $$
+  select coalesce((
+    select x.id
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    join public.events x on x.org_id = e.org_id and x.series_id = e.id
+    where e.id = _event_id and e.recurrence_frequency is not null and not e.is_cancelled and not x.is_cancelled
+      and (coalesce(x.series_occurrence_date, x.start_time) at time zone o.timezone)::date = _date
+    order by x.created_at, x.id
+    limit 1), _event_id);
+$$;
+
+comment on function public.event_message_page(uuid, date) is
+  'Internal: the event whose page shows a date, as the event page redirects: the date''s own row when it was edited, else the event asked for. For counting and sending, where a form may still name the repeating event for a date another host has edited since. Never for reading messages.';
+
 create function public.event_messages_about(_event_id uuid, _date date)
   returns setof public.event_messages
   language sql stable set search_path = ''
@@ -452,6 +469,8 @@ create function public.event_message_count(_event_id uuid, _date date, _choice t
   language plpgsql stable security definer set search_path = ''
 as $$
 #variable_conflict use_column
+declare
+  _page uuid := public.event_message_page(_event_id, _date);
 begin
   if public.can_manage_event(_event_id) is not true then
     raise exception 'only a host can send a message about an event' using errcode = '42501';
@@ -460,7 +479,7 @@ begin
     raise exception 'unknown choice' using errcode = '22023';
   end if;
   if not exists (
-    select 1 from public.event_message_target(_event_id, _date) t
+    select 1 from public.event_message_target(_page, _date) t
     where t.org_id = public.app_current_org_id() and t.rsvps_on
   ) then
     raise exception 'this date takes no messages' using errcode = '22023';
@@ -468,7 +487,7 @@ begin
   return query
     select (count(*) filter (where a.can_reach))::integer,
            (count(*) filter (where a.is_own and not a.can_reach))::integer
-    from public.event_message_audience(_event_id, _date, _choice, auth.uid()) a;
+    from public.event_message_audience(_page, _date, _choice, auth.uid()) a;
 end;
 $$;
 
@@ -489,6 +508,7 @@ declare
   _me uuid := auth.uid();
   _org uuid := public.app_current_org_id();
   _root uuid;
+  _page uuid;
   _target record;
   _found jsonb;
   _people integer;
@@ -508,61 +528,57 @@ begin
   end if;
   select coalesce(e.series_id, e.id) into _root
   from public.events e where e.id = _event_id and e.org_id = _org;
+  -- A row for one of its dates takes a key share lock on the event, and so waits
+  -- until this message is there to be tied to it. Two sends of one request wait too.
+  perform 1 from public.events e where e.id = _root and e.org_id = _org for update;
+  _page := public.event_message_page(_event_id, _date);
 
-  -- Twice: a second tap can find nothing here and still lose the insert below.
-  for _try in 1..2 loop
-    select m.* into _held
-    from public.event_messages m
-    where m.org_id = _org and m.event_id = _root and m.sender_id = _me and m.request_id = _request_id;
-    if found then
-      if (_held.choice, _held.body) is distinct from (_choice, _body) then
-        raise exception 'this request already sent another message' using errcode = '22023';
-      end if;
-      message_id := _held.id;
-      org_id := _org;
-      is_new := false;
-      return next;
-      return;
+  select m.* into _held
+  from public.event_messages m
+  where m.org_id = _org and m.event_id = _root and m.sender_id = _me and m.request_id = _request_id;
+  if found then
+    if (_held.choice, _held.body) is distinct from (_choice, _body) then
+      raise exception 'this request already sent another message' using errcode = '22023';
     end if;
-
-    select t.* into _target
-    from public.event_message_target(_event_id, _date) t
-    where t.org_id = _org and t.rsvps_on;
-    if not found then
-      raise exception 'this date takes no messages' using errcode = '22023';
-    end if;
-    if pg_catalog.btrim(coalesce(public.get_own_email(), '')) = '' then
-      raise exception 'a message needs an address for replies' using errcode = '22023';
-    end if;
-
-    select pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a)) filter (where a.can_reach),
-           (count(*) filter (where a.can_reach))::integer,
-           (count(*) filter (where a.is_own and not a.can_reach))::integer
-      into _found, _people, _unreachable
-    from public.event_message_audience(_event_id, _date, _choice, _me) a;
-    if _people = 0 then
-      org_id := _org;
-      is_new := false;
-      people := 0;
-      unreachable := _unreachable;
-      return next;
-      return;
-    end if;
-
-    insert into public.event_messages as m (
-      org_id, event_id, date_event_id, step, lost_on, sent_for, ends_at, sender_id, request_id, choice, body)
-    values (
-      _org, _target.event_id, _target.date_event_id, _target.step,
-      case when _target.step is null then _target.day end,
-      (_target.starts_at at time zone (select o.timezone from public.organizations o where o.id = _org))::date,
-      _target.ends_at, _me, _request_id, _choice, _body)
-    on conflict on constraint event_messages_request_key do nothing
-    returning m.id into _id;
-    exit when _id is not null;
-  end loop;
-  if _id is null then
-    raise exception 'the message could not be stored' using errcode = '40001';
+    message_id := _held.id;
+    org_id := _org;
+    is_new := false;
+    return next;
+    return;
   end if;
+
+  select t.* into _target
+  from public.event_message_target(_page, _date) t
+  where t.org_id = _org and t.rsvps_on;
+  if not found then
+    raise exception 'this date takes no messages' using errcode = '22023';
+  end if;
+  if pg_catalog.btrim(coalesce(public.get_own_email(), '')) = '' then
+    raise exception 'a message needs an address for replies' using errcode = '22023';
+  end if;
+
+  select pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a)) filter (where a.can_reach),
+         (count(*) filter (where a.can_reach))::integer,
+         (count(*) filter (where a.is_own and not a.can_reach))::integer
+    into _found, _people, _unreachable
+  from public.event_message_audience(_page, _date, _choice, _me) a;
+  if _people = 0 then
+    org_id := _org;
+    is_new := false;
+    people := 0;
+    unreachable := _unreachable;
+    return next;
+    return;
+  end if;
+
+  insert into public.event_messages as m (
+    org_id, event_id, date_event_id, step, lost_on, sent_for, ends_at, sender_id, request_id, choice, body)
+  values (
+    _org, _target.event_id, _target.date_event_id, _target.step,
+    case when _target.step is null then _target.day end,
+    (_target.starts_at at time zone (select o.timezone from public.organizations o where o.id = _org))::date,
+    _target.ends_at, _me, _request_id, _choice, _body)
+  returning m.id into _id;
 
   insert into public.event_message_readers (org_id, message_id, reader_id, is_own, about)
   select _org, _id, r.reader_id, r.is_own, r.about
@@ -582,7 +598,7 @@ end;
 $$;
 
 comment on function public.event_message_start(uuid, date, text, text, uuid) is
-  'Stores a host''s message and, at this moment, who it goes to, and hands the web route what it needs to send it. With nobody to reach it stores nothing and answers the two numbers of event_message_count() with no message_id. A second call with the same _request_id answers the stored message with is_new false. It never says who gets the message. SECURITY DEFINER because no client role writes these tables. can_manage_event() decides, else 42501. Tenant anchor: auth.uid() and app_current_org_id(), on every row read and written. 22023 for a date that is gone or takes no RSVPs, a host with no address, or a message that is empty or too long.';
+  'Stores a host''s message and, at this moment, who it goes to, and hands the web route what it needs to send it. With nobody to reach it stores nothing and answers the two numbers of event_message_count() with no message_id. A second call with the same _request_id answers the stored message with is_new false. A date that got a row of its own since the form opened is found by event_message_page(). It never says who gets the message. SECURITY DEFINER because no client role writes these tables. can_manage_event() decides, else 42501. Tenant anchor: auth.uid() and app_current_org_id(), on every row read and written. 22023 for a date that is gone or takes no RSVPs, a host with no address, or a message that is empty or too long.';
 
 create function public.event_messages_sent(_event_id uuid, _date date)
   returns table (
@@ -979,6 +995,7 @@ revoke execute on function public.events_keep_series_step() from public, anon, a
 revoke execute on function public.events_message_dates() from public, anon, authenticated;
 revoke execute on function public.events_message_steps() from public, anon, authenticated;
 revoke execute on function public.event_message_target(uuid, date) from public, anon, authenticated;
+revoke execute on function public.event_message_page(uuid, date) from public, anon, authenticated;
 revoke execute on function public.event_messages_about(uuid, date) from public, anon, authenticated;
 revoke execute on function public.event_message_people(uuid, uuid, uuid, date, boolean, integer, text) from public, anon, authenticated;
 revoke execute on function public.event_message_reach(uuid, uuid) from public, anon, authenticated;

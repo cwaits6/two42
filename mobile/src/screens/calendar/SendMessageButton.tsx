@@ -3,6 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { Event } from "@/data/types";
+import { eventRootId } from "@/shared/coHosts";
 import { resultLines, SEND_MESSAGE, type MessageResult } from "@/shared/hostMessages";
 import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -11,10 +12,24 @@ import { Text } from "@/ui/Text";
 import { useMessageSent } from "./messageSent";
 
 /** Opens the form a host writes to the people of one date with, and says how the last send went. */
-export function SendMessageButton({ event, groupId, date }: { event: Event; groupId: string; date: string }) {
+export function SendMessageButton({
+  event,
+  groupId,
+  date,
+  onSent,
+}: {
+  event: Event;
+  groupId: string;
+  date: string;
+  /** Reads the event again: another host may have edited this date while the form was open. */
+  onSent?: () => void;
+}) {
   const router = useRouter();
   const [result, setResult] = useState<MessageResult | null>(null);
-  useMessageSent(event.id, date, setResult);
+  useMessageSent(eventRootId(event), date, (sent) => {
+    setResult(sent);
+    onSent?.();
+  });
   return (
     <View style={styles.stack}>
       <Button

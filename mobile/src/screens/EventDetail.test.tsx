@@ -10,6 +10,7 @@ import { NO_DETAILS, type AnswerAsks } from "@/shared/answerDetails";
 import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
 
+import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
 jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn() } }));
@@ -132,6 +133,22 @@ describe("messages from hosts", () => {
     await show();
     expect(await screen.findByText("Sent messages")).toBeTruthy();
     expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("has no button on a repeating event whose only date left to show is gone", async () => {
+    readEvent.mockResolvedValue(forHost({ isDateGone: true }));
+    await show();
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("shows the result and the message on a date another host edited while the form was open", async () => {
+    const series = { ...event, recurrence_frequency: "weekly" } as Event;
+    readEvent.mockResolvedValue(forHost({ event: series }));
+    await show();
+    readEvent.mockResolvedValue(forHost({ event: { ...event, id: "x1", series_id: "potluck", series_occurrence_date: start } }));
+    await act(async () => publishMessageSent({ rootId: "potluck", date, result: { sent: 8, waiting: 0, missed: 0 } }));
+    await waitFor(() => expect(eventMessages).toHaveBeenLastCalledWith("x1", date, true));
+    expect(screen.getByTestId("event-message-result")).toHaveTextContent("Sent to 8 people.");
   });
 
   it("keeps the button when the replies couldn't be read, and says when the messages couldn't", async () => {

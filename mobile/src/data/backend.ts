@@ -101,6 +101,8 @@ export type EventDetail = {
   replies: ReplySummary | "unavailable" | null;
   hosts: EventHosts | "unavailable";
   access: EventAccess;
+  /** The date shown was deleted: a repeating event with no date left to show opens on its first. */
+  isDateGone?: boolean;
 };
 
 /** The message is shown as is, so it is always copy, never server text. */

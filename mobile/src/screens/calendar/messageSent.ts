@@ -3,8 +3,11 @@ import { useEffect, useRef } from "react";
 import type { MessageResult } from "@/shared/hostMessages";
 import { createStore } from "@/shared/store";
 
-/** A send that finished on this phone, for the event page the form closes back to. */
-export type MessageSent = { eventId: string; date: string; result: MessageResult };
+/**
+ * A send that finished on this phone, for the event page the form closes back to. `rootId` is the repeating event
+ * for any of its dates, so it still names a date that another host edited while the form was open.
+ */
+export type MessageSent = { rootId: string; date: string; result: MessageResult };
 
 const messageSent = createStore<MessageSent | null>(null);
 
@@ -13,7 +16,7 @@ export function publishMessageSent(sent: MessageSent): void {
 }
 
 /** Calls `onSent` after each send about this date that finishes while the page is mounted. */
-export function useMessageSent(eventId: string, date: string, onSent: (result: MessageResult) => void): void {
+export function useMessageSent(rootId: string, date: string, onSent: (result: MessageResult) => void): void {
   const latest = useRef(onSent);
   useEffect(() => {
     latest.current = onSent;
@@ -22,8 +25,8 @@ export function useMessageSent(eventId: string, date: string, onSent: (result: M
     () =>
       messageSent.subscribe(() => {
         const sent = messageSent.get();
-        if (sent?.eventId === eventId && sent.date === date) latest.current(sent.result);
+        if (sent?.rootId === rootId && sent.date === date) latest.current(sent.result);
       }),
-    [eventId, date],
+    [rootId, date],
   );
 }

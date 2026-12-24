@@ -29,6 +29,7 @@ import {
   type MessageChoice,
   type MessageCount,
 } from "@/shared/hostMessages";
+import { eventRootId } from "@/shared/coHosts";
 import { replyKey } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
@@ -114,7 +115,7 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
       setCount(outcome.count);
       return;
     }
-    publishMessageSent({ eventId: event.id, date, result: outcome.result });
+    publishMessageSent({ rootId: eventRootId(event), date, result: outcome.result });
     router.back();
   }
 

@@ -96,6 +96,20 @@ describe("opening one date of a repeating event", () => {
   });
 });
 
+describe("opening a repeating event with no date left to show", () => {
+  const once = { ...series, recurrence_end_mode: "count", recurrence_count: 1 } as Event;
+  const firstDate = { ...cancelledSecondWeek, series_occurrence_date: week(0), start_time: week(0) } as Event;
+  const open = (rows: Event[]) =>
+    createSupabaseBackend(stubClient(once, rows, { data: { name: "Tuesday group" }, error: null })).event(viewer, "g1", "s1", null);
+
+  it("shows its first date, and says when that one was deleted", async () => {
+    const detail = await open([firstDate]);
+    expect(detail).toMatchObject({ event: { id: "s1", start_time: week(0) }, isDateGone: true });
+    expect((await open([]))!.isDateGone).toBeUndefined();
+    expect((await open([firstDate, { ...firstDate, id: "x1", is_cancelled: false }]))!.isDateGone).toBeUndefined();
+  });
+});
+
 describe("opening a past date of a long-running repeating event", () => {
   const started = { ...series, id: "s2", start_time: week(-60), end_time: week(-60) } as Event;
 

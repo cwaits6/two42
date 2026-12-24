@@ -141,10 +141,17 @@ it("asks before a written message is lost", async () => {
   await write("Hi");
   await fireEvent.press(screen.getByLabelText("Cancel"));
   expect(alert).toHaveBeenCalledWith("Leave without sending?", "Your message will be lost.", expect.anything());
+  const [keep, leave] = alert.mock.calls[0][2]!;
+  keep.onPress?.();
   expect(mockBack).not.toHaveBeenCalled();
+  expect(screen.getByTestId("event-message-text").props.value).toBe("Hi");
+  expect(leave).toMatchObject({ text: "Leave without sending", style: "destructive" });
+  leave.onPress?.();
+  expect(mockBack).toHaveBeenCalledTimes(1);
   await write("");
   await fireEvent.press(screen.getByLabelText("Cancel"));
-  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(mockBack).toHaveBeenCalledTimes(2);
 });
 
 it("says Everyone includes the waiting list only when there is one", async () => {

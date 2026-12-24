@@ -12,6 +12,8 @@ interface Person {
   preferred_name: string | null;
   is_own: boolean;
   about_names: (string | null)[];
+  /** The phones found when the push goes out; one named for the reader when left out. */
+  phones?: string[];
 }
 let readers: Person[];
 let states: Map<string, string>;
@@ -69,7 +71,9 @@ const service = {
       order: () => chain,
       limit: async () => {
         if (phonesFail) return { data: null, error: { message: "down" } };
-        const rows = readers.filter((r) => r.can_push).map((r) => ({ id: r.reader_id, profile_id: r.reader_id, expo_push_token: `t-${r.reader_id}` }));
+        const rows = readers
+          .filter((r) => r.can_push)
+          .flatMap((r) => (r.phones ?? [r.reader_id]).map((phone) => ({ id: phone, profile_id: r.reader_id, expo_push_token: `t-${phone}` })));
         return { data: after ? [] : rows, error: null };
       },
       maybeSingle: async () => ({ data: stored, error: null }),
@@ -124,8 +128,9 @@ const reader = (reader_id: string, over: Partial<Person> = {}): Person => ({
   ...over,
 });
 
-type PushAnswer = "ok" | "refused" | "gone" | "unknown";
+type PushAnswer = "ok" | "refused" | "gone" | "unknown" | "unsent";
 interface World {
+  /** By phone, as `receipts`. */
   pushes?: Record<string, PushAnswer>;
   receipts?: Record<string, "ok" | "refused">;
   email?: (to: string) => { name: string; statusCode: number; message: string } | null;
@@ -153,6 +158,7 @@ async function run(people: Person[], world: World = {}) {
     }
     const messages = JSON.parse(init.body) as (typeof pushed)[number][];
     pushed.push(...messages);
+    if (messages.some((m) => answerOf(m.to) === "unsent")) return new Response(null, { status: 503 });
     if (messages.every((m) => answerOf(m.to) === "unknown")) throw new Error("timed out");
     return Response.json({
       data: messages.map((m) => {
@@ -258,6 +264,24 @@ describe("push first", () => {
     expect(sent.emailedTo).toEqual(["ann"]);
     expect(sent.result).toEqual({ sent: 2, waiting: 0, missed: 0 });
     expect([sent.state("ann"), sent.state("ben")]).toEqual(["emailed", "pushed"]);
+  });
+
+  it("emails someone whose push was never taken, or whose phone went away before it", async () => {
+    const unsent = await run([reader("ann", { can_push: true })], { pushes: { ann: "unsent" } });
+    expect([unsent.emailedTo, unsent.result]).toEqual([["ann"], { sent: 1, waiting: 0, missed: 0 }]);
+    const noPhone = await run([reader("ann", { can_push: true, phones: [] })]);
+    expect([noPhone.pushedTo, noPhone.emailedTo, noPhone.result]).toEqual([[], ["ann"], { sent: 1, waiting: 0, missed: 0 }]);
+  });
+
+  it("emails someone once when a receipt refuses one phone and the other is in doubt", async () => {
+    const world: World = { pushes: { tablet: "unknown" }, receipts: { phone: "refused" } };
+    const ann = { can_push: true, phones: ["phone", "tablet"] };
+    const sent = await run([reader("ann", ann)], world);
+    expect(sent.pushedTo).toEqual(["phone", "tablet"]);
+    expect(sent.emailedTo).toEqual(["ann"]);
+    expect(sent.result).toEqual({ sent: 1, waiting: 0, missed: 0 });
+    const off = await run([reader("ann", { ...ann, can_email: false })], world);
+    expect([off.emailedTo, off.state("ann"), off.result]).toEqual([[], "pushing", { sent: 0, waiting: 0, missed: 1 }]);
   });
 
   it("sends both only after a push in doubt, whatever the push service answers", async () => {
