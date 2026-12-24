@@ -131,6 +131,7 @@ describe("About hosting on the Supper club page", () => {
     data = read;
     const page = await html();
     expect(count(page, "About hosting")).toBe(1);
+    expect(page).toContain(TEXT);
     expect(page.indexOf("About hosting")).toBeLessThan(page.indexOf("I can host"));
     expect(page.indexOf(TEXT)).toBeLessThan(page.indexOf("I can host"));
   });
