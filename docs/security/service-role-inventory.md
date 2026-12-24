@@ -2518,6 +2518,7 @@ authenticated`):
 | Function | On | Does | Tenant anchor |
 |---|---|---|---|
 | `event_chat_event_changed()` | `events` insert, and update of what decides its chat | makes the event's chat the first time it is turned on for an event that does not repeat, then reconciles it | the event row's `org_id` |
+| `event_chat_zone_changed()` | `organizations` update of `timezone` | reconciles each of the church's event chats | the changed row's `id` |
 | `event_chat_people_changed()` | `rsvps`, `event_hosts`, `group_members`, `group_member_permissions`, `team_members`, `team_permissions`, `profiles` | reconciles the chats the change can add someone to or take them out of | the changed row's `org_id` |
 
 **Granted to `authenticated`:**

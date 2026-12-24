@@ -610,6 +610,35 @@ create trigger events_chat_on_update
     (new.chat_enabled, new.start_time, new.created_by, new.group_id, new.series_id, new.recurrence_frequency))
   execute function public.event_chat_event_changed();
 
+-- An answer counts for the event's day at the church, so a new time zone can
+-- change who belongs, and with it where each person's stay begins.
+create function public.event_chat_zone_changed() returns trigger
+  language plpgsql security definer
+  set search_path = ''
+as $$
+declare
+  _event uuid;
+begin
+  for _event in
+    select c.event_id from public.conversations c
+    where c.org_id = new.id and c.kind = 'event'
+    order by c.id
+  loop
+    perform public.event_chat_reconcile(_event);
+  end loop;
+  return null;
+end;
+$$;
+
+comment on function public.event_chat_zone_changed() is
+  'Trigger on organizations: reconciles each of the church''s event chats when its time zone changes. Tenant anchor: the changed organizations row''s own id.';
+
+create trigger organizations_zone_tell_event_chat
+  after update of timezone on public.organizations
+  for each row when (old.timezone is distinct from new.timezone)
+  execute function public.event_chat_zone_changed();
+
+revoke execute on function public.event_chat_zone_changed() from public, anon, authenticated;
 revoke execute on function public.event_chat_reconcile(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.event_chat_reconcile_group(uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.event_chat_people_changed() from public, anon, authenticated;

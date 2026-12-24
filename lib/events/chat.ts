@@ -22,9 +22,11 @@ export const chatShown = ({ messagesOn, asks, repeats, oneDate }: EventChatForm)
   messagesOn && asks && !repeats && !oneDate;
 
 /**
- * What a save writes: nothing while the setting can't be used, so the choice
- * saved before is still there when it can be again.
+ * What a save writes. While the setting can't be used, a choice left on is not
+ * written, so the one saved before is still there when it can be again. Off is
+ * written even then: a host who turns the chat off and then hides names meant it.
  */
 export function chatColumn(on: boolean, form: EventChatForm): { chat_enabled?: boolean } {
-  return chatShown(form) && form.showsNames ? { chat_enabled: on } : {};
+  const written = on ? chatShown(form) && form.showsNames : form.messagesOn && !form.repeats && !form.oneDate;
+  return written ? { chat_enabled: on } : {};
 }

@@ -1,5 +1,5 @@
-import { useRouter, type Href } from "expo-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
 import type { AnswerForm } from "@/data/eventDetails";
@@ -72,6 +72,14 @@ export function EventDetail({
   // The id of the event's chat; a failed read shows no row, as an answer of none does.
   const chat = useLoad(() => backend.eventChat(viewer, eventId).catch(() => null), [eventId], "/g/[groupId]/calendar/[id]");
   const refreshChat = chat.refresh;
+  // Coming back reads it again, since a host may have turned the chat on meanwhile.
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focused.current) refreshChat();
+      focused.current = true;
+    }, [refreshChat]),
+  );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
   const [savingEvery, setSavingEvery] = useState<EveryDateStatus | null>(null);
   // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was

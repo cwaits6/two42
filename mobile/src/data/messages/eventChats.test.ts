@@ -518,4 +518,17 @@ describe("an event's chat after 7 days", () => {
     await settled();
     expect(annSide.get().messages[1]).toMatchObject({ text: "New date!", status: "sent" });
   });
+
+  it("keeps a new close time on a quiet chat for a restart that can't read the events", async () => {
+    const { c, chat, ann } = await gathered();
+    const later = new Date(START + 400 * HOUR).toISOString();
+    c.events.get(SUPPER)!.closesAt = later;
+    await reopened(ann);
+    ann.eventsUnreadable.value = true;
+    const restarted = ann.restart();
+    await restarted.setUpMessages(ann.viewer);
+    await restarted.openConversation(ann.viewer, chat);
+    await settled();
+    expect(fileOf(ann, chat).closesAt).toBe(later);
+  });
 });

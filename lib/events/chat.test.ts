@@ -21,10 +21,17 @@ describe("chatColumn", () => {
   });
 
   it.each([{ messagesOn: false }, { asks: false }, { repeats: true }, { oneDate: true }, { showsNames: false }])(
-    "leaves the saved choice alone with %o",
+    "leaves a choice that is on alone with %o",
     (off) => {
       expect(chatColumn(true, { ...FORM, ...off })).toEqual({});
-      expect(chatColumn(false, { ...FORM, ...off })).toEqual({});
     },
   );
+
+  it.each([{ asks: false }, { showsNames: false }])("saves the chat turned off with %o", (off) => {
+    expect(chatColumn(false, { ...FORM, ...off })).toEqual({ chat_enabled: false });
+  });
+
+  it.each([{ messagesOn: false }, { repeats: true }, { oneDate: true }])("writes nothing for off with %o", (off) => {
+    expect(chatColumn(false, { ...FORM, ...off })).toEqual({});
+  });
 });

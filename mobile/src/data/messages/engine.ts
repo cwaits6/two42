@@ -1168,9 +1168,11 @@ export function createEngine(deps: EngineDeps) {
       if (epoch > file.serverEpoch) file.serverEpoch = epoch;
       if (of && isShared(file.kind)) file.of = of;
       if (!event || file.kind !== "event") return;
+      const before = { closesAt: file.closesAt, since: file.since };
       file.closesAt = event.closesAt;
-      if (!startFrom(file, event.since)) return;
-      void queued(id, () => save(id, file)).catch((error) => warn("Earlier messages not deleted", error, "since", id));
+      const dropped = startFrom(file, event.since);
+      if (!dropped && file.closesAt === before.closesAt && file.since === before.since) return;
+      void queued(id, () => save(id, file)).catch((error) => warn("Event chat not saved", error, "since", id));
       deps.onChange(id);
     },
 

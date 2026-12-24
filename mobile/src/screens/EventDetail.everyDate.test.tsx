@@ -16,7 +16,7 @@ jest.mock("@/services", () => ({
 }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: () => {} }));
 jest.mock("./calendar/EventManage", () => ({ EventManage: () => null }));
 
 const readEvent = jest.mocked(backend.event);

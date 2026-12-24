@@ -451,6 +451,17 @@ select pg_temp.put('start_time = ''2031-11-09 23:00+00'', end_time = ''2031-11-1
 select is(pg_temp.readers(), 'cal,coh,lee,mak', 'answers are for a day, so a move to another leaves only the hosts');
 select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'remove goi,remove par', 'and the phones are told to take out everyone else');
 rollback to savepoint moved;
+-- The event is on 2 November in New York and 3 November in Tokyo.
+savepoint zone;
+update public.organizations set timezone = 'Asia/Tokyo' where id = pg_temp.fx('org');
+select is(pg_temp.readers(), 'cal,coh,lee,mak', 'a new time zone that moves the event''s day leaves only the hosts');
+select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'remove goi,remove par', 'and the phones are told to take out everyone else');
+select pg_temp.settle();
+select is(pg_temp.post('mak', 'ec', 'gap'), '2', 'a message is sent while they are out');
+update public.organizations set timezone = 'America/New_York' where id = pg_temp.fx('org');
+select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'add goi,add par', 'the old time zone lets them in again');
+select is(pg_temp.since('goi'), (select last_seq::text from public.conversations where id = pg_temp.fx('ec')), 'from after what was sent without them');
+rollback to savepoint zone;
 select is((select count(*)::int from pg_policies where tablename = 'event_chat_people' and permissive = 'PERMISSIVE'), 0, 'nobody reads the list last told to the phones');
 select is(pg_temp.ask('mak', 'select count(*) from public.event_chat_people'), '42501', 'not even a host');
 
