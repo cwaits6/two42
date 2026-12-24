@@ -862,6 +862,13 @@ describe("cancelled dates on Home", () => {
     expect(titles([SUNDAYS, placeholder], [{ event_id: "sundays", occurrence_date: "2026-11-08" }])).toEqual([]);
   });
 
+  it("leave the whole Home once removed", () => {
+    const events = [SUNDAYS, placeholder];
+    expect(buildGroupHome(reads({ events }), ctx()).notices).toHaveLength(1);
+    const removals = [{ event_id: "sundays", occurrence_date: "2026-11-08" }];
+    expect(buildGroupHome(reads({ events, removals }), ctx()).notices).toEqual([]);
+  });
+
   it("are not in this week or the join panel", () => {
     const live = event({ id: "live", start_time: "2026-11-03T14:05:00Z", meeting_url: "https://example.zoom.us/j/1", event_cancelled_at: AT });
     const home = buildGroupHome(reads({ events: [SUNDAYS, placeholder, live] }), ctx());

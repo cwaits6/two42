@@ -291,6 +291,13 @@ describe("cancelled events on Home", () => {
     expect(dateNotices([whole(potluck)], [{ event_id: "potluck", occurrence_date: null }], ctx())).toEqual([]);
   });
 
+  it("leaves a removed event off the whole Home", () => {
+    const events = [whole(potluck)];
+    expect(buildGroupHome(reads({ events }), ctx()).notices).toHaveLength(1);
+    const removals = [{ event_id: "potluck", occurrence_date: null }];
+    expect(buildGroupHome(reads({ events, removals }), ctx()).notices).toEqual([]);
+  });
+
   it("keeps a cancelled event off This week and Starting now", () => {
     const call = whole(
       event({ id: "call", start_time: "2026-11-03T14:10:00Z", meeting_url: "https://zoom.us/j/1", meeting_lead_minutes: 15 }),

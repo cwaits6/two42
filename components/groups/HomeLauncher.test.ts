@@ -3,16 +3,18 @@ import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
 import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
+import type { Removal } from "@/lib/events/cancelled";
 import type { HomeData } from "@/lib/groups/home";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 
-vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => [] }));
+let removals: Removal[];
+vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => removals }));
 
-const loadHomeCards = vi.fn<() => Promise<HomeData | null>>();
+const loadHomeCards = vi.fn<(client: unknown, opts: { removals: readonly Removal[] }) => Promise<HomeData | null>>();
 vi.mock("@/lib/groups/home", () => ({
-  loadHomeCards: () => loadHomeCards(),
+  loadHomeCards: (...args: Parameters<typeof loadHomeCards>) => loadHomeCards(...args),
 }));
 
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
@@ -86,6 +88,7 @@ async function render() {
 
 beforeEach(() => {
   loadHomeCards.mockReset();
+  removals = [];
 });
 
 describe("HomeLauncher", () => {
@@ -121,6 +124,21 @@ describe("HomeLauncher", () => {
     expect(text.indexOf("Picnic on Nov 8 is cancelled")).toBeGreaterThan(-1);
     expect(text.indexOf("Picnic on Nov 8 is cancelled")).toBeLessThan(text.indexOf("This week"));
     expect(hrefs(tree)).toContain("/g/a/calendar/e1");
+  });
+
+  it("shows no notice for a cancelled event the person removed", async () => {
+    const title = "Picnic on Nov 8 is cancelled";
+    loadHomeCards.mockImplementation(async (_client, opts) => ({
+      notices: opts.removals.some((r) => r.event_id === "e1")
+        ? []
+        : [{ kind: "cancelled", key: "c1", title, detail: null, href: "/g/a/calendar/e1" }],
+      cards: [],
+      thisWeek: [],
+    }));
+    expect(texts(await render()).join("")).toContain(title);
+
+    removals = [{ event_id: "e1", occurrence_date: null }];
+    expect(texts(await render()).join("")).not.toContain(title);
   });
 
   it("greets without a stand-in name when there is none", async () => {

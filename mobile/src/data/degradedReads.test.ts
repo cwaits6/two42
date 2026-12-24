@@ -143,6 +143,16 @@ describe("a cancelled event the member took off their calendar", () => {
     expect(await list("e2")).toEqual(["e1"]);
     expect(await home("e2")).toEqual(["e1"]);
   });
+
+  it("is marked removed on its own page", async () => {
+    const removed = async (id: string) => {
+      const row = { event_id: id, occurrence_date: null };
+      const backend = createSupabaseBackend(stubClient({ events: ok(cancelled), event_removals: ok([row]) }));
+      return (await backend.event(viewer, "g1", "e1", null))?.removed;
+    };
+    expect(await removed("e1")).toBe(true);
+    expect(await removed("e2")).toBe(false);
+  });
 });
 
 describe("labels that can't be read", () => {

@@ -8,6 +8,7 @@ import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
 import { testKeys } from "@/lib/prayer/testKeys";
+import type { Removal } from "@/lib/events/cancelled";
 import { placeLines, spotsLine, type DateSpots } from "@/lib/events/spots";
 
 type Read = { data: unknown; error: { code: string; message: string } | null; count?: number };
@@ -67,7 +68,8 @@ function rpc(fn: string, args?: Record<string, unknown>) {
 
 let hidden: HiddenPerson[];
 // Row security scopes this read to the viewer; it takes no org.
-vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => [] }));
+let removals: Removal[];
+vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => removals }));
 vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query, rpc }) }));
@@ -206,6 +208,7 @@ beforeEach(() => {
   prayerKeys = KEYS;
   messagesOn = true;
   hidden = [];
+  removals = [];
   filtersByTable = {};
   reads = {
     profiles: { data: { org_id: ORG, preferred_name: null, first_name: "Ann" }, error: null },
@@ -488,6 +491,15 @@ describe("GroupDashboard", () => {
     const [{ spots }] = propsOf<{ spots: DateSpots }>(await render(), RsvpControl);
 
     expect(spotsLine(spots.left!)).toBe("Full");
+  });
+
+  it("says an event is cancelled until the person removes it", async () => {
+    const cancelled = { event_cancelled_at: "2026-11-02T14:00:00Z", event_cancel_shown_until: "2026-11-30T14:00:00Z" };
+    reads.events = { data: [{ ...oneTimeEvent, ...cancelled }], error: null };
+    expect(texts(await render()).join("")).toContain("Fall potluck on Nov 7 is cancelled");
+
+    removals = [{ event_id: "e2", occurrence_date: null }];
+    expect(texts(await render()).join("")).not.toContain("Fall potluck");
   });
 
   it("keeps a closed date open to someone with Manage calendar, and asks who else hosts it", async () => {

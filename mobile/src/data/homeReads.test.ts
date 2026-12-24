@@ -59,6 +59,12 @@ describe("readGroupHome", () => {
     }
   });
 
+  it("returns what the member removed from their own calendar", async () => {
+    const removals = [{ event_id: "potluck", occurrence_date: null }];
+    const { client } = stubClient((table) => (table === "event_removals" ? { data: removals } : {}));
+    expect((await read(client)).removals).toEqual(removals);
+  });
+
   it("asks the prayer wall for ids and times only, never the text", async () => {
     const { client, chains } = stubClient(() => ({}));
     await read(client);
