@@ -15,6 +15,7 @@ import {
   eventAnswerEmail,
   eventAnswerSummaryEmail,
   eventHouseholdEmail,
+  eventNoticeEmail,
   eventReminderEmail,
   eventRequestEmail,
   greeting,
@@ -445,4 +446,43 @@ Deno.test("the summary email has a heading, rows and totals for each date, and a
   assertStringIncludes(plain(two), "You get this because you host these events. Change it on each event's page.");
   const one = eventAnswerSummaryEmail({ ...base, subject: "New answers to Event 1", events: [event(1)] }).html;
   assertStringIncludes(plain(one), "You get this because you host this event. Change it on the event's page.");
+});
+
+const NOTICE = {
+  ...BASE,
+  subject: "Changed: Fall <u>potluck</u>\r\nBcc: x@example.test on Monday, November 9",
+  heading: "This <u>date</u> has changed",
+  forLine: "This is for <u>Sam</u>.",
+  title: "Fall <u>potluck</u>",
+  lead: "Your next date:",
+  facts: [
+    { label: "When", value: "Monday, November 9 at 7 PM", was: "Monday, November 9 at 6 PM" },
+    { label: "Where", value: "Hall <u>B</u>", was: null },
+  ],
+  note: { from: "Note from <u>Lee</u>:", text: "Bring <u>chairs</u>\nand a coat\r\nThanks" },
+  waiting: ["You're still on the waiting list.", "<u>Sam</u> is still on the waiting list."],
+  closing: "If someone can't come, change their answer.",
+  eventUrl: "https://two42.example/g/g1/calendar/e1?a=1&b=2",
+  settingsUrl: "https://two42.example/settings",
+};
+
+Deno.test("an event notice escapes every value and keeps its header on one line", () => {
+  const { subject, html } = eventNoticeEmail(NOTICE);
+  assertEquals(subject, "Changed: Fall <u>potluck</u> Bcc: x@example.test on Monday, November 9");
+  assert(!html.includes("<u>"), "free text is never markup");
+  assertStringIncludes(html, "Bring &lt;u&gt;chairs&lt;/u&gt;<br />and a coat<br />Thanks");
+  assertStringIncludes(html, "Monday, November 9 at 7 PM<br />was Monday, November 9 at 6 PM");
+  assertStringIncludes(html, "calendar/e1?a=1&amp;b=2");
+});
+
+Deno.test("an event notice names the event above the facts, then the note, who waits and what to do", () => {
+  const { html } = eventNoticeEmail(NOTICE);
+  const order = ["has changed</h1>", "Hi Ava", "This is for", "Fall &lt;u&gt;potluck", "Your next date:", "When:", "Where:", "Note from", "You&#39;re still on", "is still on the waiting list", "change their answer", "View event", "To stop these emails, turn off Email for Changes and cancellations in"];
+  const found = order.map((text) => html.indexOf(text));
+  assert(found.every((at, i) => at > (i ? found[i - 1] : -1)), JSON.stringify(found));
+});
+
+Deno.test("an event notice leaves out what it has nothing for", () => {
+  const { html } = eventNoticeEmail({ ...NOTICE, forLine: null, lead: null, facts: [], note: null, waiting: [], closing: null, eventUrl: null });
+  for (const text of ["This is for", "Your next date", "When:", "Note from", "waiting list", "answer", "View event"]) assert(!html.includes(text), text);
 });
