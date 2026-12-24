@@ -185,7 +185,7 @@ $$;
 -- What shows on day(_n), each date with its own answers: "Edited: sol / daily: sid*". A cancelled one has "x " first.
 create function pg_temp.shows(_event text, _n int) returns text language sql stable as $$
   select coalesce(string_agg(trim(trailing ' ' from case d.state when 'on' then '' else 'x ' end || coalesce(x.title, e.title) || ': ' || pg_temp.who(_event, d.occurrence_date)),
-    ' / ' order by d.exception_id is null, d.starts_at), '')
+    ' / ' order by d.exception_id is null, d.starts_at, x.title), '')
   from public.events e
   cross join lateral public.event_coming_dates(e.id, now(), now() + interval '100 days') d
   left join public.events x on x.id = d.exception_id

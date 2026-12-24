@@ -1008,11 +1008,12 @@ going, maybe or on the waiting list. No client role has a grant on
 church admin included, can read who was told. Every function sets
 `search_path = ''`.
 
-- **`event_act(_action, _event_id, _occurrence_date, _change, _note, _request_id)`**
+- **`event_act(_action, _event_id, _occurrence_date, _change, _note, _request_id, _tells)`**
   — EXECUTE: `authenticated`, **`SECURITY INVOKER`**. The write runs under the
   caller's own policies and triggers. The group, the series and the org come from
   the event, and a key of `_change` that is not on its list is refused (`22023`).
-  Everything is one transaction: a refused write keeps no notice.
+  Everything is one transaction: a refused write keeps no notice. With `_tells`
+  false it tells nobody; that is how one date is saved quietly.
 - **`event_notice_open()`** and **`event_notice_close()`** — EXECUTE:
   `authenticated`, because `event_act()` runs as the caller. The first takes the
   event in `app_current_org_id()` and asks `can_manage_event()`, or

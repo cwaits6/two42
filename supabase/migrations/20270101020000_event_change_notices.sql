@@ -365,11 +365,14 @@ begin
   returning id into _id;
 
   if _action <> 'change' then
-    -- Chosen now: a delete erases the answers.
+    -- Chosen now, as a delete erases the answers. The restore of one date chooses after it: a cancelled date
+    -- keeps the answers it had, and those for every date come in only once it is on again.
     _dates := public.event_notice_state_dates(_root.id,
       case _scope when 'event' then (_root.start_time at time zone _zone)::date else _key end,
       case when _action <> 'restore' then 'on' when _scope = 'date' then 'date_cancelled' else 'event_cancelled' end);
-    _others := public.event_notice_pick(_id, _root.id, _dates);
+    if _action <> 'restore' or _scope <> 'date' then
+      _others := public.event_notice_pick(_id, _root.id, _dates);
+    end if;
     _coming := case when _scope = 'series' then public.event_has_date_on(_root.id) else _dates <> '[]' end;
   end if;
 
@@ -404,7 +407,7 @@ $$;
 comment on function public.event_notice_open(text, uuid, date, text, uuid) is
   'First step of event_act(): checks that the caller may do this action, locks the event, and records the action, the note, what the event was and, except for a change, whom to tell. A request seen before is answered with its notice and changes nothing. Alone it tells nobody. SECURITY DEFINER because it reads other people''s answers and no client reads or writes these tables; the church and the group are the events row''s own, checked against the caller''s.';
 
-create function public.event_notice_close(_notice_id uuid)
+create function public.event_notice_close(_notice_id uuid, _tells boolean default true)
   returns text
   language plpgsql volatile security definer set search_path = ''
 as $$
@@ -433,6 +436,11 @@ begin
     and n.sent_at is null;
   if not found then
     raise exception 'the notice was not opened here' using errcode = '42501';
+  end if;
+  if not _tells then
+    delete from public.event_notice_readers r where r.org_id = _notice.org_id and r.notice_id = _notice_id;
+    update public.event_notices n set note = null, facts = '{}', sent_at = _now where n.id = _notice_id;
+    return 'nobody';
   end if;
   _was := _notice.facts;
   _title := _was ->> 'title';
@@ -514,6 +522,9 @@ begin
                         or t.was_starts <= (_was ->> 'until')::timestamptz) end;
     end if;
     _others := public.event_notice_pick(_notice_id, _root.id, _dates);
+  elsif _notice.action = 'restore' and _notice.scope = 'date' and (_was ->> 'coming')::boolean then
+    _others := public.event_notice_pick(_notice_id, _root.id,
+      public.event_notice_state_dates(_root.id, _notice.occurrence_date, 'on'));
   end if;
 
   select count(*) into _told from public.event_notice_readers r where r.org_id = _notice.org_id and r.notice_id = _notice_id;
@@ -564,11 +575,12 @@ begin
 end;
 $$;
 
-comment on function public.event_notice_close(uuid) is
-  'Last step of event_act(): after a change, works out what changed for each date and whom to tell; then records what each reader''s message says. Answers ask (there is someone to tell), nobody, or none (a delete of what has started or is already cancelled). Works only on a notice the caller opened in the same transaction. SECURITY DEFINER because it reads other people''s answers and no client reads or writes these tables; the church is the notice''s own, checked against the caller''s.';
+comment on function public.event_notice_close(uuid, boolean) is
+  'Last step of event_act(): after a change, works out what changed for each date and whom to tell, and after the restore of one date whom to tell; then records what each reader''s message says. Answers ask (there is someone to tell), nobody, or none (a delete of what has started or is already cancelled). Without _tells it records nobody and drops the note. Works only on a notice the caller opened in the same transaction. SECURITY DEFINER because it reads other people''s answers and no client reads or writes these tables; the church is the notice''s own, checked against the caller''s.';
 
 create function public.event_act(
-  _action text, _event_id uuid, _occurrence_date date default null, _change jsonb default null, _note text default null, _request_id uuid default null)
+  _action text, _event_id uuid, _occurrence_date date default null, _change jsonb default null, _note text default null, _request_id uuid default null,
+  _tells boolean default true)
   returns table (notice_id uuid, is_new boolean, asks text)
   language plpgsql volatile set search_path = ''
 as $$
@@ -622,12 +634,16 @@ begin
       raise exception 'the change is not valid' using errcode = '22023';
     end if;
     if _one_date and _row is null then
-      _change := pg_catalog.jsonb_build_object('title', _of -> 'title', 'start_time', _starts) || _change;
       insert into public.events (org_id, group_id, calendar_id, created_by, series_id, series_occurrence_date,
         title, description, location, start_time, end_time, is_rsvp_enabled)
       select _org, (_of ->> 'group_id')::uuid, (_of ->> 'calendar_id')::uuid, auth.uid(), _root, _starts,
         c.title, c.description, c.location, c.start_time, c.end_time, coalesce(c.is_rsvp_enabled, true)
-      from pg_catalog.jsonb_populate_record(null::public.events, _change) c;
+      from public.events r
+      -- What the change leaves out is as the event has it now.
+      cross join lateral pg_catalog.jsonb_populate_record(null::public.events, pg_catalog.jsonb_build_object(
+        'title', r.title, 'description', r.description, 'location', r.location, 'start_time', _starts,
+        'end_time', _starts + (r.end_time - r.start_time), 'is_rsvp_enabled', r.is_rsvp_enabled) || _change) c
+      where r.id = _root and r.org_id = _org;
     else
       -- Only the columns sent; the others keep what they are.
       execute pg_catalog.format(
@@ -640,12 +656,12 @@ begin
     raise exception 'the event was not saved' using errcode = 'P0002';
   end if;
 
-  return query select _id, true, public.event_notice_close(_id);
+  return query select _id, true, public.event_notice_close(_id, _tells);
 end;
 $$;
 
-comment on function public.event_act(text, uuid, date, jsonb, text, uuid) is
-  'Changes, cancels, restores or deletes an event, or one date of it, and records whom to tell, all or nothing. The writes run as the caller, under the same policies and triggers as any other save, so it opens nothing they could not do. A change takes a fixed list of columns; the church, the group and the series are the event''s own. The web app calls it as the signed-in host and then sends.';
+comment on function public.event_act(text, uuid, date, jsonb, text, uuid, boolean) is
+  'Changes, cancels, restores or deletes an event, or one date of it, and records whom to tell, all or nothing. The writes run as the caller, under the same policies and triggers as any other save, so it opens nothing they could not do. A change takes a fixed list of columns; the church, the group and the series are the event''s own. The web app calls it as the signed-in host and then sends. With _tells false it tells nobody: how both apps save one date quietly, since a date that has a row already is changed and never added twice.';
 
 create function public.event_tell_check(
   _action text, _event_id uuid, _occurrence_date date default null, _change jsonb default null)
@@ -882,8 +898,8 @@ begin
     execute format('revoke execute on function public.%s from public, anon, authenticated, service_role', f);
   end loop;
   foreach f in array array[
-    'event_notice_open(text, uuid, date, text, uuid)', 'event_notice_close(uuid)',
-    'event_act(text, uuid, date, jsonb, text, uuid)', 'event_tell_check(text, uuid, date, jsonb)',
+    'event_notice_open(text, uuid, date, text, uuid)', 'event_notice_close(uuid, boolean)',
+    'event_act(text, uuid, date, jsonb, text, uuid, boolean)', 'event_tell_check(text, uuid, date, jsonb)',
     'event_notes(uuid, date, boolean)', 'my_event_notes()', 'event_notice_result(uuid)'] loop
     execute format('revoke execute on function public.%s from public, anon, service_role', f);
     execute format('grant execute on function public.%s to authenticated', f);

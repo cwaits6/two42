@@ -303,6 +303,26 @@ update public.profiles set family_id = null where id = pg_temp.id('kit');
 select is(pg_temp.checks('lee', 'cancel', 'alone'), 'ask', 'someone nobody can be told for still asks, so the answer says nothing of a household');
 update public.profiles set family_id = pg_temp.id('house') where id = pg_temp.id('kit');
 
+-- Who is pending or left the group is nobody to tell, for themselves or for a child.
+select pg_temp.event('gone_quiet', null);
+select pg_temp.answer('sol', 'yes', 'gone_quiet', 0);
+update public.profiles set role = 'pending' where id = pg_temp.id('sol');
+select is(pg_temp.checks('lee', 'change', 'gone_quiet', null, '{"location": "Lake"}'), 'nobody', 'nor when only someone pending answered');
+update public.profiles set role = 'member' where id = pg_temp.id('sol');
+delete from public.group_members where profile_id = pg_temp.id('sol') and group_id = pg_temp.id('grp');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp_2'), pg_temp.id('sol'));
+select is((select count(*) from public.rsvps where event_id = pg_temp.id('gone_quiet') and status = 'yes'), 1::bigint, 'the answer is still there');
+select is(pg_temp.checks('lee', 'change', 'gone_quiet', null, '{"location": "Lake"}'), 'nobody', 'nor when only someone who left for another group did');
+delete from public.group_members where profile_id = pg_temp.id('sol');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('sol'));
+select pg_temp.answer('sid', 'yes', 'gone_quiet', 0), pg_temp.family_answers('gone_quiet', pg_temp.day(0));
+update public.profiles set role = 'pending' where id = pg_temp.id('ramon');
+delete from public.group_members where profile_id = pg_temp.id('dana') and group_id = pg_temp.id('grp');
+select is(pg_temp.does('lee', 'change', 'gone_quiet', null, '{"location": "Hill"}'), 'ask', 'a child is Going whose parents are pending or gone');
+select is(pg_temp.told(), 'sid, sol', 'and neither parent is told');
+update public.profiles set role = 'member' where id = pg_temp.id('ramon');
+insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('dana'));
+
 -- ── Once, or not at all ─────────────────────────────────────────────────────
 select is(pg_temp.does('lee', 'change', 'picnic', null, '{"location": "Hill"}', 'One', '00000000-0000-4000-8000-00000000000a'), 'ask', 'a save');
 select set_config('nt.count', pg_temp.notices()::text, true), set_config('nt.first', current_setting('nt.notice'), true);
@@ -337,6 +357,10 @@ delete from public.event_notices where note = 'x';
 -- ── Who reads the note ──────────────────────────────────────────────────────
 select is(pg_temp.does('lee', 'change', 'picnic', null, '{"location": "Park"}', repeat('w', 500)), 'ask', 'a note of 500 characters');
 select is(pg_temp.reads('henry', 'picnic'), '', 'is not shown before it reaches them');
+select is(public.event_notice_mark(pg_temp.id('org_b'), current_setting('nt.notice')::uuid, array[pg_temp.id('henry')], 'reached', 'sent'), 0, 'another church records nothing of it');
+select public.event_notice_finish(pg_temp.id('org_b'), current_setting('nt.notice')::uuid, true);
+select is((select concat_ws(' ', n.sent_at is null, n.missed, n.facts <> '{}', (select concat_ws(' ', r.push, r.email, r.facts <> '{}') from public.event_notice_readers r where r.notice_id = n.id and r.profile_id = pg_temp.id('henry')))
+  from public.event_notices n where n.id = current_setting('nt.notice')::uuid), 't f t none none t', 'nor closes it');
 select is(pg_temp.mark('henry', 'reached', null) + pg_temp.mark('sol', 'unsure', null) + pg_temp.mark('n1', 'refused', 'sent') + pg_temp.mark('ramon', null, 'queued')
   + pg_temp.mark('cohost', 'refused', 'failed') + pg_temp.mark('n2', 'refused', null), 6, 'it goes out');
 select pg_temp.sent();
@@ -437,6 +461,39 @@ select is(pg_temp.does('lee', 'delete', 'late', null, null, 'Gone'), 'ask', 'the
 select is(pg_temp.told() || ' ' || (select is_cancelled from public.events where id = pg_temp.id('late')), 'henry, n1, pat, sid true', 'and its people are told');
 select is((select count(*) from public.event_notices where event_id = pg_temp.id('class') and occurrence_date = pg_temp.day(1)), 0::bigint, 'its notes are gone too');
 
+-- A cancelled date keeps its answers as they were until it is on again.
+select pg_temp.event('back');
+select pg_temp.every('henry', 'yes', 'back'), pg_temp.answer('sid', 'maybe', 'back', 3);
+select is(pg_temp.does('lee', 'cancel', 'back', pg_temp.day(3)) || ' ' || pg_temp.told(), 'ask henry, sid', 'one date is cancelled');
+select pg_temp.every('henry', 'no', 'back'), pg_temp.every('n1', 'yes', 'back');
+select is(pg_temp.does('lee', 'restore', 'back', pg_temp.day(3)) || ' ' || pg_temp.told(), 'ask n1, sid', 'its restore tells who is Going to every date by now, not who can''t go since');
+select is(pg_temp.says('n1') || ' / ' || pg_temp.opens('n1'), '3 10:00-11:00 Hall / back 3 asks', 'with its day, time and place');
+select is(pg_temp.checks('lee', 'restore', 'back', pg_temp.day(3)) || ' ' || pg_temp.checks('lee', 'restore', 'back', pg_temp.day(4)), 'nobody nobody', 'a date that is on has nothing to restore');
+select pg_temp.event('later');
+select is(pg_temp.does('lee', 'cancel', 'later', pg_temp.day(3)), 'nobody', 'nobody answered this one when its date was cancelled');
+select pg_temp.every('n1', 'yes', 'later');
+select is(pg_temp.checks('lee', 'restore', 'later', pg_temp.day(3)), 'ask', 'a restore asks about who answered every date since');
+select is(pg_temp.does('lee', 'restore', 'later', pg_temp.day(3)) || ' ' || pg_temp.told(), 'ask n1', 'and tells them');
+
+-- One date saved without telling anyone.
+create function pg_temp.quietly(_who text, _event text, _day date, _change jsonb) returns text language sql as $$
+  select pg_temp.read_as(_who, format('select asks from public.event_act(%s, _note => ''Words'', _request_id => gen_random_uuid(), _tells => false)',
+    pg_temp.args('change', _event, _day, _change)));
+$$;
+create function pg_temp.date_rows(_event text, _n int) returns text language sql volatile as $$
+  select string_agg(concat_ws(' ', d.title, d.location, to_char(d.start_time at time zone 'America/New_York', 'HH24:MI') || '-' || to_char(d.end_time at time zone 'America/New_York', 'HH24:MI'), d.is_rsvp_enabled), ', ')
+  from public.events d where d.series_id = pg_temp.id(_event) and d.series_occurrence_date = pg_temp.at(_n);
+$$;
+select pg_temp.answer('sid', 'yes', 'later', 5);
+select set_config('nt.count', pg_temp.notices()::text, true);
+update public.events set location = 'Park' where id = pg_temp.id('later');
+select is(pg_temp.quietly('cohost', 'later', pg_temp.day(5), '{"title": "Outside"}'), 'nobody', 'a co-host saves one date and tells nobody');
+select is(pg_temp.date_rows('later', 5), 'Outside Park 10:00-11:00 t', 'what they left alone is as the event has it now');
+select is(pg_temp.quietly('lee', 'later', pg_temp.day(5), pg_temp.to_time(5, '18:00')), 'nobody', 'the same date again');
+select is(pg_temp.date_rows('later', 5), 'Outside Park 18:00-19:00 t', 'is changed and not added twice');
+select is(pg_temp.notices() || ' ' || (select count(*) from public.event_notices where event_id = pg_temp.id('later') and (note is not null or sent_at is null) and occurrence_date = pg_temp.day(5)), current_setting('nt.count') || ' 0', 'and nothing is kept to send or to read');
+select is(pg_temp.quietly('sid', 'later', pg_temp.day(6), '{"title": "x"}'), '42501', 'a member who is not a host may not');
+
 -- ── Every date ──────────────────────────────────────────────────────────────
 -- Day 3 is edited and day 5 cancelled on its own.
 create function pg_temp.series(_event text) returns void language plpgsql as $$
@@ -530,8 +587,8 @@ select is((select string_agg(distinct has_function_privilege(r, f, 'execute')::t
     'public.event_notice_outbox(uuid,uuid)', 'public.event_notice_mark(uuid,uuid,uuid[],text,text)', 'public.event_notice_finish(uuid,uuid,boolean)', 'public.event_notices_prune(uuid,timestamptz,integer)',
     'public.event_notice_pick(uuid,uuid,jsonb)', 'public.event_notice_state_dates(uuid,date,text)']) f), 'false', 'no client reads the outbox or records a send');
 select is((select string_agg(distinct has_function_privilege('anon', f, 'execute')::text, ' ') from unnest(array[
-    'public.event_act(text,uuid,date,jsonb,text,uuid)', 'public.event_tell_check(text,uuid,date,jsonb)', 'public.event_notes(uuid,date,boolean)', 'public.my_event_notes()', 'public.event_notice_result(uuid)',
-    'public.event_notice_open(text,uuid,date,text,uuid)', 'public.event_notice_close(uuid)']) f), 'false', 'and nobody signed out does any of it');
+    'public.event_act(text,uuid,date,jsonb,text,uuid,boolean)', 'public.event_tell_check(text,uuid,date,jsonb)', 'public.event_notes(uuid,date,boolean)', 'public.my_event_notes()', 'public.event_notice_result(uuid)',
+    'public.event_notice_open(text,uuid,date,text,uuid)', 'public.event_notice_close(uuid,boolean)']) f), 'false', 'and nobody signed out does any of it');
 
 select * from finish();
 rollback;

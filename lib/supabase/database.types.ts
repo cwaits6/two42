@@ -5059,7 +5059,7 @@ isOneToOne: false
 { Args: { "_n": number,"_org_id": string }; Returns: boolean
                            },
 "event_act":
-{ Args: { "_action": string,"_change"?: Json,"_event_id": string,"_note"?: string,"_occurrence_date"?: string,"_request_id"?: string }; Returns: {
+{ Args: { "_action": string,"_change"?: Json,"_event_id": string,"_note"?: string,"_occurrence_date"?: string,"_request_id"?: string,"_tells"?: boolean }; Returns: {
               "asks": string,"is_new": boolean,"notice_id": string
             }[]
                            },
@@ -5292,7 +5292,7 @@ isOneToOne: false
             }[]
                            },
 "event_notice_close":
-{ Args: { "_notice_id": string }; Returns: string
+{ Args: { "_notice_id": string,"_tells"?: boolean }; Returns: string
                            },
 "event_notice_finish":
 { Args: { "_missed": boolean,"_notice_id": string,"_org_id": string }; Returns: undefined
