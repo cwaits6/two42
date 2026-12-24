@@ -1,10 +1,13 @@
+import { useEffect, useEffectEvent } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { ReplySummary, RsvpStatus } from "@/data/types";
+import { NO_ASKS } from "@/shared/answerDetails";
 import { EVERY_DATE_HELP, SAVE_EVERY_DATE, type EveryDateStatus } from "@/shared/everyDate";
 import { countsLines, type HeadCountSettings } from "@/shared/headCounts";
 import { householdSummary } from "@/shared/householdReply";
-import { HOST_ONLY_LINE, placeLines, type DateSpots } from "@/shared/spots";
+import { goingOpensForm } from "@/shared/questions";
+import { HOST_ONLY_LINE, placeLines, replyRules, type DateSpots } from "@/shared/spots";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
@@ -17,6 +20,7 @@ import { EveryDateChoice } from "./EveryDateChoice";
 import { CHOOSE_WHO, HouseholdChooser } from "./HouseholdChooser";
 import { heldStatuses } from "./householdReplies";
 import { useAnswerDraft, type SaveAnswer } from "./useAnswerDraft";
+import { NO_EVENT_LINK, type EventLink } from "./useEventLink";
 import { useEveryDate, type SaveEveryDate } from "./useEveryDate";
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
@@ -44,6 +48,8 @@ export function EventAnswer({
   spots,
   goingPicked = false,
   everyDatePicked = false,
+  link = NO_EVENT_LINK,
+  linkOverSave = false,
   onToggle,
   onChooseOnlySelf,
   onSave,
@@ -62,6 +68,10 @@ export function EventAnswer({
   goingPicked?: boolean;
   /** The same for Going to every date. */
   everyDatePicked?: boolean;
+  /** The emailed link that opened the page, until it has been acted on. */
+  link?: EventLink;
+  /** A save was under way when the link opened, so its answer is saved even if it looks like theirs already. */
+  linkOverSave?: boolean;
   onToggle: (id: string) => void;
   onChooseOnlySelf: () => void;
   onSave: SaveAnswer;
@@ -70,7 +80,29 @@ export function EventAnswer({
   const statuses = heldStatuses(replies, viewerId);
   // The two write the same dates.
   const busy = !!saving || !!savingEvery;
-  const draft = useAnswerDraft({ settings, replies, viewerId, chosenIds, saving: busy, goingPicked, spots, onSave, onChooseOnlySelf });
+  const linkOpensForm =
+    link.reply === "yes" &&
+    goingOpensForm(replies.details?.asks ?? NO_ASKS) &&
+    !replyRules(spots, viewerId, [viewerId], replies.mine).off.includes("yes");
+  const draft = useAnswerDraft({
+    settings,
+    replies,
+    viewerId,
+    chosenIds,
+    saving: busy,
+    goingPicked: goingPicked || linkOpensForm,
+    startUnfolded: link.people.some((id) => replies.household.some((p) => p.id === id)),
+    spots,
+    onSave,
+    onChooseOnlySelf,
+  });
+  // Out of the address before the save, and once: the page can be loaded again while it is open.
+  const followLink = useEffectEvent(() => {
+    if (link.take() && link.reply && !linkOpensForm) void draft.answerFromLink(link.reply, linkOverSave);
+  });
+  useEffect(() => {
+    if (link.opened > 0) followLink();
+  }, [link.opened]);
   const every = useEveryDate({ settings, replies, viewerId, chosenIds, saving: busy, startPicked: everyDatePicked, onSave: onSaveEvery });
   const { rules } = draft;
   const shown = draft.status;

@@ -49,8 +49,6 @@ export interface Profile {
   hide_email: boolean;
   relationship: FamilyMemberRelationship;
   email_announcements: boolean;
-  /** Event reminder emails; only the person changes it. */
-  email_event_reminders: boolean;
   setup_completed: boolean;
   approved_at: string | null;
   approved_by: string | null;

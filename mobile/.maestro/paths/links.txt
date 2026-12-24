@@ -1,2 +1,4 @@
 links|mobile/src/data/links*
 links|mobile/src/demo/links*
+links|mobile/src/screens/calendar/useEventLink.ts
+links|mobile/src/shared/eventReplyLink.ts

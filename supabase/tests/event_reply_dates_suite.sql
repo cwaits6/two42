@@ -266,8 +266,9 @@ declare out text;
 begin
   set local role service_role;
   select string_agg(split_part(c.email, '@', 1), ',' order by c.email) into out
-  from public.event_reminder_claim(pg_temp.id('org_a'), pg_temp.id('claim_series'), _date,
-                                   case when _reply is null then null else pg_temp.id(_reply) end) c
+  from public.event_notice_claim(pg_temp.id('org_a'), pg_temp.id('claim_series'), _date,
+                                 case when _reply is null then null else pg_temp.id(_reply) end,
+                                 true, false, null, 100) c
   where c.email like '%@reply-dates.example.test';
   reset role;
   return coalesce(out, '');

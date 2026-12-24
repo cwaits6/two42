@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mountControl,
@@ -12,6 +12,7 @@ import {
 } from "./rsvpControlTestHelpers";
 import type { AnswerCounts, HeadCountSettings } from "@/lib/events/headCounts";
 import { NO_ASKS } from "@/lib/events/answerDetails";
+import { NO_DATE_SPOTS } from "@/lib/events/spots";
 import type { EventQuestion } from "@/lib/events/questions";
 import type { RsvpStatus } from "@/lib/types";
 
@@ -626,5 +627,112 @@ describe("EventAnswer opened from a quick Going", () => {
   it("is ignored for someone already going", async () => {
     const view = await mountControl(questioned({ statuses: { me: "yes" }, goingPicked: true }));
     expect(view.labels()).toEqual(["Change answer"]);
+  });
+});
+
+describe("EventAnswer opened from an emailed link", () => {
+  const ADDRESS = "/g/b/calendar/e?occurrence=x";
+  const address = () => window.location.pathname + window.location.search;
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  /** The page as the link opens it. */
+  const follow = async (query: string, props: Partial<ComponentProps<typeof EventAnswer>> = {}) => {
+    window.history.replaceState(null, "", `${ADDRESS}&${query}`);
+    return mountControl(
+      createElement(EventAnswer, {
+        eventId: "event-1",
+        occurrenceDate: "2031-11-02",
+        userId: "me",
+        people: [HENRY, CHLOE, SAM],
+        statuses: {},
+        ...props,
+      }),
+    );
+  };
+
+  it("saves the answer for the member alone and shows it, with the answer out of the address first", async () => {
+    let addressAtSave = "";
+    stub = stubRsvpClient(() => {
+      addressAtSave = address();
+      return writeSaved();
+    });
+    const view = await follow("reply=maybe", { linkReply: "maybe", statuses: { c: "yes" } });
+    expect(stub.writes).toEqual([saved(["me"], "maybe")]);
+    expect(addressAtSave).toBe(ADDRESS);
+    expect(view.summary()).toEqual(["Going: Chloe", "Maybe: You"]);
+    expect(view.labels()).toEqual(["Change answer"]);
+  });
+
+  it("replaces a different answer, and leaves the same one alone", async () => {
+    await follow("reply=no", { linkReply: "no", statuses: { me: "yes" } });
+    expect(stub.writes).toEqual([saved(["me"], "no")]);
+    stub = stubRsvpClient(writeSaved);
+    const same = await follow("reply=yes", { linkReply: "yes", statuses: { me: "yes" } });
+    expect(stub.writes).toEqual([]);
+    expect(same.summary()).toEqual(["Going: You"]);
+    expect(address()).toBe(ADDRESS);
+  });
+
+  it("saves nothing when the page is shown again from an address without the answer", async () => {
+    window.history.replaceState(null, "", ADDRESS);
+    await mountControl(
+      createElement(EventAnswer, {
+        eventId: "event-1", occurrenceDate: "2031-11-02", userId: "me", people: [HENRY], statuses: { me: "yes" }, linkReply: "no",
+      }),
+    );
+    expect(stub.writes).toEqual([]);
+  });
+
+  it("picks Going and waits for Save when Going needs the form, while Maybe saves at once", async () => {
+    const asks = { questions: [MEAL], foodNeeds: false };
+    const view = await follow("reply=yes", { linkReply: "yes", asks });
+    expect(stub.writes).toEqual([]);
+    expect(view.pressed()).toEqual(["Going"]);
+    expect(view.labels()).toContain("Save");
+    expect(address()).toBe(ADDRESS);
+    await unmountControls();
+    await follow("reply=maybe", { linkReply: "maybe", asks });
+    expect(stub.writes).toEqual([saved(["me"], "maybe")]);
+  });
+
+  it("saves Going at once when only head counts are asked", async () => {
+    const settings = { ask_head_counts: true, allow_others: true, others_limit: 3, ask_childcare: false };
+    await follow("reply=yes", { linkReply: "yes", settings });
+    expect(stub.writes).toEqual([saved(["me"], "yes")]);
+  });
+
+  it("follows the late-answer rules after the reply-by date", async () => {
+    const closed = { ...NO_DATE_SPOTS, closed: true };
+    const late = await follow("reply=yes", { linkReply: "yes", spots: closed, asks: { questions: [MEAL], foodNeeds: false } });
+    expect(stub.writes).toEqual([]);
+    expect(late.pressed()).toEqual([]);
+    await follow("reply=no", { linkReply: "no", spots: closed });
+    expect(stub.writes).toEqual([saved(["me"], "no")]);
+    stub = stubRsvpClient(writeSaved);
+    await follow("reply=yes", { linkReply: "yes", spots: { ...closed, isHost: true } });
+    expect(stub.writes).toEqual([saved(["me"], "yes")]);
+  });
+
+  it("shows the error with the old answer when the save fails", async () => {
+    stub = stubRsvpClient(writeFailed);
+    const view = await follow("reply=no", { linkReply: "no", statuses: { me: "yes" } });
+    expect(view.text()).toContain(RSVP_SAVE_FAILED);
+    expect(view.pressed()).toEqual(["Going"]);
+  });
+
+  it("opens with only the people it names chosen, saves nothing, and one tap answers for them", async () => {
+    const view = await follow("for=s", { linkFor: ["s", "stranger"], statuses: { me: "yes" } });
+    expect(view.chosen()).toEqual(["Sam Mockingham"]);
+    expect(stub.writes).toEqual([]);
+    await view.click("Going");
+    expect(stub.writes).toEqual([saved(["s"], "yes")]);
+    expect(replace).toHaveBeenCalledWith(ADDRESS, { scroll: false });
+  });
+
+  it("falls back to the member when it names nobody in the household", async () => {
+    const view = await follow("for=x", { linkFor: ["stranger"], statuses: { me: "yes" } });
+    expect(view.labels()).toEqual(["Change answer"]);
+    await view.click("Change answer");
+    expect(view.chosen()).toEqual(["You"]);
   });
 });

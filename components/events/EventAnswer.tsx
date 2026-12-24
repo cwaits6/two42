@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { AnswerFields } from "@/components/events/AnswerFields";
@@ -20,9 +20,11 @@ import {
   type AnswerCounts as Counts,
   type HeadCountSettings,
 } from "@/lib/events/headCounts";
+import { FOR_PARAM, REPLY_PARAM } from "@/lib/events/eventLink";
 import { householdSummary, type HeldStatuses, type HouseholdPerson } from "@/lib/events/householdReply";
-import { HOST_ONLY_LINE, NO_DATE_SPOTS, placeLines, type DateSpots } from "@/lib/events/spots";
-import { ANSWER_PARAM } from "@/lib/events/questions";
+import { HOST_ONLY_LINE, NO_DATE_SPOTS, placeLines, replyRules, type DateSpots } from "@/lib/events/spots";
+import { ANSWER_PARAM, goingOpensForm } from "@/lib/events/questions";
+import type { RsvpStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface EventAnswerProps {
@@ -48,6 +50,10 @@ interface EventAnswerProps {
   kidIds?: readonly string[];
   /** Opened by a quick Going: it is picked and its fields are open, and nothing is saved. */
   goingPicked?: boolean;
+  /** The answer an emailed link asks for, for the member alone. */
+  linkReply?: RsvpStatus | null;
+  /** Who an emailed link asks the member to answer for. */
+  linkFor?: readonly string[];
   spots?: DateSpots;
   /** Which of `people` have their Going on the date's waiting list. */
   waitingIds?: readonly string[];
@@ -93,12 +99,18 @@ export function EventAnswer({
   counts = NO_COUNTS,
   kidIds = NOBODY,
   goingPicked = false,
+  linkReply = null,
+  linkFor = NOBODY,
   spots = NO_DATE_SPOTS,
   waitingIds = NOBODY,
   fromSeriesIds = NOBODY,
   everyDate = null,
 }: EventAnswerProps) {
   const router = useRouter();
+  const linkOpensForm =
+    linkReply === "yes" &&
+    goingOpensForm(asks) &&
+    !replyRules(spots, userId, [userId], initialStatuses[userId] ?? null).off.includes("yes");
   const rsvp = useRsvp({
     eventId,
     occurrenceDate,
@@ -107,6 +119,7 @@ export function EventAnswer({
     householdIds: people.map((p) => p.id),
     fromSeriesIds,
     everyDate: everyDate?.statuses,
+    startChosen: linkFor,
     limited: spots.limited,
   });
   const { statuses, chosenIds, toggleChosen, error } = rsvp;
@@ -120,7 +133,8 @@ export function EventAnswer({
     prefill,
     kidIds,
     everyDate: everyDate?.statuses ?? NO_STATUSES,
-    goingPicked,
+    goingPicked: goingPicked || linkOpensForm,
+    startUnfolded: linkFor.some((id) => people.some((p) => p.id === id)),
     spots,
   });
   const every = useEveryDate({
@@ -168,11 +182,28 @@ export function EventAnswer({
     else block.current?.focus();
   }, [draft.folded]);
 
-  // Otherwise a reload would pick the answer again.
+  const answerFromLink = useEffectEvent((next: RsvpStatus) => {
+    // The address decides, not the prop: Back can show the page as it was first read.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(REPLY_PARAM)) return;
+    // Gone before the save, so no reload can repeat it.
+    url.searchParams.delete(REPLY_PARAM);
+    const address = `${url.pathname}${url.search}`;
+    window.history.replaceState(null, "", address);
+    // The router is not yet watching the address on a first load, and would put the answer back.
+    router.replace(address, { scroll: false });
+    if (!linkOpensForm) void draft.answerFromLink(next);
+  });
+  useEffect(() => {
+    if (linkReply) answerFromLink(linkReply);
+  }, [linkReply]);
+
+  // Otherwise a reload would pick the answer, or the people, again.
   const forgetPick = () => {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has(ANSWER_PARAM)) return;
+    if (!url.searchParams.has(ANSWER_PARAM) && !url.searchParams.has(FOR_PARAM)) return;
     url.searchParams.delete(ANSWER_PARAM);
+    url.searchParams.delete(FOR_PARAM);
     router.replace(`${url.pathname}${url.search}`, { scroll: false });
   };
 
@@ -217,7 +248,8 @@ export function EventAnswer({
             // One tap that saves also folds the block.
             moveFocus.current = !draft.on;
             void draft.choose(tapped).then((saved) => {
-              if (!saved) moveFocus.current = false;
+              if (saved) forgetPick();
+              else moveFocus.current = false;
             });
           }}
           disabled={saving || nobody}

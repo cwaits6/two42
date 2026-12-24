@@ -35,6 +35,7 @@ import { withHouseholdReply } from "./calendar/householdReplies";
 import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
 import type { SavedForm } from "./calendar/useAnswerDraft";
 import { useCancelAction } from "./calendar/useCancelAction";
+import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
 import { WhosComing } from "./calendar/WhosComing";
 
 const REPEATS: Record<string, string> = {
@@ -55,6 +56,7 @@ export function EventDetail({
   occurrence,
   goingPicked = 0,
   everyDatePicked = 0,
+  link = NO_EVENT_LINK,
   onReplied,
   manage,
 }: {
@@ -64,6 +66,8 @@ export function EventDetail({
   goingPicked?: number;
   /** The same for Going to every date. */
   everyDatePicked?: number;
+  /** What an emailed link that opened this page asked for. A new one starts the answer over. */
+  link?: EventLink;
   /** Where Edit event, the cancel actions and Delete event go for someone who may use them; none when left out. */
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
@@ -72,7 +76,8 @@ export function EventDetail({
   const { viewer, group } = useGroup();
   const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
-    [group.groupId, eventId, occurrence],
+    // A link opened over an event already on screen is compared with the answer as it is now, not as it was read.
+    [group.groupId, eventId, occurrence, link.opened],
     "/g/[groupId]/calendar/[id]",
   );
   // The id of the event's chat; a failed read shows no row, as an answer of none does.
@@ -90,9 +95,14 @@ export function EventDetail({
   const [savingEvery, setSavingEvery] = useState<EveryDateStatus | null>(null);
   // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was
   // for, so another opens with only the member and nothing saved yet.
-  const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}|${everyDatePicked}`;
-  const [picked, setPicked] = useState({ asked, ids: [viewer.userId] });
+  const asked = `${eventId}|${occurrence ?? ""}|${goingPicked}|${everyDatePicked}|${link.opened}`;
+  const [picked, setPicked] = useState<{ asked: string; ids: readonly string[] } | null>(null);
   const [answered, setAnswered] = useState<string | null>(null);
+  // As the page stood when the link opened: a later quick Going is not the link's, and a save still on its way
+  // means the answer read may not be the one the link finds.
+  const atLink = () => ({ opened: link.opened, asked, overSave: saving !== null || savingEvery !== null });
+  const [linked, setLinked] = useState(atLink);
+  if (linked.opened !== link.opened) setLinked(atLink());
   const self = useId();
   // The read as it is when a save returns, which may not be the one it was tapped on.
   const latest = useRef(state);
@@ -134,7 +144,8 @@ export function EventDetail({
   const canReply = !!replies && replyOpen(now, event.start_time, event.end_time);
 
   const hasChooser = !!replies && replies.household.length > 1;
-  const pickedIds = picked.asked === asked ? picked.ids : [viewer.userId];
+  const linkedIds = hasChooser && answered !== asked && linked.asked === asked ? link.people.filter((id) => replies.household.some((p) => p.id === id)) : [];
+  const pickedIds = picked?.asked === asked ? picked.ids : linkedIds.length > 0 ? linkedIds : [viewer.userId];
   // A read since can drop someone who left the group while they were chosen.
   const chosenIds = hasChooser ? pickedIds.filter((id) => replies.household.some((p) => p.id === id)) : [viewer.userId];
 
@@ -200,6 +211,7 @@ export function EventDetail({
     setAnswered(asked);
     // An answer puts someone in the chat, or takes them out.
     refreshChat();
+    setPicked({ asked, ids: chosenIds });
     // A save for others alone leaves the member's own answer, which this screen may hold out of date.
     const own = ids.includes(viewer.userId) ? next : undefined;
     publishReply({ eventId: key.eventId, date: fallsBack ? null : key.date, status: own, from: self });
@@ -316,7 +328,7 @@ export function EventDetail({
           running={cancelling.running}
           onAsk={(action) => cancelling.ask(action, cancelSubject(event, options.target, zone), formatEventDate(event.start_time, zone))}
         >
-          {whosComing}
+          {detail.replies === "unavailable" ? <RepliesUnavailable /> : whosComing}
         </CancelledCard>
       ) : replies ? (
         <Card>
@@ -331,6 +343,8 @@ export function EventDetail({
               savingEvery={savingEvery}
               goingPicked={goingPicked > 0 && answered !== asked}
               everyDatePicked={everyDatePicked > 0 && answered !== asked}
+              link={answered === asked ? NO_EVENT_LINK : link}
+              linkOverSave={linked.overSave}
               onToggle={toggleChosen}
               onChooseOnlySelf={() => setPicked({ asked, ids: [viewer.userId] })}
               settings={event}
@@ -348,9 +362,7 @@ export function EventDetail({
       ) : detail.replies === "unavailable" ? (
         <Card>
           <Text variant="heading">Are you going?</Text>
-          <Text variant="callout" color={colors.muted}>
-            Replies unavailable. Try again later.
-          </Text>
+          <RepliesUnavailable />
         </Card>
       ) : null}
 
@@ -388,6 +400,12 @@ export function EventDetail({
     </View>
   );
 }
+
+const RepliesUnavailable = () => (
+  <Text variant="callout" color={colors.muted}>
+    Replies unavailable. Try again later.
+  </Text>
+);
 
 const styles = StyleSheet.create({
   stack: { gap: space.lg },

@@ -189,6 +189,30 @@ ${viewSchedule(opts.scheduleUrl)}${opts.unsubscribeUrl ? `\n${stopServingEmails(
   };
 }
 
+/** What an event email adds about people of the reader's household without an account. */
+export interface HouseholdNoteText {
+  line: string;
+  linkLabel: string;
+  url: string;
+}
+
+function householdNoteHtml(note: HouseholdNoteText | null): string {
+  if (!note) return "";
+  return `\n<p style="${BODY_TEXT}margin:24px 0 0;">${escapeHtml(note.line)}<br />${link(note.url, note.linkLabel)}</p>`;
+}
+
+/** Names the row Settings shows, so the reader can find it. */
+function stopEmails(row: string, settingsUrl: string): string {
+  return smallPrint(`To stop these emails, turn off Email for ${escapeHtml(row)} in ${link(settingsUrl, "Settings")}.`);
+}
+
+function eventFacts(opts: { dateLabel: string; location: string | null; replyByLabel?: string | null }): string {
+  const facts: [string, string][] = [["When", opts.dateLabel]];
+  if (opts.location) facts.push(["Where", opts.location]);
+  if (opts.replyByLabel) facts.push(["Reply by", opts.replyByLabel]);
+  return panel(factLines(facts));
+}
+
 export function eventReminderEmail(opts: {
   orgName: string;
   accent: string;
@@ -197,17 +221,75 @@ export function eventReminderEmail(opts: {
   dateLabel: string;
   location: string | null;
   eventUrl: string;
+  household: HouseholdNoteText | null;
+  settingsUrl: string;
 }): RenderedEmail {
-  const facts: [string, string][] = [["When", opts.dateLabel]];
-  if (opts.location) facts.push(["Where", opts.location]);
   return {
     subject: `Reminder: ${opts.title} on ${opts.dateLabel}`,
     html: emailLayout(
       opts.orgName,
       `${heading("Event reminder")}
 ${paragraph(`${greeting(opts.name)} ${strong(opts.title)} is coming up.`)}
-${panel(factLines(facts))}
-${button(opts.eventUrl, "View event", opts.accent)}`,
+${eventFacts(opts)}
+${button(opts.eventUrl, "View event", opts.accent)}${householdNoteHtml(opts.household)}
+${stopEmails("Reminders", opts.settingsUrl)}`,
+    ),
+  };
+}
+
+/** To a member with no answer for a date. Each button opens the event page, which saves for whoever is signed in. */
+export function eventRequestEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  title: string;
+  dateLabel: string;
+  location: string | null;
+  replyByLabel: string | null;
+  answers: { label: string; url: string }[];
+  household: HouseholdNoteText | null;
+  settingsUrl: string;
+}): RenderedEmail {
+  const buttons = opts.answers
+    .map(({ label, url }) => `<span style="display:inline-block;margin:0 8px 8px 0;">${button(url, label, opts.accent)}</span>`)
+    .join("\n");
+  return {
+    subject: `Are you going? ${opts.title} on ${opts.dateLabel}`,
+    html: emailLayout(
+      opts.orgName,
+      `${heading("Are you going?")}
+${paragraph(`${greeting(opts.name)} you haven&#39;t answered for ${strong(opts.title)} yet.`)}
+${eventFacts(opts)}
+<div>${buttons}</div>${householdNoteHtml(opts.household)}
+${stopEmails("Requests to answer", opts.settingsUrl)}`,
+    ),
+  };
+}
+
+/** To a household member with no message of their own for the date. */
+export function eventHouseholdEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  title: string;
+  dateLabel: string;
+  location: string | null;
+  replyByLabel: string | null;
+  headline: string;
+  /** Who has not answered, to stand before "for {event} yet". */
+  clause: string;
+  household: HouseholdNoteText;
+  settingsUrl: string;
+}): RenderedEmail {
+  return {
+    subject: `${opts.headline} ${opts.title} on ${opts.dateLabel}`,
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.headline)}
+${paragraph(`${greeting(opts.name)} ${escapeHtml(opts.clause)} for ${strong(opts.title)} yet.`)}
+${eventFacts(opts)}
+${button(opts.household.url, opts.household.linkLabel, opts.accent)}
+${stopEmails("Requests to answer", opts.settingsUrl)}`,
     ),
   };
 }
@@ -381,7 +463,7 @@ export function announcementEmail(opts: {
 ${paragraph(`${greeting(opts.name)} there&#39;s a new announcement${where}.`)}
 ${opts.paragraphs.length ? panel(opts.paragraphs.map(announcementParagraph).join("\n")) : ""}
 ${primaryAction(opts.announcementsUrl, "View announcements", opts.accent)}
-${smallPrint(`To stop these emails, turn off Email me announcements in ${link(opts.settingsUrl, "Settings")}.`)}`,
+${stopEmails("Announcements", opts.settingsUrl)}`,
     ),
   };
 }

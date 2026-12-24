@@ -331,7 +331,19 @@ select is(pg_temp.sets_event('lee', 'picnic', 'title = ''New'''), 'EC002', 'a fo
 select is(pg_temp.sets_event('cohost', 'picnic', 'title = ''New'''), 'EC002', 'a co-host''s neither');
 select is(pg_temp.sets_event('lee', 'picnic', 'event_cancelled_at = null'), '42501', 'nobody restores it by a direct write');
 select is(pg_temp.wrote('lee', format('with s as (select set_config(''app.event_series_write'', ''series'', true)) update public.events set event_cancelled_at = null from s where id = %L', pg_temp.id('picnic'))), '42501', 'nor with an internal setting');
-select is(pg_temp.wrote('lee', format('select public.event_questions_save(%L, ''[]'', %L)', pg_temp.id('picnic'), jsonb_build_array(jsonb_build_object('id', pg_temp.id('q_short_answer'), 'kind', 'short_answer', 'prompt', 'Bringing?')))) in ('EC002', 'EQ002', 'EQ003'), true, 'what it asks is not saved');
+-- What the form read, and one question more.
+create function pg_temp.asks_more(_event text) returns text language sql as $$
+  with held as (
+    select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', q.id, 'kind', q.kind, 'prompt', q.prompt, 'is_required', q.is_required, 'choices',
+      (select jsonb_agg(jsonb_build_object('id', c.id, 'label', c.label) order by c.position) from public.event_question_choices c where c.question_id = q.id)))
+      order by q.position), '[]') as read
+    from public.event_questions q where q.event_id = pg_temp.id(_event))
+  select pg_temp.wrote('lee', format('select public.event_questions_save(%L, %L, %L)', pg_temp.id(_event),
+    read || jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'short_answer', 'prompt', 'One more?')), read)) from held;
+$$;
+select is(pg_temp.asks_more('picnic'), 'EC002', 'a question more is not saved');
+select is(pg_temp.wrote('lee', format('insert into public.event_questions (event_id, kind, prompt, position) values (%L, ''short_answer'', ''One more?'', 9)', pg_temp.id('picnic'))), 'EC002', 'nor added directly');
+select is(pg_temp.wrote('lee', format('insert into public.event_question_choices (question_id, label, position) values (%L, ''Soup'', 9)', pg_temp.id('q_choice'))), 'EC002', 'nor a choice');
 select is(pg_temp.wrote('lee', format('delete from public.event_questions where id = %L', pg_temp.id('q_short_answer'))), 'EC002', 'a question is not deleted');
 select is(pg_temp.wrote('lee', format('update public.event_question_choices set label = ''Soup'' where id = %L', pg_temp.id('salad'))), 'EC002', 'a choice is not reworded');
 select is(pg_temp.wrote('lee', format('insert into public.event_hosts (event_id, group_id, profile_id) values (%L, %L, %L)', pg_temp.id('picnic'), pg_temp.id('grp'), pg_temp.id('sid'))), '1', 'co-hosts still change');
@@ -345,6 +357,7 @@ select is(pg_temp.answers('picnic'), current_setting('ec.before'), 'with every a
 select is(pg_temp.restores('lee', 'picnic'), '1', 'restoring it twice does nothing');
 select is(pg_temp.answer('sol', 'yes', 'picnic', 0), '1', 'and it takes answers');
 select is(pg_temp.sets_event('lee', 'picnic', 'title = ''Picnic'''), '1', 'and edits');
+select is(pg_temp.asks_more('picnic'), '1', 'and one more question');
 select is(pg_temp.wrote('lee', format('insert into public.events (org_id, group_id, title, start_time, event_cancelled_at) values (%L, %L, ''x'', now(), now())', pg_temp.id('org_a'), pg_temp.id('grp'))), '42501', 'nobody adds an event as cancelled');
 
 select pg_temp.single('started', now() - interval '10 minutes');
@@ -416,6 +429,10 @@ select is(pg_temp.restores('lee', 'weekly', 2), '22023', 'both of them');
 -- ── An edit of every date while one is cancelled ────────────────────────────
 select is(pg_temp.sets_event('lee', 'weekly', format('title = ''Renamed'', location = ''Hall'', start_time = %L, end_time = %L', pg_temp.at(0) + interval '2 hours', pg_temp.at(0) + interval '4 hours')), '1', 'the other dates are edited');
 select is((select concat_ws(' ', title, location, start_time = pg_temp.at(4) + interval '2 hours', end_time = pg_temp.at(4) + interval '4 hours', is_cancelled) from public.events where series_id = pg_temp.id('weekly') and series_occurrence_date = pg_temp.at(4)), 'Renamed Hall t t t', 'the cancelled one stays cancelled with the new details');
+insert into public.event_calendars (org_id, group_id, name) values (pg_temp.id('org_a'), pg_temp.id('grp'), 'Classes');
+select set_config('ec.calendar', id::text, true) from public.event_calendars where name = 'Classes';
+select is(pg_temp.sets_event('lee', 'weekly', format('description = ''Bring a chair'', calendar_id = %L, is_rsvp_enabled = false', pg_temp.id('calendar'))), '1', 'the event gets a description, a calendar and no RSVPs');
+select is((select concat_ws(' ', description, calendar_id = pg_temp.id('calendar'), is_rsvp_enabled, is_cancelled) from public.events where series_id = pg_temp.id('weekly') and series_occurrence_date = pg_temp.at(4)), 'Bring a chair t f t', 'and so does the cancelled date');
 select is(pg_temp.sets_event('lee', 'weekly', format('start_time = %L, end_time = %L', pg_temp.at(0) + interval '2 days', pg_temp.at(0) + interval '2 days 1 hour')), '1', 'the event moves to another day');
 select is(pg_temp.is_now('weekly', 4), 'date_cancelled', 'the cancelled date stays on its own day');
 select is((select state from public.event_date_state(pg_temp.id('weekly'), pg_temp.day(4) + 2)), 'on', 'and the new day that week is on');
@@ -430,7 +447,7 @@ select set_config('ec.before', pg_temp.answers('class'), true);
 select is(pg_temp.cancels('lee', 'class'), '1', 'a host cancels every date');
 select is(pg_temp.are_now('class', -2, 9), 'on on event_cancelled event_cancelled deleted event_cancelled event_cancelled event_cancelled event_cancelled event_cancelled event_cancelled event_cancelled',
   'the dates still to come are cancelled, those before are not, and a deleted one stays deleted');
-select is((select (event_cancel_shown_until at time zone 'America/New_York') - (event_cancelled_at at time zone 'America/New_York') from public.events where id = pg_temp.id('class')), interval '28 days', 'four weeks at the same clock time');
+select is((select event_cancel_shown_until from public.events where id = pg_temp.id('class')), (select public.event_four_weeks_after(event_cancelled_at, 'America/New_York') from public.events where id = pg_temp.id('class')), 'and show for four weeks');
 select is((select count(distinct (event_cancelled_at, event_cancel_shown_until)) from public.events where pg_temp.id('class') in (id, series_id)), 1::bigint, 'its edited dates carry the same marks');
 select is(pg_temp.answers('class'), current_setting('ec.before'), 'no answer changed');
 select is(pg_temp.answer('sol', 'no', 'class', 0), 'EC001', 'a coming date takes no answer');
@@ -466,11 +483,8 @@ select is(pg_temp.restores('lee', 'choir', -1), 'EC003', 'and is not restored');
 select is(pg_temp.state('choir', -4) || pg_temp.state('choir', 1), 'solsol', 'answers stay on both');
 
 -- The edge of the four weeks, across both clock changes.
-create function pg_temp.edge(_cancelled timestamptz) returns text language sql stable as $$
-  select to_char(((_cancelled at time zone 'America/New_York') + interval '28 days') at time zone 'America/New_York' at time zone 'UTC', 'YYYY-MM-DD HH24:MI');
-$$;
-select is(pg_temp.edge('2027-03-01 12:00+00'), '2027-03-29 11:00', 'the same clock time after the clocks go forward');
-select is(pg_temp.edge('2027-10-20 11:00+00'), '2027-11-17 12:00', 'and after they go back');
+select is(public.event_four_weeks_after('2027-03-01 12:00+00', 'America/New_York'), '2027-03-29 11:00+00'::timestamptz, 'the same clock time after the clocks go forward');
+select is(public.event_four_weeks_after('2027-10-20 11:00+00', 'America/New_York'), '2027-11-17 12:00+00'::timestamptz, 'and after they go back');
 
 select pg_temp.event('ends_soon', null, 2);
 select pg_temp.cancels('lee', 'ends_soon', 0), pg_temp.deletes_date('lee', 'ends_soon', 1);
@@ -589,9 +603,55 @@ select is(pg_temp.sets('course', 1) || ' ' || pg_temp.notes('course', 1), '2/0/0
 select pg_temp.cancels('lee', 'course', 1);
 select is(pg_temp.every('henry', array['henry', 'kit'], null, 'course'), '', 'the household clears its answer for every date');
 select is(pg_temp.every('sid', array['sid'], null, 'course'), '', 'and so does someone else');
-select is(pg_temp.state('course', 1), 'henry* kit*; maybe: pat; no: sid* sol*', 'the cancelled date keeps them');
+select is(pg_temp.state('course', 1) || ' ' || pg_temp.sets('course', 1) || ' ' || pg_temp.notes('course', 1), 'henry* kit*; maybe: pat; no: sid* sol* 2/0/0 henry: changed*', 'the cancelled date keeps them, with what was said');
 select pg_temp.restores('lee', 'course', 1);
 select is(pg_temp.state('course', 1) || pg_temp.sets('course', 1) || pg_temp.notes('course', 1), '; maybe: pat; no: sol*', 'until it is restored');
+
+-- What a household said for every date, then emptied, while one date is cancelled.
+select pg_temp.event('dishes', null, 3);
+update public.events set ask_food_needs = true where id = pg_temp.id('dishes');
+with q as (
+  insert into public.event_questions (org_id, event_id, kind, prompt, position)
+  values (pg_temp.id('org_a'), pg_temp.id('dishes'), 'short_answer', 'Bringing?', 1), (pg_temp.id('org_a'), pg_temp.id('dishes'), 'choice', 'Side?', 2)
+  returning id, kind)
+select set_config('ec.dish_' || kind, id::text, true) from q;
+insert into public.event_question_choices (org_id, question_id, label, position) values (pg_temp.id('org_a'), pg_temp.id('dish_choice'), 'Soup', 1);
+select set_config('ec.soup', id::text, true) from public.event_question_choices where question_id = pg_temp.id('dish_choice');
+create function pg_temp.dishes(_answer text, _choice uuid, _food text) returns text language sql as $$
+  select pg_temp.every('henry', array['henry'], 'yes', 'dishes', null, pg_temp.said(null) || format(', _short_answers => %L, _people => %L',
+    jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('dish_short_answer'), 'answer', _answer)),
+    jsonb_build_array(jsonb_build_object('profile_id', pg_temp.id('henry'), 'food_needs', _food,
+      'choices', jsonb_build_array(jsonb_build_object('question_id', pg_temp.id('dish_choice'), 'choice_id', _choice))))));
+$$;
+create function pg_temp.dish(_n int) returns text language sql stable as $$
+  select concat_ws(' | ',
+    (select 'short ' || a.answer from public.event_short_answers a where a.event_id = pg_temp.id('dishes') and a.occurrence_date = pg_temp.day(_n)),
+    (select 'choice ' || c.label from public.event_choice_answers a join public.event_question_choices c on c.id = a.choice_id where a.event_id = pg_temp.id('dishes') and a.occurrence_date = pg_temp.day(_n)),
+    (select 'food ' || f.food_needs from public.event_answer_food_needs f where f.event_id = pg_temp.id('dishes') and f.occurrence_date = pg_temp.day(_n)));
+$$;
+select is(pg_temp.dishes('Chairs', pg_temp.id('soup'), 'No nuts'), '', 'someone says it all for every date');
+select is(pg_temp.dish(1), 'short Chairs | choice Soup | food No nuts', 'and each date has it');
+select pg_temp.cancels('lee', 'dishes', 1);
+select is(pg_temp.dishes('', null, ''), '', 'they empty it for every date');
+select is(pg_temp.dish(1) || ' / ' || pg_temp.dish(2), 'short Chairs | choice Soup | food No nuts / ', 'the cancelled date keeps it, the others do not');
+select pg_temp.restores('lee', 'dishes', 1);
+select is(pg_temp.state('dishes', 1) || ' ' || pg_temp.dish(1), 'henry* ', 'restored, it has none of it either');
+-- Can't go, then Going again with nothing more to say.
+select pg_temp.dishes('Chairs', pg_temp.id('soup'), 'No nuts'), pg_temp.cancels('lee', 'dishes', 1);
+select pg_temp.every('henry', array['henry'], 'no', 'dishes'), pg_temp.every('henry', array['henry'], 'yes', 'dishes');
+select is(pg_temp.dish(1) like '%food No nuts', true, 'the cancelled date still has the food need');
+select pg_temp.restores('lee', 'dishes', 1);
+select is(pg_temp.dish(1) like '%food%', false, 'and once restored it does not');
+
+-- The limit came down under two people who hold spots.
+select pg_temp.event('held', 2, 4, false);
+select pg_temp.every('sol', array['sol'], 'yes', 'held'), pg_temp.every('sid', array['sid'], 'yes', 'held');
+select pg_temp.sets_event('lee', 'held', 'spot_limit = 1'), pg_temp.cancels('lee', 'held');
+select is(pg_temp.deletes_date('lee', 'held', 3), '1', 'one date of a cancelled event is deleted');
+select is(pg_temp.states('held', 0, 2), 'sid* sol* / sid* sol* / sid* sol*', 'which takes nobody off the others');
+select pg_temp.restores('lee', 'held');
+select is(pg_temp.states('held', 0, 2), 'sid* sol* / sid* sol* / sid* sol*', 'and after the restore both still hold their spots');
+select is(pg_temp.notices('held'), '', 'with no notice');
 
 -- 2 spots: sol holds one, and pat waited before anyone chose every date.
 select pg_temp.event('tight', 1, 3, false);
@@ -619,40 +679,86 @@ select pg_temp.restores('lee', 'linked');
 select is((select string_agg(status || case when from_series then '*' else '' end, ' ' order by occurrence_date) from public.rsvps where event_id = pg_temp.id('linked') and user_id = pg_temp.id('n9')), 'yes* no', 'and their answers come back under the account');
 
 -- ── Reminders ───────────────────────────────────────────────────────────────
-create function pg_temp.reminds(_event text, _n int) returns text language sql as $$
-  select coalesce(string_agg(first_name, ' ' order by first_name), '') from public.event_reminder_claim(pg_temp.id('org_a'), pg_temp.id(_event), pg_temp.day(_n), null);
+-- What one firing hands out for a date: who, and an r for a reminder or an a for a request to answer.
+create function pg_temp.reminds(_event text, _n int, _remind boolean default true, _ask boolean default false) returns text language sql as $$
+  select coalesce(string_agg(first_name || ':' || case message when 'reminder' then 'r' when 'request' then 'a' else message end, ' ' order by first_name), '')
+  from public.event_notice_claim(pg_temp.id('org_a'), pg_temp.id(_event), pg_temp.day(_n), null, _remind, _ask, null, 100)
+  where first_name in ('sol', 'sid', 'pat');
+$$;
+create function pg_temp.passes(_event text, _n int) returns text language sql as $$
+  select coalesce(string_agg(p.kind || ' ' || (select count(*) from public.event_reminder_sends x where (x.event_id, x.occurrence_date, x.kind) = (p.event_id, p.occurrence_date, p.kind)), ', ' order by p.kind), '')
+  from public.event_reminder_passes p where p.event_id = pg_temp.id(_event) and p.occurrence_date = pg_temp.day(_n);
 $$;
 create function pg_temp.is_on(_event text, _n int) returns boolean language sql stable as $$
   select public.event_date_is_on(pg_temp.id('org_a'), pg_temp.id(_event), pg_temp.day(_n));
 $$;
-select pg_temp.event('told', null, 5), pg_temp.answer('sol', 'yes', 'told', 0), pg_temp.answer('sol', 'yes', 'told', 1), pg_temp.answer('sid', 'yes', 'told', 1), pg_temp.answer('sol', 'yes', 'told', 2);
+select pg_temp.event('told', null, 8);
+select pg_temp.answer('sol', 'yes', 'told', n) from generate_series(0, 5) n;
+select pg_temp.answer('sid', 'yes', 'told', 1);
 select pg_temp.cancels('lee', 'told', 0);
 select is(pg_temp.is_on('told', 0) || ' ' || pg_temp.is_on('told', 1), 'false true', 'the check before a send knows a cancelled date');
-select is(pg_temp.reminds('told', 0), '', 'a cancelled date reminds nobody');
+select is(pg_temp.reminds('told', 0, true, true), '', 'a cancelled date reminds and asks nobody');
+select is(pg_temp.passes('told', 0), 'reminder 0, request 0', 'and both are used up');
 select pg_temp.restores('lee', 'told', 0);
 select is(pg_temp.is_on('told', 0), true, 'restored, it is on');
-select is(pg_temp.reminds('told', 0), '', 'and a reminder whose time passed meanwhile does not go late');
-select is(pg_temp.reminds('told', 1), 'sid sol', 'a run starts on a date');
+select is(pg_temp.reminds('told', 0, true, true), '', 'and what was due meanwhile does not go late');
+select is(pg_temp.reminds('told', 1), 'sid:r sol:r', 'a run starts on a date');
 update public.event_reminder_sends set sent_at = now() where event_id = pg_temp.id('told') and profile_id = pg_temp.id('sol');
 update public.event_reminder_sends set claimed_at = null where event_id = pg_temp.id('told') and profile_id = pg_temp.id('sid');
 select pg_temp.cancels('lee', 'told', 1);
 select is(pg_temp.reminds('told', 1), '', 'cancelled part way, the rest are not told');
 select pg_temp.restores('lee', 'told', 1);
-select is(pg_temp.reminds('told', 1), 'sid', 'restored in time, only who did not get it does');
-select pg_temp.cancels('lee', 'told');
-select is(pg_temp.reminds('told', 2) || pg_temp.is_on('told', 2), 'false', 'nor does a date of an event cancelled as a whole');
-select is(public.event_date_is_on(pg_temp.id('org_b'), pg_temp.id('told'), pg_temp.day(2)), false, 'another church''s run gets no answer about it');
-insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at, event_id, occurrence_date) values
-  (pg_temp.id('org_a'), pg_temp.id('sol'), '{}', 'cancel-suite-1', now() + interval '1 day', pg_temp.id('told'), pg_temp.day(2)),
-  (pg_temp.id('org_a'), pg_temp.id('sol'), '{}', 'cancel-suite-2', now() + interval '1 day', null, null);
-create function pg_temp.due() returns text language sql stable as $$
-  select string_agg(right(q.idempotency_key, 1), ' ' order by q.idempotency_key) from public.queued_emails_due(pg_temp.id('org_a'), now(), now() - interval '10 minutes', 100) d join public.queued_emails q on q.id = d.id;
+select is(pg_temp.reminds('told', 1), 'sid:r', 'restored in time, only who did not get it does');
+-- A request to answer that is due on its own, before a reply-by date.
+select pg_temp.cancels('lee', 'told', 3);
+select is(pg_temp.reminds('told', 3, false, true) || pg_temp.passes('told', 3), 'request 0', 'a cancelled date uses up only what was due');
+select pg_temp.restores('lee', 'told', 3);
+select is(pg_temp.reminds('told', 3, false, true), '', 'so after a restore nobody is asked late');
+select is(pg_temp.reminds('told', 3), 'sol:r', 'and the reminder, due later, still goes');
+select is(pg_temp.reminds('told', 4, false, true), 'pat:a sid:a', 'a run starts asking for a date');
+update public.event_reminder_sends set sent_at = now() where event_id = pg_temp.id('told') and profile_id = pg_temp.id('pat');
+update public.event_reminder_sends set claimed_at = null where event_id = pg_temp.id('told') and profile_id = pg_temp.id('sid');
+select pg_temp.cancels('lee', 'told', 4);
+select is(pg_temp.reminds('told', 4, false, true), '', 'cancelled part way, the rest are not asked');
+select pg_temp.restores('lee', 'told', 4);
+select is(pg_temp.reminds('told', 4, false, true), 'sid:a', 'restored in time, only who was not asked is');
+select pg_temp.deletes_date('lee', 'told', 6);
+select is(pg_temp.reminds('told', 6, true, true) || pg_temp.passes('told', 6) || pg_temp.is_on('told', 6), 'false', 'a deleted date reminds and asks nobody, and leaves no record');
+
+update public.notification_choices set email_reminders = true, email_requests = true where profile_id in (pg_temp.id('sol'), pg_temp.id('sid'));
+insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at, event_id, event_date, event_message, event_about) values
+  (pg_temp.id('org_a'), pg_temp.id('sol'), '{}', 'cancel-suite-1', now() + interval '1 day', pg_temp.id('told'), pg_temp.day(2), 'reminder', '{}'),
+  (pg_temp.id('org_a'), pg_temp.id('sid'), '{}', 'cancel-suite-2', now() + interval '1 day', pg_temp.id('told'), pg_temp.day(2), 'request', '{}'),
+  (pg_temp.id('org_a'), pg_temp.id('sol'), '{}', 'cancel-suite-3', now() + interval '1 day', pg_temp.id('told'), pg_temp.day(5), 'reminder', '{}'),
+  (pg_temp.id('org_a'), pg_temp.id('sol'), '{}', 'cancel-suite-4', now() + interval '1 day', null, null, null, null);
+-- One firing's look at the queue: what it drops, then what may go.
+create function pg_temp.due() returns text language plpgsql as $$
+begin
+  perform public.queued_event_emails_prune(pg_temp.id('org_a'));
+  return (select string_agg(right(q.idempotency_key, 1), ' ' order by q.idempotency_key)
+    from public.queued_emails_due(pg_temp.id('org_a'), now(), now() - interval '10 minutes', 100) d join public.queued_emails q on q.id = d.id);
+end $$;
+create function pg_temp.kept() returns text language sql as $$
+  select string_agg(right(q.idempotency_key, 1), ' ' order by q.idempotency_key) from public.queued_emails q where q.idempotency_key like 'cancel-suite-%';
 $$;
-select is(pg_temp.due(), '2', 'a kept reminder for a cancelled date waits, and holds up no other email');
+select is(pg_temp.due(), '1 2 3 4', 'emails kept for the daily limit may go');
+select pg_temp.cancels('lee', 'told', 2);
+select is(pg_temp.due() || '; ' || pg_temp.kept(), '3 4; 1 2 3 4', 'those for a cancelled date wait, and hold up no other');
+select pg_temp.cancels('lee', 'told');
+select is(pg_temp.reminds('told', 5, true, true) || pg_temp.is_on('told', 5), 'false', 'a date of an event cancelled as a whole reminds nobody');
+select is(pg_temp.due() || '; ' || pg_temp.kept(), '4; 1 2 3 4', 'and its kept emails wait too');
+select is(public.event_date_is_on(pg_temp.id('org_b'), pg_temp.id('told'), pg_temp.day(1)), false, 'another church''s run gets no answer about it');
 select pg_temp.restores('lee', 'told');
-select is(pg_temp.due(), '1 2', 'and goes once the date is restored');
+select is(pg_temp.due(), '3 4', 'after the restore they may go, but not those of the date still cancelled');
+select pg_temp.restores('lee', 'told', 2);
+select is(pg_temp.due(), '1 2 3 4', 'which go once it is restored');
+select pg_temp.cancels('lee', 'told', 2);
+update public.notification_choices set email_requests = false where profile_id = pg_temp.id('sid');
+select is(pg_temp.due() || '; ' || pg_temp.kept(), '3 4; 1 3 4', 'someone who turns the email off meanwhile gets none later');
+select pg_temp.deletes_date('lee', 'told', 2);
+select is(pg_temp.due() || '; ' || pg_temp.kept(), '3 4; 3 4', 'and deleting the date drops its emails');
 select is((select string_agg(distinct has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['anon', 'authenticated']) r,
-  unnest(array['public.event_date_is_on(uuid,uuid,date)', 'public.queued_emails_due(uuid,timestamptz,timestamptz,integer)', 'public.event_date_state(uuid,date)', 'public.event_series_thaw(uuid,date[])']) f), 'false', 'no client runs what the jobs and triggers run');
+  unnest(array['public.event_date_is_on(uuid,uuid,date)', 'public.queued_emails_due(uuid,timestamptz,timestamptz,integer)', 'public.event_date_state(uuid,date)', 'public.event_series_thaw(uuid,date[])', 'public.event_notice_claim(uuid,uuid,date,uuid,boolean,boolean,uuid,integer)', 'public.queued_event_emails_prune(uuid)', 'public.event_four_weeks_after(timestamptz,text)']) f), 'false', 'no client runs what the jobs and triggers run');
 select is((select string_agg(distinct has_function_privilege('anon', f, 'execute')::text, ' ') from
   unnest(array['public.event_cancel(uuid,date)', 'public.event_restore(uuid,date)', 'public.event_remove_from_calendar(uuid,date)', 'public.cancelled_events(uuid)']) f), 'false', 'and someone signed out cancels and restores nothing');
 

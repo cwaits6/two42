@@ -2,8 +2,8 @@
 //
 // Tells each person who moved in from an event's waiting list, or the household
 // of one without an account, by push and a queued email. Pushes each announcement, once, to the phones of its group's members who
-// have Announcements on, and queues its email to those with Email me
-// announcements on. Pushes each new comment on an announcement, once, to the
+// have Announcements on, and queues its email to those with Email
+// for Announcements on. Pushes each new comment on an announcement, once, to the
 // person who wrote the announcement. Then sends what is due in queued_emails:
 // those emails, and any email Resend refused earlier for its quota. Scheduled as
 // "send-announcement-pushes" every 5 minutes by

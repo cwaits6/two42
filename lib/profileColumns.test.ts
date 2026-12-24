@@ -39,7 +39,6 @@ const FIELDS: Record<keyof ProfileColumns, true> = {
   hide_email: true,
   relationship: true,
   email_announcements: true,
-  email_event_reminders: true,
   setup_completed: true,
   approved_at: true,
   approved_by: true,

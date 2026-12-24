@@ -63,7 +63,7 @@ Anything on a group's calendar, including the group's own regular meetings. The 
 _Avoid_: meeting, gathering, calendar item, session, occurrence (in copy)
 
 **Cancelled event**:
-An event, or one date of a repeating event, that a host called off before it started. It stays on the calendar marked Cancelled and keeps its answers, and a host can restore it until it starts. A deleted event is gone; a cancelled one is not.
+An event, or one date of a repeating event, that a host said is off before it started. It stays on the calendar marked Cancelled and keeps its answers, and a host can restore it until it starts. A deleted event is gone; a cancelled one is not.
 _Avoid_: called off, postponed, deleted (for a cancelled event)
 
 **Attendee**:
@@ -75,8 +75,12 @@ Room for one attendee on a date of an event with a limit. A person going takes o
 _Avoid_: place, seat, capacity, ticket
 
 **Event reminder**:
-The email sent before a date of an event to the members who answered Yes or Maybe for that date. An answer is for one date, or for every date of a repeating event: an every-date answer counts for each date still to come that has no answer of its own. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
+The message sent before a date of an event to the members who answered Going or Maybe for that date. It goes as a push, and by email only to someone it can't reach on a phone. An answer is for one date, or for every date of a repeating event: an every-date answer counts for each date still to come that has no answer of its own. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
 _Avoid_: notification, alert, event email
+
+**Request to answer**:
+The message that asks a member who hasn't answered for a date, "Are you going?". It goes for events that happen once or repeat less often than weekly, on the same choice as the event reminder, counted back from the reply-by date when there is one. A person without an account can't be asked, so their household is told.
+_Avoid_: nudge, invitation, second reminder
 
 **Team**:
 A set of members within a group who take turns serving at its events.
@@ -139,7 +143,7 @@ One date of one table.
 _Avoid_: dinner, event, meeting, night (in copy)
 
 **Host**:
-For an event, the person who made it and the co-hosts they add. They run it: they edit, cancel and restore it and see every answer. Only the person who made it, a leader or a member with Manage calendar deletes it. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
+For an event, anyone who can manage it: the group's leaders, members with Manage calendar, the person who made it and its co-hosts. They edit, cancel and restore it and see every answer. A co-host can't delete it. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
 
 **Party**:
 One or two members who sign up together and are always seated together. Each person replies to each supper on their own.
@@ -162,7 +166,7 @@ Destroy something permanently, including a person's account.
 _Avoid_: Remove (for things or accounts), Archive
 
 **Cancel**:
-Call off an event, or one of its dates, before it starts ("Cancel event", "Cancel this date"). It can be restored.
+Say that an event, or one of its dates, is off, before it starts ("Cancel event", "Cancel this date"). It can be restored.
 _Avoid_: Delete (for an event people should see is off), Call off
 
 **Restore**:

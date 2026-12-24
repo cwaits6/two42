@@ -272,15 +272,14 @@ create function public.event_date_is_on(_org_id uuid, _event_id uuid, _occurrenc
   language sql stable set search_path = ''
 as $$
   select coalesce((
-    select s.state <> 'deleted' and not public.event_date_is_cancelled(e.id, _occurrence_date)
-    from public.events e
-    cross join lateral public.event_date_state(e.id, _occurrence_date) s
-    where e.id = _event_id and e.org_id = _org_id
+    select f.is_held
+    from public.event_date_facts(_event_id, _occurrence_date) f
+    where f.org_id = _org_id
   ), false);
 $$;
 
 comment on function public.event_date_is_on(uuid, uuid, date) is
-  'Whether a date of an event is neither cancelled nor deleted, for the check just before a reminder goes. _event_id is the event''s own row. Tenant anchor: _org_id, which the event must be in. service_role only.';
+  'Whether a date of an event is held: neither cancelled nor deleted, and still a day of the event. For the check just before a reminder or a request to answer goes. _event_id is the event''s own row. Tenant anchor: _org_id, which the event must be in. service_role only.';
 
 -- ── What a client may not write ─────────────────────────────────────────────
 create function public.event_refuse_edit(_can_restore boolean) returns void
@@ -1084,6 +1083,15 @@ comment on function public.event_series_thaw(uuid, date[]) is
   'Internal: just before cancelled dates are restored, drops what was copied onto them from answers for every date that have since ended or changed. The dates are filled again once they are on, after those already waiting. Answers given for the date itself stay. SECURITY DEFINER because it writes rows of other people. Tenant anchor: its callers, which match the event to an org first; every row it compares shares the org_id. Granted to nobody.';
 
 -- ── Cancel, restore, remove ─────────────────────────────────────────────────
+create function public.event_four_weeks_after(_from timestamptz, _zone text) returns timestamptz
+  language sql immutable set search_path = ''
+as $$
+  select ((_from at time zone _zone) + interval '28 days') at time zone _zone;
+$$;
+
+comment on function public.event_four_weeks_after(timestamptz, text) is
+  'Internal: 28 days later at the same clock time in a zone, across a clock change too. How long the dates of an event cancelled as a whole show Cancelled.';
+
 create function public.event_cancel(_event_id uuid, _occurrence_date date default null)
   returns void
   language plpgsql volatile security definer set search_path = ''
@@ -1123,11 +1131,17 @@ begin
     update public.events e
        set event_cancelled_at = _now,
            event_cancel_shown_until = case when _root.recurrence_frequency is not null
-             then ((_now at time zone _zone) + interval '28 days') at time zone _zone end
+             then public.event_four_weeks_after(_now, _zone) end
      where e.org_id = _org and (e.id = _event_id or e.series_id = _event_id);
     return;
   end if;
 
+  -- Deleting a date takes only that date's row, so the row is locked before it is read.
+  perform 1
+  from public.events e
+  where e.org_id = _org and e.series_id = _event_id
+    and (coalesce(e.series_occurrence_date, e.start_time) at time zone _zone)::date = _occurrence_date
+  for update;
   select * into _state from public.event_date_state(_event_id, _occurrence_date);
   if _state.state = 'date_cancelled' then
     return;
@@ -1246,6 +1260,12 @@ begin
   if _root.event_cancelled_at is not null then
     raise exception 'the whole event is cancelled; restore it first' using errcode = 'EC002';
   end if;
+  -- Deleting a date takes only that date's row, so the row is locked before it is read.
+  perform 1
+  from public.events e
+  where e.org_id = _org and e.series_id = _event_id
+    and (coalesce(e.series_occurrence_date, e.start_time) at time zone _zone)::date = _occurrence_date
+  for update;
   select * into _state from public.event_date_state(_event_id, _occurrence_date);
   if _state.state = 'on' then
     return;
@@ -1371,105 +1391,304 @@ $$;
 comment on function public.cancelled_events(uuid) is
   'The cancelled events and dates the caller can still restore, in one group or all of theirs, soonest first. An event cancelled as a whole comes once, at its next date, for as long as it has one to come; a date cancelled on its own then counts as one, and is not listed beside it. Never says who removed what. Tenant anchor: app_current_org_id(); can_manage_event() decides each row.';
 
--- ── Reminders ───────────────────────────────────────────────────────────────
-create or replace function public.event_reminder_claim(
+-- ── Reminders and requests to answer ────────────────────────────────────────
+-- As in 20261231210000_requests_to_answer.sql, with a cancelled date told from
+-- one that is deleted or gone.
+create or replace function public.event_notice_claim(
   _org_id uuid,
   _event_id uuid,
   _occurrence_date date,
-  _reply_event_id uuid
-) returns table (profile_id uuid, email text, first_name text, preferred_name text)
+  _edited_id uuid,
+  _remind boolean,
+  _ask boolean,
+  _after uuid,
+  _limit integer
+) returns table (
+  profile_id uuid,
+  message text,
+  email text,
+  first_name text,
+  preferred_name text,
+  about jsonb,
+  was_pushed boolean,
+  push_reminders boolean,
+  email_reminders boolean,
+  push_requests boolean,
+  email_requests boolean
+)
   language plpgsql security invoker set search_path = ''
 as $$
+#variable_conflict use_column
 declare
-  _event_org uuid;
-  _group uuid;
+  _facts record;
+  _kind text := case when _remind then 'reminder' else 'request' end;
+  _asking boolean;
+  _new boolean;
 begin
-  select e.org_id, e.group_id into _event_org, _group
-  from public.events e
-  where e.id = _event_id;
+  select f.* into _facts from public.event_date_facts(_event_id, _occurrence_date) f;
 
-  if _event_org is null or _event_org is distinct from _org_id then
-    raise exception 'event reminder claim rejected: event % is not in org %', _event_id, _org_id
+  if _facts.org_id is null or _facts.org_id is distinct from _org_id then
+    raise exception 'event notice claim rejected: event % is not in org %', _event_id, _org_id
       using errcode = 'ER001';
   end if;
-
-  if _reply_event_id is not null and not exists (
+  if _edited_id is not null and not exists (
     select 1 from public.events e
-    where e.id = _reply_event_id and e.org_id = _org_id and e.series_id = _event_id
+    where e.id = _edited_id and e.org_id = _org_id and e.series_id = _event_id
   ) then
-    raise exception 'event reminder claim rejected: % is not a date of event %', _reply_event_id, _event_id
+    raise exception 'event notice claim rejected: % is not a date of event %', _edited_id, _event_id
       using errcode = 'ER001';
   end if;
 
-  -- A firing that meets a cancelled date uses up its pass, so a restore after it
-  -- sends no late reminder. A pass opened before the cancel keeps who is unsent.
+  if not (_remind or _ask) or _facts.starts_at <= pg_catalog.now() then
+    return;
+  end if;
+  -- A firing that meets a cancelled date uses up what is due, so a restore after
+  -- it sends nothing late. A list made before the cancel keeps who is unsent.
   if public.event_date_is_cancelled(_event_id, _occurrence_date) then
-    insert into public.event_reminder_passes (org_id, event_id, occurrence_date)
-    values (_org_id, _event_id, _occurrence_date)
+    insert into public.event_reminder_passes (org_id, event_id, occurrence_date, kind)
+    select _org_id, _event_id, _occurrence_date, due.kind
+    from (values ('reminder', _remind), ('request', _ask)) as due (kind, is_due)
+    where due.is_due
     on conflict do nothing;
     return;
   end if;
-
-  insert into public.event_reminder_passes (org_id, event_id, occurrence_date)
-  values (_org_id, _event_id, _occurrence_date)
-  on conflict do nothing;
-
-  if found then
-    insert into public.event_reminder_sends (org_id, event_id, occurrence_date, profile_id)
-    select _org_id, _event_id, _occurrence_date, p.id
-    from public.profiles p
-    join public.rsvps r
-      on r.org_id = _org_id
-     and r.event_id = _event_id
-     and r.occurrence_date = _occurrence_date
-     and r.user_id = p.id
-     and r.status in ('yes', 'maybe')
-     and r.waiting_order is null
-    where p.org_id = _org_id
-      and p.email is not null
-      and p.role <> 'pending'
-      and p.email_event_reminders
-      and exists (
-        select 1 from public.group_members gm
-        where gm.org_id = _org_id and gm.group_id = _group and gm.profile_id = p.id
-      );
+  if not _facts.is_held then
+    return;
+  end if;
+  _asking := _ask and _facts.rsvps_on
+    and (_facts.reply_by is null or _facts.reply_by > pg_catalog.now());
+  if not _remind and not _asking then
+    return;
   end if;
 
+  insert into public.event_reminder_passes (org_id, event_id, occurrence_date, kind)
+  values (_org_id, _event_id, _occurrence_date, _kind)
+  on conflict do nothing;
+
+  _new := found;
+  if _new and _remind then
+    insert into public.event_reminder_sends (org_id, event_id, occurrence_date, kind, profile_id, message)
+    select _org_id, _event_id, _occurrence_date, _kind, p.id, 'reminder'
+    from public.profiles p
+    join public.group_members gm
+      on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
+    join public.rsvps r
+      on r.org_id = _org_id and r.event_id = _event_id and r.occurrence_date = _occurrence_date
+     and r.user_id = p.id and r.status in ('yes', 'maybe') and r.waiting_order is null
+    where p.org_id = _org_id and p.has_login and p.role <> 'pending';
+  end if;
+
+  -- The request list goes by its own pass: RSVPs may be turned on after the reminder list was made.
+  if _asking and _remind then
+    insert into public.event_reminder_passes (org_id, event_id, occurrence_date, kind)
+    values (_org_id, _event_id, _occurrence_date, 'request')
+    on conflict do nothing;
+    _new := found;
+  end if;
+
+  if _asking and _new then
+    with silent as (
+      select p.id, p.has_login, p.family_id
+      from public.profiles p
+      join public.group_members gm
+        on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
+      where p.org_id = _org_id and p.role <> 'pending'
+        and not exists (
+          select 1 from public.rsvps r
+          where r.org_id = _org_id and r.event_id = _event_id
+            and r.occurrence_date = _occurrence_date and r.user_id = p.id)
+        and not exists (
+          select 1 from public.event_series_answers a
+          where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = p.id)
+    ),
+    listed as (
+      select s.id, case when s.has_login then 'request' else 'subject' end as message
+      from silent s
+      where s.has_login or s.family_id is not null
+      union all
+      -- The people of the group each household of someone without an account can be told through.
+      select p.id, 'household'
+      from public.profiles p
+      join public.group_members gm
+        on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
+      where p.org_id = _org_id and p.has_login and p.role <> 'pending'
+        and p.family_id in (select s.family_id from silent s where not s.has_login)
+        and p.id not in (select s.id from silent s)
+    )
+    insert into public.event_reminder_sends (org_id, event_id, occurrence_date, kind, profile_id, message)
+    select _org_id, _event_id, _occurrence_date, _kind, l.id, l.message
+    from listed l
+    on conflict do nothing;
+  end if;
+
+  -- The list may have been made by an earlier call, so whether to ask is read again.
+  _asking := _ask and _facts.rsvps_on
+    and (_facts.reply_by is null or _facts.reply_by > pg_catalog.now());
+
   return query
-  with claimed as (
+  with open as materialized (
+    select x.profile_id, x.message, p.family_id
+    from public.event_reminder_sends x
+    join public.profiles p on p.id = x.profile_id and p.org_id = _org_id
+    join public.group_members gm
+      on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = p.id
+    where x.org_id = _org_id and x.event_id = _event_id
+      and x.occurrence_date = _occurrence_date and x.kind = _kind
+      and x.message <> 'subject'
+      and p.role <> 'pending'
+      and (_after is null or x.profile_id > _after)
+      and x.sent_at is null
+      and (x.claimed_at is null or x.claimed_at < pg_catalog.now() - interval '10 minutes')
+  ),
+  silent as materialized (
+    select s.id, s.family_id,
+      coalesce(nullif(pg_catalog.btrim(s.preferred_name), ''), nullif(pg_catalog.btrim(s.first_name), '')) as name
+    from public.event_reminder_sends x
+    join public.profiles s on s.id = x.profile_id and s.org_id = _org_id
+    join public.group_members gm
+      on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = s.id
+    where _asking
+      and x.org_id = _org_id and x.event_id = _event_id
+      and x.occurrence_date = _occurrence_date and x.kind = _kind
+      and x.message = 'subject'
+      and not s.has_login and s.role <> 'pending' and s.family_id is not null
+      and not exists (
+        select 1 from public.rsvps r
+        where r.org_id = _org_id and r.event_id = _event_id
+          and r.occurrence_date = _occurrence_date and r.user_id = s.id)
+      and not exists (
+        select 1 from public.event_series_answers a
+        where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = s.id)
+  ),
+  named as (
+    select s.family_id, pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('id', s.id, 'name', s.name) order by s.name, s.id) as people
+    from silent s
+    group by s.family_id
+  ),
+  fitting as (
+    select o.profile_id, coalesce(n.people, '[]'::jsonb) as people,
+      case
+        when o.message = 'reminder' and exists (
+          select 1 from public.rsvps r
+          where r.org_id = _org_id and r.event_id = _event_id
+            and r.occurrence_date = _occurrence_date and r.user_id = o.profile_id
+            and r.status in ('yes', 'maybe') and r.waiting_order is null) then 'reminder'
+        when o.message = 'request' and _asking
+          and not exists (
+            select 1 from public.rsvps r
+            where r.org_id = _org_id and r.event_id = _event_id
+              and r.occurrence_date = _occurrence_date and r.user_id = o.profile_id)
+          and not exists (
+            select 1 from public.event_series_answers a
+            where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = o.profile_id) then 'request'
+        when n.people is not null then 'household'
+      end as message
+    from open o
+    left join named n on n.family_id = o.family_id
+  ),
+  page as (
+    select f.profile_id, f.message, f.people
+    from fitting f
+    where f.message is not null
+    order by f.profile_id
+    limit _limit
+  ),
+  claimed as (
     update public.event_reminder_sends x
        set claimed_at = pg_catalog.now()
-     where x.org_id = _org_id
-       and x.event_id = _event_id
-       and x.occurrence_date = _occurrence_date
+      from page g
+     where x.org_id = _org_id and x.event_id = _event_id
+       and x.occurrence_date = _occurrence_date and x.kind = _kind
+       and x.profile_id = g.profile_id
        and x.sent_at is null
        and (x.claimed_at is null or x.claimed_at < pg_catalog.now() - interval '10 minutes')
-    returning x.profile_id
+    returning x.profile_id, x.pushed_at, g.message, g.people
   )
-  select c.profile_id, p.email, p.first_name, p.preferred_name
+  select c.profile_id, c.message, p.email, p.first_name, p.preferred_name, c.people,
+    c.pushed_at is not null,
+    coalesce(h.push_reminders, true), coalesce(h.email_reminders, false),
+    coalesce(h.push_requests, true), coalesce(h.email_requests, false)
   from claimed c
   join public.profiles p on p.id = c.profile_id and p.org_id = _org_id
-  where p.email is not null
-    and p.email_event_reminders;
+  left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id
+  order by c.profile_id;
 end;
 $$;
 
-comment on function public.event_reminder_claim(uuid, uuid, date, uuid) is
-  'Starts the reminder pass for one date of an event when it has none, fixing its recipients (Yes or Maybe for that date, the waiting list left out), then claims every unsent reminder in the pass and returns the people to mail. For a cancelled date it returns nobody and uses the pass up. Tenant anchor: the event''s own org_id, compared with _org_id; a mismatch raises ER001. service_role only.';
 
--- A reminder kept for the email quota says which date it is for, so it can wait
--- while that date is cancelled.
-alter table public.queued_emails
-  add column event_id uuid,
-  add column occurrence_date date,
-  add constraint queued_emails_date_with_event check ((event_id is null) = (occurrence_date is null)),
-  add constraint queued_emails_event_fkey
-    foreign key (event_id, org_id) references public.events (id, org_id) on delete cascade;
+comment on function public.event_notice_claim(uuid, uuid, date, uuid, boolean, boolean, uuid, integer) is
+  'Fixes who one date of an event sends its reminder and its request to answer to, when that list does not exist yet, then claims at most _limit people past _after who still fit, with what to send, the household members without an account to name, and their choices. For a cancelled date it returns nobody and records what was due as handled. Tenant anchor: the event''s own org_id, compared with _org_id; a mismatch raises ER001. service_role only.';
 
-create index queued_emails_event_id_idx on public.queued_emails (event_id, org_id) where event_id is not null;
+-- As in the same migration: an email about a cancelled date is kept, and
+-- queued_emails_due() leaves it out until the date is on again.
+create or replace function public.queued_event_emails_prune(_org_id uuid) returns integer
+  language sql security invoker set search_path = ''
+as $$
+  with gone as (
+    delete from public.queued_emails q
+    where q.org_id = _org_id
+      and q.event_id is not null
+      and not exists (
+        select 1
+        from public.event_date_facts(q.event_id, q.event_date) f
+        cross join lateral public.event_date_state(q.event_id, q.event_date) d
+        join public.events e on e.id = q.event_id and e.org_id = _org_id
+        join public.profiles p on p.id = q.profile_id and p.org_id = _org_id
+        join public.group_members gm
+          on gm.org_id = _org_id and gm.group_id = f.group_id and gm.profile_id = p.id
+        left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id
+        left join public.rsvps own
+          on own.org_id = _org_id and own.event_id = q.event_id
+         and own.occurrence_date = q.event_date and own.user_id = p.id
+        where f.org_id = _org_id
+          and (f.is_held or d.state in ('date_cancelled', 'event_cancelled'))
+          and f.starts_at > pg_catalog.now()
+          and e.reminder_days_before > 0
+          and p.role <> 'pending'
+          and not exists (
+            select 1 from public.group_settings s
+            where s.org_id = _org_id and s.group_id = f.group_id and not s.event_reminders_enabled)
+          and case q.event_message
+                when 'reminder' then coalesce(h.email_reminders, false)
+                  and own.status in ('yes', 'maybe') and own.waiting_order is null
+                when 'request' then coalesce(h.email_requests, false) and own.status is null
+                  and not exists (
+                    select 1 from public.event_series_answers a
+                    where a.org_id = _org_id and a.event_id = q.event_id and a.profile_id = p.id)
+                else coalesce(h.email_requests, false)
+              end
+          and ((q.event_message = 'reminder' and coalesce(pg_catalog.cardinality(q.event_about), 0) = 0)
+               or (f.rsvps_on and (f.reply_by is null or f.reply_by > pg_catalog.now())))
+          and not exists (
+            select 1
+            from pg_catalog.unnest(q.event_about) as named(id)
+            where not exists (
+              select 1
+              from public.profiles s
+              join public.group_members sm
+                on sm.org_id = _org_id and sm.group_id = f.group_id and sm.profile_id = s.id
+              where s.id = named.id and s.org_id = _org_id
+                and not s.has_login and s.role <> 'pending' and s.family_id = p.family_id
+                and not exists (
+                  select 1 from public.rsvps r
+                  where r.org_id = _org_id and r.event_id = q.event_id
+                    and r.occurrence_date = q.event_date and r.user_id = s.id)
+                and not exists (
+                  select 1 from public.event_series_answers a
+                  where a.org_id = _org_id and a.event_id = q.event_id and a.profile_id = s.id)))
+      )
+    returning 1
+  )
+  select count(*)::integer from gone;
+$$;
+
+
+comment on function public.queued_event_emails_prune(uuid) is
+  'Deletes one church''s held-back event emails that should no longer go: the date is deleted or gone, the time to answer has passed, the person left or turned the email off, or an answer changed. One for a cancelled date stays, for a restore. Returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
 
 comment on column public.queued_emails.event_id is
-  'The event a kept reminder is for, with occurrence_date. Null for any other email. queued_emails_due() leaves the row out while that date is cancelled.';
+  'The event an event reminder or a request to answer is about, on the series for any of its dates; null for any other email. queued_event_emails_prune() checks these rows again before they go, and queued_emails_due() leaves them out while their date is cancelled.';
 
 create function public.queued_emails_due(_org_id uuid, _now timestamptz, _stale_before timestamptz, _limit integer)
   returns table (id uuid)
@@ -1480,13 +1699,13 @@ as $$
   where q.org_id = _org_id
     and q.send_after <= _now
     and (q.claimed_at is null or q.claimed_at < _stale_before)
-    and (q.event_id is null or public.event_date_is_on(q.org_id, q.event_id, q.occurrence_date))
+    and (q.event_id is null or public.event_date_is_on(q.org_id, q.event_id, q.event_date))
   order by q.created_at
   limit _limit;
 $$;
 
 comment on function public.queued_emails_due(uuid, timestamptz, timestamptz, integer) is
-  'One church''s queued emails that may go now, oldest first: past send_after, claimed by nobody or by a firing that stopped, and not a reminder for a cancelled date. Tenant anchor: _org_id, matched on every row. service_role only.';
+  'One church''s queued emails that may go now, oldest first: past send_after, claimed by nobody or by a firing that stopped, and not about a date that is cancelled. Tenant anchor: _org_id, matched on every row. service_role only.';
 
 -- ── Who can call what ───────────────────────────────────────────────────────
 revoke execute on function
@@ -1503,6 +1722,7 @@ revoke execute on function
   public.event_refuse_answer(uuid, date),
   public.rsvps_refuse_cancelled(),
   public.event_series_thaw(uuid, date[]),
+  public.event_four_weeks_after(timestamptz, text),
   public.queued_emails_due(uuid, timestamptz, timestamptz, integer)
   from public, anon, authenticated;
 

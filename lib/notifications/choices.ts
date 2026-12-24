@@ -1,0 +1,56 @@
+/** A person's own choice of notices, by the column that holds it. Those named `email_*announcements` and `email_supper_club` are on `profiles`. */
+export interface NoticeChoices {
+  push_reminders: boolean;
+  email_reminders: boolean;
+  push_requests: boolean;
+  email_requests: boolean;
+  push_changes: boolean;
+  email_changes: boolean;
+  push_host_messages: boolean;
+  email_host_messages: boolean;
+  push_answers: boolean;
+  email_answers: boolean;
+  push_announcements: boolean;
+  email_group_announcements: boolean;
+  email_announcements: boolean;
+  email_supper_club: boolean;
+}
+
+export type NoticeChoice = keyof NoticeChoices;
+
+export interface NoticeRow {
+  label: string;
+  /** Absent where nothing goes to a phone. */
+  push?: NoticeChoice;
+  email: NoticeChoice;
+}
+
+export const EVENT_NOTICES: readonly NoticeRow[] = [
+  { label: "Reminders", push: "push_reminders", email: "email_reminders" },
+  { label: "Requests to answer", push: "push_requests", email: "email_requests" },
+  { label: "Changes and cancellations", push: "push_changes", email: "email_changes" },
+  { label: "Messages from hosts", push: "push_host_messages", email: "email_host_messages" },
+  { label: "Answers to events you host", push: "push_answers", email: "email_answers" },
+];
+
+export const OTHER_NOTICES: readonly NoticeRow[] = [
+  { label: "Announcements", push: "push_announcements", email: "email_group_announcements" },
+  { label: "Serving reminders and open dates", email: "email_announcements" },
+  { label: "Supper club", email: "email_supper_club" },
+];
+
+export const EVENT_NOTICES_HELP =
+  "Push needs the two42 iPhone app with notifications on. We email you only when we can't reach your phone.";
+
+/** What a switch is called, since its column heading is not part of it. */
+export const switchName = (row: NoticeRow, channel: "Push" | "Email") => `${row.label}, ${channel}`;
+
+/** The columns to read from each table. */
+export const NOTICE_COLUMNS =
+  "push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_announcements";
+export const PROFILE_NOTICE_COLUMNS = "email_group_announcements, email_announcements, email_supper_club";
+
+/** Whether a choice is saved on the person's profile rather than with their other choices. */
+export const isOnProfile = (choice: NoticeChoice) => PROFILE_NOTICE_COLUMNS.split(", ").includes(choice);
+
+export const NOTICE_SAVE_ACTION = "save your notification setting";

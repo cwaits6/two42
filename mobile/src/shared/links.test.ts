@@ -20,6 +20,8 @@ describe("linkTarget", () => {
     [`${WEB}/g/${G}/announcements`, `/g/${G}/announcements`],
     [`${WEB}/g/${G}/announcements#${E}`, `/g/${G}/announcements/${E}`],
     [`${WEB}/g/${G}/announcements#not-an-id`, `/g/${G}/announcements`],
+    [`${WEB}/g/${G}/calendar/${E}?reply=maybe`, `/g/${G}/calendar/${E}?reply=maybe`],
+    [`${WEB}/g/${G}/calendar/${E}?for=${T}`, `/g/${G}/calendar/${E}?for=${T}`],
     [`${WEB}/g/${G}/serving/${T}`, `/serving-link?group=${G}&team=${T}`],
     [`${WEB}/serving/go?token=abc.def`, "/serving-link?token=abc.def"],
     [`https://APP.two42.io/join/${TOKEN}`, `/join/${TOKEN}`],

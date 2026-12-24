@@ -32,6 +32,13 @@ describe("redirectSystemPath", () => {
     expect(pendingLinks.takeMember()).toBe(`/g/${G}/calendar/${E}`);
   });
 
+  it("keeps the answer an emailed link carries while the member signs in", () => {
+    session.set({ status: "signedOut" });
+    const path = `/g/${G}/calendar/${E}?reply=yes`;
+    expect(redirectSystemPath({ path: `https://app.two42.io${path}`, initial: true })).toBe(path);
+    expect(pendingLinks.takeMember()).toBe(path);
+  });
+
   it("holds nothing for a signed-in member, whose screen opens at once", () => {
     session.set({ status: "signedIn", userId: "u", recovering: false });
     pendingLinks.setMemberReady(true);

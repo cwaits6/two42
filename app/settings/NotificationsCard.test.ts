@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import { EVENT_NOTICES_HELP, type NoticeChoices } from "@/lib/notifications/choices";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,10 +13,10 @@ const filters: unknown[][] = [];
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
-    from: () => ({
+    from: (table: string) => ({
       update: (row: unknown) => ({
         eq: (...filter: unknown[]) => {
-          filters.push(filter);
+          filters.push([table, ...filter]);
           return { select: () => update(row) };
         },
       }),
@@ -52,73 +53,93 @@ async function mount() {
     root.render(
       createElement(NotificationsCard, {
         userId: "u1",
-        initial: {
-          email_group_announcements: true,
-          email_announcements: true,
-          email_event_reminders: true,
-          email_supper_club: true,
-        },
+        initial: INITIAL,
       })
     )
   );
   // The id is on the switch's own checkbox input.
   const control = (id: string) => container.querySelector<HTMLInputElement>(`#${id}`)!;
-  const labels = [...container.querySelectorAll("label")].map((l) => [l.htmlFor, l.textContent]);
-  return { control, labels, isOn: (id: string) => control(id).checked };
+  const names = [...container.querySelectorAll("[role=switch]")].map((control) => control.getAttribute("aria-label"));
+  return { container, control, names, isOn: (id: string) => control(id).checked };
 }
 
+// What a new member starts with.
+const INITIAL: NoticeChoices = {
+  push_reminders: true,
+  email_reminders: false,
+  push_requests: true,
+  email_requests: false,
+  push_changes: true,
+  email_changes: true,
+  push_host_messages: true,
+  email_host_messages: true,
+  push_answers: true,
+  email_answers: false,
+  push_announcements: true,
+  email_group_announcements: true,
+  email_announcements: true,
+  email_supper_club: true,
+};
+
 describe("NotificationsCard", () => {
-  it("names each switch after the emails it controls", async () => {
-    const { labels } = await mount();
-    expect(labels).toEqual([
-      ["email-group-announcements", "Email me announcements"],
-      ["email-announcements", "Email me serving reminders and open dates"],
-      ["email-event-reminders", "Email me event reminders"],
-      ["email-supper-club", "Email me about Supper club suppers"],
+  it("names each switch by its row and column, with Email alone for serving and Supper club", async () => {
+    const { names, container } = await mount();
+    expect(names).toEqual([
+      "Reminders, Push",
+      "Reminders, Email",
+      "Requests to answer, Push",
+      "Requests to answer, Email",
+      "Changes and cancellations, Push",
+      "Changes and cancellations, Email",
+      "Messages from hosts, Push",
+      "Messages from hosts, Email",
+      "Answers to events you host, Push",
+      "Answers to events you host, Email",
+      "Announcements, Push",
+      "Announcements, Email",
+      "Serving reminders and open dates, Email",
+      "Supper club, Email",
     ]);
+    expect(container.textContent).toContain(EVENT_NOTICES_HELP);
+    expect(container.textContent).not.toContain("Messages,");
   });
 
-  it("turns Supper club emails off on the person's own row only", async () => {
-    update.mockResolvedValue({ data: [{ id: "u1" }], error: null });
-    const { control, isOn } = await mount();
-    await act(async () => control("email-supper-club").click());
-    expect(update.mock.calls[0][0]).toEqual({ email_supper_club: false });
-    expect(filters).toEqual([["id", "u1"]]);
-    expect(isOn("email-event-reminders")).toBe(true);
+  it("shows the choices as saved", async () => {
+    const { isOn } = await mount();
+    for (const [choice, on] of Object.entries(INITIAL)) expect([choice, isOn(choice)]).toEqual([choice, on]);
   });
 
-  it("turns event reminders off on the person's own row and leaves serving emails alone", async () => {
-    update.mockResolvedValue({ data: [{ id: "u1" }], error: null });
+  it("saves an event choice on the person's own row and leaves its other channel alone", async () => {
+    update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
     const { control, isOn } = await mount();
-    await act(async () => control("email-event-reminders").click());
-    expect(update.mock.calls[0][0]).toEqual({ email_event_reminders: false });
-    expect(filters).toEqual([["id", "u1"]]);
-    expect(isOn("email-event-reminders")).toBe(false);
-    expect(isOn("email-announcements")).toBe(true);
+    await act(async () => control("push_reminders").click());
+    expect(update.mock.calls).toEqual([[{ push_reminders: false }]]);
+    expect(filters).toEqual([["notification_choices", "profile_id", "u1"]]);
+    expect(isOn("push_reminders")).toBe(false);
+    expect(isOn("email_reminders")).toBe(false);
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("turns serving emails off without touching event reminders", async () => {
-    update.mockResolvedValue({ data: [{ id: "u1" }], error: null });
-    const { control, isOn } = await mount();
-    await act(async () => control("email-announcements").click());
-    expect(update.mock.calls[0][0]).toEqual({ email_announcements: false });
-    expect(isOn("email-event-reminders")).toBe(true);
-  });
+  it.each(["email_group_announcements", "email_announcements", "email_supper_club"])(
+    "saves %s where it has always been",
+    async (choice) => {
+      update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
+      const { control, isOn } = await mount();
+      await act(async () => control(choice).click());
+      expect(update.mock.calls).toEqual([[{ [choice]: false }]]);
+      expect(filters).toEqual([["profiles", "id", "u1"]]);
+      expect(isOn("push_announcements")).toBe(true);
+    },
+  );
 
-  it("goes back and says so when the save changes no row", async () => {
-    update.mockResolvedValue({ data: [], error: null });
+  it.each([
+    ["changes no row", { data: [], error: null }],
+    ["fails", { data: null, error: { message: "denied" } }],
+  ])("goes back and says so when the save %s", async (_what, result) => {
+    update.mockResolvedValue(result);
     const { control, isOn } = await mount();
-    await act(async () => control("email-event-reminders").click());
-    expect(isOn("email-event-reminders")).toBe(true);
-    expect(toast.error).toHaveBeenCalledOnce();
-  });
-
-  it("goes back and says so when the save fails", async () => {
-    update.mockResolvedValue({ data: null, error: { message: "denied" } });
-    const { control, isOn } = await mount();
-    await act(async () => control("email-announcements").click());
-    expect(isOn("email-announcements")).toBe(true);
-    expect(toast.error).toHaveBeenCalledOnce();
+    await act(async () => control("email_requests").click());
+    expect(isOn("email_requests")).toBe(false);
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't save your notification setting. Try again.");
   });
 });

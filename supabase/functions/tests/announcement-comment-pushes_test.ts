@@ -148,7 +148,8 @@ function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) =>
       pushes.push({ orgId, toggle, notices });
       return Promise.resolve(answer(notices));
     },
-    finish: () => Promise.resolve(),
+    pushEach: () => Promise.reject(new Error("not used here")),
+    finish: () => Promise.resolve([]),
   };
   return { pusher, pushes };
 }

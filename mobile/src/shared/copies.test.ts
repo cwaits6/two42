@@ -19,6 +19,8 @@ const COPIES: Record<string, string> = {
   "shared/cancelledNotices.ts": "lib/events/cancelledNotices.ts",
   "shared/coHosts.ts": "lib/events/coHosts.ts",
   "shared/eventChat.ts": "lib/events/chat.ts",
+  "shared/eventReplyLink.ts": "supabase/functions/_shared/event-reply-link.ts",
+  "shared/notificationChoices.ts": "lib/notifications/choices.ts",
   "shared/everyDate.ts": "lib/events/everyDate.ts",
   "shared/directoryScope.ts": "components/directory/scope.ts",
   "shared/birthday.ts": "components/profile/birthday.ts",

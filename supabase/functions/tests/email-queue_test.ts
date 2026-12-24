@@ -34,7 +34,7 @@ interface Row {
   attempts: number;
   created_at: string;
   event_id: string | null;
-  occurrence_date: string | null;
+  event_date: string | null;
 }
 
 let serial = 0;
@@ -53,7 +53,7 @@ function row(org: string, over: Partial<Row> = {}): Row {
     attempts: 0,
     created_at: new Date(NOW.getTime() - 3_600_000 + serial).toISOString(),
     event_id: null,
-    occurrence_date: null,
+    event_date: null,
     ...over,
   };
 }
@@ -63,8 +63,19 @@ interface Recorded {
   filters: string[];
 }
 
-/** `isOn` answers each check of an event's date: the due read's, then the one before the send. */
-function fakeQueue(rows: Row[], isOn: (eventId: string, check: "due" | "send") => boolean | Error = () => true) {
+/**
+ * `isOn` answers each check of an event's date: the due read's, then the one
+ * before the send. `outdated` names the event emails the database would find
+ * no longer hold.
+ */
+function fakeQueue(
+  rows: Row[],
+  { isOn = () => true, outdated, failPrune }: {
+    isOn?: (eventId: string, check: "due" | "send") => boolean | Error;
+    outdated?: string[];
+    failPrune?: boolean;
+  } = {},
+) {
   const queries: Recorded[] = [];
 
   function unclaimed(r: Row, orFilter: string): boolean {
@@ -128,6 +139,12 @@ function fakeQueue(rows: Row[], isOn: (eventId: string, check: "due" | "send") =
       return Promise.resolve(
         on instanceof Error ? { data: null, error: { message: on.message } } : { data: on, error: null },
       );
+    }
+    if (fn === "queued_event_emails_prune") {
+      if (failPrune) return Promise.resolve({ data: null, error: { message: "boom" } });
+      const gone = rows.filter((r) => r.org_id === args._org_id && outdated?.includes(r.id));
+      for (const r of gone) rows.splice(rows.indexOf(r), 1);
+      return Promise.resolve({ data: gone.length, error: null });
     }
     const due = rows
       .filter((r) =>
@@ -261,12 +278,12 @@ Deno.test("out of time, the claimed rows are released", async () => {
   assertEquals(rows.map((r) => [r.id, r.claimed_at]), [["t2", null]]);
 });
 
-const REMINDER = { event_id: "ev", occurrence_date: "2026-12-10" };
+const REMINDER = { event_id: "ev", event_date: "2026-12-10" };
 
 Deno.test("a reminder for a cancelled date waits in the queue, and goes once the date is on again", async () => {
   const rows = [row("o", { id: "reminder", ...REMINDER }), row("o", { id: "other" })];
   let on = false;
-  const { client } = fakeQueue(rows, () => on);
+  const { client } = fakeQueue(rows, { isOn: () => on });
   const { send, sent } = sender();
   await runQueuedEmails(client, [church("o")], { now: NOW, send });
   assertEquals(sent.map((e) => e.id), ["other"]);
@@ -285,7 +302,7 @@ for (const [name, answer, failures] of [
 ] as const) {
   Deno.test(`${name} sends no reminder and releases the row with its tries`, async () => {
     const rows = [row("o", { id: "reminder", attempts: 2, ...REMINDER }), row("o", { id: "other" })];
-    const { client } = fakeQueue(rows, (_id, check) => check === "due" || answer);
+    const { client } = fakeQueue(rows, { isOn: (_id, check) => check === "due" || answer });
     const { send, sent } = sender();
     const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
     assertEquals(sent.map((e) => e.id), ["other"]);
@@ -336,6 +353,40 @@ Deno.test("at the quota the email is kept for the reset, and later emails skip R
   assertEquals(kept[0].idempotency_key, "r/1");
 });
 
+Deno.test("event emails that no longer hold are dropped before any is claimed", async () => {
+  const rows = [row("o", { id: "answered" }), row("o", { id: "other" }), row("p", { id: "answered-p" })];
+  const { client, queries } = fakeQueue(rows, { outdated: ["answered"] });
+  const { send, sent } = sender();
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  assertEquals(sent.map((e) => e.id), ["other"]);
+  assertEquals([run.outdated, run.sent], [1, 1]);
+  assertEquals(rows.map((r) => r.id), ["answered-p"]);
+  const ops = queries.map((q) => q.op);
+  assertEquals(ops.indexOf("queued_event_emails_prune") < ops.indexOf("update"), true);
+});
+
+Deno.test("when that check fails nothing of the church's is sent, and the rows wait", async () => {
+  const rows = [row("o", { id: "r" })];
+  const { client } = fakeQueue(rows, { failPrune: true });
+  const { send, sent } = sender();
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  assertEquals(sent, []);
+  assertEquals(run.failed.map((f) => f.org), ["o"]);
+  assertEquals(rows.map((r) => r.claimed_at), [null]);
+});
+
+Deno.test("a kept event email carries what it is about, and any other email does not", async () => {
+  const { client, kept } = keeper();
+  const event = { eventId: "e", occurrenceDate: "2026-12-10", message: "request" as const, about: ["sam"] };
+  await sendOrKeep(client, { ...EMAIL, event }, { now: NOW, gate: { reached: true } });
+  await sendOrKeep(client, EMAIL, { now: NOW, gate: { reached: true } });
+  assertEquals(
+    [kept[0].event_id, kept[0].event_date, kept[0].event_message, kept[0].event_about],
+    ["e", "2026-12-10", "request", ["sam"]],
+  );
+  assertEquals("event_id" in kept[1], false);
+});
+
 Deno.test("an email that lapses before the reset is not kept", async () => {
   const { client, kept } = keeper();
   const gate = { reached: true };
@@ -349,14 +400,6 @@ Deno.test("a kept email expires when its own date passes", async () => {
   const expiresAt = new Date("2026-12-10T12:00:00Z");
   await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate: { reached: true } });
   assertEquals(kept[0].expires_at, expiresAt.toISOString());
-});
-
-Deno.test("a kept reminder names its event and date, and any other email names none", async () => {
-  const { client, kept } = keeper();
-  const eventDate = { eventId: "ev", occurrenceDate: "2026-12-10" };
-  await sendOrKeep(client, { ...EMAIL, eventDate }, { now: NOW, gate: { reached: true } });
-  await sendOrKeep(client, EMAIL, { now: NOW, gate: { reached: true } });
-  assertEquals(kept.map((k) => [k.event_id, k.occurrence_date]), [["ev", "2026-12-10"], [null, null]]);
 });
 
 Deno.test("a keep that fails answers quota", async () => {

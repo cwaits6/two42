@@ -191,8 +191,12 @@ export async function updateSession(request: NextRequest) {
 
   if ((isProtected || isAdmin || isPlatform) && !user && !isBearerPrayerRequest) {
     const url = request.nextUrl.clone();
+    // The query says which date or answer was opened. `_rsc` is Next's own marker for an in-page load.
+    url.searchParams.delete("_rsc");
+    const target = pathname + url.search;
     url.pathname = "/login";
-    url.searchParams.set("redirect", pathname);
+    url.search = "";
+    url.searchParams.set("redirect", target);
     return redirectTo(url);
   }
 

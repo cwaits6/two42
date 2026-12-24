@@ -2,7 +2,8 @@
   "event_reminder": {
     "kind": "event_reminder",
     "groupId": "c0000000-0000-0000-0000-00000000000b",
-    "eventId": "e0000000-0000-0000-0000-000000000001"
+    "eventId": "e0000000-0000-0000-0000-000000000001",
+    "occurrence": "2026-11-11T01:00:00.000Z"
   },
   "announcement": {
     "kind": "announcement",

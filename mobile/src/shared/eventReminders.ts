@@ -30,3 +30,6 @@ export const REMINDER_ITEMS = REMINDER_DAYS.map((days) => ({ value: String(days)
 
 /** A group's default for new events: any choice but none, which is the group's own switch. */
 export const GROUP_REMINDER_ITEMS = REMINDER_ITEMS.filter((item) => item.value !== "0");
+
+export const REPLY_BY_REMINDER_HELP =
+  "Members who haven't answered are asked this long before the reply-by date.";

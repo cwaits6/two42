@@ -117,7 +117,7 @@ If your **Going** doesn't fit, it goes on that date's waiting list as a whole, a
 - If your household has a spot and you add a person who doesn't fit, you keep your spots and that person waits alone. If your household is waiting, a person you add joins your answer and moves in with it.
 - If you have a spot and add more others than there is room for, nothing is saved, and a line says how many spots are left, such as "Only 1 spot is left." When the answer is for every date, only the dates without room keep your earlier others coming, and a line names each one. While you wait you can change how many others you bring and keep your number.
 
-When you move in, two42 sends you an email and a notification on your phone, within about 5 minutes: "You're off the waiting list". They come even with event reminders off, because the answer is yours to change if you can't come any more. When someone in your household without an account moves in, the people of the household who are in the group get them instead. Nobody on the waiting list gets an event reminder.
+When you move in, two42 sends you an email and a notification on your phone, within about 5 minutes: "You're off the waiting list". They come whatever your notification switches say, because the answer is yours to change if you can't come any more. When someone in your household without an account moves in, the people of the household who are in the group get them instead. Nobody on the waiting list gets an event reminder.
 
 The **Waiting list** under **Who's coming** shows its size and each answer in order. One number is one answer, however many people are on it. A member who hides their details from the directory has a line of their own, with the number of their answer. When a host has hidden who's coming, you see how many answers are waiting and no names.
 
@@ -185,21 +185,47 @@ The answer then folds to show what you saved. Choose **Change answer** to open i
 
 ## Get event reminders
 
-two42 emails a reminder before a date to everyone who answered **Going** or **Maybe** for that date, an answer for every date included. The email is titled **Reminder:** with the event's name and date, and has a **View event** button.
+Before a date, two42 sends one of two messages:
+
+- **An event reminder**, to everyone who answered **Going** or **Maybe** for that date, an answer for every date included.
+- **A request to answer**, "Are you going?", to members of the group who haven't answered. It goes only for an event that asks for RSVPs and happens once, or repeats less often than every week. A weekly or daily event asks nobody.
+
+If you answered **Can't go**, you get neither. If you're on the waiting list, you have answered, so nobody asks you and you get no event reminder.
 
 Whether you get one depends on three things:
 
-- **The event**: the leader chooses **1 day before**, **2 days before**, **1 week before** or **No reminder** under **Send a reminder**.
-- **The group**: a leader can turn off event reminders for the whole group in Group settings.
-- **You**: turn off **Email me event reminders** in [Settings](/docs/use/settings#choose-which-emails-you-get) to stop all of them.
+- **The event**: the host chooses **1 day before**, **2 days before**, **1 week before** or **No reminder** under **Send a reminder**. When the event has a [date to reply by](#reply-by-a-date), the request to answer counts back from that date instead, and never goes after it.
+- **The group**: a leader can turn off event reminders for the whole group in Group settings. That stops both messages.
+- **You**: **Reminders** and **Requests to answer** in [Settings](/docs/use/settings#choose-your-notifications) each have a **Push** and an **Email** switch. **Push** starts on and **Email** starts off.
 
-An event that doesn't ask for replies has nobody to remind, so it sends no reminders. A [cancelled](#cancelled-events) event or date sends none either.
+You get each message once for a date. If you were asked before a reply-by date and then answer **Going** or **Maybe**, the reminder still comes before the event. Without a reply-by date you get the one message that fits your answer when the sending starts.
 
-The **Stop these emails** link at the end of some serving emails stops serving emails only. It doesn't stop event reminders. See [Stop serving emails without an account](/docs/use/serving#stop-serving-emails-without-an-account).
+A [cancelled](#cancelled-events) event or date sends neither message.
 
-The two42 iPhone app is in testing with a closed group through TestFlight. With its notifications on, each reminder also comes to your phone, with the event's name, date and place; tapping it opens the event. Turning off **Event reminders** under **Notifications** in the app's profile menu stops them on that phone; the **Announcements** and **Messages** switches beside it don't change them. The phone gets a reminder only for a reminder email, so turning off **Email me event reminders** stops both. An email held by the daily email limit can arrive after the phone's reminder. See [iPhone app](/docs/run/iphone-app).
+### On your phone or by email
 
-If the email service asks two42 to slow down, the reminder waits a moment and is sent again, so nobody gets it twice. It can still fail to go out. A reminder that goes over the day's email limit goes out once the limit resets, if the event hasn't started by then.
+The two42 iPhone app is in testing with a closed group through TestFlight. With its notifications on, the message comes to your phone, and tapping it opens the event on its date. When it reaches your phone, you get no email. When it can't, you get the email if that message's **Email** switch is on. If two42 can't tell whether your phone got it, you can get both. See [iPhone app](/docs/run/iphone-app).
+
+The reminder email is titled **Reminder:** with the event's name and date, and has a **View event** button. An event that doesn't ask for replies has nobody to remind, so it sends neither message.
+
+### Answer from the email
+
+The request to answer has **Going**, **Maybe** and **Can't go**. Select one and the event's page opens with your answer saved.
+
+- If **Going** needs more from you, such as a required question or your food needs, the page opens with **Going** chosen and the fields open. Choose **Save** to save it.
+- If you're signed out, sign in first. The page then opens with your answer.
+- It answers for you alone, not for others in your household.
+- On a full date, **Going** puts you on the waiting list. After the date to reply by, only **Can't go** is saved, unless you're a host of the event.
+
+### When someone in your household has no account
+
+If a person in your household who has no account hasn't answered, the members of the household who have an account and are in the event's group are told, such as "Sam hasn't answered yet." If you already get a message for that date, the name is added to it. Select **Answer for Sam** and the page opens with Sam chosen under **Who is this reply for?**. Nothing is saved until you choose an answer. A message only about someone else follows your switches for **Requests to answer**.
+
+### If a message doesn't come
+
+The **Stop these emails** link at the end of some serving emails stops serving emails only. It doesn't stop event emails. See [Stop serving emails without an account](/docs/use/serving#stop-serving-emails-without-an-account).
+
+If the email service asks two42 to slow down, the email waits a moment and is sent again, so nobody gets it twice. It can still fail to go out. An email that goes over the day's email limit goes out once the limit resets, if it still applies: not after the event has started or the reply-by date has passed, and not once you've answered a request.
 
 ## Add one date to your calendar app
 

@@ -4,8 +4,9 @@
 // platform's, so when it answers with its daily or monthly quota, the claimed
 // rows wait for the next reset at 00:00 UTC and the firing stops sending for
 // every church; a church whose rows were not reached finds out on a later
-// firing. A row still unsent at expires_at is deleted unsent. A reminder for a
-// cancelled date is left in the queue: it goes after a restore, or lapses.
+// firing. An event email is checked against the date and the answers again
+// first; one for a cancelled date is left in the queue, and goes after a
+// restore or lapses. A row still unsent at expires_at is deleted unsent.
 //
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
@@ -42,9 +43,9 @@ export interface QueuedEmail {
   payload: Record<string, unknown>;
   idempotency_key: string;
   attempts: number;
-  /** The event and the date a reminder is for; null on any other email. */
+  /** The event and the date an event email is about; null on any other email. */
   event_id: string | null;
-  occurrence_date: string | null;
+  event_date: string | null;
 }
 
 export interface QueueChain<Row> extends PromiseLike<{ data: Row[] | null; error: QueryError }> {
@@ -72,6 +73,10 @@ export interface QueuedEmailsClient extends EventDateOnClient {
     args: { _org_id: string; _now: string; _stale_before: string; _limit: number },
   ): PromiseLike<{ data: Array<{ id: string }> | null; error: QueryError }>;
   rpc(...args: Parameters<EventDateOnClient["rpc"]>): ReturnType<EventDateOnClient["rpc"]>;
+  rpc(
+    fn: "queued_event_emails_prune",
+    args: { _org_id: string },
+  ): PromiseLike<{ data: number | null; error: QueryError }>;
 }
 
 export interface QueuedEmailsSummary {
@@ -81,6 +86,8 @@ export interface QueuedEmailsSummary {
   dropped: number;
   /** Rows past expires_at, deleted unsent. */
   expired: number;
+  /** Event emails deleted unsent because they no longer hold: an answer came, or the date is deleted. */
+  outdated: number;
   /** Rows moved to the next quota reset in this firing. */
   deferred: number;
   /** True when Resend answered with its quota in this firing. */
@@ -110,6 +117,7 @@ export async function runQueuedEmails(
   let quotaReached = false;
   let dropped = 0;
   let expired = 0;
+  let outdated = 0;
   let deferred = 0;
 
   const results = await forEachOrg(orgs, async (org) => {
@@ -126,6 +134,13 @@ export async function runQueuedEmails(
     }
 
     if (stopped || (deps.remainingMs && deps.remainingMs() <= 0)) return { sent: 0, sendFailures: 0 };
+
+    // Before the read, so an email that no longer holds is never claimed. When
+    // it fails nothing of the church's goes out: a later firing tries again.
+    const { data: pruned, error: pruneError } = await supabase.rpc("queued_event_emails_prune", { _org_id: org.id });
+    if (pruneError) logError("queued_event_emails_prune failed", pruneError, { ids: { org: org.id } });
+    if (pruneError) throw new Error(`queued_event_emails_prune failed: ${pruneError.message}`);
+    outdated += pruned ?? 0;
 
     const { data: due, error: dueError } = await supabase.rpc("queued_emails_due", {
       _org_id: org.id,
@@ -145,7 +160,7 @@ export async function runQueuedEmails(
       .eq("org_id", org.id)
       .in("id", ids)
       .or(unclaimed(staleBefore))
-      .select("id, profile_id, payload, idempotency_key, attempts, event_id, occurrence_date");
+      .select("id, profile_id, payload, idempotency_key, attempts, event_id, event_date");
     if (claimError) logError("queued_emails claim failed", claimError, { ids: { org: org.id } });
     if (claimError) throw new Error(`queued_emails claim failed: ${claimError.message}`);
     const position = new Map(ids.map((id, i) => [id, i]));
@@ -164,10 +179,10 @@ export async function runQueuedEmails(
 
       // A host can cancel the date after the claim. Released, not refused: the
       // row keeps its tries.
-      if (row.event_id && row.occurrence_date) {
+      if (row.event_id && row.event_date) {
         let isOn = false;
         try {
-          isOn = await eventDateIsOn(supabase, org.id, row.event_id, row.occurrence_date);
+          isOn = await eventDateIsOn(supabase, org.id, row.event_id, row.event_date);
         } catch (err) {
           itemFailures.push({ item: row.id, error: err instanceof Error ? err.message : String(err) });
         }
@@ -250,6 +265,7 @@ export async function runQueuedEmails(
     sent: summary.emailsSent,
     dropped,
     expired,
+    outdated,
     deferred,
     quotaReached,
     failed: summary.failed,
@@ -268,12 +284,23 @@ export interface KeepClient {
         idempotency_key: string;
         send_after: string;
         expires_at: string;
-        event_id: string | null;
-        occurrence_date: string | null;
+        event_id?: string;
+        event_date?: string;
+        event_message?: string;
+        event_about?: string[];
       },
       options: { onConflict: string; ignoreDuplicates: boolean },
     ): PromiseLike<{ error: QueryError }>;
   };
+}
+
+/** What an event email is about, so a kept one is checked again before it goes. */
+export interface EventEmail {
+  eventId: string;
+  occurrenceDate: string;
+  message: "reminder" | "request" | "household";
+  /** The people without an account it names. */
+  about: string[];
 }
 
 /** Set once Resend answers with its quota in a firing: it holds for every church. */
@@ -286,12 +313,12 @@ export interface QuotaGate {
  * reset once Resend's quota is reached: answers "sent" for a kept email, so
  * the caller records it as done. One that lapses before the reset answers
  * "retry", so the emails after it are still kept; one that could not be kept
- * answers "quota". `orgId` must be the org the caller's read resolved. An event
- * reminder names its `eventDate`, so it waits while that date is cancelled.
+ * answers "quota". `orgId` must be the org the caller's read resolved. An email
+ * about an event names it in `event`, so it waits while that date is cancelled.
  */
 export async function sendOrKeep(
   supabase: KeepClient,
-  email: ResendSend & { orgId: string; profileId: string | null; expiresAt?: Date; eventDate?: { eventId: string; occurrenceDate: string } },
+  email: ResendSend & { orgId: string; profileId: string | null; expiresAt?: Date; event?: EventEmail },
   deps: {
     now: Date;
     gate: QuotaGate;
@@ -321,8 +348,14 @@ export async function sendOrKeep(
       idempotency_key: email.idempotencyKey ?? `queued/${crypto.randomUUID()}`,
       send_after: sendAfter.toISOString(),
       expires_at: expiresAt.toISOString(),
-      event_id: email.eventDate?.eventId ?? null,
-      occurrence_date: email.eventDate?.occurrenceDate ?? null,
+      ...(email.event
+        ? {
+          event_id: email.event.eventId,
+          event_date: email.event.occurrenceDate,
+          event_message: email.event.message,
+          event_about: email.event.about,
+        }
+        : {}),
     },
     { onConflict: "idempotency_key", ignoreDuplicates: true },
   );

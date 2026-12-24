@@ -361,6 +361,7 @@ export function NewEventForm({
               value={reminderDays}
               onChange={setReminderDays}
               groupOff={!groupReminders.enabled}
+              hasReplyBy={isRsvpEnabled && !isRecurring && spots.replyBy !== ""}
             />
 
             <div className="space-y-4 rounded-2xl border border-border bg-background p-4">
