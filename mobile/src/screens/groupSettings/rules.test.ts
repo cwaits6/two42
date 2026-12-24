@@ -204,6 +204,7 @@ describe("Details' draft", () => {
     calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
     reminders: { enabled: true, defaultDays: 1 },
     supperClub: false,
+    aboutHosting: "",
     chat: true,
   };
   const saved: DetailsDraft = { name: "Group A", description: "Thursdays", fields };
@@ -252,6 +253,18 @@ describe("Details' draft", () => {
     expect(savedAfter(saved, sent, ["settings"]).fields.chat).toBe(false);
     expect(savedAfter(saved, sent, []).fields.chat).toBe(true);
     expect(savedAfter(off, detailsSave(off, { ...off, fields: { ...off.fields, supperClub: true } }), ["settings"]).fields.chat).toBe(false);
+  });
+
+  it("sends the hosting text only when it changed, null once cleared, and moves its baseline once it lands", () => {
+    const withText = { ...saved, fields: { ...fields, aboutHosting: "One\n\nTwo" } };
+    const added = detailsSave(saved, { ...saved, fields: { ...fields, aboutHosting: " One\n\nTwo " } });
+    expect(added).toEqual({ settings: { supper_about_hosting: "One\n\nTwo" } });
+    expect(savedAfter(saved, added, ["settings"])).toEqual(withText);
+    expect(savedAfter(saved, added, [])).toEqual(saved);
+    const cleared = detailsSave(withText, { ...withText, fields: { ...fields, aboutHosting: " " } });
+    expect(cleared).toEqual({ settings: { supper_about_hosting: null } });
+    expect(savedAfter(withText, cleared, ["settings"])).toEqual(saved);
+    expect(savedAfter(withText, detailsSave(withText, { ...withText, fields: { ...withText.fields, supperClub: true } }), ["settings"]).fields.aboutHosting).toBe("One\n\nTwo");
   });
 
   it("counts the team members a leader can't see as the web words them", () => {

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { UtensilsCrossed } from "lucide-react";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { AboutHostingSection } from "@/components/supperClub/AboutHosting";
 import { CalendarLinkCard } from "@/components/supperClub/CalendarLinkCard";
 import { SupperCard } from "@/components/supperClub/SupperCard";
 import { NO_ADDRESS, type AddressFields } from "@/components/supperClub/HostingFields";
@@ -29,6 +30,8 @@ import type { SupperFormat } from "@/lib/supperClub/shuffle";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
+import { getGroupSettings } from "@/lib/groups/settings";
+import { resolveRequestOrgId } from "@/lib/org";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
@@ -80,7 +83,13 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
   const canManage = can(group, "supper_club");
   const rotationPath = (id: string) => groupPath(group.id, `/supper-club/rotations/${id}`);
 
-  const rotations = await loadRotations(supabase, group.id);
+  const orgId = await resolveRequestOrgId(supabase, { label: "Supper club page" });
+  if (!orgId) notFound();
+  const [rotations, { supper_about_hosting: aboutHosting }] = await Promise.all([
+    loadRotations(supabase, group.id),
+    getGroupSettings(supabase, orgId, group.id),
+  ]);
+  const about = <AboutHostingSection text={aboutHosting} />;
   if (!rotations) {
     return (
       <PageContainer>
@@ -102,6 +111,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
       <PageContainer>
         <PageHeader title="Supper club" subtitle="Suppers in members' homes, a rotation at a time." />
         <EmptyState icon={UtensilsCrossed} message="No Supper club rotation yet" action={canManage ? addRotation : undefined} />
+        {about}
       </PageContainer>
     );
   }
@@ -146,6 +156,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
             This rotation is a draft. Members see nothing until you open sign-ups.
           </CardContent>
         </Card>
+        {about}
       </PageContainer>
     );
   }
@@ -210,6 +221,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
             format={format}
             zone={zone}
             supabase={supabase}
+            aboutHosting={aboutHosting}
             lastRotation={
               last && {
                 ...last,
@@ -218,12 +230,15 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
             }
           />
         ) : (
-          <Card>
-            <CardContent className="space-y-4 pt-6 text-lg">
-              <p>Sign-ups are closed. {myParty ? "You're signed up; " : ""}Tables come next.</p>
-              {myParty && myParty.status !== "withdrawn" && <WithdrawButton partyId={myParty.id} {...WITHDRAW} />}
-            </CardContent>
-          </Card>
+          <>
+            <Card>
+              <CardContent className="space-y-4 pt-6 text-lg">
+                <p>Sign-ups are closed. {myParty ? "You're signed up; " : ""}Tables come next.</p>
+                {myParty && myParty.status !== "withdrawn" && <WithdrawButton partyId={myParty.id} {...WITHDRAW} />}
+              </CardContent>
+            </Card>
+            {about}
+          </>
         )}
       </PageContainer>
     );
@@ -303,6 +318,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
         ) : (
           <ErrorState thing="this rotation" />
         )}
+        {about}
       </PageContainer>
     );
   }
@@ -336,6 +352,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
             )}
           </CardContent>
         </Card>
+        {about}
       </PageContainer>
     );
   }
@@ -417,6 +434,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
         )}
         {status === "published" && <WithdrawButton partyId={myParty.id} {...WITHDRAW} />}
       </div>
+      {about}
     </PageContainer>
   );
 }
@@ -433,6 +451,7 @@ async function SignUpView({
   zone,
   supabase,
   lastRotation,
+  aboutHosting,
 }: {
   data: RotationData;
   people: { id: string; name: string; familyId: string | null }[];
@@ -445,6 +464,7 @@ async function SignUpView({
   zone: string;
   supabase: Awaited<ReturnType<typeof createClient>>;
   lastRotation: LastRotationPrefill | null;
+  aboutHosting: string | null;
 }) {
   const me = people.find((p) => p.id === meId);
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
@@ -507,6 +527,7 @@ async function SignUpView({
       existing={existing}
       prefill={prefill}
       lastRotation={existing ? null : lastRotation}
+      aboutHosting={aboutHosting}
     />
   );
 }

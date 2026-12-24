@@ -541,6 +541,8 @@ export interface GroupSettings {
   event_reminder_default_days: number;
   /** Shows the Supper club page in the group; off hides it and keeps every rotation. */
   supper_club_enabled: boolean;
+  /** What hosting a supper means, for the group's members; null shows nothing. */
+  supper_about_hosting: string | null;
   /** The group's chat in the phone app; off hides it and stops delivery, and keeps its history. */
   chat_enabled: boolean;
   updated_by: string | null;

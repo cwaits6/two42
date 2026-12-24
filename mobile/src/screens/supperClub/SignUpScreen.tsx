@@ -16,6 +16,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
+import { AboutHostingPreview } from "./AboutHosting";
 import { ChoiceRows } from "./ChoiceRows";
 import { supperSession } from "./supperSession";
 import {
@@ -64,7 +65,7 @@ function FormToolbar({ action, busy, onAction }: { action: string; busy: boolean
   );
 }
 
-function Form({ setup }: { setup: SignUpSetup }) {
+function Form({ setup, aboutHosting }: { setup: SignUpSetup; aboutHosting: string | null }) {
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [form, setForm] = useState<SignUpForm>(() => startForm(setup));
@@ -165,6 +166,7 @@ function Form({ setup }: { setup: SignUpSetup }) {
         )}
 
         <Card style={styles.group}>
+          <AboutHostingPreview text={aboutHosting} />
           <SwitchRow label="I can host" value={form.canHost} disabled={busy} onChange={(value) => set("canHost", value)} />
           {form.canHost ? (
             <>
@@ -335,7 +337,7 @@ export function SignUpScreen({ waitlist }: { waitlist: boolean }) {
   );
   const canJoin = waitlist && read?.rotation?.status === "published" && read.groupPeople !== null;
 
-  if (setup) return <Form key={setup.existing?.partyId ?? "new"} setup={setup} />;
+  if (setup) return <Form key={setup.existing?.partyId ?? "new"} setup={setup} aboutHosting={read?.aboutHosting ?? null} />;
   if (read && canJoin) return <Waitlist read={read} />;
   return (
     <>

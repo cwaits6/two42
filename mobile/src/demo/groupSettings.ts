@@ -11,6 +11,7 @@ import type { JoinPolicy } from "@/shared/joining";
 import { displayName } from "@/shared/names";
 
 import type { DemoDeletions } from "./deletion";
+import { DEMO_ABOUT_HOSTING } from "./supperClub";
 
 type Names = { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null };
 
@@ -44,6 +45,7 @@ const DEFAULT_FIELDS: DetailsFields = {
   calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
   reminders: { enabled: true, defaultDays: 1 },
   supperClub: false,
+  aboutHosting: "",
   chat: true,
 };
 
@@ -58,6 +60,8 @@ export type DemoGroupSettingsStore = {
   backend: GroupSettingsBackend;
   /** Whether the group's chat is on, as it is until a leader turns it off. */
   groupChatOn: (groupId: string) => boolean;
+  /** The group's About hosting text, as the Supper club page and sign-up form show it. */
+  aboutHosting: (groupId: string) => string | null;
 };
 
 export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): DemoGroupSettingsStore {
@@ -78,7 +82,8 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
     if (!seeded) throw new Error("no such group");
     let found = held.get(groupId);
     if (!found) {
-      found = { ...seeded, fields: copyFields(DEFAULT_FIELDS), isPrivate: false, policy: "approval", prayerTeamId: null };
+      const fields = { ...copyFields(DEFAULT_FIELDS), aboutHosting: DEMO_ABOUT_HOSTING[groupId] ?? "" };
+      found = { ...seeded, fields, isPrivate: false, policy: "approval", prayerTeamId: null };
       held.set(groupId, found);
     }
     return found;
@@ -106,6 +111,7 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
       if (s.event_reminders_enabled !== undefined) reminders.enabled = s.event_reminders_enabled;
       if (s.event_reminder_default_days !== undefined) reminders.defaultDays = s.event_reminder_default_days;
       if (s.supper_club_enabled !== undefined) group.fields.supperClub = s.supper_club_enabled;
+      if (s.supper_about_hosting !== undefined) group.fields.aboutHosting = s.supper_about_hosting ?? "";
       if (s.chat_enabled !== undefined) group.fields.chat = s.chat_enabled;
       return { ok: true };
     },
@@ -164,5 +170,9 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
       return { ok: true };
     },
   };
-  return { backend, groupChatOn: (groupId) => held.get(groupId)?.fields.chat ?? true };
+  return {
+    backend,
+    groupChatOn: (groupId) => held.get(groupId)?.fields.chat ?? true,
+    aboutHosting: (groupId) => held.get(groupId)?.fields.aboutHosting ?? DEMO_ABOUT_HOSTING[groupId] ?? null,
+  };
 }

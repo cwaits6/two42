@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AboutHostingPreview } from "@/components/supperClub/AboutHosting";
 import { AddressFieldset, addressRow, hostingErrors, SeatsField, type AddressFields } from "@/components/supperClub/HostingFields";
 import type { SupperFormat } from "@/lib/supperClub/shuffle";
 import { failureMessage } from "@/lib/errorCopy";
@@ -62,6 +63,7 @@ export function SignUpForm({
   existing,
   prefill,
   lastRotation,
+  aboutHosting,
 }: {
   rotationId: string;
   groupId: string;
@@ -77,6 +79,7 @@ export function SignUpForm({
   prefill: AddressFields;
   /** Sign up again: last rotation's answers, kept only for a party of the same people. */
   lastRotation?: LastRotationPrefill | null;
+  aboutHosting: string | null;
 }) {
   const router = useRouter();
   const ids = { who: useId(), other: useId(), seats: useId(), pref: useId(), food: useId(), access: useId(), pets: useId() };
@@ -275,6 +278,7 @@ export function SignUpForm({
             </>
           )}
 
+          <AboutHostingPreview text={aboutHosting} />
           <div className="flex min-h-11 items-center gap-3">
             <Checkbox id={`${ids.seats}-host`} checked={canHost} onCheckedChange={(checked) => setCanHost(checked === true)} />
             <Label htmlFor={`${ids.seats}-host`} className="text-lg font-normal">

@@ -88,6 +88,7 @@ export default async function GroupDetailsSettingsPage({
             },
             reminders: groupReminders(settings),
             supperClub: settings.supper_club_enabled,
+            aboutHosting: settings.supper_about_hosting ?? "",
             chat: settings.chat_enabled,
           }}
           messagesOn={messagesOn}
