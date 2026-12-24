@@ -10,6 +10,7 @@ import {
   hashSubscriptionToken,
   subscriptionTokenExpiryDate,
 } from "@/lib/calendar/subscription-token";
+import type { Removal } from "@/lib/events/cancelled";
 import type { Event } from "@/lib/types";
 import { isMemberRole } from "@/lib/roles";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
@@ -146,6 +147,7 @@ export async function GET(request: Request) {
   const windowEndIso = windowEnd.toISOString();
 
   let typedEvents: Event[] = [];
+  let removals: Removal[] = [];
   let servingSignups: ServingICSInput[] = [];
   if (groupIds.length > 0) {
     // org_id filters are required on both reads: the service client bypasses
@@ -153,6 +155,7 @@ export async function GET(request: Request) {
     const [
       { data: events, error: eventsError },
       { data: myServings, error: servingsError },
+      { data: removed, error: removalsError },
     ] = await Promise.all([
       readAllPages((from, to) =>
         supabase
@@ -186,6 +189,16 @@ export async function GET(request: Request) {
         .eq("serving_signup_attendees.profile_id", sub.user_id)
         .gte("service_date", thirtyDaysAgo.slice(0, 10))
         .order("service_date", { ascending: true }),
+      // The owner's own removals only: nobody else's change this feed.
+      readAllPages((from, to) =>
+        supabase
+          .from("event_removals")
+          .select("event_id, occurrence_date")
+          .eq("org_id", sub.org_id)
+          .eq("profile_id", sub.user_id)
+          .order("id")
+          .range(from, to)
+      ),
     ]);
 
     if (eventsError) {
@@ -196,6 +209,17 @@ export async function GET(request: Request) {
       );
       return new Response("Failed to fetch events", { status: 500 });
     }
+
+    // What they removed would come back for as long as the client caches this.
+    if (removalsError) {
+      logError(
+        "Failed to fetch the owner's removed events for calendar feed",
+        removalsError,
+        { route: "/api/calendar/feed.ics" },
+      );
+      return new Response("Failed to fetch events", { status: 500 });
+    }
+    removals = removed ?? [];
 
     // Non-fatal: a failed serving-signups read shouldn't take down the events
     // half of the feed, but a silent discard means a member's serving Sundays
@@ -242,7 +266,7 @@ export async function GET(request: Request) {
 
   // The merged feed names each event's group; a per-group feed carries no
   // prefix, since the subscriber named the group.
-  const feedEvents: FeedEvent[] = calendarEntries(typedEvents, timeZone, windowStart, windowEnd).map(
+  const feedEvents: FeedEvent[] = calendarEntries(typedEvents, timeZone, windowStart, windowEnd, removals).map(
     ({ event, uid }) => {
       const source = event.series_id ? series.get(event.series_id) : event;
       return {

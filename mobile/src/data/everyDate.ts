@@ -7,6 +7,7 @@ import { everyDateStatuses, type EveryDateAnswer, type EveryDateStatus, type Ref
 import { fetchAll } from "@/shared/fetchAll";
 import { asksWithGoing, countArgs, countRefusal, COUNTS_COLUMNS, type CountsRow } from "@/shared/headCounts";
 import type { HeldStatuses } from "@/shared/householdReply";
+import { spotsRefusal } from "@/shared/spots";
 
 import { ReadError } from "./backend";
 import { supperFoodNote, type AnswerForm } from "./eventDetails";
@@ -35,7 +36,7 @@ export type EveryDateSaved = {
 /** `refused` names the dates that kept the household's earlier others coming. */
 export type EveryDateResult = { ok: true; refused: readonly RefusedDate[] } | { ok: false; message: string };
 
-const ASKS_COLUMNS = "id, is_rsvp_enabled, recurrence_frequency, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs";
+const ASKS_COLUMNS = "id, is_rsvp_enabled, recurrence_frequency, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, event_cancelled_at";
 type AskingEvent = Pick<
   Event,
   | "id"
@@ -46,6 +47,7 @@ type AskingEvent = Pick<
   | "others_limit"
   | "ask_childcare"
   | "ask_food_needs"
+  | "event_cancelled_at"
 >;
 
 const answersOf = (client: SupabaseClient, eventIds: string[]) =>
@@ -56,7 +58,7 @@ const answersOf = (client: SupabaseClient, eventIds: string[]) =>
 /** What List needs for the repeating events among `dates`. Never fails the list: questions that couldn't be read count as asked. */
 export async function readEveryDate(client: SupabaseClient, viewer: Viewer, dates: readonly Event[]): Promise<EveryDateRead> {
   const route = "/g/[groupId]/calendar";
-  const asking = dates.filter((e) => e.is_rsvp_enabled);
+  const asking = dates.filter((e) => e.is_rsvp_enabled && !e.event_cancelled_at);
   const roots = new Map<string, AskingEvent>(asking.filter((e) => !e.series_id).map((e) => [e.id, e]));
   // A date edited on its own carries neither its series' repeat nor what it asks.
   const missing = [...new Set(asking.map(eventRootId))].filter((id) => !roots.has(id));
@@ -65,7 +67,7 @@ export async function readEveryDate(client: SupabaseClient, viewer: Viewer, date
     if (error) logError("Event series read failed", error, { route, step: "events" });
     for (const series of (data ?? []) as AskingEvent[]) roots.set(series.id, series);
   }
-  const repeating = [...roots.values()].filter((e) => e.recurrence_frequency && e.is_rsvp_enabled);
+  const repeating = [...roots.values()].filter((e) => e.recurrence_frequency && e.is_rsvp_enabled && !e.event_cancelled_at);
   if (repeating.length === 0) return NO_EVERY_DATE_READ;
   const ids = repeating.map((e) => e.id);
   const [answers, questions] = await Promise.all([
@@ -144,6 +146,8 @@ export async function saveEveryDate(
   return {
     ok: false,
     message:
-      (form && (detailsRefusal(error.code) ?? countRefusal(error.code, event))) ?? "Couldn't save your reply. Try again.",
+      (form && (detailsRefusal(error.code) ?? countRefusal(error.code, event))) ||
+      spotsRefusal(error.code, error.details) ||
+      "Couldn't save your reply. Try again.",
   };
 }

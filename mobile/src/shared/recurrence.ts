@@ -1,9 +1,16 @@
 // Copied from lib/recurrence.ts in the web app; keep the two in step.
 import { DateTime } from "luxon";
+import { isShown } from "./cancelled";
 import { dayKey } from "./zone";
 import type { Event, EventCalendar } from "@/data/types";
 
 const MAX_OCCURRENCES = 500;
+
+/** Which dates an expansion gives. Deleted dates never come back. */
+export interface ExpandOptions {
+  /** Also the cancelled dates that calendars show; a caller that asks for them must say they are cancelled. */
+  cancelled?: boolean;
+}
 
 /**
  * The instant `steps` intervals after `isoString`, keeping the wall-clock
@@ -80,7 +87,8 @@ function fastForwardIndex(
  * Expand a recurring series anchor into its individual occurrences, stepping
  * in `timeZone` (the org's zone). Occurrences whose calendar day in that zone
  * appears in excludedDays are skipped — those days are covered by
- * per-occurrence exception rows.
+ * per-occurrence exception rows. Cancelled dates are left out unless
+ * `options` asks for them.
  *
  * Pass `now` to fast-forward past already-elapsed occurrences so the
  * maxCount budget applies to visible/upcoming instances, not past ones.
@@ -94,11 +102,11 @@ export function expandOccurrences(
   timeZone: string,
   excludedDays?: Set<string>,
   windowEnd?: Date,
-  now?: Date
+  now?: Date,
+  options: ExpandOptions = {}
 ): (Event & { calendar?: EventCalendar | null })[] {
-  if (event.series_id) return [event];
   const { recurrence_frequency: freq, recurrence_end_mode: endMode } = event;
-  if (!freq) return [event];
+  if (event.series_id || !freq) return isShown(event, event.start_time, options) ? [event] : [];
 
   const end = windowEnd ?? new Date(Date.now() + 2 * 365 * 24 * 60 * 60 * 1000);
   const interval = event.recurrence_interval ?? 1;
@@ -127,6 +135,7 @@ export function expandOccurrences(
     if (occStartDate > end) break;
     if (untilDate && occStartDate > untilDate) break;
     if (excludedDays?.has(dayKey(occStart, timeZone))) continue;
+    if (!isShown(event, occStart, options)) continue;
 
     const occEnd =
       event.end_time
@@ -199,32 +208,53 @@ export function countUpcomingOccurrences(
 }
 
 /**
+ * An exception row as calendars show it. One that is there only because its date was cancelled reads as a
+ * date of its series, so links, replies and calendar entries name the same date before, during and after.
+ */
+export function shownException<E extends Event>(row: E, series: E | undefined): E {
+  if (!row.cancel_placeholder || !series) return row;
+  return {
+    ...series,
+    start_time: row.start_time,
+    end_time: row.end_time,
+    is_cancelled: row.is_cancelled,
+    date_cancelled_at: row.date_cancelled_at,
+    cancel_hidden: row.cancel_hidden,
+  };
+}
+
+/**
  * Given a list of all events (anchor rows + exception rows), return expanded
  * upcoming occurrences suitable for a list view, sorted by start_time.
+ * Cancelled dates are left out unless `options` asks for them.
  */
 export function expandUpcomingEvents(
   allEvents: (Event & { calendar?: EventCalendar | null })[],
   timeZone: string,
   now: Date = new Date(),
-  windowEnd?: Date
+  windowEnd?: Date,
+  options: ExpandOptions = {}
 ): (Event & { calendar?: EventCalendar | null })[] {
   const exceptions = buildExceptionMap(allEvents, timeZone);
+  const byId = options.cancelled ? new Map(allEvents.map((e) => [e.id, e])) : null;
   const results: (Event & { calendar?: EventCalendar | null })[] = [];
 
   for (const e of allEvents) {
     if (e.series_id) {
-      // An exception row stands in for its series date; a cancelled one
+      // An exception row stands in for its series date; a deleted one
       // only removes it.
-      if (!e.is_cancelled && new Date(e.start_time) >= now) results.push(e);
+      if (isShown(e, e.start_time, options) && new Date(e.start_time) >= now) {
+        results.push(shownException(e, byId?.get(e.series_id)));
+      }
     } else if (e.recurrence_frequency) {
       // Expand series; keep only upcoming occurrences
-      const occurrences = expandOccurrences(e, timeZone, exceptions.get(e.id), windowEnd, now);
+      const occurrences = expandOccurrences(e, timeZone, exceptions.get(e.id), windowEnd, now, options);
       for (const occ of occurrences) {
         if (new Date(occ.start_time) >= now) results.push(occ);
       }
     } else {
       // Regular one-off event — include if upcoming
-      if (new Date(e.start_time) >= now) results.push(e);
+      if (new Date(e.start_time) >= now && isShown(e, e.start_time, options)) results.push(e);
     }
   }
 

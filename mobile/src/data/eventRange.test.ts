@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
+import { NOT_CANCELLED } from "./cancelledEvents";
 import { currentAndUpcomingEvents } from "./currentEvents";
 import { occurrenceWindow, occurrencesBetween, readEventsBetween } from "./eventRange";
 import type { Event, Viewer } from "./types";
@@ -25,7 +26,7 @@ function row(fields: Partial<Event> & Pick<Event, "id" | "start_time">): Event {
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
-    is_cancelled: false,
+    ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,
     meeting_passcode: null,
@@ -245,8 +246,9 @@ describe("readEventsBetween", () => {
     });
     const dates = await readEventsBetween(client, "id", viewer, "g1", from, to);
     expect(dates).toHaveLength(503);
-    expect(calls).toHaveLength(3);
-    for (const call of calls) {
+    const events = calls.filter((call) => call[0] === "from(events)");
+    expect(events).toHaveLength(3);
+    for (const call of events) {
       expect(call).toContain("eq(org_id,o1)");
       expect(call).toContain("eq(group_id,g1)");
     }

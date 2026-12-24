@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   ATTENDEE_LISTS,
   countParts,
@@ -47,7 +47,7 @@ const COUNTS_LINE_PX = 54;
 const LIST_CLASS = "-mr-1 space-y-1.5 overflow-y-auto pr-1";
 // A line down the side takes less of a column than a box does.
 const HOUSEHOLD_CLASS =
-  "rounded-xl border border-border p-2 @xl:rounded-none @xl:border-y-0 @xl:border-r-0 @xl:border-l-2 @xl:py-0 @xl:pr-0";
+  "rounded-xl border border-border p-2 @xl:rounded-none @xl:border-y-0 @xl:border-r-0 @xl:border-l-2 @xl:py-0 @xl:pr-0 @xl:pl-1.5";
 const LIST_STYLE = { maxHeight: ROW_HEIGHT_PX * MAX_VISIBLE_ROWS };
 
 /** Room for five people with what surrounds their entries, so a short list never scrolls. */
@@ -62,13 +62,11 @@ function householdListStyle(entries: Entry[]) {
   return { maxHeight: LIST_STYLE.maxHeight + extra };
 }
 
-/** `wraps` is for a host's lists, which are narrow when they are side by side. */
-function PersonRow({ person, isMaybe = false, wraps = false }: { person: AttendeePerson; isMaybe?: boolean; wraps?: boolean }) {
+function PersonRow({ person }: { person: AttendeePerson }) {
   return (
-    <li className={`flex items-center ${wraps ? "gap-2" : "gap-3"}`}>
-      <PersonAvatar id={person.id} person={person} photo={person.avatar_url} className={wraps ? "@xl:h-8 @xl:w-8" : undefined} />
-      <span className={`min-w-0 flex-1 font-sans text-base text-foreground ${wraps ? "break-words leading-snug" : "truncate"}`}>{displayName(person)}</span>
-      {isMaybe && <span className="shrink-0 font-sans text-base text-muted-foreground">Maybe</span>}
+    <li className="flex items-center gap-2 @xl:gap-1.5">
+      <PersonAvatar id={person.id} person={person} photo={person.avatar_url} className="@xl:h-8 @xl:w-8" />
+      <span className="min-w-0 flex-1 break-words font-sans text-base leading-snug text-foreground">{displayName(person)}</span>
     </li>
   );
 }
@@ -106,18 +104,38 @@ function HouseholdList({ labelledBy, entries }: { labelledBy: string; entries: E
           <li key={entry.key} data-testid="household-entry" className={HOUSEHOLD_CLASS}>
             <ul className="space-y-1.5">
               {entry.people.map((person) => (
-                <PersonRow key={person.id} person={person} wraps />
+                <PersonRow key={person.id} person={person} />
               ))}
             </ul>
             {entry.line && <p className="mt-1.5 font-sans text-base text-muted-foreground">{entry.line}</p>}
           </li>
         ) : (
-          <PersonRow key={entry.key} person={entry.people[0]} wraps />
+          <PersonRow key={entry.key} person={entry.people[0]} />
         ),
       )}
     </ul>
   );
 }
+
+/** A list's heading with how many are on it, over its people. */
+function ListSection({ id, heading, count, children }: { id: string; heading: string; count: number; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="min-w-0">
+      <h3 id={id} className="mb-2 flex items-baseline justify-between gap-3 font-sans text-base font-semibold text-foreground">
+        {heading} <span className="font-normal text-muted-foreground">{count}</span>
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+const PeopleList = ({ labelledBy, people }: { labelledBy: string; people: AttendeePerson[] }) => (
+  <ul tabIndex={0} aria-labelledby={labelledBy} className={LIST_CLASS} style={LIST_STYLE}>
+    {people.map((person) => (
+      <PersonRow key={person.id} person={person} />
+    ))}
+  </ul>
+);
 
 // Every list is focusable, so one longer than its box scrolls from the keyboard.
 function HostLists({
@@ -129,17 +147,11 @@ function HostLists({
   const shown = ATTENDEE_LISTS.filter(({ key }) => lists[key].count > 0);
   return (
     <div
-      className="grid gap-5 @md:grid-cols-2 @xl:grid-cols-[minmax(0,1.1fr)_repeat(var(--others),minmax(0,1fr))] @xl:gap-4"
+      className="grid gap-5 @md:grid-cols-2 @xl:grid-cols-[minmax(0,1.1fr)_repeat(var(--others),minmax(0,1fr))] @xl:gap-3"
       style={{ "--others": Math.max(shown.length - 1, 1) } as CSSProperties}
     >
       {shown.map(({ key, heading, byHousehold }) => (
-        <section key={key} aria-labelledby={`attendees-${key}`} className="min-w-0">
-          <h3
-            id={`attendees-${key}`}
-            className="mb-2 flex items-baseline justify-between gap-3 font-sans text-base font-semibold text-foreground"
-          >
-            {heading} <span className="font-normal text-muted-foreground">{lists[key].count}</span>
-          </h3>
+        <ListSection key={key} id={`attendees-${key}`} heading={heading} count={lists[key].count}>
           {lists[key].people.length > 0 &&
             (byHousehold ? (
               <HouseholdList
@@ -147,13 +159,9 @@ function HostLists({
                 entries={entriesOf(lists[key].people, key === "going" ? householdCounts.filter((set) => set.waiting_order == null) : [], questions, details)}
               />
             ) : (
-              <ul tabIndex={0} aria-labelledby={`attendees-${key}`} className={LIST_CLASS} style={LIST_STYLE}>
-                {lists[key].people.map((person) => (
-                  <PersonRow key={person.id} person={person} wraps />
-                ))}
-              </ul>
+              <PeopleList labelledBy={`attendees-${key}`} people={lists[key].people} />
             ))}
-        </section>
+        </ListSection>
       ))}
     </div>
   );
@@ -212,14 +220,13 @@ export function AttendeeStrip({
         <HostLists lists={lists} householdCounts={householdCounts} questions={questions} details={details} />
       )}
       {named && (
-        <ul className={LIST_CLASS} style={LIST_STYLE}>
-          {going.people.map((person) => (
-            <PersonRow key={person.id} person={person} />
+        <div className="grid gap-5 @md:grid-cols-2">
+          {ATTENDEE_LISTS.filter(({ key }) => (key === "going" || key === "maybe") && lists[key].people.length > 0).map(({ key, heading }) => (
+            <ListSection key={key} id={`attendees-${key}`} heading={heading} count={lists[key].count}>
+              <PeopleList labelledBy={`attendees-${key}`} people={lists[key].people} />
+            </ListSection>
           ))}
-          {maybe.people.map((person) => (
-            <PersonRow key={person.id} person={person} isMaybe />
-          ))}
-        </ul>
+        </div>
       )}
       {waiting.size > 0 && (
         <WaitingList

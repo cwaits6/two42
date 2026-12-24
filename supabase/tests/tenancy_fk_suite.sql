@@ -134,6 +134,8 @@ from (values
     format('%L, %L, %L, current_date, %L', current_setting('fk.event_b'), current_setting('fk.question_b'), current_setting('fk.choice_b'), current_setting('fk.owner_a')), 'choice'),
   ('event_others_choices', 'counts_id, question_id, choice_id, people',
     format('%L, %L, %L, 1', current_setting('fk.counts_a'), current_setting('fk.question_b'), current_setting('fk.choice_b')), 'choice'),
+  ('event_removals', 'event_id, group_id, profile_id',
+    format('%L, %L, %L', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'event'),
   ('event_series_answers', 'event_id, group_id, profile_id, status',
     format('%L, %L, %L, ''yes''', current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'event'),
   ('event_series_food_needs', 'event_id, profile_id, food_needs',

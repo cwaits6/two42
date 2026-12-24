@@ -7,6 +7,7 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import type { Event } from "@/lib/types";
+import { getCancelledEvents, getRemovals } from "@/lib/events/cancelledEvents";
 import { getFormEventIds } from "@/lib/events/openingForm";
 import { getEveryDateRead } from "@/lib/events/everyDateReads";
 import { getSpotsRead } from "@/lib/events/eventSpots";
@@ -49,7 +50,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
   // dates saved on their own, whose row takes the series date off the calendar
   // however far the date itself moved.
   // The viewer's replies are one read that serves every date the list shows.
-  const [{ data: allEventsRaw, error: allEventsError }, { data: replies, error: rsvpsError }, formEventIds, timeZone] = await Promise.all([
+  const [{ data: allEventsRaw, error: allEventsError }, { data: replies, error: rsvpsError }, formEventIds, timeZone, removals, cancelledEvents] = await Promise.all([
     supabase
       .from("events")
       .select("*")
@@ -74,6 +75,8 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
     ),
     getFormEventIds(groups.map((g) => g.id)),
     getOrgTimeZone(),
+    getRemovals(),
+    getCancelledEvents(pinnedGroupId && memberships[0].id),
   ]);
   // A failed read must not pass for an empty calendar or for no replies.
   if (allEventsError || rsvpsError) {
@@ -90,7 +93,8 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
   const managed = new Set(groups.filter((g) => g.canManage).map((g) => g.id));
   const [everyDateRead, spotsRead] = await Promise.all([
     getEveryDateRead(allEvents),
-    getSpotsRead(allEvents, {
+    // List draws no spots on a cancelled date.
+    getSpotsRead(allEvents.filter((e) => !e.event_cancelled_at), {
       // Far enough back for an event that runs over several days.
       from: dayKey(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
       to: dayKey(oneYearAhead, timeZone),
@@ -104,6 +108,9 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
       <EventsPageClient
         groups={groups}
         allEvents={allEvents}
+        removals={removals}
+        canRestore={cancelledEvents === null || cancelledEvents.length > 0}
+        pinnedGroupId={pinnedGroupId && memberships[0].id}
         replies={(replies ?? []) as ReplyRow[]}
         formEventIds={formEventIds}
         everyDateRead={everyDateRead}

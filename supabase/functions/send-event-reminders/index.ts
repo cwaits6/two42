@@ -51,6 +51,7 @@ import {
   reminderMode,
   runEventReminders,
 } from "../_shared/event-reminders.ts";
+import { type EventDateOnClient, eventDateIsOn } from "../_shared/event-date-on.ts";
 import { localDay } from "../_shared/event-dates.ts";
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { formatReminderDate } from "../_shared/event-time.ts";
@@ -181,6 +182,7 @@ async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
           profileId: r.profileId,
           // A reminder that arrives after the event is no use.
           expiresAt: new Date(r.date.startIso),
+          eventDate: { eventId: r.date.recordEventId, occurrenceDate: r.date.occurrenceDate },
           apiKey: RESEND_API_KEY,
           refId: r.profileId,
           idempotencyKey: eventReminderIdempotencyKey({
@@ -240,10 +242,11 @@ async function runBeforeDates(
     try {
       const { data: events, error: eventsError } = await supabase
         .from("events")
-        .select("id, title, start_time, location")
+        .select("id, title, start_time, location, series_id, series_occurrence_date")
         .eq("org_id", org.id)
         .eq("group_id", group.id)
         .eq("is_cancelled", false)
+        .is("event_cancelled_at", null)
         .gte("start_time", now.toISOString())
         .lte("start_time", tomorrow.toISOString());
       if (eventsError) logError("events query failed", eventsError, { route: "send-event-reminders", ids: { org: org.id, group: group.id } });
@@ -262,6 +265,14 @@ async function runBeforeDates(
         );
 
         for (const profile of recipients) {
+          // A series' first date can be cancelled on a row of its own, and a
+          // host can cancel any date while this runs.
+          if (!await eventDateIsOn(
+            supabase as unknown as EventDateOnClient,
+            org.id,
+            event.series_id ?? event.id,
+            localDay(event.series_occurrence_date ?? event.start_time, org.timezone),
+          )) break;
           if (await sendEmail({
             to: profile.email,
             refId: profile.id,

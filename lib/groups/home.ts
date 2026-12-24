@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { ActiveGroup } from "@/lib/groups/active";
+import type { Removal } from "@/lib/events/cancelled";
+import { cancelledNotices } from "@/lib/events/cancelledNotices";
+import { occurrenceHref, type HomeNotice } from "@/lib/groups/groupHome";
 import { expandUpcomingEvents } from "@/lib/recurrence";
 import { ENDED_GRACE_MS, meetingEndMs } from "@/lib/meetings";
 import type { Event } from "@/lib/types";
@@ -20,7 +23,12 @@ export type ThisWeekRow = {
   groupId: string;
 };
 
-export type HomeData = { cards: HomeCard[]; thisWeek: ThisWeekRow[] };
+export type HomeData = {
+  /** Cancelled events of every group with a date in the next 7 days, soonest first. */
+  notices: HomeNotice[];
+  cards: HomeCard[];
+  thisWeek: ThisWeekRow[];
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -36,9 +44,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export async function loadHomeCards(
   client: SupabaseClient<Database>,
-  opts: { orgId: string; groups: ActiveGroup[]; timeZone: string }
+  opts: { orgId: string; groups: ActiveGroup[]; timeZone: string; removals: readonly Removal[] }
 ): Promise<HomeData | null> {
-  const { orgId, groups, timeZone } = opts;
+  const { orgId, groups, timeZone, removals } = opts;
   const groupIds = groups.map((g) => g.id);
   const now = new Date();
   const nowISO = now.toISOString();
@@ -85,7 +93,17 @@ export async function loadHomeCards(
     return null;
   }
 
-  const occurrences = expandUpcomingEvents((events.data ?? []) as Event[], timeZone, windowStart);
+  const rows = (events.data ?? []) as Event[];
+  const notices = cancelledNotices(rows, removals, { now, timeZone }).map(
+    ({ key, title, detail, occurrence }): HomeNotice => ({
+      kind: "cancelled",
+      key,
+      title,
+      detail,
+      href: occurrenceHref(occurrence.group_id, occurrence),
+    }),
+  );
+  const occurrences = expandUpcomingEvents(rows, timeZone, windowStart);
   const thisWeek: ThisWeekRow[] = occurrences
     .filter((e) => {
       const start = new Date(e.start_time).getTime();
@@ -111,7 +129,7 @@ export async function loadHomeCards(
     };
   });
 
-  return { cards, thisWeek };
+  return { notices, cards, thisWeek };
 }
 
 function countBy(rows: { group_id: string | null }[]): Map<string, number> {

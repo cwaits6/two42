@@ -44,8 +44,9 @@ import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import type { HeadCountSettings } from "@/lib/events/headCounts";
-import { countUpcomingOccurrences, occurrenceEndTime } from "@/lib/recurrence";
+import { occurrenceEndTime } from "@/lib/recurrence";
 import { formatEventDate, isoToLocalInput } from "@/lib/time/zone";
+import { CANCELLED_EDIT, cancelRefusal, dateState, isCancelledDate, STARTED_EDIT } from "@/lib/events/cancelled";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
 import {
   DELETE_QUESTION_FAILED,
@@ -61,9 +62,9 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { logError } from "@/lib/log";
 import type { Event } from "@/lib/types";
 import { CoHostsSection } from "./CoHostsSection";
-import { DeleteEventDialog } from "./DeleteEventDialog";
-import { cancelMovedDate, cancelOccurrence, deleteEvent } from "./deleteEvent";
-import { everyDateTimeChanges, isMovedDate, oneDateTimes } from "./eventUpdate";
+import { CancelEventActions, type CancelChoices } from "./CancelEventActions";
+import { DeleteEventAction } from "./DeleteEventAction";
+import { everyDateTimeChanges, oneDateTimes } from "./eventUpdate";
 
 type EditScope = "all" | "this";
 
@@ -93,6 +94,8 @@ function loadedTimes(event: Event, occurrenceISO: string | null, timeZone: strin
   };
 }
 
+const isFuture = (iso: string) => Date.parse(iso) > Date.now();
+
 export function EditEventForm({
   groupId,
   event,
@@ -102,6 +105,7 @@ export function EditEventForm({
   coHosts,
   questions: storedQuestions,
   canDelete,
+  cancelChoices,
   messagesOn,
 }: {
   groupId: string;
@@ -118,6 +122,8 @@ export function EditEventForm({
   questions: { asked: EventQuestion[]; answeredIds: string[] } | null;
   /** Whether the viewer deletes the event and changes its co-hosts; a co-host does neither. */
   canDelete: boolean;
+  /** What of the event can still be cancelled; every host may. */
+  cancelChoices: CancelChoices;
   /** Whether the church has Messages on; without it an event has no chat. */
   messagesOn: boolean;
 }) {
@@ -191,7 +197,6 @@ export function EditEventForm({
     }
   }
   const [loading, setLoading] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>("all");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
@@ -204,15 +209,27 @@ export function EditEventForm({
     `/calendar/${eventId}${occurrenceISO ? `?occurrence=${encodeURIComponent(occurrenceISO)}` : ""}`
   );
 
-  const upcomingCount = useMemo(() => countUpcomingOccurrences(event, timeZone), [event, timeZone]);
-
   useEffect(() => {
     if (focusTarget) document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
 
-  /** Stores the questions when they changed; false when that failed, and then nothing else saves. */
-  const saveQuestions = async (): Promise<boolean> => {
-    if (!isRsvpEnabled || !(unsure || questionsChanged(questions, startedFrom))) return true;
+  /** Says why a save failed. One that found the event cancelled re-reads the page, which then opens the event's own. */
+  const sayFailed = (code: string | undefined, fallback: string) => {
+    const refusal = cancelRefusal(code);
+    toast.error(refusal ?? fallback);
+    if (refusal) router.refresh();
+  };
+
+  // A co-host can't write a cancelled date, so their save lands on no row and says nothing of why.
+  const cancelledSince = async (): Promise<string | null> => {
+    const { data } = await supabase.from("events").select("*").eq("id", eventId).eq("group_id", groupId).maybeSingle();
+    if (!data || !isCancelledDate(dateState(data as Event, data.start_time))) return null;
+    return isFuture(data.start_time) ? CANCELLED_EDIT : STARTED_EDIT;
+  };
+
+  /** Stores the questions when they changed; the failed save's code when it didn't, and then nothing else saves. */
+  const saveQuestions = async (): Promise<{ code?: string } | null> => {
+    if (!isRsvpEnabled || !(unsure || questionsChanged(questions, startedFrom))) return null;
     const { error } = await supabase.rpc("event_questions_save", {
       _event_id: eventId,
       ...questionArgs(questions, startedFrom),
@@ -220,14 +237,14 @@ export function EditEventForm({
     setUnsure(!!error);
     if (!error) {
       setStartedFrom(questions);
-      return true;
+      return null;
     }
     logError("Failed to save the event's questions", error, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
     if (questionsStale(error.code)) {
       setRefused(true);
       router.refresh();
     }
-    return false;
+    return { code: error.code };
   };
 
   const deleteAnswered = async (id: string): Promise<boolean> => {
@@ -325,7 +342,7 @@ export function EditEventForm({
       setLoading(false);
 
       if (error) {
-        toast.error(failureMessage("save this date"));
+        sayFailed(error.code, failureMessage("save this date"));
         return;
       }
 
@@ -334,9 +351,10 @@ export function EditEventForm({
       return;
     }
 
-    if (asksQuestions && !(await saveQuestions())) {
+    const failedQuestions = asksQuestions ? await saveQuestions() : null;
+    if (failedQuestions) {
       setLoading(false);
-      toast.error(failureMessage("save the event"));
+      sayFailed(failedQuestions.code, failureMessage("save the event"));
       return;
     }
 
@@ -376,8 +394,14 @@ export function EditEventForm({
 
     setLoading(false);
 
-    if (error || !updated?.length) {
-      toast.error(failureMessage("save the event"));
+    if (error) {
+      sayFailed(error.code, failureMessage("save the event"));
+      return;
+    }
+    if (!updated?.length) {
+      const cancelled = await cancelledSince();
+      toast.error(cancelled ?? failureMessage("save the event"));
+      if (cancelled) router.refresh();
       return;
     }
 
@@ -393,35 +417,6 @@ export function EditEventForm({
     if (!endTime || endTime === previousSuggestedEndTime || !isValidEndTime(nextStartTime, endTime)) {
       setEndTime(addHour(nextStartTime));
     }
-  };
-
-  const handleDeleteDate = async () => {
-    if (!occurrenceISO) return;
-    if (!(await cancelOccurrence(supabase, event, occurrenceISO))) {
-      toast.error(failureMessage("delete this date"));
-      return;
-    }
-    toast.success("Date deleted.");
-    router.push(calendarHref);
-  };
-
-  const handleDeleteAll = async () => {
-    // Deleting a moved date's row would bring back the series date it replaced.
-    if (isMovedDate(event)) {
-      if (!(await cancelMovedDate(supabase, eventId, groupId))) {
-        toast.error(failureMessage("delete this date"));
-        return;
-      }
-      toast.success("Date deleted.");
-      router.push(calendarHref);
-      return;
-    }
-    if (!(await deleteEvent(supabase, eventId, groupId))) {
-      toast.error(failureMessage("delete the event"));
-      return;
-    }
-    toast.success("Event deleted.");
-    router.push(calendarHref);
   };
 
   const isRecurringSeries = !!event.recurrence_frequency && !event.series_id;
@@ -615,31 +610,25 @@ export function EditEventForm({
               <Button size="lg" variant="outline" nativeButton={false} render={<Link href={detailHref} />}>
                 Cancel
               </Button>
-              {canDelete && (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="destructive"
-                  className="sm:ml-auto"
-                  onClick={() => setConfirmingDelete(true)}
-                >
-                  Delete event
-                </Button>
-              )}
             </div>
+            {(canDelete || cancelChoices.targets.length > 0) && (
+              <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:flex-wrap">
+                <CancelEventActions choices={cancelChoices} onDone={() => router.push(detailHref)} />
+                {canDelete && (
+                  <DeleteEventAction
+                    groupId={groupId}
+                    event={event}
+                    occurrenceISO={occurrenceISO}
+                    timeZone={timeZone}
+                    size="lg"
+                    className="sm:ml-auto"
+                  />
+                )}
+              </div>
+            )}
           </form>
         </CardContent>
       </Card>
-      {canDelete && (
-        <DeleteEventDialog
-          open={confirmingDelete}
-          onOpenChange={setConfirmingDelete}
-          series={isRecurringSeries ? { upcomingCount } : null}
-          occurrenceLabel={showScopeChoice ? occurrenceLabel : null}
-          onDeleteDate={handleDeleteDate}
-          onDeleteAll={handleDeleteAll}
-        />
-      )}
     </PageContainer>
   );
 }

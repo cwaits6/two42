@@ -3,13 +3,11 @@ import { redirect } from "next/navigation";
 import {
   Cake,
   Calendar,
-  CalendarX,
   ChevronRight,
   CircleCheck,
   HandHeart,
   Heart,
   HeartHandshake,
-  MapPin,
   Megaphone,
   Play,
   Plus,
@@ -27,7 +25,6 @@ import {
   tileAge,
   type CelebrationRow,
   type GroupHome,
-  type HomeNotice,
   type NewTile,
   type ServingCard,
   type TodoRow,
@@ -44,10 +41,12 @@ import { can } from "@/lib/groups/permissions";
 import { getGroupChatOn, getMessagesOn, getTeamChatsWithoutPage, type TeamChat } from "@/lib/messages/web";
 import { HomeGreeting } from "@/components/groups/HomeGreeting";
 import { HomePrayerCard } from "@/components/groups/home/HomePrayerCard";
+import { NoticeCard } from "@/components/groups/home/NoticeCard";
 import { NextSupperCard } from "@/components/groups/home/NextSupperCard";
 import { StartingNowPanel } from "@/components/groups/home/StartingNowPanel";
 import { RsvpControl } from "@/components/events/RsvpControl";
 import { dayKey } from "@/lib/time/zone";
+import { getRemovals } from "@/lib/events/cancelledEvents";
 import { getFormEventIds } from "@/lib/events/openingForm";
 import { getSpotsRead } from "@/lib/events/eventSpots";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -100,10 +99,10 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const homeReads = readHiddenPeople().then((hiddenPeople) =>
     loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id, hiddenPeople }),
   );
-  const [reads, spotsRead, formEventIds, nextSupper, chatOn, teamChats] = await Promise.all([
+  const [reads, spotsRead, formEventIds, removals, nextSupper, chatOn, teamChats] = await Promise.all([
     homeReads,
     homeReads.then(({ events }) =>
-      getSpotsRead(events ?? [], {
+      getSpotsRead((events ?? []).filter((e) => !e.event_cancelled_at), {
         from: dayKey(new Date(now.getTime() - EVENTS_LOOKBACK_MS).toISOString(), timeZone),
         to: dayKey(new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString(), timeZone),
         now,
@@ -111,6 +110,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
       }),
     ),
     getFormEventIds([group.id]),
+    getRemovals(),
     readHiddenPeople().then((hiddenPeople) =>
       loadNextSupper(supabase, { orgId: viewer.org_id, groupId: group.id, userId: user.id, now, hiddenPeople }),
     ),
@@ -121,7 +121,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
       on && !can(group, "teams") ? getTeamChatsWithoutPage(supabase, viewer.org_id, group.id, user.id) : [],
     ),
   ]);
-  const home = buildGroupHome({ ...reads, formEventIds, spotsRead }, context);
+  const home = buildGroupHome({ ...reads, formEventIds, removals, spotsRead }, context);
   const href = (path: string) => groupPath(group.id, path);
 
   // Its own card, never a row in This week: suppers stay off the group's events and calendar.
@@ -313,26 +313,6 @@ function NothingYet({ isLeader, href }: { isLeader: boolean; href: (path: string
         </section>
       </div>
     </div>
-  );
-}
-
-function NoticeCard({ notice }: { notice: HomeNotice }) {
-  const Icon = notice.kind === "skipped" ? CalendarX : MapPin;
-  return (
-    <Link
-      href={notice.href}
-      className="flex min-h-11 gap-3 rounded-2xl bg-brand-accent/25 p-4 transition-colors hover:bg-brand-accent/35"
-    >
-      <Icon className="mt-0.5 h-6 w-6 shrink-0 text-brand-accent-text" aria-hidden="true" />
-      <span className="min-w-0">
-        <span className="block font-serif text-xl font-medium leading-snug tracking-tight text-foreground">
-          {notice.title}
-        </span>
-        {notice.detail && (
-          <span className="mt-0.5 block font-sans text-base text-foreground">{notice.detail}</span>
-        )}
-      </span>
-    </Link>
   );
 }
 

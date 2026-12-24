@@ -76,6 +76,8 @@ describe("an event whose replies can't be read", () => {
       event,
       groupName: "Tuesday group",
       replies: "unavailable",
+      hasDateToCome: true,
+      removed: false,
       hosts: { maker: null, coHosts: [] },
       access: { canEdit: false, canDelete: false },
     });
@@ -120,6 +122,8 @@ describe("labels that can't be read", () => {
       event: { ...event, is_rsvp_enabled: false },
       groupName: "",
       replies: null,
+      hasDateToCome: true,
+      removed: false,
       hosts: { maker: null, coHosts: [] },
       access: { canEdit: false, canDelete: false },
     });

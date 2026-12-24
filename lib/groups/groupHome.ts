@@ -19,6 +19,8 @@ import { displayName } from "@/lib/names";
 import { hiddenDirectoryRow, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import { expandUpcomingEvents } from "@/lib/recurrence";
+import { dateState, type Removal } from "@/lib/events/cancelled";
+import { cancelledNotices } from "@/lib/events/cancelledNotices";
 import { opensForm, withGoingPicked } from "@/lib/events/questions";
 import { isWaiting, replyFor, replyKey } from "@/lib/events/replies";
 import { dateSpots, type DateSpots, type SpotsRead } from "@/lib/events/spots";
@@ -71,6 +73,8 @@ export type AnsweredPrayerRow = PrayerWallRow & { answered_at: string };
 /** Every list is null when its read failed, so a section can tell failed from empty. */
 export type GroupHomeReads = {
   events: Event[] | null;
+  /** The cancelled events and dates the viewer took off their own calendar. */
+  removals: Removal[];
   rsvps: Rsvp[] | null;
   /** The events whose quick Going opens their page; null when they couldn't be read. */
   formEventIds: string[] | null;
@@ -106,7 +110,7 @@ export type HomeContext = {
 };
 
 export type HomeNotice = {
-  kind: "skipped" | "moved";
+  kind: "skipped" | "moved" | "cancelled";
   key: string;
   title: string;
   detail: string | null;
@@ -224,7 +228,7 @@ function anchorsOf(events: Event[]): Map<string, Event> {
   return new Map(events.filter((e) => !e.series_id).map((e) => [e.id, e]));
 }
 
-function occurrenceHref(groupId: string, e: Event): string {
+export function occurrenceHref(groupId: string, e: Event): string {
   const isSeriesOccurrence = !!e.recurrence_frequency && !e.series_id;
   const query = isSeriesOccurrence ? `?occurrence=${encodeURIComponent(e.start_time)}` : "";
   return groupPath(groupId, `/calendar/${e.id}${query}`);
@@ -273,18 +277,26 @@ function movedDetail(row: Event, anchor: Event, zone: string): string | null {
 }
 
 /**
- * Deleted and moved dates of repeating events in the next 7 days, soonest
+ * Cancelled events, and deleted and moved dates of repeating events, in the next 7 days, soonest
  * first. A moved date counts when either its old or its new date is in that
  * window: moving this Sunday to next month is still news this week.
  */
-export function dateNotices(events: Event[], ctx: HomeContext): HomeNotice[] {
+export function dateNotices(events: Event[], removals: readonly Removal[], ctx: HomeContext): HomeNotice[] {
   const { groupId, timeZone: zone, now } = ctx;
   const anchors = anchorsOf(events);
   const upcoming = expandUpcomingEvents(events, zone, now);
-  const dated: { at: number; notice: HomeNotice }[] = [];
+  const dated: { at: number; notice: HomeNotice }[] = cancelledNotices(events, removals, ctx).map(
+    ({ at, key, title, detail, occurrence }) => ({
+      at,
+      notice: { kind: "cancelled", key, title, detail, href: occurrenceHref(groupId, occurrence) },
+    }),
+  );
 
   for (const row of events) {
     if (!row.series_id) continue;
+    // The cancelled notice covers the date, or the person took it off their Home. A deleted date of
+    // an event cancelled as a whole is no news beside that either.
+    if (dateState({ ...row, is_cancelled: false }, row.start_time) !== "on") continue;
     const anchor = anchors.get(row.series_id);
     const title = anchor?.title ?? row.title;
 
@@ -838,7 +850,7 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
       timeZone,
       new Date(now.getTime() - EVENTS_LOOKBACK_MS),
     );
-    notices = dateNotices(events, ctx);
+    notices = dateNotices(events, reads.removals, ctx);
     starting = startingNowEvent(occurrences, anchors, ctx, reads.lessonCount > 0);
     eventsAhead = occurrences.some((o) => !hasEnded(o, now));
     // Replies pick the chosen button and signups the serving tag, so the rows fail with either.

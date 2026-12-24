@@ -1,9 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
-import { expandUpcomingEvents } from "@/shared/recurrence";
+import { isShown, type Removal } from "@/shared/cancelled";
+import { withoutRemoved } from "@/shared/cancelledNotices";
+import { expandUpcomingEvents, shownException } from "@/shared/recurrence";
 
 import { ReadError } from "./backend";
+import { readRemovals, withCancelledSeries } from "./cancelledEvents";
 import type { Event, Viewer } from "./types";
 
 const READ_PAGE = 500;
@@ -23,25 +26,27 @@ const repeats = (row: Event) => !row.series_id && row.recurrence_frequency !== n
  * The dates that fall between `from` and `to`, sorted by start: those starting
  * in the range, by the same rule as the upcoming list, and those begun before
  * it that end after `from`, so an event running over several days is there
- * for each of them. The reads overlap, so rows are deduplicated first.
+ * for each of them. Cancelled dates are among them, for the calendar to mark,
+ * without those the member removed. The reads overlap, so rows are deduplicated first.
  */
-export function occurrencesBetween(rows: Event[], timeZone: string, from: Date, to: Date): Event[] {
+export function occurrencesBetween(rows: Event[], timeZone: string, from: Date, to: Date, removals: readonly Removal[] = []): Event[] {
   const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
   const start = from.getTime();
   const seriesSpan = Math.max(0, ...unique.filter(repeats).map(span));
   // A date keeps its wall-clock end, so one that crosses a clock change runs longer than the first date did.
   const expandFrom = start - Math.min(SERIES_SPAN_MAX, seriesSpan + DAY);
   // A one-off or edited date can run longer than any repeating one, so those begun earlier still are added as they are.
-  const begunEarlier = unique.filter(
-    (row) => !repeats(row) && !(row.series_id && row.is_cancelled) && Date.parse(row.start_time) < expandFrom,
-  );
-  return [...begunEarlier, ...expandUpcomingEvents(unique, timeZone, new Date(expandFrom), to)]
+  const begunEarlier = unique
+    .filter((row) => !repeats(row) && isShown(row, row.start_time, { cancelled: true }) && Date.parse(row.start_time) < expandFrom)
+    .map((row) => shownException(row, unique.find((series) => series.id === row.series_id)));
+  const dates = [...begunEarlier, ...expandUpcomingEvents(unique, timeZone, new Date(expandFrom), to, { cancelled: true })]
     .filter((date) => {
       const begins = Date.parse(date.start_time);
       if (begins >= to.getTime()) return false;
       return begins >= start || (date.end_time !== null && Date.parse(date.end_time) > start);
     })
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+  return withoutRemoved(dates, removals, timeZone);
 }
 
 /**
@@ -86,7 +91,7 @@ export async function readEventsBetween(
       if (!data || data.length < READ_PAGE) return rows;
     }
   };
-  const [inRange, outside] = await Promise.all([
+  const [inRange, outside, removals] = await Promise.all([
     read((query) => query.gte("start_time", start).lt("start_time", end)),
     read((query) =>
       query.or(
@@ -95,6 +100,8 @@ export async function readEventsBetween(
           `and(series_occurrence_date.gte.${reach},series_occurrence_date.lt.${end})`,
       ),
     ),
+    readRemovals(client, viewer),
   ]);
-  return occurrencesBetween([...outside, ...inRange], viewer.timeZone, from, to);
+  const rows = await withCancelledSeries(client, columns, viewer, groupId, [...outside, ...inRange]);
+  return occurrencesBetween(rows, viewer.timeZone, from, to, removals);
 }

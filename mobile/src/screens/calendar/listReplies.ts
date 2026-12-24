@@ -1,6 +1,7 @@
 import type { Event, RsvpStatus } from "@/data/types";
 import type { ListSpots } from "@/data/eventSpots";
 import type { EveryDateRead } from "@/data/everyDate";
+import { isCancelledOccurrence } from "@/shared/cancelledNotices";
 import { everyDateStatuses } from "@/shared/everyDate";
 import type { HeldStatuses, HouseholdPerson } from "@/shared/householdReply";
 import { everyDateRow, isWaiting, replyFor, replyKey, replyOpen, type ReplyKey, type ReplyRow } from "@/shared/replies";
@@ -28,8 +29,8 @@ export type RowReply = {
 };
 
 /**
- * One date's reply, or null when the event takes no replies or the date has
- * ended, as on the event's page.
+ * One date's reply, or null when the event takes no replies or the date is
+ * cancelled or has ended, as on the event's page.
  */
 export function listReply(
   event: Event,
@@ -41,7 +42,7 @@ export function listReply(
   listSpots: ListSpots,
   everyDateRead: EveryDateRead,
 ): RowReply | null {
-  if (!event.is_rsvp_enabled || !replyOpen(now, event.start_time, event.end_time)) return null;
+  if (isCancelledOccurrence(event) || !event.is_rsvp_enabled || !replyOpen(now, event.start_time, event.end_time)) return null;
   const key = replyKey(event, zone);
   const name = replyKeyName(key);
   const settings = listSpots.settings[key.eventId];

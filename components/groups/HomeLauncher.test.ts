@@ -8,6 +8,8 @@ import type { HomeData } from "@/lib/groups/home";
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 
+vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => [] }));
+
 const loadHomeCards = vi.fn<() => Promise<HomeData | null>>();
 vi.mock("@/lib/groups/home", () => ({
   loadHomeCards: () => loadHomeCards(),
@@ -89,6 +91,7 @@ beforeEach(() => {
 describe("HomeLauncher", () => {
   it("shows each group's activity and the week when the loader succeeds", async () => {
     loadHomeCards.mockResolvedValue({
+      notices: [],
       cards: [
         { group: A, nextEvent: null, announcementCount: 4, prayerCount: 1 },
         { group: B, nextEvent: null, announcementCount: 4, prayerCount: 1 },
@@ -105,8 +108,23 @@ describe("HomeLauncher", () => {
     expect(failedSections(tree)).toEqual([]);
   });
 
+  it("puts each cancelled event above the week", async () => {
+    loadHomeCards.mockResolvedValue({
+      notices: [{ kind: "cancelled", key: "c1", title: "Picnic on Nov 8 is cancelled", detail: null, href: "/g/a/calendar/e1" }],
+      cards: [],
+      thisWeek: [],
+    });
+
+    const tree = await render();
+    const text = texts(tree).join("");
+
+    expect(text.indexOf("Picnic on Nov 8 is cancelled")).toBeGreaterThan(-1);
+    expect(text.indexOf("Picnic on Nov 8 is cancelled")).toBeLessThan(text.indexOf("This week"));
+    expect(hrefs(tree)).toContain("/g/a/calendar/e1");
+  });
+
   it("greets without a stand-in name when there is none", async () => {
-    loadHomeCards.mockResolvedValue({ cards: [], thisWeek: [] });
+    loadHomeCards.mockResolvedValue({ notices: [], cards: [], thisWeek: [] });
 
     const text = texts(await render()).join("");
 

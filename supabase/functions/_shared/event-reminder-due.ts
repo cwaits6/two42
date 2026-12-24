@@ -45,6 +45,10 @@ export interface ReminderEventRow extends SeriesRule {
   series_id: string | null;
   series_occurrence_date: string | null;
   is_cancelled: boolean;
+  /** Set on a cancelled date. `is_cancelled` without it is a deleted one. */
+  date_cancelled_at: string | null;
+  /** The row only marks the cancel: the date's details are its series' own. */
+  cancel_placeholder: boolean;
   reminder_days_before: number;
 }
 
@@ -73,6 +77,11 @@ export interface DueInput {
   now: Date;
 }
 
+/**
+ * A cancelled date is due like any other: the claim is what sends nobody its
+ * reminder, and it has to see the date to use up that date's one reminder, so
+ * a restore later in the day sends none late.
+ */
 export function dueDates({ rows, groupsOff, zone, now }: DueInput): DueDate[] {
   const series = new Map<string, ReminderEventRow>();
   const ownDays = new Map<string, Set<string>>();
@@ -101,14 +110,19 @@ export function dueDates({ rows, groupsOff, zone, now }: DueInput): DueDate[] {
       // A date edited on its own keeps its series' choice; a deleted one
       // only takes its day out of the series.
       const parent = series.get(row.series_id);
-      if (row.is_cancelled || !parent || !row.series_occurrence_date) continue;
+      if ((row.is_cancelled && !row.date_cancelled_at) || !parent || !row.series_occurrence_date) continue;
       if (!inWindow(row.start_time, parent.reminder_days_before)) continue;
       due.push({
         groupId: row.group_id,
         recordEventId: row.series_id,
         occurrenceDate: localDay(row.series_occurrence_date, zone),
-        replyEventId: row.id,
-        linkPath: `/calendar/${row.id}`,
+        // A restore deletes a placeholder, so nothing may point at its row.
+        ...(row.cancel_placeholder
+          ? {
+            replyEventId: null,
+            linkPath: `/calendar/${row.series_id}?occurrence=${encodeURIComponent(new Date(row.start_time).toISOString())}`,
+          }
+          : { replyEventId: row.id, linkPath: `/calendar/${row.id}` }),
         startIso: new Date(row.start_time).toISOString(),
         title: row.title,
         location: row.location,

@@ -9,6 +9,7 @@ import { useMember } from "@/member/MemberContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { useServingChanges } from "@/member/servingChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
+import { useEventChanges } from "@/screens/calendar/eventChanges";
 import { withTap } from "@/screens/calendar/goingTap";
 import { buildGroupHome, isLimited, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
@@ -23,6 +24,7 @@ import { PrayerCard } from "@/screens/PrayerCard";
 import { TabHeader } from "@/screens/TabHeader";
 import { usePraying } from "@/screens/usePraying";
 import { activeGroup, backend } from "@/services";
+import { CANCELLED_ANSWER } from "@/shared/cancelled";
 import { greeting } from "@/shared/format";
 import { msUntilNextJoinTransition } from "@/shared/meetings";
 import { openWeb } from "@/shared/openWeb";
@@ -122,6 +124,8 @@ function GroupHome() {
   });
   // A date taken or cancelled on a team's page changes this week's serving marks.
   useServingChanges(refresh);
+  // An event cancelled, restored or changed on this phone changes this week and its notices.
+  useEventChanges(() => refresh());
   // A block or unblock changes which prayer requests show. Read afresh rather than refreshed, so a
   // failed read shows Home's failed state instead of keeping a blocked person's request.
   useBlockChanges(reload);
@@ -156,7 +160,7 @@ function GroupHome() {
     const change = { eventId: row.eventId, date: mayFallBack ? null : row.date, status: next, from: self };
     if (result.ok) publishReply(change);
     // Only a new read tells a spot from the waiting list, shows the limit or the closed replies that refused it, or tells what a cleared date says now.
-    if (row.spots.limited || row.spots.replyBy || (result.ok && mayFallBack)) {
+    if (row.spots.limited || row.spots.replyBy || (!result.ok && result.message === CANCELLED_ANSWER) || (result.ok && mayFallBack)) {
       try {
         const read = await backend.groupHome(viewer, group.groupId);
         updateData(() => read);

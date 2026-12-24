@@ -1,6 +1,6 @@
 // The download runs on the service client, which bypasses RLS, so the
-// route's own `.eq()` predicates are the only thing keeping a cancelled date
-// (and another org's or group's row) out of the file. The stub applies them
+// route's own `.eq()` predicates are the only thing keeping another org's or
+// group's row, or another person's removals, out of the file. The stub applies them
 // to the rows it holds, the way the database would, so a dropped predicate
 // hands the row back and the assertion sees a VEVENT.
 
@@ -51,7 +51,7 @@ function filteredChain(rows: Row[], record: (filter: [string, unknown]) => void)
   return obj;
 }
 
-function tokenChain(terminal: Result) {
+function tokenChain(terminal: Result, awaited = false) {
   const obj = {
     select: () => obj,
     update: () => obj,
@@ -59,7 +59,7 @@ function tokenChain(terminal: Result) {
     single: async () => terminal,
     maybeSingle: async () => terminal,
     then: (resolve: (v: Result) => unknown, reject?: (e: unknown) => unknown) =>
-      Promise.resolve({ data: null, error: null }).then(resolve, reject),
+      Promise.resolve(awaited ? terminal : { data: null, error: null }).then(resolve, reject),
   };
   return obj;
 }
@@ -86,11 +86,12 @@ function nextThursdayNoon(): string {
   return d.toISOString();
 }
 
-function makeServiceClient() {
+function makeServiceClient(removals: Row[] | null = []) {
   const predicates: Array<[string, unknown]> = [];
   const events = [
     event("event-live", "Weekly event", false),
-    event("event-gone", "Cancelled date", true),
+    event("event-gone", "Deleted date", true),
+    { ...event("called-off", "Potluck", false), event_cancelled_at: "2029-12-20T00:00:00.000Z", event_cancel_shown_until: "2030-01-17T00:00:00.000Z" },
     { ...event("anchor", "Weekly study", false), meeting_id: "123 456 7890", meeting_passcode: "faith" },
     { ...event("moved-date", "Weekly study", false), series_id: "anchor" },
     {
@@ -124,6 +125,8 @@ function makeServiceClient() {
           return tokenChain({ data: { timezone: "UTC" }, error: null });
         case "group_members":
           return filteredChain([{ org_id: ORG, profile_id: OWNER, group_id: GROUP }], () => {});
+        case "event_removals":
+          return removals ? filteredChain(removals, () => {}) : tokenChain({ data: null, error: { message: "boom" } }, true);
         case "events":
           return filteredChain(events, (filter) => predicates.push(filter));
         default:
@@ -158,7 +161,7 @@ describe("GET /api/events/[id]/ics", () => {
     expect(body).toContain("SUMMARY:Weekly event");
   });
 
-  it("does not find a cancelled date, so nothing goes on a calendar", async () => {
+  it("does not find a deleted date, so nothing goes on a calendar", async () => {
     const { client, predicates } = makeServiceClient();
     createServiceClient.mockResolvedValue(client);
 
@@ -167,13 +170,8 @@ describe("GET /api/events/[id]/ics", () => {
 
     expect(res.status).toBe(404);
     expect(body).not.toContain("BEGIN:VEVENT");
-    expect(body).not.toContain("Cancelled date");
-    expect(predicates).toEqual(
-      expect.arrayContaining([
-        ["org_id", ORG],
-        ["is_cancelled", false],
-      ])
-    );
+    expect(body).not.toContain("Deleted date");
+    expect(predicates).toEqual(expect.arrayContaining([["org_id", ORG]]));
   });
 
   it("gives a moved date its series' meeting", async () => {
@@ -199,5 +197,28 @@ describe("GET /api/events/[id]/ics", () => {
     expect(uids.length).toBeGreaterThanOrEqual(55);
     expect(body).not.toContain(`UID:series-${nextThursdayNoon().slice(0, 10)}`);
     expect(predicates).toEqual(expect.arrayContaining([["series_id", "series"], ["group_id", GROUP]]));
+  });
+
+  const removal = (over: Row = {}) => ({ org_id: ORG, profile_id: OWNER, event_id: "called-off", occurrence_date: null, ...over });
+
+  it("keeps a cancelled event under the same UID, marked in its title", async () => {
+    createServiceClient.mockResolvedValue(makeServiceClient([removal({ profile_id: "user-2" })]).client);
+    const body = await (await icsRequest("called-off")).text();
+    expect(body).toContain("UID:called-off\r\n");
+    expect(body).toContain("SUMMARY:Cancelled: Potluck");
+  });
+
+  it("answers with an empty calendar, not an error, once its owner removed the event", async () => {
+    createServiceClient.mockResolvedValue(makeServiceClient([removal()]).client);
+    const res = await icsRequest("called-off");
+    const body = await res.text();
+    expect(res.status).toBe(200);
+    expect(body).toContain("BEGIN:VCALENDAR");
+    expect(body).not.toContain("BEGIN:VEVENT");
+  });
+
+  it("fails rather than bring back what its owner removed", async () => {
+    createServiceClient.mockResolvedValue(makeServiceClient(null).client);
+    expect((await icsRequest("called-off")).status).toBe(500);
   });
 });

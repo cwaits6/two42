@@ -13,6 +13,7 @@ import { BULK_INVITE_TOO_MANY } from "@/shared/inviteLimits";
 import { isPrayerRetentionMonths, type PrayerRetention } from "@/shared/prayerRetention";
 import type { UsagePeriod, UsageTotal } from "@/shared/usage";
 
+import { memberHeaders } from "./memberHeaders";
 import { ReadError, type WriteResult } from "./backend";
 import type { BulkInviteResult, ChurchSettings, ChurchSettingsBackend, MembersExport } from "./churchSettingsBackend";
 import type { Viewer } from "./types";
@@ -42,7 +43,7 @@ async function web(client: SupabaseClient, path: string, init: RequestInit, time
     const response = await fetch(webUrl(path), {
       ...init,
       signal: controller.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: { "Content-Type": "application/json", ...memberHeaders(token) },
     });
     return { status: response.status, response, body: await read(response) };
   } finally {

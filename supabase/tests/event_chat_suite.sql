@@ -236,6 +236,21 @@ select is(pg_temp.post('ann', 'ec', 'x2'), 'MS003', 'and so is a church admin');
 select is(pg_temp.answer('lee', 'no'), 'rows:1', 'a host answers Can''t go');
 select is(pg_temp.sees('lee'), '1/1/1/7/1', 'and stays in');
 
+-- Cancelling the event says nothing to its chat.
+create function pg_temp.chat_now() returns text language sql as $$
+  select concat_ws('|', pg_temp.readers(), pg_temp.queued(), pg_temp.sees('goi'), public.event_chat_closes_at(pg_temp.fx('ev')),
+    (select string_agg(p.profile_id || ':' || p.since_seq, ',' order by p.profile_id) from public.event_chat_people p where p.conversation_id = pg_temp.fx('ec')));
+$$;
+savepoint cancelled;
+select set_config('ec.chat', pg_temp.chat_now(), true);
+select is(pg_temp.attempt('coh', format('select public.event_cancel(%L)', pg_temp.fx('ev'))), 'rows:1', 'a host cancels the event');
+select is(pg_temp.chat_now(), current_setting('ec.chat'), 'the same people stay, their messages stay, and it closes when it would have');
+select is(pg_temp.post('goi', 'ec', 'm_off'), '2', 'and they still post');
+select set_config('ec.chat', pg_temp.chat_now(), true);
+select is(pg_temp.attempt('coh', format('select public.event_restore(%L)', pg_temp.fx('ev'))), 'rows:1', 'it is restored');
+select is(pg_temp.chat_now(), current_setting('ec.chat'), 'and nothing in the chat changed');
+rollback to savepoint cancelled;
+
 select is(pg_temp.answer('goi', 'no'), 'rows:1', 'goi changes to Can''t go');
 select is(pg_temp.sees('goi'), '0/0/0/0/0', 'and is out at once');
 select is(pg_temp.since('goi'), null, 'with nothing said of where their stay began');

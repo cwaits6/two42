@@ -4,6 +4,8 @@ import { webUrl } from "@/config";
 import { logWarn } from "@/log";
 import { failureMessage } from "@/shared/errorCopy";
 
+import { memberHeaders } from "./memberHeaders";
+
 const ROUTE = "/g/[groupId]/directory";
 // The file carries each person's photo, so a large group takes longer than a JSON answer.
 const TIMEOUT_MS = 60_000;
@@ -33,7 +35,7 @@ export async function groupContactsFile(client: SupabaseClient, groupId: string)
     if (!token) return { ok: false, message: failureMessage(ACTION, 401) };
     response = await fetch(webUrl(`/api/groups/${encodeURIComponent(groupId)}/contacts`), {
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: memberHeaders(token),
     });
     body = await response.text();
   } catch {

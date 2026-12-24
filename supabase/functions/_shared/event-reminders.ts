@@ -6,11 +6,16 @@
 // of the cycle. Each reminder whose sent record is settled also goes to the
 // person's phones, so the record keeps the push to one as well.
 //
+// A host can cancel a date while its reminders go out, so the date is checked
+// again before each email and before the push. What a cancel stopped is
+// released: after a restore, a later firing of the same cycle still sends it.
+//
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
 // import so it can be unit tested offline against the structural types.
 
 import { chunk } from "./chunk.ts";
+import { type EventDateOnClient, eventDateIsOn } from "./event-date-on.ts";
 import {
   cycleStart,
   type DueDate,
@@ -82,7 +87,7 @@ interface SettleChain {
 }
 
 /** The narrow slice of the Supabase client this module needs. */
-export interface EventRemindersClient {
+export interface EventRemindersClient extends EventDateOnClient {
   from(table: "events"): { select(columns: string): EventsChain };
   from(table: "group_settings"): { select(columns: string): SettingsChain };
   from(table: "event_reminder_sends"): { update(values: Record<string, unknown>): SettleChain };
@@ -90,6 +95,7 @@ export interface EventRemindersClient {
     fn: "event_reminder_claim",
     args: { _org_id: string; _event_id: string; _occurrence_date: string; _reply_event_id: string | null },
   ): PromiseLike<{ data: EventClaimRow[] | null; error: QueryError }>;
+  rpc(...args: Parameters<EventDateOnClient["rpc"]>): ReturnType<EventDateOnClient["rpc"]>;
 }
 
 export interface EventReminder {
@@ -136,7 +142,7 @@ export interface EventRemindersSummary extends ReturnType<typeof summarize> {
 }
 
 const EVENT_SELECT =
-  "id, group_id, title, location, start_time, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, reminder_days_before";
+  "id, group_id, title, location, start_time, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, date_cancelled_at, cancel_placeholder, reminder_days_before";
 
 // The database API returns at most this many rows a request.
 const PAGE = 1000;
@@ -249,9 +255,20 @@ export async function runEventReminders(
       const mailed: EventReminder[] = [];
       const releasedIds: string[] = [];
       let sendFailed = false;
+      // False once the date is cancelled, or once that could not be checked.
+      let dateOn = true;
+      const isOn = () => eventDateIsOn(supabase, org.id, date.recordEventId, date.occurrenceDate);
       for (const row of queue) {
         if (!rateLimited && outOfTime()) budgetExhausted = true;
-        if (budgetExhausted || rateLimited) {
+        if (dateOn && !budgetExhausted && !rateLimited) {
+          try {
+            dateOn = await isOn();
+          } catch (err) {
+            dateOn = false;
+            itemFailures.push({ item: date.recordEventId, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        if (!dateOn || budgetExhausted || rateLimited) {
           releasedIds.push(row.profile_id);
           continue;
         }
@@ -319,8 +336,9 @@ export async function runEventReminders(
       const settled = await settle({ sent_at: deps.now.toISOString() }, mailed.map((r) => r.profileId));
       await settle({ claimed_at: null }, releasedIds);
 
+      const toPush = mailed.filter((r) => settled.has(r.profileId));
       try {
-        const pushed = await deps.push(org, mailed.filter((r) => settled.has(r.profileId)));
+        const pushed = await deps.push(org, toPush.length > 0 && await isOn() ? toPush : []);
         if (pushed.failed > 0 || pushed.unknown > 0) {
           throw new Error(`${pushed.failed} push(es) failed, ${pushed.unknown} unconfirmed`);
         }

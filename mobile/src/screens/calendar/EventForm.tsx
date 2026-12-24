@@ -1,5 +1,5 @@
 import { randomUUID } from "expo-crypto";
-import { Stack, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
@@ -119,6 +119,7 @@ export function EventFormScreen({
   const { viewer } = useGroup();
   const { groups } = useMember();
   const router = useRouter();
+  const { groupId: routeGroupId } = useLocalSearchParams<{ groupId: string }>();
   const group = groups.find((g) => g.groupId === groupId);
   const manages = !!group && canManageCalendar(group);
   const title = eventId ? "Edit event" : "Add event";
@@ -131,6 +132,7 @@ export function EventFormScreen({
           ? await backend.eventAccess(viewer, groupId, eventId)
           : { canEdit: false, canDelete: false };
       if (!access.canEdit) return null;
+      if (eventId && (await backend.editIsCancelled(viewer, groupId, eventId, occurrence ?? null))) return "cancelled" as const;
       const [settings, event, questions, messagesOn] = await Promise.all([
         backend.eventFormSettings(viewer, groupId),
         eventId ? backend.eventForEdit(viewer, groupId, eventId) : Promise.resolve(null),
@@ -140,9 +142,20 @@ export function EventFormScreen({
       ]);
       return { settings, event, questions, messagesOn, canDelete: access.canDelete };
     },
-    [groupId, eventId ?? "", manages, !!group],
+    [groupId, eventId ?? "", occurrence ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
   );
+
+  // Only a restore opens a cancelled event to edits, and that is on its page.
+  const isCancelled = state.status === "ready" && state.data === "cancelled";
+  useEffect(() => {
+    if (!isCancelled || !eventId) return;
+    const base = `/g/${routeGroupId ?? groupId}/calendar`;
+    const page = !routeGroupId || groupId === routeGroupId ? `${base}/${eventId}` : `${base}/in/${groupId}/${eventId}`;
+    router.dismissTo((occurrence ? `${page}?occurrence=${encodeURIComponent(occurrence)}` : page) as Href);
+    // The page beneath may have been read before the cancel.
+    publishEventChange("marked");
+  }, [isCancelled, eventId, groupId, routeGroupId, occurrence, router]);
 
   const waiting = (body: React.ReactNode) => (
     <>
@@ -158,10 +171,10 @@ export function EventFormScreen({
     ? "Only this event’s hosts, a leader or someone with Manage calendar can change it."
     : "Only a leader or someone with Manage calendar can change this group’s events.";
   if (!group || (!manages && !eventId)) return waiting(<Empty message={refused} />);
-  if (state.status === "loading") return waiting(<Loading rows={4} label="Loading the form" />);
+  if (state.status === "loading" || isCancelled) return waiting(<Loading rows={4} label="Loading the form" />);
   if (state.status === "failed") return waiting(<Failed what="the event" reference={state.reference} onRetry={reload} />);
   const loaded = state.data;
-  if (!loaded) return waiting(<Empty message={refused} />);
+  if (!loaded || loaded === "cancelled") return waiting(<Empty message={refused} />);
   if (eventId && !loaded.event) return waiting(<Empty message="This event isn’t on the calendar any more." />);
   // A date of a series is edited from its series' row; any other row ignores the date it was opened for.
   const forDate = loaded.event && isSeries(loaded.event) ? (occurrence ?? null) : null;

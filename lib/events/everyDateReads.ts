@@ -25,7 +25,7 @@ const answersOf = (supabase: Awaited<ReturnType<typeof createClient>>, eventIds:
       .range(from, to),
   );
 
-/** Read as the signed-in person. Questions that couldn't be read count as asked: the page then shows what there is. */
+/** Read as the signed-in person. An event cancelled whole takes no answer for every date, so it is left out. Questions that couldn't be read count as asked: the page then shows what there is. */
 export async function getEveryDateRead(
   events: readonly Pick<
     Event,
@@ -33,6 +33,7 @@ export async function getEveryDateRead(
     | "series_id"
     | "group_id"
     | "recurrence_frequency"
+    | "event_cancelled_at"
     | "is_rsvp_enabled"
     | "ask_head_counts"
     | "allow_others"
@@ -41,7 +42,7 @@ export async function getEveryDateRead(
     | "ask_food_needs"
   >[],
 ): Promise<EveryDateRead> {
-  const repeating = events.filter((e) => !e.series_id && e.recurrence_frequency && e.is_rsvp_enabled);
+  const repeating = events.filter((e) => !e.series_id && e.recurrence_frequency && e.is_rsvp_enabled && !e.event_cancelled_at);
   if (repeating.length === 0) return NO_EVERY_DATE_READ;
 
   const supabase = await createClient();

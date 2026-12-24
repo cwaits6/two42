@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import { isCancelledOccurrence } from "@/shared/cancelledNotices";
 import { eventRootId } from "@/shared/coHosts";
 import { fetchAll } from "@/shared/fetchAll";
 import { NO_SPOTS_READ, type PositionRow, type SpotSettings, type SpotsRead, type SpotsRow } from "@/shared/spots";
@@ -79,7 +80,7 @@ export async function readSpots(
 /** What List shows beside each of `dates`. With its series' settings unread, an edited date shows no spots. */
 export async function readListSpots(client: SupabaseClient, viewer: Viewer, dates: readonly Event[]): Promise<ListSpots> {
   const route = "/g/[groupId]/calendar";
-  const asking = dates.filter((e) => e.is_rsvp_enabled);
+  const asking = dates.filter((e) => e.is_rsvp_enabled && !isCancelledOccurrence(e));
   if (asking.length === 0) return NO_LIST_SPOTS;
   const roots = new Map<string, SpotEvent>(asking.filter((e) => !e.series_id).map((e) => [e.id, e]));
   const missing = [...new Set(asking.map(eventRootId))].filter((id) => !roots.has(id));

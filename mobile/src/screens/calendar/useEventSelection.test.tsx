@@ -88,6 +88,16 @@ describe("the event open beside the calendar", () => {
     expect(result.current.shown).toBeNull();
   });
 
+  it("keeps a cancelled or removed date open once the list drops it", async () => {
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
+      initialProps: { events: [klass] },
+    });
+    await act(async () => result.current.open(klass));
+    await act(async () => publishEventChange("marked"));
+    await rerender({ events: [] });
+    expect(result.current.shown).toBe(klass);
+  });
+
   it("follows a date moved on this phone to the event's nearest date", async () => {
     const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
       initialProps: { events: [klass] },

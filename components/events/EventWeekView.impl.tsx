@@ -27,12 +27,16 @@ import {
   weekdayShort,
   type Lane,
 } from "@/components/events/weekGrid";
+import { CANCELLED_LABEL, type Removal } from "@/lib/events/cancelled";
+import { isCancelledOccurrence, markedTitle } from "@/lib/events/cancelledNotices";
 import { zoned } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 
 interface EventWeekViewProps {
   groups: CalendarGroup[];
   events: Event[];
+  /** The cancelled events and dates the viewer took off their own calendar. */
+  removals: readonly Removal[];
   visibleGroupIds: ReadonlySet<string>;
   /** The org's zone, resolved by the server; the grid's days and hours are its wall clock. */
   timeZone: string;
@@ -43,6 +47,7 @@ type Block = {
   key: string;
   href: string;
   title: string;
+  isCancelled: boolean;
   time: string;
   tooltip: string;
   style: CSSProperties;
@@ -52,7 +57,7 @@ type TimedBlock = Block & { topMinutes: number; durationMinutes: number; lane: L
 
 type DayColumn = { date: DateTime; key: string; allDay: Block[]; timed: TimedBlock[] };
 
-export default function EventWeekView({ groups, events, visibleGroupIds, timeZone, viewSwitch }: EventWeekViewProps) {
+export default function EventWeekView({ groups, events, removals, visibleGroupIds, timeZone, viewSwitch }: EventWeekViewProps) {
   const firstDay = useMemo(() => localeWeekStart(navigator.language), []);
   const now = () => DateTime.now().setZone(timeZone);
   const [anchor, setAnchor] = useState<DateTime>(now);
@@ -65,8 +70,8 @@ export default function EventWeekView({ groups, events, visibleGroupIds, timeZon
     selectedKey && inWeek(selectedKey) ? selectedKey : inWeek(todayKey) ? todayKey : dayKey(days[0]);
 
   const columns = useMemo(
-    () => buildColumns(days, groups, expandVisibleEvents(events, visibleGroupIds, timeZone), timeZone),
-    [days, groups, events, visibleGroupIds, timeZone]
+    () => buildColumns(days, groups, expandVisibleEvents(events, visibleGroupIds, timeZone, removals), timeZone),
+    [days, groups, events, removals, visibleGroupIds, timeZone]
   );
   const phoneColumn = columns.find((c) => c.key === phoneKey) ?? columns[0];
 
@@ -170,7 +175,7 @@ function buildColumns(
     const style = blockStyle(group?.color ?? "var(--color-brand-primary)");
     const when =
       end && spansDays(start, end) ? `${formatDayTime(start)} – ${formatDayTime(end)}` : formatTime(start);
-    const tooltip = `${when} · ${event.title}${group ? ` · ${group.name}` : ""}`;
+    const tooltip = `${when} · ${markedTitle(event)}${group ? ` · ${group.name}` : ""}`;
     const href = eventDetailHref(event);
 
     // A multi-day event is drawn once in every column it touches.
@@ -181,6 +186,7 @@ function buildColumns(
         key: `${event.id}-${event.start_time}-${column.key}`,
         href,
         title: event.title,
+        isCancelled: isCancelledOccurrence(event),
         time:
           segment.continuesBefore && segment.end ? `Until ${formatTime(segment.end)}` : formatTime(start),
         tooltip,
@@ -204,6 +210,15 @@ function buildColumns(
     column.timed = sorted.map((block, i) => ({ ...block, lane: lanes[i] }));
   }
   return columns;
+}
+
+function BlockTitle({ block }: { block: Block }) {
+  return (
+    <>
+      {block.isCancelled && <strong className="font-bold">{CANCELLED_LABEL} </strong>}
+      {block.title}
+    </>
+  );
 }
 
 const HOURS = gridHours();
@@ -255,7 +270,7 @@ function WeekGrid({ columns, todayKey }: { columns: DayColumn[]; todayKey: strin
                 className="block min-h-11 truncate rounded-lg px-2 py-2 text-base font-semibold leading-snug"
                 style={block.style}
               >
-                {block.title}
+                <BlockTitle block={block} />
               </Link>
             ))}
           </div>
@@ -305,7 +320,9 @@ function WeekGrid({ columns, todayKey }: { columns: DayColumn[]; todayKey: strin
                 }}
               >
                 <span className="block font-semibold">{block.time}</span>
-                <span className="block">{block.title}</span>
+                <span className="block">
+                  <BlockTitle block={block} />
+                </span>
               </Link>
             ))}
           </div>

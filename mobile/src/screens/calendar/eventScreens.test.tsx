@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { ActionSheetIOS, Alert } from "react-native";
 
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { EditableEvent } from "@/data/eventColumns";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -8,12 +9,14 @@ import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP } from "@/shared/attendees";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
 import type { EventQuestion } from "@/shared/questions";
+import { CANCELLED_EDIT } from "@/shared/cancelled";
 
 import { EventFormScreen } from "./EventForm";
 import { confirmDelete, editHref, EventManage } from "./EventManage";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockDismissTo = jest.fn();
 let mockFocused = true;
 let mockGroups: GroupMembership[] = [];
 
@@ -31,7 +34,7 @@ jest.mock("expo-router", () => {
   });
   return {
     Stack: { Screen: () => null, Toolbar },
-    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: mockDismissTo }),
     useNavigation: () => ({ setOptions: jest.fn(), isFocused: () => mockFocused }),
     useLocalSearchParams: () => ({ groupId: "g1" }),
     useIsFocused: () => true,
@@ -59,6 +62,7 @@ jest.mock("@/services", () => ({
     cancelMovedDate: jest.fn(),
     deleteEvent: jest.fn(),
     eventAccess: jest.fn(),
+    editIsCancelled: jest.fn(),
     eventHosts: jest.fn(),
     coHostCandidates: jest.fn(),
     addCoHost: jest.fn(),
@@ -90,7 +94,7 @@ const series = {
   recurrence_until: null,
   series_id: null,
   series_occurrence_date: null,
-  is_cancelled: false,
+  ...NOT_CANCELLED,
   meeting_url: null,
   meeting_id: null,
   meeting_passcode: null,
@@ -156,6 +160,7 @@ beforeEach(() => {
   jest.mocked(backend.deleteEvent).mockResolvedValue({ ok: true });
   jest.mocked(backend.cancelMovedDate).mockResolvedValue({ ok: true });
   jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: false, canDelete: false });
+  jest.mocked(backend.editIsCancelled).mockResolvedValue(false);
   jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [] });
   jest.mocked(backend.coHostCandidates).mockResolvedValue(Array.from({ length: 10 }, (_, i) => host(i).person!));
   jest.mocked(backend.addCoHost).mockResolvedValue({ ok: true });
@@ -727,6 +732,32 @@ describe("Co-hosts on the form", () => {
   });
 });
 
+describe("Edit event on a cancelled event", () => {
+  it("goes to the event's page instead, on the date asked for", async () => {
+    jest.mocked(backend.editIsCancelled).mockResolvedValue(true);
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    expect(backend.editIsCancelled).toHaveBeenCalledWith(viewer, "g1", "s1", occurrence);
+    expect(mockDismissTo).toHaveBeenCalledWith(`/g/g1/calendar/s1?occurrence=${encodeURIComponent(occurrence)}`);
+    expect(screen.queryByLabelText("Save")).toBeNull();
+  });
+
+  it("goes to a page of another group inside the tabs' own", async () => {
+    jest.mocked(backend.editIsCancelled).mockResolvedValue(true);
+    await open({ ...leader, groupId: "g2" }, { groupId: "g2", eventId: "e1" });
+    expect(mockDismissTo).toHaveBeenCalledWith("/g/g1/calendar/in/g2/e1");
+  });
+
+  it("keeps the form and says to restore it when it was cancelled since", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.saveEvent).mockResolvedValue({ ok: false, message: CANCELLED_EDIT });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByText(CANCELLED_EDIT)).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+});
+
 describe("the event's actions", () => {
   const shown = { ...series, start_time: occurrence, end_time: "2027-03-18T02:30:00.000Z" } as Event;
   const done = jest.fn();
@@ -734,7 +765,7 @@ describe("the event's actions", () => {
   it("are not shown to a member", async () => {
     await render(
       <GroupContext.Provider value={{ viewer, group: member }}>
-        <EventManage event={shown} occurrence={occurrence} access={none} placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={none} hasDateToCome placement="header" />
       </GroupContext.Provider>,
     );
     expect(screen.queryByLabelText("Edit event")).toBeNull();
@@ -745,8 +776,8 @@ describe("the event's actions", () => {
     const sheet = chooseFromSheet("Edit event");
     await render(
       <GroupContext.Provider value={{ viewer, group: member }}>
-        <EventManage event={shown} occurrence={occurrence} access={access} placement="header" />
-        <EventManage event={shown} occurrence={occurrence} access={access} placement="inline" />
+        <EventManage event={shown} occurrence={occurrence} access={access} hasDateToCome placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={access} hasDateToCome placement="inline" />
       </GroupContext.Provider>,
     );
     expect(screen.getByLabelText("Edit event")).toBeTruthy();
@@ -759,16 +790,44 @@ describe("the event's actions", () => {
   it("include Delete event for the person who made it", async () => {
     await render(
       <GroupContext.Provider value={{ viewer, group: member }}>
-        <EventManage event={shown} occurrence={occurrence} access={{ canEdit: true, canDelete: true }} placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={{ canEdit: true, canDelete: true }} hasDateToCome placement="header" />
       </GroupContext.Provider>,
     );
     expect(screen.getByLabelText("Delete event")).toBeTruthy();
   });
 
+  it("add the cancels that can be made, for a co-host too, and close with Close", async () => {
+    const onCancel = jest.fn();
+    const sheet = chooseFromSheet("Cancel this date");
+    await render(
+      <GroupContext.Provider value={{ viewer, group: member }}>
+        <EventManage event={shown} occurrence={occurrence} access={{ canEdit: true, canDelete: false }} hasDateToCome onCancel={onCancel} placement="inline" />
+      </GroupContext.Provider>,
+    );
+    await fireEvent.press(screen.getByTestId("event-actions"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit event", "Cancel this date", "Cancel event", "Close"]);
+    expect(onCancel).toHaveBeenCalledWith("cancel", { eventId: "s1", date: "2027-03-17", target: "date" }, "Wednesday, March 17, 2027");
+  });
+
+  it("are Delete event alone on a cancelled event, and nothing for someone who can't delete", async () => {
+    const cancelled = { ...shown, event_cancelled_at: "2026-12-01T00:00:00Z" };
+    const actions = (canDelete: boolean) => (
+      <GroupContext.Provider value={{ viewer, group: member }}>
+        <EventManage event={cancelled} occurrence={occurrence} access={{ canEdit: true, canDelete }} hasDateToCome onCancel={jest.fn()} placement="inline" />
+      </GroupContext.Provider>
+    );
+    const sheet = chooseFromSheet("Cancel");
+    const { rerender } = await render(actions(true));
+    await fireEvent.press(screen.getByTestId("event-actions"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Delete event", "Cancel"]);
+    await rerender(actions(false));
+    expect(screen.queryByTestId("event-actions")).toBeNull();
+  });
+
   it("open Edit event on the series with the date", async () => {
     await render(
       <GroupContext.Provider value={{ viewer, group: leader }}>
-        <EventManage event={shown} occurrence={occurrence} access={none} placement="header" />
+        <EventManage event={shown} occurrence={occurrence} access={none} hasDateToCome placement="header" />
       </GroupContext.Provider>,
     );
     await fireEvent.press(screen.getByLabelText("Edit event"));
@@ -793,7 +852,7 @@ describe("the event's actions", () => {
     mockFocused = focused;
     await render(
       <GroupContext.Provider value={{ viewer, group: leader }}>
-        <EventManage event={oneOff} occurrence={null} access={none} placement="header" />
+        <EventManage event={oneOff} occurrence={null} access={none} hasDateToCome placement="header" />
       </GroupContext.Provider>,
     );
     await fireEvent.press(screen.getByLabelText("Delete event"));

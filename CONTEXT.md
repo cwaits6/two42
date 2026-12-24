@@ -62,6 +62,10 @@ _Avoid_: platform admin, superuser (in copy)
 Anything on a group's calendar, including the group's own regular meetings. The calendar is where events appear, never the thing itself.
 _Avoid_: meeting, gathering, calendar item, session, occurrence (in copy)
 
+**Cancelled event**:
+An event, or one date of a repeating event, that a host called off before it started. It stays on the calendar marked Cancelled and keeps its answers, and a host can restore it until it starts. A deleted event is gone; a cancelled one is not.
+_Avoid_: called off, postponed, deleted (for a cancelled event)
+
 **Attendee**:
 A person going to a date of an event: a member, someone in a member's household, or a guest. On member screens say "Who's coming" and "Going"; use attendee where a noun is needed, such as in host tools and docs.
 _Avoid_: guest (for everyone at an event), participant, RSVP (as a person)
@@ -135,7 +139,7 @@ One date of one table.
 _Avoid_: dinner, event, meeting, night (in copy)
 
 **Host**:
-For an event, the person who made it and the co-hosts they add, who run it and see every answer. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
+For an event, the person who made it and the co-hosts they add. They run it: they edit, cancel and restore it and see every answer. Only the person who made it, a leader or a member with Manage calendar deletes it. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
 
 **Party**:
 One or two members who sign up together and are always seated together. Each person replies to each supper on their own.
@@ -156,6 +160,18 @@ _Avoid_: Create, New, "+ Add"
 **Delete**:
 Destroy something permanently, including a person's account.
 _Avoid_: Remove (for things or accounts), Archive
+
+**Cancel**:
+Call off an event, or one of its dates, before it starts ("Cancel event", "Cancel this date"). It can be restored.
+_Avoid_: Delete (for an event people should see is off), Call off
+
+**Restore**:
+Put a cancelled event or date back with the answers it had ("Restore event", "Restore this date").
+_Avoid_: Undo, Uncancel, Reinstate
+
+**Remove from my calendar**:
+Take a cancelled event off one's own calendar, Home and subscribed calendars. Everyone else still sees it.
+_Avoid_: Hide, Dismiss, Delete
 
 **Remove**:
 Take a person out of a group, team, or household. The person still exists.

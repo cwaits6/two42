@@ -11,6 +11,7 @@ import type { ReplyRow } from "@/shared/replies";
 
 import type { DataExport, DeletionResult, DeletionReview, EmailSetting, EmailSettings, FeedbackKind, FeedbackResult } from "./accountWrites";
 import type { AnnouncementResponsesBackend } from "./announcementResponses";
+import type { CancelledEventsBackend, HomeDates } from "./cancelledEvents";
 import type { ContentReportsBackend } from "./contentReports";
 import type { EveryDateRead, EveryDateResult } from "./everyDate";
 import type { GroupHomeReads } from "./homeReads";
@@ -98,6 +99,10 @@ export type EventDetail = {
   replies: ReplySummary | "unavailable" | null;
   hosts: EventHosts | "unavailable";
   access: EventAccess;
+  /** The event has a date that hasn't started, a cancelled one included, so it can be cancelled or restored as a whole. */
+  hasDateToCome: boolean;
+  /** The member took this cancelled event or date off their own calendar. */
+  removed: boolean;
 };
 
 /** The message is shown as is, so it is always copy, never server text. */
@@ -122,7 +127,9 @@ export type Backend = {
   addAnnouncement(viewer: Viewer, groupId: string, input: AnnouncementInput): Promise<WriteResult>;
   saveAnnouncement(viewer: Viewer, groupId: string, id: string, input: AnnouncementInput): Promise<WriteResult>;
   deleteAnnouncement(viewer: Viewer, groupId: string, id: string): Promise<WriteResult>;
-  /** Upcoming dates in the group, repeating events expanded; `endedGraceMs` keeps a date that long after it ends. */
+  /** The group's dates for Home of all groups: those that are on, and a notice for each cancelled one. */
+  homeDates(viewer: Viewer, groupId: string, endedGraceMs?: number): Promise<HomeDates>;
+  /** Upcoming dates in the group, repeating events expanded and cancelled dates among them, marked; `endedGraceMs` keeps a date that long after it ends. */
   upcomingEvents(viewer: Viewer, groupId: string, endedGraceMs?: number): Promise<Event[]>;
   /** One date of an event; `occurrence` picks a date of a repeating one. */
   event(viewer: Viewer, groupId: string, eventId: string, occurrence: string | null): Promise<EventDetail | null>;
@@ -277,4 +284,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventHostsBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & CancelledEventsBackend & EventHostsBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

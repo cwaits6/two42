@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import type { Removal } from "@/shared/cancelled";
 import { fetchAll } from "@/shared/fetchAll";
 import { ENDED_GRACE_MS } from "@/shared/meetings";
 import { REPLY_COLUMNS, type ReplyRow } from "@/shared/replies";
@@ -9,6 +10,7 @@ import { NO_SPOTS_READ, spotDays, type SpotsRead } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
+import { readRemovals } from "./cancelledEvents";
 import { readFormEventIds } from "./eventDetails";
 import { readSpots } from "./eventSpots";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, Event, PrayerBoard, PrayerWallRow, Viewer } from "./types";
@@ -59,6 +61,8 @@ export type HomeReadName =
 /** Every list is null when its read failed, so a section can tell failed from empty. */
 export type GroupHomeReads = {
   events: Event[] | null;
+  /** What the member took off their own calendar; empty when it couldn't be read. */
+  removals: readonly Removal[];
   rsvps: ReplyRow[] | null;
   /** The events whose quick Going opens their page; null when they couldn't be read, and then every one does. */
   formEventIds: string[] | null;
@@ -196,7 +200,7 @@ export async function readGroupHome(
 
   const eventsRead = readEvents();
 
-  const [events, spots, rsvps, formEventIds, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
+  const [events, spots, rsvps, formEventIds, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board, removals] = await Promise.all([
     eventsRead,
     eventsRead.then((loaded) =>
       loaded
@@ -286,6 +290,7 @@ export async function readGroupHome(
         .limit(3),
     ),
     attempt("prayer", sources.prayerBoard),
+    readRemovals(client, viewer),
   ]);
 
   const requests = board?.requests ?? null;
@@ -294,6 +299,7 @@ export async function readGroupHome(
 
   return {
     events,
+    removals,
     rsvps,
     formEventIds,
     spots,

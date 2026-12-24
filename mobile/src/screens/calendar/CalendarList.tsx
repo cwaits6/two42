@@ -7,6 +7,7 @@ import { GroupContext, useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { EventDetail } from "@/screens/EventDetail";
 import { backend } from "@/services";
+import { CANCELLED_ANSWER } from "@/shared/cancelled";
 import { dayHeading } from "@/shared/format";
 import type { EveryDateStatus } from "@/shared/everyDate";
 import { opensForm } from "@/shared/questions";
@@ -38,10 +39,12 @@ type Props = {
   visibleGroupIds: ReadonlySet<string>;
   /** Rows name their group when the calendar shows more than one. */
   showGroupName: boolean;
+  /** Pulling the list down reads what `top` shows again too. */
+  onRefresh?: () => void;
 };
 
 /** Upcoming dates, a page at a time, under a heading for each day; a date that takes replies is answered on its row. */
-export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Props) {
+export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRefresh }: Props) {
   const { viewer, group: routeGroup } = useGroup();
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     async () => {
@@ -176,6 +179,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
       Alert.alert("Not saved", result.message);
       // The refusal may come from a limit or a reply-by date changed since the list loaded.
       wrote({ again: again || !!event.reply_by });
+      if (result.message === CANCELLED_ANSWER) refresh();
       return;
     }
     if (again) unread.current.add(name);
@@ -207,6 +211,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     if (!result.ok) {
       settle([name]);
       Alert.alert("Not saved", result.message);
+      if (result.message === CANCELLED_ANSWER) refresh();
       return wrote();
     }
     unread.current.add(name);
@@ -260,7 +265,14 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
   });
 
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
+    <Screen
+      onRefresh={() => {
+        refresh();
+        onRefresh?.();
+      }}
+      refreshing={refreshing}
+      wide={selection.wide}
+    >
       {top}
       {state.status === "loading" ? <Loading label="Loading the calendar" /> : null}
       {state.status === "failed" ? <Failed what="the calendar" reference={state.reference} onRetry={reload} /> : null}

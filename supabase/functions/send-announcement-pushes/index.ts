@@ -165,7 +165,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
     const failed = run.failed.length > 0 || run.failedItems.length > 0 || comments.failed.length > 0 ||
       comments.failedItems.length > 0 || spots.failed.length > 0 || spots.failedItems.length > 0 ||
-      queue.failed.length > 0;
+      queue.failed.length > 0 || queue.failedItems.length > 0;
     // One line at most, and none for a firing that did nothing.
     if (
       run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || run.emailsQueued > 0 ||
@@ -187,6 +187,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           spotNoticesFailed: spots.failedItems.length,
           emailsQueued: run.emailsQueued + spots.emailsQueued,
           emailsSent: queue.sent,
+          emailsUnchecked: queue.failedItems.length,
           emailsDeferred: queue.deferred,
           emailsExpired: queue.expired,
           emailsDropped: queue.dropped,

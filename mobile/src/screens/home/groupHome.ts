@@ -6,6 +6,8 @@ import { EVENTS_LOOKBACK_MS, NEW_WINDOW_MS, type AnsweredPrayerRow, type GroupHo
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, Event, PrayerWallRow, RsvpStatus } from "@/data/types";
 import { anniversaryEntries, birthdayEntries, churchToday } from "@/screens/celebrationEntries";
 import { announcementParagraphs } from "@/shared/announcementText";
+import { dateState, isCancelledDate, type Removal } from "@/shared/cancelled";
+import { cancelledNotices } from "@/shared/cancelledNotices";
 import { celebrationSections } from "@/shared/celebrations";
 import { scopeFamilies, scopeMembers } from "@/shared/directoryScope";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/shared/meetings";
@@ -35,7 +37,7 @@ export type HomeContext = {
 export type HomeOpen = { app: string; anchored?: true } | { web: string };
 
 export type HomeNotice = {
-  kind: "skipped" | "moved";
+  kind: "skipped" | "moved" | "cancelled";
   key: string;
   title: string;
   detail: string | null;
@@ -205,22 +207,33 @@ function movedDetail(row: Event, anchor: Event, zone: string): string | null {
 }
 
 /**
- * Deleted and moved dates of repeating events in the next 7 days, soonest
- * first. A moved date counts when either its old or its new date is in that
+ * Cancelled dates, and deleted and moved dates of repeating events, in the next
+ * 7 days, soonest first. A moved date counts when either its old or its new date is in that
  * window: moving this Sunday to next month is still news this week.
  */
-export function dateNotices(events: Event[], ctx: HomeContext): HomeNotice[] {
+export function dateNotices(events: Event[], ctx: HomeContext, removals: readonly Removal[] = []): HomeNotice[] {
   const { groupId, timeZone: zone, now } = ctx;
   const anchors = anchorsOf(events);
   const upcoming = expandUpcomingEvents(events, zone, now);
-  const dated: { at: number; notice: HomeNotice }[] = [];
+  const dated: { at: number; notice: HomeNotice }[] = cancelledNotices(events, removals, { now, timeZone: zone }).map(
+    ({ key, at, title, detail, occurrence }) => ({
+      at,
+      notice: { kind: "cancelled", key, title, detail, open: occurrenceOpen(groupId, occurrence) },
+    }),
+  );
 
   for (const row of events) {
     if (!row.series_id) continue;
     const anchor = anchors.get(row.series_id);
     const title = anchor?.title ?? row.title;
 
-    if (row.is_cancelled) {
+    // A cancelled date is in the notices above, and only there.
+    const state = dateState(row, row.start_time);
+    if (isCancelledDate(state)) continue;
+
+    if (state === "deleted") {
+      // With every date cancelled, one deleted before is no news.
+      if (anchor?.event_cancelled_at || row.event_cancelled_at) continue;
       if (!inNextWeek(row.start_time, now)) continue;
       const ofSeries = (o: Event) => o.id === row.series_id || o.series_id === row.series_id;
       // A deleted moved date can share its day with another date of the series.
@@ -618,7 +631,7 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
   if (events) {
     const anchors = anchorsOf(events);
     const occurrences = recentOccurrences(events, ctx);
-    notices = dateNotices(events, ctx);
+    notices = dateNotices(events, ctx, reads.removals);
     starting = startingNowEvent(occurrences, anchors, ctx, reads.lessonCount > 0);
     eventsAhead = occurrences.some((o) => !hasEnded(o, now));
     // Replies pick the chosen button and signups the serving mark, so the rows fail with either.

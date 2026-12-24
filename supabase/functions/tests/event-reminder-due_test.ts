@@ -31,6 +31,8 @@ const row = (id: string, start_time: string, rest: Partial<ReminderEventRow> = {
   series_id: null,
   series_occurrence_date: null,
   is_cancelled: false,
+  date_cancelled_at: null,
+  cancel_placeholder: false,
   reminder_days_before: 1,
   ...rest,
 });
@@ -175,6 +177,22 @@ Deno.test("a date deleted from a series sends none, and the next week still come
   assertEquals(due([series, deleted], firing), []);
   const next = due([series, deleted], at("2026-11-11T15:00:00Z"));
   assertEquals(next.map((d) => d.occurrenceDate), ["2026-11-11"]);
+});
+
+Deno.test("a cancelled date is due, so its claim can use up its reminder, and a deleted one is not", () => {
+  const start = plus(FIRING, 3 * HOUR);
+  const off = { is_cancelled: true, series_id: "s", series_occurrence_date: start };
+  const series = weekly("s", start);
+  const cancelled = { ...off, date_cancelled_at: plus(FIRING, -HOUR) };
+  const key = (d: DueDate) => [d.recordEventId, d.occurrenceDate, d.replyEventId, d.linkPath];
+
+  assertEquals(due([series, row("x", start, off)], FIRING), []);
+  assertEquals(due([series, row("x", start, cancelled)], FIRING).map(key), [
+    ["s", "2026-11-05", "x", "/calendar/x"],
+  ]);
+  assertEquals(due([series, row("x", start, { ...cancelled, cancel_placeholder: true })], FIRING).map(key), [
+    ["s", "2026-11-05", null, `/calendar/s?occurrence=${encodeURIComponent(start)}`],
+  ]);
 });
 
 Deno.test("a date edited on its own uses its own time and title and its series' choice", () => {

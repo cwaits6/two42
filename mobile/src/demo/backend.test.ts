@@ -210,7 +210,7 @@ describe("demo Home", () => {
     const home = buildGroupHome(reads, { groupId: groupA, userId: viewer.userId, timeZone: viewer.timeZone, now: new Date() });
 
     expect(home.startingNow).toMatchObject({ title: "Midweek Check-in", recordings: { web: `/g/${groupA}/lectures` } });
-    expect(home.notices.map((n) => n.kind).sort()).toEqual(["moved", "skipped"]);
+    expect(home.notices.map((n) => n.kind).sort()).toEqual(["cancelled", "moved", "skipped"]);
     expect(home.notices.find((n) => n.kind === "moved")?.detail).toBe("It's in Fellowship Hall, not The Sampleton home.");
     expect(home.weekRows?.some((row) => row.reply)).toBe(true);
     expect(home.weekRows?.filter((row) => row.serving).map((row) => row.title)).toEqual(["Weekly Group Meeting"]);

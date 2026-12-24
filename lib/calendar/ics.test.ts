@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { calendarEntries, eventToICSAttributes, generateCombinedICS, servingToICSAttributes } from "@/lib/calendar/ics";
 import { loggedLines } from "@/lib/log/testing";
+import type { Removal } from "@/lib/events/cancelled";
 import type { Event } from "@/lib/types";
 
 const event = {
@@ -94,8 +95,8 @@ describe("calendarEntries", () => {
     recurrence_end_mode: "never",
   } as Event;
   const window = { start: new Date("2026-10-20T00:00:00Z"), end: new Date("2026-11-21T00:00:00Z") };
-  const entries = (events: Event[]) =>
-    calendarEntries(events, "America/Chicago", window.start, window.end);
+  const entries = (events: Event[], removals: Removal[] = []) =>
+    calendarEntries(events, "America/Chicago", window.start, window.end, removals);
 
   it("gives every date in the window its own UID", () => {
     expect(entries([series]).map((e) => e.uid)).toEqual([
@@ -138,7 +139,49 @@ describe("calendarEntries", () => {
     ]);
   });
 
-  it("leaves out a series that was cancelled as a whole", () => {
+  const cancelledDate = {
+    ...series,
+    id: "x1",
+    series_id: "s1",
+    series_occurrence_date: "2026-10-30T00:00:00.000Z",
+    start_time: "2026-10-30T00:00:00.000Z",
+    recurrence_frequency: null,
+    is_cancelled: true,
+    date_cancelled_at: "2026-10-20T00:00:00.000Z",
+    cancel_placeholder: true,
+  } as Event;
+  const wholeCancelled = {
+    ...series,
+    event_cancelled_at: "2026-10-20T00:00:00.000Z",
+    event_cancel_shown_until: "2026-11-10T00:00:00.000Z",
+  } as Event;
+
+  it("keeps a cancelled date's entry under the same UID, marked in its title", () => {
+    const before = entries([series]);
+    const during = entries([series, cancelledDate]);
+    expect(during.map((e) => e.uid)).toEqual(before.map((e) => e.uid));
+    expect(during.map((e) => eventToICSAttributes(e.event).title)).toEqual(["Study", "Cancelled: Study", "Study", "Study", "Study"]);
+    expect(eventToICSAttributes(during[1].event, { summaryPrefix: "Grace" }).title).toBe("Grace: Cancelled: Study");
+  });
+
+  it("marks the dates of the next 4 weeks of a whole cancel and leaves out later ones", () => {
+    const during = entries([wholeCancelled]);
+    expect(during.map((e) => e.uid)).toEqual(["s1-2026-10-22", "s1-2026-10-29", "s1-2026-11-05"]);
+    expect(during.every((e) => eventToICSAttributes(e.event).title === "Cancelled: Study")).toBe(true);
+  });
+
+  it("leaves out only the cancelled dates its owner removed", () => {
+    expect(entries([series, cancelledDate], [{ event_id: "s1", occurrence_date: "2026-10-29" }]).map((e) => e.uid)).toEqual([
+      "s1-2026-10-22",
+      "s1-2026-11-05",
+      "s1-2026-11-12",
+      "s1-2026-11-19",
+    ]);
+    expect(entries([wholeCancelled], [{ event_id: "s1", occurrence_date: null }])).toEqual([]);
+    expect(entries([series], [{ event_id: "s1", occurrence_date: null }])).toHaveLength(5);
+  });
+
+  it("leaves out a series that was deleted", () => {
     expect(entries([{ ...series, is_cancelled: true }])).toEqual([]);
   });
 

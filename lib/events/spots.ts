@@ -1,3 +1,4 @@
+import { CANCELLED_ANSWER } from "@/lib/events/cancelled";
 import type { CountsRow } from "@/lib/events/headCounts";
 import type { ReplyKey } from "@/lib/events/replies";
 import { dayKey, formatEventTime, formatInZone, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
@@ -203,8 +204,9 @@ export function replyRules(
   return { off: (["yes", "maybe"] as const).filter((status) => status !== shown), lowerOnly: true, hostOnly: false };
 }
 
-/** The line for a save the spots or the reply-by date refused, or null for any other failure. */
+/** The line for a save the spots, the reply-by date or a cancel refused, or null for any other failure. */
 export function spotsRefusal(code: string | undefined, detail: string | null | undefined): string | null {
+  if (code === "EC001") return CANCELLED_ANSWER;
   if (code === "RC001") return LATE_ANSWER;
   if (code === "RC002") return LATE_COUNTS;
   if (code !== "SP001") return null;

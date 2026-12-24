@@ -204,7 +204,17 @@ export interface Event {
   /** Days before the start that the reminder goes out; 0 sends none. A moved date follows its series. */
   reminder_days_before: number;
   series_occurrence_date: string | null; // the original occurrence ISO date this row replaces
-  is_cancelled: boolean;                 // an exception row that removes its date instead of replacing it
+  /** On its own, an exception row that deletes its date. With `date_cancelled_at`, the date is cancelled and a host can restore it. */
+  is_cancelled: boolean;
+  date_cancelled_at: string | null;
+  /** The row is there only because its date was cancelled; its date is still the series'. */
+  cancel_placeholder: boolean;
+  /** The date passed out of sight while the whole event was cancelled, so no calendar shows it. */
+  cancel_hidden: boolean;
+  /** When the whole event was cancelled, on its own row and its dates'. A date that started by then is on. */
+  event_cancelled_at: string | null;
+  /** The last start a cancelled repeating event still shows as Cancelled; null for an event with one date. */
+  event_cancel_shown_until: string | null;
   // Meeting / video call (set on the series anchor; exceptions inherit)
   meeting_url: string | null;
   meeting_id: string | null;

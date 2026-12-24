@@ -77,6 +77,7 @@ async function mount({
   canManage = false,
   allEvents = [] as Event[],
   groups = undefined as TestGroup[] | undefined,
+  canRestore = false,
 } = {}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -87,6 +88,8 @@ async function mount({
       createElement(EventsPageClient, {
         groups: groups ?? [{ id: "g1", name: "Group", color: "#b4532a", canManage }],
         allEvents,
+        removals: [],
+        canRestore,
         replies: [],
         formEventIds: [],
         everyDateRead: { answers: [], askingIds: [] },
@@ -251,5 +254,16 @@ describe("EventsPageClient Subscribe", () => {
     await act(async () => resolve({ ok: true, json: async () => ({ token: "tokP" }) }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(appleHref()).toBe(`webcal://${window.location.host}/api/calendar/feed.ics?token=tokP&group=g2`);
+  });
+});
+
+describe("EventsPageClient Cancelled events", () => {
+  const button = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Cancelled events");
+
+  it("offers the list only to someone with something to restore", async () => {
+    expect(button((await mount({ canManage: true })).container)).toBeUndefined();
+    act(() => mounted!.root.unmount());
+    expect(button((await mount({ canRestore: true })).container)).toBeDefined();
   });
 });

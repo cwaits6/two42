@@ -50,12 +50,12 @@ describe("readGroupHome", () => {
     const { client, chains } = stubClient(() => ({}));
     await read(client);
     expect(chains.map((c) => c.table).sort()).toEqual(
-      ["announcements", "events", "group_members", "lectures", "lectures", "prayer_wall", "rsvps", "serving_signups"].sort(),
+      ["announcements", "event_removals", "events", "group_members", "lectures", "lectures", "prayer_wall", "rsvps", "serving_signups"].sort(),
     );
     for (const { table, calls } of chains) {
       expect([table, calls.some(([m, column, value]) => m === "eq" && column === "org_id" && value === "o1")]).toEqual([table, true]);
-      const scoped = calls.find(([m, column]) => m === "eq" && (column === "group_id" || column === "teams.group_id" || column === "user_id"));
-      expect([table, scoped?.[2]]).toEqual([table, table === "rsvps" ? "u1" : "g1"]);
+      const scoped = calls.find(([m, column]) => m === "eq" && (column === "group_id" || column === "teams.group_id" || column === "user_id" || column === "profile_id"));
+      expect([table, scoped?.[2]]).toEqual([table, table === "rsvps" || table === "event_removals" ? "u1" : "g1"]);
     }
   });
 

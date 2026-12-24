@@ -41,7 +41,7 @@ describe("AttendeeStrip", () => {
   it("gives a host all four lists, with a household's people in one entry under Going", () => {
     const root = render("host");
     expect(line(root)).toBe("4 going · 1 maybe · 2 can't go · 1 no reply yet");
-    expect([...root.querySelectorAll("h3")].map((h) => h.textContent)).toEqual([
+    expect([...root.querySelectorAll("section h3")].map((h) => h.textContent)).toEqual([
       "Going 4",
       "Maybe 1",
       "Can't go 2",
@@ -83,13 +83,14 @@ describe("AttendeeStrip", () => {
 
   it("leaves out a host's list with nobody on it, and opens no profile from a name", () => {
     const root = render("host", { ...lists, maybe: list(), no: list() });
-    expect([...root.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Going 4", "No reply yet 1"]);
+    expect([...root.querySelectorAll("section h3")].map((h) => h.textContent)).toEqual(["Going 4", "No reply yet 1"]);
     expect(root.querySelector("a")).toBeNull();
   });
 
   it("gives a member Going, then Maybe, and neither of the host's other lists", () => {
     const root = render("names");
     expect(line(root)).toBe("4 going · 1 maybe");
+    expect([...root.querySelectorAll("section h3")].map((h) => h.textContent)).toEqual(["Going 4", "Maybe 1"]);
     expect([...root.querySelectorAll("li > span:first-of-type")].map((s) => s.textContent)).toEqual([
       "Ada Stone",
       "Ben Stone",

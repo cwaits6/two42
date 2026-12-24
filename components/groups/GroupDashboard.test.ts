@@ -66,6 +66,8 @@ function rpc(fn: string, args?: Record<string, unknown>) {
 }
 
 let hidden: HiddenPerson[];
+// Row security scopes this read to the viewer; it takes no org.
+vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => [] }));
 vi.mock("@/lib/people/readHiddenPeople", () => ({ readHiddenPeople: async () => hidden }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: query, rpc }) }));

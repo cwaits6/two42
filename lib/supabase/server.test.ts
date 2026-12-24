@@ -75,12 +75,30 @@ describe("createClient — org resolution", () => {
   });
 });
 
+describe("createClient — cancelled events", () => {
+  it("asks for them on the web's own requests", async () => {
+    requestCookies = [AUTH_COOKIE];
+    await createClient();
+    expect(requestClientConfig().global?.headers?.["x-two42-cancelled-events"]).toBe("1");
+  });
+
+  it("asks for them for a phone only when the phone does", async () => {
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
+    await createClient();
+    expect(requestClientConfig().global?.headers?.["x-two42-cancelled-events"]).toBeUndefined();
+
+    requestHeaders = { authorization: `Bearer ${GOOD}`, "x-two42-cancelled-events": "1" };
+    await createClient();
+    expect(requestClientConfig().global?.headers?.["x-two42-cancelled-events"]).toBe("1");
+  });
+});
+
 describe("createClient — who the request is", () => {
   it("uses the auth cookies alone when there is no bearer token", async () => {
     requestCookies = [AUTH_COOKIE];
     await createClient();
     expect(getUser).not.toHaveBeenCalled();
-    expect(requestClientConfig().global).toBeUndefined();
+    expect(requestClientConfig().global?.headers?.Authorization).toBeUndefined();
   });
 
   it("forwards a bearer token the Auth server accepts on a request with no auth cookies", async () => {
@@ -109,14 +127,14 @@ describe("createClient — who the request is", () => {
     requestHeaders = { authorization: `Bearer ${GOOD}` };
     await createClient();
     expect(getUser).not.toHaveBeenCalled();
-    expect(requestClientConfig().global).toBeUndefined();
+    expect(requestClientConfig().global?.headers?.Authorization).toBeUndefined();
   });
 
   it("treats a bad or expired bearer token as anonymous", async () => {
     requestHeaders = { authorization: `Bearer ${BAD}` };
     await createClient();
     expect(getUser).toHaveBeenCalledWith(BAD);
-    expect(requestClientConfig().global).toBeUndefined();
+    expect(requestClientConfig().global?.headers?.Authorization).toBeUndefined();
     expect(logWarn).not.toHaveBeenCalled();
   });
 
@@ -127,7 +145,7 @@ describe("createClient — who the request is", () => {
     requestHeaders = { authorization: `Bearer ${GOOD}` };
     getUser.mockResolvedValueOnce({ data: { user: null }, error: Object.assign(new Error("upstream"), { status }) });
     await createClient();
-    expect(requestClientConfig().global).toBeUndefined();
+    expect(requestClientConfig().global?.headers?.Authorization).toBeUndefined();
     expect(logWarn).toHaveBeenCalledWith("bearer token check failed", expect.any(Error));
   });
 
@@ -135,7 +153,7 @@ describe("createClient — who the request is", () => {
     requestHeaders = { authorization: `Basic ${GOOD}` };
     await createClient();
     expect(getUser).not.toHaveBeenCalled();
-    expect(requestClientConfig().global).toBeUndefined();
+    expect(requestClientConfig().global?.headers?.Authorization).toBeUndefined();
   });
 });
 

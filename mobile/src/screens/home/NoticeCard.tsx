@@ -7,8 +7,14 @@ import { Text } from "@/ui/Text";
 
 import type { HomeNotice, HomeOpen } from "./groupHome";
 
-/** A date of a repeating event that was deleted or moved, with where it went. */
-export function NoticeCard({ notice, onOpen }: { notice: HomeNotice; onOpen: (open: HomeOpen) => void }) {
+/** A cancelled event or date, or one deleted or moved, with where it went. */
+export function NoticeCard<Open = HomeOpen>({
+  notice,
+  onOpen,
+}: {
+  notice: Pick<HomeNotice, "kind" | "title" | "detail"> & { open: Open };
+  onOpen: (open: Open) => void;
+}) {
   const stacked = useStacked();
   return (
     <Pressable
@@ -20,7 +26,7 @@ export function NoticeCard({ notice, onOpen }: { notice: HomeNotice; onOpen: (op
       testID={`home-notice-${notice.kind}`}
     >
       <Icon
-        name={notice.kind === "skipped" ? "calendarSkipped" : "location"}
+        name={notice.kind === "moved" ? "location" : "calendarSkipped"}
         size={24}
         tintColor={colors.marigoldText}
       />

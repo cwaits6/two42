@@ -49,7 +49,7 @@ function makeClient(results: Record<string, Result>) {
 const NOW = new Date("2026-10-09T12:00:00Z");
 
 async function loadOrFail(client: SupabaseClient<Database>, groups: ActiveGroup[]) {
-  const result = await loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", groups });
+  const result = await loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", removals: [], groups });
   if (!result) throw new Error("loadHomeCards reported a failed read");
   return result;
 }
@@ -87,7 +87,7 @@ describe("loadHomeCards", () => {
       prayer_wall: { data: [], error: null },
     });
 
-    await loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", groups: [A, B] });
+    await loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", removals: [], groups: [A, B] });
 
     for (const table of ["events", "announcements", "prayer_wall"]) {
       expect(eqs[table]).toContainEqual(["org_id", "org-1"]);
@@ -189,11 +189,45 @@ describe("loadHomeCards", () => {
       prayer_wall: { data: [], error: null },
     });
 
-    const result = await loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", groups: [A] });
+    const result = await loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", removals: [], groups: [A] });
 
     expect(result).toBeNull();
     expect(loggedLines(vi.mocked(console.log))).toEqual([
       expect.objectContaining({ what: "Home read failed", step: "announcements" }),
     ]);
+  });
+});
+
+describe("cancelled events", () => {
+  const potluck = {
+    ...event("potluck", "2026-10-12T18:00:00Z"),
+    title: "Potluck",
+    event_cancelled_at: "2026-10-08T12:00:00Z",
+    event_cancel_shown_until: "2026-11-05T12:00:00Z",
+  };
+  const load = (removals: { event_id: string; occurrence_date: string | null }[]) => {
+    const { client } = makeClient({
+      events: { data: [potluck, event("on", "2026-10-13T18:00:00Z")], error: null },
+      announcements: { data: [], error: null },
+      prayer_wall: { data: [], error: null },
+    });
+    return loadHomeCards(client, { orgId: "org-1", timeZone: "America/New_York", removals, groups: [A] });
+  };
+
+  it("puts a cancelled event in a notice, and off the card and This week", async () => {
+    const home = await load([]);
+    expect(home?.notices).toEqual([
+      expect.objectContaining({
+        kind: "cancelled",
+        title: "Potluck on Oct 12 is cancelled",
+        href: expect.stringContaining("/g/a/calendar/potluck"),
+      }),
+    ]);
+    expect(home?.cards[0].nextEvent?.id).toBe("on");
+    expect(home?.thisWeek.map((row) => row.event.id)).toEqual(["on"]);
+  });
+
+  it("leaves out what the reader removed", async () => {
+    expect((await load([{ event_id: "potluck", occurrence_date: null }]))?.notices).toEqual([]);
   });
 });

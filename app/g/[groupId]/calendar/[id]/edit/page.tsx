@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -13,19 +13,27 @@ import { EditEventForm } from "./EditEventForm";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getGroupSettings } from "@/lib/groups/settings";
 import { groupSharing } from "@/lib/calendar/sharing";
+import { dateState, isCancelledDate, type CancelTarget } from "@/lib/events/cancelled";
+import { nextComingDate } from "@/lib/events/comingDates";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { QUESTION_COLUMNS, questionsFrom, type QuestionRow } from "@/lib/events/questions";
 import { getMessagesOn } from "@/lib/messages/web";
 import { logError } from "@/lib/log";
+import { fetchAll } from "@/lib/supabase/fetchAll";
+import { dayKey, formatInZone } from "@/lib/time/zone";
+import type { CancelChoices } from "./CancelEventActions";
 
 export const generateMetadata = groupPageTitle("Edit event");
 
 export default async function EditEventPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ groupId: string; id: string }>;
+  searchParams: Promise<{ occurrence?: string }>;
 }) {
   const { groupId, id } = await params;
+  const { occurrence } = await searchParams;
   const group = await requireActiveGroup(groupId);
   if (!isUuid(id)) notFound();
   const access = await getEventAccess(group, id);
@@ -50,6 +58,13 @@ export default async function EditEventPage({
     );
   }
   if (!event) notFound();
+  const cancelling = await cancelChoices(supabase, group.id, event as Event, occurrence, timeZone);
+  if (cancelling === "deleted") notFound();
+  // Only a restore makes a cancelled event or date on again, and its page holds that.
+  if (cancelling === "cancelled") {
+    const query = occurrence ? `?occurrence=${encodeURIComponent(occurrence)}` : "";
+    redirect(groupPath(group.id, `/calendar/${id}${query}`));
+  }
 
   // The event row came through RLS, so its org_id is the caller's own. The
   // form still works without the group's settings: it follows them unnamed.
@@ -80,10 +95,56 @@ export default async function EditEventPage({
         coHosts={hosts && hosts.coHosts}
         questions={questions}
         canDelete={access.canDelete}
+        cancelChoices={cancelling}
         messagesOn={messagesOn}
       />
     </Suspense>
   );
+}
+
+/**
+ * What of the event a host can still cancel: with a date open, that date and every date; else the event.
+ * Only what hasn't started counts, by each date's own start. When the dates can't be read, both are
+ * offered and the database decides.
+ */
+async function cancelChoices(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  groupId: string,
+  event: Event,
+  occurrence: string | undefined,
+  timeZone: string,
+): Promise<CancelChoices | "cancelled" | "deleted"> {
+  const own = dateState(event, event.start_time);
+  if (own === "deleted" && event.series_id) return "deleted";
+  if (event.event_cancelled_at || isCancelledDate(own)) return "cancelled";
+
+  const eventId = event.series_id ?? event.id;
+  const repeats = !!event.series_id || !!event.recurrence_frequency;
+  const now = new Date();
+  const opened = event.series_id || !repeats ? event.start_time : occurrence && !isNaN(Date.parse(occurrence)) ? occurrence : null;
+  const date = dayKey(event.series_occurrence_date ?? opened ?? event.start_time, timeZone);
+  const dateLabel = formatInZone(opened ?? event.start_time, timeZone, { weekday: "long", month: "long", day: "numeric" });
+  const isComing = !!opened && Date.parse(opened) > now.getTime();
+  if (!repeats) return { eventId, date, dateLabel, targets: isComing ? ["event"] : [] };
+
+  const { data, error } = await fetchAll((from, to) =>
+    supabase
+      .from("events")
+      .select("*")
+      .eq("group_id", groupId)
+      .or(`id.eq.${eventId},series_id.eq.${eventId}`)
+      .order("id")
+      .range(from, to),
+  );
+  if (error) logError("Failed to load the event's dates", error, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
+  const rows = (data ?? []) as Event[];
+  const held = rows.filter((e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === date);
+  if (!event.series_id && opened && !held.some((e) => !e.is_cancelled) && held.some((e) => e.date_cancelled_at)) return "cancelled";
+  const targets: CancelTarget[] = [
+    ...(isComing ? (["date"] as const) : []),
+    ...(error || nextComingDate(rows, timeZone, now) ? (["series"] as const) : []),
+  ];
+  return { eventId, date, dateLabel, targets };
 }
 
 /** Null when either read failed: a form that can't tell what is answered would offer changes the save refuses. */

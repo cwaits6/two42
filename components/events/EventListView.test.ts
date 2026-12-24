@@ -327,3 +327,24 @@ describe("EventListView quick Going", () => {
     expect((await forms(null)).every(Boolean)).toBe(true);
   });
 });
+
+describe("EventListView with a cancelled date", () => {
+  it("marks the card and leaves only the way to its page", async () => {
+    const cancelled = {
+      ...dates[1],
+      id: "x1",
+      series_id: SUNDAYS.id,
+      series_occurrence_date: dates[1].start_time,
+      recurrence_frequency: null,
+      is_cancelled: true,
+      date_cancelled_at: "2031-10-01T00:00:00Z",
+      event_cancelled_at: null,
+    } as Event;
+    const { container, cards } = await mount([], [dates[0], cancelled]);
+
+    expect(container.textContent?.match(/Cancelled/g)).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
+    expect(notesAdded).toHaveLength(1);
+    expect(container.querySelector(`a[href*="x1"]`)).not.toBeNull();
+  });
+});

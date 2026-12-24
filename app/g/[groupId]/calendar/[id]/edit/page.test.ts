@@ -5,7 +5,21 @@ import { renderToStaticMarkup } from "react-dom/server";
 type Result = { data: unknown; error: { code: string; message: string } | null };
 
 const FAILED: Result = { data: null, error: { code: "57014", message: "canceling statement" } };
-const EVENT = { id: "00000000-0000-4000-8000-000000000001", org_id: "o1", group_id: "g1", series_id: null as string | null };
+const EVENT = {
+  id: "00000000-0000-4000-8000-000000000001",
+  org_id: "o1",
+  group_id: "g1",
+  series_id: null as string | null,
+  series_occurrence_date: null as string | null,
+  start_time: "2099-03-01T14:00:00Z",
+  end_time: null,
+  recurrence_frequency: null as string | null,
+  recurrence_interval: 1,
+  recurrence_end_mode: "never",
+  is_cancelled: false,
+  date_cancelled_at: null as string | null,
+  event_cancelled_at: null as string | null,
+};
 
 let event: typeof EVENT;
 let asked: Result;
@@ -13,6 +27,8 @@ let answered: Result;
 /** Each read of the questions: the table or function, and what it was asked for. */
 let reads: [string, unknown][];
 let form: Record<string, unknown> | null;
+/** The event's own row and its dates'. */
+let dates: (typeof EVENT)[];
 
 function from(table: string) {
   const chain = {
@@ -21,6 +37,9 @@ function from(table: string) {
       if (table === "event_questions") reads.push([table, { [column]: value }]);
       return chain;
     },
+    or: () => chain,
+    order: () => chain,
+    range: async (from: number) => ({ data: from > 0 ? [] : dates, error: null }),
     maybeSingle: async () => ({ data: event, error: null }),
     then: (resolve: (r: Result) => unknown) => resolve(asked),
   };
@@ -35,6 +54,9 @@ async function rpc(fn: string, args: unknown) {
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("notFound");
+  },
+  redirect: (path: string) => {
+    throw new Error(`redirect ${path}`);
   },
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from, rpc }) }));
@@ -55,8 +77,11 @@ vi.mock("./EditEventForm", () => ({
 
 const { default: EditEventPage } = await import("./page");
 
-async function render() {
-  const element = (await EditEventPage({ params: Promise.resolve({ groupId: "g1", id: event.id }) })) as ReactElement;
+async function render(occurrence?: string) {
+  const element = (await EditEventPage({
+    params: Promise.resolve({ groupId: "g1", id: event.id }),
+    searchParams: Promise.resolve(occurrence ? { occurrence } : {}),
+  })) as ReactElement;
   return renderToStaticMarkup(element);
 }
 
@@ -64,6 +89,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   event = { ...EVENT };
   reads = [];
+  dates = [];
   form = null;
   asked = {
     data: [
@@ -115,5 +141,59 @@ describe("the questions the edit form gets", () => {
     expect(await render()).toContain("edit form");
     expect(form?.questions).toBeNull();
     expect(reads).toEqual([]);
+  });
+});
+
+describe("what the edit page can cancel", () => {
+  const SERIES = { ...EVENT, recurrence_frequency: "weekly" };
+  const NEXT = "2099-03-08T13:00:00.000Z";
+  const moved = {
+    ...EVENT,
+    id: "00000000-0000-4000-8000-000000000003",
+    series_id: EVENT.id,
+    series_occurrence_date: NEXT,
+    start_time: "2099-03-09T22:00:00Z",
+  };
+  const choices = () => form?.cancelChoices as { eventId: string; date: string; dateLabel: string; targets: string[] };
+
+  it("is the event alone for an event with one date, until it starts", async () => {
+    await render();
+    expect(choices().targets).toEqual(["event"]);
+    event = { ...EVENT, start_time: "2020-01-01T14:00:00Z" };
+    await render();
+    expect(choices().targets).toEqual([]);
+  });
+
+  it("is the date and the event from a date, and the event alone without one", async () => {
+    event = SERIES;
+    dates = [SERIES];
+    await render(NEXT);
+    expect(choices()).toEqual({ eventId: EVENT.id, date: "2099-03-08", dateLabel: "Sunday, March 8", targets: ["date", "series"] });
+    await render();
+    expect(choices().targets).toEqual(["series"]);
+    await render("2020-01-05T14:00:00Z");
+    expect(choices().targets).toEqual(["series"]);
+  });
+
+  it("names a date edited on its own by its series day, and says its own", async () => {
+    event = moved;
+    dates = [SERIES, moved];
+    await render();
+    expect(choices()).toEqual({ eventId: EVENT.id, date: "2099-03-08", dateLabel: "Monday, March 9", targets: ["date", "series"] });
+  });
+
+  it("opens the page of a cancelled event or date instead", async () => {
+    event = { ...EVENT, event_cancelled_at: "2026-01-01T00:00:00Z" };
+    await expect(render()).rejects.toThrow(`redirect /g/g1/calendar/${EVENT.id}`);
+    event = { ...moved, is_cancelled: true, date_cancelled_at: "2026-01-01T00:00:00Z" };
+    await expect(render()).rejects.toThrow(`redirect /g/g1/calendar/${moved.id}`);
+    dates = [SERIES, event];
+    event = SERIES;
+    await expect(render(NEXT)).rejects.toThrow(`redirect /g/g1/calendar/${EVENT.id}?occurrence=${encodeURIComponent(NEXT)}`);
+  });
+
+  it("finds no deleted date to edit", async () => {
+    event = { ...moved, is_cancelled: true };
+    await expect(render()).rejects.toThrow("notFound");
   });
 });

@@ -40,6 +40,8 @@ const event = (id: string, hoursAhead: number, rest: Partial<ReminderEventRow> =
   series_id: null,
   series_occurrence_date: null,
   is_cancelled: false,
+  date_cancelled_at: null,
+  cancel_placeholder: false,
   reminder_days_before: 1,
   ...rest,
 });
@@ -73,10 +75,13 @@ interface FakeOptions {
   failSettle?: boolean;
   /** Events deleted after their claim: a settle matches none of their rows. */
   deletedEvents?: string[];
+  /** Per event id, what each check of the date answers in turn; on once they run out. */
+  dateOn?: Record<string, Array<boolean | Error>>;
 }
 
 function fakeClient(options: FakeOptions = {}) {
   const queries: Recorded[] = [];
+  const checks = new Map(Object.entries(options.dateOn ?? {}).map(([id, answers]) => [id, [...answers]]));
   const claims = new Map(Object.entries(options.claims ?? {}).map(([id, calls]) => [id, [...calls]]));
 
   function from(table: string) {
@@ -131,6 +136,12 @@ function fakeClient(options: FakeOptions = {}) {
     from,
     rpc(fn: string, args: Record<string, unknown>) {
       queries.push({ rpc: fn, args, filters: [] });
+      if (fn === "event_date_is_on") {
+        const on = checks.get(args._event_id as string)?.shift() ?? true;
+        return Promise.resolve(
+          on instanceof Error ? { data: null, error: { message: on.message } } : { data: on, error: null },
+        );
+      }
       const next = claims.get(args._event_id as string)?.shift() ?? [];
       return Promise.resolve(
         next instanceof Error ? { data: null, error: { message: next.message } } : { data: next, error: null },
@@ -460,4 +471,80 @@ Deno.test("a reminder notification opens a date edited on its own, or else the e
     body: "Tuesday, November 10 at 7:00 PM",
     data: { kind: "event_reminder", groupId: "g1", eventId: "edited-date" },
   });
+});
+
+Deno.test("a date cancelled between the claim and the send mails and pushes nobody, and releases everyone", async () => {
+  const { client, queries } = fakeClient({
+    events: { o: [event("e", 3), event("f", 4)] },
+    claims: { e: [[claim("ann"), claim("bob")]], f: [[claim("cy")]] },
+    dateOn: { e: [false] },
+  });
+  const { deps: d, mailed, pushed } = deps();
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals(mailed.map((m) => m.profileId), ["cy"], "the next date still goes out");
+  assertEquals(pushed.flat(), ["o:f:cy"]);
+  assertEquals(settles(queries)[0], {
+    values: { claimed_at: null },
+    filters: ["org_id=o", "event_id=e", "occurrence_date=2026-11-05", 'profile_id in ["ann","bob"]'],
+  });
+  assertEquals([summary.emailsSent, summary.emailsFailed, summary.failedItems.length], [1, 0, 0]);
+  assertEquals(queries.find((q) => q.rpc === "event_date_is_on")!.args, {
+    _org_id: "o",
+    _event_id: "e",
+    _occurrence_date: "2026-11-05",
+  });
+});
+
+Deno.test("a cancel part way through stops the rest, and nobody is pushed", async () => {
+  const { client, queries } = fakeClient({
+    events: { o: [event("e", 3)] },
+    claims: { e: [[claim("ann"), claim("bob"), claim("cy")]] },
+    dateOn: { e: [true, false, false] },
+  });
+  const { deps: d, mailed, pushed } = deps();
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(mailed.map((m) => m.profileId), ["ann"]);
+  assertEquals(pushed.flat(), []);
+  assertEquals(settles(queries).map((s) => [s.values, s.filters.at(-1)]), [
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    [{ claimed_at: null }, 'profile_id in ["bob","cy"]'],
+  ]);
+});
+
+Deno.test("a cancel after the last email stops the push", async () => {
+  const { client } = fakeClient({
+    events: { o: [event("e", 3)] },
+    claims: { e: [[claim("ann")]] },
+    dateOn: { e: [true, false] },
+  });
+  const { deps: d, mailed, pushed } = deps();
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals([mailed.length, pushed.flat().length, summary.failedItems.length], [1, 0, 0]);
+});
+
+Deno.test("a check that fails sends nothing, releases the claim and is reported once", async () => {
+  const { client, queries } = fakeClient({
+    events: { o: [event("e", 3)] },
+    claims: { e: [[claim("ann"), claim("bob")]] },
+    dateOn: { e: [new Error("down")] },
+  });
+  const { deps: d, mailed, pushed } = deps();
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals([mailed.length, pushed.flat().length], [0, 0]);
+  assertEquals(settles(queries).map((s) => [s.values, s.filters.at(-1)]), [
+    [{ claimed_at: null }, 'profile_id in ["ann","bob"]'],
+  ]);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "event_date_is_on failed: down" }]);
+});
+
+Deno.test("a check that fails before the push keeps it off the phones and is reported", async () => {
+  const { client } = fakeClient({
+    events: { o: [event("e", 3)] },
+    claims: { e: [[claim("ann")]] },
+    dateOn: { e: [true, new Error("down")] },
+  });
+  const { deps: d, pushed } = deps();
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed.flat(), []);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: event_date_is_on failed: down" }]);
 });
