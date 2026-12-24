@@ -104,7 +104,7 @@ comment on column public.event_message_readers.is_own is
 comment on column public.event_message_readers.about is
   'The people of their household without an account whom the message is about.';
 comment on column public.event_message_readers.state is
-  'pushing is set just before the push goes out, so a send that stops there is never pushed again and counts as unconfirmed. failed means nothing reached them; they cannot read the message.';
+  'pushing is set just before a push or an email goes out, so a send that stops there is never repeated and counts as unconfirmed. failed means nothing reached them; they cannot read the message.';
 
 alter table public.event_message_readers enable row level security;
 revoke all on public.event_message_readers from anon, authenticated;
@@ -223,6 +223,23 @@ create function public.events_message_dates() returns trigger
   language plpgsql security definer set search_path = ''
 as $$
 begin
+  if tg_op = 'DELETE' then
+    -- The row kept its day while the other dates may have moved, so its
+    -- messages take that day's position. Nothing matches when the series goes too.
+    update public.event_messages m
+       set date_event_id = null, step = n.step, lost_on = case when n.step is null then n.day end
+      from (
+        select d.day, public.event_step_of(old.series_id, d.day) as step
+        from (
+          select (coalesce(old.series_occurrence_date, old.start_time) at time zone o.timezone)::date as day
+          from public.events e
+          join public.organizations o on o.id = e.org_id
+          where e.id = old.series_id and e.org_id = old.org_id
+        ) d
+      ) n
+     where m.org_id = old.org_id and m.date_event_id = old.id;
+    return old;
+  end if;
   update public.event_messages m
      set date_event_id = new.id
    where m.org_id = new.org_id and m.event_id = new.series_id
@@ -232,11 +249,16 @@ end;
 $$;
 
 comment on function public.events_message_dates() is
-  'Trigger: when a date gets a row of its own, because it was edited, cancelled or deleted on its own, its messages stay with that row. When the row goes, as a restore may do, they are on the date by their position again. SECURITY DEFINER because no client role writes event_messages. Tenant anchor: the new events row''s own org_id.';
+  'Trigger: when a date gets a row of its own, because it was edited, cancelled or deleted on its own, its messages stay with that row. When the row goes, as a restore may do, they stay on its day. SECURITY DEFINER because no client role writes event_messages. Tenant anchor: the changed events row''s own org_id.';
 
 create trigger events_message_dates
   after insert on public.events
   for each row when (new.series_id is not null and new.series_step is not null)
+  execute function public.events_message_dates();
+
+create trigger events_message_dates_gone
+  before delete on public.events
+  for each row when (old.series_id is not null)
   execute function public.events_message_dates();
 
 create function public.events_message_steps() returns trigger
@@ -463,9 +485,9 @@ as $$
   where not c.has_login
     and not exists (select 1 from reached r where r.can_reach and c.profile_id = any (r.about))
     -- The sender knows about their own household.
-    and c.family_id is distinct from (
+    and (c.family_id is null or c.family_id is distinct from (
       select s.family_id from public.profiles s
-      where s.id = _sender_id and s.org_id = t.org_id and s.family_id is not null);
+      where s.id = _sender_id and s.org_id = t.org_id));
 $$;
 
 comment on function public.event_message_audience(uuid, date, text, uuid) is

@@ -9,7 +9,7 @@ import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
-import { useMessageSent } from "./messageSent";
+import { sentDate, useMessageSent } from "./messageSent";
 
 /** Opens the form a host writes to the people of one date with, and says how the last send went. */
 export function SendMessageButton({
@@ -26,7 +26,7 @@ export function SendMessageButton({
 }) {
   const router = useRouter();
   const [result, setResult] = useState<MessageResult | null>(null);
-  useMessageSent(eventRootId(event), date, (sent) => {
+  useMessageSent(eventRootId(event), sentDate(event, date), (sent) => {
     setResult(sent);
     onSent?.();
   });

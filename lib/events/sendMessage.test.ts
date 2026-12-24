@@ -19,6 +19,8 @@ let readers: Person[];
 let states: Map<string, string>;
 let phonesFail: boolean;
 let marksFail: boolean;
+/** The states that can't be recorded, and how many more writes of each fail. */
+let failing: Map<string, number>;
 let stored: { created_at: string; finished_at: string | null; people: number | null; waiting: number | null; missed: number | null } | null;
 let finishes: number;
 let orgs: Set<unknown>;
@@ -36,7 +38,9 @@ const service = {
     orgs.add(args._org_id);
     if (fn === "event_message_outbox") return page(readers);
     if (fn === "event_message_mark") {
-      if (marksFail) return Promise.resolve({ error: { code: "57014" } });
+      const left = failing.get(args._state as string) ?? 0;
+      if (left > 0) failing.set(args._state as string, left - 1);
+      if (marksFail || left > 0) return Promise.resolve({ error: { code: "57014" } });
       for (const id of args._reader_ids as string[]) states.set(id, args._state as string);
       return Promise.resolve({ error: null });
     }
@@ -214,6 +218,7 @@ const refuse = () => ({ name: "validation_error", statusCode: 422, message: "no"
 beforeEach(() => {
   phonesFail = false;
   marksFail = false;
+  failing = new Map();
   finishes = 0;
   stored = null;
   orgs = new Set();
@@ -296,7 +301,8 @@ describe("push first", () => {
     const unread = await run([reader("ann", { can_push: true })]);
     expect([unread.pushedTo, unread.emailedTo]).toEqual([[], ["ann"]]);
     phonesFail = false;
-    marksFail = true;
+    // Both tries of the write before the push.
+    failing = new Map([["pushing", 2]]);
     const unmarked = await run([reader("ann", { can_push: true })]);
     expect([unmarked.pushedTo, unmarked.emailedTo]).toEqual([[], ["ann"]]);
   });
@@ -359,6 +365,20 @@ describe("a send that does not go well", () => {
   it("counts the people whose email failed", async () => {
     const sent = await run([reader("ann"), reader("ben")], { email: (to) => (to.startsWith("ann") ? refuse() : null) });
     expect(sent.result).toEqual({ sent: 1, waiting: 0, missed: 1 });
+  });
+
+  it("keeps the message when an email went out and could not be recorded", async () => {
+    failing = new Map([["emailed", 2]]);
+    const sent = await run([reader("ann")]);
+    expect(sent.emailedTo).toEqual(["ann"]);
+    expect(sent.state("ann")).toBe("pushing");
+    expect(sent.result).toEqual({ sent: 0, waiting: 0, missed: 1 });
+  });
+
+  it("emails nobody whose attempt can't be recorded first", async () => {
+    marksFail = true;
+    const sent = await run([reader("ann")]);
+    expect([sent.emailedTo, sent.result]).toEqual([[], null]);
   });
 
   it("stops at the deadline, and counts who was not handled", async () => {

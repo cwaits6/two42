@@ -28,6 +28,8 @@ export interface SendDeps {
   gate?: { until: number };
   /** Resend sends one email per key within 24 hours; set it when two requests may send the same email. */
   idempotencyKey?: string;
+  /** When (epoch ms) the caller's request runs out: no wait or answer is awaited past it. */
+  until?: number;
 }
 
 export interface SendResult {
@@ -39,6 +41,21 @@ export interface SendResult {
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const instanceGate = { until: 0 };
+
+/** The error for an email Resend had not answered about by `until`, which it may still send. */
+export const OUT_OF_TIME: ErrorResponse = { name: "application_error", message: "No time left to hear from Resend", statusCode: null };
+
+async function within<T>(answer: Promise<T>, ms: number): Promise<T | { error: ErrorResponse; headers: null }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<{ error: ErrorResponse; headers: null }>((resolve) => {
+    timer = setTimeout(() => resolve({ error: OUT_OF_TIME, headers: null }), ms);
+  });
+  try {
+    return await Promise.race([answer, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Sends one email. With `queue`, an email over Resend's quota is kept for
@@ -71,7 +88,8 @@ export async function sendEmail(
   const sleep = opts.sleep ?? pause;
   const idempotencyKey = opts.idempotencyKey ?? randomUUID();
   for (let attempt = 1; ; attempt++) {
-    const { error, headers } = await emails.send(payload, { idempotencyKey });
+    const answer = emails.send(payload, { idempotencyKey });
+    const { error, headers } = await (opts.until === undefined ? answer : within(answer, opts.until - now().getTime()));
     if (!error) return { error: null };
     if (isQuotaError(error.name)) {
       gate.until = nextQuotaReset(now()).getTime();
@@ -82,7 +100,7 @@ export async function sendEmail(
       name: error.name,
       retryAfter: headers?.["retry-after"] ?? null,
     });
-    if (wait === null) return { error };
+    if (wait === null || (opts.until !== undefined && now().getTime() + wait >= opts.until)) return { error };
     await sleep(wait);
   }
 }

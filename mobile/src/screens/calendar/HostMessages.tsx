@@ -11,7 +11,7 @@ import { Card } from "@/ui/Card";
 import { Failed } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-import { useMessageSent } from "./messageSent";
+import { sentDate, useMessageSent } from "./messageSent";
 
 /** "Sent messages" for a host, or "Messages from hosts" for someone they were sent to; nothing without any. */
 export function HostMessages({ event, date, isHost }: { event: Event; date: string; isHost: boolean }) {
@@ -21,7 +21,7 @@ export function HostMessages({ event, date, isHost }: { event: Event; date: stri
     [event.id, date, isHost],
     "/g/[groupId]/calendar/[id]",
   );
-  useMessageSent(eventRootId(event), date, refresh);
+  useMessageSent(eventRootId(event), sentDate(event, date), refresh);
 
   if (state.status === "failed") {
     return <Failed what={isHost ? "sent messages" : "messages from hosts"} reference={state.reference} onRetry={reload} />;

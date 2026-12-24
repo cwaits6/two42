@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { EventMessages } from "@/lib/events/hostMessagesRead";
 import { HostMessages } from "./HostMessages";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 const SENDER = { first_name: "Leah", last_name: "Park", preferred_name: null, suffix: null };
-const AT = `${new Date().getUTCFullYear()}-06-11T19:05:00Z`;
+const AT = "2026-06-11T19:05:00Z";
+// A time shows its year only when it is not the current one.
+beforeAll(() => {
+  vi.setSystemTime(new Date("2026-07-01T12:00:00Z"));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 function render(messages: EventMessages) {
   const el = document.createElement("div");

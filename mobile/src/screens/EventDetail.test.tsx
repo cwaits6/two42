@@ -152,6 +152,13 @@ describe("messages from hosts", () => {
     expect(screen.getByTestId("event-message-result")).toHaveTextContent("Sent to 8 people.");
   });
 
+  it("shows the result on an event that does not repeat, moved while the form was open", async () => {
+    readEvent.mockResolvedValue(forHost());
+    await show();
+    await act(async () => publishMessageSent({ rootId: "potluck", date: "", result: { sent: 8, waiting: 0, missed: 0 } }));
+    expect(screen.getByTestId("event-message-result")).toHaveTextContent("Sent to 8 people.");
+  });
+
   it("keeps the button when the replies couldn't be read, and says when the messages couldn't", async () => {
     readEvent.mockResolvedValue(forHost({ replies: "unavailable" }));
     eventMessages.mockRejectedValue(new Error("offline"));

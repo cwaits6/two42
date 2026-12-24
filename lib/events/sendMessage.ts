@@ -7,7 +7,7 @@ import { forLine, MESSAGE_PARAM, messageDate, pushBody, type MessageResult } fro
 import { groupPath } from "@/lib/groups/active";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { sendHostMessageEmail } from "@/lib/email/hostMessage";
-import type { SendDeps } from "@/lib/email/send";
+import { OUT_OF_TIME, type SendDeps } from "@/lib/email/send";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -55,6 +55,8 @@ interface Reader {
 type Finished = { is_sent?: boolean; people: number; waiting: number; missed: number };
 
 const EMAILS_AT_ONCE = 4;
+/** How far past the deadline an email already started may run; finish() and the answer need the rest. */
+const EMAIL_GRACE_MS = 5_000;
 /** A send still running after this long was cut off; event_messages_sent() counts it the same way. */
 const CUT_OFF_MS = 2 * 60 * 1000;
 const POLL_MS = 1000;
@@ -143,6 +145,8 @@ async function deliver(started: StartedMessage, run: SendRun): Promise<void> {
   const idsOf = (some: PushNotice[]) => some.map((notice) => notice.profileId);
 
   let toEmail = readers.filter((r) => !r.can_push);
+  /** Readers with a push in doubt, who stay so if their email fails too. */
+  const doubted = new Set<string>();
   // Marked before the push, so one that is cut off is in doubt and never sent again.
   if (await mark(orgId, messageId, idsOf(notices), "pushing")) {
     try {
@@ -151,6 +155,7 @@ async function deliver(started: StartedMessage, run: SendRun): Promise<void> {
       const refused = by("refused", "gone", "no_phone", "unsent");
       await mark(orgId, messageId, idsOf(by("reached")), "pushed");
       await mark(orgId, messageId, idsOf(refused), "due");
+      for (const id of idsOf(by("unknown"))) doubted.add(id);
       toEmail = [...toEmail, ...[...refused, ...by("unknown")].map((notice) => noticeOf.get(notice)!)];
     } catch (err) {
       // The phones could not be read, so nothing was pushed.
@@ -171,10 +176,13 @@ async function deliver(started: StartedMessage, run: SendRun): Promise<void> {
   const endsAt = new Date(started.endsAt);
   const expiresAt = endsAt.getTime() > now() ? endsAt : undefined;
 
-  const emailAll = async (some: Reader[]) => {
+  // An email is marked "pushing" first, so one whose result is never recorded stays readable.
+  const emailAll = async (some: Reader[], inDoubt: Set<string>) => {
     const waiting = some.filter((r) => r.can_email && r.email);
     const worker = async () => {
       for (let reader = waiting.shift(); reader && !late(); reader = waiting.shift()) {
+        const id = reader.reader_id;
+        if (!(await mark(orgId, messageId, [id], "pushing"))) continue;
         try {
           const queued = await sendHostMessageEmail(
             {
@@ -189,18 +197,19 @@ async function deliver(started: StartedMessage, run: SendRun): Promise<void> {
               eventUrl,
               branding,
             },
-            { orgId, messageId, readerId: reader.reader_id, expiresAt },
-            run.email,
+            { orgId, messageId, readerId: id, expiresAt },
+            { ...run.email, until: run.deadline + EMAIL_GRACE_MS },
           );
-          await mark(orgId, messageId, [reader.reader_id], queued ? "queued" : "emailed");
+          await mark(orgId, messageId, [id], queued ? "queued" : "emailed");
         } catch (err) {
-          logError("Failed to email a host's message", err, { ids: { ...ids, reader: reader.reader_id } });
+          logError("Failed to email a host's message", err, { ids: { ...ids, reader: id } });
+          if (err !== OUT_OF_TIME && !inDoubt.has(id)) await mark(orgId, messageId, [id], "due");
         }
       }
     };
     await Promise.all(Array.from({ length: EMAILS_AT_ONCE }, worker));
   };
-  await emailAll(toEmail);
+  await emailAll(toEmail, doubted);
 
   if (notices.length === 0) return;
   // A push the service first took and has since refused did not arrive either.
@@ -209,7 +218,10 @@ async function deliver(started: StartedMessage, run: SendRun): Promise<void> {
   const inDoubt = undelivered.filter(({ outcome }) => outcome === "unknown").map(({ notice }) => notice);
   await mark(orgId, messageId, idsOf(refusedLate), "due");
   await mark(orgId, messageId, idsOf(inDoubt), "pushing");
-  await emailAll([...refusedLate, ...inDoubt].map((notice) => noticeOf.get(notice)!));
+  await emailAll(
+    [...refusedLate, ...inDoubt].map((notice) => noticeOf.get(notice)!),
+    new Set(idsOf(inDoubt)),
+  );
 }
 
 /** Sends the message to everyone it was stored for. Null when the send failed for all of them. */

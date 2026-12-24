@@ -512,6 +512,15 @@ select is((select count(*)::int from public.events where series_id = pg_temp.id(
 select is(pg_temp.sent('pat', 'off', pg_temp.day(1)) || '|' || pg_temp.got('sol', 'off', pg_temp.day(1)), 'before, during|before, during', 'and both messages are still listed');
 select is(pg_temp.place('sol', pg_temp.id(m)::text), pg_temp.id('off') || ' ' || pg_temp.day(1), 'with links that open it') from unnest(array['c1', 'c2']) m;
 
+-- Restored after every date moved a week on: the date never moved, so neither do its messages.
+do $$ begin perform pg_temp.event('later', 'weekly', 4); end $$;
+select set_config('hm.l1', pg_temp.send('lee', 'later', 'everyone', 'stays', pg_temp.day(1)), true);
+select pg_temp.cancelling('event_cancel', 'later', pg_temp.day(1));
+select pg_temp.move('later', pg_temp.day(1));
+select is(pg_temp.cancelling('event_restore', 'later', pg_temp.day(1)), 'done', 'a date cancelled before every date moved is restored');
+select is(pg_temp.sent('pat', 'later', pg_temp.day(1)) || '|' || pg_temp.sent('pat', 'later', pg_temp.day(2)), 'stays|',
+  'its message stays on its day');
+
 -- Cancelled, then every date moved onto the cancelled day.
 select pg_temp.cancelling('event_cancel', 'off', pg_temp.day(1));
 select set_config('hm.c3', pg_temp.send('lee', 'off', 'everyone', 'first', pg_temp.day(0)), true);

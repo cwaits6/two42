@@ -40,7 +40,7 @@ import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-import { publishMessageSent } from "./messageSent";
+import { publishMessageSent, sentDate } from "./messageSent";
 
 /** Send a message to the people of one date. The web app sends it, by notification first. */
 export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: string; eventId: string; occurrence: string | null }) {
@@ -115,7 +115,7 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
       setCount(outcome.count);
       return;
     }
-    publishMessageSent({ rootId: eventRootId(event), date, result: outcome.result });
+    publishMessageSent({ rootId: eventRootId(event), date: sentDate(event, date), result: outcome.result });
     router.back();
   }
 

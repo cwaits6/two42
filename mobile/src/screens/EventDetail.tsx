@@ -37,6 +37,7 @@ import { HostMessages } from "./calendar/HostMessages";
 import { withHouseholdReply } from "./calendar/householdReplies";
 import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
 import type { SavedForm } from "./calendar/useAnswerDraft";
+import { sentDate } from "./calendar/messageSent";
 import { SendMessageButton } from "./calendar/SendMessageButton";
 import { useCancelAction } from "./calendar/useCancelAction";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
@@ -266,7 +267,7 @@ function EventDate({
   const { date } = replyKey(event, zone);
   const sendMessage =
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
-      <SendMessageButton key={`${eventRootId(event)}|${date}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
+      <SendMessageButton key={`${eventRootId(event)}|${sentDate(event, date)}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
     ) : null;
   const options = cancelOptions(event, detail.hasDateToCome, shownDate, now);
   const manageEvent = (placement: "header" | "inline") => (
