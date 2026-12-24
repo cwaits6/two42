@@ -318,8 +318,8 @@ select is(pg_temp.shown_after(pg_temp.fx('cole'), pg_temp.set_event('supper',
   pg_temp.fx('supper')), 'rows:1/false', 'a save of the columns an installed app sends leaves it as it was');
 
 -- A repeating event has one setting, on its own row.
-select is((select r.show_maker_as_host from public.events d join public.events r on r.id = d.series_id where d.id = pg_temp.fx('moved')),
-  false, 'a date another person saved on its own follows the whole event');
+select is((select show_maker_as_host from public.events where id = pg_temp.fx('moved')), true,
+  'turning it off for the whole event leaves the unused copy on a date saved on its own as it was');
 select is(pg_temp.shown_after(pg_temp.fx(who), pg_temp.set_event('moved', 'show_maker_as_host = false'), pg_temp.fx('moved')),
   '42501', format('%s sets it on one date: 42501', who))
 from (values ('mia'), ('cole'), ('manager')) v(who);

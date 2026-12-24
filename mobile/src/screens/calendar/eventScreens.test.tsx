@@ -1230,6 +1230,18 @@ describe("Show me as a host", () => {
     expect(jest.mocked(backend.saveEvent).mock.calls[1][3]).toMatchObject({ show_maker_as_host: false });
   });
 
+  it("sends the switch as it stands after a save that carried it failed, since that one may have landed", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...mine, id: "e1", recurrence_frequency: null } as EditableEvent);
+    jest.mocked(backend.saveEvent).mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
+    await open(member, { groupId: "g1", eventId: "e1" });
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).toMatchObject({ show_maker_as_host: false });
+    await fireEvent(field()!, "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.saveEvent).mock.calls[1][3]).toMatchObject({ show_maker_as_host: true });
+  });
+
   it("says, when only the switch changed from a date, that it is saved only for every date, and This date only leaves it", async () => {
     jest.mocked(backend.eventForEdit).mockResolvedValue(mine);
     const sheet = chooseFromSheet("This date only");

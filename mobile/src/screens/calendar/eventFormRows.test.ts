@@ -383,6 +383,9 @@ describe("Show me as a host", () => {
     expect(save(true, false)).toMatchObject({ show_maker_as_host: true });
     expect(save(true, true)).not.toHaveProperty("show_maker_as_host");
     expect(save(false, false)).not.toHaveProperty("show_maker_as_host");
+    // A failed save that carried it may have landed, so the next one sends the switch as it stands.
+    expect(eventUpdate(series, values, loaded, ZONE, false, null, false, true, true)).toMatchObject({ show_maker_as_host: true });
+    expect(eventUpdate(series, values, loaded, ZONE, false, null, false, null, true)).not.toHaveProperty("show_maker_as_host");
     // Anyone else's save, and one made as an installed app makes it, leaves it out.
     expect(save(false, null)).not.toHaveProperty("show_maker_as_host");
     expect(eventUpdate(series, values, loaded, ZONE, false)).not.toHaveProperty("show_maker_as_host");

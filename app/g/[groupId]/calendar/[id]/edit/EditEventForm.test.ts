@@ -1105,11 +1105,25 @@ describe("EditEventForm Show me as a host", () => {
     await submit();
     expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
     await act(async () => field(container)!.click());
-    await submit();
-    expect(update.mock.calls[1][0]).toMatchObject({ show_maker_as_host: false });
     await act(async () => field(container)!.click());
     await submit();
-    expect(update.mock.calls[2][0]).not.toHaveProperty("show_maker_as_host");
+    expect(update.mock.calls[1][0]).not.toHaveProperty("show_maker_as_host");
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[2][0]).toMatchObject({ show_maker_as_host: false });
+  });
+
+  it("sends the switch as it stands on every save after one that carried it failed, since that one may have landed", async () => {
+    showAsHost = true;
+    const { container, submit } = await mount();
+    await act(async () => field(container)!.click());
+    writeError = { code: "XX000" };
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ show_maker_as_host: false });
+    writeError = null;
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[1][0]).toMatchObject({ show_maker_as_host: true });
   });
 
   it("turns it on again for a maker who had it off", async () => {

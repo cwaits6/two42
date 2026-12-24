@@ -200,6 +200,8 @@ export function EditEventForm({
   const [unsure, setUnsure] = useState(false);
   // The same for the event itself: a time or place a failed save sent may be stored all the same.
   const [sent, setSent] = useState<SentFacts>([]);
+  // And for the maker's choice: once a failed save sent it, every later save sends the switch as it stands.
+  const [hostSent, setHostSent] = useState(false);
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(event.ask_food_needs ?? false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   // A refused save means the questions changed since they were read, so the
@@ -388,7 +390,7 @@ export function EditEventForm({
                 ...spotColumns(spots, spotForm),
                 ask_food_needs: asksFoodNeeds,
                 // Sent only by the person it is about, and only when they changed it.
-                ...(loadedShowAsHost !== null && showAsHost !== loadedShowAsHost
+                ...(loadedShowAsHost !== null && (hostSent || showAsHost !== loadedShowAsHost)
                   ? { show_maker_as_host: showAsHost }
                   : {}),
               }),
@@ -422,6 +424,7 @@ export function EditEventForm({
 
     let missed = false;
     setSent((held) => sentFacts(held, save.change));
+    if ("show_maker_as_host" in save.change) setHostSent(true);
     if (tell) {
       const done = await actAndTell({ action: "change", eventId, date: save.date, change: save.change }, tell);
       if (!done.ok) return failed(done.code);

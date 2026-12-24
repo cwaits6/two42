@@ -259,6 +259,8 @@ function EventFormBody({
   const [failure, setFailure] = useState<string | null>(null);
   // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
   const [sent, setSent] = useState<SentFacts>([]);
+  // The same for the maker's choice of whether they show as a host.
+  const [hostSent, setHostSent] = useState(false);
   const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
@@ -381,6 +383,12 @@ function EventFormBody({
     );
   }
 
+  /** Keeps what a failed save sent, so the next save sends it again. */
+  function holdSent(ok: boolean, change: EventUpdate) {
+    setSent((held) => (ok ? [] : sentFacts(held, change)));
+    setHostSent((held) => !ok && (held || "show_maker_as_host" in change));
+  }
+
   /** Saves a checked form, first asking whether to tell people when it moves the event or its place and there is someone to tell. */
   async function submit(plan: Plan) {
     if (!event) return;
@@ -391,7 +399,7 @@ function EventFormBody({
     if (!(sent.length > 0 || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
       const refusal = plan.asksQuestions ? await saveQuestions() : null;
       const result = refusal ?? (await plan.silently(change));
-      if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
+      if (!refusal) holdSent(result.ok, change);
       await finish(result);
       return;
     }
@@ -408,7 +416,7 @@ function EventFormBody({
         const failed = failureMessage(plan.failed);
         const refusal = plan.asksQuestions ? await saveQuestions() : null;
         const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
-        if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
+        if (!refusal) holdSent(result.ok, change);
         // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
         if (!result.ok) return result.message === failed && !(refusal && refusal.stale) ? { failure: failed } : { after: () => setFailure(result.message) };
         if (!("missed" in result && result.missed)) return { after: close };
@@ -425,7 +433,7 @@ function EventFormBody({
     const emptyFields = checkQuestions();
     if (hasErrors(found) || emptyFields) return;
     const shownAsHost = hasHostSwitch ? initial.showAsHost : null;
-    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn, shownAsHost);
+    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn, shownAsHost, hostSent);
     await submit({
       date: null,
       before: event,

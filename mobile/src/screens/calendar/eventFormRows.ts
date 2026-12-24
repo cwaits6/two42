@@ -337,7 +337,8 @@ const locationChange = (event: Pick<Event, "location">, values: EventFormValues)
  * its first date and its length. What calendar apps get is saved only once the leader changed it,
  * and a moved date follows its series for that, who sees who's coming, the reminder, the online
  * meeting, the head counts, the spot limit and food needs. Whether the maker shows as a host is
- * saved only by the maker, whose loaded choice is `shownAsHost`, and only once they changed it.
+ * saved only by the maker, whose loaded choice is `shownAsHost`, and only once they changed it or,
+ * with `hostSent`, once a failed save sent it: that save may have landed.
  */
 export function eventUpdate(
   event: EditedFrom["event"],
@@ -348,6 +349,7 @@ export function eventUpdate(
   seriesStart: string | null = null,
   messagesOn = false,
   shownAsHost: boolean | null = null,
+  hostSent = false,
 ): EventUpdate {
   const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
   // An event with no end shows a suggested one, which counts once the start or the end is changed.
@@ -374,7 +376,7 @@ export function eventUpdate(
           ...chatColumn(values.chat, chatForm(values, { messagesOn, repeats: isSeries(event), oneDate: false })),
           ...spotColumns(values.spots, editSpotForm(values, { event, loaded, zone, seriesStart })),
           ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
-          ...(shownAsHost !== null && values.showAsHost !== shownAsHost ? { show_maker_as_host: values.showAsHost } : {}),
+          ...(shownAsHost !== null && (hostSent || values.showAsHost !== shownAsHost) ? { show_maker_as_host: values.showAsHost } : {}),
         }),
   };
 }
