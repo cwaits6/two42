@@ -30,9 +30,11 @@ import { CancelledCard } from "./calendar/CancelledCard";
 import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
 import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
+import { isSeries } from "./calendar/eventFormRows";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { HostedBy } from "./calendar/HostedBy";
+import { HostNotes } from "./calendar/HostNotes";
 import { withHouseholdReply } from "./calendar/householdReplies";
 import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
 import type { SavedForm } from "./calendar/useAnswerDraft";
@@ -285,6 +287,9 @@ export function EventDetail({
         ) : null}
       </View>
 
+      <HostNotes viewer={viewer} of={replyKey(event, zone)} isWhole={isSeries(event) && !occurrence} />
+
+      {cancelling.sheet}
       {cancelling.done || cancelling.running?.action === "cancel" ? (
         <Text variant="bodyStrong" color={colors.subtle} accessibilityLiveRegion="polite" testID="event-cancel-status">
           {cancelling.running?.line ?? cancelling.done}

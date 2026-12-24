@@ -12,13 +12,16 @@ import { cancelLabel } from "@/shared/cancelled";
 import { everyDateText } from "@/shared/deleteEventCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { countUpcomingOccurrences } from "@/shared/recurrence";
-import { formatEventDate } from "@/shared/zone";
+import { DONE_NOT_ALL_TOLD, type TellQuestion } from "@/shared/tell";
+import { dayKey, formatEventDate } from "@/shared/zone";
 import { colors, MIN_TARGET } from "@/theme/tokens";
 
 import { canManageCalendar } from "./canManageCalendar";
 import { cancelOptions, cancelSubject } from "./cancelOptions";
+import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import { cancelledDateRow, isSeries } from "./eventFormRows";
+import { useTellSheet, type TellStep } from "./TellSheet";
 import type { CancelAsk } from "./useCancelAction";
 
 /** Where Edit event opens: a date of a series carries its date, any other row opens on its own. */
@@ -30,71 +33,60 @@ export function editHref(routeGroupId: string, event: Pick<Event, "id" | "group_
   } as Href;
 }
 
-const ask = (title: string, message: string, action: string, onConfirm: () => void) =>
-  Alert.alert(title, message, [
-    { text: "Cancel", style: "cancel" },
-    { text: action, style: "destructive", onPress: onConfirm },
-  ]);
-
 /**
  * Delete event's questions, as the web's: one date of a series first asks which dates, every
  * date of one is confirmed with how many are still to come, and a one-off is confirmed once.
+ * `row` is the event as stored, and `done` runs once it is deleted and the sheet has closed.
  */
-export async function confirmDelete(
+export function deleteStep(
   viewer: Viewer,
   group: GroupMembership,
+  row: Event,
   shown: Event,
   occurrence: string | null,
-  done: (result: WriteResult) => void,
-): Promise<void> {
-  let row: Event | null;
-  try {
-    row = await backend.eventForEdit(viewer, group.groupId, shown.id);
-  } catch (error) {
-    if (!(error instanceof ReadError)) throw error;
-    done({ ok: false, message: failureMessage("delete the event") });
-    return;
+  done: (missed: boolean) => void,
+): TellStep {
+  const step = (thing: string, date: string | null, silently: () => Promise<WriteResult>): Pick<TellStep, "question" | "running" | "destructive" | "keep" | "run"> => {
+    const question: TellQuestion = { action: "delete", eventId: row.id, date };
+    return {
+      question,
+      running: "Deleting…",
+      destructive: true,
+      keep: "Cancel",
+      async run(tell) {
+        const result = tell ? await backend.actAndTell(viewer, question, tell, failureMessage(`delete ${thing}`)) : await silently();
+        if (!result.ok) return { failure: result.message };
+        const missed = "missed" in result && !!result.missed;
+        return { after: () => done(missed) };
+      },
+    };
+  };
+  if (!isSeries(row)) {
+    return {
+      title: "Delete this event?",
+      text: "This can’t be undone.",
+      confirm: "Delete event",
+      // Deleting a date's own row would bring the series' own date back, so it is cancelled instead.
+      ...(row.series_id
+        ? step("this date", null, () => backend.cancelMovedDate(viewer, group.groupId, row.id))
+        : step("the event", null, () => backend.deleteEvent(viewer, group.groupId, row.id))),
+    };
   }
-  if (!row) {
-    done({ ok: false, message: "This event isn’t on the calendar any more." });
-    return;
-  }
-  const series = row;
-  const deleteAll = () =>
-    ask("Delete every date?", everyDateText(countUpcomingOccurrences(series, viewer.timeZone)), "Delete all dates", () =>
-      void backend.deleteEvent(viewer, group.groupId, series.id).then(done),
-    );
-  if (series.series_id && !series.recurrence_frequency) {
-    // Deleting the row would bring the series' own date back, so it is cancelled instead.
-    ask("Delete this event?", "This can’t be undone.", "Delete event", () =>
-      void backend.cancelMovedDate(viewer, group.groupId, series.id).then(done),
-    );
-    return;
-  }
-  if (!isSeries(series)) {
-    ask("Delete this event?", "This can’t be undone.", "Delete event", () =>
-      void backend.deleteEvent(viewer, group.groupId, series.id).then(done),
-    );
-    return;
-  }
+  const every: TellStep = {
+    title: "Delete every date?",
+    text: everyDateText(countUpcomingOccurrences(row, viewer.timeZone)),
+    confirm: "Delete all dates",
+    ...step("the event", null, () => backend.deleteEvent(viewer, group.groupId, row.id)),
+  };
   const date = isSeries(shown) ? occurrence : null;
-  if (!date) {
-    deleteAll();
-    return;
-  }
-  showActionSheet(
-    {
-      title: "Delete which dates?",
-      message: `This event repeats. Delete only the ${formatEventDate(date, viewer.timeZone)} date, or every date?`,
-      options: ["This date only", "All dates", "Cancel"],
-      destructiveButtonIndex: 0,
-      cancelButtonIndex: 2,
-    },
-    (index) => {
-      if (index === 0) void backend.cancelEventDate(viewer, cancelledDateRow(series, date)).then(done);
-      else if (index === 1) deleteAll();
-    },
-  );
+  if (!date) return every;
+  return {
+    title: "Delete which dates?",
+    text: `This event repeats. Delete only the ${formatEventDate(date, viewer.timeZone)} date, or every date?`,
+    confirm: "This date only",
+    other: { label: "All dates", step: every },
+    ...step("this date", dayKey(date, viewer.timeZone), () => backend.cancelEventDate(viewer, cancelledDateRow(row, date))),
+  };
 }
 
 /**
@@ -125,22 +117,29 @@ export function EventManage({
   const router = useRouter();
   const navigation = useNavigation();
   const { groupId: routeGroupId } = useLocalSearchParams<{ groupId: string }>();
+  const tellSheet = useTellSheet(viewer);
   const manages = canManageCalendar(group);
   const canDelete = manages || access.canDelete;
   if (!canDelete && !access.canEdit) return null;
   const { editable, cancels } = cancelOptions(event, hasDateToCome, occurrence, new Date());
 
   const edit = () => router.push(editHref(routeGroupId ?? group.groupId, event, occurrence));
-  const remove = () => {
-    void confirmDelete(viewer, group, event, occurrence, (result) => {
-      if (!result.ok) {
-        Alert.alert("Not deleted", result.message);
-        return;
-      }
+  const deleted = (missed: boolean) => {
+    const leave = () => {
       publishEventChange("deleted");
       // The leader may have left the page while the delete was in flight; back would close the next one.
       if (placement === "header" && navigation.isFocused()) router.back();
+    };
+    if (missed) Alert.alert(curly(DONE_NOT_ALL_TOLD), undefined, [{ text: "OK", onPress: leave }], { cancelable: false });
+    else leave();
+  };
+  const remove = async () => {
+    const row = await backend.eventForEdit(viewer, group.groupId, event.id).catch((error: unknown) => {
+      if (error instanceof ReadError) return "unread" as const;
+      throw error;
     });
+    if (row && row !== "unread") tellSheet.ask(deleteStep(viewer, group, row, event, occurrence, deleted));
+    else Alert.alert("Not deleted", row ? failureMessage("delete the event") : "This event isn’t on the calendar any more.");
   };
 
   const actions: { label: string; icon: IconName; destructive?: boolean; run: () => void }[] = [
@@ -152,44 +151,50 @@ export function EventManage({
           run: () => onCancel("cancel", cancelSubject(event, target, viewer.timeZone), formatEventDate(event.start_time, viewer.timeZone)),
         }))
       : []),
-    ...(canDelete ? [{ label: "Delete event", icon: "delete" as const, destructive: true, run: remove }] : []),
+    ...(canDelete ? [{ label: "Delete event", icon: "delete" as const, destructive: true, run: () => void remove() }] : []),
   ];
-  if (actions.length === 0) return null;
+  if (actions.length === 0) return tellSheet.sheet;
 
   if (placement === "header") {
     return (
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Event actions">
-          {actions.map((action) => (
-            <Stack.Toolbar.MenuAction key={action.label} icon={toolbarIcon(action.icon)} destructive={action.destructive} onPress={action.run}>
-              {action.label}
-            </Stack.Toolbar.MenuAction>
-          ))}
-        </Stack.Toolbar.Menu>
-      </Stack.Toolbar>
+      <>
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Event actions">
+            {actions.map((action) => (
+              <Stack.Toolbar.MenuAction key={action.label} icon={toolbarIcon(action.icon)} destructive={action.destructive} onPress={action.run}>
+                {action.label}
+              </Stack.Toolbar.MenuAction>
+            ))}
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+        {tellSheet.sheet}
+      </>
     );
   }
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Event actions"
-      onPress={() => {
-        const destructive = actions.findIndex((action) => action.destructive);
-        showActionSheet(
-          {
-            // "Close" beside "Cancel event", so the two can't be mistaken for each other.
-            options: [...actions.map((action) => action.label), onCancel && cancels.length > 0 ? "Close" : "Cancel"],
-            ...(destructive >= 0 ? { destructiveButtonIndex: destructive } : {}),
-            cancelButtonIndex: actions.length,
-          },
-          (index) => actions[index]?.run(),
-        );
-      }}
-      style={({ pressed }) => [styles.more, pressed && styles.pressed]}
-      testID="event-actions"
-    >
-      <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Event actions"
+        onPress={() => {
+          const destructive = actions.findIndex((action) => action.destructive);
+          showActionSheet(
+            {
+              // "Close" beside "Cancel event", so the two can't be mistaken for each other.
+              options: [...actions.map((action) => action.label), onCancel && cancels.length > 0 ? "Close" : "Cancel"],
+              ...(destructive >= 0 ? { destructiveButtonIndex: destructive } : {}),
+              cancelButtonIndex: actions.length,
+            },
+            (index) => actions[index]?.run(),
+          );
+        }}
+        style={({ pressed }) => [styles.more, pressed && styles.pressed]}
+        testID="event-actions"
+      >
+        <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
+      </Pressable>
+      {tellSheet.sheet}
+    </>
   );
 }
 

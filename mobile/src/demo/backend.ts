@@ -91,6 +91,7 @@ import { createDemoAnswerNotices } from "./answerNotices";
 import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
 import { createDemoEveryDate } from "./everyDate";
+import { createDemoEventTell } from "./eventTell";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
@@ -299,6 +300,7 @@ function seedEvents(): Event[] {
 }
 
 const MEETING = "e0000000-0000-0000-0000-000000000001";
+const GAME_NIGHT = "e0000000-0000-0000-0000-000000000010";
 const POTLUCK = "e0000000-0000-0000-0000-000000000003";
 const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 const DINNER = "e0000000-0000-0000-0000-00000000000b";
@@ -388,7 +390,7 @@ function cancelledEvents(): Event[] {
   const date = DateTime.fromISO(nextDate(weekday(3, "19:00")), { zone: ZONE }).plus({ weeks: 3 });
   return [
     event({
-      id: "e0000000-0000-0000-0000-000000000010",
+      id: GAME_NIGHT,
       group_id: GROUP_A,
       title: "Game Night",
       description: "Bring a favorite board game.",
@@ -1464,6 +1466,32 @@ export function createDemoBackend(): Backend {
     switches: account.noticeChoices,
   });
 
+  const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE);
+  const eventTell = createDemoEventTell({
+    events,
+    zone: ZONE,
+    access: (viewer, groupId, eventId) => eventHosts.eventAccess(viewer, groupId, eventId),
+    writes: eventWrites,
+    cancels: cancels.backend,
+    answered: (date) => {
+      const { yes, maybe } = saidTo(date);
+      return [...yes, ...maybe].filter(memberSignsIn);
+    },
+    name: named,
+    // Seeded, so a run shows a note without signing in as two people.
+    notes: [
+      { eventId: GAME_NIGHT, groupId: GROUP_A, days: -1, note: "The hall's heating is being repaired.\nWe'll pick a new night soon." },
+      { eventId: CANOE, groupId: GROUP_B, days: -2, note: "We start at the north landing, because the south one is closed. Park along Mill Road." },
+    ].map(({ eventId, groupId, days, note }) => ({
+      eventId,
+      note,
+      date: null,
+      by: DEMO_ADMIN_ID,
+      readers: new Set(inGroup(groupId).map((p) => p.id).filter((id) => id !== DEMO_ADMIN_ID)),
+      toldAt: daysFromToday(days, "09:00"),
+    })),
+  });
+
   return {
     ...serving.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions),
@@ -1524,7 +1552,8 @@ export function createDemoBackend(): Backend {
     }),
     ...createDemoWebSignIn(),
     ...announcementResponses,
-    ...createDemoEventWrites(events, eventMakers, eventAnswers, ZONE),
+    ...eventWrites,
+    ...eventTell,
     ...cancels.backend,
     ...eventHosts,
     ...answerNotices,

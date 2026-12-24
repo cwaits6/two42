@@ -338,12 +338,14 @@ export function eventUpdate(
   messagesOn = false,
 ): EventUpdate {
   const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
+  // An event with no end shows a suggested one, which counts once the start or the end is changed.
+  const isEndSuggested = values.start === loaded.start && !isValidEndTime(loaded.start, loaded.end) && values.end === addHour(loaded.start);
   return {
     title: values.title,
     description: values.description || null,
     location: orNull(values.location),
     ...(values.start !== loaded.start ? { start_time: stored(values.start) } : {}),
-    ...(values.end !== loaded.end ? { end_time: values.end ? stored(values.end) : null } : {}),
+    ...(values.end !== loaded.end && !isEndSuggested ? { end_time: values.end ? stored(values.end) : null } : {}),
     is_rsvp_enabled: values.rsvp,
     ...(event.series_id
       ? {}

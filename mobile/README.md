@@ -27,7 +27,7 @@ next to the TestFlight one: bundle ID `app.two42.mobile.dev`, scheme
 [Run it on your iPhone](#run-it-on-your-iphone).
 | Push registration | `register_push_device(p_token, p_platform)`, `unregister_push_device(p_token)` |
 | Notification choices | the member's own `notification_choices` row and three `email_*` columns on `profiles`, for the person; `messages` and `is_paused` on the phone's own `push_devices` row |
-| Push tap data | `kind: "event_reminder"` with `groupId`, `eventId` and, for a repeating event, `occurrence`; `kind: "announcement"` with `groupId`, `announcementId` |
+| Push tap data | `kind: "event_reminder"`, for a reminder, a request to answer or a notice that an event changed, with `groupId`, `eventId` and, for one date of a repeating event, `occurrence`; `kind: "announcement"` with `groupId`, `announcementId` |
 
 ## Environment
 

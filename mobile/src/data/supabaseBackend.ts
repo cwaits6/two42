@@ -90,6 +90,7 @@ import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
 import { createSupabaseAnswerNotices } from "./answerNotices";
 import { createSupabaseEventHosts, readEventAccess, readEventHosts, type EventAccess } from "./eventHosts";
+import { createSupabaseEventTell } from "./eventTell";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
@@ -1044,6 +1045,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseSupper(client),
     ...createSupabaseSupperLeader(client),
     ...createSupabaseEventWrites(client),
+    ...createSupabaseEventTell(client),
     ...createSupabaseCancelledEvents(client),
     ...createSupabaseEventHosts(client),
     ...createSupabaseAnswerNotices(client),

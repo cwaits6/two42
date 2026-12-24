@@ -41,8 +41,14 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Cancel this event."
     timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "tell-switch"
+    timeout: 10000
+- assertNotVisible: ".*Nobody is told.*"
 - takeScreenshot: ${SHOT}-2-cancel-question
-- tapOn: "Cancel event"
+- tapOn:
+    id: "tell-confirm"
 - extendedWaitUntil:
     visible: "This event is cancelled."
     timeout: 30000
@@ -125,11 +131,13 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Restore this event."
     timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "tell-switch"
+    timeout: 10000
 - takeScreenshot: ${SHOT}-8-restore-question
-# The page's own button, behind the question, has the same words.
 - tapOn:
-    text: "Restore event"
-    rightOf: "Not now"
+    id: "tell-confirm"
 - extendedWaitUntil:
     visible: "Event restored."
     timeout: 30000
@@ -174,7 +182,8 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Cancel this date."
     timeout: 10000
-- tapOn: "Cancel this date"
+- tapOn:
+    id: "tell-confirm"
 - extendedWaitUntil:
     visible: "Date cancelled."
     timeout: 30000

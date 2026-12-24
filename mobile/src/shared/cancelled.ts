@@ -83,7 +83,7 @@ export function cancelCopy(target: CancelTarget, date: string): CancelCopy {
   if (target === "date") {
     return {
       title: "Cancel this date?",
-      text: `Only ${date} is cancelled. It stays on the calendar marked Cancelled and takes no answers. Nobody is told, so let people know yourself. You can restore it until it starts.`,
+      text: `Only ${date} is cancelled. It stays on the calendar marked Cancelled and takes no answers. You can restore it until it starts.`,
       confirm: "Cancel this date",
       keep: "Keep this date",
       saving: "Cancelling…",
@@ -101,13 +101,13 @@ export function cancelCopy(target: CancelTarget, date: string): CancelCopy {
     ? {
         ...event,
         title: "Cancel every date?",
-        text: "Every date still to come is cancelled and takes no answers. Dates in the next 4 weeks stay on the calendar marked Cancelled. Later dates come off it. Nobody is told, so let people know yourself. You can restore the event while it has a date to come, from Cancelled events on the calendar.",
+        text: "Every date still to come is cancelled and takes no answers. Dates in the next 4 weeks stay on the calendar marked Cancelled. Later dates come off it. You can restore the event while it has a date to come, from Cancelled events on the calendar.",
         confirm: "Cancel all dates",
       }
     : {
         ...event,
         title: "Cancel this event?",
-        text: "It stays on the calendar marked Cancelled and takes no answers. Nobody is told, so let people know yourself. You can restore it until it starts.",
+        text: "It stays on the calendar marked Cancelled and takes no answers. You can restore it until it starts.",
         confirm: "Cancel event",
       };
 }
@@ -118,8 +118,8 @@ export function restoreCopy(target: CancelTarget): CancelCopy {
     title: isDate ? "Restore this date?" : target === "series" ? "Restore every date?" : "Restore this event?",
     text:
       target === "series"
-        ? "Dates still to come go back on the calendar with the answers they had. Nobody is told."
-        : "It goes back on the calendar with the answers it had. Nobody is told.",
+        ? "Dates still to come go back on the calendar with the answers they had."
+        : "It goes back on the calendar with the answers it had.",
     confirm: restoreLabel(target),
     keep: "Not now",
     saving: "Restoring…",
