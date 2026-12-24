@@ -6,9 +6,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { failureMessage } from "@/lib/errorCopy";
 import { groupPath } from "@/lib/groups/active";
+import { DONE_NOT_ALL_TOLD, type Tell } from "@/lib/events/tell";
+import { actAndTell } from "@/lib/events/tellActions";
 import { countUpcomingOccurrences } from "@/lib/recurrence";
 import { createClient } from "@/lib/supabase/client";
-import { formatEventDate } from "@/lib/time/zone";
+import { dayKey, formatEventDate } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 import { DeleteEventDialog } from "./DeleteEventDialog";
 import { cancelMovedDate, cancelOccurrence, deleteEvent } from "./deleteEvent";
@@ -40,29 +42,43 @@ export function DeleteEventAction({
   const isSeries = !!event.recurrence_frequency && !event.series_id;
   const upcomingCount = useMemo(() => countUpcomingOccurrences(event, timeZone), [event, timeZone]);
 
-  const run = async (deleting: Promise<boolean>, thing: string, done: string) => {
-    if (!(await deleting)) {
+  const dateSubject = cancelledRowId
+    ? { eventId: cancelledRowId }
+    : { eventId: event.id, date: occurrenceISO && dayKey(occurrenceISO, timeZone) };
+  const allSubject = { eventId: event.id };
+
+  const run = async (
+    subject: typeof dateSubject,
+    tell: Tell | null,
+    silently: () => Promise<boolean>,
+    thing: string,
+    done: string
+  ) => {
+    const result = tell
+      ? await actAndTell({ action: "delete", ...subject }, tell)
+      : { ok: await silently(), missed: false };
+    if (!result.ok) {
       toast.error(failureMessage(`delete ${thing}`));
       return;
     }
-    toast.success(done);
+    if (result.missed) toast.warning(DONE_NOT_ALL_TOLD);
+    else toast.success(done);
     router.push(groupPath(groupId, "/calendar"));
   };
-  const runDate = (deleting: Promise<boolean>) => run(deleting, "this date", "Date deleted.");
 
-  const deleteDate = async () => {
+  const deleteDate = async (tell: Tell | null) => {
     if (!occurrenceISO) return;
-    await runDate(
+    const silently = () =>
       cancelledRowId
         ? cancelMovedDate(supabase, cancelledRowId, groupId)
-        : cancelOccurrence(supabase, event, occurrenceISO)
-    );
+        : cancelOccurrence(supabase, event, occurrenceISO);
+    await run(dateSubject, tell, silently, "this date", "Date deleted.");
   };
   // Deleting a moved date's row would bring back the series date it replaced.
-  const deleteAll = () =>
+  const deleteAll = (tell: Tell | null) =>
     isMovedDate(event)
-      ? runDate(cancelMovedDate(supabase, event.id, groupId))
-      : run(deleteEvent(supabase, event.id, groupId), "the event", "Event deleted.");
+      ? run(allSubject, tell, () => cancelMovedDate(supabase, event.id, groupId), "this date", "Date deleted.")
+      : run(allSubject, tell, () => deleteEvent(supabase, event.id, groupId), "the event", "Event deleted.");
 
   return (
     <>
@@ -74,6 +90,8 @@ export function DeleteEventAction({
         onOpenChange={setOpen}
         series={isSeries ? { upcomingCount } : null}
         occurrenceLabel={isSeries && occurrenceISO ? formatEventDate(occurrenceISO, timeZone) : null}
+        dateSubject={dateSubject}
+        allSubject={allSubject}
         onDeleteDate={deleteDate}
         onDeleteAll={deleteAll}
       />

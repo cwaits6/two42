@@ -80,6 +80,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
+    series_home_date: null,
     meeting_url: null,
     meeting_id: null,
     meeting_passcode: null,

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
-import { ReadError } from "@/data/backend";
+import { ReadError, type WriteResult } from "@/data/backend";
 import type { EventFormSettings, EventQuestionsRead } from "@/data/eventWrites";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -19,9 +19,11 @@ import { REMINDER_DAYS, reminderLabel, REPLY_BY_REMINDER_HELP } from "@/shared/e
 import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
 import { questionErrors, QUESTIONS_TITLE, questionsChanged, stillEmpty } from "@/shared/questions";
+import { occurrenceEndTime } from "@/shared/recurrence";
+import { KEEP_EDITING, needsQuestion, SAVE_CHANGES, resentFacts, SAVED_NOT_ALL_TOLD, sentFacts, TELL_QUESTION, type SentFacts, type TellQuestion } from "@/shared/tell";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
+import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -41,7 +43,7 @@ import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
   chatForm,
-  dateOnlyRow,
+  dateOnlyUpdate,
   editEventErrors,
   editEventValues,
   END_MODE_LABELS,
@@ -56,6 +58,7 @@ import {
   RECURRENCE_LABELS,
   type EventFormErrors,
   type EventFormValues,
+  type EventUpdate,
   type RecurrenceEndMode,
   type RecurrenceFrequency,
   withStart,
@@ -63,6 +66,20 @@ import {
 import { HeadCountFields } from "./HeadCountFields";
 import { QuestionsSection } from "./QuestionsSection";
 import { SpotFields } from "./SpotFields";
+import { useTellSheet } from "./TellSheet";
+
+/** A checked save of an event or one date of it. */
+type Plan = {
+  /** The day, when only one date of a repeating event is saved. */
+  date: string | null;
+  before: Pick<EditableEvent, "start_time" | "end_time" | "location">;
+  change: EventUpdate;
+  asksQuestions: boolean;
+  /** What failed, in the words of failureMessage(). */
+  failed: string;
+  /** Saves it and tells nobody. */
+  silently: (change: EventUpdate) => Promise<WriteResult>;
+};
 
 const NO_QUESTIONS: EventQuestionsRead = { asked: [], answeredIds: [] };
 
@@ -239,6 +256,9 @@ function EventFormBody({
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
+  const [sent, setSent] = useState<SentFacts>([]);
+  const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
@@ -304,7 +324,7 @@ function EventFormBody({
   }
 
   /** Stores changed questions; null once done, or the refusal, and then nothing else saves. */
-  async function saveQuestions(): Promise<{ ok: false; message: string } | null> {
+  async function saveQuestions(): Promise<{ ok: false; message: string; stale?: boolean } | null> {
     if (!event || moved || !values.rsvp) return null;
     // Changes that can't be checked against what is stored stay on the form.
     if (!("asked" in asked)) {
@@ -335,14 +355,15 @@ function EventFormBody({
     ]);
   }
 
-  async function finish(result: { ok: true } | { ok: false; message: string }) {
-    setSaving(false);
-    if (!result.ok) {
-      setFailure(result.message);
-      return;
-    }
+  function close() {
     publishEventChange("saved");
     back();
+  }
+
+  async function finish(result: { ok: true } | { ok: false; message: string }) {
+    setSaving(false);
+    if (result.ok) close();
+    else setFailure(result.message);
   }
 
   async function add() {
@@ -357,6 +378,42 @@ function EventFormBody({
     );
   }
 
+  /** Saves a checked form, first asking whether to tell people when it moves the event or its place and there is someone to tell. */
+  async function submit(plan: Plan) {
+    if (!event) return;
+    setSaving(true);
+    setFailure(null);
+    const change: EventUpdate = { ...resentFacts(plan.before, sent), ...plan.change };
+    const question: TellQuestion = { action: "change", eventId: event.id, date: plan.date, change };
+    if (!(sent.length > 0 || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
+      const refusal = plan.asksQuestions ? await saveQuestions() : null;
+      const result = refusal ?? (await plan.silently(change));
+      if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
+      await finish(result);
+      return;
+    }
+    setSaving(false);
+    tellSheet.ask({
+      title: TELL_QUESTION,
+      question,
+      check: "ask",
+      confirm: SAVE_CHANGES,
+      running: "Saving…",
+      keep: KEEP_EDITING,
+      async run(tell) {
+        setFailure(null);
+        const failed = failureMessage(plan.failed);
+        const refusal = plan.asksQuestions ? await saveQuestions() : null;
+        const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
+        if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
+        // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
+        if (!result.ok) return result.message === failed && !(refusal && refusal.stale) ? { failure: failed } : { after: () => setFailure(result.message) };
+        if (!("missed" in result && result.missed)) return { after: close };
+        return { after: () => Alert.alert(curly(SAVED_NOT_ALL_TOLD), undefined, [{ text: "OK", onPress: close }], { cancelable: false }) };
+      },
+    });
+  }
+
   async function saveEvery() {
     if (!event || !loadedAt) return;
     const seriesStart = occurrence ? isoToLocalInput(event.start_time, zone) : null;
@@ -364,20 +421,28 @@ function EventFormBody({
     setErrors(found);
     const emptyFields = checkQuestions();
     if (hasErrors(found) || emptyFields) return;
-    setSaving(true);
-    setFailure(null);
-    const refusal = await saveQuestions();
-    if (refusal) return void (await finish(refusal));
-    await finish(
-      await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn)),
-    );
+    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn);
+    await submit({
+      date: null,
+      before: event,
+      change,
+      asksQuestions: true,
+      failed: "save the event",
+      silently: (saved) => backend.saveEvent(viewer, group.groupId, event.id, saved),
+    });
   }
 
   async function saveDate() {
     if (!event || !occurrence) return;
-    setSaving(true);
-    setFailure(null);
-    await finish(await backend.saveEventDate(viewer, dateOnlyRow(event, occurrence, values, group.groupId, zone)));
+    const date = dayKey(occurrence, zone);
+    await submit({
+      date,
+      before: { start_time: occurrence, end_time: occurrenceEndTime(event, occurrence), location: event.location },
+      change: dateOnlyUpdate(event, occurrence, values, zone),
+      asksQuestions: false,
+      failed: "save this date",
+      silently: (change) => backend.saveEventDate(viewer, event.id, date, change),
+    });
   }
 
   function save() {
@@ -422,6 +487,7 @@ function EventFormBody({
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
+      {tellSheet.sheet}
       <Screen>
         {editing ? null : (
           <Text variant="callout" color={colors.muted}>

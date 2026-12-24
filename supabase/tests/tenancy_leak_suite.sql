@@ -163,6 +163,12 @@ begin
     values (_org, _event, _group, _owner, 'yes');
   insert into public.event_removals (org_id, event_id, group_id, profile_id)
     values (_org, _event, _group, _owner);
+  insert into public.event_notices (org_id, group_id, event_id, author_id, request_id, action, scope, note, opened_xid)
+    values (_org, _group, _event, _owner, gen_random_uuid(), 'change', 'series', _tag || ' note', 1);
+  insert into public.event_notice_dates (notice_id, org_id, event_id, occurrence_date, is_about)
+    select n.id, _org, _event, current_date + 7, true from public.event_notices n where n.event_id = _event;
+  insert into public.event_notice_readers (notice_id, org_id, profile_id, is_own, push)
+    select n.id, _org, _owner, true, 'reached' from public.event_notices n where n.event_id = _event;
   insert into public.event_series_food_needs (org_id, event_id, profile_id, food_needs)
     values (_org, _event, _owner, _tag || ' nuts');
   insert into public.event_series_notes (org_id, event_id, profile_id, note)
@@ -564,7 +570,7 @@ begin
     if error_states[i] = '42501'
        and tables[i] in ('org_email_usage', 'org_email_limits', 'org_domain_worker_events',
                          'serving_reminder_passes', 'serving_reminder_sends',
-                         'event_reminder_passes', 'event_reminder_sends', 'prayer_comments',
+                         'event_reminder_passes', 'event_reminder_sends', 'event_notices', 'event_notice_dates', 'event_notice_readers', 'prayer_comments',
                          'records_connections', 'records_person_links', 'records_refresh_state',
                          'records_household_links', 'records_household_suggestions',
                          'records_intake_settings', 'records_intake_requests',
@@ -580,7 +586,8 @@ begin
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
       -- serving_reminder_sends / event_reminder_passes /
-      -- event_reminder_sends / prayer_comments / records_connections /
+      -- event_reminder_sends / event_notices / event_notice_dates /
+      -- event_notice_readers / prayer_comments / records_connections /
       -- records_person_links / records_refresh_state / records_household_links /
       -- records_household_suggestions / records_intake_settings /
       -- records_intake_requests / records_pending_person_clears /

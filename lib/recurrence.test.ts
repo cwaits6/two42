@@ -220,6 +220,21 @@ describe("exception rows are matched by calendar day", () => {
     expect(starts(rows, now)).toHaveLength(3);
   });
 
+  it("shows a date that stayed on its day beside the date that moved onto it", () => {
+    // The row stands under a stand-in day 28 years on; its own start is on the day of a series date.
+    const stayed = { ...exception("2054-11-04T00:00:00.000Z"), start_time: "2026-11-03T22:00:00.000Z" };
+    const now = new Date("2026-10-01T00:00:00.000Z");
+    const upcoming = (row: Event) => expandUpcomingEvents([series({ recurrence_count: 3 }), row], NY, now).map((o) => [o.id, o.start_time]);
+    expect(upcoming(stayed)).toEqual([
+      ["s", SEVEN_PM_BEFORE_CHANGE],
+      ["x", "2026-11-03T22:00:00.000Z"],
+      ["s", "2026-11-04T00:00:00.000Z"],
+      ["s", "2026-11-11T00:00:00.000Z"],
+    ]);
+    // Deleted before the event moved: only the date that moved there shows.
+    expect(upcoming({ ...stayed, is_cancelled: true }).map(([id]) => id)).toEqual(["s", "s", "s"]);
+  });
+
   it("drops a cancelled date without showing the cancelled row itself", () => {
     const anchor = series({ recurrence_count: 3 });
     const now = new Date("2026-10-01T00:00:00.000Z");

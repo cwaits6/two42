@@ -232,6 +232,20 @@ Deno.test("a date edited on its own uses its own time and title and its series' 
   }]);
 });
 
+Deno.test("a date that stayed on its day and the date that moved onto it are both due, each under its own day", () => {
+  const series = weekly("s", "2026-10-30T01:00:00.000Z");
+  // Its stand-in day is 28 years on; it shows at 5:00 PM on the series' own Thursday.
+  const stayed = row("m", "2026-11-05T23:00:00.000Z", { series_id: "s", series_occurrence_date: "2054-11-06T02:00:00.000Z" });
+  assertEquals(
+    due([series, stayed], FIRING).map((d) => [d.recordEventId, d.occurrenceDate, d.linkPath]).sort(),
+    [
+      ["s", "2026-11-05", "/calendar/s?occurrence=2026-11-06T02%3A00%3A00.000Z"],
+      ["s", "2054-11-05", "/calendar/m"],
+    ],
+  );
+  assertEquals(due([series, { ...stayed, is_cancelled: true }], FIRING).map((d) => d.occurrenceDate), ["2026-11-05"]);
+});
+
 Deno.test("a date edited on its own whose series is not read is not due", () => {
   const moved = row("m", plus(FIRING, HOUR), { series_id: "s", series_occurrence_date: plus(FIRING, HOUR) });
   assertEquals(due([moved], FIRING), []);

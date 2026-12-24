@@ -518,15 +518,17 @@ select set_config('hm.l1', pg_temp.send('lee', 'later', 'everyone', 'stays', pg_
 select pg_temp.cancelling('event_cancel', 'later', pg_temp.day(1));
 select pg_temp.move('later', pg_temp.day(1));
 select is(pg_temp.cancelling('event_restore', 'later', pg_temp.day(1)), 'done', 'a date cancelled before every date moved is restored');
-select is(pg_temp.sent('pat', 'later', pg_temp.day(1)) || '|' || pg_temp.sent('pat', 'later', pg_temp.day(2)), 'stays|',
-  'its message stays on its day');
+select set_config('hm.stayed', (select id::text from public.events where series_id = pg_temp.id('later')), true);
+select is(pg_temp.sent('pat', 'stayed') || '|' || coalesce(pg_temp.sent('pat', 'later', pg_temp.day(1)), ''), 'stays|',
+  'its message stays with the date, which now has its own page');
 
 -- Cancelled, then every date moved onto the cancelled day.
 select pg_temp.cancelling('event_cancel', 'off', pg_temp.day(1));
 select set_config('hm.c3', pg_temp.send('lee', 'off', 'everyone', 'first', pg_temp.day(0)), true);
 select pg_temp.move('off', pg_temp.day(1));
-select is(pg_temp.sent('pat', 'off', pg_temp.day(1)), 'before, during', 'a cancelled date stays on its day with only its own messages');
-select is(pg_temp.place('sol', pg_temp.id('c3')::text), pg_temp.id('off') || ' ' || pg_temp.day(1), 'and the date that moved onto it opens the one that stayed');
+select set_config('hm.kept', (select id::text from public.events where series_id = pg_temp.id('off')), true);
+select is(pg_temp.sent('pat', 'kept') || '|' || pg_temp.sent('pat', 'off', pg_temp.day(1)), 'before, during|first', 'a cancelled date and the date that moved onto its day each keep their own messages');
+select is(pg_temp.place('sol', pg_temp.id('c3')::text), pg_temp.id('off') || ' ' || pg_temp.day(1), 'and a link to the moved date opens its new day');
 select pg_temp.move('off', pg_temp.day());
 select is(pg_temp.sent('pat', 'off', pg_temp.day(0)) || '|' || pg_temp.sent('pat', 'off', pg_temp.day(1)), 'first|before, during', 'moved back, each has its own');
 
@@ -560,8 +562,8 @@ select pg_temp.own_date('wed', 'daily', pg_temp.day(0, 3));
 select set_config('hm.wedm', pg_temp.send('pat', 'wed', 'everyone', 'wednesday'), true);
 select pg_temp.move('daily', pg_temp.day(0, 1));
 select is(pg_temp.sent('pat', 'wed') || '|' || pg_temp.got('sol', 'wed'), 'wednesday|wednesday', 'the edited Wednesday shows only its own message');
-select is(pg_temp.sent('pat', 'daily', pg_temp.day(0, 3)) || pg_temp.got('sol', 'daily', pg_temp.day(0, 3)), '', 'and Tuesday''s, which moved onto it, shows nowhere');
-select is(pg_temp.place('sol', pg_temp.id('tue')::text), pg_temp.id('wed')::text, 'its link opens the date that stayed');
+select is(pg_temp.sent('pat', 'daily', pg_temp.day(0, 3)) || '|' || pg_temp.got('sol', 'daily', pg_temp.day(0, 3)), 'tuesday|tuesday', 'and Tuesday''s moved onto its day');
+select is(pg_temp.place('sol', pg_temp.id('tue')::text), pg_temp.id('daily') || ' ' || pg_temp.day(0, 3), 'where its link opens');
 select is(pg_temp.sent('pat', 'daily', pg_temp.day(0, 4)), '', 'Thursday''s added date shows none');
 select set_config('hm.added', pg_temp.send('pat', 'daily', 'everyone', 'added', pg_temp.day(0, 4)), true);
 select pg_temp.move('daily', pg_temp.day(0, 2));

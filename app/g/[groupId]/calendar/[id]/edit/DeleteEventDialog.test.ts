@@ -40,6 +40,8 @@ function render(props: {
       onOpenChange: () => {},
       series: props.series,
       occurrenceLabel: props.occurrenceLabel,
+      dateSubject: { eventId: "e1", date: "2027-03-04" },
+      allSubject: { eventId: "e1" },
       onDeleteDate: async () => {},
       onDeleteAll: async () => {},
     }),

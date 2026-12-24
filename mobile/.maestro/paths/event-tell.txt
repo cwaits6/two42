@@ -1,0 +1,11 @@
+# Telling people about a change, a cancel, a restore or a delete, and the notes
+# that came with it.
+# Exact names: a new .ios or .native file must still run every group.
+events event-cancel event-tell|mobile/src/screens/calendar/TellSheet.tsx
+events event-cancel event-tell|mobile/src/screens/calendar/TellSheet.test.tsx
+event-tell|mobile/src/screens/calendar/HostNotes.tsx
+event-tell|mobile/src/screens/calendar/HostNotes.test.tsx
+events event-cancel event-tell|mobile/src/shared/tell.ts
+event-tell|mobile/src/shared/hostNotes.ts
+events event-cancel event-tell|mobile/src/data/eventTell*
+events event-cancel event-tell|mobile/src/demo/eventTell*

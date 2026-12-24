@@ -1930,6 +1930,94 @@ COMMENT ON FUNCTION "public"."email_quota_consume"("_org_id" "uuid", "_n" intege
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_act"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date" DEFAULT NULL::"date", "_change" "jsonb" DEFAULT NULL::"jsonb", "_note" "text" DEFAULT NULL::"text", "_request_id" "uuid" DEFAULT NULL::"uuid", "_tells" boolean DEFAULT true) RETURNS TABLE("notice_id" "uuid", "is_new" boolean, "asks" "text")
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+#variable_conflict use_column
+declare
+  _of jsonb := public.event_notice_open(_action, _event_id, _occurrence_date, _note, _request_id);
+  _id uuid := (_of ->> 'notice_id')::uuid;
+  _root uuid := (_of ->> 'root_id')::uuid;
+  _org uuid := (_of ->> 'org_id')::uuid;
+  _row uuid := (_of ->> 'row_id')::uuid;
+  _one_date boolean := _of ->> 'scope' = 'date';
+  _starts timestamptz := (_of ->> 'starts')::timestamptz;
+  _allowed text[] := array['title', 'description', 'location', 'start_time', 'end_time', 'is_rsvp_enabled'];
+  _columns text;
+  _done integer := 1;
+begin
+  if not (_of ->> 'is_new')::boolean then
+    return query select _id, false, null::text;
+    return;
+  end if;
+
+  if _action = 'cancel' then
+    perform public.event_cancel(_root, (_of ->> 'key')::date);
+  elsif _action = 'restore' then
+    perform public.event_restore(_root, (_of ->> 'key')::date);
+  elsif _action = 'delete' and not _one_date then
+    delete from public.events e where e.id = _root and e.org_id = _org;
+    get diagnostics _done = row_count;
+  elsif _action = 'delete' and _row is not null then
+    -- Deleting the row would bring the date back.
+    update public.events e set is_cancelled = true where e.id = _row and e.org_id = _org;
+    get diagnostics _done = row_count;
+  elsif _action = 'delete' then
+    insert into public.events (org_id, group_id, calendar_id, created_by, series_id, series_occurrence_date, title, start_time, end_time, is_cancelled)
+    values (_org, (_of ->> 'group_id')::uuid, (_of ->> 'calendar_id')::uuid, auth.uid(), _root, _starts, _of ->> 'title',
+      _starts, _starts + pg_catalog.make_interval(secs => (_of ->> 'length')::double precision), true);
+    get diagnostics _done = row_count;
+  else
+    if not _one_date then
+      _allowed := _allowed || array['show_attendee_list', 'chat_enabled', 'meeting_url', 'meeting_id', 'meeting_passcode',
+        'meeting_show_on_dashboard', 'meeting_lead_minutes', 'calendar_meeting_details', 'calendar_event_notes',
+        'calendar_event_location', 'reminder_days_before', 'ask_head_counts', 'allow_others', 'others_limit',
+        'ask_childcare', 'ask_food_needs', 'spot_limit', 'reply_by'];
+    end if;
+    if pg_catalog.jsonb_typeof(_change) is distinct from 'object' then
+      raise exception 'the change is not valid' using errcode = '22023';
+    end if;
+    select pg_catalog.string_agg(pg_catalog.format('%I', k), ', ') into _columns
+    from pg_catalog.jsonb_object_keys(_change) k where k = any (_allowed);
+    if _columns is null or exists (select 1 from pg_catalog.jsonb_object_keys(_change) k where k <> all (_allowed)) then
+      raise exception 'the change is not valid' using errcode = '22023';
+    end if;
+    if _one_date and _row is null then
+      insert into public.events (org_id, group_id, calendar_id, created_by, series_id, series_occurrence_date,
+        title, description, location, start_time, end_time, is_rsvp_enabled)
+      select _org, (_of ->> 'group_id')::uuid, (_of ->> 'calendar_id')::uuid, auth.uid(), _root, _starts,
+        c.title, c.description, c.location, c.start_time, c.end_time, coalesce(c.is_rsvp_enabled, true)
+      from public.events r
+      -- What the change leaves out is as the event has it now.
+      cross join lateral pg_catalog.jsonb_populate_record(null::public.events, pg_catalog.jsonb_build_object(
+        'title', r.title, 'description', r.description, 'location', r.location, 'start_time', _starts,
+        'end_time', _starts + (r.end_time - r.start_time), 'is_rsvp_enabled', r.is_rsvp_enabled) || _change) c
+      where r.id = _root and r.org_id = _org;
+    else
+      -- Only the columns sent; the others keep what they are.
+      execute pg_catalog.format(
+        'update public.events set (%1$s) = (select %1$s from pg_catalog.jsonb_populate_record(null::public.events, $1)) where id = $2 and org_id = $3',
+        _columns) using _change, coalesce(_row, _root), _org;
+    end if;
+    get diagnostics _done = row_count;
+  end if;
+  if _done <> 1 then
+    raise exception 'the event was not saved' using errcode = 'P0002';
+  end if;
+
+  return query select _id, true, public.event_notice_close(_id, _tells);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."event_act"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb", "_note" "text", "_request_id" "uuid", "_tells" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_act"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb", "_note" "text", "_request_id" "uuid", "_tells" boolean) IS 'Changes, cancels, restores or deletes an event, or one date of it, and records whom to tell, all or nothing. The writes run as the caller, under the same policies and triggers as any other save, so it opens nothing they could not do. A change takes a fixed list of columns; the church, the group and the series are the event''s own. The web app calls it as the signed-in host and then sends. With _tells false it tells nobody: how both apps save one date quietly, since a date that has a row already is changed and never added twice.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -1985,6 +2073,7 @@ CREATE OR REPLACE FUNCTION "public"."event_answer_changes_prune"("_org_id" "uuid
     from public.event_answer_changes c
     where c.org_id = _org_id
       and (c.occurrence_date < _before
+           or (c.occurrence_date > _before + 7300 and public.event_key_is_before(_org_id, c.event_id, c.occurrence_date, _before))
            or (c.occurrence_date is null and c.event_id in (select o.event_id from over o)))
     order by c.id
     limit _limit
@@ -2403,6 +2492,32 @@ ALTER FUNCTION "public"."event_answer_counts_trim_choices"() OWNER TO "postgres"
 
 
 COMMENT ON FUNCTION "public"."event_answer_counts_trim_choices"() IS 'After a set''s others coming go down, deletes its choices for each question that now has more than that. SECURITY DEFINER because it writes a table no member can. The org is the row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_answer_date_lock"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  -- Read before the lock, which waits out a move that is being saved.
+  _fell boolean := exists (
+    select 1 from public.event_date_state(_event_id, _occurrence_date) s where s.state <> 'none');
+begin
+  perform public.event_date_lock(_event_id, _occurrence_date);
+  if _fell and not exists (
+    select 1 from public.event_date_state(_event_id, _occurrence_date) s where s.state <> 'none')
+  then
+    raise exception 'the event does not fall on this date' using errcode = 'RC003';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_answer_date_lock"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_answer_date_lock"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: event_date_lock() for a saved answer. Raises RC003 when the day stopped being one of the event''s while it waited, so the answer is not stored where the move no longer carries it.';
 
 
 
@@ -2943,7 +3058,7 @@ begin
   for key share;
 
   perform public.event_series_hold(_event_id, _profile_ids);
-  perform public.event_date_lock(_event_id, _occurrence_date);
+  perform public.event_answer_date_lock(_event_id, _occurrence_date);
   perform public.event_refuse_answer(_event_id, _occurrence_date);
 end;
 $$;
@@ -3828,6 +3943,95 @@ COMMENT ON FUNCTION "public"."event_date_times"("_event_id" "uuid", "_occurrence
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_dated_tables"() RETURNS "text"[]
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select array['rsvps', 'event_answer_counts', 'event_answer_notes', 'event_short_answers', 'event_removals',
+    'event_spot_notices', 'event_reminder_passes', 'event_notices', 'event_notice_dates'];
+$$;
+
+
+ALTER FUNCTION "public"."event_dated_tables"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_dated_tables"() IS 'Internal: the tables keyed by event_id and occurrence_date that events_move_dates() carries along. A new table with that key belongs here.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_dates_moving"() RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(pg_catalog.current_setting('app.event_dates_move', true), '') = 'on';
+$$;
+
+
+ALTER FUNCTION "public"."event_dates_moving"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_dates_moving"() IS 'Whether events_move_dates() is writing: an answer that changes its day with its event is not a new one, frees no spot and tells nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_dates_rekey"("_org_id" "uuid", "_event_id" "uuid", "_from" "date"[], "_to" "date"[]) RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+  _table text;
+  _held date[];
+  _only text;
+  _n integer;
+begin
+  foreach _table in array public.event_dated_tables() loop
+    _only := case _table when 'event_spot_notices' then ' and attempted_at is null' else '' end;
+    execute format('select array(select distinct occurrence_date from public.%I
+      where org_id = $1 and event_id = $2 and occurrence_date is not null%s)', _table, _only)
+      into _held using _org_id, _event_id;
+    if _held = '{}' then
+      continue;
+    end if;
+    -- One date at a time in the order given: each key is free by the time a date takes it.
+    for _n in 1 .. pg_catalog.cardinality(_from) loop
+      continue when _from[_n] <> all (_held);
+      execute format('update public.%I set occurrence_date = $3
+        where org_id = $1 and event_id = $2 and occurrence_date = $4%s', _table, _only)
+        using _org_id, _event_id, _to[_n], _from[_n];
+      _held := pg_catalog.array_append(pg_catalog.array_remove(_held, _from[_n]), _to[_n]);
+    end loop;
+  end loop;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."event_dates_rekey"("_org_id" "uuid", "_event_id" "uuid", "_from" "date"[], "_to" "date"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_dates_rekey"("_org_id" "uuid", "_event_id" "uuid", "_from" "date"[], "_to" "date"[]) IS 'Internal: gives what is kept under one day of an event another key, day by day in the order given. Tenant anchor: _org_id, the events row''s own, passed by events_move_dates(). Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_day_of_slot"("_first" "date", "_frequency" "text", "_every" integer, "_slot" integer) RETURNS "date"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select case
+    when _frequency is null then case when _slot = 0 then _first end
+    else (_first + pg_catalog.make_interval(
+      days => case _frequency when 'daily' then 1 when 'weekly' then 7 else 0 end * greatest(coalesce(_every, 1), 1) * _slot,
+      months => case _frequency when 'monthly' then 1 when 'yearly' then 12 else 0 end * greatest(coalesce(_every, 1), 1) * _slot))::date
+  end;
+$$;
+
+
+ALTER FUNCTION "public"."event_day_of_slot"("_first" "date", "_frequency" "text", "_every" integer, "_slot" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_day_of_slot"("_first" "date", "_frequency" "text", "_every" integer, "_slot" integer) IS 'Internal: the day of one place in a series, counted from 0, also past where the series ends. Null for a place the rule does not have.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") RETURNS boolean
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -4088,6 +4292,32 @@ COMMENT ON FUNCTION "public"."event_group_people"("_event_id" "uuid") IS 'The na
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_has_date_on"("_event_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  _days integer;
+begin
+  foreach _days in array array[45, 800, 40000] loop
+    if exists (
+      select 1 from public.event_coming_dates(_event_id, pg_catalog.now(), pg_catalog.now() + pg_catalog.make_interval(days => _days)) d
+      where d.state = 'on') then
+      return true;
+    end if;
+  end loop;
+  return false;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_has_date_on"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_has_date_on"("_event_id" "uuid") IS 'Internal: whether an event has a date still to come that is not cancelled. Granted to nobody.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("adults" integer, "kids" integer, "others" integer, "childcare_kids" integer)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -4183,6 +4413,27 @@ COMMENT ON FUNCTION "public"."event_is_root"("_event_id" "uuid") IS 'True when t
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(
+    (select max(d.start_time at time zone o.timezone)::date
+     from public.events d
+     join public.organizations o on o.id = d.org_id
+     where d.org_id = _org_id and d.series_id = _event_id and d.series_home_date is not null
+       and (d.series_occurrence_date at time zone o.timezone)::date = _key),
+    _key) < _before;
+$$;
+
+
+ALTER FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") IS 'Internal: whether the date kept under a key is before a day. A date that stayed when its event moved is judged by its own day, because its key is years on. Tenant anchor: _org_id.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_last_date"("_event_id" "uuid") RETURNS "date"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -4256,6 +4507,52 @@ ALTER FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp
 
 
 COMMENT ON FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp with time zone) IS 'Internal: the first date of an event that starts after a moment. A cancelled date counts, a deleted one does not.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notes"("_event_id" "uuid", "_occurrence_date" "date" DEFAULT NULL::"date", "_whole" boolean DEFAULT false) RETURNS TABLE("id" "uuid", "note" "text", "told_at" timestamp with time zone, "first_name" "text", "last_name" "text", "preferred_name" "text", "suffix" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with event as (
+    select e.id, e.org_id, e.group_id, e.recurrence_frequency, e.recurrence_interval,
+           (e.start_time at time zone o.timezone)::date as first_day, o.timezone
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    where e.id = _event_id and e.series_id is null and e.org_id = public.app_current_org_id()
+      and public.is_group_member(e.group_id)
+  ),
+  slot as (
+    select coalesce(
+      (select max(d.series_slot) from public.events d
+       where d.org_id = event.org_id and d.series_id = event.id and d.series_home_date is not null
+         and (d.series_occurrence_date at time zone event.timezone)::date = _occurrence_date),
+      public.event_slot_of_day(event.first_day, event.recurrence_frequency, event.recurrence_interval, _occurrence_date)) as slot
+    from event
+  )
+  select n.id, n.note, coalesce(n.sent_at, n.created_at), p.first_name, p.last_name, p.preferred_name, p.suffix
+  from event
+  cross join slot
+  join public.event_notices n on n.org_id = event.org_id and n.event_id = event.id and n.note is not null
+  join public.event_notice_readers r
+    on r.org_id = n.org_id and r.notice_id = n.id and r.profile_id = auth.uid()
+   and (r.push in ('reached', 'unsure') or r.email in ('sent', 'queued'))
+  left join public.event_notice_dates d
+    on d.org_id = n.org_id and d.notice_id = n.id and d.occurrence_date = _occurrence_date
+  left join public.profiles p on p.id = n.author_id and p.org_id = n.org_id
+  where case n.scope
+    when 'event' then true
+    when 'date' then n.occurrence_date = _occurrence_date
+    else _whole or coalesce(d.is_about, slot.slot >= n.from_slot, false)
+  end
+  order by n.created_at desc, n.id;
+$$;
+
+
+ALTER FUNCTION "public"."event_notes"("_event_id" "uuid", "_occurrence_date" "date", "_whole" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notes"("_event_id" "uuid", "_occurrence_date" "date", "_whole" boolean) IS 'The hosts'' notes the caller was told of, newest first, for one date of an event, or with _whole those about the whole event. Nobody else gets them: not the host who wrote one, not a leader or church admin, and not a person who left the group or is pending. SECURITY DEFINER because no client reads the tables; the caller is auth.uid(), and the church and the group are the events row''s own, checked against the caller''s.';
 
 
 
@@ -4466,6 +4763,564 @@ ALTER FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid
 
 
 COMMENT ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) IS 'Fixes who one date of an event sends its reminder and its request to answer to, when that list does not exist yet, then claims at most _limit people past _after who still fit, with what to send, the household members without an account to name, and their choices. For a cancelled date it returns nobody and records what was due as handled. Tenant anchor: the event''s own org_id, compared with _org_id; a mismatch raises ER001. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_close"("_notice_id" "uuid", "_tells" boolean DEFAULT true) RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _notice public.event_notices;
+  _root public.events;
+  _was jsonb;
+  _zone text;
+  _now timestamptz := pg_catalog.now();
+  _first timestamp;
+  _was_first timestamp;
+  _was_length interval;
+  _row public.events;
+  _title text;
+  _start timestamptz;
+  _end timestamptz;
+  _place text;
+  _moved boolean := false;
+  _dates jsonb := '[]';
+  _others integer;
+  _told integer;
+begin
+  select n.* into _notice from public.event_notices n
+  where n.id = _notice_id and n.org_id = public.app_current_org_id() and n.author_id = auth.uid()
+    and n.opened_xid = pg_catalog.pg_current_xact_id()::text::bigint
+    and n.sent_at is null;
+  if not found then
+    raise exception 'the notice was not opened here' using errcode = '42501';
+  end if;
+  if not _tells then
+    delete from public.event_notice_readers r where r.org_id = _notice.org_id and r.notice_id = _notice_id;
+    update public.event_notices n set note = null, facts = '{}', sent_at = _now where n.id = _notice_id;
+    return 'nobody';
+  end if;
+  _was := _notice.facts;
+  _title := _was ->> 'title';
+  _others := (_was ->> 'others')::integer;
+  select o.timezone into _zone from public.organizations o where o.id = _notice.org_id;
+  -- Gone after a delete of the whole event.
+  select e.* into _root from public.events e where e.id = (_was ->> 'root_id')::uuid and e.org_id = _notice.org_id;
+
+  if _notice.action = 'change' then
+    if _notice.scope = 'date' then
+      select x.* into _row
+      from public.event_date_state(_root.id, _notice.occurrence_date) s
+      join public.events x on x.id = s.exception_id and x.org_id = _notice.org_id;
+    else
+      _row := _root;
+    end if;
+    _title := _row.title;
+    _start := _row.start_time;
+    _end := _row.end_time;
+    _place := nullif(pg_catalog.btrim(_row.location), '');
+    _moved := (_start at time zone _zone)::date <> ((_was ->> 'start')::timestamptz at time zone _zone)::date;
+
+    if (_start, _end, _place) is not distinct from
+       ((_was ->> 'start')::timestamptz, (_was ->> 'end')::timestamptz, _was ->> 'place') then
+      _dates := '[]';
+    elsif _notice.scope <> 'series' then
+      if _start > _now then
+        _dates := pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+          'key', coalesce(_notice.occurrence_date, (_start at time zone _zone)::date),
+          'starts', _start, 'ends', _end, 'place', _place,
+          'was_starts', _was -> 'start', 'was_ends', _was -> 'end', 'was_place', _was -> 'place'));
+      end if;
+    else
+      _first := _start at time zone _zone;
+      _was_first := (_was ->> 'start')::timestamptz at time zone _zone;
+      _was_length := (_was ->> 'end')::timestamptz - (_was ->> 'start')::timestamptz;
+      with answered as (
+        select distinct r.occurrence_date as key
+        from public.rsvps r
+        where r.org_id = _notice.org_id and r.event_id = _root.id and r.status in ('yes', 'maybe')
+      ),
+      own as (
+        select (coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::date as key
+        from public.events d where d.org_id = _notice.org_id and d.series_id = _root.id
+      ),
+      placed as (
+        select a.key, public.event_slot_of_day(_first::date, _root.recurrence_frequency, _root.recurrence_interval, a.key) as slot,
+               public.event_falls_on(_root.id, a.key) as shows
+        from answered a
+        where a.key not in (select o.key from own o)
+        union all
+        -- What was answered on an added date that the date that stayed takes the place of now.
+        select d.series_added_date, (w.away ->> 'slot')::integer, false
+        from pg_catalog.jsonb_array_elements(_was -> 'away') as w (away)
+        join public.events d on d.id = (w.away ->> 'id')::uuid and d.org_id = _notice.org_id
+        join answered a on a.key = d.series_added_date
+        where d.series_slot is null
+      ),
+      timed as (
+        select p.key, p.shows, p.slot, (p.key + _first::time) at time zone _zone as starts,
+               (public.event_day_of_slot(_was_first::date, _was ->> 'frequency', (_was ->> 'every')::integer, p.slot)
+                 + _was_first::time) at time zone _zone as was_starts
+        from placed p
+        where p.slot is not null
+      )
+      select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+          'key', t.key,
+          'starts', case when t.shows then t.starts end,
+          'ends', case when t.shows then t.starts + (_end - _start) end,
+          'place', _place,
+          'was_starts', t.was_starts, 'was_ends', t.was_starts + _was_length, 'was_place', _was -> 'place')), '[]')
+        into _dates
+      from timed t
+      where case when t.shows then t.starts > _now
+                 -- Only a date that showed before, and was still to come.
+                 else t.was_starts > _now
+                   and (_was ->> 'end_mode' is distinct from 'count' or t.slot < coalesce((_was ->> 'count')::integer, 1))
+                   and (_was ->> 'end_mode' is distinct from 'until' or _was ->> 'until' is null
+                        or t.was_starts <= (_was ->> 'until')::timestamptz) end;
+    end if;
+    _others := public.event_notice_pick(_notice_id, _root.id, _dates);
+  elsif _notice.action = 'restore' and _notice.scope = 'date' and (_was ->> 'coming')::boolean then
+    _others := public.event_notice_pick(_notice_id, _root.id,
+      public.event_notice_state_dates(_root.id, _notice.occurrence_date, 'on'));
+  end if;
+
+  select count(*) into _told from public.event_notice_readers r where r.org_id = _notice.org_id and r.notice_id = _notice_id;
+  if _told = 0 then
+    -- Kept a day without its words, so a repeat of the request does not act again.
+    update public.event_notices n set note = null, facts = '{}', sent_at = _now where n.id = _notice_id;
+    return case when _others > 0 then 'ask'
+                when _notice.action = 'delete' and not (_was ->> 'coming')::boolean then 'none'
+                else 'nobody' end;
+  end if;
+
+  if _notice.action <> 'delete' then
+    update public.event_notice_readers r
+       set facts = r.facts || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+             'event_id', case when d.shows and x.id is not null then x.id else _root.id end,
+             'occurrence', case when d.shows and x.id is null and _root.recurrence_frequency is not null then r.facts -> 'starts' end,
+             'asks', _notice.action <> 'cancel' and d.shows and coalesce(f.rsvps_on, false))),
+           waiting = case when _notice.action <> 'cancel' and d.shows and f.rsvps_on then array(
+             select w.user_id from public.rsvps w
+             where w.org_id = _notice.org_id and w.event_id = _root.id and w.occurrence_date = d.key
+               and w.status = 'yes' and w.waiting_order is not null
+               and (w.user_id = any (r.about) or (r.is_own and w.user_id = r.profile_id))) else '{}' end
+      from public.event_notice_readers me
+      cross join lateral (select (me.facts ->> 'key')::date as key, me.facts ? 'starts' as shows) d
+      left join lateral public.event_date_facts(_root.id, d.key) f on true
+      left join lateral public.event_date_state(_root.id, d.key) s on true
+      -- A date held only by its cancel opens as a date of its event.
+      left join public.events x on x.id = s.exception_id and x.org_id = _notice.org_id and not x.cancel_placeholder
+     where r.org_id = _notice.org_id and r.notice_id = _notice_id
+       and me.org_id = _notice.org_id and me.notice_id = _notice_id and me.profile_id = r.profile_id;
+  end if;
+
+  if _notice.scope = 'series' and _notice.action <> 'delete' then
+    insert into public.event_notice_dates (notice_id, org_id, event_id, occurrence_date, is_about)
+    select distinct _notice_id, _notice.org_id, _root.id, k.key, coalesce(_was -> 'dates' ? k.key::text, false)
+    from public.events d
+    cross join lateral (select (coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::date as key) k
+    where d.org_id = _notice.org_id and d.series_id = _root.id;
+  end if;
+
+  update public.event_notices n
+     set facts = pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('title', _title, 'moved', _moved,
+           'place', _place, 'was_place', case when _notice.action = 'change' then _was -> 'place' end)),
+         from_slot = case when _notice.scope = 'series' and _notice.action <> 'delete' then
+           public.event_slot_after(_root.start_time at time zone _zone, _root.recurrence_frequency, _root.recurrence_interval, _now at time zone _zone) end
+   where n.id = _notice_id;
+  return 'ask';
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_close"("_notice_id" "uuid", "_tells" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_close"("_notice_id" "uuid", "_tells" boolean) IS 'Last step of event_act(): after a change, works out what changed for each date and whom to tell, and after the restore of one date whom to tell; then records what each reader''s message says. Answers ask (there is someone to tell), nobody, or none (a delete of what has started or is already cancelled). Without _tells it records nobody and drops the note. Works only on a notice the caller opened in the same transaction. SECURITY DEFINER because it reads other people''s answers and no client reads or writes these tables; the church is the notice''s own, checked against the caller''s.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_finish"("_org_id" "uuid", "_notice_id" "uuid", "_missed" boolean) RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _keeps boolean;
+begin
+  update public.event_notices n
+     set sent_at = pg_catalog.now(), missed = _missed, facts = '{}',
+         note = case when n.event_id is not null then n.note end
+   where n.org_id = _org_id and n.id = _notice_id and n.sent_at is null
+  returning n.note is not null into _keeps;
+  if _keeps then
+    update public.event_notice_readers r set about = '{}', waiting = '{}', facts = '{}'
+    where r.org_id = _org_id and r.notice_id = _notice_id;
+  elsif _keeps is not null then
+    delete from public.event_notice_readers r where r.org_id = _org_id and r.notice_id = _notice_id;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_finish"("_org_id" "uuid", "_notice_id" "uuid", "_missed" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_finish"("_org_id" "uuid", "_notice_id" "uuid", "_missed" boolean) IS 'After a send: keeps whether someone was missed for a repeat of the request, clears what the messages said and whom they named, and keeps readers only where there is a note on an event page to show them. Tenant anchor: _org_id. For the service key only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_mark"("_org_id" "uuid", "_notice_id" "uuid", "_profile_ids" "uuid"[], "_push" "text" DEFAULT NULL::"text", "_email" "text" DEFAULT NULL::"text") RETURNS integer
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  with marked as (
+    update public.event_notice_readers r
+       set push = coalesce(_push, r.push), email = coalesce(_email, r.email)
+     where r.org_id = _org_id and r.notice_id = _notice_id and r.profile_id = any (_profile_ids)
+    returning 1
+  )
+  select count(*)::integer from marked;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_mark"("_org_id" "uuid", "_notice_id" "uuid", "_profile_ids" "uuid"[], "_push" "text", "_email" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_mark"("_org_id" "uuid", "_notice_id" "uuid", "_profile_ids" "uuid"[], "_push" "text", "_email" "text") IS 'Records how a notice reached some of its readers. Tenant anchor: _org_id. For the service key only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_open"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_note" "text", "_request_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.app_current_org_id();
+  _text text := nullif(pg_catalog.btrim(_note, E' \t\r\n'), '');
+  _target public.events;
+  _root public.events;
+  _row public.events;
+  _zone text;
+  _scope text;
+  _key date;
+  _state text;
+  _starts timestamptz;
+  _held_on uuid;
+  _id uuid;
+  _others integer := 0;
+  _coming boolean := false;
+  _dates jsonb;
+begin
+  if _me is null or _org is null then
+    raise exception 'only a host can tell people about an event' using errcode = '42501';
+  end if;
+  if _request_id is null or _action is null or _action not in ('change', 'cancel', 'restore', 'delete')
+     or pg_catalog.char_length(_text) > 500 then
+    raise exception 'the notice is not valid' using errcode = '22023';
+  end if;
+
+  -- A second tap waits for the first here, and then finds what it did.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('event_act:' || _me || ':' || _request_id, 0));
+  select n.id into _id from public.event_notices n
+  where n.org_id = _org and n.author_id = _me and n.request_id = _request_id;
+  if found then
+    return pg_catalog.jsonb_build_object('notice_id', _id, 'is_new', false);
+  end if;
+
+  select e.* into _target from public.events e where e.id = _event_id and e.org_id = _org;
+  if not found or not public.can_manage_event(_event_id) or (_action = 'delete' and not public.can_delete_event(_event_id)) then
+    raise exception 'only a host can tell people about an event' using errcode = '42501';
+  end if;
+  -- As in event_cancel(): every answer holds this row for share, so nothing of the event moves until this is done.
+  select e.* into _root from public.events e
+  where e.id = coalesce(_target.series_id, _target.id) and e.org_id = _org for update;
+  if not found or not public.can_manage_event(_root.id) or (_action = 'delete' and not public.can_delete_event(_root.id)) then
+    raise exception 'only a host can tell people about an event' using errcode = '42501';
+  end if;
+  select o.timezone into _zone from public.organizations o where o.id = _org;
+
+  if _target.series_id is not null then
+    -- Read again, now that nothing else can change it.
+    select e.* into _row from public.events e where e.id = _event_id and e.org_id = _org and e.series_id = _root.id;
+    if not found then
+      raise exception 'the event has no such date' using errcode = '22023';
+    end if;
+    _scope := 'date';
+    _key := (coalesce(_row.series_occurrence_date, _row.start_time) at time zone _zone)::date;
+  elsif _root.recurrence_frequency is null then
+    _scope := 'event';
+  elsif _occurrence_date is not null then
+    _scope := 'date';
+    _key := _occurrence_date;
+  else
+    _scope := 'series';
+  end if;
+
+  if _scope = 'date' then
+    select s.state, s.starts_at, s.exception_id into _state, _starts, _held_on from public.event_date_state(_root.id, _key) s;
+    if _state is null or _state in ('none', 'deleted') then
+      raise exception 'the event has no such date' using errcode = '22023';
+    end if;
+    if _row.id is null and _held_on is not null then
+      select e.* into _row from public.events e where e.id = _held_on and e.org_id = _org;
+    end if;
+    -- A co-host's write of a cancelled date matches no row and would not say why.
+    if _action = 'change' and _state <> 'on' then
+      perform public.event_refuse_edit(_starts > pg_catalog.now());
+    end if;
+  elsif _action = 'change' and _root.event_cancelled_at is not null then
+    perform public.event_refuse_edit(exists (select 1 from public.event_next_date(_root.id, pg_catalog.now())));
+  end if;
+
+  insert into public.event_notices (org_id, group_id, event_id, author_id, request_id, action, scope, occurrence_date, note, opened_xid)
+  values (_org, _root.group_id, case when _action <> 'delete' then _root.id end, _me, _request_id, _action, _scope, _key, _text,
+    pg_catalog.pg_current_xact_id()::text::bigint)
+  returning id into _id;
+
+  if _action <> 'change' then
+    -- Chosen now, as a delete erases the answers. The restore of one date chooses after it: a cancelled date
+    -- keeps the answers it had, and those for every date come in only once it is on again.
+    _dates := public.event_notice_state_dates(_root.id,
+      case _scope when 'event' then (_root.start_time at time zone _zone)::date else _key end,
+      case when _action <> 'restore' then 'on' when _scope = 'date' then 'date_cancelled' else 'event_cancelled' end);
+    if _action <> 'restore' or _scope <> 'date' then
+      _others := public.event_notice_pick(_id, _root.id, _dates);
+    end if;
+    _coming := case when _scope = 'series' then public.event_has_date_on(_root.id) else _dates <> '[]' end;
+  end if;
+
+  update public.event_notices n
+     set facts = pg_catalog.jsonb_build_object(
+       'title', case when _scope = 'date' then coalesce(_row.title, _root.title) else _root.title end,
+       'others', _others, 'coming', _coming,
+       'root_id', _root.id, 'row_id', _row.id,
+       'start', case when _row.id is not null then _row.start_time when _scope = 'date' then _starts else _root.start_time end,
+       'end', case when _row.id is not null then _row.end_time
+                   when _scope = 'date' then _starts + (_root.end_time - _root.start_time) else _root.end_time end,
+       'place', nullif(pg_catalog.btrim(case when _row.id is not null then _row.location else _root.location end), ''),
+       'every', _root.recurrence_interval, 'frequency', _root.recurrence_frequency,
+       'end_mode', _root.recurrence_end_mode, 'count', _root.recurrence_count, 'until', _root.recurrence_until,
+       'dates', case when _scope = 'series' and _action <> 'change' then (
+         select coalesce(pg_catalog.jsonb_agg((coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::date), '[]')
+         from public.events d
+         where d.org_id = _org and d.series_id = _root.id and d.start_time > pg_catalog.now()
+           and not d.is_cancelled) end,
+       'away', case when _scope = 'series' and _action = 'change' then (
+         select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id', d.id, 'slot', d.series_slot)), '[]')
+         from public.events d
+         where d.org_id = _org and d.series_id = _root.id and d.series_slot is not null) end)
+   where n.id = _id;
+
+  return pg_catalog.jsonb_build_object('notice_id', _id, 'is_new', true, 'org_id', _org, 'root_id', _root.id,
+    'group_id', _root.group_id, 'calendar_id', _root.calendar_id, 'title', _root.title, 'scope', _scope, 'key', _key,
+    'row_id', _row.id, 'starts', _starts, 'length', extract(epoch from _root.end_time - _root.start_time));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_open"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_note" "text", "_request_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_open"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_note" "text", "_request_id" "uuid") IS 'First step of event_act(): checks that the caller may do this action, locks the event, and records the action, the note, what the event was and, except for a change, whom to tell. A request seen before is answered with its notice and changes nothing. Alone it tells nobody. SECURITY DEFINER because it reads other people''s answers and no client reads or writes these tables; the church and the group are the events row''s own, checked against the caller''s.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_outbox"("_org_id" "uuid", "_notice_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select pg_catalog.jsonb_build_object(
+    'action', n.action, 'scope', n.scope, 'group_id', n.group_id, 'note', n.note, 'facts', n.facts, 'timezone', o.timezone,
+    'author', (select pg_catalog.jsonb_build_object('first_name', a.first_name, 'last_name', a.last_name,
+                        'preferred_name', a.preferred_name, 'suffix', a.suffix)
+               from public.profiles a where a.id = n.author_id and a.org_id = _org_id),
+    'readers', (
+      select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'profile_id', r.profile_id, 'email', p.email, 'first_name', p.first_name, 'preferred_name', p.preferred_name,
+        'push_on', coalesce(h.push_changes, true), 'email_on', coalesce(h.email_changes, true),
+        'is_own', r.is_own, 'is_waiting', r.profile_id = any (r.waiting), 'facts', r.facts,
+        'about', (
+          select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+              'name', coalesce(nullif(pg_catalog.btrim(s.preferred_name), ''), nullif(pg_catalog.btrim(s.first_name), '')),
+              'is_waiting', s.id = any (r.waiting)) order by s.first_name, s.id), '[]')
+          from public.profiles s where s.id = any (r.about) and s.org_id = _org_id)
+        ) order by r.profile_id), '[]')
+      from public.event_notice_readers r
+      join public.profiles p on p.id = r.profile_id and p.org_id = _org_id
+      left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id
+      where r.org_id = _org_id and r.notice_id = n.id))
+  from public.event_notices n
+  join public.organizations o on o.id = n.org_id
+  where n.org_id = _org_id and n.id = _notice_id and n.sent_at is null;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_outbox"("_org_id" "uuid", "_notice_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_outbox"("_org_id" "uuid", "_notice_id" "uuid") IS 'What the send of one notice needs: its words and each reader with their address and switches. Null once it is sent. Tenant anchor: _org_id, the signed-in host''s own, on every row it reads. For the service key only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_pick"("_notice_id" "uuid", "_event_id" "uuid", "_dates" "jsonb") RETURNS integer
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _notice public.event_notices;
+  _others integer;
+begin
+  select n.* into _notice from public.event_notices n where n.id = _notice_id;
+
+  select count(distinct r.user_id) into _others
+  from pg_catalog.jsonb_to_recordset(_dates) as d (key date)
+  join public.rsvps r
+    on r.org_id = _notice.org_id and r.event_id = _event_id and r.occurrence_date = d.key and r.status in ('yes', 'maybe')
+  join public.profiles p on p.id = r.user_id and p.org_id = _notice.org_id and p.role <> 'pending'
+  join public.group_members gm
+    on gm.org_id = _notice.org_id and gm.group_id = _notice.group_id and gm.profile_id = p.id
+  where p.id <> _notice.author_id;
+  if _others = 0 then
+    return 0;
+  end if;
+
+  with dates as (
+    select d.*
+    from pg_catalog.jsonb_to_recordset(_dates) as d (key date, starts timestamptz, ends timestamptz, place text,
+      was_starts timestamptz, was_ends timestamptz, was_place text)
+  ),
+  members as materialized (
+    select p.id, p.family_id, p.has_login
+    from public.group_members gm
+    join public.profiles p on p.id = gm.profile_id and p.org_id = _notice.org_id
+    where gm.org_id = _notice.org_id and gm.group_id = _notice.group_id and p.role <> 'pending'
+      and p.id <> _notice.author_id
+  ),
+  said as (
+    select m.id, m.family_id, m.has_login, d.*
+    from dates d
+    join public.rsvps r
+      on r.org_id = _notice.org_id and r.event_id = _event_id and r.occurrence_date = d.key and r.status in ('yes', 'maybe')
+    join members m on m.id = r.user_id
+  ),
+  told as (
+    select s.id as reader_id, null::uuid as about_id, s.* from said s where s.has_login
+    union all
+    -- Someone without an account is told through each of their household who has one.
+    select h.id, s.id, s.*
+    from said s
+    join members h on h.family_id = s.family_id and h.has_login
+    where not s.has_login
+  ),
+  people as (
+    select t.reader_id, pg_catalog.bool_or(t.about_id is null) as is_own,
+           coalesce(pg_catalog.array_agg(distinct t.about_id) filter (where t.about_id is not null), '{}') as about
+    from told t
+    group by t.reader_id
+  ),
+  first_date as (
+    select distinct on (t.reader_id) t.reader_id, pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+      'key', t.key, 'starts', t.starts, 'ends', t.ends, 'place', t.place,
+      'was_starts', t.was_starts, 'was_ends', t.was_ends, 'was_place', t.was_place)) as facts
+    from told t
+    order by t.reader_id, t.starts nulls last, t.was_starts, t.key
+  )
+  insert into public.event_notice_readers (notice_id, org_id, profile_id, is_own, about, facts)
+  select _notice_id, _notice.org_id, p.reader_id, p.is_own, p.about, f.facts
+  from people p
+  join first_date f using (reader_id);
+  return _others;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_pick"("_notice_id" "uuid", "_event_id" "uuid", "_dates" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_pick"("_notice_id" "uuid", "_event_id" "uuid", "_dates" "jsonb") IS 'Internal: records who one notice is for, from who is Going, Maybe or waiting for the dates given, and answers how many people other than the host that is. In the event''s group and not pending; someone without an account through their household. The church, the group and the host are the notice''s own. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_result"("_request_id" "uuid") RETURNS TABLE("is_sent" boolean, "missed" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select n.sent_at is not null, n.missed
+  from public.event_notices n
+  where n.org_id = public.app_current_org_id() and n.author_id = auth.uid() and n.request_id = _request_id;
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_result"("_request_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_result"("_request_id" "uuid") IS 'For a host whose request was repeated: whether the first one has finished sending, and whether someone was missed. Nothing of who or why. SECURITY DEFINER because no client reads the table; the row is the caller''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notice_state_dates"("_event_id" "uuid", "_key" "date", "_state" "text") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'key', k.day, 'starts', s.starts_at,
+      'ends', case when x.id is not null then x.end_time else s.starts_at + (e.end_time - e.start_time) end,
+      'place', nullif(pg_catalog.btrim(case when x.id is not null then x.location else e.location end), ''))), '[]')
+  from public.events e
+  cross join lateral (
+    select _key as day where _key is not null
+    union
+    select distinct r.occurrence_date from public.rsvps r
+    where _key is null and r.org_id = e.org_id and r.event_id = e.id and r.status in ('yes', 'maybe')
+  ) k
+  cross join lateral public.event_date_state(e.id, k.day) s
+  left join public.events x on x.id = s.exception_id and x.org_id = e.org_id
+  where e.id = _event_id and s.state = _state and s.starts_at > pg_catalog.now()
+    -- A whole event's restore leaves out a date that was cancelled on its own.
+    and (_state <> 'event_cancelled' or x.date_cancelled_at is null);
+$$;
+
+
+ALTER FUNCTION "public"."event_notice_state_dates"("_event_id" "uuid", "_key" "date", "_state" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notice_state_dates"("_event_id" "uuid", "_key" "date", "_state" "text") IS 'Internal: the dates still to come in one state, as event_notice_pick() takes them; all that someone answered when no date is given. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_notices_prune"("_org_id" "uuid", "_before" timestamp with time zone, "_limit" integer) RETURNS integer
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  -- A send that was cut off keeps its note, but not what its messages said.
+  with cut_off as (
+    update public.event_notice_readers r set about = '{}', waiting = '{}', facts = '{}'
+    from public.event_notices n
+    where n.org_id = _org_id and n.created_at < _before and n.sent_at is null and n.note is not null and n.event_id is not null
+      and r.org_id = _org_id and r.notice_id = n.id and r.facts <> '{}'
+  ),
+  doomed as (
+    select n.id from public.event_notices n
+    where n.org_id = _org_id and n.created_at < _before and (n.note is null or n.event_id is null)
+    order by n.created_at
+    limit _limit
+  ),
+  gone as (
+    delete from public.event_notices n using doomed d
+    where n.org_id = _org_id and n.id = d.id
+    returning 1
+  )
+  select count(*)::integer from gone;
+$$;
+
+
+ALTER FUNCTION "public"."event_notices_prune"("_org_id" "uuid", "_before" timestamp with time zone, "_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_notices_prune"("_org_id" "uuid", "_before" timestamp with time zone, "_limit" integer) IS 'For clean-up-expired-data: deletes notices that hold no note for an event page, kept only so a repeated request does not act twice. Tenant anchor: _org_id. For the service key only.';
 
 
 
@@ -4999,7 +5854,9 @@ CREATE OR REPLACE FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uui
   with doomed as (
     select p.event_id, p.occurrence_date
     from public.event_reminder_passes p
-    where p.org_id = _org_id and p.occurrence_date < _before
+    where p.org_id = _org_id
+      and (p.occurrence_date < _before
+           or (p.occurrence_date > _before + 7300 and public.event_key_is_before(_org_id, p.event_id, p.occurrence_date, _before)))
     order by p.occurrence_date
     limit _limit
   ),
@@ -5830,6 +6687,85 @@ COMMENT ON FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurrence
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_slot_after"("_first" timestamp without time zone, "_frequency" "text", "_every" integer, "_after" timestamp without time zone) RETURNS integer
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select s.slot
+  from pg_catalog.generate_series(
+    greatest(0, case _frequency
+      when 'daily' then _after::date - _first::date
+      when 'weekly' then (_after::date - _first::date) / 7
+      else ((extract(year from _after) * 12 + extract(month from _after))
+            - (extract(year from _first) * 12 + extract(month from _first)))::integer
+           / case _frequency when 'yearly' then 12 else 1 end
+    end / greatest(coalesce(_every, 1), 1) - 1),
+    greatest(0, case _frequency
+      when 'daily' then _after::date - _first::date
+      when 'weekly' then (_after::date - _first::date) / 7
+      else ((extract(year from _after) * 12 + extract(month from _after))
+            - (extract(year from _first) * 12 + extract(month from _first)))::integer
+           / case _frequency when 'yearly' then 12 else 1 end
+    end / greatest(coalesce(_every, 1), 1) + 2)) as s (slot)
+  where public.event_day_of_slot(_first::date, _frequency, _every, s.slot) + _first::time > _after
+  order by s.slot
+  limit 1;
+$$;
+
+
+ALTER FUNCTION "public"."event_slot_after"("_first" timestamp without time zone, "_frequency" "text", "_every" integer, "_after" timestamp without time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_slot_after"("_first" timestamp without time zone, "_frequency" "text", "_every" integer, "_after" timestamp without time zone) IS 'Internal: the place in a series, counted from 0, of its first date after a moment, both in the church''s zone; also past where the series ends.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_slot_of_day"("_first" "date", "_frequency" "text", "_every" integer, "_day" "date") RETURNS integer
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select s.slot
+  from (
+    select case
+      when _frequency is null then 0
+      when _frequency = 'daily' then _day - _first
+      when _frequency = 'weekly' then (_day - _first) / 7
+      else ((extract(year from _day) * 12 + extract(month from _day))
+            - (extract(year from _first) * 12 + extract(month from _first)))::integer
+           / case _frequency when 'yearly' then 12 else 1 end
+    end / greatest(coalesce(_every, 1), 1) as slot
+  ) s
+  where s.slot >= 0 and public.event_day_of_slot(_first, _frequency, _every, s.slot) = _day;
+$$;
+
+
+ALTER FUNCTION "public"."event_slot_of_day"("_first" "date", "_frequency" "text", "_every" integer, "_day" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_slot_of_day"("_first" "date", "_frequency" "text", "_every" integer, "_day" "date") IS 'Internal: the place in a series that a day has, counted from 0, also past where the series ends. Null for a day the rule does not fall on.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_spare_day"("_day" "date", "_years" integer, "_taken" "date"[]) RETURNS "date"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select d.day
+  from pg_catalog.generate_series(1, 200) n
+  cross join lateral (select (_day + pg_catalog.make_interval(years => _years * n))::date as day) d
+  where d.day <> all (_taken)
+  order by n
+  limit 1;
+$$;
+
+
+ALTER FUNCTION "public"."event_spare_day"("_day" "date", "_years" integer, "_taken" "date"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_spare_day"("_day" "date", "_years" integer, "_taken" "date"[]) IS 'Internal: a key nothing of the event uses, whole steps of _years from a day. 28 years on has the same month, day and weekday, so an app version that prints the key prints the day.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") RETURNS TABLE("notice_id" "uuid", "event_id" "uuid", "occurrence_date" "date", "edited_id" "uuid", "group_id" "uuid", "title" "text", "starts_at" timestamp with time zone, "about_recipient" boolean, "moved_first_name" "text", "moved_preferred_name" "text", "recipient_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text")
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -5946,6 +6882,32 @@ ALTER FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_dat
 
 
 COMMENT ON FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: the spots taken on one date: each person with one, and the others coming of each household that has one.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_tell_check"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date" DEFAULT NULL::"date", "_change" "jsonb" DEFAULT NULL::"jsonb") RETURNS "text"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _asks text;
+begin
+  begin
+    select a.asks into _asks
+    from public.event_act(_action, _event_id, _occurrence_date, _change, null, pg_catalog.gen_random_uuid()) a;
+    raise exception 'undone' using errcode = 'TC000';
+  exception when sqlstate 'TC000' then
+    null;
+  end;
+  return _asks;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_tell_check"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_tell_check"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb") IS 'Whether to offer the host to tell people: does what event_act() would do and undoes all of it, so the question and the send never go by different rules. ask, nobody, or none. Looks at answers alone, never at who can be reached.';
 
 
 
@@ -6080,6 +7042,27 @@ COMMENT ON FUNCTION "public"."events_delete_cancelled_date"() IS 'Trigger on eve
 
 
 
+CREATE OR REPLACE FUNCTION "public"."events_delete_date_notes"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  delete from public.event_notices n
+  using public.organizations o
+  where o.id = new.org_id and n.org_id = new.org_id and n.event_id = new.series_id and n.scope = 'date'
+    and n.occurrence_date = (coalesce(new.series_occurrence_date, new.start_time) at time zone o.timezone)::date;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_delete_date_notes"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_delete_date_notes"() IS 'Trigger on events, after one date is deleted by any app version: deletes the hosts'' notes about that date. SECURITY DEFINER because no client writes event_notices; the event and org_id are the row''s own.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."events_fill_every_date"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -6087,16 +7070,16 @@ CREATE OR REPLACE FUNCTION "public"."events_fill_every_date"() RETURNS "trigger"
 declare
   _event public.events := case when tg_op = 'DELETE' then old else new end;
   _root uuid := coalesce(_event.series_id, _event.id);
+  _new_rule boolean := false;
   _dates date[];
   _date date;
 begin
   if not exists (select 1 from public.event_series_answers a where a.event_id = _root and a.org_id = _event.org_id) then
     return null;
   end if;
-  -- No date is held now, which is not the event leaving its days.
-  -- event_restore() fills them again.
-  if exists (select 1 from public.events e where e.id = _root and e.org_id = _event.org_id and e.event_cancelled_at is not null) then
-    return null;
+  if tg_op = 'UPDATE' then
+    _new_rule := (old.recurrence_frequency, old.recurrence_interval, old.recurrence_end_mode, old.recurrence_count, old.recurrence_until)
+      is distinct from (new.recurrence_frequency, new.recurrence_interval, new.recurrence_end_mode, new.recurrence_count, new.recurrence_until);
   end if;
 
   -- With one date left there is no every-date choice to change it with, so
@@ -6116,9 +7099,13 @@ begin
       from public.rsvps r
       where r.org_id = _event.org_id and r.event_id = _root and r.from_series
     ) d
+    join public.events e on e.id = _root and e.org_id = _event.org_id
+    join public.organizations o on o.id = e.org_id
     cross join lateral public.event_date_facts(_root, d.day) f
     cross join lateral public.event_date_times(_root, d.day) t
     where f.edited_id is null and not f.is_held and t.ends_at > pg_catalog.now()
+      and (_new_rule or public.event_slot_of_day(
+        (e.start_time at time zone o.timezone)::date, e.recurrence_frequency, e.recurrence_interval, d.day) is null)
     order by 1);
   foreach _date in array _dates loop
     perform public.event_date_lock(_root, _date);
@@ -6137,7 +7124,7 @@ $$;
 ALTER FUNCTION "public"."events_fill_every_date"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."events_fill_every_date"() IS 'After an event''s dates change, or a date is edited, deleted or asks for RSVPs again, takes answers for every date off the coming days it no longer falls on and gives them to the dates it gained. SECURITY DEFINER because it writes rows of other people. The org is the events row''s own.';
+COMMENT ON FUNCTION "public"."events_fill_every_date"() IS 'After an event''s dates change, or a date is edited, deleted or asks for RSVPs again, takes answers for every date off the coming days that are no date of it and gives them to the dates it gained. A date that only moved past the last one keeps its answers. SECURITY DEFINER because it writes rows of other people. The org is the events row''s own.';
 
 
 
@@ -6214,6 +7201,243 @@ ALTER FUNCTION "public"."events_identity_guard"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_identity_guard"() IS 'Trigger on events: keeps a host without the calendar permission from changing who made the event, its group or its series, and a co-host from changing how it repeats, which would delete dates. Runs as the caller.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_move_dates"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  _zone text := (select o.timezone from public.organizations o where o.id = new.org_id);
+  _was date := (old.start_time at time zone _zone)::date;
+  _now date := (new.start_time at time zone _zone)::date;
+  _new_rule boolean := (old.recurrence_frequency, greatest(coalesce(old.recurrence_interval, 1), 1))
+    is distinct from (new.recurrence_frequency, greatest(coalesce(new.recurrence_interval, 1), 1));
+  _table text;
+  _some date[];
+  -- Every day something is kept under, and those among them of a date with its own row.
+  _days date[] := '{}';
+  _own date[];
+  _taken date[];
+  _x record;
+  _slot integer;
+  _day date;
+  _target date;
+  _spare date;
+  _added date;
+  -- The dates that move with the event.
+  _moved_from date[] := '{}';
+  _moved_to date[] := '{}';
+  -- Out of the way first, then the moves, then into the days they left.
+  _out_from date[] := '{}';
+  _out_to date[] := '{}';
+  _back_from date[] := '{}';
+  _back_to date[] := '{}';
+  _from date[];
+  _to date[];
+  _thaw date[] := '{}';
+begin
+  if _was = _now then
+    if _new_rule then
+      update public.events d set series_slot = null
+      where d.org_id = new.org_id and d.series_id = new.id and d.series_slot is not null;
+    end if;
+    return null;
+  end if;
+
+  perform pg_catalog.set_config('app.event_dates_move', 'on', true);
+
+  foreach _table in array public.event_dated_tables() loop
+    execute format('select array(select distinct occurrence_date from public.%I
+      where org_id = $1 and event_id = $2 and occurrence_date is not null)', _table)
+      into _some using new.org_id, new.id;
+    _days := _days || _some;
+  end loop;
+  _days := _days || array(
+    select c.occurrence_date from public.event_answer_changes c
+    where c.org_id = new.org_id and c.event_id = new.id and c.occurrence_date is not null
+    union
+    select k.key::date from public.event_answer_changes c cross join lateral pg_catalog.jsonb_object_keys(c.changes) as k (key)
+    where c.org_id = new.org_id and c.event_id = new.id and c.occurrence_date is null
+    union
+    select q.event_date from public.queued_emails q
+    where q.org_id = new.org_id and q.event_id = new.id and q.event_date is not null);
+  _own := array(
+    select distinct (coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::date
+    from public.events d where d.org_id = new.org_id and d.series_id = new.id);
+  _days := array(select distinct u.day from pg_catalog.unnest(_days) as u (day) order by 1);
+
+  -- What moves with the event. A date past the last one has a place too.
+  for _day in
+    select u.day from pg_catalog.unnest(_days) as u (day)
+    where u.day <> all (_own)
+      and not exists (
+        select 1 from public.events d
+        where d.org_id = new.org_id and d.series_id = new.id and d.series_added_date = u.day)
+    order by case when _now > _was then -(u.day - _was) else u.day - _was end
+  loop
+    _target := public.event_day_of_slot(_now, new.recurrence_frequency, new.recurrence_interval,
+      public.event_slot_of_day(_was, old.recurrence_frequency, old.recurrence_interval, _day));
+    if _target is not null and _target <> _day then
+      _moved_from := _moved_from || _day;
+      _moved_to := _moved_to || _target;
+    end if;
+  end loop;
+  _taken := _days || _own || _moved_to;
+
+  for _x in
+    select k.day, d.series_home_date as home, d.series_slot as slot, max(d.series_added_date) as added,
+           pg_catalog.array_agg(d.id) as ids
+    from public.events d
+    cross join lateral (select (coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::date as day) k
+    where d.org_id = new.org_id and d.series_id = new.id
+    group by 1, 2, 3
+    order by 1
+  loop
+    if _x.home is not null then
+      -- One that stayed takes the place of its added date once that falls on its day again.
+      continue when public.event_day_of_slot(_now, new.recurrence_frequency, new.recurrence_interval, _x.slot) is distinct from _x.home;
+      _day := public.event_day_of_slot(_was, old.recurrence_frequency, old.recurrence_interval, _x.slot);
+      _added := null;
+      if _day = any (_moved_from) then
+        _added := public.event_spare_day(_x.home, -28, _taken);
+        _taken := _taken || _added;
+        _out_from := _out_from || _day;
+        _out_to := _out_to || _added;
+        select coalesce(pg_catalog.array_agg(m.was order by m.n), '{}'), coalesce(pg_catalog.array_agg(m.now order by m.n), '{}')
+          into _moved_from, _moved_to
+        from unnest(_moved_from, _moved_to) with ordinality as m (was, now, n)
+        where m.was <> _day;
+      end if;
+      _back_from := _back_from || _x.day;
+      _back_to := _back_to || _x.home;
+      update public.events d
+         set series_occurrence_date = (_x.home + (coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::time) at time zone _zone,
+             series_slot = null, series_home_date = null, series_added_date = coalesce(_added, d.series_added_date)
+       where d.org_id = new.org_id and d.id = any (_x.ids);
+      continue;
+    end if;
+
+    _slot := public.event_slot_of_day(_was, old.recurrence_frequency, old.recurrence_interval, _x.day);
+    _target := public.event_day_of_slot(_now, new.recurrence_frequency, new.recurrence_interval, _slot);
+    continue when _target = _x.day;
+    -- With no place of its own it only has to make room for a date that comes to its day.
+    continue when _target is null
+      and public.event_slot_of_day(_now, new.recurrence_frequency, new.recurrence_interval, _x.day) is null;
+    _spare := public.event_spare_day(_x.day, 28, _taken);
+    _taken := _taken || _spare;
+    _out_from := _out_from || _x.day;
+    _out_to := _out_to || _spare;
+    if _x.added is not null and _target is not null then
+      _back_from := _back_from || _x.added;
+      _back_to := _back_to || _target;
+      _thaw := _thaw || _target;
+    end if;
+    update public.events d
+       set series_occurrence_date = (_spare + (coalesce(d.series_occurrence_date, d.start_time) at time zone _zone)::time) at time zone _zone,
+           series_home_date = _x.day, series_slot = case when _target is not null then _slot end,
+           series_added_date = case when _target is null then d.series_added_date end,
+           -- It keeps the details it has now, so a restore no longer deletes the row.
+           cancel_placeholder = false
+     where d.org_id = new.org_id and d.id = any (_x.ids);
+  end loop;
+
+  -- A date whose answers came back from being kept aside, taken by another date with its own row, stays aside.
+  select coalesce(pg_catalog.array_agg(b.was order by b.n), '{}'), coalesce(pg_catalog.array_agg(b.now order by b.n), '{}')
+    into _back_from, _back_to
+  from (
+    select b.*, pg_catalog.row_number() over (partition by b.now order by (b.was = any (_own)) desc, b.n) as turn
+    from unnest(_back_from, _back_to) with ordinality as b (was, now, n)
+  ) b
+  where b.turn = 1;
+
+  -- What is left on a day that is no date of the event, and that a date moves to.
+  foreach _day in array array(
+    select u.day from pg_catalog.unnest(_days) as u (day)
+    where u.day = any (_moved_to || _back_to)
+      and u.day <> all (_moved_from || _out_from || _back_from))
+  loop
+    _spare := public.event_spare_day(_day, -28, _taken);
+    _taken := _taken || _spare;
+    _out_from := _out_from || _day;
+    _out_to := _out_to || _spare;
+  end loop;
+
+  -- A date that shows again after it was past the last one may hold answers for every date that have ended since.
+  _thaw := _thaw || array(
+    select m.now
+    from unnest(_moved_from, _moved_to) as m (was, now)
+    where (old.recurrence_end_mode = 'count'
+             and public.event_slot_of_day(_was, old.recurrence_frequency, old.recurrence_interval, m.was) >= coalesce(old.recurrence_count, 1))
+       or (old.recurrence_end_mode = 'until'
+             and (m.was + (old.start_time at time zone _zone)::time) at time zone _zone > old.recurrence_until));
+
+  -- A reminder that waits names the old day. Its request goes again; a reminder is due for the new day.
+  with gone as (
+    delete from public.queued_emails q
+    where q.org_id = new.org_id and q.event_id = new.id and q.event_date = any (_moved_from || _out_from || _back_from)
+      and q.event_date <> all (_own) and q.claimed_at is null
+    returning q.event_date, q.profile_id
+  )
+  update public.event_reminder_sends x
+     set sent_at = null, claimed_at = null
+    from gone g
+   where x.org_id = new.org_id and x.event_id = new.id and x.occurrence_date = g.event_date
+     and x.profile_id = g.profile_id and x.kind = 'request';
+  delete from public.event_reminder_passes p
+  where p.org_id = new.org_id and p.event_id = new.id and p.kind = 'reminder'
+    and p.occurrence_date = any (_moved_from || _out_from || _back_from) and p.occurrence_date <> all (_own);
+
+  if _new_rule then
+    -- Days of two rules can swap places, so the moves go by keys of their own.
+    _from := _out_from || _moved_from || array(select (u.day + interval '1000 years')::date from pg_catalog.unnest(_moved_from) with ordinality as u (day, n) order by u.n)
+      || _back_from;
+    _to := _out_to || array(select (u.day + interval '1000 years')::date from pg_catalog.unnest(_moved_from) with ordinality as u (day, n) order by u.n)
+      || _moved_to || _back_to;
+  else
+    _from := _out_from || _moved_from || _back_from;
+    _to := _out_to || _moved_to || _back_to;
+  end if;
+  perform public.event_dates_rekey(new.org_id, new.id, _from, _to);
+
+  _from := _out_from || _moved_from || _back_from;
+  _to := _out_to || _moved_to || _back_to;
+  update public.event_answer_changes c
+     set occurrence_date = m.now
+    from unnest(_from, _to) as m (was, now)
+   where c.org_id = new.org_id and c.event_id = new.id and c.occurrence_date = m.was;
+  update public.event_answer_changes c
+     set changes = (
+       select coalesce(pg_catalog.jsonb_object_agg(coalesce(m.now::text, k.key), k.value), '{}')
+       from pg_catalog.jsonb_each(c.changes) k
+       left join unnest(_from, _to) as m (was, now) on m.was = k.key::date)
+   where c.org_id = new.org_id and c.event_id = new.id and c.occurrence_date is null;
+  update public.queued_emails q
+     set event_date = m.now
+    from unnest(_from, _to) as m (was, now)
+   where q.org_id = new.org_id and q.event_id = new.id and q.event_date = m.was and q.claimed_at is null;
+
+  perform pg_catalog.set_config('app.event_dates_move', '', true);
+
+  if _thaw <> '{}' then
+    perform pg_catalog.set_config('app.event_series_write', 'moved', true);
+    perform public.event_series_thaw(new.id, _thaw);
+    perform pg_catalog.set_config('app.event_series_write', '', true);
+    -- The limit may have gone up while they did not show.
+    foreach _day in array _thaw loop
+      perform public.event_fill_spots(new.id, _day);
+    end loop;
+  end if;
+  return null;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."events_move_dates"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_move_dates"() IS 'Trigger on events, after an event''s first day or repeat rule changes: gives everything kept for each of its dates the day that date moves to, as it was, and takes a date edited, cancelled or deleted on its own out of the way or back to its place. No answer counts as new, no spot opens and nobody is told. SECURITY DEFINER because it writes rows of other people. The event and org_id are the row''s own, on every row it reads and writes.';
 
 
 
@@ -6306,6 +7530,23 @@ ALTER FUNCTION "public"."events_refuse_cancelled"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_refuse_cancelled"() IS 'Trigger on events for writes by a client: only a restore makes a cancelled event or date on again. Refuses its edit, a new exception row for its day, and any date edit while the whole event is cancelled (EC002 while it can be restored, EC003 after), and a direct write of the cancel marks (42501). Deleting it stays allowed, by the policies on events, which still refuse a co-host. SECURITY DEFINER because the event''s own row may be hidden from an older app; the event and org_id are the row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_refuse_series_place"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  raise exception 'only a move of the whole event sets the place of a date that stayed' using errcode = '42501';
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_refuse_series_place"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_refuse_series_place"() IS 'Trigger on events: refuses a client''s own write of what events_move_dates() keeps.';
 
 
 
@@ -10115,6 +11356,33 @@ ALTER FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_id
 
 
 COMMENT ON FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) IS 'Takes a key share lock on each named device row in _org, then the person''s sender lock, in the order device removal takes them; the caller locks the conversation after.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."my_event_notes"() RETURNS TABLE("group_id" "uuid", "event_title" "text", "action" "text", "occurrence_date" "date", "note" "text", "told_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select n.group_id, e.title, n.action,
+    -- A date that stayed when its event moved has a stand-in key.
+    coalesce((select max(d.series_home_date) from public.events d
+              where d.org_id = n.org_id and d.series_id = n.event_id and d.series_home_date is not null
+                and (d.series_occurrence_date at time zone o.timezone)::date = n.occurrence_date),
+             n.occurrence_date),
+    n.note, n.created_at
+  from public.event_notices n
+  join public.events e on e.id = n.event_id and e.org_id = n.org_id
+  join public.organizations o on o.id = n.org_id
+  where n.author_id = auth.uid() and n.org_id = public.app_current_org_id()
+    and n.note is not null and public.is_group_member(n.group_id)
+  order by n.created_at, n.id;
+$$;
+
+
+ALTER FUNCTION "public"."my_event_notes"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."my_event_notes"() IS 'The notes the caller wrote for events of the groups they are in now, for Download my data. SECURITY DEFINER because no client reads the table; the caller is auth.uid() and the church is theirs.';
 
 
 
@@ -14934,7 +16202,7 @@ begin
   if tg_op = 'DELETE' then
     return old;
   end if;
-  perform public.event_date_lock(new.event_id, new.occurrence_date);
+  perform public.event_answer_date_lock(new.event_id, new.occurrence_date);
   perform public.event_refuse_answer(new.event_id, new.occurrence_date);
   return new;
 end;
@@ -18089,6 +19357,96 @@ COMMENT ON TABLE "public"."event_hosts" IS 'The co-hosts of an event, on its roo
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_notice_dates" (
+    "notice_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "is_about" boolean NOT NULL
+);
+
+
+ALTER TABLE "public"."event_notice_dates" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_notice_dates" IS 'For a notice about a whole repeating event: whether it was about each date that had a row of its own then. No client role reads or writes it.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_notice_readers" (
+    "notice_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "is_own" boolean NOT NULL,
+    "about" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "waiting" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "facts" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "push" "text" DEFAULT 'none'::"text" NOT NULL,
+    "email" "text" DEFAULT 'none'::"text" NOT NULL,
+    CONSTRAINT "event_notice_readers_email_check" CHECK (("email" = ANY (ARRAY['none'::"text", 'sent'::"text", 'queued'::"text", 'failed'::"text"]))),
+    CONSTRAINT "event_notice_readers_push_check" CHECK (("push" = ANY (ARRAY['none'::"text", 'unsure'::"text", 'reached'::"text", 'refused'::"text"])))
+);
+
+
+ALTER TABLE "public"."event_notice_readers" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_notice_readers" IS 'Who one notice is for, and how it reached them. Told means a push reached them or may have, or an email was sent or waits for the daily limit. No client role reads or writes it, so no member, leader or church admin can see who was told.';
+
+
+
+COMMENT ON COLUMN "public"."event_notice_readers"."about" IS 'The people of their household without an account it is for. Cleared once it is sent.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_notices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "event_id" "uuid",
+    "author_id" "uuid",
+    "request_id" "uuid" NOT NULL,
+    "action" "text" NOT NULL,
+    "scope" "text" NOT NULL,
+    "occurrence_date" "date",
+    "from_slot" integer,
+    "note" "text",
+    "facts" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "opened_xid" bigint NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "sent_at" timestamp with time zone,
+    "missed" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "event_notices_action_check" CHECK (("action" = ANY (ARRAY['change'::"text", 'cancel'::"text", 'restore'::"text", 'delete'::"text"]))),
+    CONSTRAINT "event_notices_date_check" CHECK ((("occurrence_date" IS NULL) OR ("scope" = 'date'::"text"))),
+    CONSTRAINT "event_notices_delete_has_no_event" CHECK ((("action" = 'delete'::"text") = ("event_id" IS NULL))),
+    CONSTRAINT "event_notices_note_check" CHECK ((("note" IS NULL) OR (("char_length"("note") >= 1) AND ("char_length"("note") <= 500)))),
+    CONSTRAINT "event_notices_scope_check" CHECK (("scope" = ANY (ARRAY['event'::"text", 'date'::"text", 'series'::"text"])))
+);
+
+
+ALTER TABLE "public"."event_notices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_notices" IS 'One time a host chose to tell people that an event changed, was cancelled, is back on or was deleted, with the host''s note. The note stays as long as the event; what the messages said is cleared once they are sent. No client role reads or writes it: event_notes() gives a note to the people who were told.';
+
+
+
+COMMENT ON COLUMN "public"."event_notices"."scope" IS 'event: an event with one date. date: the one date of a repeating event kept under occurrence_date. series: every date.';
+
+
+
+COMMENT ON COLUMN "public"."event_notices"."from_slot" IS 'For a whole repeating event: the place in the series of the first date it was about. Dates with a row of their own at the time are in event_notice_dates.';
+
+
+
+COMMENT ON COLUMN "public"."event_notices"."opened_xid" IS 'The transaction that made it, so event_notice_close() finishes only what the same call opened.';
+
+
+
+COMMENT ON COLUMN "public"."event_notices"."missed" IS 'Whether someone who should have been told was not, as far as was known when the host was answered.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_others_choices" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -18451,6 +19809,9 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "cancel_hidden" boolean DEFAULT false NOT NULL,
     "event_cancelled_at" timestamp with time zone,
     "event_cancel_shown_until" timestamp with time zone,
+    "series_slot" integer,
+    "series_home_date" "date",
+    "series_added_date" "date",
     CONSTRAINT "events_cancel_marks_need_cancel" CHECK ((("date_cancelled_at" IS NOT NULL) OR (NOT ("cancel_placeholder" OR "cancel_hidden")))),
     CONSTRAINT "events_cancel_shown_until_needs_cancel" CHECK ((("event_cancelled_at" IS NOT NULL) OR ("event_cancel_shown_until" IS NULL))),
     CONSTRAINT "events_date_cancelled_is_cancelled" CHECK ((("date_cancelled_at" IS NULL) OR "is_cancelled")),
@@ -18461,11 +19822,17 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     CONSTRAINT "events_recurrence_frequency_check" CHECK (("recurrence_frequency" = ANY (ARRAY['daily'::"text", 'weekly'::"text", 'monthly'::"text", 'yearly'::"text"]))),
     CONSTRAINT "events_reminder_days_before_check" CHECK (("reminder_days_before" = ANY (ARRAY[0, 1, 2, 7]))),
     CONSTRAINT "events_reply_by_check" CHECK ((("reply_by" IS NULL) OR (("series_id" IS NULL) AND ("recurrence_frequency" IS NULL) AND ("reply_by" < "start_time")))),
+    CONSTRAINT "events_series_place_needs_series" CHECK ((("series_id" IS NOT NULL) OR ("num_nonnulls"("series_slot", "series_home_date", "series_added_date") = 0))),
+    CONSTRAINT "events_series_slot_needs_home" CHECK ((("series_slot" IS NULL) OR ("series_home_date" IS NOT NULL))),
     CONSTRAINT "events_spot_limit_check" CHECK ((("spot_limit" IS NULL) OR (("spot_limit" >= 1) AND ("series_id" IS NULL))))
 );
 
 
 ALTER TABLE "public"."events" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."events"."series_occurrence_date" IS 'For a date edited, cancelled or deleted on its own: the date of the series it stands for, which keys its answers. After its event moved and it stayed, a stand-in key: series_home_date has the day.';
+
 
 
 COMMENT ON COLUMN "public"."events"."is_cancelled" IS 'With no date_cancelled_at: this date of a repeating event is deleted, and nothing brings it back. With one: the date is cancelled and a host can restore it until it starts.';
@@ -18541,6 +19908,18 @@ COMMENT ON COLUMN "public"."events"."event_cancelled_at" IS 'When the whole even
 
 
 COMMENT ON COLUMN "public"."events"."event_cancel_shown_until" IS 'The last start time shown as Cancelled after a repeating event was cancelled as a whole: four weeks later at the same clock time in the church''s zone. Null for an event with one date, which has no limit.';
+
+
+
+COMMENT ON COLUMN "public"."events"."series_slot" IS 'A date that stayed when its event moved: its place in the series, counted from 0, which an added date holds now. Null while the date stands in its place, or when it had none.';
+
+
+
+COMMENT ON COLUMN "public"."events"."series_home_date" IS 'A date that stayed when its event moved: the day it had in the series. Its series_occurrence_date is then a stand-in key, that day many years on, so another date can hold the day itself. Null while the date stands in its place.';
+
+
+
+COMMENT ON COLUMN "public"."events"."series_added_date" IS 'A date back in its place after its event moved there and back: the key under which the answers of its added date are kept. They show again if the event moves away again.';
 
 
 
@@ -20970,6 +22349,31 @@ ALTER TABLE ONLY "public"."event_hosts"
 
 
 
+ALTER TABLE ONLY "public"."event_notice_dates"
+    ADD CONSTRAINT "event_notice_dates_pkey" PRIMARY KEY ("notice_id", "occurrence_date");
+
+
+
+ALTER TABLE ONLY "public"."event_notice_readers"
+    ADD CONSTRAINT "event_notice_readers_pkey" PRIMARY KEY ("notice_id", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_request_unique" UNIQUE ("org_id", "author_id", "request_id");
+
+
+
 ALTER TABLE ONLY "public"."event_others_choices"
     ADD CONSTRAINT "event_others_choices_choice_key" UNIQUE ("counts_id", "choice_id");
 
@@ -22146,6 +23550,42 @@ CREATE INDEX "event_hosts_profile_idx" ON "public"."event_hosts" USING "btree" (
 
 
 
+CREATE INDEX "event_notice_dates_event_idx" ON "public"."event_notice_dates" USING "btree" ("event_id", "org_id");
+
+
+
+CREATE INDEX "event_notice_dates_notice_idx" ON "public"."event_notice_dates" USING "btree" ("notice_id", "org_id");
+
+
+
+CREATE INDEX "event_notice_dates_org_idx" ON "public"."event_notice_dates" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_notice_readers_notice_idx" ON "public"."event_notice_readers" USING "btree" ("notice_id", "org_id");
+
+
+
+CREATE INDEX "event_notice_readers_org_idx" ON "public"."event_notice_readers" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_notice_readers_profile_idx" ON "public"."event_notice_readers" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "event_notices_author_idx" ON "public"."event_notices" USING "btree" ("author_id", "org_id");
+
+
+
+CREATE INDEX "event_notices_event_idx" ON "public"."event_notices" USING "btree" ("event_id", "org_id");
+
+
+
+CREATE INDEX "event_notices_group_idx" ON "public"."event_notices" USING "btree" ("group_id", "org_id");
+
+
+
 CREATE INDEX "event_others_choices_choice_idx" ON "public"."event_others_choices" USING "btree" ("choice_id", "question_id", "org_id");
 
 
@@ -23139,7 +24579,7 @@ CREATE OR REPLACE TRIGGER "devices_keep_send_count" BEFORE DELETE ON "public"."d
 
 
 
-CREATE OR REPLACE TRIGGER "event_answer_counts_check" BEFORE INSERT OR UPDATE ON "public"."event_answer_counts" FOR EACH ROW EXECUTE FUNCTION "public"."event_answer_counts_check"();
+CREATE OR REPLACE TRIGGER "event_answer_counts_check" BEFORE INSERT OR UPDATE ON "public"."event_answer_counts" FOR EACH ROW WHEN ((NOT "public"."event_dates_moving"())) EXECUTE FUNCTION "public"."event_answer_counts_check"();
 
 
 
@@ -23155,7 +24595,7 @@ CREATE OR REPLACE TRIGGER "event_answer_counts_trim_choices" AFTER UPDATE ON "pu
 
 
 
-CREATE OR REPLACE TRIGGER "event_answer_notes_mark" BEFORE INSERT OR UPDATE ON "public"."event_answer_notes" FOR EACH ROW EXECUTE FUNCTION "public"."event_words_mark"();
+CREATE OR REPLACE TRIGGER "event_answer_notes_mark" BEFORE INSERT OR UPDATE ON "public"."event_answer_notes" FOR EACH ROW WHEN ((NOT "public"."event_dates_moving"())) EXECUTE FUNCTION "public"."event_words_mark"();
 
 
 
@@ -23191,7 +24631,7 @@ CREATE OR REPLACE TRIGGER "event_series_words_ended" AFTER DELETE ON "public"."e
 
 
 
-CREATE OR REPLACE TRIGGER "event_short_answers_mark" BEFORE INSERT OR UPDATE ON "public"."event_short_answers" FOR EACH ROW EXECUTE FUNCTION "public"."event_words_mark"();
+CREATE OR REPLACE TRIGGER "event_short_answers_mark" BEFORE INSERT OR UPDATE ON "public"."event_short_answers" FOR EACH ROW WHEN ((NOT "public"."event_dates_moving"())) EXECUTE FUNCTION "public"."event_words_mark"();
 
 
 
@@ -23199,7 +24639,19 @@ CREATE OR REPLACE TRIGGER "events_a_delete_cancelled_date" BEFORE UPDATE OF "is_
 
 
 
+CREATE OR REPLACE TRIGGER "events_a_move_dates" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((("old"."series_id" IS NULL) AND ("new"."series_id" IS NULL) AND ((("old"."start_time" IS DISTINCT FROM "new"."start_time") OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")))) EXECUTE FUNCTION "public"."events_move_dates"();
+
+
+
 CREATE OR REPLACE TRIGGER "events_b_refuse_cancelled" BEFORE INSERT OR DELETE OR UPDATE ON "public"."events" FOR EACH ROW WHEN ((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"]))) EXECUTE FUNCTION "public"."events_refuse_cancelled"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_b_refuse_series_place_on_insert" BEFORE INSERT ON "public"."events" FOR EACH ROW WHEN (((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"])) AND ("num_nonnulls"("new"."series_slot", "new"."series_home_date", "new"."series_added_date") > 0))) EXECUTE FUNCTION "public"."events_refuse_series_place"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_b_refuse_series_place_on_update" BEFORE UPDATE ON "public"."events" FOR EACH ROW WHEN (((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"])) AND ((("old"."series_slot" IS DISTINCT FROM "new"."series_slot") OR ("old"."series_home_date" IS DISTINCT FROM "new"."series_home_date")) OR ("old"."series_added_date" IS DISTINCT FROM "new"."series_added_date")))) EXECUTE FUNCTION "public"."events_refuse_series_place"();
 
 
 
@@ -23215,6 +24667,14 @@ CREATE OR REPLACE TRIGGER "events_chat_on_update" AFTER UPDATE ON "public"."even
 
 
 
+CREATE OR REPLACE TRIGGER "events_delete_date_notes_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN ((("new"."series_id" IS NOT NULL) AND "new"."is_cancelled" AND ("new"."date_cancelled_at" IS NULL))) EXECUTE FUNCTION "public"."events_delete_date_notes"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_delete_date_notes_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((("new"."series_id" IS NOT NULL) AND "new"."is_cancelled" AND ("new"."date_cancelled_at" IS NULL) AND ((NOT "old"."is_cancelled") OR ("old"."date_cancelled_at" IS NOT NULL)))) EXECUTE FUNCTION "public"."events_delete_date_notes"();
+
+
+
 CREATE OR REPLACE TRIGGER "events_free_spots_on_delete" AFTER DELETE ON "public"."events" FOR EACH ROW WHEN (("old"."series_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_free_spots"();
 
 
@@ -23227,7 +24687,7 @@ CREATE OR REPLACE TRIGGER "events_free_spots_on_restore" AFTER UPDATE ON "public
 
 
 
-CREATE OR REPLACE TRIGGER "events_free_spots_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN (((((((((((("old"."spot_limit" IS DISTINCT FROM "new"."spot_limit") OR ("old"."is_rsvp_enabled" IS DISTINCT FROM "new"."is_rsvp_enabled")) OR ("old"."ask_head_counts" IS DISTINCT FROM "new"."ask_head_counts")) OR ("old"."allow_others" IS DISTINCT FROM "new"."allow_others")) OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."is_cancelled" IS DISTINCT FROM "new"."is_cancelled")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until"))) EXECUTE FUNCTION "public"."events_free_spots"();
+CREATE OR REPLACE TRIGGER "events_free_spots_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((((((((((("old"."spot_limit" IS DISTINCT FROM "new"."spot_limit") OR ("old"."is_rsvp_enabled" IS DISTINCT FROM "new"."is_rsvp_enabled")) OR ("old"."ask_head_counts" IS DISTINCT FROM "new"."ask_head_counts")) OR ("old"."allow_others" IS DISTINCT FROM "new"."allow_others")) OR ("old"."is_cancelled" IS DISTINCT FROM "new"."is_cancelled")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until"))) EXECUTE FUNCTION "public"."events_free_spots"();
 
 
 
@@ -23251,7 +24711,7 @@ CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_restore" AFTER UPDATE ON 
 
 
 
-CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((((((((((("old"."is_rsvp_enabled" IS DISTINCT FROM "new"."is_rsvp_enabled") OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."end_time" IS DISTINCT FROM "new"."end_time")) OR ("old"."is_cancelled" IS DISTINCT FROM "new"."is_cancelled")) OR ("old"."series_occurrence_date" IS DISTINCT FROM "new"."series_occurrence_date")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until"))) EXECUTE FUNCTION "public"."events_fill_every_date"();
+CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN (((((((((((("old"."is_rsvp_enabled" IS DISTINCT FROM "new"."is_rsvp_enabled") OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."end_time" IS DISTINCT FROM "new"."end_time")) OR ("old"."is_cancelled" IS DISTINCT FROM "new"."is_cancelled")) OR ("old"."series_occurrence_date" IS DISTINCT FROM "new"."series_occurrence_date")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency")) OR ("old"."recurrence_interval" IS DISTINCT FROM "new"."recurrence_interval")) OR ("old"."recurrence_end_mode" IS DISTINCT FROM "new"."recurrence_end_mode")) OR ("old"."recurrence_count" IS DISTINCT FROM "new"."recurrence_count")) OR ("old"."recurrence_until" IS DISTINCT FROM "new"."recurrence_until")) AND (NOT "public"."event_dates_moving"()))) EXECUTE FUNCTION "public"."events_fill_every_date"();
 
 
 
@@ -23575,7 +25035,7 @@ CREATE OR REPLACE TRIGGER "rsvps_a_refuse_cancelled" BEFORE INSERT OR DELETE OR 
 
 
 
-CREATE OR REPLACE TRIGGER "rsvps_admit" BEFORE INSERT OR UPDATE ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."rsvps_admit"();
+CREATE OR REPLACE TRIGGER "rsvps_admit" BEFORE INSERT OR UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((NOT "public"."event_dates_moving"())) EXECUTE FUNCTION "public"."rsvps_admit"();
 
 
 
@@ -23587,7 +25047,7 @@ CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_delete" AFTER DELETE ON "public".
 
 
 
-CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_update" AFTER UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((("old"."status" = 'yes'::"text") AND (("new"."status" <> 'yes'::"text") OR ((("old"."event_id" IS DISTINCT FROM "new"."event_id") OR ("old"."occurrence_date" IS DISTINCT FROM "new"."occurrence_date")) OR ("old"."user_id" IS DISTINCT FROM "new"."user_id"))))) EXECUTE FUNCTION "public"."rsvps_free_spots"();
+CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_update" AFTER UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((("old"."status" = 'yes'::"text") AND (("new"."status" <> 'yes'::"text") OR ((("old"."event_id" IS DISTINCT FROM "new"."event_id") OR ("old"."occurrence_date" IS DISTINCT FROM "new"."occurrence_date")) OR ("old"."user_id" IS DISTINCT FROM "new"."user_id"))) AND (NOT "public"."event_dates_moving"()))) EXECUTE FUNCTION "public"."rsvps_free_spots"();
 
 
 
@@ -23611,11 +25071,11 @@ CREATE OR REPLACE TRIGGER "rsvps_settle_counts_on_delete" AFTER DELETE ON "publi
 
 
 
-CREATE OR REPLACE TRIGGER "rsvps_settle_counts_on_update" AFTER UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((("old"."status" = 'yes'::"text") AND ("old".* IS DISTINCT FROM "new".*))) EXECUTE FUNCTION "public"."rsvps_settle_counts"();
+CREATE OR REPLACE TRIGGER "rsvps_settle_counts_on_update" AFTER UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((("old"."status" = 'yes'::"text") AND ("old".* IS DISTINCT FROM "new".*) AND (NOT "public"."event_dates_moving"()))) EXECUTE FUNCTION "public"."rsvps_settle_counts"();
 
 
 
-CREATE OR REPLACE TRIGGER "rsvps_tell_event_chat" AFTER INSERT OR DELETE OR UPDATE OF "status", "waiting_order", "event_id", "occurrence_date", "user_id" ON "public"."rsvps" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+CREATE OR REPLACE TRIGGER "rsvps_tell_event_chat" AFTER INSERT OR DELETE OR UPDATE OF "status", "waiting_order", "event_id", "occurrence_date", "user_id" ON "public"."rsvps" FOR EACH ROW WHEN ((NOT "public"."event_dates_moving"())) EXECUTE FUNCTION "public"."event_chat_people_changed"();
 
 
 
@@ -24059,7 +25519,7 @@ ALTER TABLE ONLY "public"."event_answer_counts"
 
 
 ALTER TABLE ONLY "public"."event_answer_food_needs"
-    ADD CONSTRAINT "event_answer_food_needs_answer_fkey" FOREIGN KEY ("event_id", "profile_id", "occurrence_date", "org_id") REFERENCES "public"."rsvps"("event_id", "user_id", "occurrence_date", "org_id") ON DELETE CASCADE;
+    ADD CONSTRAINT "event_answer_food_needs_answer_fkey" FOREIGN KEY ("event_id", "profile_id", "occurrence_date", "org_id") REFERENCES "public"."rsvps"("event_id", "user_id", "occurrence_date", "org_id") ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 
@@ -24129,7 +25589,7 @@ ALTER TABLE ONLY "public"."event_chat_people"
 
 
 ALTER TABLE ONLY "public"."event_choice_answers"
-    ADD CONSTRAINT "event_choice_answers_answer_fkey" FOREIGN KEY ("event_id", "profile_id", "occurrence_date", "org_id") REFERENCES "public"."rsvps"("event_id", "user_id", "occurrence_date", "org_id") ON DELETE CASCADE;
+    ADD CONSTRAINT "event_choice_answers_answer_fkey" FOREIGN KEY ("event_id", "profile_id", "occurrence_date", "org_id") REFERENCES "public"."rsvps"("event_id", "user_id", "occurrence_date", "org_id") ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 
@@ -24165,6 +25625,56 @@ ALTER TABLE ONLY "public"."event_hosts"
 
 ALTER TABLE ONLY "public"."event_hosts"
     ADD CONSTRAINT "event_hosts_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notice_dates"
+    ADD CONSTRAINT "event_notice_dates_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notice_dates"
+    ADD CONSTRAINT "event_notice_dates_notice_fkey" FOREIGN KEY ("notice_id", "org_id") REFERENCES "public"."event_notices"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notice_dates"
+    ADD CONSTRAINT "event_notice_dates_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notice_readers"
+    ADD CONSTRAINT "event_notice_readers_notice_fkey" FOREIGN KEY ("notice_id", "org_id") REFERENCES "public"."event_notices"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notice_readers"
+    ADD CONSTRAINT "event_notice_readers_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notice_readers"
+    ADD CONSTRAINT "event_notice_readers_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_author_fkey" FOREIGN KEY ("author_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("author_id");
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_group_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_notices"
+    ADD CONSTRAINT "event_notices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -24219,7 +25729,7 @@ ALTER TABLE ONLY "public"."event_reminder_sends"
 
 
 ALTER TABLE ONLY "public"."event_reminder_sends"
-    ADD CONSTRAINT "event_reminder_sends_pass_fkey" FOREIGN KEY ("event_id", "occurrence_date", "kind", "org_id") REFERENCES "public"."event_reminder_passes"("event_id", "occurrence_date", "kind", "org_id") ON DELETE CASCADE;
+    ADD CONSTRAINT "event_reminder_sends_pass_fkey" FOREIGN KEY ("event_id", "occurrence_date", "kind", "org_id") REFERENCES "public"."event_reminder_passes"("event_id", "occurrence_date", "kind", "org_id") ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 
@@ -26774,6 +28284,15 @@ ALTER TABLE "public"."event_choice_answers" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_hosts" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_notice_dates" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_notice_readers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_notices" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_others_choices" ENABLE ROW LEVEL SECURITY;
 
 
@@ -27003,6 +28522,18 @@ CREATE POLICY "org isolation" ON "public"."event_choice_answers" AS RESTRICTIVE 
 
 
 CREATE POLICY "org isolation" ON "public"."event_hosts" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_notice_dates" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_notice_readers" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_notices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -27863,6 +29394,11 @@ GRANT ALL ON FUNCTION "public"."email_quota_consume"("_org_id" "uuid", "_n" inte
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_act"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb", "_note" "text", "_request_id" "uuid", "_tells" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_act"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb", "_note" "text", "_request_id" "uuid", "_tells" boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb") TO "service_role";
@@ -27902,6 +29438,10 @@ GRANT ALL ON FUNCTION "public"."event_answer_counts_settle"("_org_id" "uuid", "_
 
 REVOKE ALL ON FUNCTION "public"."event_answer_counts_trim_choices"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_answer_counts_trim_choices"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_answer_date_lock"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 
 
 
@@ -28131,6 +29671,25 @@ GRANT ALL ON FUNCTION "public"."event_date_times"("_event_id" "uuid", "_occurren
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_dated_tables"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_dates_moving"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_dates_moving"() TO "anon";
+GRANT ALL ON FUNCTION "public"."event_dates_moving"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_dates_moving"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_dates_rekey"("_org_id" "uuid", "_event_id" "uuid", "_from" "date"[], "_to" "date"[]) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_day_of_slot"("_first" "date", "_frequency" "text", "_every" integer, "_slot" integer) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_falls_on"("_event_id" "uuid", "_day" "date") TO "service_role";
 
@@ -28168,6 +29727,10 @@ GRANT ALL ON FUNCTION "public"."event_group_people"("_event_id" "uuid") TO "serv
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_has_date_on"("_event_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
@@ -28186,6 +29749,11 @@ GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "service_r
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_last_date"("_event_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_last_date"("_event_id" "uuid") TO "service_role";
 
@@ -28196,8 +29764,56 @@ GRANT ALL ON FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" ti
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_notes"("_event_id" "uuid", "_occurrence_date" "date", "_whole" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notes"("_event_id" "uuid", "_occurrence_date" "date", "_whole" boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_close"("_notice_id" "uuid", "_tells" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notice_close"("_notice_id" "uuid", "_tells" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_finish"("_org_id" "uuid", "_notice_id" "uuid", "_missed" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notice_finish"("_org_id" "uuid", "_notice_id" "uuid", "_missed" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_mark"("_org_id" "uuid", "_notice_id" "uuid", "_profile_ids" "uuid"[], "_push" "text", "_email" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notice_mark"("_org_id" "uuid", "_notice_id" "uuid", "_profile_ids" "uuid"[], "_push" "text", "_email" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_open"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_note" "text", "_request_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notice_open"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_note" "text", "_request_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_outbox"("_org_id" "uuid", "_notice_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notice_outbox"("_org_id" "uuid", "_notice_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_pick"("_notice_id" "uuid", "_event_id" "uuid", "_dates" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_result"("_request_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notice_result"("_request_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notice_state_dates"("_event_id" "uuid", "_key" "date", "_state" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_notices_prune"("_org_id" "uuid", "_before" timestamp with time zone, "_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_notices_prune"("_org_id" "uuid", "_before" timestamp with time zone, "_limit" integer) TO "service_role";
 
 
 
@@ -28330,6 +29946,18 @@ GRANT ALL ON FUNCTION "public"."event_set_people"("_event_id" "uuid", "_occurren
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_slot_after"("_first" timestamp without time zone, "_frequency" "text", "_every" integer, "_after" timestamp without time zone) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_slot_of_day"("_first" "date", "_frequency" "text", "_every" integer, "_day" "date") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_spare_day"("_day" "date", "_years" integer, "_taken" "date"[]) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_spot_notices_claim"("_org_id" "uuid") TO "service_role";
 
@@ -28343,6 +29971,11 @@ GRANT ALL ON FUNCTION "public"."event_spots"("_event_ids" "uuid"[], "_from" "dat
 
 REVOKE ALL ON FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_spots_taken"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_tell_check"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_tell_check"("_action" "text", "_event_id" "uuid", "_occurrence_date" "date", "_change" "jsonb") TO "authenticated";
 
 
 
@@ -28371,6 +30004,10 @@ GRANT ALL ON FUNCTION "public"."events_delete_cancelled_date"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "public"."events_delete_date_notes"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."events_fill_every_date"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_fill_every_date"() TO "service_role";
 
@@ -28387,8 +30024,16 @@ GRANT ALL ON FUNCTION "public"."events_identity_guard"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."events_move_dates"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."events_refuse_cancelled"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_refuse_cancelled"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_refuse_series_place"() FROM PUBLIC;
 
 
 
@@ -28864,6 +30509,11 @@ GRANT ALL ON FUNCTION "public"."mls_send_allowed"("_org" "uuid", "_me" "uuid", "
 
 REVOKE ALL ON FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."my_event_notes"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_event_notes"() TO "authenticated";
 
 
 
@@ -29939,6 +31589,18 @@ GRANT SELECT ON TABLE "public"."event_choice_answers" TO "authenticated";
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."event_hosts" TO "authenticated";
 GRANT ALL ON TABLE "public"."event_hosts" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_notice_dates" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_notice_readers" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_notices" TO "service_role";
 
 
 

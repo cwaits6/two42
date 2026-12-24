@@ -56,6 +56,17 @@ describe("the date an event's page shows", () => {
     expect(eventDate(wednesdays, [cancelledDate(NOV_10)], NOV_10, ZONE, NOW)?.start_time).toBe(NOV_10);
   });
 
+  it("counts a date that stayed on its day when the event moved, and opens it from an older link", () => {
+    const stayed = own("2054-11-04T00:00:00.000Z", { start_time: "2026-11-04T23:00:00.000Z", series_home_date: "2026-11-04" });
+    const fridays = { ...series, start_time: "2026-10-09T23:00:00.000Z" };
+    expect(eventDate(fridays, [stayed], null, ZONE, NOW)?.id).toBe(stayed.id);
+    expect(eventDate(fridays, [stayed], "2026-11-04T23:00:00.000Z", ZONE, NOW)?.id).toBe(stayed.id);
+    expect(eventDate(fridays, [{ ...stayed, is_cancelled: true }], "2026-11-04T23:00:00.000Z", ZONE, NOW)).toBeNull();
+    // The event's own date on that day wins.
+    const wednesdays = { ...series, start_time: "2026-10-08T00:00:00.000Z" };
+    expect(eventDate(wednesdays, [stayed], "2026-11-05T01:00:00.000Z", ZONE, NOW)?.id).toBe("s1");
+  });
+
   it("is nothing for a deleted date", () => {
     expect(eventDate(series, [own(NOV_10, { is_cancelled: true })], NOV_10, ZONE, NOW)).toBeNull();
     expect(eventDate(cancelled, [own(NOV_10, { is_cancelled: true })], NOV_10, ZONE, NOW)).toBeNull();

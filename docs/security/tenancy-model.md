@@ -386,6 +386,16 @@ person took off their own calendar. Only that person reads their rows: not the
 event's hosts, a leader or a church admin. Clients write none:
 `event_remove_from_calendar()` adds one and `event_restore()` ends them.
 
+`event_notices`, `event_notice_dates` and `event_notice_readers`
+(`20270101020000_event_change_notices.sql`,
+`supabase/tests/event_change_notices_suite.sql`) hold a host's note about a
+change, a cancel or a restore, and who was told it. **No client reads or writes
+them**: a policy cannot say "told" without showing who else was. `event_notes()`
+gives a note only to a person who was told it and is still an active member of
+the group, not to the host who wrote it, a leader or a church admin, and
+`event_act()` gives the host who acts no name, number or reason. The people come
+from the answers on the event's own rows, never from the request.
+
 `events` has a second restrictive policy, `"Older apps don't see cancelled
 events"`. A request reads a row of an event cancelled as a whole only when it
 sends `x-two42-cancelled-events: 1`, because an app version that doesn't know the
@@ -721,7 +731,7 @@ deleted.
 
 ### Messages from hosts
 
-`20270101000000_event_host_messages.sql` adds two tables, each with `org_id` and
+`20270101030000_event_host_messages.sql` adds two tables, each with `org_id` and
 its fail-closed default, the restrictive isolation floor and composite foreign
 keys. **Neither has a permissive policy or a client grant.**
 

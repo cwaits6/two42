@@ -600,11 +600,12 @@ select pg_temp.event('shifted', 1, true);
 select is(pg_temp.answer('n1', 'yes', 'shifted'), '1', 'a weekly date is full');
 select is(pg_temp.answer('sol', 'yes', 'shifted'), '1', 'and one waits');
 select is(pg_temp.wrote('lee', format('update public.events set start_time = ''2031-11-04 10:00-05'' where id = %L', pg_temp.id('shifted'))), '1', 'every date moves to Tuesday');
+select is(pg_temp.state('shifted', '2031-11-04') || ', ' || pg_temp.notices('shifted'), ' | 1 sol, ', 'the one who waits moves with it, and nobody moves in');
 select is(pg_temp.wrote('lee', format('update public.events set spot_limit = 5 where id = %L', pg_temp.id('shifted'))), '1', 'and the limit goes up');
-select is(pg_temp.state('shifted') || ', ' || pg_temp.notices('shifted'), ' | 1 sol, ', 'nobody moves in on the old day, or is told');
+select is(pg_temp.state('shifted', '2031-11-04') || ', ' || pg_temp.notices('shifted'), 'sol, sol>sol', 'which lets them in on the new day');
 select is(pg_temp.answer('n2', 'yes', 'shifted'), 'RC003', 'the old day takes no new Going');
 select is(pg_temp.answer('n2', 'maybe', 'shifted'), 'RC003', 'or Maybe');
-select is(pg_temp.state('shifted'), ' | 1 sol', 'and nothing is saved');
+select is(pg_temp.state('shifted'), '', 'and nothing is saved');
 select is(pg_temp.answer('sol', 'yes', 'shifted', '2031-11-11'), '1', 'a new day');
 select is(pg_temp.spots('shifted', '2031-11-11'), '1 taken, 0 waiting', 'takes answers');
 select is(pg_temp.wrote('lee', format('update public.events set start_time = ''2031-11-02 10:00-05'' where id = %L', pg_temp.id('shifted'))), '1', 'moved back');
@@ -789,7 +790,7 @@ select is(pg_temp.stale('stale_pending', format('update public.profiles set role
 select is(pg_temp.stale('stale_cancelled', 'update public.events set is_cancelled = true where series_id = $event'), 'dana>dana /  / 0', 'the date was cancelled');
 select is(pg_temp.stale('stale_started', 'update public.events set start_time = now() - interval ''1 second'' where series_id = $event'), 'dana>dana /  / 0', 'it started');
 select is(pg_temp.stale('stale_shifted', 'with gone as (delete from public.events where series_id = $event) update public.events set start_time = ''2031-11-04 10:00-05'' where id = $event'),
-  'dana>dana /  / 0', 'or every date moved to another day');
+  'dana>dana / stale_shifted dana > dana t dana@spots.example.test / 1', 'every date moving to another day takes the notice along');
 
 -- ── Reminders ───────────────────────────────────────────────────────────────
 select pg_temp.event('remind', 1);

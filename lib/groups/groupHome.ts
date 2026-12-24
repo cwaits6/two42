@@ -24,7 +24,7 @@ import { cancelledNotices } from "@/lib/events/cancelledNotices";
 import { opensForm, withGoingPicked } from "@/lib/events/questions";
 import { isWaiting, replyFor, replyKey } from "@/lib/events/replies";
 import { dateSpots, type DateSpots, type SpotsRead } from "@/lib/events/spots";
-import { dayKey, formatEventTime, formatInZone, zoned } from "@/lib/time/zone";
+import { dayKey, formatEventTime, formatInZone, localToUTCISO, zoned } from "@/lib/time/zone";
 import type {
   DirectoryProfile,
   Event,
@@ -234,10 +234,15 @@ export function occurrenceHref(groupId: string, e: Event): string {
   return groupPath(groupId, `/calendar/${e.id}${query}`);
 }
 
+/** The day a date saved on its own was moved from, at some time on it, or null when its row does not say. */
+function movedFrom(row: Event, zone: string): string | null {
+  return row.series_home_date ? localToUTCISO(`${row.series_home_date}T12:00`, zone) : row.series_occurrence_date;
+}
+
 /** The anchor's time of day on the exception's own date, as an instant. */
 function originalStart(row: Event, anchor: Event, zone: string): DateTime {
   const seriesTime = zoned(anchor.start_time, zone);
-  return zoned(row.series_occurrence_date ?? row.start_time, zone).set({
+  return zoned(movedFrom(row, zone) ?? row.start_time, zone).set({
     hour: seriesTime.hour,
     minute: seriesTime.minute,
     second: seriesTime.second,
@@ -327,16 +332,17 @@ export function dateNotices(events: Event[], removals: readonly Removal[], ctx: 
       continue;
     }
 
-    if (!anchor || !row.series_occurrence_date) continue;
+    const from = movedFrom(row, zone);
+    if (!anchor || !from) continue;
     const detail = movedDetail(row, anchor, zone);
     if (!detail) continue;
-    if (!inNextWeek(row.start_time, now) && !inNextWeek(row.series_occurrence_date, now)) continue;
+    if (!inNextWeek(row.start_time, now) && !inNextWeek(from, now)) continue;
     dated.push({
-      at: new Date(row.series_occurrence_date).getTime(),
+      at: new Date(from).getTime(),
       notice: {
         kind: "moved",
         key: row.id,
-        title: `${title} on ${monthDay(row.series_occurrence_date, zone)} moves`,
+        title: `${title} on ${monthDay(from, zone)} moves`,
         detail,
         href: groupPath(groupId, `/calendar/${row.id}`),
       },

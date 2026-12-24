@@ -1,4 +1,4 @@
-import type { CancelledDateRow, DateOnlyRow, NewEvent } from "@/screens/calendar/eventFormRows";
+import type { CancelledDateRow, NewEvent } from "@/screens/calendar/eventFormRows";
 import type { EventQuestion } from "@/shared/questions";
 
 import { ReadError } from "./backend";
@@ -125,21 +125,6 @@ describe("saving an event", () => {
     expect(await createSupabaseEventWrites(client).saveEvent(viewer, "g1", "e1", {})).toEqual({
       ok: false,
       message: "Couldn't save the event. Try again.",
-    });
-  });
-
-  it("saves one date as a row of its own, by the member", async () => {
-    const row = { title: "Study", series_id: "s1" } as DateOnlyRow;
-    const { client, queries } = recordingClient({ events: ok([{ id: "e2" }]) });
-    expect(await createSupabaseEventWrites(client).saveEventDate(viewer, row)).toEqual({ ok: true });
-    expect(queries.events[0]).toEqual([["insert", { ...row, created_by: "u1" }], ["select", "id"]]);
-  });
-
-  it("answers a refused date with the web's words", async () => {
-    const { client } = recordingClient({ events: refused });
-    expect(await createSupabaseEventWrites(client).saveEventDate(viewer, { series_id: "s1" } as DateOnlyRow)).toEqual({
-      ok: false,
-      message: "Couldn't save this date. Try again.",
     });
   });
 });

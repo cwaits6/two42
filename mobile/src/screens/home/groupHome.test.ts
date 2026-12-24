@@ -47,6 +47,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
+    series_home_date: null,
     meeting_url: null,
     meeting_id: null,
     meeting_passcode: null,
@@ -167,6 +168,13 @@ describe("dateNotices", () => {
     const movedOntoNext = { ...cancelled(NOV_8), start_time: NOV_15 };
     const nextWeek = ctx({ now: new Date("2026-11-10T12:00:00Z") });
     expect(dateNotices([SUNDAYS, movedOntoNext], nextWeek)).toEqual([]);
+  });
+
+  it("names the day an edited date stood on before its event moved, never the stand-in", () => {
+    const row = moved(NOV_8, { location: "Fellowship Hall", series_occurrence_date: "2054-11-08T14:30:00.000Z", series_home_date: "2026-11-08" });
+    const [notice] = dateNotices([SUNDAYS, row], ctx());
+    expect(notice.title).toBe("Sunday morning on Nov 8 moves");
+    expect(notice.detail).not.toContain("2054");
   });
 
   it("says where a moved date went", () => {

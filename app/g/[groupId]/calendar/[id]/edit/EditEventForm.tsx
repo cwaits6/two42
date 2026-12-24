@@ -38,6 +38,7 @@ import {
   SHARE_ALL,
   type CalendarSharing,
 } from "@/lib/calendar/sharing";
+import { TellChangeDialog } from "@/components/events/TellChangeDialog";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { groupPath } from "@/lib/groups/active";
@@ -45,9 +46,11 @@ import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import type { HeadCountSettings } from "@/lib/events/headCounts";
 import { CANCELLED_EDIT, cancelRefusal, dateState, isCancelledDate, STARTED_EDIT } from "@/lib/events/cancelled";
+import { needsQuestion, resentFacts, SAVED_NOT_ALL_TOLD, sentFacts, type SentFacts, type Tell } from "@/lib/events/tell";
+import { actAndTell, checkTell, saveDateOnly } from "@/lib/events/tellActions";
 import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { occurrenceEndTime } from "@/lib/recurrence";
-import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
+import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
 import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
 import {
   DELETE_QUESTION_FAILED,
@@ -73,6 +76,16 @@ const SCOPE_ITEMS = [
   { value: "this", label: "This date only" },
   { value: "all", label: "Every date" },
 ];
+
+/** A checked form, ready to save. */
+interface Save {
+  /** The day of the one date it is for; null saves the event, or a date already saved on its own. */
+  date: string | null;
+  change: Record<string, unknown>;
+  asksQuestions: boolean;
+  /** Where to go once it is saved. */
+  next: string;
+}
 
 type FieldErrors = MeetingFieldErrors & { end_time?: string; spot_limit?: string; reply_by?: string };
 
@@ -149,7 +162,8 @@ export function EditEventForm({
     ask_childcare: event.ask_childcare ?? false,
   });
   const [spots, setSpots] = useState(() => spotDraftOf(event, timeZone));
-  const [location, setLocation] = useState(event.location ?? "");
+  const [loadedLocation] = useState(event.location ?? "");
+  const [location, setLocation] = useState(loadedLocation);
   const [startTime, setStartTime] = useState(loaded.start);
   const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
   const [endTime, setEndTime] = useState(shownEnd);
@@ -179,6 +193,8 @@ export function EditEventForm({
   const [startedFrom, setStartedFrom] = useState<readonly EventQuestion[]>(storedQuestions?.asked ?? []);
   // A failed save may still have landed, so the next one sends the questions even if they look unchanged.
   const [unsure, setUnsure] = useState(false);
+  // The same for the event itself: a time or place a failed save sent may be stored all the same.
+  const [sent, setSent] = useState<SentFacts>([]);
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(event.ask_food_needs ?? false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   // A refused save means the questions changed since they were read, so the
@@ -198,6 +214,9 @@ export function EditEventForm({
     }
   }
   const [loading, setLoading] = useState(false);
+  /** The save the host is asked about; it stays while the question closes. */
+  const [asking, setAsking] = useState<{ save: Save; requestId: string } | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>("all");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
@@ -283,8 +302,10 @@ export function EditEventForm({
     if (!isSingleOccurrenceEdit && !event.series_id) {
       Object.assign(found, meetingFieldErrors(trimmedMeetingUrl, meetingId, meetingPasscode));
     }
+    // An event with no end shows a suggested one, which counts once the start or the end is changed.
+    const isEndSuggested = startTime === loaded.start && endTime === shownEnd;
     const timeChanges = everyDateTimeChanges(
-      { start: startTime, end: endTime },
+      { start: startTime, end: isEndSuggested ? loaded.end : endTime },
       loaded,
       timeZone,
       isRecurringSeries && occurrenceISO ? event.start_time : null
@@ -314,107 +335,121 @@ export function EditEventForm({
     const title = formData.get("title") as string;
     const description = (formData.get("description") as string) || null;
 
+    const place = nextLocation || null;
+    const both = {
+      title,
+      description,
+      // Left out when it wasn't changed, as the times are: another host may have changed it since.
+      ...(nextLocation !== loadedLocation.trim() ? { location: place } : {}),
+      is_rsvp_enabled: isRsvpEnabled,
+    };
+    let save: Save;
+    let before = { start_time: event.start_time, end_time: event.end_time, location: event.location };
     if (isSingleOccurrenceEdit && occurrenceISO) {
-      // A one-off exception row for just this occurrence. The anchor is
-      // untouched; expandOccurrences skips this date. It inherits the
-      // anchor's group and calendar.
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      save = {
+        date: dayKey(occurrenceISO, timeZone),
+        change: { ...both, ...oneDateTimes({ start: startTime, end: endTime }, loaded, shownEnd, timeZone, event, occurrenceISO) },
+        asksQuestions: false,
+        next: calendarHref,
+      };
+      before = { ...before, start_time: occurrenceISO, end_time: occurrenceEndTime(event, occurrenceISO) };
+    } else {
+      let next = detailHref;
+      if (isRecurringSeries && occurrenceISO && timeChanges.start_time) {
+        // The date the form was opened for moves with the series, and its old day may no longer be one of the dates.
+        const movedTo = localToUTCISO(startTime, timeZone);
+        const isHeld = seriesHeldOn({ ...event, start_time: timeChanges.start_time }, movedTo, timeZone);
+        next = groupPath(groupId, `/calendar/${eventId}${isHeld ? `?occurrence=${encodeURIComponent(movedTo)}` : ""}`);
+      }
+      save = {
+        date: null,
+        change: {
+          ...both,
+          ...timeChanges,
+          // A moved date follows its series, so it never carries a choice of its own.
+          ...(event.series_id
+            ? {}
+            : {
+                show_attendee_list: showAttendees,
+                ...chatColumn(chatOn, chatForm),
+                meeting_url: trimmedMeetingUrl || null,
+                meeting_id: meetingId.trim() || null,
+                meeting_passcode: meetingPasscode.trim() || null,
+                meeting_show_on_dashboard: meetingShowOnDashboard,
+                meeting_lead_minutes: Number(meetingLeadMinutes),
+                ...(sharingTouched ? sharingColumns(ownSharing) : {}),
+                reminder_days_before: reminderDays,
+                ...headCounts,
+                ...spotColumns(spots, spotForm),
+                ask_food_needs: asksFoodNeeds,
+              }),
+        },
+        asksQuestions,
+        next,
+      };
+    }
 
-      const { error } = await supabase.from("events").insert({
-        title,
-        description,
-        location: nextLocation || null,
-        ...oneDateTimes({ start: startTime, end: endTime }, loaded, shownEnd, timeZone, event, occurrenceISO),
-        group_id: groupId,
-        calendar_id: event.calendar_id,
-        is_rsvp_enabled: isRsvpEnabled,
-        created_by: user?.id,
-        recurrence_frequency: null,
-        recurrence_interval: 1,
-        recurrence_end_mode: null,
-        recurrence_count: null,
-        recurrence_until: null,
-        series_id: eventId,
-        series_occurrence_date: new Date(occurrenceISO).toISOString(),
-      });
-
+    save.change = { ...resentFacts({ ...before, location: place }, sent), ...save.change };
+    const question = { action: "change" as const, eventId, date: save.date, change: save.change };
+    if ((sent.length > 0 || needsQuestion(before, save.change)) && (await checkTell(supabase, question)) === "ask") {
       setLoading(false);
+      setAsking({ save, requestId: crypto.randomUUID() });
+      setIsAsking(true);
+      return;
+    }
+    await write(save, null);
+    setLoading(false);
+  };
 
-      if (error) {
-        sayFailed(error.code, failureMessage("save this date"));
+  /** Saves a checked form, and with `tell` tells people too. */
+  const write = async (save: Save, tell: Tell | null) => {
+    const failed = (code: string | undefined) => {
+      // The question can be answered again after any failure but one that means the event changed since.
+      if (cancelRefusal(code) || questionsStale(code)) setIsAsking(false);
+      sayFailed(code, failureMessage(save.date ? "save this date" : "save the event"));
+    };
+    const failedQuestions = save.asksQuestions ? await saveQuestions() : null;
+    if (failedQuestions) return failed(failedQuestions.code);
+
+    let missed = false;
+    setSent((held) => sentFacts(held, save.change));
+    if (tell) {
+      const done = await actAndTell({ action: "change", eventId, date: save.date, change: save.change }, tell);
+      if (!done.ok) return failed(done.code);
+      missed = done.missed;
+    } else if (save.date) {
+      const done = await saveDateOnly(supabase, eventId, save.date, save.change);
+      if (!done.ok) return failed(done.code);
+    } else {
+      // Edit all events in the series (or a one-off / exception event). A
+      // zero-row match is a stale or cross-group id, not a success.
+      const { data: updated, error } = await supabase
+        .from("events")
+        .update(save.change)
+        .eq("id", eventId)
+        .eq("group_id", groupId)
+        .select("id");
+      if (error) return failed(error.code);
+      if (!updated?.length) {
+        const cancelled = await cancelledSince();
+        toast.error(cancelled ?? failureMessage("save the event"));
+        if (cancelled) {
+          setIsAsking(false);
+          router.refresh();
+        }
         return;
       }
+    }
 
-      toast.success("Date saved.");
-      router.push(calendarHref);
+    setSent([]);
+    setIsAsking(false);
+    if (missed) toast.warning(SAVED_NOT_ALL_TOLD);
+    else toast.success(save.date ? "Date saved." : "Event saved.");
+    if (save.date) {
+      router.push(save.next);
       return;
     }
-
-    const failedQuestions = asksQuestions ? await saveQuestions() : null;
-    if (failedQuestions) {
-      setLoading(false);
-      sayFailed(failedQuestions.code, failureMessage("save the event"));
-      return;
-    }
-
-    // Edit all events in the series (or a one-off / exception event). A
-    // zero-row match is a stale or cross-group id, not a success.
-    const { data: updated, error } = await supabase
-      .from("events")
-      .update({
-        title,
-        description,
-        location: nextLocation || null,
-        ...timeChanges,
-        is_rsvp_enabled: isRsvpEnabled,
-        // A moved date follows its series, so it never carries a choice of its own.
-        ...(event.series_id
-          ? {}
-          : {
-              show_attendee_list: showAttendees,
-              ...chatColumn(chatOn, chatForm),
-              meeting_url: trimmedMeetingUrl || null,
-              meeting_id: meetingId.trim() || null,
-              meeting_passcode: meetingPasscode.trim() || null,
-              meeting_show_on_dashboard: meetingShowOnDashboard,
-              meeting_lead_minutes: Number(meetingLeadMinutes),
-            }),
-        ...(event.series_id || !sharingTouched ? {} : sharingColumns(ownSharing)),
-        ...(event.series_id ? {} : {
-              reminder_days_before: reminderDays,
-              ...headCounts,
-              ...spotColumns(spots, spotForm),
-              ask_food_needs: asksFoodNeeds,
-            }),
-      })
-      .eq("id", eventId)
-      .eq("group_id", groupId)
-      .select("id");
-
-    setLoading(false);
-
-    if (error) {
-      sayFailed(error.code, failureMessage("save the event"));
-      return;
-    }
-    if (!updated?.length) {
-      const cancelled = await cancelledSince();
-      toast.error(cancelled ?? failureMessage("save the event"));
-      if (cancelled) router.refresh();
-      return;
-    }
-
-    toast.success("Event saved.");
-    if (isRecurringSeries && occurrenceISO && timeChanges.start_time) {
-      // The date the form was opened for has moved with the series, and its old day may no longer be one of the dates.
-      const movedTo = localToUTCISO(startTime, timeZone);
-      const isHeld = seriesHeldOn({ ...event, start_time: timeChanges.start_time }, movedTo, timeZone);
-      router.replace(groupPath(groupId, `/calendar/${eventId}${isHeld ? `?occurrence=${encodeURIComponent(movedTo)}` : ""}`));
-    } else {
-      router.replace(detailHref);
-    }
+    router.replace(save.next);
     router.refresh();
   };
 
@@ -636,6 +671,15 @@ export function EditEventForm({
               </div>
             )}
           </form>
+          {asking && (
+            <TellChangeDialog
+              key={asking.requestId}
+              open={isAsking}
+              requestId={asking.requestId}
+              onClose={() => setIsAsking(false)}
+              onSave={(tell) => write(asking.save, tell)}
+            />
+          )}
         </CardContent>
       </Card>
     </PageContainer>

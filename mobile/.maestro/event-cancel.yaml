@@ -41,14 +41,19 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Cancel this event."
     timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "tell-switch"
+    timeout: 10000
+- assertNotVisible: ".*Nobody is told.*"
 - takeScreenshot: ${SHOT}-2-cancel-question
-- tapOn: "Cancel event"
+- tapOn:
+    id: "tell-confirm"
 - extendedWaitUntil:
     visible: "This event is cancelled."
     timeout: 30000
 - assertVisible: "Cancelled"
 - assertVisible: "Restore event"
-- assertVisible: "Remove from my calendar"
 - assertNotVisible: "Are you going."
 - takeScreenshot: ${SHOT}-3-event-cancelled
 - tapOn: "Event actions"
@@ -120,18 +125,34 @@ appId: app.two42.mobile
     visible:
       id: "event-restore"
     timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "event-remove"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Remove from my calendar"
 - tapOn:
     id: "event-restore"
 - extendedWaitUntil:
     visible: "Restore this event."
     timeout: 10000
-- takeScreenshot: ${SHOT}-8-restore-question
-# The page's own button, behind the question, has the same words.
-- tapOn:
-    text: "Restore event"
-    rightOf: "Not now"
 - extendedWaitUntil:
-    visible: "Event restored."
+    visible:
+      id: "tell-switch"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-8-restore-question
+- tapOn:
+    id: "tell-confirm"
+# The line that says so is under the date, above the buttons.
+- extendedWaitUntil:
+    visible:
+      id: "event-reply-yes"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Event restored."
+    direction: UP
     timeout: 30000
 - assertNotVisible: "This event is cancelled."
 - scrollUntilVisible:
@@ -174,7 +195,8 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Cancel this date."
     timeout: 10000
-- tapOn: "Cancel this date"
+- tapOn:
+    id: "tell-confirm"
 - extendedWaitUntil:
     visible: "Date cancelled."
     timeout: 30000

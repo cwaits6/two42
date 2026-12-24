@@ -4,14 +4,20 @@ import { testKeys } from "@/lib/prayer/testKeys";
 import { fakeService, type Tables } from "./fakeServiceTestHelpers";
 
 const createServiceClient = vi.fn();
+let sentNotes: { data: unknown[] | null; error: unknown };
+const rpc = vi.fn<(name: string) => unknown>(() => {
+  const range = async (from: number, to: number) => ({ ...sentNotes, data: sentNotes.data?.slice(from, to + 1) ?? null });
+  return { order: () => ({ range }) };
+});
 vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({ rpc }),
   createServiceClient: () => createServiceClient(),
 }));
 
 let keys: PrayerKeys | null;
 vi.mock("@/lib/prayer/keys", () => ({ loadPrayerKeys: () => keys }));
 
-const { buildAccountExport } = await import("./export");
+const { buildAccountExport, realDay } = await import("./export");
 const KEYS = testKeys();
 
 const ORG = "org-1";
@@ -265,6 +271,8 @@ function comment(id: string, writer: string, text: string, created_at: string, o
 beforeEach(() => {
   keys = KEYS;
   createServiceClient.mockReset();
+  rpc.mockClear();
+  sentNotes = { data: [], error: null };
 });
 
 describe("buildAccountExport", () => {
@@ -325,6 +333,34 @@ describe("buildAccountExport", () => {
       { event: "Picnic", date: "2026-11-08", message: "Doors at 9", sent_at: "t1" },
     ]);
     expect(JSON.stringify(file)).not.toMatch(/Old host words|Bens host words|Other church|Never reached her|Left group words|Bens own message/);
+  });
+
+  it("includes the notes they sent as a host, read as the person", async () => {
+    setup();
+    sentNotes.data = [
+      { group_id: "g-grace", event_title: "Picnic", action: "change", occurrence_date: null, note: "Park behind", told_at: "t1" },
+      { group_id: "g-grace", event_title: "Hike", action: "cancel", occurrence_date: "2026-11-15", note: "Rained out", told_at: "t2" },
+    ];
+    const data = await buildAccountExport(ORG, "ada");
+    expect(rpc).toHaveBeenCalledWith("my_event_notes");
+    expect(data?.event_change_notes).toEqual([
+      { event: "Picnic", sent_with: "change", date: null, note: "Park behind", sent_at: "t1" },
+      { event: "Hike", sent_with: "cancel", date: "2026-11-15", note: "Rained out", sent_at: "t2" },
+    ]);
+    sentNotes = { data: null, error: { code: "500" } };
+    await expect(buildAccountExport(ORG, "ada")).rejects.toThrow();
+  });
+
+  it("gives the real day of an answer kept under a stand-in one after its event moved", async () => {
+    const { tables } = setup();
+    for (const row of [...tables.rsvps, ...tables.event_answer_notes, ...tables.event_answer_counts, ...tables.event_short_answers, ...tables.event_removals]) {
+      if (typeof row.occurrence_date === "string") row.occurrence_date = row.occurrence_date.replace("2026", "2054");
+    }
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.rsvps.map((r) => r.date)).toEqual(["2026-11-08", "2026-11-15"]);
+    expect(JSON.stringify(data)).not.toContain("2054");
+    const today = new Date("2026-12-24T12:00:00Z");
+    expect(["2082-11-08", "1998-11-08", "2028-02-29", "2024-01-01"].map((day) => realDay(day, today))).toEqual(["2026-11-08", "2026-11-08", "2028-02-29", "2024-01-01"]);
   });
 
   it("includes which notices they want, by push and by email", async () => {

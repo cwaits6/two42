@@ -9,9 +9,11 @@ import type { CancelledEventProps } from "./CancelledEvent";
 
 const rpc = vi.fn<(fn: string, args: object) => Promise<{ error: { code: string } | null }>>();
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+const { checkTell, actAndTell } = vi.hoisted(() => ({ checkTell: vi.fn(), actAndTell: vi.fn() }));
+vi.mock("@/lib/events/tellActions", () => ({ checkTell, actAndTell }));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 
 const { CancelledEvent } = await import("./CancelledEvent");
@@ -40,6 +42,8 @@ const dialog = () => document.querySelector('[role="dialog"], [role="alertdialog
 
 beforeEach(() => {
   rpc.mockReset().mockResolvedValue({ error: null });
+  checkTell.mockReset().mockResolvedValue("nobody");
+  actAndTell.mockReset().mockResolvedValue({ ok: true, missed: false });
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -69,6 +73,7 @@ describe("the block on a cancelled event's page", () => {
     await click("Remove", dialog());
     expect(rpc).toHaveBeenCalledWith("event_remove_from_calendar", { _event_id: "s1" });
     expect(toast.success).toHaveBeenCalledWith("Removed from your calendar.");
+    expect(checkTell).not.toHaveBeenCalled();
   });
 
   it("says it is already removed", async () => {

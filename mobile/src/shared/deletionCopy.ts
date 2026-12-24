@@ -68,7 +68,7 @@ export function photosNotRemovedMessage(count: number, subject: DeletionSubject)
 }
 
 export const DOWNLOAD_COVERS =
-  "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, the notes, food needs and answers you gave with them, the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.";
+  "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, the notes, food needs and answers you gave with them, the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now, the notes you sent when you changed, cancelled or restored an event, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.";
 
 export const DOWNLOAD_LEAVES_OUT =
   "It doesn't include your photo, prayers you responded to, funds you're second on, events you co-host, requests to join a group, your teacher listing, your calendar links, anything you added for a group, like events and announcements, or what was said in Messages, which only your phone can open: export that in the iPhone app.";
@@ -150,6 +150,7 @@ export function deletionCopy(summary: DeletionSummary, subject: DeletionSubject)
   const stays = [
     "Announcements, events and lessons, without the author's name",
     "Messages sent about events, without the sender's name",
+    "Notes sent when an event was changed, cancelled or restored, without a name",
     "Serving dates shared with someone else, which stay with that person",
     "Supper club sign-ups shared with someone else, with their address and food notes, which stay with that person",
     "Feedback already sent, without a name",

@@ -207,7 +207,7 @@ export function newEventErrors(values: EventFormValues, zone: string): EventForm
 
 /** What Edit event was opened from: the stored row, its times as loaded, and its own first start when opened for one date. */
 export type EditedFrom = {
-  event: Pick<Event, "series_id" | "start_time" | "recurrence_frequency" | "spot_limit" | "reply_by">;
+  event: Pick<Event, "series_id" | "start_time" | "location" | "recurrence_frequency" | "spot_limit" | "reply_by">;
   loaded: { start: string; end: string };
   zone: string;
   seriesStart: string | null;
@@ -320,6 +320,10 @@ function rebase(local: string, from: string, onto: string): string {
   return at(onto).plus(at(local).diff(at(from))).toFormat("yyyy-MM-dd'T'HH:mm");
 }
 
+/** The location when the leader changed it, left out otherwise: another host may have changed it since. */
+const locationChange = (event: Pick<Event, "location">, values: EventFormValues): { location?: string | null } =>
+  orNull(values.location) !== orNull(event.location ?? "") ? { location: orNull(values.location) } : {};
+
 /**
  * Every date of an event, a one-off, or a date already moved on its own. A time the leader left
  * alone keeps its stored instant: read back, an autumn hour that repeats is its first occurrence.
@@ -338,12 +342,14 @@ export function eventUpdate(
   messagesOn = false,
 ): EventUpdate {
   const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
+  // An event with no end shows a suggested one, which counts once the start or the end is changed.
+  const isEndSuggested = values.start === loaded.start && !isValidEndTime(loaded.start, loaded.end) && values.end === addHour(loaded.start);
   return {
     title: values.title,
     description: values.description || null,
-    location: orNull(values.location),
+    ...locationChange(event, values),
     ...(values.start !== loaded.start ? { start_time: stored(values.start) } : {}),
-    ...(values.end !== loaded.end ? { end_time: values.end ? stored(values.end) : null } : {}),
+    ...(values.end !== loaded.end && !isEndSuggested ? { end_time: values.end ? stored(values.end) : null } : {}),
     is_rsvp_enabled: values.rsvp,
     ...(event.series_id
       ? {}
@@ -364,7 +370,7 @@ export function eventUpdate(
   };
 }
 
-/** The row that replaces one date of a series; created_by is the signed-in member's, set by the backend. */
+/** The row that replaces one date of a series. */
 export type DateOnlyRow = {
   title: string;
   description: string | null;
@@ -384,7 +390,7 @@ export type DateOnlyRow = {
 };
 
 /**
- * The start and end This date only saves, as the web's does. A time the leader left alone keeps the
+ * The start and end This date only saves, as the web's does, neither when both stay. A time the leader left alone keeps the
  * date's own instant: read back, an autumn hour that repeats is its first occurrence. The hour the form
  * suggests for a date with no later end of its own counts as typed only once the start changes with it.
  */
@@ -393,7 +399,7 @@ function dateOnlyTimes(
   occurrence: string,
   values: Pick<EventFormValues, "start" | "end">,
   zone: string,
-): Pick<DateOnlyRow, "start_time" | "end_time"> {
+): Partial<Pick<DateOnlyRow, "start_time" | "end_time">> {
   const loaded = loadedTimes(series, occurrence, zone);
   const ownEnd = isValidEndTime(loaded.start, loaded.end);
   const shownEnd = ownEnd ? loaded.end : addHour(loaded.start);
@@ -401,7 +407,7 @@ function dateOnlyTimes(
   const endChanged = values.end !== shownEnd;
   const start = startChanged ? localToUTCISO(values.start, zone) : new Date(occurrence).toISOString();
   const storedEnd = occurrenceEndTime(series, occurrence);
-  if (!startChanged && !endChanged) return { start_time: start, end_time: storedEnd };
+  if (!startChanged && !endChanged) return {};
   if (!values.end) return { start_time: start, end_time: null };
   const end = !endChanged && ownEnd && storedEnd ? storedEnd : localToUTCISO(values.end, zone);
   // The form only takes a later end, so an earlier instant is a typed end in an autumn repeat read as its first.
@@ -409,27 +415,14 @@ function dateOnlyTimes(
   return { start_time: start, end_time: later };
 }
 
-/**
- * This date only: a row of its own for the date, which the series then skips. It takes the form's
- * start and end, keeps the day and time it had in the series on record, and inherits the series'
- * group, calendar and meeting, as the web's does.
- */
-export function dateOnlyRow(series: Event, occurrence: string, values: EventFormValues, groupId: string, zone: string): DateOnlyRow {
+/** What This date only changes of the date. The database keeps the rest as it is, and what the date had in its series on record. */
+export function dateOnlyUpdate(series: Event, occurrence: string, values: EventFormValues, zone: string): EventUpdate {
   return {
     title: values.title,
     description: values.description || null,
-    location: orNull(values.location),
+    ...locationChange(series, values),
     ...dateOnlyTimes(series, occurrence, values, zone),
-    group_id: groupId,
-    calendar_id: series.calendar_id,
     is_rsvp_enabled: values.rsvp,
-    recurrence_frequency: null,
-    recurrence_interval: 1,
-    recurrence_end_mode: null,
-    recurrence_count: null,
-    recurrence_until: null,
-    series_id: series.id,
-    series_occurrence_date: new Date(occurrence).toISOString(),
   };
 }
 

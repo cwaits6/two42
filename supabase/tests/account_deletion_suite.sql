@@ -497,6 +497,14 @@ insert into public.event_message_readers (org_id, message_id, reader_id, is_own,
 values (pg_temp.fx('org'), pg_temp.h(10), pg_temp.fx('spouse_b'), true, 'pushed'), (pg_temp.fx('org'), pg_temp.h(11), pg_temp.fx('spouse_a'), true, 'queued');
 insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at)
   values (pg_temp.fx('org'), pg_temp.fx('spouse_a'), '{}', 'deletion-suite-message', now() + interval '1 day');
+-- A note each of them wrote when an event changed, and was told of.
+insert into public.event_notices (id, org_id, group_id, event_id, author_id, request_id, action, scope, note, opened_xid, sent_at)
+select pg_temp.h(n), e.org_id, e.group_id, e.id, pg_temp.fx(w), gen_random_uuid(), 'change', 'series', w || ' wrote', 1, now()
+from public.events e, (values (21, 'spouse_a'), (22, 'spouse_b')) as x (n, w) where e.id = pg_temp.fx('every_series');
+insert into public.event_notice_readers (notice_id, org_id, profile_id, is_own, email)
+select pg_temp.h(n), pg_temp.fx('org'), pg_temp.fx(w), true, 'queued' from (values (21, 'spouse_b'), (22, 'spouse_a')) as x (n, w);
+insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at)
+  values (pg_temp.fx('org'), pg_temp.fx('spouse_a'), '{}', 'deletion-suite-notice', now() + interval '1 day');
 
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
@@ -526,6 +534,11 @@ select is((select array_agg(t.host_id) from public.event_answer_tells t join pub
   'what they were told goes, and the rest of a waiting email is due again');
 select is((select count(*) from public.queued_emails where idempotency_key = 'deletion-suite-answers'), 0::bigint,
   'without the email that named them');
+select is((select string_agg(note || ':' || coalesce((author_id = pg_temp.fx('spouse_b'))::text, 'no author'), ' ' order by note) from public.event_notices where event_id = pg_temp.fx('every_series')),
+  'spouse_a wrote:no author spouse_b wrote:true', 'a note they wrote to the people of an event stays, without their name');
+select is((select array_agg(profile_id) from public.event_notice_readers where notice_id in (pg_temp.h(21), pg_temp.h(22))), array[pg_temp.fx('spouse_b')],
+  'and that they were told of the other goes');
+select is((select count(*) from public.queued_emails where idempotency_key = 'deletion-suite-notice'), 0::bigint, 'with the email that waits for them');
 
 select is((select string_agg(body || ' ' || (sender_id is null) || ' ' || people, ', ' order by body) from public.event_messages
             where event_id = pg_temp.fx('every_series')), 'spouse_a true 1, spouse_b false 1',

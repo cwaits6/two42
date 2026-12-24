@@ -41,6 +41,8 @@ export interface Event {
   recurrence_until: string | null;
   series_id: string | null;
   series_occurrence_date: string | null;
+  /** The day it stood on, "YYYY-MM-DD", before its event moved to other days without it; `series_occurrence_date` then holds a stand-in that is never shown. */
+  series_home_date: string | null;
   /** On its own, an exception row that deletes its date. With `date_cancelled_at`, the date is cancelled and a host can restore it. */
   is_cancelled: boolean;
   date_cancelled_at: string | null;

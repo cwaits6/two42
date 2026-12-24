@@ -44,11 +44,13 @@ export function eventDate(series: Event, edited: readonly Event[], occurrence: s
     const row = byDay.get(wanted);
     if (row?.date_cancelled_at) return shownException(row, series);
     const date = dates.find((d) => dayKey(d.start_time, zone) === wanted);
-    return date ? showing(date) : null;
+    if (date) return showing(date);
+    // A date saved on its own keeps its day when the event moves to others, and an older link still names it.
+    return edited.find((e) => e.series_home_date === wanted && !isDeleted(e)) ?? null;
   }
   // Judged and ordered by the time it shows: a date moved into the past is over, and one moved later waits its turn.
-  const coming = dates
-    .map(showing)
+  const stayed = edited.filter((row) => row.series_home_date && !isDeleted(row));
+  const coming = [...dates.map(showing), ...stayed]
     .filter((date) => Date.parse(date.start_time) >= now.getTime())
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
   return coming.find((date) => !isCancelledDate(dateState(date, date.start_time))) ?? coming[0] ?? series;

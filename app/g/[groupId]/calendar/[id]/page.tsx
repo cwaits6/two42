@@ -14,6 +14,7 @@ import { AnswerNotices } from "./_components/AnswerNotices";
 import { HostedBy } from "./_components/HostedBy";
 import { HostMessages } from "./_components/HostMessages";
 import { SendMessage } from "./_components/SendMessage";
+import { HostNotes } from "./_components/HostNotes";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -72,6 +73,7 @@ import {
   type WaitingList,
 } from "@/lib/events/spots";
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
+import { getHostNotes } from "@/lib/events/hostNotesRead";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { MESSAGE_PARAM, messageDate } from "@/lib/events/hostMessages";
@@ -152,6 +154,10 @@ function MetaCell({
   );
 }
 
+/** Marks a saved date opened from its series' page, which shows the notes about the whole event too. */
+const SERIES_PARAM = "series";
+const fromSeriesPage = (href: string) => `${href}${href.includes("?") ? "&" : "?"}${SERIES_PARAM}=1`;
+
 export default async function EventDetailPage({
   params,
   searchParams,
@@ -163,6 +169,7 @@ export default async function EventDetailPage({
     [REPLY_PARAM]?: string;
     [FOR_PARAM]?: string;
     [MESSAGE_PARAM]?: string;
+    [SERIES_PARAM]?: string;
   }>;
 }) {
   const { groupId, id } = await params;
@@ -174,6 +181,7 @@ export default async function EventDetailPage({
     [REPLY_PARAM]: reply,
     [FOR_PARAM]: askedFor,
     [MESSAGE_PARAM]: messageId,
+    [SERIES_PARAM]: fromSeries,
   } = await searchParams;
   let linkReply = linkAnswer(reply);
   const linkFor = linkPeople(askedFor);
@@ -280,9 +288,17 @@ export default async function EventDetailPage({
       );
     }
     const rows = (edited ?? []) as Event[];
+    // The page of a date saved on its own, with what the link picked.
+    const savedDatePage = (rowId: string) => {
+      const page = groupPath(group.id, `/calendar/${rowId}`);
+      const replied = linkReply ? answerLink(page, linkReply) : page;
+      const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
+      const picked = goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href;
+      return dateAsked ? picked : fromSeriesPage(picked);
+    };
     if (!occurrence && event.event_cancelled_at) {
       const next = nextComingDate([event, ...rows], timeZone);
-      if (next) redirect(next.series_id ? groupPath(group.id, `/calendar/${next.id}`) : occurrenceHref(group.id, event.id, next.start_time));
+      if (next) redirect(next.series_id ? fromSeriesPage(groupPath(group.id, `/calendar/${next.id}`)) : occurrenceHref(group.id, event.id, next.start_time));
     }
     const match = rows.find((e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day);
     if (match?.cancel_placeholder) {
@@ -295,10 +311,7 @@ export default async function EventDetailPage({
       linkReply = null;
       dateHeld = false;
     } else if (match) {
-      const page = groupPath(group.id, `/calendar/${match.id}`);
-      const replied = linkReply ? answerLink(page, linkReply) : page;
-      const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
-      redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
+      redirect(savedDatePage(match.id));
     }
     if (!match) {
       const date = seriesDateOn(event, displayStartTime, timeZone);
@@ -307,6 +320,9 @@ export default async function EventDetailPage({
         displayStartTime = date.start_time;
         displayEndTime = date.end_time;
       } else {
+        // An older link to a date saved on its own, which kept its day when the event moved to others.
+        const stayed = dateAsked && rows.find((e) => e.series_home_date === day && dateState(e, e.start_time) !== "deleted");
+        if (stayed) redirect(savedDatePage(stayed.id));
         if (dateAsked) notFound();
         linkReply = null;
         dateHeld = false;
@@ -320,13 +336,16 @@ export default async function EventDetailPage({
   );
   const isCancelled = isCancelledDate(state);
 
+  const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
+
   // The event row came through RLS, so its org_id is the caller's own.
-  const [access, hosts, inChat, removals, restorable] = await Promise.all([
+  const [access, hosts, inChat, removals, restorable, hostNotes] = await Promise.all([
     getEventAccess(group, event.id),
     getEventHosts(group, event),
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
     isCancelled ? getRemovals() : [],
     isCancelled ? getCancelledEvents(group.id) : [],
+    getHostNotes(supabase, key, !dateAsked && (!!event.recurrence_frequency || (!!fromSeries && !!event.series_id))),
   ]);
   const canManage = access !== "failed" && access.canManage;
   const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;
@@ -367,7 +386,6 @@ export default async function EventDetailPage({
   // Replies and Who's coming are for the date shown. One read holds every
   // row that can answer it; repliesForDate() keeps one per person.
   const now = new Date();
-  const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
   const messages = user ? await getEventMessages(event.id, key.date, canManage) : null;
   const hasMessages = !!messages && (messages.failed || messages.rows.length > 0);
   const takesReplies = event.is_rsvp_enabled && !!user && !isCancelled && replyOpen(now, displayStartTime, displayEndTime);
@@ -853,6 +871,7 @@ export default async function EventDetailPage({
               <MetaCell label="Time" value={startLabel} sub={endLabel ? `Until ${endLabel}` : null} />
               {event.location && <MetaCell label="Where" value={event.location} sub={null} />}
             </div>
+            <HostNotes notes={hostNotes} timeZone={timeZone} />
           </div>
 
           {event.description && (

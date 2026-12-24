@@ -364,6 +364,55 @@ ${button(opts.eventUrl, "Open event", opts.accent)}`,
   };
 }
 
+/** Free text on lines of its own, as it was typed. */
+function lines(text: string): string {
+  return escapeHtml(text).replace(/\r\n|\r|\n/g, "<br />");
+}
+
+/** To someone who answered, when a host changed, cancelled, restored or deleted the event and chose to tell people. */
+export function eventNoticeEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  subject: string;
+  heading: string;
+  /** Whom it is for, when it is about someone of the household without an account. */
+  forLine: string | null;
+  title: string;
+  /** Stands above the facts, such as "Your next date:". */
+  lead: string | null;
+  facts: { label: string; value: string; was: string | null }[];
+  note: { from: string; text: string } | null;
+  waiting: string[];
+  closing: string | null;
+  /** Null when there is no event left to open. */
+  eventUrl: string | null;
+  settingsUrl: string;
+}): RenderedEmail {
+  const facts = opts.facts
+    .map(({ label, value, was }) => `${strong(`${label}:`)} ${escapeHtml(value)}${was ? `<br />was ${escapeHtml(was)}` : ""}`)
+    .join("<br />");
+  const parts = [
+    heading(opts.heading),
+    paragraph(greeting(opts.name)),
+    ...(opts.forLine ? [paragraph(escapeHtml(opts.forLine))] : []),
+    paragraph(strong(opts.title)),
+    ...(opts.lead ? [paragraph(escapeHtml(opts.lead))] : []),
+    ...(facts ? [panel(facts)] : []),
+    ...(opts.note ? [paragraph(`${strong(opts.note.from)}<br />${lines(opts.note.text)}`)] : []),
+    ...opts.waiting.map((line) => paragraph(escapeHtml(line))),
+    ...(opts.closing ? [paragraph(escapeHtml(opts.closing))] : []),
+    ...(opts.eventUrl ? [button(opts.eventUrl, "View event", opts.accent)] : []),
+    stopEmails("Changes and cancellations", opts.settingsUrl),
+  ];
+  return {
+    // The title is a host's free text, and the subject is a header.
+    // deno-lint-ignore no-control-regex
+    subject: opts.subject.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " "),
+    html: emailLayout(opts.orgName, parts.join("\n")),
+  };
+}
+
 /** To a host, about one answer or the answers of one save. */
 export function eventAnswerEmail(opts: {
   orgName: string;

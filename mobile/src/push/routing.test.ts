@@ -29,6 +29,11 @@ describe("pushTarget", () => {
     expect(about("x&reply=yes")).toBe(`/g/${GROUP}/calendar/${EVENT}`);
   });
 
+  it("opens the event on its new day for a notice that it changed, sent as the kind installed apps open", () => {
+    const data = { kind: "event_reminder", groupId: GROUP, eventId: EVENT, occurrence: "2026-12-07T00:00:00+00:00" };
+    expect(pushTarget(data)).toBe(`/g/${GROUP}/calendar/${EVENT}?occurrence=${encodeURIComponent("2026-12-07T00:00:00+00:00")}`);
+  });
+
   it("opens the announcement for an announcement", () => {
     expect(pushTarget({ kind: "announcement", groupId: GROUP, announcementId: ANNOUNCEMENT })).toBe(
       `/g/${GROUP}/announcements/${ANNOUNCEMENT}`,

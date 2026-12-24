@@ -187,7 +187,7 @@ comment on column public.events.series_step is
 
 update public.events x
    set series_step = public.event_step_of(x.series_id,
-     (coalesce(x.series_occurrence_date, x.start_time) at time zone o.timezone)::date)
+     coalesce(x.series_home_date, (coalesce(x.series_occurrence_date, x.start_time) at time zone o.timezone)::date))
   from public.organizations o
  where o.id = x.org_id and x.series_id is not null;
 
@@ -197,6 +197,9 @@ as $$
 begin
   if new.series_id is null then
     new.series_step := null;
+  elsif tg_op = 'UPDATE' and public.event_dates_moving() then
+    -- A move of every date gives a date that stayed a stand-in key, not a new position.
+    new.series_step := old.series_step;
   elsif tg_op = 'INSERT'
      or (new.series_id, new.series_occurrence_date) is distinct from (old.series_id, old.series_occurrence_date) then
     select public.event_step_of(e.id, (coalesce(new.series_occurrence_date, new.start_time) at time zone o.timezone)::date)
@@ -231,7 +234,7 @@ begin
       from (
         select d.day, public.event_step_of(old.series_id, d.day) as step
         from (
-          select (coalesce(old.series_occurrence_date, old.start_time) at time zone o.timezone)::date as day
+          select coalesce(old.series_home_date, (coalesce(old.series_occurrence_date, old.start_time) at time zone o.timezone)::date) as day
           from public.events e
           join public.organizations o on o.id = e.org_id
           where e.id = old.series_id and e.org_id = old.org_id
@@ -286,6 +289,7 @@ begin
      set series_step = public.event_schedule_step(
        new.start_time at time zone _zone, new.recurrence_frequency, new.recurrence_interval,
        coalesce(
+         x.series_home_date,
          public.event_schedule_day(old.start_time at time zone _zone, old.recurrence_frequency, old.recurrence_interval, x.series_step),
          (coalesce(x.series_occurrence_date, x.start_time) at time zone _zone)::date))
    where x.org_id = new.org_id and x.series_id = new.id and x.series_step is distinct from 0;
@@ -357,7 +361,7 @@ end;
 $$;
 
 comment on function public.event_message_target(uuid, date) is
-  'Internal: the one date a page shows, as messages know it. A date with its own row is named by that row, whatever _date says; an event that does not repeat has one date. A date cancelled on its own is found by its row and by the event and its day. No row for a day of a repeating event that the row of an edited date covers, that it does not fall on, or that was deleted, so a moved date hidden behind one that stayed never shows its messages there. Every row carries the event''s own org_id.';
+  'Internal: the one date a page shows, as messages know it. A date with its own row is named by that row, whatever _date says; an event that does not repeat has one date. A date cancelled on its own is found by its row and by the event and its day. No row for a day of a repeating event that the row of an edited date covers, that it does not fall on, or that was deleted. Every row carries the event''s own org_id.';
 
 create function public.event_message_page(_event_id uuid, _date date) returns uuid
   language sql stable set search_path = ''
