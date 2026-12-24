@@ -7,6 +7,7 @@ import {
   applyRemovals,
   emptyConversation,
   firstUnreadId,
+  isClosed,
   markAllRead,
   markSent,
   parseConversation,
@@ -274,7 +275,7 @@ describe("the files", () => {
 describe("a group's or team's chat on the phone", () => {
   const CAT = "c0000000-0000-4000-8000-000000000009";
 
-  function chat(kind: "group" | "team" = "group") {
+  function chat(kind: "group" | "team" | "event" = "group") {
     const file = emptyConversation(kind, at(0));
     applyBody(file, { id: id(1), sender: BEN, at: at(1), seq: 3 }, { k: "text", text: "One", mentions: [] });
     applyBody(file, { id: id(2), sender: ME, at: at(2), seq: 4 }, { k: "text", text: "Two", mentions: [] });
@@ -301,7 +302,7 @@ describe("a group's or team's chat on the phone", () => {
     }
   });
 
-  it("applies a confirmed removal as the leader's or the team lead's, and drops a refused one untouched", () => {
+  it("applies a confirmed removal as the leader's, the team lead's or the host's, and drops a refused one untouched", () => {
     const group = chat();
     applyBody(group, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
     expect(applyRemoval(group, group.removals[0], true)).toBe(true);
@@ -313,6 +314,11 @@ describe("a group's or team's chat on the phone", () => {
     applyBody(team, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
     applyRemoval(team, team.removals[0], true);
     expect(team.messages[0].removedBy).toBe("teamLead");
+
+    const event = chat("event");
+    applyBody(event, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    applyRemoval(event, event.removals[0], true);
+    expect(event.messages[0].removedBy).toBe("host");
 
     const refused = chat();
     applyBody(refused, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
@@ -361,5 +367,19 @@ describe("a group's or team's chat on the phone", () => {
     // A removal or an owner that isn't an id is dropped, never trusted.
     const bad = parseConversation(JSON.stringify({ ...file, of: "x", removals: [{ target: "x", by: CAT }, null] }))!;
     expect(bad).toMatchObject({ of: null, removals: [] });
+  });
+
+  it("reads back who removed a message from an event's chat, when it closes and where the person's stay began", () => {
+    const file = chat("event");
+    file.closesAt = "2026-12-23T12:00:00+00:00";
+    file.since = 2;
+    applyBody(file, { id: id(5), sender: CAT, at: at(5), seq: 5 }, { k: "delete", target: id(1) });
+    applyRemoval(file, file.removals[0], true);
+    const read = parseConversation(JSON.stringify(file))!;
+    expect(read).toMatchObject({ kind: "event", closesAt: "2026-12-23T12:00:00+00:00", since: 2 });
+    expect(read.messages[0].removedBy).toBe("host");
+    expect(isClosed(read, new Date("2026-12-23T12:00:00Z"))).toBe(true);
+    // What isn't a time or a number is dropped, never trusted.
+    expect(parseConversation(JSON.stringify({ ...file, closesAt: "soon", since: "2" }))).toMatchObject({ closesAt: null, since: 0 });
   });
 });

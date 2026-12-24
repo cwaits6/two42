@@ -23,11 +23,12 @@ const REPORTS: OpenReport[] = [
     photo_count: 0,
     note: "Not kind",
     created_at: "2026-12-17T15:00:00Z",
+    message_deleted: false,
     reporter: ana,
     sender: ben,
     earlier: [],
   },
-  { id: "r2", reported_text: "Other words", photo_count: 0, note: null, created_at: "2026-12-16T15:00:00Z", reporter: null, sender: null, earlier: [] },
+  { id: "r2", reported_text: "Other words", photo_count: 0, note: null, created_at: "2026-12-16T15:00:00Z", message_deleted: false, reporter: null, sender: null, earlier: [] },
 ];
 const WITH_MORE: OpenReport = {
   id: "r3",
@@ -35,6 +36,7 @@ const WITH_MORE: OpenReport = {
   photo_count: 2,
   note: null,
   created_at: "2026-12-17T16:00:00Z",
+  message_deleted: false,
   reporter: ana,
   sender: ben,
   earlier: [
@@ -158,6 +160,15 @@ describe("ReportList", () => {
     await flush();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(texts()).toEqual(["Reported words", "Other words"]);
+  });
+
+  it("offers only Dismiss for a message that went with its event or group", async () => {
+    await mount([{ ...REPORTS[0], message_deleted: true }]);
+    expect(texts()).toEqual(["Reported words"]);
+    expect(deleteButtons()).toHaveLength(0);
+    await act(async () => dismissButtons()[0].click());
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/reports/r1/dismiss", { method: "POST" });
+    expect(texts()).toEqual([]);
   });
 
   it("deletes the message once confirmed and takes the report off the open list", async () => {

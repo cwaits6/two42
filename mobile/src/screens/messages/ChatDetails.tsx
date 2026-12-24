@@ -28,6 +28,7 @@ export function leaveTitle(view: Pick<ConversationView, "name">): string {
 export function peopleTitle(kind: ConversationView["kind"]): string {
   if (kind === "group") return "Group members";
   if (kind === "team") return "Team members";
+  if (kind === "event") return "People in this chat";
   return kind === "chat" ? "Chat members" : "People";
 }
 
@@ -41,7 +42,7 @@ export type DetailsSafety = {
 
 /**
  * Who is in the conversation, that it is encrypted, Mute or Unmute, Safety, and Leave chat for a chat.
- * A group's or team's chat has no Leave: its people are the group's or the team's.
+ * A shared chat has no Leave: its people are the group's or the team's, or the hosts and everyone Going or Maybe.
  */
 export function ChatDetails({
   viewer,

@@ -475,3 +475,59 @@ describe("the backup server calls", () => {
     expect(has(statements[0], "eq", "org_id", ORG)).toBe(true);
   });
 });
+
+describe("an event's chat on the server", () => {
+  const EVENT_CHAT = "c0000000-0000-4000-8000-000000000004";
+  const EVENT = "e0000000-0000-4000-8000-000000000001";
+  const CLOSES = "2026-12-23T12:00:00+00:00";
+  const eventChat = { id: EVENT_CHAT, kind: "event" as const, groupId: null, teamId: null };
+  const listed = (events: Result) =>
+    server((statement) =>
+      statement.table === "conversation_list"
+        ? ok([
+            { conversation_id: GROUP_CHAT, kind: "group", group_id: GROUP, team_id: null, epoch: 0, last_seq: 0 },
+            { conversation_id: EVENT_CHAT, kind: "event", group_id: null, team_id: null, epoch: 1, last_seq: 2 },
+            { conversation_id: "c0000000-0000-4000-8000-000000000008", kind: "a kind this app doesn't know", group_id: null, team_id: null, epoch: 0, last_seq: 0 },
+          ])
+        : statement.table === "event_chats"
+          ? events
+          : ok([]),
+    );
+
+  it("is listed with its event, its group's name and when it closes, and a kind the app doesn't know is dropped", async () => {
+    const { server: s } = listed(ok([{ conversation_id: EVENT_CHAT, event_id: EVENT, group_id: GROUP, event_title: "Supper", group_name: "Thursday Group", closes_at: CLOSES, since_seq: 4 }]));
+    const rows = await s.list(ORG);
+    expect(rows?.map((r) => r.id)).toEqual([GROUP_CHAT, EVENT_CHAT]);
+    expect(rows?.[1]).toMatchObject({ kind: "event", event: { id: EVENT, title: "Supper", group: "Thursday Group", closesAt: CLOSES, since: 4 } });
+    await expect(s.chatEvent(EVENT_CHAT)).resolves.toMatchObject({ id: EVENT, since: 4 });
+    await expect(s.chatEvent(GROUP_CHAT)).resolves.toBeNull();
+    await expect(server(() => failed()).server.chatEvent(EVENT_CHAT)).resolves.toBeNull();
+  });
+
+  it("is still listed, with the others, when the events can't be read", async () => {
+    const rows = await listed(failed()).server.list(ORG);
+    expect(rows?.map((r) => r.id)).toEqual([GROUP_CHAT, EVENT_CHAT]);
+    expect(rows?.[1].event).toBeNull();
+  });
+
+  it("asks the server who hosts, and reads no answer as unknown", async () => {
+    const hosts = server(() => ok([OTHER]));
+    await expect(hosts.server.removers(ORG, eventChat, [ME, OTHER])).resolves.toEqual(new Set([OTHER]));
+    expect(hosts.statements[0]).toMatchObject({ table: "event_chat_hosts", op: "rpc", values: { _conversation_id: EVENT_CHAT, _profile_ids: [ME, OTHER] } });
+    await expect(server(() => failed()).server.removers(ORG, eventChat, [ME])).resolves.toBeNull();
+  });
+
+  it("asks whether the person still belongs in it, and reads no answer as unknown", async () => {
+    const mine = server(() => ok(false));
+    await expect(mine.server.member(ORG, eventChat, ME)).resolves.toBe(false);
+    expect(mine.statements[0]).toMatchObject({ table: "event_chat_mine", op: "rpc", values: { _conversation_id: EVENT_CHAT } });
+    await expect(server(() => ok(true)).server.member(ORG, eventChat, ME)).resolves.toBe(true);
+    await expect(server(() => failed()).server.member(ORG, eventChat, ME)).resolves.toBeNull();
+  });
+
+  it("reads its people from conversation_people()", async () => {
+    const people = server(() => ok([ME, OTHER]));
+    await expect(people.server.people(ORG, eventChat)).resolves.toEqual([ME, OTHER]);
+    expect(people.statements[0]).toMatchObject({ table: "conversation_people", op: "rpc" });
+  });
+});

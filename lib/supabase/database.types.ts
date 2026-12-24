@@ -525,14 +525,14 @@ isOneToOne: false
                   ]
                 },"conversations": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"direct_key": string | null,"epoch": number,"group_id": string | null,"id": string,"kind": string,"last_seq": number,"org_id": string,"team_id": string | null
+                    "created_at": string,"created_by": string | null,"direct_key": string | null,"epoch": number,"event_id": string | null,"group_id": string | null,"id": string,"kind": string,"last_seq": number,"org_id": string,"team_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"direct_key"?: string | null,"epoch"?: number,"group_id"?: string | null,"id"?: string,"kind": string,"last_seq"?: number,"org_id"?: string,"team_id"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"direct_key"?: string | null,"epoch"?: number,"event_id"?: string | null,"group_id"?: string | null,"id"?: string,"kind": string,"last_seq"?: number,"org_id"?: string,"team_id"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"direct_key"?: string | null,"epoch"?: number,"group_id"?: string | null,"id"?: string,"kind"?: string,"last_seq"?: number,"org_id"?: string,"team_id"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"direct_key"?: string | null,"epoch"?: number,"event_id"?: string | null,"group_id"?: string | null,"id"?: string,"kind"?: string,"last_seq"?: number,"org_id"?: string,"team_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -546,6 +546,12 @@ isOneToOne: false
       columns: ["created_by","org_id"]
 isOneToOne: false
       referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversations_event_fkey"
+      columns: ["event_id","org_id"]
+isOneToOne: false
+      referencedRelation: "events"
       referencedColumns: ["id","org_id"]
     },{
       foreignKeyName: "conversations_group_fkey"
@@ -755,6 +761,44 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"event_chat_people": {
+                  Row: {
+                    "conversation_id": string,"org_id": string,"profile_id": string,"since_seq": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"org_id"?: string,"profile_id": string,"since_seq"?: number
+                  }
+                  Update: {
+                    "conversation_id"?: string,"org_id"?: string,"profile_id"?: string,"since_seq"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_chat_people_conversation_fkey"
+      columns: ["conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "conversations"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_chat_people_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_chat_people_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_chat_people_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
     }
                   ]
                 },"event_choice_answers": {
@@ -1387,14 +1431,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "allow_others": boolean,"ask_childcare": boolean,"ask_food_needs": boolean,"ask_head_counts": boolean,"calendar_event_location": boolean | null,"calendar_event_notes": boolean | null,"calendar_id": string | null,"calendar_meeting_details": boolean | null,"created_at": string,"created_by": string | null,"description": string | null,"end_time": string | null,"group_id": string,"id": string,"is_cancelled": boolean,"is_rsvp_enabled": boolean,"location": string | null,"meeting_id": string | null,"meeting_lead_minutes": number,"meeting_passcode": string | null,"meeting_show_on_dashboard": boolean,"meeting_url": string | null,"org_id": string,"others_limit": number,"recurrence_count": number | null,"recurrence_end_mode": string | null,"recurrence_frequency": string | null,"recurrence_interval": number,"recurrence_until": string | null,"reminder_days_before": number,"reply_by": string | null,"series_id": string | null,"series_occurrence_date": string | null,"show_attendee_list": boolean,"spot_limit": number | null,"start_time": string,"title": string
+                    "allow_others": boolean,"ask_childcare": boolean,"ask_food_needs": boolean,"ask_head_counts": boolean,"calendar_event_location": boolean | null,"calendar_event_notes": boolean | null,"calendar_id": string | null,"calendar_meeting_details": boolean | null,"chat_enabled": boolean,"created_at": string,"created_by": string | null,"description": string | null,"end_time": string | null,"group_id": string,"id": string,"is_cancelled": boolean,"is_rsvp_enabled": boolean,"location": string | null,"meeting_id": string | null,"meeting_lead_minutes": number,"meeting_passcode": string | null,"meeting_show_on_dashboard": boolean,"meeting_url": string | null,"org_id": string,"others_limit": number,"recurrence_count": number | null,"recurrence_end_mode": string | null,"recurrence_frequency": string | null,"recurrence_interval": number,"recurrence_until": string | null,"reminder_days_before": number,"reply_by": string | null,"series_id": string | null,"series_occurrence_date": string | null,"show_attendee_list": boolean,"spot_limit": number | null,"start_time": string,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"end_time"?: string | null,"group_id": string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"org_id"?: string,"others_limit"?: number,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"show_attendee_list"?: boolean,"spot_limit"?: number | null,"start_time": string,"title": string
+                    "allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"chat_enabled"?: boolean,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"end_time"?: string | null,"group_id": string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"org_id"?: string,"others_limit"?: number,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"show_attendee_list"?: boolean,"spot_limit"?: number | null,"start_time": string,"title": string
                   }
                   Update: {
-                    "allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"end_time"?: string | null,"group_id"?: string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"org_id"?: string,"others_limit"?: number,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"show_attendee_list"?: boolean,"spot_limit"?: number | null,"start_time"?: string,"title"?: string
+                    "allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"chat_enabled"?: boolean,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"end_time"?: string | null,"group_id"?: string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"org_id"?: string,"others_limit"?: number,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"show_attendee_list"?: boolean,"spot_limit"?: number | null,"start_time"?: string,"title"?: string
                   }
                   Relationships: [
                     {
@@ -3313,19 +3357,19 @@ isOneToOne: false
                   ]
                 },"reported_message_context": {
                   Row: {
-                    "body": string | null,"conversation_id": string,"has_photo": boolean,"id": string,"message_id": string,"org_id": string,"position": number,"report_id": string,"sender_profile_id": string | null
+                    "body": string | null,"conversation_id": string,"has_photo": boolean,"id": string,"message_id": string,"org_id": string,"outlives_message": boolean,"position": number,"report_id": string,"sender_profile_id": string | null,"tied_message_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "body"?: string | null,"conversation_id": string,"has_photo"?: boolean,"id"?: string,"message_id": string,"org_id"?: string,"position": number,"report_id": string,"sender_profile_id"?: string | null
+                    "body"?: string | null,"conversation_id": string,"has_photo"?: boolean,"id"?: string,"message_id": string,"org_id"?: string,"outlives_message"?: boolean,"position": number,"report_id": string,"sender_profile_id"?: string | null,"tied_message_id"?: never
                   }
                   Update: {
-                    "body"?: string | null,"conversation_id"?: string,"has_photo"?: boolean,"id"?: string,"message_id"?: string,"org_id"?: string,"position"?: number,"report_id"?: string,"sender_profile_id"?: string | null
+                    "body"?: string | null,"conversation_id"?: string,"has_photo"?: boolean,"id"?: string,"message_id"?: string,"org_id"?: string,"outlives_message"?: boolean,"position"?: number,"report_id"?: string,"sender_profile_id"?: string | null,"tied_message_id"?: never
                   }
                   Relationships: [
                     {
       foreignKeyName: "reported_message_context_message_fkey"
-      columns: ["message_id","conversation_id","org_id"]
+      columns: ["tied_message_id","conversation_id","org_id"]
 isOneToOne: false
       referencedRelation: "mls_messages"
       referencedColumns: ["id","conversation_id","org_id"]
@@ -3357,19 +3401,19 @@ isOneToOne: false
                   ]
                 },"reported_messages": {
                   Row: {
-                    "conversation_id": string,"created_at": string,"id": string,"message_id": string,"note": string | null,"org_id": string,"photo_count": number,"reported_text": string | null,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"sender_profile_id": string | null
+                    "conversation_id": string,"created_at": string,"id": string,"message_id": string,"note": string | null,"org_id": string,"outlives_message": boolean,"photo_count": number,"reported_text": string | null,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"sender_profile_id": string | null,"tied_message_id": string | null,"message_deleted": boolean | null
                   }
-                  ComputedFields: never
+                  ComputedFields: "message_deleted"
                   Insert: {
-                    "conversation_id": string,"created_at"?: string,"id"?: string,"message_id": string,"note"?: string | null,"org_id"?: string,"photo_count"?: number,"reported_text"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null
+                    "conversation_id": string,"created_at"?: string,"id"?: string,"message_id": string,"note"?: string | null,"org_id"?: string,"outlives_message"?: boolean,"photo_count"?: number,"reported_text"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null,"tied_message_id"?: never
                   }
                   Update: {
-                    "conversation_id"?: string,"created_at"?: string,"id"?: string,"message_id"?: string,"note"?: string | null,"org_id"?: string,"photo_count"?: number,"reported_text"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null
+                    "conversation_id"?: string,"created_at"?: string,"id"?: string,"message_id"?: string,"note"?: string | null,"org_id"?: string,"outlives_message"?: boolean,"photo_count"?: number,"reported_text"?: string | null,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"sender_profile_id"?: string | null,"tied_message_id"?: never
                   }
                   Relationships: [
                     {
       foreignKeyName: "reported_messages_message_fkey"
-      columns: ["message_id","conversation_id","org_id"]
+      columns: ["tied_message_id","conversation_id","org_id"]
 isOneToOne: false
       referencedRelation: "mls_messages"
       referencedColumns: ["id","conversation_id","org_id"]
@@ -4630,6 +4674,9 @@ isOneToOne: false
 "conversation_add_members":
 { Args: { "_conversation_id": string,"_member_ids": (string)[] }; Returns: undefined
                            },
+"conversation_closed":
+{ Args: { "_conversation_id": string }; Returns: boolean
+                           },
 "conversation_commit":
 { Args: { "_commit": string,"_conversation_id": string,"_device_id": string,"_epoch": number,"_settles"?: (string)[],"_welcome_device_ids"?: (string)[],"_welcomes"?: (string)[] }; Returns: number
                            },
@@ -4719,6 +4766,35 @@ isOneToOne: false
                            },
 "event_can_move_in":
 { Args: { "_group_id": string,"_org_id": string,"_profile_id": string }; Returns: boolean
+                           },
+"event_chat_closed":
+{ Args: { "_at"?: string,"_event_id": string }; Returns: boolean
+                           },
+"event_chat_closes_at":
+{ Args: { "_event_id": string }; Returns: string
+                           },
+"event_chat_entitled":
+{ Args: { "_event_id": string,"_profile_id": string }; Returns: boolean
+                           },
+"event_chat_host":
+{ Args: { "_event_id": string,"_profile_id": string }; Returns: boolean
+                           },
+"event_chat_hosts":
+{ Args: { "_conversation_id": string,"_profile_ids": (string)[] }; Returns: string[]
+                           },
+"event_chat_mine":
+{ Args: { "_conversation_id": string }; Returns: boolean
+                           },
+"event_chat_reconcile":
+{ Args: { "_event_id": string,"_profile_id"?: string }; Returns: undefined
+                           },
+"event_chat_reconcile_group":
+{ Args: { "_group_id": string,"_org_id": string,"_profile_id": string }; Returns: undefined
+                           },
+"event_chats":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "closes_at": string,"conversation_id": string,"event_id": string,"event_title": string,"group_id": string,"group_name": string,"since_seq": number
+            }[]
                            },
 "event_choice_totals":
 { Args: { "_event_id": string,"_occurrence_date": string }; Returns: {
@@ -5038,6 +5114,9 @@ isOneToOne: false
 { Args: { "_account_id": string,"_group_id": string,"_profile_id": string,"_token_hash": string }; Returns: {
               "group_name": string,"member_name": string,"request_id": string,"request_org_id": string,"requester_name": string
             }[]
+                           },
+"message_deleted":
+{ Args: { "_r": Omit<Database["public"]['Tables']["reported_messages"]['Row'], Database["public"]['Tables']["reported_messages"]['ComputedFields']> }; Returns: boolean
                            },
 "message_push_recipients":
 { Args: { "_message_id": string,"_org_id": string }; Returns: {

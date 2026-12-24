@@ -1,0 +1,9 @@
+# The chat setting's rules, shared with the web, and what an event's chat adds
+# to an event's page and Messages. The first row that names a path wins, so each keeps
+# the groups events.txt and messages.txt give it.
+# Exact names: a new .ios or .native file must still run every group.
+events event-chat|mobile/src/shared/eventChat.ts
+event-chat events roles|mobile/src/screens/EventDetail.tsx
+event-chat messages|mobile/src/screens/messages/Conversation.tsx
+event-chat messages|mobile/src/screens/messages/ChatDetails.tsx
+event-chat messages|mobile/src/demo/messages.ts

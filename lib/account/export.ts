@@ -209,7 +209,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     fetchAll((from, to) =>
       service
         .from("conversation_members")
-        .select("joined_at, left_at, conversations(kind, group_id, groups(name), teams(group_id, name))")
+        .select("joined_at, left_at, conversations(kind, group_id, groups(name), teams(group_id, name), events(group_id, title))")
         .eq("org_id", orgId)
         .eq("profile_id", personId)
         .order("conversation_id")
@@ -591,6 +591,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
           group_id: string | null;
           groups: { name: string } | null;
           teams: { group_id: string; name: string } | null;
+          events: EventEmbed | null;
         } | null;
       }>(conversations, "Messages conversations")
         .sort((a, b) => b.joined_at.localeCompare(a.joined_at))
@@ -598,6 +599,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
           kind: c?.kind ?? null,
           group: c?.kind === "group" && inCurrentGroup({ group_id: c.group_id ?? undefined }) ? named(c.groups) : null,
           team: c?.kind === "team" && inCurrentGroup(c.teams) ? named(c.teams) : null,
+          event: c?.kind === "event" ? eventOf(c.events) : null,
           joined_at,
           left_at,
         })),

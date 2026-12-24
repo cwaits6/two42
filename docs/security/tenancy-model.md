@@ -1055,15 +1055,37 @@ person is not pending, their profile is in the conversation's org, and:
 | `direct`, `chat` | a `conversation_members` row with no `left_at` |
 | `group` | a current `group_members` row, and the group's chat switch on |
 | `team` | a current `team_members` row, and the team's chat switch on |
+| `event` | in the event's group with an account, and a host or Going or Maybe by their own answer with a spot; and the event's chat, RSVPs and Who's coming on, for an event that does not repeat |
 
 Group and team access is **computed, not copied**. A group chat has no member
 list of its own: the check reads `group_members` every time, so removing a
 person from the group ends their reading and posting in the same transaction.
 A `conversation_members` row in a group or team chat holds only that person's
-read point and mute and grants nothing.
+read point and mute and grants nothing. The same holds in an event's chat.
 
-`can_post_conversation()` adds one rule: in a direct message, neither person
-has blocked the other.
+`can_post_conversation()` adds two rules: in a direct message, neither person
+has blocked the other, and an event's chat takes nothing once it has closed.
+
+**An event's chat** (`20261231200000_event_chat.sql`) is computed the same way,
+by `event_chat_entitled()`, from `group_members`, the event's hosts and
+`rsvps`. `event_chat_host()` is `can_manage_event()` for a named person;
+`supabase/tests/event_chat_suite.sql` holds the two to one answer. A church
+admin who neither hosts nor answers is not in it. `event_chat_people` is only
+the list of who the phones were last told about, so the next change can queue
+an add or a remove, and where in the chat each person's stay began, which
+`event_chats()` tells that person alone: no client role reads the table, and it
+grants nothing.
+
+The chat closes 168 hours after the event ends (two hours after its start when
+it has no end). From that moment `can_post_conversation()` refuses, and a
+trigger on `mls_messages` refuses an insert for every role; reads go on. The
+server cannot tell a message from a reaction, an edit or a removal, so it
+refuses them all. A photo's uploader cannot delete its file after the close.
+
+The people in it see who else is in it, never why. The chat is hidden while
+Who's coming is off, so it cannot show who answered when the event page does
+not. `event_chat_hosts()`, which the phones ask before they apply a host's
+removal of a message, answers only someone in the chat.
 
 A direct message or chat is only ever created by `conversation_start_direct()`
 and `conversation_start_chat()`, and people are only added by
@@ -1079,7 +1101,9 @@ A church admin has no standing access to a conversation they are not in. They
 see reports (`reported_messages`), each with the readable copy the reporter's
 phone sent: the reported message, up to five earlier messages of the same
 conversation (`reported_message_context`), and the message's photos. A leader
-of a group sees reports on that group's chat only. Earlier messages are read
+of a group sees reports on that group's chat only, never on an event's. A report
+from an event's chat stays, with its copies and photos, when the event or its
+group is deleted, and church admins still read and dismiss it. Earlier messages are read
 by the report's reporter and its reviewers, through `report_readable()`, and
 written only by `message_report()`.
 
@@ -1106,7 +1130,9 @@ every role, the service key included.
 The web app has no Messages. It reads the church's switch
 (`organizations.messages_enabled`, the caller's own row), a group's and a
 team's `chat_enabled`, and from `conversation_list()` only `last_seq`,
-`last_read_seq` and `muted`, to count the conversations with something new.
+`last_read_seq` and `muted`, to count the conversations with something new. An
+event's page also reads the `id` of that event's `conversations` row, which row
+security returns only to people in the chat, and shows its card only then.
 All of it goes through the cookie-bound request client, so row security
 decides what each person's count includes; no service-role client is
 involved. The Messages entry points and the count never read `mls_messages`,
@@ -1117,7 +1143,7 @@ the readable copy a reporter sent, under the rules in "Who can read a
 conversation" above. `lib/messages/noContentOnWeb.test.ts` fails if any other
 page, component or helper reads one of those tables, and allows only those two
 files to read `reported_messages`. A link to a conversation
-(`/messages?with=`, `?group=`, `?team=`) carries an id for the phone app to
+(`/messages?with=`, `?group=`, `?team=`, `?event=`) carries an id for the phone app to
 open; the page it lands on reads none of it. The group switch is written
 through `group_settings` under its leader-only policies, the team switch only
 through `team_chat_set()`.

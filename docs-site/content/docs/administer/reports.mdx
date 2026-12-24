@@ -61,10 +61,14 @@ When there are none, the page says **No open reports.**
 
 **Delete message** removes the message from the conversation for everyone in it. The page asks first: "Delete this message?" Everyone in the conversation then sees "Removed by the church" in its place, and it can't be undone.
 
-- Only a church admin can delete a reported message.
+- Only a church admin can delete a reported message. It works after an event's chat has closed too.
 - Every open report on that message closes. A report dismissed before stays dismissed.
 - The message moves to **Removed**, below the open reports, with who removed it and when. **Removed** lists messages deleted in the last 30 days.
 - The copies sent with the report are kept with it.
+
+### When the event is deleted
+
+A report on a message in an [event's chat](/docs/use/messages#event-chats) stays when the event or its group is deleted, with its copies and photos. The message itself is already deleted, so the report has no **Delete message**; read it and dismiss it. A message removed before stays under **Removed** for its 30 days. A report on a message in a group's or team's chat is deleted with the chat.
 
 Phones hide a message only when the server says a church admin removed it. Nothing another member's phone sends can hide someone's message this way.
 
@@ -85,4 +89,4 @@ The report stays, shown as reported by "a deleted account". The photos and the e
 ## Coming later
 
 - Reporting a message and blocking a person are not in the iPhone app yet. See [Safety in Messages](/docs/use/safety).
-- A group's leaders can see reports on messages in their group's chat, but not on this page, and they can't delete a message.
+- A group's leaders can see reports on messages in their group's chat, but not on this page, and they can't delete a message. Reports from a team's or an event's chat go to church admins only.

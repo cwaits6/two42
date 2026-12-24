@@ -6,6 +6,7 @@ import { ADD_FAILED, REMOVE_FAILED, type HostPerson } from "@/shared/coHosts";
 export function createDemoEventHosts({
   events,
   makers,
+  coHosts = new Map(),
   me,
   manages,
   person,
@@ -14,6 +15,8 @@ export function createDemoEventHosts({
   events: Event[];
   /** The person who made each event, by event. */
   makers: Map<string, string>;
+  /** Each event's co-hosts, by event. */
+  coHosts?: Map<string, string[]>;
   me: () => string;
   /** Whether the signed-in person holds Manage calendar in the group. */
   manages: (groupId: string) => boolean;
@@ -21,7 +24,6 @@ export function createDemoEventHosts({
   /** The group's approved members, by last name. */
   members: (groupId: string) => HostPerson[];
 }): EventHostsBackend {
-  const coHosts = new Map<string, string[]>();
   const rootOf = (eventId: string) => events.find((e) => e.id === eventId)?.series_id ?? eventId;
   const access = (groupId: string, eventId: string) => {
     const root = rootOf(eventId);

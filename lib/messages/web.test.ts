@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { getGroupChatOn, getMessagesOn, getUnreadConversations } = await import("./web");
+const { getEventChatOpen, getGroupChatOn, getMessagesOn, getUnreadConversations } = await import("./web");
 const { logError } = await import("@/lib/log");
 
 beforeEach(() => {
@@ -76,20 +76,20 @@ describe("getUnreadConversations", () => {
   });
 });
 
-describe("getGroupChatOn", () => {
-  function client(result: Result) {
-    const filters: [string, unknown][] = [];
-    const chain = {
-      select: () => chain,
-      eq: (column: string, value: unknown) => {
-        filters.push([column, value]);
-        return chain;
-      },
-      maybeSingle: async () => result,
-    };
-    return { supabase: { from: () => chain } as unknown as SupabaseClient, filters };
-  }
+function client(result: Result) {
+  const filters: [string, unknown][] = [];
+  const chain = {
+    select: () => chain,
+    eq: (column: string, value: unknown) => {
+      filters.push([column, value]);
+      return chain;
+    },
+    maybeSingle: async () => result,
+  };
+  return { supabase: { from: () => chain } as unknown as SupabaseClient, filters };
+}
 
+describe("getGroupChatOn", () => {
   it("reads the group's row in the caller's org", async () => {
     const { supabase, filters } = client({ data: { chat_enabled: false }, error: null });
     expect(await getGroupChatOn(supabase, "org-1", "grp-1")).toBe(false);
@@ -105,5 +105,21 @@ describe("getGroupChatOn", () => {
 
   it("is off when the setting can't be read", async () => {
     expect(await getGroupChatOn(client({ data: null, error: { code: "57014" } }).supabase, "org-1", "grp-1")).toBe(false);
+  });
+});
+
+describe("getEventChatOpen", () => {
+  it("is yes when the caller's own read returns the event's conversation, in their org", async () => {
+    const { supabase, filters } = client({ data: { id: "cv-1" }, error: null });
+    expect(await getEventChatOpen(supabase, "org-1", "evt-1")).toBe(true);
+    expect(filters).toEqual([
+      ["org_id", "org-1"],
+      ["event_id", "evt-1"],
+    ]);
+  });
+
+  it("is no when row security returns nothing, and when it can't be read", async () => {
+    expect(await getEventChatOpen(client({ data: null, error: null }).supabase, "org-1", "evt-1")).toBe(false);
+    expect(await getEventChatOpen(client({ data: null, error: { code: "57014" } }).supabase, "org-1", "evt-1")).toBe(false);
   });
 });

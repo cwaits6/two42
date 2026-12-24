@@ -71,6 +71,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     calendar_id: null,
     is_rsvp_enabled: true,
     show_attendee_list: true,
+    chat_enabled: false,
     recurrence_frequency: null,
     recurrence_interval: 1,
     recurrence_end_mode: null,

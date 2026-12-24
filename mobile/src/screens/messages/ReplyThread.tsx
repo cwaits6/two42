@@ -33,7 +33,8 @@ export function ReplyThread({
   onReact,
   onClose,
   onDismissed,
-  blockedNotice = null,
+  notice = null,
+  readOnly = false,
   children,
 }: {
   /** The original first, then its replies; empty keeps the view closed. */
@@ -52,8 +53,10 @@ export function ReplyThread({
   onClose: () => void;
   /** iOS: the view has finished closing, so a screen can open over the chat. */
   onDismissed?: () => void;
-  /** Shown in place of the composer while the viewer has blocked the other person. */
-  blockedNotice?: string | null;
+  /** Shown in place of the composer while the viewer can't send here. */
+  notice?: string | null;
+  /** The chat has closed: its messages take no reaction and no retry. */
+  readOnly?: boolean;
   /** Sheets opened from the thread: iOS presents them only from inside its modal. */
   children?: ReactNode;
 }) {
@@ -117,6 +120,7 @@ export function ReplyThread({
               >
                 <MessageBubble
                   message={message}
+                  readOnly={readOnly}
                   senderName={senderName(message)}
                   showSender
                   time={timeLabel(message.at, zone)}
@@ -139,9 +143,9 @@ export function ReplyThread({
             <Text variant="callout" color={colors.subtle} style={styles.closed} testID="reply-closed">
               {original.removedByChurch ? "Removed by the church. It can't be replied to." : "Deleted. It can't be replied to."}
             </Text>
-          ) : original && blockedNotice ? (
-            <Text variant="callout" color={colors.subtle} style={styles.closed} testID="reply-blocked">
-              {blockedNotice}
+          ) : original && notice ? (
+            <Text variant="callout" color={colors.subtle} style={styles.closed} testID="reply-notice">
+              {notice}
             </Text>
           ) : original ? (
             <Composer

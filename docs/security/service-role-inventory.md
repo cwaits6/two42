@@ -2381,7 +2381,8 @@ and of up to five earlier messages.
 `message_report()` and adds the functions under "Reports: earlier messages,
 photos and removals" below; the web app calls `message_report()`,
 `report_dismiss()` and `report_remove_message()` from the cookie-bound request
-client. What each table holds is in
+client. `supabase/migrations/20261231200000_event_chat.sql` adds the functions
+under "Event chats" below and replaces nine of the functions here. What each table holds is in
 [`docs/design/MESSAGES-ENCRYPTION.md`](../design/MESSAGES-ENCRYPTION.md).
 
 The same migration also replaces two functions inventoried in their own
@@ -2400,10 +2401,12 @@ answers for any person, so EXECUTE is revoked from `public, anon,
 authenticated`: it runs only inside the functions below.
 `can_read_conversation(_conversation_id)` and
 `can_post_conversation(_conversation_id)` call it with `auth.uid()`; the second
-also refuses a direct message where either person has blocked the other.
+also refuses a direct message where either person has blocked the other, and an
+event's chat that has closed.
 `can_review_reports(_conversation_id)` is true for a church admin, or a leader
 of the group for a group chat, with the conversation required to be in the
-caller's org. These three are granted to `authenticated` only and are what the
+caller's org, or for a church admin when the conversation is gone and a report
+in their own church still names it. These three are granted to `authenticated` only and are what the
 table policies and the `message-photos` storage policies ask.
 `conversation_readers(_conversation_id)` lists every person
 `conversation_reader()` admits, for the broadcast trigger; it names who reads a
@@ -2417,7 +2420,7 @@ admits a person to their own topic only (see "Triggers" below).
 | Function | On | Does | Tenant anchor |
 |---|---|---|---|
 | `conversation_for_group_or_team()` | `groups`, `teams` insert | makes the group's or team's chat | the new row's `org_id` |
-| `mls_messages_before_insert()` | `mls_messages` insert | refuses while Messages is off (`MS001`), for every role; stamps `created_at` | the new row's `org_id` |
+| `mls_messages_before_insert()` | `mls_messages` insert | refuses while Messages is off (`MS001`) and in an event's chat that has closed (`MS003`), for every role; stamps `created_at` | the new row's `org_id` |
 | `mls_messages_broadcast()` | `mls_messages` insert, per statement | broadcasts the conversation id and the highest sequence number stored to the topic `messages:<profile_id>` of each person `conversation_readers()` returns at that moment, and nothing else | the inserted rows' `org_id` and `conversation_id` |
 | `mls_messages_push()` | `mls_messages` insert of an application row with `notify`, per row | asks `send-message-pushes` over `pg_net` to push the row, with its `id` and `org_id` and nothing else, using the scheduled jobs' Vault secrets; notes the request id in `private.message_push_requests`; nothing without the secrets, and a failed request is a warning, never a refused message | the new row's `org_id` |
 | `conversation_members_clamp_read_point()` | `conversation_members` insert, update of `last_read_seq` | holds the read point between 0 and the conversation's `last_seq` | the row's `org_id`, which the conversation must share |
@@ -2452,7 +2455,7 @@ or its owner is pending, since it hands out no package.
 | `conversation_start_chat(_member_ids)` † | an approved member | every listed person passes the same check; 1 to 99 others. Takes no name |
 | `conversation_add_members(_conversation_id, _member_ids)` † | someone in the chat | the conversation is a chat in the caller's org; every listed person not already in the chat passes the same check, and one already in it is skipped, neither checked nor refused; at most 100 people |
 | `conversation_leave(_conversation_id)` | the caller, for their own row | a chat in the caller's org |
-| `conversation_people(_conversation_id)` | someone in a direct message or chat | returns profile ids only |
+| `conversation_people(_conversation_id)` | someone in a direct message, a chat or an event's chat | returns profile ids only |
 | `conversation_devices(_conversation_id)` † | someone who can read the conversation, by `can_read_conversation()` | the conversation is in the caller's org; returns `(device_id, profile_id)` pairs only, for the devices of every current reader and every device that stored a row in it, each device in the caller's org; nothing for anyone else. Added by `20261231010000_messages_conversation_devices.sql`, so a phone can check that the person an MLS credential names is the one the sending device is registered to |
 | `team_chat_set(_team_id, _on)` | a team lead, someone with the teams permission in the team's group, or a church admin | the team is in the caller's org |
 | `device_register(_device_id, _credential_key)` † | an approved member, for themself | the device id is new, or already theirs with the same key (`MS005` otherwise, one answer for both); at most five devices, under an advisory lock |
@@ -2462,9 +2465,9 @@ or its owner is pending, since it hands out no package.
 | `key_packages_claim(_conversation_id, _profile_id, _device_id)` † | someone who can post in the conversation | the conversation is in the caller's org, the caller can post in it, and the named person can read it, by `conversation_reader()` (`MS003`, one answer for every refusal), asked again after taking the claimer's lock; each package is stamped claimed as it is returned, under `for update skip locked`; at most two a day for one device and conversation, 20 a day for one device across all conversations, 1,000 an hour in all (`MS002`), and a call that reaches 1,000 stops there |
 | `mls_message_send(_conversation_id, _device_id, _content_type, _epoch, _ciphertext, _id, _notify)` † | someone who can post in the conversation, from their own device | the conversation is in the caller's org and they can post (`MS003`); then, under a key share lock on the device row, the sender lock and a lock on the `conversations` row, in the order a device's removal takes them: the device is theirs, the rate limit (`MS002`), the epoch is the conversation's current one (`MS008`); assigns the next sequence number and records the caller in `mls_message_senders`. `_notify` marks an application row worth a notification and is ignored for a proposal. The six-argument form, which installed app versions call, is `SECURITY INVOKER` and calls this one with `_notify` false; added by `20261231020000_message_pushes.sql` |
 | `conversation_commit(_conversation_id, _device_id, _epoch, _commit, _welcome_device_ids, _welcomes, _settles)` † | the same | the same, with the key share lock also on each welcome's device row, and each welcome's device is in the caller's org and belongs to someone who can read the conversation (`MS004`); deletes only pending changes of that conversation and org; a conversation's first commit queues an add for each device of a current reader in that org it carries no welcome for |
-| `message_report(_message_id, _text, _note, _earlier, _photo_count)` † | someone who can read the message and didn't send it | the row is an application message in the caller's org and readable by them (`MS006`); the sender is read from `mls_message_senders`, so it stays known after the sending device is removed; stores the reporter's copy of the text, or none when the message has a photo, and how many photos it has (at most 10). `_earlier` is at most five `{message_id, text, has_photo}`: each must be a different application row of the same conversation and org from before the reported one (`MS005`), each sender is read from `mls_message_senders`, and they are stored in `reported_message_context` oldest first by the server's order. A repeat report returns the first and adds nothing. Replaces the three-argument function, whose call still resolves through the defaults; from `20261231030000_report_context_and_removals.sql` |
+| `message_report(_message_id, _text, _note, _earlier, _photo_count)` † | someone who can read the message and didn't send it | the row is an application message in the caller's org and readable by them (`MS006`); the sender is read from `mls_message_senders`, so it stays known after the sending device is removed; stores the reporter's copy of the text, or none when the message has a photo, and how many photos it has (at most 10). `_earlier` is at most five `{message_id, text, has_photo}`: each must be a different application row of the same conversation and org from before the reported one (`MS005`), each sender is read from `mls_message_senders`, and they are stored in `reported_message_context` oldest first by the server's order. A report on an event's chat is marked to outlive its message, under a lock on that message, and has no foreign key to it. A repeat report returns the first and adds nothing. Replaces the three-argument function, whose call still resolves through the defaults; from `20261231030000_report_context_and_removals.sql` |
 | `report_dismiss(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org |
-| `report_remove_message(_report_id)` | a church admin | the report is in the caller's org and reviewable by them (`MS006`), and the caller is a church admin by `is_admin()` (`MS003`): a group's leader sees a report on its chat but cannot remove. Writes one `message_removals` row with the report's own org, message and conversation, and closes every open report on that message in the org as `removed`, having locked them in one order. Calling it again changes nothing |
+| `report_remove_message(_report_id)` | a church admin | the report is in the caller's org and reviewable by them (`MS006`), and the caller is a church admin by `is_admin()` (`MS003`): a group's leader sees a report on its chat but cannot remove. Writes one `message_removals` row with the report's own org, message and conversation, and closes every open report on that message in the org as `removed`, having locked them in one order. Calling it again changes nothing. A message already deleted with its event is `MS006` |
 
 **Function only the server calls** (EXECUTE revoked from `public, anon,
 authenticated`, granted to `service_role`). `message_push_recipients(_message_id,
@@ -2493,6 +2496,43 @@ deleting a conversation), `messages_sender_devices_suite.sql`
 resolves as a sender, anyone else gets nothing) and `message_pushes_suite.sql`
 (the notify mark, the push request a marked row makes and what it carries,
 and `message_push_recipients()`).
+
+### Event chats
+
+`supabase/migrations/20261231200000_event_chat.sql` adds these. All have
+`search_path = ''`, and none takes an org from a client.
+
+**Rules only other functions call** (EXECUTE revoked from `public, anon,
+authenticated`):
+
+| Function | Answers | Tenant anchor |
+|---|---|---|
+| `event_chat_host(_event_id, _profile_id)` | whether a named person hosts the event and is in its group: `can_manage_event()` for someone other than the caller, without its Pending check | the `events` row's `org_id`, on every row it reads |
+| `event_chat_entitled(_event_id, _profile_id)` | whether a named person belongs in the chat: in the group, with an account, and a host or Going or Maybe by their own answer, not on the waiting list. Says nothing of the event's switches or of Pending, which `conversation_reader()` adds | the `events` row's `org_id`, on every row it reads |
+| `event_chat_closes_at(_event_id)`, `event_chat_closed(_event_id, _at)` | when the chat turns read-only, and whether it has at a moment | their callers, which match the event to an org first |
+| `event_chat_reconcile(_event_id, _profile_id)` | nothing: compares who belongs in the chat with `event_chat_people` and queues each add and remove in `conversation_pending_changes` | the `conversations` row's `org_id`, which every row it reads or writes carries |
+| `event_chat_reconcile_group(_org_id, _group_id, _profile_id)` | nothing: the above for each event of a group that has a chat | `_org_id`, the changed row's own, passed by the triggers |
+
+**Triggers** (EXECUTE revoked from every client role):
+
+| Function | On | Does | Tenant anchor |
+|---|---|---|---|
+| `event_chat_event_changed()` | `events` insert, and update of what decides its chat | makes the event's chat the first time it is turned on for an event that does not repeat, then reconciles it | the event row's `org_id` |
+| `event_chat_zone_changed()` | `organizations` update of `timezone` | reconciles each of the church's event chats | the changed row's `id` |
+| `event_chat_people_changed()` | `rsvps`, `event_hosts`, `group_members`, `group_member_permissions`, `team_members`, `team_permissions`, `profiles` | reconciles the chats the change can add someone to or take them out of | the changed row's `org_id` |
+
+**Granted to `authenticated`:**
+
+| Function | Who | Checks |
+|---|---|---|
+| `event_chats()` | anyone; returns only the chats the caller is in | the conversation is in the caller's org and `conversation_reader()` admits them. Returns each chat's event, group, their names, when it closes and the last row stored before the caller came into it, never who answered what |
+| `event_chat_hosts(_conversation_id, _profile_ids)` | someone in the chat (`MS006` for anyone else, and while it is off) | the conversation and each person are in the caller's org. Returns which of the named people host the event, so a phone can apply only a host's removal |
+| `event_chat_mine(_conversation_id)` | anyone, about themselves | the conversation is in the caller's org. Whether they belong in the chat whatever its switches say, so a phone deletes its copy only when they are out |
+| `conversation_closed(_conversation_id)` | anyone; one yes or no | the conversation is in the caller's org. For the `message-photos` delete policy |
+| `message_deleted(reported_messages)` | anyone; read by the Reports page as a column | the report is in the caller's org, looked up again by id. Whether the reported message went with its event, which a reviewer cannot read from `mls_messages` |
+
+Proof: `supabase/tests/event_chat_suite.sql`, and the event cases in
+`messages_realtime_suite.sql`.
 
 ### Reports: earlier messages, photos and removals
 

@@ -50,6 +50,11 @@ describe("POST /api/admin/reports/[id]/remove", () => {
     expect((await remove(REPORT)).status).toBe(404);
   });
 
+  it("answers 404 when the message was deleted with its event", async () => {
+    rpcError = { code: "MS006", message: "the message was already deleted" };
+    expect((await remove(REPORT)).status).toBe(404);
+  });
+
   it("answers 403 when the database says the caller is not a church admin", async () => {
     rpcError = { code: "MS003", message: "only a church admin can remove a message" };
     expect((await remove(REPORT)).status).toBe(403);

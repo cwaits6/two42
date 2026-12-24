@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
+import { reportable } from "@/data/messages/reportRequest";
 import { REMOVED_BY_CHURCH, deletedLine, type ChatMessage, type ChatPerson, type ChatPhoto } from "@/data/messages/types";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
@@ -186,6 +187,7 @@ export function bubbleLabel(message: ChatMessage, senderName: string, time: stri
 /** One message: the bubble, the reactions in use under it, and its status. */
 export function MessageBubble({
   message,
+  readOnly = false,
   senderName,
   showSender,
   time,
@@ -202,6 +204,8 @@ export function MessageBubble({
   onReact,
 }: {
   message: ChatMessage;
+  /** The chat has closed: press and hold only reports, and nothing else can be changed. */
+  readOnly?: boolean;
   senderName: string;
   /** In a chat, the sender's name leads their run of messages. */
   showSender: boolean;
@@ -211,7 +215,7 @@ export function MessageBubble({
   mentionable: readonly ChatPerson[];
   waitingFor: string | null;
   seen: boolean;
-  /** In a group's or team's chat: shows who has seen the message. */
+  /** In a shared chat: shows who has seen the message. */
   onSeen?: () => void;
   /** Whose message this one answers, for VoiceOver. */
   replyToName?: string | null;
@@ -224,10 +228,12 @@ export function MessageBubble({
   onReact: (emoji: string) => void;
 }) {
   const mine = message.mine;
-  const status = mine ? statusLine(message, waitingFor) : null;
+  const status = !mine ? null : readOnly && message.status !== "sent" ? "Not sent" : statusLine(message, waitingFor);
   const failed = message.status === "failed";
   const textColor = mine ? colors.white : colors.espresso;
   const gone = goneLine(message);
+  const holds = !gone && (!readOnly || reportable(message));
+  const hint = !holds ? undefined : readOnly ? "Press and hold to report" : "Press and hold to react or reply";
   return (
     <View style={[styles.wrap, mine ? styles.right : styles.left]} testID={`message-${message.id}`}>
       {showSender && !mine ? (
@@ -254,9 +260,9 @@ export function MessageBubble({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={bubbleLabel(message, senderName, time, replyToName)}
-          accessibilityHint={gone ? undefined : "Press and hold to react or reply"}
+          accessibilityHint={hint}
           onPress={onPress}
-          onLongPress={gone ? undefined : onLongPress}
+          onLongPress={holds ? onLongPress : undefined}
           delayLongPress={300}
           style={({ pressed }) => [styles.bubble, mine ? styles.mine : styles.theirs, pressed && styles.dim]}
           testID={`message-bubble-${message.id}`}
@@ -284,9 +290,9 @@ export function MessageBubble({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={bubbleLabel(message, senderName, time, replyToName)}
-          accessibilityHint="Press and hold to react or reply"
+          accessibilityHint={hint}
           onPress={onPress}
-          onLongPress={onLongPress}
+          onLongPress={holds ? onLongPress : undefined}
           delayLongPress={300}
           style={styles.photoHandle}
           testID={`message-bubble-${message.id}`}
@@ -299,7 +305,8 @@ export function MessageBubble({
               key={reaction.emoji}
               accessibilityRole="button"
               accessibilityLabel={`${reaction.emoji} ${reaction.count}, ${reaction.mine ? "remove your reaction" : "add your reaction"}`}
-              accessibilityState={{ selected: reaction.mine }}
+              accessibilityState={{ selected: reaction.mine, disabled: readOnly }}
+              disabled={readOnly}
               onPress={() => onReact(reaction.emoji)}
               style={({ pressed }) => [styles.chip, reaction.mine && styles.chipMine, pressed && styles.dim]}
               testID={`message-reaction-${message.id}-${reaction.emoji}`}
@@ -314,7 +321,7 @@ export function MessageBubble({
           Edited
         </Text>
       ) : null}
-      {status && failed ? (
+      {status && failed && !readOnly ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={status}
@@ -327,7 +334,7 @@ export function MessageBubble({
           </Text>
         </Pressable>
       ) : status ? (
-        <Text variant="caption" color={colors.muted} testID={`message-status-${message.id}`}>
+        <Text variant="caption" color={failed ? colors.danger : colors.muted} testID={`message-status-${message.id}`}>
           {status}
         </Text>
       ) : null}

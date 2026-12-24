@@ -1,0 +1,5 @@
+# An event's chat: the way in from the event's page and from Messages, a closed
+# chat, and the setting on the form. A member who isn't going has no way in
+# until they answer Maybe.
+pr|event-chat-leader|event-chat.yaml|leader
+full|event-chat-member|event-chat.yaml|member

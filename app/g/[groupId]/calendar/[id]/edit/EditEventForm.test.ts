@@ -131,7 +131,7 @@ afterEach(() => {
 type Questions = { asked: EventQuestion[]; answeredIds: string[] };
 const NO_QUESTIONS: Questions = { asked: [], answeredIds: [] };
 
-async function mount(shown: Event = event, canDelete = true, asks: Questions | null = NO_QUESTIONS) {
+async function mount(shown: Event = event, canDelete = true, asks: Questions | null = NO_QUESTIONS, messagesOn = false) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -148,6 +148,7 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
           coHosts,
           questions,
           canDelete,
+          messagesOn,
         })
       )
     );
@@ -161,6 +162,43 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
 
 const pickScope = (container: HTMLElement, scope: "This date only" | "Every date") =>
   act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === scope)!.click());
+
+describe("EditEventForm chat", () => {
+  const ASKS = { ...event, is_rsvp_enabled: true, show_attendee_list: true, chat_enabled: true } as Event;
+  const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="chat_enabled-help"]');
+  const saved = () => update.mock.calls.at(-1)![0] as Record<string, unknown>;
+  const open = (over: Partial<Event> = {}, messagesOn = true) =>
+    mount({ ...ASKS, ...over } as Event, false, NO_QUESTIONS, messagesOn);
+
+  it("shows the saved choice to a co-host, who can turn it off", async () => {
+    const { submit } = await open();
+    expect(field()!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => field()!.click());
+    await submit();
+    expect(saved()).toMatchObject({ chat_enabled: false });
+  });
+
+  it("keeps the saved choice when the same save hides who's coming", async () => {
+    const { container, submit } = await open();
+    await act(async () => container.querySelector<HTMLElement>('[aria-describedby="show_attendee_list-help"]')!.click());
+    expect(field()!.getAttribute("aria-checked")).toBe("false");
+    await submit();
+    expect(saved()).toMatchObject({ show_attendee_list: false });
+    expect(saved()).not.toHaveProperty("chat_enabled");
+  });
+
+  it.each([
+    ["with Messages off", {}, false],
+    ["without RSVPs", { is_rsvp_enabled: false }, true],
+    ["on a repeating event", { recurrence_frequency: "weekly" }, true],
+    ["on one of its dates", { series_id: "s1", series_occurrence_date: "2026-11-05T18:00:00.000Z" }, true],
+  ] as [string, Partial<Event>, boolean][])("has no setting %s, and saves nothing about it", async (_name, over, messagesOn) => {
+    const { submit } = await open(over, messagesOn);
+    expect(field()).toBeNull();
+    await submit();
+    expect(saved()).not.toHaveProperty("chat_enabled");
+  });
+});
 
 describe("EditEventForm calendar subscriptions", () => {
   it("leaves an event's choices alone when the section is not changed", async () => {

@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { initials, type NameParts } from "@/lib/names";
 
 const PALETTE = [
@@ -15,10 +16,23 @@ function colorFor(id: string): string {
 }
 
 /** Decorative: the person's name is always beside it. */
-export function PersonAvatar({ id, person, photo }: { id: string; person: NameParts | null; photo: string | null }) {
+export function PersonAvatar({
+  id,
+  person,
+  photo,
+  className,
+}: {
+  id: string;
+  person: NameParts | null;
+  photo: string | null;
+  className?: string;
+}) {
   return (
     <div
-      className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full font-sans text-sm font-bold text-white"
+      className={cn(
+        "relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full font-sans text-sm font-bold text-white",
+        className,
+      )}
       style={{ background: colorFor(id) }}
       aria-hidden="true"
     >

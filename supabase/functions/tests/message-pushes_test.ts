@@ -238,6 +238,24 @@ Deno.test("a chat with many members is pushed in batches", async () => {
   assertEquals(new Set(sends.flat().map((m) => m.to)).size, 1250);
 });
 
+Deno.test("someone no push can reach is sent no email", async () => {
+  const urls: string[] = [];
+  const fetchFn = ((url: string) => {
+    urls.push(url);
+    return Promise.resolve(Response.json({ data: [{ status: "error", details: { error: "DeviceNotRegistered" } }] }));
+  }) as unknown as typeof fetch;
+  // One person with no phone, and one whose phone no longer takes a push.
+  const fake = fakeClient({ recipients: [person(1), person(2)], devices: [{ profile: person(2), token: "gone" }] });
+  const pusher = createExpoPusher(fake.client as unknown as PushDevicesClient, { fetch: fetchFn });
+  const outcome = await runMessagePush(fake.client as unknown as MessagePushesClient, { messageId: MESSAGE, orgId: ORG }, { pusher });
+  await pusher.finish();
+  assertEquals(outcome.recipients, 2);
+  assertEquals(outcome.pushed.sent, 0);
+  // Nothing but the row, the people and their phones is read or written, and nothing but Expo is called.
+  assertEquals(new Set(fake.filters.map((f) => f[0])), new Set(["mls_messages", "push_devices"]));
+  assert(urls.length > 0 && urls.every((url) => new URL(url).hostname === "exp.host"));
+});
+
 Deno.test("nothing the sender wrote, their name or a mention reaches the log", async () => {
   const fake = fakeClient({ recipients: [person(1)], devices: [{ profile: person(1), token: "a" }] });
   const lines = await logged(() => run(fake).outcome);

@@ -370,16 +370,18 @@ export function ReportList({
                     </p>
                   )}
                   <div className="flex flex-wrap gap-3">
-                    <Button
-                      size="lg"
-                      variant="destructive"
-                      className="text-lg"
-                      disabled={busyId !== null}
-                      onClick={() => setConfirming(report)}
-                    >
-                      <Trash2 className="mr-1 h-5 w-5" aria-hidden="true" />
-                      Delete message
-                    </Button>
+                    {!report.message_deleted && (
+                      <Button
+                        size="lg"
+                        variant="destructive"
+                        className="text-lg"
+                        disabled={busyId !== null}
+                        onClick={() => setConfirming(report)}
+                      >
+                        <Trash2 className="mr-1 h-5 w-5" aria-hidden="true" />
+                        Delete message
+                      </Button>
+                    )}
                     <Button
                       size="lg"
                       variant="outline"

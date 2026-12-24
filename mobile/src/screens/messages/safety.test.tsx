@@ -106,6 +106,7 @@ const view = (more: Partial<ConversationView> = {}): ConversationView => ({
   seenId: null,
   seenBy: [],
   canRemoveOthers: false,
+  closed: false,
   typing: [],
   ...more,
 });

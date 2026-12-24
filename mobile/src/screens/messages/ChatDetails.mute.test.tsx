@@ -45,6 +45,7 @@ const view: ConversationView = {
   former: [],
   seenBy: [],
   canRemoveOthers: false,
+  closed: false,
   messages: [],
   hasOlder: false,
   firstUnreadId: null,

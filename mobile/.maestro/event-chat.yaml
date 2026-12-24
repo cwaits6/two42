@@ -1,0 +1,233 @@
+# Signs in to the demo build as EMAIL and works through an event's chat. ROLE is
+# "leader" or "member". The leader hosts Harvest Picnic without an answer: its
+# page has the Event chat row, its form has the setting, which can't be used
+# while the group can't see who's coming, and in the chat they remove a message
+# and see who is in it. Park Cleanup ended more than a week ago, so its chat
+# only reads. The member isn't going to Potluck Dinner and gets no row until
+# they answer Maybe; the chat then shows nothing from before, and Can't go
+# takes the row away again. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*Harvest Picnic.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: ".*Harvest Picnic.*"
+      - extendedWaitUntil:
+          visible: "Event actions"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: "event-chat"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-1-event
+      - tapOn: "Event actions"
+      - extendedWaitUntil:
+          visible: "Edit event"
+          timeout: 10000
+      - tapOn: "Edit event"
+      - extendedWaitUntil:
+          visible:
+            id: "event-title"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "event-chat-switch"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Chat for this event"
+      - takeScreenshot: ${SHOT}-2-form
+      - tapOn:
+          id: "event-show-attendees"
+      - extendedWaitUntil:
+          visible:
+            id: "event-chat-needs-names"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-3-form-names-off
+      - tapOn: "Cancel"
+      - tapOn: "Leave without saving"
+      - extendedWaitUntil:
+          visible:
+            id: "event-chat"
+          timeout: 30000
+      - tapOn:
+          id: "event-chat"
+      - extendedWaitUntil:
+          visible:
+            id: "composer-input"
+          timeout: 30000
+      - assertVisible: ".*Removed by a host.*"
+      # Before the keyboard is up, which would push the message and the top of Details under the header.
+      - longPressOn: ".*What time should we be there to set up\\?.*"
+      - extendedWaitUntil:
+          visible:
+            id: "message-actions"
+          timeout: 30000
+      - tapOn:
+          id: "message-remove"
+      - tapOn: "Remove"
+      - extendedWaitUntil:
+          notVisible: ".*What time should we be there to set up\\?.*"
+          timeout: 30000
+      - tapOn: "Details"
+      - extendedWaitUntil:
+          visible: "PEOPLE IN THIS CHAT"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-details
+      - scrollUntilVisible:
+          element:
+            id: "details-mute"
+          direction: DOWN
+          timeout: 30000
+      - assertNotVisible:
+          id: "details-leave"
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "composer-input"
+      - inputText: "Gates open at 11"
+      - tapOn:
+          id: "composer-send"
+      - extendedWaitUntil:
+          visible: ".*Gates open at 11.*"
+          timeout: 30000
+      - extendedWaitUntil:
+          notVisible: "Sending…"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-5-chat
+      # Back from the chat lands on the Messages list, whose first open offers the backup.
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "backup-offer"
+          timeout: 60000
+      - tapOn:
+          id: "backup-not-now"
+      - extendedWaitUntil:
+          visible:
+            id: "messages-row-.*"
+          timeout: 60000
+      - scrollUntilVisible:
+          element:
+            text: "Park Cleanup.*"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-6-list
+      - tapOn: "Park Cleanup.*"
+      - extendedWaitUntil:
+          visible:
+            id: "conversation-closed"
+          timeout: 30000
+      - assertNotVisible:
+          id: "composer-input"
+      - takeScreenshot: ${SHOT}-7-closed
+      # Reporting still works; removing doesn't.
+      - longPressOn: ".*We can bring a cooler.*"
+      - extendedWaitUntil:
+          visible:
+            id: "message-report"
+          timeout: 30000
+      - assertNotVisible:
+          id: "message-remove"
+      - assertNotVisible:
+          id: "message-reply"
+      - takeScreenshot: ${SHOT}-8-closed-actions
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ".*Potluck Dinner.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: ".*Potluck Dinner.*"
+      - extendedWaitUntil:
+          visible:
+            id: "event-reply-maybe"
+          timeout: 30000
+      - assertNotVisible:
+          id: "event-chat"
+      - takeScreenshot: ${SHOT}-1-not-going
+      - tapOn:
+          id: "event-reply-maybe"
+      - extendedWaitUntil:
+          visible:
+            id: "event-chat"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-maybe
+      - tapOn:
+          id: "event-chat"
+      - extendedWaitUntil:
+          visible:
+            id: "conversation-joined-late"
+          timeout: 30000
+      - assertNotVisible: ".*We can bring a cooler.*"
+      - takeScreenshot: ${SHOT}-3-joined-late
+      # The tab bar is hidden in a conversation.
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "backup-offer"
+          timeout: 60000
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-calendar
+      - extendedWaitUntil:
+          visible:
+            id: "event-change-answer"
+          timeout: 30000
+      - tapOn:
+          id: "event-change-answer"
+      - tapOn:
+          id: "event-reply-no"
+      # A changed answer waits for Save, below the note.
+      - scrollUntilVisible:
+          element:
+            id: "event-save-answer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-save-answer"
+      - extendedWaitUntil:
+          notVisible:
+            id: "event-save-answer"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Potluck Dinner"
+          direction: UP
+          timeout: 30000
+      - extendedWaitUntil:
+          notVisible:
+            id: "event-chat"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-not-going-again

@@ -54,6 +54,14 @@ describe("AttendeeStrip", () => {
     expect(entries[0].textContent).toContain("Ben Stone");
   });
 
+  it("lays a host's lists out as one column for each that has anyone", () => {
+    const columns = (shown: AttendeeLists) =>
+      render("host", shown).querySelector<HTMLElement>("[style*='--others']")!.style.getPropertyValue("--others");
+    expect(columns(lists)).toBe("3");
+    expect(columns({ ...lists, no: list() })).toBe("2");
+    expect(render("names").querySelector("[style*='--others']")).toBeNull();
+  });
+
   it("keeps a household together under Maybe too", () => {
     const root = render("host", { ...lists, maybe: list(person("Di", "f3"), person("Hal", "f3")) });
     const entries = [...root.querySelectorAll('[data-testid="household-entry"]')];

@@ -61,7 +61,8 @@ The church admin and leader roles don't overlap. A church admin sees every group
 | Turn the prayer team on or off | Only in a group they lead | Yes, from **Group settings** |
 | Turn Messages on or off for the church | Yes, from **Church settings** | No |
 | Turn a group's chat on or off | Only in a group they lead | Yes, from **Group settings** |
-| Read a message in any conversation they aren't in | No, except the copy sent with a report | No, except the copy sent with a report from their group's chat |
+| Read a message in any conversation they aren't in | No, except the copy sent with a report | No, except the copy sent with a report from their group's chat, not from an event's |
+| Turn an event's chat on or off, and remove anyone's message in it | Only in a group they lead, or for an event they host | Yes |
 | Add events, announcements, lessons and series, and edit the About page | Only in a group they lead | Yes |
 | Delete whole-group prayer requests and comments | Only in a group they lead | Yes |
 | Confirm a fund in "Needs review" or choose who receives one in "Needs a recipient" | Only in a group they lead | Yes |
@@ -223,8 +224,9 @@ A pending person sees only their own profile and their own requests, and gets no
 | **People can sign up** | Team settings | Leader, member with **Manage teams**, or team lead | Whether members of a team can take dates |
 | **Prayer team** | Group settings, Details | Leader | Whether members can share a request with only the prayer team, and which team that is |
 | **Supper club** | Group settings, Details | Leader | Whether the group has a Supper club page and sends Supper club email |
-| **Messages** | Church settings | Church admin | Whether anyone in the church can use Messages, including every group chat and team chat |
+| **Messages** | Church settings | Church admin | Whether anyone in the church can use Messages, including every group chat, team chat and event chat |
 | **Group chat** | Group settings, Details, on the web and in the iPhone app | Leader | Whether the group's members have the group's chat in Messages. New members see messages from when they joined |
+| **Chat for this event** | The event's form, on the web and in the iPhone app | Whoever can edit the event | Whether the event's hosts and everyone **Going** or **Maybe** have a chat in Messages. It closes 7 days after the event. See [Give an event a chat](/docs/administer/events#give-an-event-a-chat) |
 | **Team chat** | Team settings, or Edit team in Group settings, on the web; Team settings in the iPhone app | Leader, member with **Manage teams**, team lead, or church admin | Whether the people on a team have the team's chat in Messages. New members see messages from when they joined |
 
 The database enforces each of these, not only the screens. The full inventory, with the policies behind it, is in [`docs/security/roles-and-permissions.md`](https://github.com/cwaits6/two42/blob/main/docs/security/roles-and-permissions.md).
@@ -235,4 +237,4 @@ The two42 iPhone app is in testing with a closed group through TestFlight. A chu
 
 **Group settings** › **Permissions** in the app shows where each permission comes from, in the same words as the web. Giving a team permissions is on the web only.
 
-In Messages, a leader can remove anyone's message in their group's chat, and a team lead in their team's chat. A leader isn't a team lead of the group's teams for this, and a church admin has no removal from that role alone. See [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).
+In Messages, a leader can remove anyone's message in their group's chat, a team lead in their team's chat, and an event's hosts in its chat until it closes. A leader isn't a team lead of the group's teams for this, and a church admin has no removal from that role alone. See [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).

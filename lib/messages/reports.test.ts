@@ -125,6 +125,7 @@ describe("listOpenReports", () => {
     expect(reports?.[1].earlier).toEqual([]);
     expect(calls).toContainEqual(["eq", "org_id", "org-1"]);
     expect(calls).toContainEqual(["is", "resolved_at", null]);
+    expect(calls).toContainEqual(["select", expect.stringContaining("message_deleted")]);
   });
 
   it("is null when the read fails", async () => {

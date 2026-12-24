@@ -5,7 +5,7 @@ import { messagesHref } from "@/lib/messages/links";
 import { cn } from "@/lib/utils";
 
 /**
- * A group's or team's way into its chat. The chat itself is in the phone app,
+ * A group's, team's or event's way into its chat. The chat itself is in the phone app,
  * so this names it and links to it; it shows nothing from the chat.
  */
 export function ChatEntry({
@@ -14,15 +14,17 @@ export function ChatEntry({
   teamName,
   className,
 }: {
-  kind: "group" | "team";
+  kind: "group" | "team" | "event";
   id: string;
   /** Names the team where the page around it doesn't. */
   teamName?: string;
   className?: string;
 }) {
-  const title = kind === "group" ? "Group chat" : "Team chat";
-  const target = kind === "group" ? { group: id } : { team: id };
-  const forWhom = kind === "group" ? "this group" : (teamName ?? "this team");
+  const { title, target, forWhom } = {
+    group: { title: "Group chat", target: { group: id }, forWhom: "For everyone in this group." },
+    team: { title: "Team chat", target: { team: id }, forWhom: `For everyone on ${teamName ?? "this team"}.` },
+    event: { title: "Event chat", target: { event: id }, forWhom: "For the hosts and everyone going or maybe." },
+  }[kind];
   return (
     <section
       aria-label={teamName ? `${title}: ${teamName}` : title}
@@ -31,12 +33,12 @@ export function ChatEntry({
         className,
       )}
     >
-      <div className="flex items-center gap-3">
+      <div className={cn("flex gap-3", kind === "event" ? "items-start" : "items-center")}>
         <MessageCircle className="h-6 w-6 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div>
           <h2 className="font-sans text-lg font-semibold leading-snug text-foreground">{title}</h2>
           <p className="text-base text-muted-foreground">
-            For everyone {kind === "group" ? "in" : "on"} {forWhom}. Messages are in the two42 app.
+            {forWhom} Messages are in the two42 app.
           </p>
         </div>
       </div>

@@ -6,8 +6,8 @@ import { unreadConversations, type ConversationCounts } from "@/lib/messages/lin
 
 // Everything the web knows about Messages. Messages are end-to-end encrypted
 // and read only in the phone app, so the web reads three things and nothing
-// else: the church's switch, a group's or team's chat switch, and each
-// conversation's sequence numbers. It never reads a message, a device or a key.
+// else: the church's switch, whether a group's, team's or event's chat is
+// there, and each conversation's sequence numbers. It never reads a message, a device or a key.
 
 /**
  * Whether Messages is on for the caller's church, read through the
@@ -62,6 +62,27 @@ export async function getGroupChatOn(supabase: SupabaseClient, orgId: string, gr
     return false;
   }
   return data?.chat_enabled ?? true;
+}
+
+/**
+ * Whether the reader is in an event's chat, open or closed. Row security
+ * returns the event's conversation only to the people in it, so this is their
+ * answer only on the caller's own request client. A failed read is no, so no
+ * card shows for a chat that may not be theirs. `orgId` must be the caller's
+ * already-validated org and both predicates are mandatory.
+ */
+export async function getEventChatOpen(supabase: SupabaseClient, orgId: string, eventId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("conversations")
+    .select("id")
+    .eq("org_id", orgId)
+    .eq("event_id", eventId)
+    .maybeSingle();
+  if (error) {
+    logError("Failed to load whether the event has a chat", error, { ids: { event: eventId } });
+    return false;
+  }
+  return !!data;
 }
 
 export type TeamChat = { id: string; name: string };

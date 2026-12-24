@@ -37,6 +37,7 @@ describe("messagesHref", () => {
     [{ with: "p-1" }, "/messages?with=p-1"],
     [{ group: "g-1" }, "/messages?group=g-1"],
     [{ team: "t-1" }, "/messages?team=t-1"],
+    [{ event: "e-1" }, "/messages?event=e-1"],
   ])("names what the app should open: %o", (target, href) => {
     expect(messagesHref(target)).toBe(href);
   });

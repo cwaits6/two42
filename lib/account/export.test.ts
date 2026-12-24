@@ -197,12 +197,12 @@ function setup() {
       { id: "ar3", org_id: OTHER_ORG, profile_id: "ada", emoji: "🎉", created_at: "t1", announcements: { group_id: "g-far", title: "Far", groups: { name: "Far" } } },
     ],
     conversation_members: [
-      { org_id: ORG, profile_id: "ada", conversation_id: "cv-direct", joined_at: "2026-11-21T10:00:00Z", left_at: null, conversations: { kind: "direct", group_id: null, groups: null, teams: null } },
-      { org_id: ORG, profile_id: "ada", conversation_id: "cv-grace", joined_at: "2026-12-02T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-grace", groups: { name: "Grace" }, teams: null } },
-      { org_id: ORG, profile_id: "ada", conversation_id: "cv-setup", joined_at: "2026-12-03T10:00:00Z", left_at: null, conversations: { kind: "team", group_id: null, groups: null, teams: { group_id: "g-grace", name: "Set-up" } } },
-      { org_id: ORG, profile_id: "ada", conversation_id: "cv-chat", joined_at: "2026-12-04T10:00:00Z", left_at: "2026-12-05T10:00:00Z", conversations: { kind: "chat", group_id: null, groups: null, teams: null } },
-      { org_id: ORG, profile_id: "ben", conversation_id: "cv-bens", joined_at: "2026-12-06T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-bens", groups: { name: "Bens" }, teams: null } },
-      { org_id: OTHER_ORG, profile_id: "ada", conversation_id: "cv-far", joined_at: "2026-12-07T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-far", groups: { name: "Far" }, teams: null } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-direct", joined_at: "2026-11-21T10:00:00Z", left_at: null, conversations: { kind: "direct", group_id: null, groups: null, teams: null, events: null } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-grace", joined_at: "2026-12-02T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-grace", groups: { name: "Grace" }, teams: null, events: null } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-setup", joined_at: "2026-12-03T10:00:00Z", left_at: null, conversations: { kind: "team", group_id: null, groups: null, teams: { group_id: "g-grace", name: "Set-up" }, events: null } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-chat", joined_at: "2026-12-04T10:00:00Z", left_at: "2026-12-05T10:00:00Z", conversations: { kind: "chat", group_id: null, groups: null, teams: null, events: null } },
+      { org_id: ORG, profile_id: "ben", conversation_id: "cv-bens", joined_at: "2026-12-06T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-bens", groups: { name: "Bens" }, teams: null, events: null } },
+      { org_id: OTHER_ORG, profile_id: "ada", conversation_id: "cv-far", joined_at: "2026-12-07T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-far", groups: { name: "Far" }, teams: null, events: null } },
     ],
     devices: [
       { org_id: ORG, profile_id: "ada", created_at: "2026-11-30T10:00:00Z", last_seen_at: "2026-12-10T10:00:00Z", credential_key: "ada-key" },
@@ -464,10 +464,10 @@ describe("buildAccountExport", () => {
       setup();
       const data = await buildAccountExport(ORG, "ada");
       expect(data?.messages.conversations).toEqual([
-        { kind: "chat", group: null, team: null, joined_at: "2026-12-04T10:00:00Z", left_at: "2026-12-05T10:00:00Z" },
-        { kind: "team", group: null, team: "Set-up", joined_at: "2026-12-03T10:00:00Z", left_at: null },
-        { kind: "group", group: "Grace", team: null, joined_at: "2026-12-02T10:00:00Z", left_at: null },
-        { kind: "direct", group: null, team: null, joined_at: "2026-11-21T10:00:00Z", left_at: null },
+        { kind: "chat", group: null, team: null, event: null, joined_at: "2026-12-04T10:00:00Z", left_at: "2026-12-05T10:00:00Z" },
+        { kind: "team", group: null, team: "Set-up", event: null, joined_at: "2026-12-03T10:00:00Z", left_at: null },
+        { kind: "group", group: "Grace", team: null, event: null, joined_at: "2026-12-02T10:00:00Z", left_at: null },
+        { kind: "direct", group: null, team: null, event: null, joined_at: "2026-11-21T10:00:00Z", left_at: null },
       ]);
       expect(data?.messages.phones).toEqual([
         { added_at: "2026-11-30T10:00:00Z", last_seen_at: "2026-12-10T10:00:00Z" },
@@ -498,16 +498,34 @@ describe("buildAccountExport", () => {
       }
     });
 
-    it("leaves out a group's or team's name once they have left the group", async () => {
+    it("lists an event's chat, named only while they are in its group", async () => {
       const { tables } = setup();
+      const chat = (id: string, group_id: string, title: string, joined_at: string) => ({
+        org_id: ORG, profile_id: "ada", conversation_id: id, joined_at, left_at: null,
+        conversations: { kind: "event", group_id: null, groups: null, teams: null, events: { group_id, title } },
+      });
       tables.conversation_members.push(
-        { org_id: ORG, profile_id: "ada", conversation_id: "cv-old", joined_at: "2026-10-01T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-old", groups: { name: "Old group" }, teams: null } },
-        { org_id: ORG, profile_id: "ada", conversation_id: "cv-old-team", joined_at: "2026-09-01T10:00:00Z", left_at: null, conversations: { kind: "team", group_id: null, groups: null, teams: { group_id: "g-old", name: "Old team" } } },
+        chat("cv-picnic", "g-grace", "Picnic", "2026-10-02T10:00:00Z"),
+        chat("cv-old-supper", "g-old", "Old supper", "2026-10-01T10:00:00Z"),
       );
       const data = await buildAccountExport(ORG, "ada");
       expect(data?.messages.conversations.slice(-2)).toEqual([
-        { kind: "group", group: null, team: null, joined_at: "2026-10-01T10:00:00Z", left_at: null },
-        { kind: "team", group: null, team: null, joined_at: "2026-09-01T10:00:00Z", left_at: null },
+        { kind: "event", group: null, team: null, event: "Picnic", joined_at: "2026-10-02T10:00:00Z", left_at: null },
+        { kind: "event", group: null, team: null, event: null, joined_at: "2026-10-01T10:00:00Z", left_at: null },
+      ]);
+      expect(JSON.stringify(data?.messages)).not.toContain("Old supper");
+    });
+
+    it("leaves out a group's or team's name once they have left the group", async () => {
+      const { tables } = setup();
+      tables.conversation_members.push(
+        { org_id: ORG, profile_id: "ada", conversation_id: "cv-old", joined_at: "2026-10-01T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-old", groups: { name: "Old group" }, teams: null, events: null } },
+        { org_id: ORG, profile_id: "ada", conversation_id: "cv-old-team", joined_at: "2026-09-01T10:00:00Z", left_at: null, conversations: { kind: "team", group_id: null, groups: null, teams: { group_id: "g-old", name: "Old team" }, events: null } },
+      );
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.messages.conversations.slice(-2)).toEqual([
+        { kind: "group", group: null, team: null, event: null, joined_at: "2026-10-01T10:00:00Z", left_at: null },
+        { kind: "team", group: null, team: null, event: null, joined_at: "2026-09-01T10:00:00Z", left_at: null },
       ]);
       const text = JSON.stringify(data);
       for (const theirs of ["Old group", "Old team"]) expect(text).not.toContain(theirs);

@@ -1,7 +1,7 @@
 import type { ReactionInUse } from "@/shared/reactionUsage";
 
 import { decodeBody, encodeBody, isPhotoPath, isUuid, type Body, type PhotoRef } from "./content";
-import type { ChatMessage, ConversationKind, MessageStatus } from "./types";
+import { isShared, type ChatMessage, type ConversationKind, type MessageStatus, type Remover } from "./types";
 
 /**
  * A photo as this phone keeps it. `id` is the last part of its storage key and
@@ -32,13 +32,13 @@ export type StoredMessage = {
   /** The message this one answers. */
   replyTo?: string;
   photos?: StoredPhoto[];
-  /** Removed by the group's leader or the team's lead, not deleted by its sender. */
-  removedBy?: "leader" | "teamLead";
+  /** Removed by the group's leader, the team's lead or the event's host, not deleted by its sender. */
+  removedBy?: Remover;
 };
 
 /**
- * Someone else's removal of a message in a group's or team's chat, kept until the server says
- * whether they lead the group or team. The row is opened once, so this is all that is left of it.
+ * Someone else's removal of a message in a shared chat, kept until the server says
+ * whether they lead the group or team or host the event. The row is opened once, so this is all that is left of it.
  */
 export type Removal = { target: string; by: string };
 
@@ -76,6 +76,10 @@ export type ConversationFile = {
   kind: ConversationKind;
   /** The group or the team whose chat this is, to ask later whether the person is still in it. */
   of: string | null;
+  /** When an event's chat closes, as the server last said; null for every other kind, and until then. */
+  closesAt: string | null;
+  /** The newest row stored in an event's chat before the person last came into it, as the server last said. Nothing up to it is kept. */
+  since: number;
   /** Sent messages by sequence number, then those not stored on the server yet, oldest first. */
   messages: StoredMessage[];
   /** The newest server row this phone has dealt with. */
@@ -116,6 +120,8 @@ export function emptyConversation(kind: ConversationKind, now: string): Conversa
     v: 1,
     kind,
     of: null,
+    closesAt: null,
+    since: 0,
     messages: [],
     cursor: 0,
     serverEpoch: 0,
@@ -137,8 +143,15 @@ export function emptyConversation(kind: ConversationKind, now: string): Conversa
   };
 }
 
-const isKind = (value: unknown): value is ConversationKind => value === "direct" || value === "chat" || value === "group" || value === "team";
-const shared = (kind: ConversationKind) => kind === "group" || kind === "team";
+const isKind = (value: unknown): value is ConversationKind =>
+  value === "direct" || value === "chat" || value === "group" || value === "team" || value === "event";
+
+const REMOVERS: Partial<Record<ConversationKind, Remover>> = { group: "leader", team: "teamLead", event: "host" };
+
+/** Whether the conversation is an event's chat past its close: read-only from then on, for everyone. */
+export function isClosed(file: Pick<ConversationFile, "kind" | "closesAt">, now: Date): boolean {
+  return file.kind === "event" && file.closesAt !== null && now.getTime() >= Date.parse(file.closesAt);
+}
 
 function keptRemovals(value: unknown): Removal[] {
   if (!Array.isArray(value)) return [];
@@ -201,7 +214,7 @@ function keptMessage(message: StoredMessage): StoredMessage {
     ...rest,
     ...(isUuid(replyTo) && { replyTo }),
     ...(kept.length > 0 && { photos: kept }),
-    ...((removedBy === "leader" || removedBy === "teamLead") && { removedBy }),
+    ...(removedBy && Object.values(REMOVERS).includes(removedBy) && { removedBy }),
   };
 }
 
@@ -238,14 +251,33 @@ function erase(file: ConversationFile, message: StoredMessage): void {
 
 /**
  * Settles a removal the server has answered for: `confirmed` when whoever sent it leads the
- * group or team. A refused one is dropped and changes nothing. Returns whether a screen changed.
+ * group or team or hosts the event. A refused one is dropped and changes nothing. Returns whether a screen changed.
  */
 export function applyRemoval(file: ConversationFile, removal: Removal, confirmed: boolean): boolean {
   file.removals = file.removals.filter((r) => !(r.target === removal.target && r.by === removal.by));
   const target = file.messages.find((m) => m.id === removal.target);
-  if (!confirmed || !shared(file.kind) || !target || target.deleted || target.removedByChurch) return false;
+  const role = REMOVERS[file.kind];
+  if (!confirmed || !role || !target || target.deleted || target.removedByChurch) return false;
   erase(file, target);
-  target.removedBy = file.kind === "team" ? "teamLead" : "leader";
+  target.removedBy = role;
+  return true;
+}
+
+/**
+ * Drops what was stored in an event's chat up to `since`: someone who left it and is back sees only
+ * what was sent from then on. Returns whether anything was dropped.
+ */
+export function startFrom(file: ConversationFile, since: number): boolean {
+  file.since = Math.max(file.since, since);
+  const before = file.messages.filter((m) => m.seq !== null && m.seq <= file.since);
+  if (before.length === 0) return false;
+  for (const m of before) drop(file, m);
+  file.messages = file.messages.filter((m) => !before.includes(m));
+  const kept = new Set(file.messages.map((m) => m.id));
+  file.removals = file.removals.filter((r) => kept.has(r.target));
+  file.seen = Object.fromEntries(Object.entries(file.seen).filter(([, target]) => kept.has(target)));
+  if (file.seenSent && !kept.has(file.seenSent)) file.seenSent = null;
+  file.joinedLate = true;
   return true;
 }
 
@@ -286,7 +318,9 @@ export function parseConversation(raw: string | null): ConversationFile | null {
   return {
     v: 1,
     kind: f.kind,
-    of: shared(f.kind) && isUuid(f.of) ? f.of : null,
+    of: isShared(f.kind) && isUuid(f.of) ? f.of : null,
+    closesAt: f.kind === "event" && typeof f.closesAt === "string" && !Number.isNaN(Date.parse(f.closesAt)) ? f.closesAt : null,
+    since: f.kind === "event" && typeof f.since === "number" ? f.since : 0,
     messages: f.messages.map(keptMessage),
     cursor: f.cursor,
     serverEpoch: typeof f.serverEpoch === "number" ? f.serverEpoch : 0,
@@ -309,7 +343,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
     posted: postedBodies(f.posted),
     removed: Array.isArray(f.removed) ? f.removed.filter((id): id is string => typeof id === "string") : [],
     dropped: Array.isArray(f.dropped) ? f.dropped.filter(isUuid) : [],
-    removals: shared(f.kind) ? keptRemovals(f.removals) : [],
+    removals: isShared(f.kind) ? keptRemovals(f.removals) : [],
   };
 }
 
@@ -364,9 +398,9 @@ export type Origin = { id: string; sender: string; at: string; seq: number | nul
 /**
  * Applies one opened body. An edit, a delete or a reaction counts only from
  * someone entitled to it: a message is changed by its sender alone. In a
- * group's or team's chat a delete from anyone else changes nothing here: it is
- * kept in `removals` for `applyRemoval`, once the server has said whether they
- * lead the group or team. Returns whether anything a screen shows changed.
+ * shared chat a delete from anyone else changes nothing here: it is kept in
+ * `removals` for `applyRemoval`, once the server has said whether they may
+ * remove it. Returns whether anything a screen shows changed.
  */
 export function applyBody(file: ConversationFile, origin: Origin, body: Body): boolean {
   const target = "target" in body ? file.messages.find((m) => m.id === body.target) : undefined;
@@ -404,7 +438,7 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
       if (!target || target.deleted || target.removedByChurch) return false;
       if (target.sender !== origin.sender) {
         const waiting = file.removals.some((r) => r.target === target.id && r.by === origin.sender);
-        if (shared(file.kind) && !waiting) file.removals.push({ target: target.id, by: origin.sender });
+        if (isShared(file.kind) && !waiting) file.removals.push({ target: target.id, by: origin.sender });
         return false;
       }
       erase(file, target);
@@ -525,11 +559,11 @@ export function markAllRead(file: ConversationFile, selfId: string): { changed: 
 }
 
 /**
- * In a group's or team's chat: the other people who have read the viewer's latest message,
+ * In a shared chat: the other people who have read the viewer's latest message,
  * which is anyone whose read point is at or after it.
  */
 export function seenBy(file: ConversationFile, selfId: string): string[] {
-  if (!shared(file.kind)) return [];
+  if (!isShared(file.kind)) return [];
   const latest = latestOwn(file, selfId);
   if (!latest || latest.seq === null) return [];
   const at = latest.seq;
@@ -550,10 +584,10 @@ function latestOwn(file: ConversationFile, selfId: string): StoredMessage | null
 
 /**
  * The viewer's message that shows Seen. In a direct message: their newest at or before what the
- * other person has seen. In a group's or team's chat: their latest, once anyone else has read it.
+ * other person has seen. In a shared chat: their latest, once anyone else has read it.
  */
 export function seenId(file: ConversationFile, selfId: string): string | null {
-  if (shared(file.kind)) return seenBy(file, selfId).length > 0 ? (latestOwn(file, selfId)?.id ?? null) : null;
+  if (isShared(file.kind)) return seenBy(file, selfId).length > 0 ? (latestOwn(file, selfId)?.id ?? null) : null;
   if (file.kind !== "direct") return null;
   let upTo = 0;
   for (const [person, target] of Object.entries(file.seen)) {

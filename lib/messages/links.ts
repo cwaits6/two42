@@ -15,7 +15,7 @@ export function unreadConversations(rows: readonly ConversationCounts[]): number
   return rows.filter((row) => !row.muted && row.last_seq > row.last_read_seq).length;
 }
 
-export type MessagesTarget = { with: string } | { group: string } | { team: string };
+export type MessagesTarget = { with: string } | { group: string } | { team: string } | { event: string };
 
 /**
  * The link to a conversation. It opens the Messages page on every device,

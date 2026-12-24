@@ -12,17 +12,19 @@ import type { EventQuestion } from "@/shared/questions";
 
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {} }));
 jest.mock("./calendar/EventManage", () => ({ EventManage: (props: object) => mockManage(props) }));
 
+const mockPush = jest.fn();
 const mockManage = jest.fn((_props: object) => null);
 const readEvent = jest.mocked(backend.event);
 const setReply = jest.mocked(backend.setReply);
 const setHouseholdReply = jest.mocked(backend.setHouseholdReply);
 const saveAnswer = jest.mocked(backend.saveAnswer);
+const eventChat = jest.mocked(backend.eventChat);
 
 const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
@@ -60,6 +62,38 @@ async function show() {
 beforeEach(() => {
   jest.clearAllMocks();
   replyChanges.set(null);
+  eventChat.mockResolvedValue(null);
+});
+
+describe("an event's chat", () => {
+  it("has a row that opens it in the Messages tab", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    eventChat.mockResolvedValue("c9");
+    await show();
+    await fireEvent.press(await screen.findByTestId("event-chat"));
+    expect(screen.getByText("Event chat")).toBeTruthy();
+    expect(eventChat).toHaveBeenCalledWith(viewer, "potluck");
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c9", { withAnchor: true });
+  });
+
+  it("has no row for someone who isn't in it, or when that couldn't be read", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    await show();
+    expect(screen.queryByTestId("event-chat")).toBeNull();
+    eventChat.mockRejectedValue(new Error("offline"));
+    await act(async () => publishReply({ eventId: "another", date, status: "no" }));
+    expect(screen.queryByTestId("event-chat")).toBeNull();
+  });
+
+  it("is looked for again once an answer is saved", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    setReply.mockResolvedValue({ ok: true });
+    await show();
+    expect(screen.queryByTestId("event-chat")).toBeNull();
+    eventChat.mockResolvedValue("c9");
+    await fireEvent.press(screen.getByTestId("event-reply-maybe"));
+    expect(await screen.findByTestId("event-chat")).toBeTruthy();
+  });
 });
 
 describe("an event's hosts", () => {
