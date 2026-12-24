@@ -21,6 +21,7 @@ let writeError: { code: string } | null = null;
 let stored: object | null = null;
 const said = vi.fn();
 const replace = vi.fn();
+const push = vi.fn();
 /** The rows an update lands on; none is a failed save. */
 let landed: { id: string }[] = [{ id: "e1" }];
 /** Each write in the order it was made. */
@@ -32,7 +33,7 @@ let section: SectionProps | null = null;
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace, refresh }),
+  useRouter: () => ({ push, replace, refresh }),
   useSearchParams: () => search,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (line: string) => said(line), info: vi.fn() } }));
@@ -127,6 +128,7 @@ beforeEach(() => {
   refresh.mockReset();
   said.mockReset();
   replace.mockReset();
+  push.mockReset();
   order = [];
   targets = [];
   writeError = null;
@@ -860,6 +862,18 @@ describe("EditEventForm on an event that is or can be cancelled", () => {
     const { container } = await mount(event, false);
     expect(labels(container)).toEqual(expect.arrayContaining(["Cancel this date", "Cancel event"]));
     expect(labels(container)).not.toContain("Delete event");
+  });
+
+  it("opens the event's page once it is cancelled", async () => {
+    targets = ["event"];
+    const { container } = await mount(event, false);
+    const press = (within: ParentNode) =>
+      act(async () => [...within.querySelectorAll("button")].find((b) => b.textContent === "Cancel event")!.click());
+    await press(container);
+    expect(push).not.toHaveBeenCalled();
+    await press(document.querySelector('[role="alertdialog"], [role="dialog"]')!);
+    expect(rpc).toHaveBeenCalledWith("event_cancel", { _event_id: "e1" });
+    expect(push).toHaveBeenCalledWith("/g/g1/calendar/e1");
   });
 
   it("offers no cancel once nothing of it is to come", async () => {

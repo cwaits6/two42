@@ -243,6 +243,42 @@ describe("GET /api/events/[id]/ics", () => {
     expect(await (await icsRequest("called-off")).text()).not.toContain("BEGIN:VEVENT");
   });
 
+  describe("a subscribed series cancelled as a whole", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const called = {
+      ...event("weekly-off", "Choir", false),
+      start_time: "2025-01-02T12:00:00.000Z",
+      recurrence_frequency: "weekly",
+      recurrence_interval: 1,
+      recurrence_end_mode: "never",
+      series_id: null,
+      event_cancelled_at: new Date(Date.now() - DAY).toISOString(),
+      event_cancel_shown_until: new Date(Date.now() + 27 * DAY).toISOString(),
+    };
+    const read = async (removals: Row[]) => {
+      createServiceClient.mockResolvedValue(makeServiceClient(removals, [called]).client);
+      const res = await icsRequest("weekly-off");
+      const body = await res.text();
+      return { status: res.status, body, cancelled: (body.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? []).filter((e) => e.includes("SUMMARY:Cancelled: Choir")).map((e) => /UID:(\S+)/.exec(e)![1]) };
+    };
+
+    it("loses every cancelled date once its owner removed the event", async () => {
+      expect((await read([])).cancelled.length).toBeGreaterThan(1);
+      const { status, body, cancelled } = await read([removal({ event_id: "weekly-off" })]);
+      expect(status).toBe(200);
+      expect(body).toContain("BEGIN:VCALENDAR");
+      expect(cancelled).toEqual([]);
+    });
+
+    it("loses only the date its owner removed", async () => {
+      const date = nextThursdayNoon().slice(0, 10);
+      const before = (await read([])).cancelled;
+      expect(before).toContain(`weekly-off-${date}`);
+      const { cancelled } = await read([removal({ event_id: "weekly-off", occurrence_date: date })]);
+      expect(cancelled).toEqual(before.filter((uid) => uid !== `weekly-off-${date}`));
+    });
+  });
+
   it("fails rather than bring back what its owner removed", async () => {
     createServiceClient.mockResolvedValue(makeServiceClient(null).client);
     expect((await icsRequest("called-off")).status).toBe(500);

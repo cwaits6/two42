@@ -494,6 +494,33 @@ select is(pg_temp.restores('lee', 'ends_soon', 0), '1', 'and then the date');
 select is(pg_temp.deletes_date('lee', 'ends_soon', 0), '1', 'with every date deleted');
 select is(pg_temp.cancels('lee', 'ends_soon'), 'EC003', 'nothing is left to cancel');
 
+-- However it repeats, with its first date past. The next date is worked out here, not by the functions under test.
+create function pg_temp.repeats(_name text, _frequency text, _every int, _step interval, _first date) returns void language plpgsql as $$
+begin
+  perform pg_temp.event(_name, null, null);
+  update public.events set recurrence_frequency = _frequency, recurrence_interval = _every,
+    start_time = (_first + time '10:00') at time zone 'America/New_York', end_time = (_first + time '11:00') at time zone 'America/New_York'
+    where id = pg_temp.id(_name);
+  perform set_config('ec.next_' || _name, (select min(d)::date::text from generate_series(1, 400) n
+    cross join lateral (select _first + n * _step + interval '10 hours') as t (d) where d at time zone 'America/New_York' > now()), true);
+end $$;
+create function pg_temp.next_state(_event text) returns text language sql stable as $$
+  select state from public.event_date_state(pg_temp.id(_event), current_setting('ec.next_' || _event)::date);
+$$;
+create function pg_temp.next_listed(_event text) returns text language sql as $$
+  select coalesce(pg_temp.read_as('lee', format('select occurrence_date || '' '' || is_every_date from public.cancelled_events() where event_id = %L', pg_temp.id(_event))), '');
+$$;
+select pg_temp.repeats('monthly', 'monthly', 1, '1 month', (pg_temp.day(1) - interval '3 months')::date),
+  pg_temp.repeats('quarterly', 'monthly', 3, '3 months', (pg_temp.day(6) - interval '6 months')::date),
+  pg_temp.repeats('yearly', 'yearly', 1, '1 year', (pg_temp.day(20) - interval '2 years')::date),
+  pg_temp.repeats('other_days', 'daily', 2, '2 days', pg_temp.day(-3));
+select is(current_setting('ec.next_yearly')::date > pg_temp.day(4), true, 'the yearly event has no date in the four weeks');
+select is(pg_temp.cancels('lee', e), '1', e || ': a host cancels it, its first date long past') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
+select is(pg_temp.next_state(e), 'event_cancelled', e || ': its next date is cancelled') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
+select is(pg_temp.next_listed(e), current_setting('ec.next_' || e) || ' true', e || ': the hosts'' list has it at its next date') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
+select is(pg_temp.restores('lee', e), '1', e || ': a host restores it') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
+select is(pg_temp.next_state(e) || pg_temp.next_listed(e), 'on', e || ': its next date is on again, and it leaves the list') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
+
 -- ── Off one person's calendar ───────────────────────────────────────────────
 select pg_temp.event('hike', null, null);
 select pg_temp.answer('sol', 'yes', 'hike', 1);

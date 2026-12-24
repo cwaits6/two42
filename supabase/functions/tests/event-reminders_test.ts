@@ -4,6 +4,7 @@
 
 import { assertEquals } from "jsr:@std/assert@1";
 import { logged } from "./logged.ts";
+import { selected } from "./selected.ts";
 import type { ReminderEventRow } from "../_shared/event-reminder-due.ts";
 import {
   CLAIM_PAGE,
@@ -107,8 +108,12 @@ function fakeClient(options: FakeOptions = {}) {
       recorded.filters.push(text);
       return chain;
     };
+    let columns = "";
     const chain = {
-      select: () => chain,
+      select: (names: string) => {
+        columns = names;
+        return chain;
+      },
       update: (values: Record<string, unknown>) => {
         recorded.values = values;
         return chain;
@@ -129,23 +134,23 @@ function fakeClient(options: FakeOptions = {}) {
           const ids = recorded.filters.find((f) => f.startsWith("id in "))?.slice("id in ".length);
           if (ids) {
             const wanted = JSON.parse(ids) as string[];
-            return resolve({ data: (options.byId?.[org] ?? []).filter((row) => wanted.includes(row.id)), error: null });
+            return resolve({ data: selected((options.byId?.[org] ?? []).filter((row) => wanted.includes(row.id)), columns), error: null });
           }
           const single = recorded.filters.includes("recurrence_frequency is null");
           if (recorded.filters.some((f) => f.startsWith("reply_by>"))) {
-            return resolve({ data: options.closing?.[org] ?? [], error: null });
+            return resolve({ data: selected(options.closing?.[org] ?? [], columns), error: null });
           }
-          return resolve({ data: single ? options.events?.[org] ?? [] : [], error: null });
+          return resolve({ data: selected(single ? options.events?.[org] ?? [] : [], columns), error: null });
         }
         if (table === "group_settings") {
           if (options.failGroupSettings) return resolve({ data: null, error: { message: "settings refused", code: "57014" } });
-          return resolve({ data: (options.groupsOff?.[org] ?? []).map((group_id) => ({ group_id })), error: null });
+          return resolve({ data: selected((options.groupsOff?.[org] ?? []).map((group_id) => ({ group_id })), columns), error: null });
         }
         if (options.failSettle) return resolve({ data: null, error: { message: "settle refused" } });
         const event = recorded.filters.find((f) => f.startsWith("event_id="))?.slice("event_id=".length) ?? "";
         const ids = recorded.filters.find((f) => f.startsWith("profile_id in "))?.slice("profile_id in ".length);
         const matched = options.deletedEvents?.includes(event) ? [] : JSON.parse(ids ?? "[]") as string[];
-        return resolve({ data: matched.map((profile_id) => ({ profile_id })), error: null });
+        return resolve({ data: selected(matched.map((profile_id) => ({ profile_id })), columns), error: null });
       },
     };
     return chain;
@@ -676,6 +681,20 @@ Deno.test("a cancel before the receipts are read stops the email, and opens the 
     dateOn: { e: [true, false] },
   });
   assertEquals([run.mailed, run.reopened, run.unpushed], [[], ["ann"], ["ann"]]);
+});
+
+Deno.test("a date cancelled on its own is claimed, so its pass is used up, and a deleted one is not", async () => {
+  const series = event("s", 24 * 200, { recurrence_frequency: "weekly", recurrence_end_mode: "never" });
+  const start = event("x", 3).start_time;
+  const date = { series_id: "s", series_occurrence_date: start, is_cancelled: true };
+  const claimed = async (row: Partial<ReminderEventRow>) => {
+    const run = await runOne([], {}, { events: { o: [event("x", 3, { ...date, ...row })] }, byId: { o: [series] }, claims: {} });
+    return run.queries.filter((q) => q.rpc === "event_notice_claim").map((q) => [q.args!._event_id, q.args!._occurrence_date, q.args!._edited_id]);
+  };
+  const cancelled = { date_cancelled_at: NOW.toISOString() };
+  assertEquals(await claimed({ ...cancelled, cancel_placeholder: true }), [["s", "2026-11-05", null]]);
+  assertEquals(await claimed(cancelled), [["s", "2026-11-05", "x"]]);
+  assertEquals(await claimed({}), []);
 });
 
 Deno.test("no more people are claimed once a date is found cancelled", async () => {

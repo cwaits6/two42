@@ -14,6 +14,7 @@ import {
   sendOrKeep,
   STALE_CLAIM_MS,
 } from "../_shared/email-queue.ts";
+import { selected } from "./selected.ts";
 import type { Org } from "../_shared/orgs.ts";
 import { nextQuotaReset } from "../_shared/rate-limit.ts";
 import type { SendOutcome } from "../_shared/serving-hourly.ts";
@@ -88,8 +89,12 @@ function fakeQueue(
     queries.push(recorded);
     let values: Record<string, unknown> | null = null;
     const preds: Array<(r: Row) => boolean> = [];
+    let columns = "";
     const chain = {
-      select: () => chain,
+      select: (names: string) => {
+        columns = names;
+        return chain;
+      },
       update: (v: Record<string, unknown>) => {
         recorded.op = "update";
         values = v;
@@ -126,7 +131,7 @@ function fakeQueue(
         } else if (recorded.op === "update") {
           for (const r of hit) Object.assign(r, values);
         }
-        return resolve({ data: hit.map((r) => ({ ...r })), error: null });
+        return resolve({ data: selected(hit, columns), error: null });
       },
     };
     return chain;
