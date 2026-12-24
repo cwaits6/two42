@@ -66,17 +66,31 @@ describe("orderedHosts", () => {
   const host = (p: HostPerson) => ({ id: p.id, person: p });
 
   it("puts the maker first and names no one twice", () => {
-    const hosts = { maker: host(ten[2]), coHosts: [host(ten[1]), host(ten[2]), host(ten[0])] };
+    const hosts = { maker: host(ten[2]), makerShown: true, coHosts: [host(ten[1]), host(ten[2]), host(ten[0])] };
     expect(orderedHosts(hosts).map((p) => p.id)).toEqual(["p2", "p1", "p0"]);
   });
 
+  it("names the maker alone when there is no co-host", () => {
+    expect(orderedHosts({ maker: host(ten[2]), makerShown: true, coHosts: [] }).map((p) => p.id)).toEqual(["p2"]);
+  });
+
+  it("leaves out a maker who chose not to show, and keeps the co-hosts in their order", () => {
+    const hosts = { maker: host(ten[2]), makerShown: false, coHosts: [host(ten[1]), host(ten[0])] };
+    expect(orderedHosts(hosts).map((p) => p.id)).toEqual(["p1", "p0"]);
+    expect(orderedHosts({ ...hosts, coHosts: [host(ten[1])] }).map((p) => p.id)).toEqual(["p1"]);
+  });
+
+  it("names no one when the maker chose not to show and there is no co-host", () => {
+    expect(orderedHosts({ maker: host(ten[2]), makerShown: false, coHosts: [] })).toEqual([]);
+  });
+
   it("leaves out anyone the viewer can't read", () => {
-    const hosts = { maker: { id: "hidden", person: null }, coHosts: [host(ten[1])] };
+    const hosts = { maker: { id: "hidden", person: null }, makerShown: true, coHosts: [host(ten[1])] };
     expect(orderedHosts(hosts).map((p) => p.id)).toEqual(["p1"]);
   });
 
   it("is empty with no maker and no co-host", () => {
-    expect(orderedHosts({ maker: null, coHosts: [] })).toEqual([]);
+    expect(orderedHosts({ maker: null, makerShown: true, coHosts: [] })).toEqual([]);
   });
 });
 

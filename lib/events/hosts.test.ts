@@ -71,19 +71,20 @@ describe("getEventHosts", () => {
 
   it("reads the series' hosts for one of its dates and signs their photos", async () => {
     row = {
-      data: { created_by: "u1", maker: null, event_hosts: [{ profile_id: "u2", person: ruth }] },
+      data: { created_by: "u1", show_maker_as_host: false, maker: null, event_hosts: [{ profile_id: "u2", person: ruth }] },
       error: null,
     };
     expect(await getEventHosts({ id: "g1" }, { id: "date", series_id: "series" })).toEqual({
       maker: { id: "u1", person: null },
+      makerShown: false,
       coHosts: [{ id: "u2", person: { ...ruth, avatar_url: "signed:a.jpg" } }],
     });
     expect(filters).toEqual([["id", "series"], ["group_id", "g1"]]);
   });
 
   it("has no maker when none is on record", async () => {
-    row = { data: { created_by: null, maker: null, event_hosts: [] }, error: null };
-    expect(await getEventHosts({ id: "g1" }, { id: "e1", series_id: null })).toEqual({ maker: null, coHosts: [] });
+    row = { data: { created_by: null, show_maker_as_host: true, maker: null, event_hosts: [] }, error: null };
+    expect(await getEventHosts({ id: "g1" }, { id: "e1", series_id: null })).toEqual({ maker: null, makerShown: true, coHosts: [] });
   });
 
   it("is null when the read fails", async () => {

@@ -7,7 +7,7 @@ import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP } from "@/shared/attendees";
-import { WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
+import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
 import type { EventQuestion } from "@/shared/questions";
 import { CANCELLED_EDIT } from "@/shared/cancelled";
 
@@ -180,7 +180,7 @@ beforeEach(() => {
   jest.mocked(backend.cancelMovedDate).mockResolvedValue({ ok: true });
   jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: false, canDelete: false });
   jest.mocked(backend.editIsCancelled).mockResolvedValue(false);
-  jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [] });
+  jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), makerShown: true, coHosts: [] });
   jest.mocked(backend.coHostCandidates).mockResolvedValue(Array.from({ length: 10 }, (_, i) => host(i).person!));
   jest.mocked(backend.addCoHost).mockResolvedValue({ ok: true });
   jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: true });
@@ -672,7 +672,7 @@ describe("who can open Edit event", () => {
   it("lets a co-host save, with the co-hosts only to read", async () => {
     jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: true, canDelete: false });
     jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
-    jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [host(1)] });
+    jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), makerShown: true, coHosts: [host(1)] });
     await open(member, { groupId: "g1", eventId: "e1" });
     expect(screen.getByText("Person1 Last1")).toBeTruthy();
     expect(screen.queryByLabelText("Add co-host")).toBeNull();
@@ -730,7 +730,7 @@ describe("Co-hosts on the form", () => {
   });
 
   it("removes a co-host with the x at once", async () => {
-    jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), coHosts: [host(1)] });
+    jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), makerShown: true, coHosts: [host(1)] });
     await open(leader, { groupId: "g1", eventId: "s1" });
     expect(screen.queryByText("Remove")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
@@ -748,7 +748,7 @@ describe("Co-hosts on the form", () => {
   });
 
   it("reads the list again after a failed remove, in case it landed", async () => {
-    jest.mocked(backend.eventHosts).mockResolvedValueOnce({ maker: host(0), coHosts: [host(1)] });
+    jest.mocked(backend.eventHosts).mockResolvedValueOnce({ maker: host(0), makerShown: true, coHosts: [host(1)] });
     jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: false, message: "Couldn't remove the co-host. Try again." });
     await open(leader, { groupId: "g1", eventId: "s1" });
     await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
@@ -1150,5 +1150,124 @@ describe("Telling people about a change", () => {
     await save();
     expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).not.toHaveProperty("end_time");
     expect(backend.checkTell).not.toHaveBeenCalled();
+  });
+});
+
+describe("Show me as a host", () => {
+  const NEW_LINE =
+    " Changes to who can see who’s coming, whether you show as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.";
+  const mine = { ...series, created_by: "u1", show_maker_as_host: true } as EditableEvent;
+  const field = () => screen.queryByTestId("event-show-as-host");
+
+  // The person who made an event edits and deletes it without Manage calendar.
+  beforeEach(() => {
+    jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: true, canDelete: true });
+  });
+
+  it("is on the form for a new event, on, with its help text, with RSVPs on or off, and is added with it", async () => {
+    await open(manager, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.getByText(SHOW_AS_HOST_LABEL)).toBeTruthy();
+    expect(screen.getByText(SHOW_AS_HOST_HELP)).toBeTruthy();
+    expect(field()!.props.value).toBe(true);
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", false);
+    expect(field()).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ show_maker_as_host: true });
+  });
+
+  it("adds the event with it off once the person turns it off", async () => {
+    await open(manager, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ show_maker_as_host: false });
+  });
+
+  it("shows the person who made the event their own choice, from a date of a repeating event too", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...mine, show_maker_as_host: false });
+    await open(member, { groupId: "g1", eventId: "s1", occurrence });
+    expect(field()!.props.value).toBe(false);
+    expect(screen.getByText(SHOW_AS_HOST_HELP)).toBeTruthy();
+  });
+
+  it("shows no switch to a leader, someone with Manage calendar or a co-host who did not make the event, and they save nothing of it", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, created_by: "p0", show_maker_as_host: false } as EditableEvent);
+    jest.mocked(backend.eventAccess).mockResolvedValue({ canEdit: true, canDelete: false });
+    for (const group of [leader, manager, member]) {
+      await open(group, { groupId: "g1", eventId: "e1" });
+      expect(field()).toBeNull();
+      expect(screen.queryByText(SHOW_AS_HOST_LABEL)).toBeNull();
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await screen.unmount();
+    }
+    expect(backend.saveEvent).toHaveBeenCalledTimes(3);
+    for (const call of jest.mocked(backend.saveEvent).mock.calls) expect(call[3]).not.toHaveProperty("show_maker_as_host");
+  });
+
+  it("shows no switch when no person is on record as having made the event", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, created_by: null, show_maker_as_host: true } as EditableEvent);
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    expect(field()).toBeNull();
+  });
+
+  it("shows no switch on a date saved on its own, also to the person who saved it", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...mine, id: "e4", recurrence_frequency: null, series_id: "s1", series_occurrence_date: occurrence } as EditableEvent);
+    await open(leader, { groupId: "g1", eventId: "e4" });
+    expect(field()).toBeNull();
+    expect(screen.getByText(WHOLE_EVENT_LINE)).toBeTruthy();
+  });
+
+  it("saves a one-off with the choice only once it is changed", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...mine, id: "e1", recurrence_frequency: null } as EditableEvent);
+    await open(member, { groupId: "g1", eventId: "e1" });
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).not.toHaveProperty("show_maker_as_host");
+    await screen.unmount();
+    await open(member, { groupId: "g1", eventId: "e1" });
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.saveEvent).mock.calls[1][3]).toMatchObject({ show_maker_as_host: false });
+  });
+
+  it("says, when only the switch changed from a date, that it is saved only for every date, and This date only leaves it", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(mine);
+    const sheet = chooseFromSheet("This date only");
+    await open(member, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0].message).toBe(
+      `You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date.${NEW_LINE}`,
+    );
+    expect(jest.mocked(backend.saveEventDate).mock.calls[0][3]).not.toHaveProperty("show_maker_as_host");
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+  });
+
+  it("saves the switch for Every date", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(mine);
+    chooseFromSheet("Every date");
+    await open(member, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent(field()!, "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalledWith(viewer, "g1", "s1", expect.objectContaining({ show_maker_as_host: false }));
+    expect(backend.saveEventDate).not.toHaveBeenCalled();
+  });
+
+  it("names the switch in the sentence for another change too, and keeps today's sentence for a person without it", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(mine);
+    const sheet = chooseFromSheet("Cancel");
+    await open(member, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent.changeText(screen.getByLabelText("Meeting link"), "https://example.zoom.us/j/1");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0].message).toMatch(new RegExp(`${NEW_LINE.replace(/[.]/g, "\\.")}$`));
+    await screen.unmount();
+
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...mine, created_by: "p0" });
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent.changeText(screen.getByLabelText("Meeting link"), "https://example.zoom.us/j/1");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[1][0].message).toMatch(
+      / Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
+    );
   });
 });

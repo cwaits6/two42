@@ -11,6 +11,7 @@ import {
   editEventValues,
   eventUpdate,
   everyDateOnlyChanges,
+  everyDateOnlyLine,
   firstReplyBy,
   loadedTimes,
   newEventErrors,
@@ -57,6 +58,8 @@ const series: EditableEvent = {
   calendar_meeting_details: null,
   calendar_event_notes: null,
   calendar_event_location: null,
+  created_by: "u1",
+  show_maker_as_host: true,
 };
 
 const form = (fields: Partial<EventFormValues> = {}): EventFormValues => ({
@@ -132,6 +135,7 @@ describe("the row Add event inserts", () => {
       group_id: "g1",
       is_rsvp_enabled: true,
       show_attendee_list: true,
+      show_maker_as_host: true,
       recurrence_frequency: null,
       recurrence_interval: 1,
       recurrence_end_mode: null,
@@ -344,6 +348,50 @@ describe("Edit event", () => {
     expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false)).toBe(true);
     expect(everyDateOnlyChanges(series, initial, initial, true)).toBe(true);
     expect(everyDateOnlyChanges(series, { ...initial, headCounts: { ...initial.headCounts, ask_head_counts: true } }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, showAsHost: false }, initial, false)).toBe(true);
+  });
+
+  it("names whether you show as a host only to the person who has the switch", () => {
+    expect(everyDateOnlyLine(false)).toBe(
+      "Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
+    );
+    expect(everyDateOnlyLine(true)).toBe(
+      "Changes to who can see who’s coming, whether you show as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
+    );
+  });
+});
+
+describe("Show me as a host", () => {
+  const loaded = loadedTimes(series, null, ZONE);
+  const values = editEventValues(series, loaded, null, ZONE);
+
+  it("is on for a new event, and the row carries the choice", () => {
+    expect(form().showAsHost).toBe(true);
+    expect(newEventRow(form(), "g1", ZONE).show_maker_as_host).toBe(true);
+    expect(newEventRow(form({ showAsHost: false }), "g1", ZONE).show_maker_as_host).toBe(false);
+  });
+
+  it("starts from the event's own choice", () => {
+    expect(values.showAsHost).toBe(true);
+    expect(editEventValues({ ...series, show_maker_as_host: false }, loaded, null, ZONE).showAsHost).toBe(false);
+  });
+
+  it("is saved for every date only by the maker, and only once they changed it", () => {
+    const save = (showAsHost: boolean, shownAsHost: boolean | null) =>
+      eventUpdate(series, { ...values, showAsHost }, loaded, ZONE, false, null, false, shownAsHost);
+    expect(save(false, true)).toMatchObject({ show_maker_as_host: false });
+    expect(save(true, false)).toMatchObject({ show_maker_as_host: true });
+    expect(save(true, true)).not.toHaveProperty("show_maker_as_host");
+    expect(save(false, false)).not.toHaveProperty("show_maker_as_host");
+    // Anyone else's save, and one made as an installed app makes it, leaves it out.
+    expect(save(false, null)).not.toHaveProperty("show_maker_as_host");
+    expect(eventUpdate(series, values, loaded, ZONE, false)).not.toHaveProperty("show_maker_as_host");
+  });
+
+  it("is never saved for one date, or on a date moved on its own", () => {
+    expect(dateOnlyUpdate(series, "2027-03-18T01:00:00.000Z", { ...values, showAsHost: false }, ZONE)).not.toHaveProperty("show_maker_as_host");
+    const moved = { ...series, series_id: "s0" };
+    expect(eventUpdate(moved, { ...values, showAsHost: false }, loaded, ZONE, false, null, false, true)).not.toHaveProperty("show_maker_as_host");
   });
 });
 

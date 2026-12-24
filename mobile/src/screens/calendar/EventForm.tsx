@@ -11,7 +11,7 @@ import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
-import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
+import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
 import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
@@ -49,6 +49,7 @@ import {
   END_MODE_LABELS,
   eventUpdate,
   everyDateOnlyChanges,
+  everyDateOnlyLine,
   hasErrors,
   isSeries,
   loadedTimes,
@@ -272,6 +273,8 @@ function EventFormBody({
   const series = !!event && isSeries(event);
   const moved = !!event?.series_id;
   const repeating = editing ? series : values.repeats;
+  // Only the person who made the event chooses whether they show as a host, and on the whole event.
+  const hasHostSwitch = event ? !moved && !!event.created_by && event.created_by === viewer.userId : true;
   const chatOffered = chatShown(chatForm(values, { messagesOn, repeats: repeating, oneDate: moved }));
   const chatOn = values.chat && values.showAttendees;
   const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => {
@@ -421,7 +424,8 @@ function EventFormBody({
     setErrors(found);
     const emptyFields = checkQuestions();
     if (hasErrors(found) || emptyFields) return;
-    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn);
+    const shownAsHost = hasHostSwitch ? initial.showAsHost : null;
+    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn, shownAsHost);
     await submit({
       date: null,
       before: event,
@@ -452,9 +456,7 @@ function EventFormBody({
     const found = editEventErrors(values, null);
     setErrors(found);
     if (hasErrors(found)) return;
-    const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date."
-      : "";
+    const left = everyDateOnlyChanges(event, values, initial, sharingTouched) ? ` ${everyDateOnlyLine(hasHostSwitch)}` : "";
     showActionSheet(
       {
         title: "Repeating event",
@@ -643,6 +645,20 @@ function EventFormBody({
           )
         ) : null}
 
+        {hasHostSwitch ? (
+          <Card>
+            <View style={styles.showAttendees}>
+              <SwitchRow
+                label={SHOW_AS_HOST_LABEL}
+                detail={SHOW_AS_HOST_HELP}
+                value={values.showAsHost}
+                onChange={(on) => set("showAsHost", on)}
+                disabled={saving}
+                testID="event-show-as-host"
+              />
+            </View>
+          </Card>
+        ) : null}
         {/* Kept on the series, so the form for a moved date only says where to find them. */}
         {event && !moved ? (
           <CoHosts

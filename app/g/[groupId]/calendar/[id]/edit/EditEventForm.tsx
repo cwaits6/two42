@@ -31,6 +31,7 @@ import { spotColumns, spotDraftOf, spotErrors } from "@/lib/events/spots";
 import { EventChatField } from "@/components/events/EventChatField";
 import { chatColumn, chatShown } from "@/lib/events/chat";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
+import { ShowAsHostField } from "@/components/events/ShowAsHostField";
 import {
   eventSharing,
   hasOwnSharing,
@@ -117,6 +118,7 @@ export function EditEventForm({
   groupSharing,
   groupRemindersOff,
   coHosts,
+  showAsHost: loadedShowAsHost,
   questions: storedQuestions,
   canDelete,
   cancelChoices,
@@ -132,6 +134,8 @@ export function EditEventForm({
   groupRemindersOff: boolean;
   /** The event's co-hosts; null when they couldn't be loaded, or for a moved date, which has none of its own. */
   coHosts: CoHost[] | null;
+  /** Whether the viewer, who made the event, shows as a host; null for anyone else and for a moved date, who get no switch. */
+  showAsHost: boolean | null;
   /** What the event asks and which of it is answered; null when it couldn't be loaded, or for a moved date. */
   questions: { asked: EventQuestion[]; answeredIds: string[] } | null;
   /** Whether the viewer deletes the event and changes its co-hosts; a co-host does neither. */
@@ -154,6 +158,7 @@ export function EditEventForm({
 
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(event.is_rsvp_enabled ?? true);
   const [showAttendees, setShowAttendees] = useState(event.show_attendee_list);
+  const [showAsHost, setShowAsHost] = useState(loadedShowAsHost ?? true);
   const [chatOn, setChatOn] = useState(event.chat_enabled ?? false);
   const [headCounts, setHeadCounts] = useState<HeadCountSettings>({
     ask_head_counts: event.ask_head_counts ?? false,
@@ -382,6 +387,10 @@ export function EditEventForm({
                 ...headCounts,
                 ...spotColumns(spots, spotForm),
                 ask_food_needs: asksFoodNeeds,
+                // Sent only by the person it is about, and only when they changed it.
+                ...(loadedShowAsHost !== null && showAsHost !== loadedShowAsHost
+                  ? { show_maker_as_host: showAsHost }
+                  : {}),
               }),
         },
         asksQuestions,
@@ -604,6 +613,7 @@ export function EditEventForm({
                   ) : (
                     <ErrorState thing={QUESTIONS_TITLE.toLowerCase()} />
                   ))}
+                {loadedShowAsHost !== null && <ShowAsHostField checked={showAsHost} onChange={setShowAsHost} />}
                 <CoHostsSection
                   groupId={groupId}
                   eventId={eventId}

@@ -78,7 +78,7 @@ describe("an event whose replies can't be read", () => {
       replies: "unavailable",
       hasDateToCome: true,
       removed: false,
-      hosts: { maker: null, coHosts: [] },
+      hosts: { maker: null, makerShown: true, coHosts: [] },
       access: { canEdit: false, canDelete: false },
     });
   });
@@ -166,7 +166,7 @@ describe("labels that can't be read", () => {
       replies: null,
       hasDateToCome: true,
       removed: false,
-      hosts: { maker: null, coHosts: [] },
+      hosts: { maker: null, makerShown: true, coHosts: [] },
       access: { canEdit: false, canDelete: false },
     });
   });

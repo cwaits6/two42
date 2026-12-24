@@ -37,7 +37,7 @@ const read = (over: { canEdit?: boolean; waiting?: number; event?: Partial<Event
     event: { ...event, ...over.event },
     groupName: "Group A",
     replies: { going: 0, maybe: 0, goingNames: [], mine: null, household: [], waiting: { size: over.waiting ?? 0, entries: [] } },
-    hosts: { maker: null, coHosts: [] },
+    hosts: { maker: null, makerShown: true, coHosts: [] },
     access: { canEdit: over.canEdit ?? true, canDelete: false }, hasDateToCome: true, removed: false,
   }) as EventDetail;
 

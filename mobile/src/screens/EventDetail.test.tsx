@@ -52,7 +52,7 @@ const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { 
   event,
   groupName: "Group A",
   replies: { going: mine === "yes" ? 1 : 0, maybe: 0, goingNames: [], maybeNames: [], mine, household: [] },
-  hosts: { maker: null, coHosts: [] },
+  hosts: { maker: null, makerShown: true, coHosts: [] },
   access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false,
 });
 
@@ -209,7 +209,7 @@ describe("an event's hosts", () => {
   it("names the person who made it, then its co-hosts", async () => {
     readEvent.mockResolvedValue({
       ...detail(null),
-      hosts: { maker: { id: "u2", person: ruth }, coHosts: [{ id: "u3", person: isaac }] },
+      hosts: { maker: { id: "u2", person: ruth }, makerShown: true, coHosts: [{ id: "u3", person: isaac }] },
     });
     await show();
     expect(screen.getByText("Hosted by")).toBeTruthy();
@@ -229,6 +229,24 @@ describe("an event's hosts", () => {
     await show();
     expect(await screen.findByText("Tell me about answers")).toBeTruthy();
     expect(answerNotices).toHaveBeenCalledWith(viewer, "g1", "s1");
+  });
+
+  it("names only the co-hosts, in their order, when the person who made it chose not to show", async () => {
+    const ada = { ...ruth, id: "u4", first_name: "Ada" };
+    readEvent.mockResolvedValue({
+      ...detail(null),
+      hosts: { maker: { id: "u2", person: ruth }, makerShown: false, coHosts: [{ id: "u3", person: isaac }, { id: "u4", person: ada }] },
+    });
+    await show();
+    expect(screen.getByText("Hosted by")).toBeTruthy();
+    expect(screen.getAllByText(/Seedly$/).map((name) => name.props.children)).toEqual(["Isaac Seedly", "Ada Seedly"]);
+  });
+
+  it("shows no Hosted by when the person who made it chose not to show and nobody co-hosts", async () => {
+    readEvent.mockResolvedValue({ ...detail(null), hosts: { maker: { id: "u2", person: ruth }, makerShown: false, coHosts: [] } });
+    await show();
+    expect(screen.queryByText("Hosted by")).toBeNull();
+    expect(screen.queryByText("Ruth Seedly")).toBeNull();
   });
 
   it("shows no Hosted by when no one is on record", async () => {
@@ -517,7 +535,7 @@ describe("an event that asks for others and childcare", () => {
         household: people,
         headCounts: { totals: { adults: 1, kids: 1, others: 0, childcare_kids: null }, own, sets: [] },
       },
-      hosts: { maker: null, coHosts: [] },
+      hosts: { maker: null, makerShown: true, coHosts: [] },
       access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false,
     };
   };

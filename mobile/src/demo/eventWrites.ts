@@ -23,13 +23,15 @@ const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_
 /**
  * Event writes on the demo's own list, so a flow sees what it added, edited or deleted. A series'
  * moved and cancelled dates are rows of the list, and go with the series, as the database's
- * cascade does. `makers` keeps who made each event added.
+ * cascade does. `makers` keeps who made each event added, and `makerHidden` the events whose maker
+ * chose not to show as a host.
  */
 export function createDemoEventWrites(
   events: Event[],
   makers = new Map<string, string>(),
   answers: DemoEventAnswers = createDemoEventAnswers({ questions: {}, dates: {} }),
   zone = "America/New_York",
+  makerHidden = new Set<string>(),
 ): DemoEventWrites {
   const sharing = new Map<string, SharingColumns>();
   let added = 0;
@@ -87,7 +89,13 @@ export function createDemoEventWrites(
 
     async eventForEdit(_viewer, groupId, eventId) {
       const event = events[find(groupId, eventId)];
-      return event ? { ...event, ...(sharing.get(event.id) ?? FOLLOW_GROUP) } : null;
+      if (!event) return null;
+      return {
+        ...event,
+        ...(sharing.get(event.id) ?? FOLLOW_GROUP),
+        created_by: makers.get(event.id) ?? null,
+        show_maker_as_host: !makerHidden.has(event.id),
+      };
     },
 
     async eventQuestions(_viewer, eventId) {
@@ -107,21 +115,30 @@ export function createDemoEventWrites(
     },
 
     async addEvent(viewer, group, event, questions) {
-      const [row, own] = columnsOf(event);
+      const [{ show_maker_as_host: shown, ...row }, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
       events.push(created);
       makers.set(created.id, viewer.userId);
+      if (shown === false) makerHidden.add(created.id);
       keepSharing(created.id, own);
       answers.saveQuestions(created.id, questions);
       return { ok: true, id: created.id };
     },
 
-    async saveEvent(_viewer, groupId, eventId, update) {
+    async saveEvent(viewer, groupId, eventId, update) {
       const at = find(groupId, eventId);
       if (at < 0) return { ok: false, message: "Couldn't save the event. Try again." };
       const refusal = demoEditRefusal(events, events[at], zone);
       if (refusal) return { ok: false, message: refusal };
-      const [row, own] = columnsOf(update);
+      const [{ show_maker_as_host: shown, ...row }, own] = columnsOf(update);
+      if (shown !== undefined && shown === makerHidden.has(eventId)) {
+        // As the database does: only the maker changes it, and only on the event's own row.
+        if (events[at].series_id || makers.get(eventId) !== viewer.userId) {
+          return { ok: false, message: "Couldn't save the event. Try again." };
+        }
+        if (shown) makerHidden.delete(eventId);
+        else makerHidden.add(eventId);
+      }
       events[at] = { ...events[at], ...row };
       keepSharing(eventId, own);
       return { ok: true };

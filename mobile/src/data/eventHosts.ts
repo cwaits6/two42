@@ -34,7 +34,7 @@ export async function readEventHosts(client: SupabaseClient, viewer: Viewer, gro
     client
       .from("events")
       .select(
-        `created_by, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
+        `created_by, show_maker_as_host, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
       )
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId)
@@ -53,11 +53,13 @@ export async function readEventHosts(client: SupabaseClient, viewer: Viewer, gro
   const hidden = hiddenById(hiddenPeople.data);
   const row = data as unknown as {
     created_by: string | null;
+    show_maker_as_host: boolean | null;
     maker: HostPerson | null;
     event_hosts: { profile_id: string; person: HostPerson | null }[];
   };
   return {
     maker: row.created_by ? { id: row.created_by, person: fillPerson(row.maker, row.created_by, hidden) } : null,
+    makerShown: row.show_maker_as_host ?? true,
     coHosts: row.event_hosts.map((h): CoHost => ({ id: h.profile_id, person: fillPerson(h.person, h.profile_id, hidden) })),
   };
 }

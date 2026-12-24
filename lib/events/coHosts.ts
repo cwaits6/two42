@@ -11,6 +11,9 @@ export const ADD_FAILED = "Couldn't add the co-host. Try again.";
 export const REMOVE_FAILED = "Couldn't remove the co-host. Try again.";
 /** Shown in place of the whole event's own settings on the form for one date. */
 export const WHOLE_EVENT_LINE = "Co-hosts and other event settings are set on the whole event.";
+export const SHOW_AS_HOST_LABEL = "Show me as a host";
+export const SHOW_AS_HOST_HELP =
+  "Turn this off to leave your name out of Hosted by. You can still edit the event and see every answer.";
 
 export const moreMembers = (count: number) => `${count} more. Search to find anyone in the group.`;
 export const foundMembers = (count: number) => `${count} found`;
@@ -34,6 +37,8 @@ export interface CoHost {
 export interface EventHosts {
   /** The person who made the event; null when none is on record. */
   maker: CoHost | null;
+  /** False when the maker chose not to show under "Hosted by"; they are still the maker. */
+  makerShown: boolean;
   coHosts: CoHost[];
 }
 
@@ -42,10 +47,10 @@ export function eventRootId(event: { id: string; series_id: string | null }): st
   return event.series_id ?? event.id;
 }
 
-/** Who "Hosted by" names: the maker first, each person once, no one the viewer can't read. */
-export function orderedHosts({ maker, coHosts }: EventHosts): HostPerson[] {
+/** Who "Hosted by" names: the maker first unless they chose not to show, each person once, no one the viewer can't read. */
+export function orderedHosts({ maker, makerShown, coHosts }: EventHosts): HostPerson[] {
   const seen = new Set<string>();
-  return [...(maker ? [maker] : []), ...coHosts].flatMap(({ id, person }) => {
+  return [...(maker && makerShown ? [maker] : []), ...coHosts].flatMap(({ id, person }) => {
     if (!person || !hasName(person) || seen.has(id)) return [];
     seen.add(id);
     return [person];

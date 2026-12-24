@@ -10,6 +10,8 @@ const EVENT = {
   org_id: "o1",
   group_id: "g1",
   series_id: null as string | null,
+  created_by: "u1" as string | null,
+  show_maker_as_host: true,
   series_occurrence_date: null as string | null,
   start_time: "2099-03-01T14:00:00Z",
   end_time: null,
@@ -22,6 +24,7 @@ const EVENT = {
 };
 
 let event: typeof EVENT;
+let viewer: { id: string } | null;
 let asked: Result;
 let answered: Result;
 /** Each read of the questions: the table or function, and what it was asked for. */
@@ -66,6 +69,7 @@ vi.mock("@/lib/events/hosts", () => ({
   getEventAccess: async () => ({ canManage: true, canDelete: true }),
   getEventHosts: async () => null,
 }));
+vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => viewer }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/lib/pageTitle", () => ({ groupPageTitle: () => async () => ({}) }));
 vi.mock("./EditEventForm", () => ({
@@ -88,6 +92,7 @@ async function render(occurrence?: string) {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   event = { ...EVENT };
+  viewer = { id: "u1" };
   reads = [];
   dates = [];
   form = null;
@@ -221,5 +226,34 @@ describe("what the edit page can cancel", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the Show me as a host choice the edit form gets", () => {
+  it("is the event's own for the person who made it", async () => {
+    await render();
+    expect(form?.showAsHost).toBe(true);
+    event = { ...EVENT, show_maker_as_host: false };
+    await render();
+    expect(form?.showAsHost).toBe(false);
+  });
+
+  it("is none for anyone else who can edit the event: a leader, a member with Manage calendar, a co-host", async () => {
+    viewer = { id: "u2" };
+    event = { ...EVENT, show_maker_as_host: false };
+    await render();
+    expect(form?.showAsHost).toBeNull();
+  });
+
+  it("is none when no person is on record as having made the event", async () => {
+    event = { ...EVENT, created_by: null };
+    await render();
+    expect(form?.showAsHost).toBeNull();
+  });
+
+  it("is none for a date saved on its own, also by the person who made the event", async () => {
+    event = { ...EVENT, series_id: "00000000-0000-4000-8000-000000000002" };
+    await render();
+    expect(form?.showAsHost).toBeNull();
   });
 });
