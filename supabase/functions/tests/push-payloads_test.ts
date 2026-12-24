@@ -6,6 +6,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import payloads from "../../../mobile/src/push/payloads.json" with { type: "json" };
 import { announcementNotice } from "../_shared/announcement-pushes.ts";
+import { type ClaimedHost, eachNotices, netAnswers } from "../_shared/event-answer-notices.ts";
 import { eventPushNotice } from "../_shared/event-reminders.ts";
 import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
@@ -84,6 +85,33 @@ Deno.test("a moved-in notice carries the payload installed apps open the event p
     );
     assertEquals<unknown>(notice.data, example);
   }
+});
+
+Deno.test("an answer to a host's event carries the payload installed apps open the event page for", () => {
+  const example = payloads.event_reminder;
+  const day = "2026-11-10";
+  const host: ClaimedHost = {
+    host_id: "lee",
+    email: null,
+    can_push: true,
+    can_email: false,
+    tells: [{
+      change: 1, event: example.eventId, date: day, person: "ann", save: "s", known: false, notice: null, pushed: false,
+      changes: { [day]: ["none", "yes"] },
+    }],
+    people: [],
+    events: [{ id: example.eventId, group: example.groupId, title: "Bible study", repeats: true, next: null }],
+    dates: [{
+      event: example.eventId, date: day, edited: null, title: "Bible study", starts_at: example.occurrence, ends_at: example.occurrence,
+    }],
+  };
+  const [notice] = eachNotices(host, netAnswers(host.tells), {
+    org: { id: "o", name: "o", timezone: "America/Chicago", branding: null, org_email_domains: [] },
+    siteUrl: "",
+    now: new Date(),
+    build: { each: () => ({}), summary: () => ({}) },
+  });
+  assertEquals<unknown>(notice.push?.data, example);
 });
 
 Deno.test("an announcement carries the example announcement payload", () => {

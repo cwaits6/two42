@@ -1,7 +1,9 @@
 // Supabase Edge Function: send-announcement-pushes
 //
 // Tells each person who moved in from an event's waiting list, or the household
-// of one without an account, by push and a queued email. Pushes each announcement, once, to the phones of its group's members who
+// of one without an account, by push and a queued email. Tells each host who
+// chose Each answer about the answers to their event, by push or else by a
+// queued email. Pushes each announcement, once, to the phones of its group's members who
 // have Announcements on, and queues its email to those with Email
 // for Announcements on. Pushes each new comment on an announcement, once, to the
 // person who wrote the announcement. Then sends what is due in queued_emails:
@@ -10,7 +12,8 @@
 // supabase/migrations/20261218000000_push_devices.sql; the claim in
 // announcement_push_sends keeps a rerun from pushing anything twice — see
 // _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts,
-// _shared/event-spot-notices.ts and _shared/email-queue.ts.
+// _shared/event-spot-notices.ts, _shared/event-answer-notices.ts and
+// _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
@@ -30,6 +33,8 @@ import {
 } from "../_shared/announcement-comment-pushes.ts";
 import { announcementParagraphs } from "../_shared/announcement-text.ts";
 import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared/branding.ts";
+import { answerEmails } from "../_shared/event-answer-email.ts";
+import { type AnswerNoticesClient, runEachAnswerNotices } from "../_shared/event-answer-notices.ts";
 import { announcementEmail, greetingName, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import {
@@ -131,6 +136,13 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       remainingMs,
       email: spotNoticeEmails,
     });
+    const answers = await runEachAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
+      now: new Date(startedAt),
+      pusher,
+      remainingMs,
+      siteUrl: SITE_URL,
+      email: (org) => answerEmails(org, BRANDING_DEFAULTS),
+    });
     const run = await runAnnouncementPushes(supabase as unknown as AnnouncementPushesClient, orgs, {
       now: new Date(startedAt),
       pusher,
@@ -142,7 +154,8 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       pusher,
       remainingMs,
     });
-    await pusher.finish();
+    // Before the queue is sent, so an email in place of a refused push goes now.
+    await answers.settleLate(await pusher.finish());
 
     let lastSendAt = 0;
     const queue = await runQueuedEmails(supabase as unknown as QueuedEmailsClient, orgs, {
@@ -165,10 +178,11 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
     const failed = run.failed.length > 0 || run.failedItems.length > 0 || comments.failed.length > 0 ||
       comments.failedItems.length > 0 || spots.failed.length > 0 || spots.failedItems.length > 0 ||
+      answers.summary.failed.length > 0 || answers.summary.failedItems.length > 0 ||
       queue.failed.length > 0;
     // One line at most, and none for a firing that did nothing.
     if (
-      run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || run.emailsQueued > 0 ||
+      run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || answers.summary.notices > 0 || run.emailsQueued > 0 ||
       spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
     ) {
       logInfo("announcement push run", {
@@ -177,15 +191,18 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           announcements: run.announcements,
           comments: comments.comments,
           spotNotices: spots.notices,
+          answerNotices: answers.summary.notices,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
-          orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + queue.failed.length,
+          orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + answers.summary.failed.length +
+            queue.failed.length,
           announcementsFailed: run.failedItems.length,
           commentsFailed: comments.failedItems.length,
           spotNoticesFailed: spots.failedItems.length,
-          emailsQueued: run.emailsQueued + spots.emailsQueued,
+          answerNoticesFailed: answers.summary.failedItems.length,
+          emailsQueued: run.emailsQueued + spots.emailsQueued + answers.summary.emailsQueued,
           emailsSent: queue.sent,
           emailsDeferred: queue.deferred,
           emailsExpired: queue.expired,
@@ -193,7 +210,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, comments, spots, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, spots, answers: answers.summary, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });

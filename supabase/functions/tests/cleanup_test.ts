@@ -113,6 +113,7 @@ function fakeClient(tables: Record<string, Row[]>, options: FakeOptions = {}) {
     serving_reminder_passes: "send_date",
     event_reminder_passes: "occurrence_date",
     supper_reminder_passes: "supper_date",
+    event_answer_changes: "occurrence_date",
     usage_counts: "usage_date",
   };
   function prune(fn: string, args: { _org_id: string; _before: string; _limit: number }) {
@@ -491,6 +492,23 @@ Deno.test("supper_reminder_passes: a pass older than 35 days goes, one on the cu
   assertEquals(ids(tables.supper_reminder_passes), ["on-cutoff", "theirs"]);
 });
 
+Deno.test("event_answer_changes: one whose date is more than 35 days past goes, one on the cutoff stays", async () => {
+  const { client, tables } = fakeClient({
+    organizations: [org()],
+    event_answer_changes: [
+      { id: "old", org_id: ORG, occurrence_date: JUST_PAST_REMINDERS },
+      { id: "on-cutoff", org_id: ORG, occurrence_date: REMINDER_CUTOFF },
+      { id: "theirs", org_id: OTHER_ORG, occurrence_date: JUST_PAST_REMINDERS },
+    ],
+  });
+
+  const { removed, failures } = await cleanUpOrg(client, ORG, NOW);
+
+  assertEquals(failures, []);
+  assertEquals(removed.answerChanges, 1);
+  assertEquals(ids(tables.event_answer_changes), ["on-cutoff", "theirs"]);
+});
+
 Deno.test("event_reminder_passes: a refused delete is a failure and the serving passes still go", async () => {
   const { client, tables } = fakeClient(
     {
@@ -580,6 +598,7 @@ Deno.test("every query is bound to the org being cleaned, and another church's r
     reminderPasses: 0,
     eventReminderPasses: 0,
     supperReminderPasses: 0,
+    answerChanges: 0,
     usageCounts: 0,
   });
   for (const table of ["access_requests", "family_invites", "group_invites", "feedback", "prayer_requests", "serving_reminder_passes", "event_reminder_passes", "supper_reminder_passes", "usage_counts"]) {
@@ -683,7 +702,7 @@ for (
 }
 
 Deno.test("a clean run summarizes with no failures", () => {
-  const removed = { accessRequests: 1, familyInvites: 2, groupInvites: 3, feedback: 4, prayerRequests: 5, reminderPasses: 6, eventReminderPasses: 7, supperReminderPasses: 9, usageCounts: 8 };
+  const removed = { accessRequests: 1, familyInvites: 2, groupInvites: 3, feedback: 4, prayerRequests: 5, reminderPasses: 6, eventReminderPasses: 7, supperReminderPasses: 9, answerChanges: 10, usageCounts: 8 };
   assertEquals(summarizeCleanup([{ orgId: ORG, removed, failures: [] }]), {
     orgs: 1,
     removed: [{ org: ORG, ...removed }],

@@ -19,6 +19,8 @@ import * as edgeDates from "@/supabase/functions/_shared/serving-dates";
 import {
   EMAIL_COLORS,
   emailLayout,
+  eventAnswerEmail,
+  eventAnswerSummaryEmail,
   eventHouseholdEmail,
   eventReminderEmail,
   eventRequestEmail,
@@ -250,6 +252,48 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
       clause: "Sam hasn't answered",
       household: HOUSEHOLD,
       settingsUrl: "https://two42.example/settings",
+    }),
+    "event-answer": eventAnswerEmail({
+      orgName: ORG,
+      accent: ACCENT,
+      subject: "New answers to Fall potluck",
+      line: "Ava Sampleton and 2 others are going on Tuesday, November 10 at 7:00 PM.",
+      eventUrl: "https://two42.example/g/group-id/calendar/event-id",
+    }),
+    "event-answer-summary": eventAnswerSummaryEmail({
+      orgName: ORG,
+      accent: ACCENT,
+      subject: "New answers to your events",
+      events: [
+        {
+          eventUrl: "https://two42.example/g/group-id/calendar/event-id",
+          dates: [
+            {
+              heading: "Fall potluck, Tuesday, November 10 at 7:00 PM",
+              rows: ["Ava Sampleton: Going", "Ben Sampleton: Can't go (was Going)"],
+              totals: "12 going · 2 maybe · 1 can't go · 6 no reply yet",
+              headCounts: "14 adults · 5 kids",
+            },
+          ],
+        },
+        {
+          eventUrl: "https://two42.example/g/group-id/calendar/series-id?occurrence=2026-11-12T00%3A00%3A00.000Z",
+          dates: [
+            {
+              heading: "Bible study, every date",
+              rows: ["Ava Sampleton: Going"],
+              totals: "On Wednesday, November 11 at 7:00 PM: 8 going · 13 no reply yet",
+              headCounts: null,
+            },
+            {
+              heading: "Bible study, Wednesday, November 18 at 7:00 PM",
+              rows: ["Ben Sampleton: Waiting list"],
+              totals: "8 going · 12 no reply yet",
+              headCounts: null,
+            },
+          ],
+        },
+      ],
     }),
   };
 }

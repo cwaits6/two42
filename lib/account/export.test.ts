@@ -121,6 +121,12 @@ function setup() {
       { org_id: ORG, event_id: "e1", profile_id: "ben", food_needs: "Bens every need", event_series_answers: { events: PICNIC } },
       { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", food_needs: "Other church every need", event_series_answers: { events: PICNIC } },
     ],
+    event_answer_choices: [
+      { org_id: ORG, event_id: "e1", profile_id: "ada", choice: "each", updated_at: "t", events: PICNIC },
+      { org_id: ORG, event_id: "e2", profile_id: "ada", choice: "off", updated_at: "t", events: OLD_PICNIC },
+      { org_id: ORG, event_id: "e1", profile_id: "ben", choice: "Bens", updated_at: "t", events: PICNIC },
+      { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", choice: "Other church", updated_at: "t", events: PICNIC },
+    ],
     notification_choices: [
       { org_id: ORG, profile_id: "ben", push_reminders: false },
       { org_id: OTHER_ORG, profile_id: "ada", push_reminders: false },
@@ -278,6 +284,7 @@ describe("buildAccountExport", () => {
       { event: null, question: null, answer: null },
     ]);
     expect(data?.event_every_date_food_needs).toEqual([{ event: "Picnic", food_needs: "No eggs" }]);
+    expect(data?.event_answer_notices).toEqual([{ event: "Picnic", choice: "each", chosen_at: "t" }]);
     expect(data?.serving_turns).toEqual([{ team: "Set-up", date: "2026-11-01" }]);
     for (const other of ["Ben", "Bens", "2026-12-01", "Other church", "Old "]) {
       expect(text).not.toContain(other);
@@ -566,6 +573,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
       "announcement_reactions",
       "conversation_members",
       "devices",
+      "event_answer_choices",
       "event_answer_counts",
       "event_answer_food_needs",
       "event_answer_notes",
@@ -712,7 +720,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
+  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_answer_choices", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();

@@ -13,6 +13,9 @@
 // anything twice: the first firing sends, and the other two finish what a
 // failed or cut-off firing left.
 //
+// Then it sends each host who chose Once a day one summary of the answers to
+// their events since the last one, the same way (_shared/event-answer-notices.ts).
+//
 // A body that names no mode, or any other mode, is refused with 400 and sends
 // nothing.
 //
@@ -32,6 +35,9 @@ import {
   parseAddress,
   resolveEmailBranding,
 } from "../_shared/branding.ts";
+import { answerEmails } from "../_shared/event-answer-email.ts";
+import { type AnswerNoticesClient, runDailyAnswerNotices } from "../_shared/event-answer-notices.ts";
+import { cycleStart } from "../_shared/event-reminder-due.ts";
 import { noticeExpiry, renderNotice } from "../_shared/event-notice-email.ts";
 import {
   type EventNotice,
@@ -87,21 +93,24 @@ const BRANDING_DEFAULTS = {
 // A firing stops starting work here, inside the edge runtime's 150 s request
 // limit and the 120 s pg_net timeout the job's migration sets, so the caller
 // records the response. What is left waits for the next firing of the cycle.
-const EVENT_BUDGET_MS = 90_000;
+const EVENT_BUDGET_MS = 65_000;
 // The emails that follow a push nobody got stop here.
-const RECEIPT_BUDGET_MS = 100_000;
+const RECEIPT_BUDGET_MS = 72_000;
 // Pushes and their receipts stop here, so a date that settles late in the
 // budget still answers the caller in time.
-const PUSH_DEADLINE_MS = 110_000;
+const PUSH_DEADLINE_MS = 80_000;
 // Expo writes most receipts within seconds of the push.
 const RECEIPT_WAIT_MS = 15_000;
+// The summary for hosts has the rest of the firing to itself, so a church with
+// many reminders can't hold it up. It stops claiming hosts first, then pushing.
+const SUMMARY_BUDGET_MS = 95_000;
+const SUMMARY_PUSH_DEADLINE_MS = 110_000;
 // Resend allows 10 requests a second per team.
 const SEND_SPACING_MS = 110;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runDates(supabase: ServiceClient, orgs: Org[]) {
-  const startedAt = Date.now();
+async function runDates(supabase: ServiceClient, orgs: Org[], startedAt: number) {
   const elapsed = () => Date.now() - startedAt;
   let lastSendAt = 0;
   const gate: QuotaGate = { reached: false };
@@ -168,6 +177,27 @@ async function runDates(supabase: ServiceClient, orgs: Org[]) {
   return { ...run, pushes: pusher.totals };
 }
 
+async function runSummaries(supabase: ServiceClient, orgs: Org[], startedAt: number) {
+  const elapsed = () => Date.now() - startedAt;
+  const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+    accessToken: EXPO_ACCESS_TOKEN,
+    remainingMs: () => SUMMARY_PUSH_DEADLINE_MS - elapsed(),
+  });
+  const now = new Date(startedAt);
+  const run = await runDailyAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
+    now,
+    before: cycleStart(now),
+    pusher,
+    remainingMs: () => SUMMARY_BUDGET_MS - elapsed(),
+    siteUrl: SITE_URL,
+    email: (org) => answerEmails(org, BRANDING_DEFAULTS),
+  });
+  const wait = Math.min(RECEIPT_WAIT_MS, SUMMARY_BUDGET_MS - elapsed());
+  if (pusher.totals.sent > 0 && wait > 0) await sleep(wait);
+  await run.settleLate(await pusher.finish());
+  return { ...run.summary, pushes: pusher.totals };
+}
+
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 Deno.serve(serviceKeyCallerOnly(async (req) => {
@@ -180,6 +210,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
   }
 
   try {
+    const startedAt = Date.now();
     const supabase = createServiceClient();
     // Cast: structurally checking the full SupabaseClient against OrgListClient
     // trips TS2589 (excessively deep instantiation) on current supabase-js.
@@ -187,11 +218,13 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
     // assignment still trips TS2589, so the pin does not remove this cast.
     const orgs = await listActiveOrgs(supabase as unknown as OrgListClient);
 
-    const run = await runDates(supabase, orgs);
+    const run = await runDates(supabase, orgs, startedAt);
+    const summaries = await runSummaries(supabase, orgs, startedAt);
     // One line at most, and none for a firing that did nothing.
     // A receipt error is only known after finish(), so it is not in failedItems.
-    const pushesFailed = run.pushes.failed > 0 || run.pushes.unknown > 0;
-    if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
+    const pushesFailed = [run.pushes, summaries.pushes].some((p) => p.failed > 0 || p.unknown > 0);
+    const summariesFailed = summaries.failed.length > 0 || summaries.failedItems.length > 0;
+    if (summaries.notices > 0 || summariesFailed || run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
       logInfo("dates run", {
         route: "send-event-reminders",
         ids: {
@@ -204,6 +237,11 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
           phonesForgotten: run.pushes.forgotten,
           orgsFailed: run.failed.length,
           eventsFailed: run.failedItems.length,
+          summaries: summaries.notices,
+          summaryEmailsQueued: summaries.emailsQueued,
+          summariesPushed: summaries.pushes.sent,
+          summaryOrgsFailed: summaries.failed.length,
+          summariesFailed: summaries.failedItems.length,
           stoppedAtTimeBudget: Number(run.budgetExhausted),
           stoppedAtRateLimit: Number(run.rateLimited),
         },
@@ -211,8 +249,8 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
     }
     // Running out of time or being rate limited is not a failure: the next
     // firing of the cycle picks up what is left through the sent record.
-    return new Response(JSON.stringify({ mode: "dates", ...run }), {
-      status: run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed ? 500 : 200,
+    return new Response(JSON.stringify({ mode: "dates", ...run, summaries }), {
+      status: run.failed.length > 0 || run.failedItems.length > 0 || summariesFailed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {

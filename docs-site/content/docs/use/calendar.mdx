@@ -37,7 +37,7 @@ On the calendar for all your groups, the **Showing** row has a button for each g
 
 ## Open an event
 
-Select an event to open its page. On a phone it is one column. On a wide screen it uses the whole width: the event's details, **About this event** and the map with **Are you going?** and **Join online** beside them, then **Who's coming** with **Hosted by** beside it. It shows:
+Select an event to open its page. On a phone it is one column. On a wide screen it uses the whole width: the event's details, **About this event** and the map with **Are you going?** and **Join online** beside them, then **Who's coming** with **Hosted by**, and a host's own **Tell me about answers**, beside it. It shows:
 
 - **Date**, **Time** and **Where**, and a pill such as **Today**, **Tomorrow** or **In 3 days** when the date is within a week.
 - **About this event**, the description.
@@ -46,6 +46,7 @@ Select an event to open its page. On a phone it is one column. On a wide screen 
 - **Join online**, when the event has an online meeting: the meeting ID and passcode, and a button to join. Until the meeting opens, at the time the leader chose before the start, it says when one-tap join opens. While the event runs it shows **Live now**.
 - **Event chat**, when the event has a chat and you're in it, with **Open in the app**. The chat is for the hosts and everyone who answered **Going** or **Maybe**, and you read and write in it in the iPhone app. See [Event chats](/docs/use/messages#event-chats).
 - **Hosted by**, with the name and photo of the person who made the event and of each co-host. A host who hides their details from the directory is named too. A host's name doesn't open their page. An event with no host on record leaves it out.
+- **Tell me about answers**, for the event's hosts only. See [Hear about answers to an event you host](#hear-about-answers-to-an-event-you-host).
 - **Who's coming**, listing the people who answered **Going** and then **Maybe**, and the [waiting list](#join-the-waiting-list) when there is one. A name shows with its suffix, such as Jr., when the person has added one to their profile. The list also names members of the group who [hide their details from the directory](/docs/use/directory#hide-my-details-from-the-directory). A host can hide who's coming from the group; you then see only the numbers, such as "3 going · 2 maybe", and no names. The event's hosts always see everyone's answer. See [Attendee list](/docs/administer/events#attendee-list).
 - **Head count**, when the event asks for it: how many adults and kids are coming. See [Say who else is coming](#say-who-else-is-coming).
 
@@ -214,6 +215,25 @@ The **Stop these emails** link at the end of some serving emails stops serving e
 
 If the email service asks two42 to slow down, the email waits a moment and is sent again, so nobody gets it twice. It can still fail to go out. An email that goes over the day's email limit goes out once the limit resets, if it still applies: not after the event has started or the reply-by date has passed, and not once you've answered a request.
 
+## Hear about answers to an event you host
+
+two42 tells an event's hosts when someone's answer changes: a new answer, a different one or a cleared one. If you host the event, its page has **Tell me about answers**, with three choices:
+
+- **Each answer** tells you within about 5 minutes, such as "Sam Rivers is going on Saturday, March 14 at 7:00 PM." If they change it again before then, you hear only of the latest.
+- **Once a day** sends one summary a day for all your events on this choice, at 15:00 UTC, and nothing on a day with no changes. It starts here.
+- **Off** tells you nothing about this event.
+
+The choice saves at once. It is only for you: each host chooses their own, and nobody else can see yours. A repeating event has one choice for every date. The setting shows while the event asks for RSVPs and has a date still to come, and is hidden while the whole event is cancelled.
+
+It comes to your phone first, and by email only when it can't reach your phone and you turned on **Email** for **Answers to events you host** in [Settings](/docs/use/settings#choose-your-notifications). A line under the choice says how it reaches you now. If both switches are off you get nothing, and your choice is kept for when you turn one on. You then hear only of answers from after that.
+
+Tap the notification, or **Open event** in the email, to open the event on the date it is about. For an answer to every date, that is the next date.
+
+- A notice for each answer names who the answer is for, whoever saved it. One save for several people is one notice, except for someone whose answer is different and someone who [hides their details from the directory](/docs/use/directory#hide-my-details-from-the-directory), who each get their own.
+- The daily notification has only numbers, such as "3 new answers: 2 going, 1 can't go". The daily email lists each person's answer by date, with what it was before and the date's totals.
+- You aren't told about answers you saved yourself. A change to only a note, food needs, the hosts' questions or how many others are coming tells nobody.
+- No notice has anyone's note, food needs or answers to questions in it. Read them on the event's page; see [See notes and answers](/docs/administer/events#see-notes-and-answers).
+
 ## Add one date to your calendar app
 
 On an event's page, or beside an event in **List**, select **Add to calendar** and pick your calendar app. This copies the date once; later changes to the event don't follow it.
@@ -275,7 +295,7 @@ To change a repeating event, open the date and select **Edit event**. Under **Re
 - **Add to calendar** on an event's page opens the iPhone's new-event form, filled in with the date.
 - **Subscribe** offers **All my groups** or one group, and on an event's page **This event**. As on the web, it makes a new link and your earlier subscriptions stop updating.
 - An event's page shows **Event chat** when you're in the event's chat. Tap it to open the chat in **Messages**. See [Event chats](/docs/use/messages#event-chats).
-- An event's page shows **Hosted by**, as on the web.
+- An event's page shows **Hosted by**, as on the web. A host also has **Tell me about answers** there, as [on the web](#hear-about-answers-to-an-event-you-host).
 - Leaders and members with **Manage calendar** add, edit and delete events in the app, and an event's hosts edit their own event. See [Events](/docs/administer/events#in-the-iphone-app).
 
 See [iPhone app](/docs/run/iphone-app#calendar).

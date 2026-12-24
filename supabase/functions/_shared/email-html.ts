@@ -334,6 +334,59 @@ ${button(opts.eventUrl, "Open event", opts.accent)}`,
   };
 }
 
+/** To a host, about one answer or the answers of one save. */
+export function eventAnswerEmail(opts: {
+  orgName: string;
+  accent: string;
+  subject: string;
+  /** The same line as the push. */
+  line: string;
+  eventUrl: string;
+}): RenderedEmail {
+  return {
+    subject: opts.subject,
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.subject)}
+${paragraph(escapeHtml(opts.line))}
+${button(opts.eventUrl, "Open event", opts.accent)}
+${smallPrint("You get this because you host this event. Change it on the event&#39;s page.")}`,
+    ),
+  };
+}
+
+/** To a host, about a day of answers to their events. */
+export function eventAnswerSummaryEmail(opts: {
+  orgName: string;
+  accent: string;
+  subject: string;
+  events: {
+    dates: { heading: string; rows: string[]; totals: string | null; headCounts: string | null }[];
+    eventUrl: string;
+  }[];
+}): RenderedEmail {
+  const sections = opts.events.map(({ dates, eventUrl }) => {
+    const parts = dates.map(({ heading, rows, totals, headCounts }) => {
+      const now = [totals, headCounts].flatMap((line) => (line ? [escapeHtml(line)] : [])).join("<br />");
+      return `<h2 style="${BODY_TEXT}font-weight:600;margin:0 0 8px;">${escapeHtml(heading)}</h2>
+${panel(rows.map(escapeHtml).join("<br />"))}${now ? `\n${paragraph(now)}` : ""}`;
+    });
+    return `${parts.join("\n")}
+<div style="margin:0 0 32px;">${button(eventUrl, "Open event", opts.accent)}</div>`;
+  });
+  return {
+    subject: opts.subject,
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.subject)}
+${sections.join("\n")}
+${smallPrint(opts.events.length === 1
+        ? "You get this because you host this event. Change it on the event&#39;s page."
+        : "You get this because you host these events. Change it on each event&#39;s page.")}`,
+    ),
+  };
+}
+
 export function supperReminderEmail(opts: {
   orgName: string;
   accent: string;
