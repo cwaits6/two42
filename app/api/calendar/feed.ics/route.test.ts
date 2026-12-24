@@ -138,6 +138,8 @@ function errorChain(message: string) {
     select: () => obj,
     eq: () => obj,
     in: () => obj,
+    order: () => obj,
+    range: () => obj,
     then: (resolve: (v: Result) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(terminal).then(resolve, reject),
   };
@@ -201,6 +203,7 @@ function makeServiceClient(opts: {
   extraEvents?: Row[];
   hidingGroups?: string[];
   seriesShares?: boolean;
+  removals?: Row[] | "error";
 }) {
   const predicates: Record<string, Array<[string, unknown]>> = {};
   const record = (table: string) => (filter: [string, unknown]) => {
@@ -265,6 +268,8 @@ function makeServiceClient(opts: {
             : listChain(opts.memberships, record(table));
         case "events":
           return listChain(events, record(table));
+        case "event_removals":
+          return opts.removals === "error" ? errorChain("boom") : listChain(opts.removals ?? [], record(table));
         case "serving_signups":
           return listChain(signups, record(table));
         case "group_settings":
@@ -436,5 +441,42 @@ describe("GET /api/calendar/feed.ics — group boundary", () => {
     expect(body).toContain("Meeting ID: 111 222 3333");
     expect(body).not.toContain("See the event page for the join details");
     expect(moved).toContain("Meeting ID: 111 222 3333");
+  });
+});
+
+describe("GET /api/calendar/feed.ics — cancelled events", () => {
+  const CANCELLED = {
+    event_cancelled_at: "2026-11-03T00:00:00.000Z",
+    event_cancel_shown_until: "2026-12-01T00:00:00.000Z",
+  };
+  const potluck = { ...event("potluck", GROUP_A, "Potluck"), ...CANCELLED };
+  const removal = (over: Row = {}) => ({
+    org_id: ORG,
+    profile_id: OWNER,
+    event_id: "potluck",
+    occurrence_date: null,
+    ...over,
+  });
+
+  async function feedOf(removals?: Row[] | "error") {
+    const { client } = makeServiceClient({ memberships: memberOfAOnly, extraEvents: [potluck], removals });
+    createServiceClient.mockResolvedValue(client);
+    return GET(feedRequest());
+  }
+
+  it("keeps a cancelled event's entry, marked in its title", async () => {
+    const body = await (await feedOf()).text();
+    expect(body).toContain("UID:potluck\r\n");
+    expect(body).toContain("SUMMARY:Group A: Cancelled: Potluck");
+  });
+
+  it("leaves out what the owner removed, and nothing another person or church removed", async () => {
+    expect(await (await feedOf([removal()])).text()).not.toContain("Potluck");
+    const others = [removal({ profile_id: "user-2" }), removal({ org_id: "org-2" })];
+    expect(await (await feedOf(others)).text()).toContain("Cancelled: Potluck");
+  });
+
+  it("fails rather than bring back what the owner removed", async () => {
+    expect((await feedOf("error")).status).toBe(500);
   });
 });

@@ -161,6 +161,8 @@ begin
   -- _question is the short answer by now.
   insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status)
     values (_org, _event, _group, _owner, 'yes');
+  insert into public.event_removals (org_id, event_id, group_id, profile_id)
+    values (_org, _event, _group, _owner);
   insert into public.event_series_food_needs (org_id, event_id, profile_id, food_needs)
     values (_org, _event, _owner, _tag || ' nuts');
   insert into public.event_series_notes (org_id, event_id, profile_id, note)

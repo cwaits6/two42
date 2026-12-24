@@ -1,0 +1,18 @@
+# Cancelling, restoring and removing an event: the menu and the page that do it,
+# Cancelled events, and what marks a cancelled date on the calendar and Home.
+# Exact names: a new .ios or .native file must still run every group.
+events event-cancel|mobile/src/screens/calendar/EventManage.tsx
+events event-cancel|mobile/src/screens/calendar/CancelledCard.tsx
+events event-cancel|mobile/src/screens/calendar/CancelledEvents.tsx
+events event-cancel|mobile/src/screens/calendar/CancelledEvents.test.tsx
+events event-cancel|mobile/src/screens/calendar/cancelOptions.ts
+events event-cancel|mobile/src/screens/calendar/cancelOptions.test.ts
+events event-cancel|mobile/src/screens/calendar/useCancelAction.ts
+events event-cancel|mobile/src/app/(member)/g/[groupId]/calendar/cancelled.tsx
+events event-cancel roles|mobile/src/ui/CancelledLabel.tsx
+events event-cancel roles|mobile/src/shared/cancelled.ts
+events event-cancel roles|mobile/src/shared/cancelledNotices.ts
+events event-cancel roles|mobile/src/data/eventDate.ts
+events event-cancel roles|mobile/src/data/eventDate.test.ts
+events event-cancel roles|mobile/src/data/cancelledEvents*
+events event-cancel roles|mobile/src/demo/cancelledEvents*

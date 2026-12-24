@@ -1,6 +1,8 @@
 import { createEvents, type EventAttributes } from "ics";
 import type { Event } from "@/lib/types";
 import { logError } from "@/lib/log";
+import { CANCELLED_LABEL, type Removal } from "@/lib/events/cancelled";
+import { isCancelledOccurrence, withoutRemoved } from "@/lib/events/cancelledNotices";
 import { hasMeeting, notesWithMeeting, type MeetingDetails } from "@/lib/meetings";
 import { expandUpcomingEvents } from "@/lib/recurrence";
 import { dayKey } from "@/lib/time/zone";
@@ -43,7 +45,7 @@ export function eventToICSAttributes(
 ): EventAttributes {
   const attrs: EventAttributes = {
     uid: opts.uid ?? event.id,
-    title: prefixed(opts.summaryPrefix, event.title),
+    title: prefixed(opts.summaryPrefix, prefixed(isCancelledOccurrence(event) ? CANCELLED_LABEL : undefined, event.title)),
     start: parseDateToArray(event.start_time),
     startInputType: "utc",
     status: "CONFIRMED",
@@ -108,17 +110,20 @@ export interface CalendarEntry {
  * moved dates, and every date of a series. Calendar apps ignore what the app
  * stores about repeating, so each date is written out as its own entry, with
  * a UID per date — one UID per series would collapse them into one.
- * Cancelled exception rows must be passed in: they are what removes a
- * deleted date from its series.
+ * Deleted exception rows must be passed in: they are what removes a
+ * deleted date from its series. A cancelled date keeps its entry and its UID,
+ * so calendar apps change the entry they have, before and after a restore.
  */
 export function calendarEntries(
   events: Event[],
   timeZone: string,
   windowStart: Date,
-  windowEnd: Date
+  windowEnd: Date,
+  /** What the subscription's owner took off their calendar. */
+  removals: readonly Removal[]
 ): CalendarEntry[] {
-  const live = events.filter((e) => e.series_id || !e.is_cancelled);
-  return expandUpcomingEvents(live, timeZone, windowStart, windowEnd)
+  const dates = expandUpcomingEvents(events, timeZone, windowStart, windowEnd, { cancelled: true });
+  return withoutRemoved(dates, removals, timeZone)
     .filter((e) => new Date(e.start_time) <= windowEnd)
     .map((event) => ({
       event,

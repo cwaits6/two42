@@ -18,7 +18,7 @@ const NORA_ID = "b0000000-0000-0000-0000-0000000000f7";
 const NORA = "Nora Newell";
 const TOKEN = "e3".repeat(32);
 const PHONE = { width: 390, height: 844 };
-const { leadsB, oneGroup, twoGroups } = PERSONAS;
+const { householdPrimary, leadsB, oneGroup, twoGroups } = PERSONAS;
 
 const CLEAR_SQL = `
   delete from public.events where id in ('${HOSTED}', '${UNHOSTED}') or series_id = '${HOSTED}';
@@ -76,6 +76,22 @@ const eventUrl = (id: string) => `/g/${GROUP_B}/calendar/${id}`;
 /** The second weekly date, so the first keeps answering the series' own link. */
 const secondDate = () =>
   sql(`select to_char((start_time + interval '7 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from public.events where id = '${HOSTED}'`);
+/** The third weekly date, at the event's own time of day in the church's zone. */
+const thirdDate = () =>
+  sql(`select to_char((((e.start_time at time zone o.timezone) + interval '14 days') at time zone o.timezone) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+       from public.events e join public.organizations o on o.id = e.org_id where e.id = '${HOSTED}'`);
+/** The co-host cancels or restores the third date while someone else has its page open. */
+const asCoHost = (fn: "event_cancel" | "event_restore") =>
+  sql(`begin;
+       select set_config('request.jwt.claims', json_build_object('sub', id, 'role', 'authenticated')::text, true)
+         from public.profiles where email = '${oneGroup.email}';
+       create temp table third on commit drop as
+         select ((e.start_time at time zone o.timezone)::date + 14) as day
+         from public.events e join public.organizations o on o.id = e.org_id where e.id = '${HOSTED}';
+       grant select on third to authenticated;
+       set local role authenticated;
+       select public.${fn}('${HOSTED}', (select day from third));
+       commit;`);
 const editButton = (page: Page) => page.getByRole("button", { name: "Edit event" });
 const hostNames = (page: Page) =>
   page.getByRole("region", { name: "Hosted by" }).getByRole("listitem").locator("span").allTextContents();
@@ -158,6 +174,69 @@ test.describe("the co-host, with no permission", () => {
     await expect(page.getByText("Until 9:30 AM", { exact: true })).toBeVisible();
     await expect(editButton(page)).toBeVisible();
     expect(await hostNames(page)).toEqual([twoGroups.name, oneGroup.name]);
+  });
+});
+
+test.describe("the co-host and a cancel, with no permission", () => {
+  test.use({ persona: "oneGroup", viewport: PHONE });
+
+  test("cancels one date and restores it from Cancelled events", async ({ page }) => {
+    const third = encodeURIComponent(thirdDate());
+    await page.goto(`${eventUrl(HOSTED)}/edit?occurrence=${third}`);
+    await expect(page.getByRole("button", { name: "Cancel event" })).toBeVisible();
+    await page.getByRole("button", { name: "Cancel this date" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel this date" }).click();
+
+    await expect(page.getByRole("heading", { name: "This date is cancelled." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Are you going?" })).toHaveCount(0);
+    await expect(editButton(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete event" })).toHaveCount(0);
+
+    await page.goto(`/g/${GROUP_B}/calendar`);
+    await page.getByRole("button", { name: "Cancelled events" }).click();
+    await expect(page.getByRole("dialog").getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("dialog").getByRole("link", { name: /^Porch potluck/ }).click();
+    await page.getByRole("button", { name: "Restore this date" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Restore this date" }).click();
+    await expect(page.getByRole("heading", { name: "Are you going?" })).toBeVisible();
+    await expect(editButton(page)).toBeVisible();
+    await page.goto(`/g/${GROUP_B}/calendar`);
+    await expect(page.getByRole("button", { name: "Subscribe" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancelled events" })).toHaveCount(0);
+  });
+});
+
+test.describe("a member who doesn't host the event", () => {
+  test.use({ persona: "householdPrimary", viewport: PHONE });
+
+  test("is refused an answer once it is cancelled, can't restore it, and takes it off their own calendar", async ({ page }) => {
+    const url = `${eventUrl(HOSTED)}?occurrence=${encodeURIComponent(thirdDate())}`;
+    await page.goto(url);
+    const going = page.getByRole("button", { name: "Going", exact: true });
+    await expect(going).toBeVisible();
+    asCoHost("event_cancel");
+    await going.click();
+    await expect(page.getByRole("heading", { name: "This date is cancelled." })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
+    expect(sql(`select count(*) from public.rsvps r join public.profiles p on p.id = r.user_id
+                where r.event_id = '${HOSTED}' and p.email = '${householdPrimary.email}'`)).toBe("0");
+
+    const cancelledCards = page.getByText("Cancelled", { exact: true });
+    await page.goto(`/g/${GROUP_B}/calendar`);
+    await expect(cancelledCards).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Cancelled events" })).toHaveCount(0);
+
+    await page.goto(url);
+    await page.getByRole("button", { name: "Remove from my calendar" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(page.getByText("You removed this from your calendar.")).toBeVisible();
+    await page.goto(`/g/${GROUP_B}/calendar`);
+    await expect(page.getByRole("link", { name: /Porch potluck/ }).first()).toBeVisible();
+    await expect(cancelledCards).toHaveCount(0);
+
+    asCoHost("event_restore");
+    await page.goto(url);
+    await expect(going).toBeVisible();
   });
 });
 

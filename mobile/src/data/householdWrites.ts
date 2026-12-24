@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError } from "@/log";
 
+import { memberHeaders } from "./memberHeaders";
 import { ReadError, type WriteResult } from "./backend";
 import type { FamilyMemberRelationship, MemberSearchResult, NewHouseholdPerson, Viewer } from "./types";
 
@@ -28,7 +29,7 @@ export async function callWeb(client: SupabaseClient, path: string, init: Reques
     const response = await fetch(webUrl(path), {
       ...init,
       signal: controller.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: { "Content-Type": "application/json", ...memberHeaders(token) },
     });
     let body: unknown = null;
     try {

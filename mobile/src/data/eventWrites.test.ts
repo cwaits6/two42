@@ -226,7 +226,9 @@ describe("the form's reads", () => {
       ["eq", "id", "e1"],
       ["maybeSingle"],
     ]);
-    expect(EDITABLE_EVENT_COLUMNS.split(/,\s*/)).toEqual(expect.arrayContaining(["show_attendee_list", "chat_enabled"]));
+    expect(EDITABLE_EVENT_COLUMNS.split(/,\s*/)).toEqual(
+      expect.arrayContaining(["show_attendee_list", "chat_enabled", "date_cancelled_at", "cancel_placeholder", "cancel_hidden", "event_cancelled_at", "event_cancel_shown_until"]),
+    );
     const failing = recordingClient({ events: refused });
     await expect(createSupabaseEventWrites(failing.client).eventForEdit(viewer, "g1", "e1")).rejects.toBeInstanceOf(ReadError);
   });

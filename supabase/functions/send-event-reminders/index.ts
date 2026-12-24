@@ -31,13 +31,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2.110.9";
 import { serviceKeyCallerOnly } from "../_shared/caller-auth.ts";
 import {
-  formatFromHeader,
   parseAddress,
   resolveEmailBranding,
 } from "../_shared/branding.ts";
 import { answerEmails } from "../_shared/event-answer-email.ts";
 import { type AnswerNoticesClient, finishAnswerNotices, runDailyAnswerNotices } from "../_shared/event-answer-notices.ts";
-import { noticeExpiry, renderNotice } from "../_shared/event-notice-email.ts";
+import { noticeSend } from "../_shared/event-notice-email.ts";
 import {
   type EventNotice,
   type EventRemindersClient,
@@ -47,7 +46,6 @@ import {
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
-import { eventNoticeIdempotencyKey } from "../_shared/resend.ts";
 import { listActiveOrgs, type Org, type OrgListClient } from "../_shared/orgs.ts";
 import { logError, logInfo } from "../_shared/log.ts";
 
@@ -139,37 +137,11 @@ async function runDates(supabase: ServiceClient, orgs: Org[], startedAt: number)
         org.org_email_domains[0] ?? null,
       );
       return async (notice: EventNotice) => {
-        const email = renderNotice(notice, { siteUrl: SITE_URL, timeZone: org.timezone, branding });
+        const email = noticeSend(notice, { apiKey: RESEND_API_KEY, siteUrl: SITE_URL, timeZone: org.timezone, branding });
         const wait = lastSendAt + SEND_SPACING_MS - Date.now();
         if (wait > 0) await sleep(wait);
         lastSendAt = Date.now();
-        const key = {
-          eventId: notice.date.recordEventId,
-          occurrenceDate: notice.date.occurrenceDate,
-          profileId: notice.profileId,
-        };
-        return await sendOrKeep(supabase as unknown as KeepClient, {
-          orgId: org.id,
-          profileId: notice.profileId,
-          expiresAt: noticeExpiry(notice),
-          event: {
-            eventId: key.eventId,
-            occurrenceDate: key.occurrenceDate,
-            message: notice.message,
-            about: notice.about.map((person) => person.id),
-          },
-          apiKey: RESEND_API_KEY,
-          refId: notice.profileId,
-          idempotencyKey: eventNoticeIdempotencyKey(notice.message, key),
-          // Raw REST call, so the Reply-To field is snake_case `reply_to`.
-          payload: {
-            from: formatFromHeader(branding.orgName, branding.fromAddress),
-            to: notice.email,
-            subject: email.subject,
-            html: email.html,
-            ...(branding.replyTo ? { reply_to: branding.replyTo } : {}),
-          },
-        }, { now: new Date(), gate });
+        return await sendOrKeep(supabase as unknown as KeepClient, email, { now: new Date(), gate });
       };
     },
   });

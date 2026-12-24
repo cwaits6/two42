@@ -10,11 +10,16 @@
 // pushed again. A firing that fails or runs out of time leaves the rest to
 // the next firing of the cycle.
 //
+// A host can cancel a date while its messages go out, so the date is checked
+// again before each email and before each page's push. What a cancel stopped is
+// released: after a restore, a later firing of the same cycle still sends it.
+//
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
 // import so it can be unit tested offline against the structural types.
 
 import { chunk } from "./chunk.ts";
+import { type EventDateOnClient, eventDateIsOn } from "./event-date-on.ts";
 import { noticePushBody, type SilentPerson } from "./event-notice-text.ts";
 import {
   cycleStart,
@@ -94,7 +99,7 @@ interface SettleChain {
 }
 
 /** The narrow slice of the Supabase client this module needs. */
-export interface EventRemindersClient {
+export interface EventRemindersClient extends EventDateOnClient {
   from(table: "events"): { select(columns: string): EventsChain };
   from(table: "group_settings"): { select(columns: string): SettingsChain };
   from(table: "event_reminder_sends"): { update(values: Record<string, unknown>): SettleChain };
@@ -111,6 +116,7 @@ export interface EventRemindersClient {
       _limit: number;
     },
   ): PromiseLike<{ data: NoticeClaimRow[] | null; error: QueryError }>;
+  rpc(...args: Parameters<EventDateOnClient["rpc"]>): ReturnType<EventDateOnClient["rpc"]>;
 }
 
 export interface EventNotice {
@@ -175,7 +181,7 @@ export interface EventRemindersSummary extends ReturnType<typeof summarize> {
 }
 
 const EVENT_SELECT =
-  "id, group_id, title, location, start_time, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, reminder_days_before, is_rsvp_enabled, reply_by";
+  "id, group_id, title, location, start_time, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, date_cancelled_at, cancel_placeholder, reminder_days_before, is_rsvp_enabled, reply_by";
 
 // The database API returns at most this many rows a request.
 const PAGE = 1000;
@@ -307,6 +313,16 @@ export async function runEventReminders(
     return updated;
   }
 
+  /** Whether the date is still on. A check that fails counts as off, so nothing goes unchecked. */
+  async function isOn(orgId: string, date: DueDate, fail: (error: string) => void): Promise<boolean> {
+    try {
+      return await eventDateIsOn(supabase, orgId, date.recordEventId, date.occurrenceDate);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
   /** Mails one message; a sender that throws fails this one only. */
   async function mail(
     send: (notice: EventNotice) => Promise<SendOutcome>,
@@ -358,8 +374,10 @@ export async function runEventReminders(
     const itemFailures: ItemFailure[] = [];
     const send = deps.sender(org);
 
-    /** Handles one page of people, and settles or releases each of them. */
-    async function handle(date: DueDate, page: NoticeClaimRow[], fail: (error: string) => void) {
+    /** Handles one page of people, and settles or releases each of them. False when the date turned out to be off. */
+    async function handle(date: DueDate, page: NoticeClaimRow[], fail: (error: string) => void): Promise<boolean> {
+      let dateOn = true;
+      const stillOn = async () => dateOn && (dateOn = await isOn(org.id, date, fail));
       const settled: string[] = [];
       const released: string[] = [];
       let open: Person[] = page.map((row) => ({
@@ -380,29 +398,37 @@ export async function runEventReminders(
         const gone = new Set<Person>();
         const reached = new Set<Person>();
         if (toPush.length > 0) {
-          let unmarked = false;
-          const marked = await update(
-            org.id, date, { pushed_at: deps.now.toISOString() }, toPush.map((p) => p.row.profile_id),
-            (message) => {
-              unmarked = true;
-              fail(message);
-            },
-            true,
-          );
-          const pushable: Person[] = [];
-          for (const person of toPush) {
-            if (marked.has(person.row.profile_id)) {
-              pushable.push(person);
-              continue;
-            }
-            // Gone with their event or account, unless the write itself failed.
-            gone.add(person);
-            if (unmarked) released.push(person.row.profile_id);
-          }
-
           const clear: string[] = [];
           for (const toggle of ["event_reminders", null] as const) {
-            const people = pushable.filter((p) => (p.messages[0] === "reminder") === (toggle !== null));
+            const wanted = toPush.filter((p) => (p.messages[0] === "reminder") === (toggle !== null));
+            if (wanted.length === 0) continue;
+            // Before the mark: one left behind by a failed clean-up would pass for a push that went.
+            if (!(await stillOn())) {
+              for (const person of wanted) {
+                gone.add(person);
+                released.push(person.row.profile_id);
+              }
+              continue;
+            }
+            let unmarked = false;
+            const marked = await update(
+              org.id, date, { pushed_at: deps.now.toISOString() }, wanted.map((p) => p.row.profile_id),
+              (message) => {
+                unmarked = true;
+                fail(message);
+              },
+              true,
+            );
+            const people: Person[] = [];
+            for (const person of wanted) {
+              if (marked.has(person.row.profile_id)) {
+                people.push(person);
+                continue;
+              }
+              // Gone with their event or account, unless the write itself failed.
+              gone.add(person);
+              if (unmarked) released.push(person.row.profile_id);
+            }
             if (people.length === 0) continue;
             const notices = people.map((p) =>
               eventPushNotice({ date, message: p.messages[0], profileId: p.row.profile_id, about: p.row.about }, org.timezone));
@@ -436,7 +462,7 @@ export async function runEventReminders(
           const id = row.profile_id;
           if (messages.length > 0 && canEmail(row, messages[0])) {
             if (outOfTime()) budgetExhausted = true;
-            if (budgetExhausted || rateLimited) {
+            if (budgetExhausted || rateLimited || !(await stillOn())) {
               released.push(id);
               continue;
             }
@@ -466,6 +492,7 @@ export async function runEventReminders(
       // idempotency key keeps Resend from sending it twice.
       await update(org.id, date, { sent_at: deps.now.toISOString() }, settled, fail);
       await update(org.id, date, { claimed_at: null }, released, fail);
+      return dateOn;
     }
 
     for (const date of dates) {
@@ -480,7 +507,7 @@ export async function runEventReminders(
       for (;;) {
         if (outOfTime()) budgetExhausted = true;
         if (budgetExhausted) break;
-        const { data, error: claimError }: { data: NoticeClaimRow[] | null; error: QueryError } =
+        const claimed: { data: NoticeClaimRow[] | null; error: QueryError } =
           await supabase.rpc("event_notice_claim", {
             _org_id: org.id,
             _event_id: date.recordEventId,
@@ -491,13 +518,14 @@ export async function runEventReminders(
             _after: after,
             _limit: CLAIM_PAGE,
           });
+        const claimError = claimed.error;
         if (claimError) {
           logError("event_notice_claim failed", claimError, { ids: { org: org.id, event: date.recordEventId } });
           fail(`event_notice_claim failed: ${claimError.message}`);
           break;
         }
-        const page = data ?? [];
-        if (page.length > 0) await handle(date, page, fail);
+        const page: NoticeClaimRow[] = claimed.data ?? [];
+        if (page.length > 0 && !(await handle(date, page, fail))) break;
         if (page.length < CLAIM_PAGE) break;
         after = page[page.length - 1].profile_id;
       }
@@ -520,7 +548,7 @@ export async function runEventReminders(
     };
     const message = [pushed.message, ...(pushed.message === "reminder" && row.about.length > 0 ? ["household" as const] : [])]
       .find((m) => canEmail(row, m));
-    if (message && !rateLimited && deps.elapsed() < deps.receiptBudgetMs) {
+    if (message && !rateLimited && deps.elapsed() < deps.receiptBudgetMs && await isOn(org.id, date, fail)) {
       const answer = await mail(deps.sender(org), org.id, date, row, message, fail);
       if (answer === "sent") {
         summary.emailsSent++;

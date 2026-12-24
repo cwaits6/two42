@@ -4,11 +4,13 @@ import { DateTime } from "luxon";
 import type { AuthEvent, AuthPort } from "@/auth/session";
 import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend, WriteResult } from "@/data/backend";
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
+import { eventDate, hasDateToCome } from "@/data/eventDate";
 import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import { hiddenDirectoryRow } from "@/data/hiddenPeople";
 import { NEW_WINDOW_MS, type GroupHomeReads } from "@/data/homeReads";
-import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
+import { occurrencesBetween } from "@/data/eventRange";
 import type { HouseholdMatch } from "@/data/setupWrites";
 import type { PeopleBackend } from "@/data/peopleBackend";
 import type { HouseholdPersonRow } from "@/data/householdMembers";
@@ -33,13 +35,15 @@ import type {
   Viewer,
 } from "@/data/types";
 import type { LeaderEntry } from "@/shared/aboutChanges";
+import { CANCELLED_ANSWER, dateState, isCancelledDate, isRemoved } from "@/shared/cancelled";
+import { cancelledNotices, withoutRemoved } from "@/shared/cancelledNotices";
 import { byLastName, eventRootId } from "@/shared/coHosts";
 import { failureMessage } from "@/shared/errorCopy";
 import { creationActionFor, groupCreationErrorMessage } from "@/shared/groupCreation";
 import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
-import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import { buildExceptionMap, expandOccurrences, shownException } from "@/shared/recurrence";
 import { attendeeLists } from "@/shared/attendees";
 import {
   askedCounts,
@@ -53,7 +57,7 @@ import {
 } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
 import { meetingEndMs } from "@/shared/meetings";
-import { replyOpen } from "@/shared/replies";
+import { replyKey, replyOpen } from "@/shared/replies";
 import { repliesClosed, waitingList, type SpotsRead } from "@/shared/spots";
 import { dayKey } from "@/shared/zone";
 
@@ -81,6 +85,7 @@ import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoChurchSettings } from "./churchSettings";
 import { createDemoGroupSettingsStore } from "./groupSettings";
 import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving";
+import { createDemoCancelledEvents } from "./cancelledEvents";
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoAnswerNotices } from "./answerNotices";
 import { createDemoEventHosts } from "./eventHosts";
@@ -135,7 +140,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
-    is_cancelled: false,
+    ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,
     meeting_passcode: null,
@@ -288,6 +293,7 @@ function seedEvents(): Event[] {
       end_time: daysFromToday(1, "12:00"),
     }),
     ...homeEvents(),
+    ...cancelledEvents(),
   ];
 }
 
@@ -371,6 +377,37 @@ function homeEvents(): Event[] {
       is_rsvp_enabled: false,
       meeting_url: "https://example.zoom.us/j/00000000001",
       meeting_show_on_dashboard: true,
+    }),
+  ];
+}
+
+/** An event the seed's church admin cancelled, and one cancelled date of the weekly meeting three weeks on. */
+function cancelledEvents(): Event[] {
+  const cancelledAt = daysFromToday(-1, "09:00");
+  const date = DateTime.fromISO(nextDate(weekday(3, "19:00")), { zone: ZONE }).plus({ weeks: 3 });
+  return [
+    event({
+      id: "e0000000-0000-0000-0000-000000000010",
+      group_id: GROUP_A,
+      title: "Game Night",
+      description: "Bring a favorite board game.",
+      location: "Fellowship Hall",
+      start_time: daysFromToday(4, "18:30"),
+      end_time: daysFromToday(4, "20:30"),
+      event_cancelled_at: cancelledAt,
+    }),
+    event({
+      id: "e0000000-0000-0000-0000-000000000011",
+      group_id: GROUP_A,
+      title: "Weekly Group Meeting",
+      location: "The Sampleton home",
+      start_time: date.toUTC().toISO()!,
+      end_time: date.plus({ minutes: 90 }).toUTC().toISO()!,
+      series_id: MEETING,
+      series_occurrence_date: date.toUTC().toISO()!,
+      is_cancelled: true,
+      date_cancelled_at: cancelledAt,
+      cancel_placeholder: true,
     }),
   ];
 }
@@ -837,6 +874,12 @@ export function createDemoBackend(): Backend {
         .map((p) => ({ id: p.id, ...named(p.id), avatar_url: photoOf(p.id) }))
         .sort(byLastName),
   });
+  const cancels = createDemoCancelledEvents({
+    events,
+    zone: ZONE,
+    access: (viewer, groupId, eventId) => eventHosts.eventAccess(viewer, groupId, eventId),
+    groupIds: () => groupsOf(me()).map((g) => g.id),
+  });
   const inGroup = (groupId: string) => everyone().filter((p) => groupsOf(p).some((g) => g.id === groupId));
   /** A leader holds every permission; anyone else only those Group settings gave them. */
   const managesWith = (groupId: string, permission: GroupPermission) =>
@@ -1149,6 +1192,7 @@ export function createDemoBackend(): Backend {
 
   /** One answer for each of `ids`, all saved or none, with a Going answer's counts. */
   const saveFor = async (viewer: Viewer, e: Event, chosen: readonly string[], status: RsvpStatus | null, counts?: AnswerCounts): Promise<WriteResult> => {
+    if (cancels.isCancelled(e)) return { ok: false, message: CANCELLED_ANSWER };
     const settings = events.find((row) => row.id === eventRootId(e)) ?? e;
     const date = replyId(e);
     const holder = setKey(viewer.userId);
@@ -1203,7 +1247,7 @@ export function createDemoBackend(): Backend {
       const end = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
       return [
         ...expandOccurrences(e, ZONE, buildExceptionMap(events, ZONE).get(e.id), end, now),
-        ...events.filter((date) => date.series_id === e.id && !date.is_cancelled),
+        ...events.filter((date) => date.series_id === e.id && dateState(date, date.start_time) === "on"),
       ].filter((date) => replyOpen(now, date.start_time, date.end_time));
     },
     dateId: (date) => replyId(date),
@@ -1215,6 +1259,7 @@ export function createDemoBackend(): Backend {
   });
   /** One date's answer from the people it is for; clearing goes back to their answer for every date. */
   const answerDate = async (viewer: Viewer, e: Event, ids: readonly string[], status: RsvpStatus | null, counts?: AnswerCounts): Promise<WriteResult> => {
+    if (cancels.isCancelled(e)) return { ok: false, message: CANCELLED_ANSWER };
     if (status) return saveFor(viewer, e, ids, status, counts);
     const own = ids.filter((id) => !everyDate.isFilled(id, replyId(e)));
     if (own.length === 0) return { ok: true };
@@ -1227,6 +1272,7 @@ export function createDemoBackend(): Backend {
   deletions.onDelete((id) => {
     const home = profileOf(id).family_id;
     everyDate.remove(id, home ?? id);
+    cancels.forget(id);
     state.deletedAccounts.add(id);
     for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
     replies.delete(id);
@@ -1477,7 +1523,8 @@ export function createDemoBackend(): Backend {
     }),
     ...createDemoWebSignIn(),
     ...announcementResponses,
-    ...createDemoEventWrites(events, eventMakers, eventAnswers),
+    ...createDemoEventWrites(events, eventMakers, eventAnswers, ZONE),
+    ...cancels.backend,
     ...eventHosts,
     ...answerNotices,
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
@@ -1741,35 +1788,41 @@ export function createDemoBackend(): Backend {
       return { ok: true };
     },
 
-    async upcomingEvents(_viewer, groupId, endedGraceMs) {
+    async upcomingEvents(viewer, groupId, endedGraceMs) {
       const end = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000);
-      return currentAndUpcomingEvents(
+      const dates = currentAndUpcomingEvents(
         events.filter((e) => e.group_id === groupId),
         ZONE,
         new Date(),
         end,
         endedGraceMs,
+        { cancelled: true },
       );
+      return withoutRemoved(dates, cancels.removals(viewer), ZONE);
+    },
+
+    async homeDates(viewer, groupId, endedGraceMs) {
+      const now = new Date();
+      const rows = events.filter((e) => e.group_id === groupId);
+      return {
+        events: currentAndUpcomingEvents(rows, ZONE, now, new Date(now.getTime() + 120 * 24 * 60 * 60 * 1000), endedGraceMs),
+        notices: cancelledNotices(rows, cancels.removals(viewer), { now, timeZone: ZONE }),
+      };
     },
 
     async event(viewer, groupId, eventId, occurrence) {
       const anchor = events.find((e) => e.group_id === groupId && e.id === eventId);
-      if (!anchor) return null;
+      if (!anchor || dateState(anchor, anchor.start_time) === "deleted") return null;
       const now = new Date();
-      const span = occurrenceWindow(occurrence, now);
-      const editedOn = new Map(
-        events.flatMap((e) => (e.series_id === anchor.id && e.series_occurrence_date ? [[dayKey(e.series_occurrence_date, ZONE), e] as const] : [])),
-      );
-      const cancelledDays = new Set([...editedOn].flatMap(([day, e]) => (e.is_cancelled ? [day] : [])));
-      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, cancelledDays, span.to, span.from) : [anchor];
-      const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
-      // A date edited on its own is its own row, shown in place of the series date.
-      const showing = (d: Event) => (anchor.recurrence_frequency && editedOn.get(dayKey(d.start_time, ZONE))) || d;
-      const date = wanted
-        ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
-        : (dates.find((d) => new Date(showing(d).start_time) >= now) ?? anchor);
-      if (!date) return null;
-      const shown = showing(date);
+      const root = events.find((e) => e.id === eventRootId(anchor)) ?? anchor;
+      const edited = events.filter((e) => e.series_id === root.id);
+      const shown = anchor.series_id
+        ? shownException(anchor, root)
+        : anchor.recurrence_frequency
+          ? eventDate(anchor, edited, occurrence, ZONE, now)
+          : anchor;
+      if (!shown) return null;
+      const state = dateState(shown, shown.start_time);
       // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
       // its answers are asked for.
       const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;
@@ -1836,10 +1889,10 @@ export function createDemoBackend(): Backend {
               }
             : null,
           mine,
-          spots: await spotsFor(viewer, [series ?? anchor]),
+          spots: await spotsFor(viewer, [root]),
           fromSeriesIds: open ? householdIn(groupId, viewer.userId).filter((id) => everyDate.isFilled(id, replyId(shown))) : [],
-          ...(open && (series ?? anchor).recurrence_frequency && (series ?? anchor).is_rsvp_enabled
-            ? { everyDate: everyDate.saved(viewer, series ?? anchor, supperNote(viewer.userId)) }
+          ...(open && root.recurrence_frequency && root.is_rsvp_enabled && !root.event_cancelled_at
+            ? { everyDate: everyDate.saved(viewer, root, supperNote(viewer.userId)) }
             : {}),
           waitingIds: [...waiting.keys()].filter((id) => setKey(id) === setKey(viewer.userId)),
           waiting: namesHidden
@@ -1868,6 +1921,8 @@ export function createDemoBackend(): Backend {
         },
         hosts: await eventHosts.eventHosts(viewer, groupId, eventRootId(dated)),
         access,
+        hasDateToCome: hasDateToCome(root, edited, ZONE, now),
+        removed: isCancelledDate(state) && isRemoved(cancels.removals(viewer), replyKey(shown, ZONE), state),
       };
     },
 
@@ -1903,11 +1958,12 @@ export function createDemoBackend(): Backend {
       if (!root?.recurrence_frequency || profileIds.length === 0 || profileIds.some((id) => id !== viewer.userId && !offered.includes(id))) {
         return { ok: false, message: "Couldn't save your reply. Try again." };
       }
+      if (root.event_cancelled_at) return { ok: false, message: CANCELLED_ANSWER };
       return everyDate.set(viewer, root, profileIds, status, form);
     },
 
     async everyDateAnswers(viewer, dates) {
-      return everyDate.read(viewer, events.filter((e) => dates.some((date) => eventRootId(date) === e.id)));
+      return everyDate.read(viewer, events.filter((e) => !e.event_cancelled_at && dates.some((date) => eventRootId(date) === e.id)));
     },
 
     async formEventIds(_viewer, groupIds) {
@@ -2081,12 +2137,13 @@ export function createDemoBackend(): Backend {
       return { ok: true };
     },
 
-    async eventsBetween(_viewer, groupId, from, to) {
+    async eventsBetween(viewer, groupId, from, to) {
       return occurrencesBetween(
         events.filter((e) => e.group_id === groupId),
         ZONE,
         from,
         to,
+        cancels.removals(viewer),
       );
     },
 
@@ -2336,6 +2393,7 @@ export function createDemoBackend(): Backend {
       const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
       return {
         events: events.filter((e) => e.group_id === groupId),
+        removals: cancels.removals(viewer),
         rsvps: replyRows(viewer.userId),
         formEventIds: formEventIds([groupId]),
         spots: await spotsFor(viewer, events.filter((e) => e.group_id === groupId && !e.series_id)),

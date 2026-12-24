@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import type { CancelledDateRow, DateOnlyRow, EventUpdate, NewEvent } from "@/screens/calendar/eventFormRows";
+import { cancelRefusal } from "@/shared/cancelled";
 import { groupSharing, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
 import { GROUP_REMINDERS_DEFAULT, type GroupReminders } from "@/shared/eventReminders";
@@ -9,6 +10,7 @@ import { GROUP_DEFAULT_COLOR } from "@/shared/groups";
 import { DELETE_QUESTION_FAILED, QUESTION_COLUMNS, questionArgs, questionsFrom, questionsStale, type EventQuestion, type QuestionRow } from "@/shared/questions";
 
 import { ReadError, type WriteResult } from "./backend";
+import { cancelledSaveLine } from "./cancelledEvents";
 import type { EditableEvent } from "./eventColumns";
 import type { Viewer } from "./types";
 
@@ -16,7 +18,7 @@ const ROUTE = "/g/[groupId]/calendar";
 const EDIT_ROUTE = "/g/[groupId]/calendar/[id]/edit";
 
 export const EDITABLE_EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, chat_enabled, spot_limit, reply_by, calendar_meeting_details, calendar_event_notes, calendar_event_location";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, date_cancelled_at, cancel_placeholder, cancel_hidden, event_cancelled_at, event_cancel_shown_until, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, chat_enabled, spot_limit, reply_by, calendar_meeting_details, calendar_event_notes, calendar_event_location";
 
 /** What Add event and Edit event read of the group's settings; `sharing` is null when they couldn't be read. */
 export type EventFormSettings = { sharing: CalendarSharing | null; reminders: GroupReminders };
@@ -70,7 +72,8 @@ const landed = (written: Written) => !written.error && Array.isArray(written.dat
 
 function refused(written: Written, step: string, action: string, ids?: Record<string, string>): { ok: false; message: string } {
   logError("Event write failed", written.error ?? { code: "no_rows" }, { route: ROUTE, step, ids });
-  return { ok: false, message: failureMessage(action) };
+  const code = (written.error as { code?: string } | null)?.code;
+  return { ok: false, message: cancelRefusal(code) ?? failureMessage(action) };
 }
 
 export async function readEventFormSettings(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<EventFormSettings> {
@@ -220,7 +223,10 @@ export async function saveEvent(
     .eq("id", eventId)
     .eq("group_id", groupId)
     .select("id");
-  return landed(written) ? { ok: true } : refused(written, "events", "save the event", { event: eventId });
+  if (landed(written)) return { ok: true };
+  const failure = refused(written, "events", "save the event", { event: eventId });
+  const cancelled = written.error ? null : await cancelledSaveLine(client, viewer, groupId, eventId);
+  return cancelled ? { ok: false, message: cancelled } : failure;
 }
 
 export async function saveEventDate(client: SupabaseClient, viewer: Viewer, row: DateOnlyRow): Promise<WriteResult> {

@@ -259,7 +259,8 @@ shortcuts that tick permissions and are never stored or keyed on.
 
 An event's hosts are the one arm outside the permissions. The person who made an
 event (the root row's `created_by`) edits it, deletes it and changes its co-hosts
-without `calendar`, and a co-host (`event_hosts`) edits it, both only while they
+without `calendar`, and a co-host (`event_hosts`) edits it, and both
+cancel and restore it (`event_cancel()`, `event_restore()`), both only while they
 are in the group. `can_manage_event()` and `can_delete_event()` hold the rule for
 the `events` write policies, `event_hosts` and the event-image policies, and
 `events_identity_guard()` stops a host from changing who made the event.
@@ -378,7 +379,21 @@ household alone; and `event_series_notes`, `event_series_short_answers`,
 `can_manage_event()`. Clients write none of them: `rsvp_set_every_date()` does,
 for the caller's own household. `event_questions` and
 `event_question_choices` are read by everyone who can see the event and written
-by its hosts. The rest go through a parent too:
+by its hosts. `event_removals`
+(`20261231230000_event_cancel_restore.sql`,
+`supabase/tests/event_cancel_restore_suite.sql`) holds the cancelled events a
+person took off their own calendar. Only that person reads their rows: not the
+event's hosts, a leader or a church admin. Clients write none:
+`event_remove_from_calendar()` adds one and `event_restore()` ends them.
+
+`events` has a second restrictive policy, `"Older apps don't see cancelled
+events"`. A request reads a row of an event cancelled as a whole only when it
+sends `x-two42-cancelled-events: 1`, because an app version that doesn't know the
+mark would show the event as on. **It is not an access rule**: anyone can send
+the header, and the isolation floor and the group rule still decide who reads an
+event. Nothing may rely on it to hide a cancelled event from a person.
+
+The rest go through a parent too:
 `serving_signups`,
 `serving_signup_attendees`, `serving_broadcasts` and
 `serving_team_settings` through `exists (select 1 from teams t where t.id

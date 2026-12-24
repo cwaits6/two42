@@ -121,6 +121,12 @@ function setup() {
       { org_id: ORG, event_id: "e1", profile_id: "ben", food_needs: "Bens every need", event_series_answers: { events: PICNIC } },
       { org_id: OTHER_ORG, event_id: "e3", profile_id: "ada", food_needs: "Other church every need", event_series_answers: { events: PICNIC } },
     ],
+    event_removals: [
+      { org_id: ORG, profile_id: "ada", occurrence_date: "2026-11-08", created_at: "t1", events: PICNIC },
+      { org_id: ORG, profile_id: "ada", occurrence_date: null, created_at: "t2", events: OLD_PICNIC },
+      { org_id: ORG, profile_id: "ben", occurrence_date: "2026-11-15", created_at: "t3", events: PICNIC },
+      { org_id: OTHER_ORG, profile_id: "ada", occurrence_date: "2026-11-22", created_at: "t4", events: PICNIC },
+    ],
     event_answer_choices: [
       { org_id: ORG, event_id: "e1", profile_id: "ada", choice: "each", updated_at: "t", events: PICNIC },
       { org_id: ORG, event_id: "e2", profile_id: "ada", choice: "off", updated_at: "t", events: OLD_PICNIC },
@@ -561,6 +567,15 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     expect(data?.teams[1]).toMatchObject({ team: "Late team" });
   });
 
+  it("lists the cancelled events they removed, with no name for a group they left", async () => {
+    setup();
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.cancelled_events_removed_from_calendar).toEqual([
+      { event: PICNIC.title, date: "2026-11-08", removed_at: "t1" },
+      { event: null, date: null, removed_at: "t2" },
+    ]);
+  });
+
   it("reads no table beyond the ones the sections already read", async () => {
     const { client } = setup();
     const from = vi.spyOn(client, "from");
@@ -578,6 +593,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
       "event_answer_food_needs",
       "event_answer_notes",
       "event_choice_answers",
+      "event_removals",
       "event_series_answers",
       "event_series_choice_answers",
       "event_series_counts",
@@ -720,7 +736,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_answer_choices", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
+  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_answer_choices", "event_removals", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();

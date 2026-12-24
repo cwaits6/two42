@@ -101,6 +101,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
     events: [],
     rsvps: [],
     formEventIds: [],
+    removals: [],
     spotsRead: { spots: [], positions: [], hostedIds: [] },
     lessonCount: 0,
     members: [],
@@ -158,7 +159,7 @@ const signup = (teamId: string, date: string, attendees: string[] = ["someone"])
 
 describe("dateNotices", () => {
   it("names a deleted date and the next one in the church's time zone", () => {
-    const [notice] = dateNotices([SUNDAYS, cancelled(NOV_8)], ctx());
+    const [notice] = dateNotices([SUNDAYS, cancelled(NOV_8)], [], ctx());
     expect(notice).toMatchObject({
       kind: "skipped",
       title: "No Sunday morning on Nov 8",
@@ -175,25 +176,26 @@ describe("dateNotices", () => {
       recurrence_end_mode: "until",
       recurrence_until: "2026-11-08T23:00:00Z",
     });
-    const [notice] = dateNotices([ended, cancelled(NOV_8)], ctx());
+    const [notice] = dateNotices([ended, cancelled(NOV_8)], [], ctx());
     expect(notice.detail).toBeNull();
     expect(notice.href).toBe(`/g/${GROUP}/calendar/sundays`);
   });
 
   it("drops a deleted date that has passed or is more than 7 days away", () => {
     const passed = cancelled("2026-11-01T14:30:00.000Z");
-    expect(dateNotices([SUNDAYS, passed, cancelled(NOV_15)], ctx())).toEqual([]);
+    expect(dateNotices([SUNDAYS, passed, cancelled(NOV_15)], [], ctx())).toEqual([]);
   });
 
   it("says nothing about a deleted moved date whose day still has one", () => {
     const movedOntoNext = event({ ...cancelled(NOV_8), start_time: NOV_15 });
     const nextWeek = ctx({ now: new Date("2026-11-10T12:00:00Z") });
-    expect(dateNotices([SUNDAYS, movedOntoNext], nextWeek)).toEqual([]);
+    expect(dateNotices([SUNDAYS, movedOntoNext], [], nextWeek)).toEqual([]);
   });
 
   it("says where a moved date went", () => {
     const [notice] = dateNotices(
       [SUNDAYS, moved(NOV_8, { location: "Fellowship Hall" })],
+      [],
       ctx(),
     );
     expect(notice).toMatchObject({
@@ -206,48 +208,104 @@ describe("dateNotices", () => {
 
   it("says when a moved date's time changed, and its place as well", () => {
     const later = "2026-11-08T15:30:00.000Z";
-    expect(dateNotices([SUNDAYS, moved(NOV_8, { start_time: later })], ctx())[0].detail).toBe(
+    expect(dateNotices([SUNDAYS, moved(NOV_8, { start_time: later })], [], ctx())[0].detail).toBe(
       "It's at 10:30 AM, not 9:30 AM.",
     );
     expect(
-      dateNotices([SUNDAYS, moved(NOV_8, { start_time: later, location: "Hall" })], ctx())[0].detail,
+      dateNotices([SUNDAYS, moved(NOV_8, { start_time: later, location: "Hall" })], [], ctx())[0].detail,
     ).toBe("It's at 10:30 AM in Hall, not 9:30 AM in Room 204.");
   });
 
   it("names the date when a moved date lands on another day", () => {
     const monday = "2026-11-09T14:30:00.000Z";
-    expect(dateNotices([SUNDAYS, moved(NOV_8, { start_time: monday })], ctx())[0].detail).toBe(
+    expect(dateNotices([SUNDAYS, moved(NOV_8, { start_time: monday })], [], ctx())[0].detail).toBe(
       "It's on Mon, Nov 9 at 9:30 AM, not Sun, Nov 8.",
     );
   });
 
   it("says so when a moved date loses its place", () => {
-    expect(dateNotices([SUNDAYS, moved(NOV_8, { location: null })], ctx())[0].detail).toBe(
+    expect(dateNotices([SUNDAYS, moved(NOV_8, { location: null })], [], ctx())[0].detail).toBe(
       "It's no longer in Room 204.",
     );
   });
 
   it("does not call a title-only edit a move", () => {
-    expect(dateNotices([SUNDAYS, moved(NOV_8, { title: "Harvest Sunday" })], ctx())).toEqual([]);
+    expect(dateNotices([SUNDAYS, moved(NOV_8, { title: "Harvest Sunday" })], [], ctx())).toEqual([]);
   });
 
   it("reads a move's time across the clock change, keeping the series' wall clock", () => {
     // The anchor sits in daylight time; Nov 8 at 9:30 AM New York is in standard time.
-    expect(dateNotices([SUNDAYS, moved(NOV_8, {})], ctx())).toEqual([]);
+    expect(dateNotices([SUNDAYS, moved(NOV_8, {})], [], ctx())).toEqual([]);
   });
 
   it("keeps a moved date on notice while its old date is still ahead, even when the new one is far off", () => {
     const farOff = "2026-12-06T14:30:00.000Z";
-    const notices = dateNotices([SUNDAYS, moved(NOV_8, { start_time: farOff })], ctx());
+    const notices = dateNotices([SUNDAYS, moved(NOV_8, { start_time: farOff })], [], ctx());
     expect(notices).toHaveLength(1);
   });
 
   it("shows a moved date whose new date is in the window but old date is not", () => {
     const notices = dateNotices(
       [SUNDAYS, moved("2026-11-15T14:30:00.000Z", { start_time: "2026-11-05T14:30:00.000Z" })],
+      [],
       ctx(),
     );
     expect(notices).toHaveLength(1);
+  });
+});
+
+describe("cancelled events on Home", () => {
+  const NOTHING_TOLD = { event_cancelled_at: null, event_cancel_shown_until: null };
+  const called = (start: string, over: Partial<Event> = {}) =>
+    cancelled(start, { ...NOTHING_TOLD, date_cancelled_at: "2026-11-02T12:00:00Z", cancel_placeholder: true, ...over });
+  const whole = (e: Event) =>
+    ({ ...e, event_cancelled_at: "2026-11-02T12:00:00Z", event_cancel_shown_until: "2026-11-30T12:00:00Z" }) as Event;
+  const potluck = event({ id: "potluck", title: "Potluck", start_time: "2026-11-05T23:00:00.000Z" });
+
+  it("names a cancelled date and the next one, and opens the cancelled date", () => {
+    const notices = dateNotices([SUNDAYS, called(NOV_8)], [], ctx());
+    expect(notices).toEqual([
+      expect.objectContaining({
+        kind: "cancelled",
+        title: "Sunday morning on Nov 8 is cancelled",
+        detail: "The next one is Sun, Nov 15 at 9:30 AM.",
+      }),
+    ]);
+  });
+
+  it("says it once for a whole event, however many of its dates are this week", () => {
+    const daily = event({ ...SUNDAYS, recurrence_frequency: "daily" });
+    expect(dateNotices([whole(daily)], [], ctx())).toEqual([
+      expect.objectContaining({ title: "Sunday morning is cancelled", detail: "Every date still to come is cancelled." }),
+    ]);
+  });
+
+  it("gives an event with one date no second line", () => {
+    expect(dateNotices([whole(potluck)], [], ctx())).toEqual([
+      expect.objectContaining({ title: "Potluck on Nov 5 is cancelled", detail: null }),
+    ]);
+  });
+
+  it("says nothing about what the reader removed", () => {
+    expect(dateNotices([SUNDAYS, called(NOV_8)], [{ event_id: "sundays", occurrence_date: "2026-11-08" }], ctx())).toEqual([]);
+    expect(dateNotices([whole(potluck)], [{ event_id: "potluck", occurrence_date: null }], ctx())).toEqual([]);
+  });
+
+  it("leaves a removed event off the whole Home", () => {
+    const events = [whole(potluck)];
+    expect(buildGroupHome(reads({ events }), ctx()).notices).toHaveLength(1);
+    const removals = [{ event_id: "potluck", occurrence_date: null }];
+    expect(buildGroupHome(reads({ events, removals }), ctx()).notices).toEqual([]);
+  });
+
+  it("keeps a cancelled event off This week and Starting now", () => {
+    const call = whole(
+      event({ id: "call", start_time: "2026-11-03T14:10:00Z", meeting_url: "https://zoom.us/j/1", meeting_lead_minutes: 15 }),
+    );
+    const home = buildGroupHome(reads({ events: [whole(potluck), call] }), ctx());
+    expect(home.startingNow).toBeNull();
+    expect(home.weekRows).toEqual([]);
+    expect(home.notices).toHaveLength(2);
   });
 });
 

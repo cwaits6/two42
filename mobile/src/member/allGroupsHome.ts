@@ -1,6 +1,8 @@
 import { ReadError, type Backend } from "@/data/backend";
+import type { HomeDates } from "@/data/cancelledEvents";
 import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types";
 import { logError } from "@/log";
+import type { CancelledNotice } from "@/shared/cancelledNotices";
 import { ENDED_GRACE_MS, meetingEndMs } from "@/shared/meetings";
 import { formatEventTime, formatInZone } from "@/shared/zone";
 
@@ -15,15 +17,17 @@ export type GroupCounts = { announcements: number; prayers: number };
 export type AllGroupsHome = {
   /** `counts` is null when either count couldn't be read, so the card never shows a zero it didn't count. */
   cards: { group: GroupMembership; next: Event | null; counts: GroupCounts | null }[];
+  /** Each group's cancelled dates in the next 7 days, soonest first. */
+  notices: InGroup<CancelledNotice>[];
   thisWeek: InGroup<Event>[];
   announcements: InGroup<Announcement>[];
   /** The church lists groups a member may ask to join, which shows Find a group. */
   discoveryOn: boolean;
 };
 
-type GroupReads = { group: GroupMembership; events: Event[]; announcements: Announcement[]; counts?: GroupCounts | null };
+type GroupReads = { group: GroupMembership; announcements: Announcement[]; counts?: GroupCounts | null } & HomeDates;
 
-type HomeBackend = Pick<Backend, "upcomingEvents" | "announcements" | "announcementCounts" | "openPrayerCounts" | "discoveryOn">;
+type HomeBackend = Pick<Backend, "homeDates" | "announcements" | "announcementCounts" | "openPrayerCounts" | "discoveryOn">;
 
 /** How long Home waits on a read it can do without before showing the page without it. */
 export const OPTIONAL_READ_DEADLINE_MS = 4000;
@@ -62,11 +66,11 @@ export async function readAllGroupsHome(
   const [reads, announcementCounts, prayerCounts, discoveryOn] = await Promise.all([
     Promise.all(
       groups.map(async (group) => {
-        const [events, announcements] = await Promise.all([
-          backend.upcomingEvents(viewer, group.groupId, ENDED_GRACE_MS),
+        const [dates, announcements] = await Promise.all([
+          backend.homeDates(viewer, group.groupId, ENDED_GRACE_MS),
           backend.announcements(viewer, group.groupId, NEWEST),
         ]);
-        return { group, events, announcements };
+        return { group, ...dates, announcements };
       }),
     ),
     optional(() => backend.announcementCounts(viewer, groupIds), "announcements"),
@@ -103,7 +107,7 @@ export function nextEvent(events: readonly Event[], now: Date): Event | null {
 }
 
 /**
- * The web's All groups Home: a card per group with its next event, the week's events
+ * The web's All groups Home: a card per group with its next event, the cancelled dates and the week's events
  * across the groups in start order, and the newest announcements across them.
  */
 export function buildAllGroupsHome(reads: readonly GroupReads[], now: Date): Omit<AllGroupsHome, "discoveryOn"> {
@@ -116,6 +120,9 @@ export function buildAllGroupsHome(reads: readonly GroupReads[], now: Date): Omi
     .slice(0, NEWEST);
   return {
     cards: reads.map(({ group, events, counts }) => ({ group, next: nextEvent(events, now), counts: counts ?? null })),
+    notices: reads
+      .flatMap(({ group, notices }) => notices.map((item) => ({ item, group })))
+      .sort((a, b) => a.item.at - b.item.at),
     thisWeek: week,
     announcements,
   };

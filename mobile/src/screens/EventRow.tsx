@@ -1,10 +1,12 @@
 import { StyleSheet, View } from "react-native";
 
 import type { Event } from "@/data/types";
+import { isCancelledOccurrence } from "@/shared/cancelledNotices";
 import { dateTile } from "@/shared/format";
 import { formatEventTime } from "@/shared/zone";
 import { colors, radius, space } from "@/theme/tokens";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
+import { CancelledLabel } from "@/ui/CancelledLabel";
 import { PressableCard } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
@@ -47,6 +49,7 @@ export function EventRow({
         </View>
       ) : null}
       <View style={styles.text}>
+        {isCancelledOccurrence(event) ? <CancelledLabel /> : null}
         <Text variant="bodyStrong">{event.title}</Text>
         <Text variant="callout" color={colors.muted}>
           {groupName ? `${groupName} · ${summary}` : summary}

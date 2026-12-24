@@ -54,6 +54,8 @@ export function useEventSelection(routeGroupId: string, events: readonly Event[]
 
   useEventChanges((change) => {
     const key = selection.selected;
+    // A date whose marks changed stays open, to say that it is cancelled, though the list may drop it.
+    if (change === "marked") return setChanged(null);
     // A date open from another period was never in this list, so its absence says nothing.
     setChanged(key && listed(key) ? { key, change, before: loaded } : null);
   });

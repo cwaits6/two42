@@ -17,6 +17,7 @@ import {
   type SavedDetails,
 } from "@/lib/events/answerDetails";
 import { everyDateArgs, refusedDateLine, type EveryDateStatus, type RefusedDate } from "@/lib/events/everyDate";
+import { spotsRefusal } from "@/lib/events/spots";
 import {
   countErrors,
   countRefusal,
@@ -133,9 +134,11 @@ export function useEveryDate({
       }
       logError("Every-date reply write failed", error, { ids: { event: eventId, member: userId } });
       setStatuses(before);
-      const line = form && (detailsRefusal(error.code) ?? countRefusal(error.code, settings));
+      const line =
+        (form && (detailsRefusal(error.code) ?? countRefusal(error.code, settings))) ||
+        spotsRefusal(error.code, error.details);
       setError(line ?? RSVP_SAVE_FAILED);
-      // What the event asks may have changed since the page was read.
+      // What the event asks, or whether it is on, may have changed since the page was read.
       if (line) router.refresh();
       return false;
     } finally {

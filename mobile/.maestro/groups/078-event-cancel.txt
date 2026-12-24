@@ -1,0 +1,3 @@
+# Cancelling an event and one date of a repeating one, where each is marked, and
+# the way back to restoring it. Only someone who leads the group sees the actions.
+pr|event-cancel-leader|event-cancel.yaml|leader

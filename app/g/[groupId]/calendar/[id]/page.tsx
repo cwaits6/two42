@@ -7,6 +7,7 @@ import { EventAnswer, type EveryDateProps } from "@/components/events/EventAnswe
 import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip } from "./_components/AttendeeStrip";
+import { CancelledEvent } from "./_components/CancelledEvent";
 import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { eventAreas } from "./eventAreas";
 import { AnswerNotices } from "./_components/AnswerNotices";
@@ -17,6 +18,7 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { hasMeeting, notesWithMeeting, type MeetingFields } from "@/lib/meetings";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pencil } from "lucide-react";
 import { groupPath } from "@/lib/groups/active";
@@ -31,6 +33,9 @@ import {
   type HostDetails,
   type SavedDetails,
 } from "@/lib/events/answerDetails";
+import { CANCELLED_LABEL, dateState, isCancelledDate, isRemoved } from "@/lib/events/cancelled";
+import { getCancelledEvents, getRemovals } from "@/lib/events/cancelledEvents";
+import { nextComingDate } from "@/lib/events/comingDates";
 import { everyDateStatuses } from "@/lib/events/everyDate";
 import { getEveryDateSaved } from "@/lib/events/everyDateReads";
 import {
@@ -68,7 +73,7 @@ import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { getEventChatOpen } from "@/lib/messages/web";
-import { seriesHeldOn } from "@/lib/events/seriesDate";
+import { seriesDateOn } from "@/lib/events/seriesDate";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
@@ -85,13 +90,13 @@ export async function generateMetadata({
   const supabase = await createClient();
   const { data: event } = await supabase
     .from("events")
-    .select("title")
+    .select("title, is_cancelled, date_cancelled_at")
     .eq("id", id)
     .eq("group_id", groupId)
-    .eq("is_cancelled", false)
     .maybeSingle();
 
-  return pageTitle(event?.title ?? "Event", { groupId });
+  const isDeleted = !!event?.is_cancelled && !event.date_cancelled_at;
+  return pageTitle((!isDeleted && event?.title) || "Event", { groupId });
 }
 
 /**
@@ -112,6 +117,9 @@ async function supperFoodNote(supabase: Awaited<ReturnType<typeof createClient>>
   if (error) logError("Failed to load the member's Supper club food note", error, { ids: { event: eventId } });
   return notes?.[0]?.food_notes ?? null;
 }
+
+const occurrenceHref = (groupId: string, eventId: string, start: string) =>
+  groupPath(groupId, `/calendar/${eventId}?occurrence=${encodeURIComponent(start)}`);
 
 // ── MetaCell: a single column in the meta strip ──────────────────────────────
 function MetaCell({
@@ -159,18 +167,22 @@ export default async function EventDetailPage({
   const timeZone = await getOrgTimeZone();
 
   // A cross-group id is not found, never a different status; so is a
-  // cancelled date of a repeating event.
+  // deleted date of a repeating event.
   const { data: eventRaw } = await supabase
     .from("events")
     .select("*")
     .eq("id", id)
     .eq("group_id", group.id)
-    .eq("is_cancelled", false)
     .maybeSingle();
 
   if (!eventRaw) notFound();
 
   const event = eventRaw as Event;
+  if (dateState(event, event.start_time) === "deleted") notFound();
+  // This row goes when its date is restored, so the date is opened by its series, whose link lasts.
+  if (event.cancel_placeholder && event.series_id) {
+    redirect(occurrenceHref(group.id, event.series_id, event.start_time));
+  }
 
   const user = await getOptionalUser();
 
@@ -201,55 +213,90 @@ export default async function EventDetailPage({
 
   // A failed read must not pass for nobody having replied.
   let repliesFailed = false;
+  /** The row that holds this date's cancel, for a date that was never edited on its own. */
+  let cancelledRow: Event | null = null;
 
   // A date edited on its own has its own row and page, which hold its times;
   // its replies stay on the series under its series day. Matched by series
-  // day in the church's zone; the order only picks which of two edited rows
-  // on one day opens. A series link with no date shows the first date, which
-  // may be edited too.
+  // day in the church's zone; the order puts a date that is on before a
+  // cancelled one, and that before a deleted one. A series link with no date
+  // shows the first date, which may be edited too, or once the whole event is
+  // cancelled its next one, which can say so.
   if (event.recurrence_frequency && !event.series_id) {
     const day = dayKey(displayStartTime, timeZone);
     const { data: edited, error: editedError } = await fetchAll((from, to) =>
       supabase
         .from("events")
-        .select("id, series_occurrence_date, is_cancelled")
+        .select("*")
         .eq("series_id", event.id)
         .eq("group_id", group.id)
+        .order("is_cancelled")
+        .order("date_cancelled_at", { nullsFirst: false })
         .order("created_at")
         .order("id")
         .range(from, to),
     );
-    const match = (edited ?? []).find(
-      (e) => !e.is_cancelled && e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day,
-    );
-    if (match) {
+    if (editedError) {
+      logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
+      // These rows say whether the date is on, so without them it can't be shown as on.
+      return (
+        <PageContainer size="wide">
+          <PageHeader
+            title={event.title}
+            subtitle={group.name}
+            backHref={groupPath(group.id, "/calendar")}
+            backLabel="Back to Calendar"
+          />
+          <ErrorState thing="the event" />
+        </PageContainer>
+      );
+    }
+    const rows = (edited ?? []) as Event[];
+    if (!occurrence && event.event_cancelled_at) {
+      const next = nextComingDate([event, ...rows], timeZone);
+      if (next) redirect(next.series_id ? groupPath(group.id, `/calendar/${next.id}`) : occurrenceHref(group.id, event.id, next.start_time));
+    }
+    const match = rows.find((e) => e.series_occurrence_date && dayKey(e.series_occurrence_date, timeZone) === day);
+    if (match?.cancel_placeholder) {
+      cancelledRow = match;
+      displayStartTime = match.start_time;
+      displayEndTime = match.end_time;
+    } else if (match && dateState(match, match.start_time) === "deleted") {
+      if (dateAsked) notFound();
+      // The event's own page still opens when its first date is deleted, but a link must not answer that date.
+      linkReply = null;
+    } else if (match) {
       const page = groupPath(group.id, `/calendar/${match.id}`);
       const replied = linkReply ? answerLink(page, linkReply) : page;
       const href = linkFor.length > 0 ? answerForLink(replied, linkFor) : replied;
       redirect(goingPicked ? withGoingPicked(href) : everyDatePicked ? withEveryDatePicked(href) : href);
     }
-    if (editedError) {
-      logError("Failed to load the series' edited dates", editedError, { ids: { event: id } });
-      repliesFailed = event.is_rsvp_enabled;
-    } else {
-      const cancelledDays = new Set(
-        (edited ?? []).flatMap((e) =>
-          e.is_cancelled && e.series_occurrence_date ? [dayKey(e.series_occurrence_date, timeZone)] : [],
-        ),
-      );
-      if (!seriesHeldOn(event, displayStartTime, timeZone, cancelledDays)) {
+    if (!match) {
+      const date = seriesDateOn(event, displayStartTime, timeZone);
+      if (date) {
+        // A link keeps the time it was made with; the event may have moved since.
+        displayStartTime = date.start_time;
+        displayEndTime = date.end_time;
+      } else {
         if (dateAsked) notFound();
-        // The series' own page still opens when its first date is cancelled, but a link must not answer that date.
         linkReply = null;
       }
     }
   }
 
+  const state = dateState(
+    cancelledRow ? { ...event, is_cancelled: true, date_cancelled_at: cancelledRow.date_cancelled_at } : event,
+    displayStartTime,
+  );
+  const isCancelled = isCancelledDate(state);
+
   // The event row came through RLS, so its org_id is the caller's own.
-  const [access, hosts, inChat] = await Promise.all([
+  const [access, hosts, inChat, removals, restorable] = await Promise.all([
     getEventAccess(group, event.id),
     getEventHosts(group, event),
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
+    isCancelled ? getRemovals() : [],
+    isCancelled ? getCancelledEvents(group.id) : [],
   ]);
   const canManage = access !== "failed" && access.canManage;
   const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;
@@ -262,7 +309,8 @@ export default async function EventDetailPage({
   let showNames = event.show_attendee_list;
   let asksFoodNeeds = event.ask_food_needs;
   // Every date is answered for the series, so the series must ask for RSVPs too.
-  let answersEveryDate = !!event.recurrence_frequency && event.is_rsvp_enabled;
+  // While the whole event is cancelled it takes none, on a date that had started too.
+  let answersEveryDate = !!event.recurrence_frequency && event.is_rsvp_enabled && !event.event_cancelled_at;
   if (event.series_id) {
     const { data: series, error: seriesError } = await supabase
       .from("events")
@@ -278,7 +326,7 @@ export default async function EventDetailPage({
       spotSettings = { ...series, id: event.series_id, is_rsvp_enabled: event.is_rsvp_enabled };
       showNames = series.show_attendee_list;
       asksFoodNeeds = series.ask_food_needs;
-      answersEveryDate = !!series.recurrence_frequency && series.is_rsvp_enabled;
+      answersEveryDate = !!series.recurrence_frequency && series.is_rsvp_enabled && !event.event_cancelled_at;
     } else {
       logError("Failed to load the date's series", seriesError ?? { code: "no_rows" }, { ids: { event: id } });
       repliesFailed = event.is_rsvp_enabled;
@@ -290,7 +338,7 @@ export default async function EventDetailPage({
   // row that can answer it; repliesForDate() keeps one per person.
   const now = new Date();
   const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
-  const takesReplies = event.is_rsvp_enabled && !!user && replyOpen(now, displayStartTime, displayEndTime);
+  const takesReplies = event.is_rsvp_enabled && !!user && !isCancelled && replyOpen(now, displayStartTime, displayEndTime);
   // Who the member can answer for, themselves included, and what each has answered.
   let household: HouseholdPerson[] = [];
   let householdStatuses: HeldStatuses = {};
@@ -651,12 +699,13 @@ export default async function EventDetailPage({
     Date.parse(dayKey(displayStartTime, timeZone)) - Date.parse(dayKey(new Date().toISOString(), timeZone));
   const diffDays = Math.round(diffMs / 86400000);
   let upcomingLabel: string | null = null;
-  if (diffDays === 0) upcomingLabel = "Today";
+  if (isCancelled) upcomingLabel = null;
+  else if (diffDays === 0) upcomingLabel = "Today";
   else if (diffDays === 1) upcomingLabel = "Tomorrow";
   else if (diffDays > 1 && diffDays <= 7) upcomingLabel = `In ${diffDays} days`;
 
   const recordingsHref = hasLectures ? lecturesHref : null;
-  const joinBlock = meeting && (
+  const joinBlock = meeting && !isCancelled && (
     <JoinMeetingBlock
       meetingUrl={meeting.meeting_url}
       meetingId={meeting.meeting_id}
@@ -670,6 +719,34 @@ export default async function EventDetailPage({
   );
   const showRsvp = takesReplies && !repliesFailed;
 
+  const repeats = !!event.series_id || !!event.recurrence_frequency;
+  const target = state === "date_cancelled" ? "date" : repeats ? "series" : "event";
+  const cancelledBlock = isCancelled && (
+    <CancelledEvent
+      subject={{ eventId: key.eventId, date: key.date, target }}
+      // A list that couldn't be read leaves a host the action, and the database decides.
+      canRestore={
+        restorable === null
+          ? canManage
+          : restorable.some(
+              (r) => r.event_id === key.eventId && (target === "date" ? r.occurrence_date === key.date && !r.is_every_date : true),
+            )
+      }
+      deleting={
+        access !== "failed" && access.canDelete
+          ? {
+              groupId: group.id,
+              event,
+              occurrenceISO: occurrence || cancelledRow ? displayStartTime : null,
+              cancelledRowId: cancelledRow?.id ?? null,
+              timeZone,
+            }
+          : null
+      }
+      isRemoved={isRemoved(removals, key, state)}
+    />
+  );
+
   const hostedBy = hosts ? orderedHosts(hosts) : [];
   const hasSide = inChat || !hosts || hostedBy.length > 0 || !!answerNotices;
   const hasReplies =
@@ -677,7 +754,6 @@ export default async function EventDetailPage({
   const layout = eventAreas({
     about: !!event.description,
     map: !!event.location,
-    answer: showRsvp || !!joinBlock,
     side: hasSide,
     replies: hasReplies,
   });
@@ -685,12 +761,23 @@ export default async function EventDetailPage({
   return (
     <PageContainer size="wide">
       <PageHeader
-        title={event.title}
+        title={
+          isCancelled ? (
+            <>
+              {event.title}{" "}
+              <Badge variant="destructive" className="align-middle font-sans text-base tracking-normal">
+                {CANCELLED_LABEL}
+              </Badge>
+            </>
+          ) : (
+            event.title
+          )
+        }
         subtitle={group.name}
         backHref={groupPath(group.id, "/calendar")}
         backLabel="Back to Calendar"
         actions={
-          canManage && (
+          canManage && !isCancelled && !event.event_cancelled_at && (
             <Button variant="outline" nativeButton={false} render={<Link href={editHref} />}>
               <Pencil aria-hidden="true" />
               Edit event
@@ -703,9 +790,9 @@ export default async function EventDetailPage({
       <div className="@container">
         <div
           style={layout}
-          className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_6rem_15rem] @3xl:gap-8 @3xl:[grid-template-areas:var(--areas)] @3xl:[grid-template-rows:var(--rows)]"
+          className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 md:gap-6 md:[grid-template-areas:var(--areas-two)] md:[grid-template-rows:var(--rows)] @3xl:grid-cols-[minmax(0,1fr)_6rem_15rem] @3xl:gap-8 @3xl:[grid-template-areas:var(--areas-three)]"
         >
-          <div className="min-w-0 @3xl:[grid-area:details]">
+          <div className="min-w-0 md:[grid-area:details]">
             {upcomingLabel && (
               <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-brand-bg-light px-3 py-1.5">
                 <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-accent" />
@@ -716,8 +803,8 @@ export default async function EventDetailPage({
             )}
 
             <div
-              className={`grid grid-cols-1 gap-6 border-t border-b border-border py-5 sm:grid-cols-2 ${
-                event.location ? "@xl:grid-cols-3 @3xl:grid-cols-2 @4xl:grid-cols-3" : ""
+              className={`grid grid-cols-1 gap-6 border-t border-b border-border py-5 sm:grid-cols-2 md:grid-cols-1 @3xl:grid-cols-2 ${
+                event.location ? "max-md:@xl:grid-cols-3 @4xl:grid-cols-3" : ""
               }`}
             >
               <MetaCell label="Date" value={shortDate} sub={shortYear} />
@@ -727,7 +814,7 @@ export default async function EventDetailPage({
           </div>
 
           {event.description && (
-            <div className="mt-4 min-w-0 @3xl:mt-0 @3xl:[grid-area:about]">
+            <div className="mt-4 min-w-0 md:mt-0 md:[grid-area:about]">
               <div className="mb-4 flex items-center gap-3">
                 <div aria-hidden="true" className="h-px w-6 bg-brand-accent" />
                 <h2 className="font-sans text-base font-bold uppercase tracking-[2px] text-brand-accent-text">
@@ -740,7 +827,8 @@ export default async function EventDetailPage({
             </div>
           )}
 
-          <div className="mt-6 flex min-w-0 flex-col gap-4 @3xl:mt-0 @3xl:[grid-area:answer]">
+          <div className="mt-6 flex min-w-0 flex-col gap-4 md:mt-0 md:[grid-area:answer]">
+            {cancelledBlock}
             {(showRsvp || joinBlock) && (
               <div className="rounded-2xl bg-primary p-6 text-primary-foreground shadow-lg">
                 {showRsvp && (
@@ -775,22 +863,24 @@ export default async function EventDetailPage({
             )}
 
             <div className="flex flex-wrap items-center gap-3">
-              <AddToCalendarButton
-                instance={`event-detail-${event.id}`}
-                eventTitle={event.title}
-                startTime={displayStartTime}
-                endTime={displayEndTime}
-                location={event.location}
-                description={notesWithMeeting(event.description, meeting)}
-                timeZone={timeZone}
-              />
+              {!isCancelled && (
+                <AddToCalendarButton
+                  instance={`event-detail-${event.id}`}
+                  eventTitle={event.title}
+                  startTime={displayStartTime}
+                  endTime={displayEndTime}
+                  location={event.location}
+                  description={notesWithMeeting(event.description, meeting)}
+                  timeZone={timeZone}
+                />
+              )}
               <SubscribeToEventButton eventId={event.id} />
             </div>
           </div>
 
           {hasSide && (
             <div
-              className={`flex min-w-0 flex-col gap-4 @3xl:[grid-area:side] ${hasReplies ? "" : "@3xl:flex-row @3xl:items-start @3xl:*:flex-1"}`}
+              className={`flex min-w-0 flex-col gap-4 md:[grid-area:side] ${hasReplies ? "" : "md:flex-row md:items-start md:*:flex-1"}`}
             >
               {inChat && <ChatEntry kind="event" id={event.id} className="sm:flex-col sm:items-stretch" />}
               {hosts ? <HostedBy hosts={hostedBy} /> : <ErrorState thing="the hosts" className="py-8" />}
@@ -799,7 +889,7 @@ export default async function EventDetailPage({
           )}
 
           {hasReplies && (
-            <div className="min-w-0 @3xl:[grid-area:replies]">
+            <div className="min-w-0 md:[grid-area:replies]">
               {lists && !repliesFailed ? (
                 <div className="rounded-2xl border border-border bg-card p-6">
                   <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} />
@@ -814,7 +904,7 @@ export default async function EventDetailPage({
           )}
 
           {event.location && (
-            <div className="min-w-0 empty:hidden @3xl:[grid-area:map]">
+            <div className="min-w-0 empty:hidden md:[grid-area:map]">
               <EventMap location={event.location} />
             </div>
           )}

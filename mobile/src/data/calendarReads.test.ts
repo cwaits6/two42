@@ -337,6 +337,50 @@ describe("the events coming up", () => {
   });
 });
 
+/** A row read without these passes for an event that is on, and no type says so. */
+const CANCEL_MARKS = ["date_cancelled_at", "cancel_placeholder", "cancel_hidden", "event_cancelled_at", "event_cancel_shown_until"];
+
+describe("the marks of a cancelled event", () => {
+  const cancelled = { ...event, is_cancelled: true, date_cancelled_at: "2026-01-01T00:00:00Z", cancel_placeholder: true, series_id: "s1" } as Event;
+  const weekly = { ...event, recurrence_frequency: "weekly", recurrence_interval: 1 } as Event;
+  const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: event.start_time } as Event;
+
+  it.each([
+    ["List, and the series its cancelled dates need", 3, { events: [ok([cancelled]), ok([]), ok([])] }, (b: ReturnType<typeof createSupabaseBackend>) => b.upcomingEvents(viewer, "g1")],
+    ["Home", 3, { events: [ok([cancelled]), ok([]), ok([])] }, (b: ReturnType<typeof createSupabaseBackend>) => b.homeDates(viewer, "g1")],
+    // The date, its series and the series' edited dates come before what the page reads of its hosts.
+    ["an event's page", 3, { events: [ok(moved), ok(weekly), ok([moved]), ok(event)] }, (b: ReturnType<typeof createSupabaseBackend>) => b.event(viewer, "g1", "x1", null)],
+  ])("are in every read for %s", async (_, reads, results, run) => {
+    const { client, calls } = recordingClient(results);
+    await run(createSupabaseBackend(client));
+    const read = eventColumns(calls).slice(0, reads);
+    expect(read).toHaveLength(reads);
+    for (const columns of read) expect(columns).toEqual(expect.arrayContaining(CANCEL_MARKS));
+  });
+});
+
+describe("whether a cancelled event still has a date to come", () => {
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const cancelled = { ...event, end_time: null, event_cancelled_at: at(-30), event_cancel_shown_until: null };
+  const comes = async (row: object, ...more: Result[]) => {
+    const { client } = recordingClient({ events: [ok(row), ...more, ok(event)] });
+    return (await createSupabaseBackend(client).event(viewer, "g1", "e1", null))?.hasDateToCome;
+  };
+
+  it("is so until an event with one date starts", async () => {
+    expect(await comes({ ...cancelled, start_time: at(1) })).toBe(true);
+    expect(await comes({ ...cancelled, start_time: at(-0.01) })).toBe(false);
+  });
+
+  it("is so until the last date of a repeating event starts, one moved later included", async () => {
+    const weekly = { ...cancelled, start_time: at(-20), recurrence_frequency: "weekly", recurrence_interval: 1, recurrence_end_mode: "count", recurrence_count: 3 };
+    const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: at(-6), start_time: at(2), end_time: null };
+    expect(await comes({ ...weekly, recurrence_count: 4 }, ok([]))).toBe(true);
+    expect(await comes(weekly, ok([]))).toBe(false);
+    expect(await comes(weekly, ok([moved]))).toBe(true);
+  });
+});
+
 describe("the member's own replies", () => {
   it("are read as the member, in their church, a page at a time until one comes back short", async () => {
     const full = Array.from({ length: 500 }, (_, i) => reply("u1", i % 2 ? "yes" : "no"));

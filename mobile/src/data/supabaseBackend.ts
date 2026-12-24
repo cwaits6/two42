@@ -3,22 +3,27 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { attendeeLists, type AttendeePerson } from "@/shared/attendees";
+import { dateState, isCancelledDate, isRemoved } from "@/shared/cancelled";
+import { cancelledNotices, withoutRemoved } from "@/shared/cancelledNotices";
 import { byLastName, eventRootId } from "@/shared/coHosts";
 import { fetchAll } from "@/shared/fetchAll";
 import { colorOrDefault } from "@/shared/groups";
 import { countArgs, countRefusal, COUNTS_COLUMNS, countsFor, NO_COUNTS, type CountsRow, type HeadCountTotals } from "@/shared/headCounts";
 import { moreDetailsDatabaseError } from "@/shared/moreDetailsForm";
-import { expandOccurrences } from "@/shared/recurrence";
+import { shownException } from "@/shared/recurrence";
 import { everyDateRow, isWaiting, repliesForDate, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, type ReplyRow } from "@/shared/replies";
 import { spotsRefusal, waitingList } from "@/shared/spots";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
+import { memberHeaders } from "./memberHeaders";
 import { aboutCandidates, groupAbout, saveAbout } from "./about";
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
 import { readAnswerDetails, readFormEventIds, saveAnswer } from "./eventDetails";
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
-import { occurrenceWindow, readEventsBetween } from "./eventRange";
+import { createSupabaseCancelledEvents, readRemovals, withCancelledSeries } from "./cancelledEvents";
+import { eventDate, hasDateToCome } from "./eventDate";
+import { readEventsBetween } from "./eventRange";
 import { readListSpots, readSpots } from "./eventSpots";
 import { readEveryDate, readEveryDateSaved, saveEveryDate } from "./everyDate";
 import { createSupabaseChurchHouseholds } from "./churchAdminHouseholds";
@@ -115,7 +120,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_PAGE = 500;
 
 const EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, chat_enabled, spot_limit, reply_by";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, date_cancelled_at, cancel_placeholder, cancel_hidden, event_cancelled_at, event_cancel_shown_until, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, chat_enabled, spot_limit, reply_by";
 
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
@@ -384,6 +389,60 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     };
   }
 
+  /** Every row that can put a date from the lookback to a year ahead, with what the member removed. */
+  async function upcomingRows(viewer: Viewer, groupId: string, endedGraceMs?: number) {
+    const now = new Date();
+    const recentFrom = lookbackStart(now, endedGraceMs).toISOString();
+    const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
+    // Older rows are read apart so a long history can't push upcoming dates past the row limit:
+    // live series anchors, and edited dates whose series date is still ahead. One moved more than a year
+    // ahead is read here too, since its row takes the series date off. A series that ended
+    // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
+    const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
+      const rows: Event[] = [];
+      for (let from = 0; ; from += READ_PAGE) {
+        const { data, error } = await client
+          .from("events")
+          .select(EVENT_COLUMNS)
+          .eq("org_id", viewer.orgId)
+          .eq("group_id", groupId)
+          .or(`start_time.lt.${recentFrom},start_time.gt.${yearAhead.toISOString()}`)
+          .or(
+            `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
+          )
+          .order("start_time")
+          .order("id")
+          .range(from, from + READ_PAGE - 1);
+        if (error) return { data: rows, error };
+        rows.push(...((data ?? []) as Event[]));
+        if (!data || data.length < READ_PAGE) return { data: rows, error: null };
+      }
+    };
+    const readRecent = async (): Promise<{ data: Event[]; error: unknown }> => {
+      const rows: Event[] = [];
+      for (let from = 0; ; from += READ_PAGE) {
+        const { data, error } = await client
+          .from("events")
+          .select(EVENT_COLUMNS)
+          .eq("org_id", viewer.orgId)
+          .eq("group_id", groupId)
+          .gte("start_time", recentFrom)
+          .lte("start_time", yearAhead.toISOString())
+          .order("start_time")
+          .order("id")
+          .range(from, from + READ_PAGE - 1);
+        if (error) return { data: rows, error };
+        rows.push(...((data ?? []) as Event[]));
+        if (!data || data.length < READ_PAGE) return { data: rows, error: null };
+      }
+    };
+    const [recent, older, removals] = await Promise.all([readRecent(), readOlder(), readRemovals(client, viewer)]);
+    const error = recent.error ?? older.error;
+    if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
+    const rows = await withCancelledSeries(client, EVENT_COLUMNS, viewer, groupId, [...older.data, ...recent.data]);
+    return { rows, removals, now, yearAhead };
+  }
+
   // A failed reply read still shows the event, which a reminder tap opens.
   async function repliesOrUnavailable(
     viewer: Viewer,
@@ -540,132 +599,75 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     },
 
     async upcomingEvents(viewer, groupId, endedGraceMs) {
-      const now = new Date();
-      const recentFrom = lookbackStart(now, endedGraceMs).toISOString();
-      const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
-      // Older rows are read apart so a long history can't push upcoming dates past the row limit:
-      // live series anchors, and edited dates whose series date is still ahead. One moved more than a year
-      // ahead is read here too, since its row takes the series date off. A series that ended
-      // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
-      const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
-        const rows: Event[] = [];
-        for (let from = 0; ; from += READ_PAGE) {
-          const { data, error } = await client
-            .from("events")
-            .select(EVENT_COLUMNS)
-            .eq("org_id", viewer.orgId)
-            .eq("group_id", groupId)
-            .or(`start_time.lt.${recentFrom},start_time.gt.${yearAhead.toISOString()}`)
-            .or(
-              `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
-            )
-            .order("start_time")
-            .order("id")
-            .range(from, from + READ_PAGE - 1);
-          if (error) return { data: rows, error };
-          rows.push(...((data ?? []) as Event[]));
-          if (!data || data.length < READ_PAGE) return { data: rows, error: null };
-        }
+      const { rows, removals, now, yearAhead } = await upcomingRows(viewer, groupId, endedGraceMs);
+      const dates = currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead, endedGraceMs, { cancelled: true });
+      return withoutRemoved(dates, removals, viewer.timeZone);
+    },
+
+    async homeDates(viewer, groupId, endedGraceMs) {
+      const { rows, removals, now, yearAhead } = await upcomingRows(viewer, groupId, endedGraceMs);
+      return {
+        events: currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead, endedGraceMs),
+        notices: cancelledNotices(rows, removals, { now, timeZone: viewer.timeZone }),
       };
-      const readRecent = async (): Promise<{ data: Event[]; error: unknown }> => {
-        const rows: Event[] = [];
-        for (let from = 0; ; from += READ_PAGE) {
-          const { data, error } = await client
-            .from("events")
-            .select(EVENT_COLUMNS)
-            .eq("org_id", viewer.orgId)
-            .eq("group_id", groupId)
-            .gte("start_time", recentFrom)
-            .lte("start_time", yearAhead.toISOString())
-            .order("start_time")
-            .order("id")
-            .range(from, from + READ_PAGE - 1);
-          if (error) return { data: rows, error };
-          rows.push(...((data ?? []) as Event[]));
-          if (!data || data.length < READ_PAGE) return { data: rows, error: null };
-        }
-      };
-      const [recent, older] = await Promise.all([readRecent(), readOlder()]);
-      const error = recent.error ?? older.error;
-      if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
-      const rows = [...older.data, ...recent.data];
-      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead, endedGraceMs);
     },
 
     async event(viewer, groupId, eventId, occurrence): Promise<EventDetail | null> {
       const route = "/g/[groupId]/calendar/[id]";
-      const { data, error } = await client
-        .from("events")
-        .select(EVENT_COLUMNS)
-        .eq("org_id", viewer.orgId)
-        .eq("group_id", groupId)
-        .eq("id", eventId)
-        .eq("is_cancelled", false)
-        .maybeSingle();
-      if (error) fail("Event read failed", error, route, "events");
-      if (!data) return null;
-      let event = data as Event;
-
-      if (event.recurrence_frequency) {
-        const now = new Date();
-        // A date edited on its own is its own row; show that row in place of the series date.
-        // A cancelled date's row removes that date from the series.
-        const { data: edited, error: editedError } = await client
+      const now = new Date();
+      const zone = viewer.timeZone;
+      const readRow = async (id: string, what: string): Promise<Event | null> => {
+        const { data, error } = await client
           .from("events")
           .select(EVENT_COLUMNS)
           .eq("org_id", viewer.orgId)
-          .eq("series_id", event.id);
-        if (editedError) fail("Edited event dates read failed", editedError, route, "events");
-        const editedRows = (edited ?? []) as Event[];
-        const cancelledDays = new Set(
-          editedRows
-            .filter((row) => row.is_cancelled && row.series_occurrence_date)
-            .map((row) => dayKey(row.series_occurrence_date!, viewer.timeZone)),
-        );
-        const span = occurrenceWindow(occurrence, now);
-        const dates = expandOccurrences(event, viewer.timeZone, cancelledDays, span.to, span.from);
-        // A date asked for by name is that date or nothing: once cancelled, another date would
-        // take its replies and calendar export.
-        const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
-        const showing = (date: Event) => {
-          const day = dayKey(date.start_time, viewer.timeZone);
-          const replacement = editedRows.find(
-            (row) =>
-              !row.is_cancelled &&
-              row.series_occurrence_date &&
-              dayKey(row.series_occurrence_date, viewer.timeZone) === day,
-          );
-          return replacement ?? date;
-        };
-        // The next date is judged by the time it shows: one moved into the past is over.
-        const shown = wanted
-          ? dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)
-          : (dates.find((date) => new Date(showing(date).start_time) >= now) ?? event);
-        if (!shown) return null;
-        event = showing(shown);
+          .eq("group_id", groupId)
+          .eq("id", id)
+          .maybeSingle();
+        if (error) fail(what, error, route, "events");
+        return (data as Event | null) ?? null;
+      };
+      const asked = await readRow(eventId, "Event read failed");
+      if (!asked || dateState(asked, asked.start_time) === "deleted") return null;
+      const root = asked.series_id ? await readRow(asked.series_id, "Event series read failed") : asked;
+      let edited: Event[] = [];
+      if (root?.recurrence_frequency) {
+        const { data, error } = await client.from("events").select(EVENT_COLUMNS).eq("org_id", viewer.orgId).eq("series_id", root.id);
+        if (error) fail("Edited event dates read failed", error, route, "events");
+        edited = (data ?? []) as Event[];
       }
-
-      // Every date is answered for the series, so the series must ask for RSVPs too.
-      let answersEveryDate = !!event.recurrence_frequency && event.is_rsvp_enabled;
-      if (event.series_id && !event.recurrence_frequency) {
+      const picked =
+        asked.series_id && root
+          ? shownException(asked, root)
+          : asked.recurrence_frequency
+            ? eventDate(asked, edited, occurrence, zone, now)
+            : asked;
+      if (!picked) return null;
+      let event = picked;
+      // Every date is answered for the series, so the series must ask for RSVPs too, and be on.
+      const answersEveryDate = !!root?.recurrence_frequency && root.is_rsvp_enabled && !root.event_cancelled_at;
+      if (event.series_id && root) {
         // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
         // its answers are asked for.
-        const { data: series, error: seriesError } = await client
-          .from("events")
-          .select(
-            "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency, is_rsvp_enabled",
-          )
-          .eq("org_id", viewer.orgId)
-          .eq("id", event.series_id)
-          .maybeSingle();
-        if (seriesError) fail("Event series read failed", seriesError, route, "events");
-        if (series) {
-          // Left off the date itself, which doesn't repeat and says itself whether it asks for RSVPs.
-          const { recurrence_frequency: frequency, is_rsvp_enabled: seriesAsks, ...shared } = series;
-          answersEveryDate = !!frequency && seriesAsks;
-          event = { ...event, ...shared };
-        }
+        event = {
+          ...event,
+          meeting_url: root.meeting_url,
+          meeting_id: root.meeting_id,
+          meeting_passcode: root.meeting_passcode,
+          meeting_show_on_dashboard: root.meeting_show_on_dashboard,
+          meeting_lead_minutes: root.meeting_lead_minutes,
+          show_attendee_list: root.show_attendee_list,
+          ask_head_counts: root.ask_head_counts,
+          allow_others: root.allow_others,
+          others_limit: root.others_limit,
+          ask_childcare: root.ask_childcare,
+          ask_food_needs: root.ask_food_needs,
+          spot_limit: root.spot_limit,
+          reply_by: root.reply_by,
+        };
       }
+      const state = dateState(event, event.start_time);
+      const removals = isCancelledDate(state) ? readRemovals(client, viewer) : [];
 
       const { data: group, error: groupError } = await client
         .from("groups")
@@ -676,12 +678,21 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       // The group name is only the event's label; the event still shows without it.
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
       const accessRead = accessOrNone(event);
-      const [replies, hosts, access] = await Promise.all([
+      const [replies, hosts, access, removed] = await Promise.all([
         repliesOrUnavailable(viewer, groupId, event, accessRead, answersEveryDate),
         hostsOrUnavailable(viewer, groupId, event),
         accessRead,
+        removals,
       ]);
-      return { event, groupName: group?.name ?? "", replies, hosts, access };
+      return {
+        event,
+        groupName: group?.name ?? "",
+        replies,
+        hosts,
+        access,
+        hasDateToCome: hasDateToCome(root ?? event, edited, zone, now),
+        removed: isRemoved(removed, replyKey(event, zone), state),
+      };
     },
 
     async setReply(viewer, event, status): Promise<WriteResult> {
@@ -777,7 +788,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         if (!token) return { ok: false, message: "Sign in again to post your request." };
         const response = await fetch(webUrl(`/g/${groupId}/prayer/requests`), {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...memberHeaders(token) },
           body: JSON.stringify({ body, is_anonymous: anonymous && shareWith !== "prayer_team", share_with: shareWith }),
         });
         // A request the web app does not accept as signed in is redirected to its sign-in page, which fetch
@@ -1033,6 +1044,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseSupper(client),
     ...createSupabaseSupperLeader(client),
     ...createSupabaseEventWrites(client),
+    ...createSupabaseCancelledEvents(client),
     ...createSupabaseEventHosts(client),
     ...createSupabaseAnswerNotices(client),
     ...createSupabaseLinks(client),

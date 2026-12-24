@@ -7,6 +7,7 @@ import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 
+import { memberHeaders } from "./memberHeaders";
 import type { CalendarLinkToken } from "./backend";
 import type { Viewer } from "./types";
 
@@ -31,7 +32,7 @@ export async function requestCalendarToken(client: SupabaseClient): Promise<Cale
     if (!access) return { ok: false, message: refused(401) };
     response = await fetch(webUrl(ROUTE), {
       method: "POST",
-      headers: { Accept: "application/json", Authorization: `Bearer ${access}` },
+      headers: { Accept: "application/json", ...memberHeaders(access) },
     });
   } catch (error) {
     logError("Calendar link request failed", error, { route: ROUTE });

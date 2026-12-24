@@ -8,6 +8,7 @@ import { failureMessage } from "@/shared/errorCopy";
 import { toWallRow, withHiddenAuthor } from "@/shared/prayer";
 import { withHiddenWriter } from "@/shared/prayerComments";
 
+import { memberHeaders } from "./memberHeaders";
 import { ReadError, type CommentPosted, type WriteResult } from "./backend";
 import type { NewPrayerComment, PrayerBoard, PrayerComment, PrayerTeam, PrayerWallRow, Viewer } from "./types";
 
@@ -79,7 +80,7 @@ export async function readPrayerBoard(client: SupabaseClient, groupId: string): 
     const token = await accessToken(client);
     if (!token) throw new ReadError(logError("Prayer requests read without a session", undefined, { route: ROUTE }));
     response = await fetch(webUrl(`/g/${groupId}/prayer/requests`), {
-      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      headers: { Accept: "application/json", ...memberHeaders(token) },
     });
   } catch (error) {
     if (error instanceof ReadError) throw error;
@@ -102,7 +103,7 @@ export async function postPrayerComment(
     if (!token) return { ok: false, message: "Sign in again to post your comment." };
     const response = await fetch(webUrl(`/g/${groupId}/prayer/requests/${requestId}/comments`), {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: { "Content-Type": "application/json", ...memberHeaders(token) },
       body: JSON.stringify(comment),
     });
     const posted: unknown = response.ok ? await response.json().catch(() => null) : null;
@@ -132,7 +133,7 @@ async function sendPrayerWrite(client: SupabaseClient, write: PrayerWrite): Prom
       method: write.method,
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${token}`,
+        ...memberHeaders(token),
         ...(write.body ? { "Content-Type": "application/json" } : {}),
       },
       ...(write.body ? { body: JSON.stringify(write.body) } : {}),

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { AttendeeLists } from "@/lib/events/attendees";
 import type { AnswerNoticesState } from "@/lib/events/answerNotices";
+import type { CancelledEventRow, Removal } from "@/lib/events/cancelled";
 import type { EventHosts } from "@/lib/events/coHosts";
 import { addRecurrenceInterval } from "@/lib/recurrence";
 
@@ -42,6 +43,8 @@ let namesAsked: string[] | null;
 /** What the chat's own read says of the viewer, and what it was asked about. */
 let inChat: boolean;
 let chatAsked: string[];
+let removals: Removal[];
+let restorable: CancelledEventRow[] | null;
 let answerNotices: AnswerNoticesState | null;
 let answerNoticesAsked: unknown[][];
 
@@ -170,6 +173,8 @@ vi.mock("@/lib/events/hosts", () => ({
   getEventAccess: async () => access,
   getEventHosts: async () => hosts,
 }));
+vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => removals, getCancelledEvents: async () => restorable }));
+vi.mock("./_components/CancelledEvent", () => ({ CancelledEvent: function CancelledEvent() { return null; } }));
 vi.mock("@/lib/events/answerNoticesRead", () => ({
   getAnswerNotices: async (...args: unknown[]) => {
     answerNoticesAsked.push(args);
@@ -190,6 +195,9 @@ const { dayKey } = await import("@/lib/time/zone");
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
+const { CancelledEvent } = await import("./_components/CancelledEvent");
+const { SubscribeToEventButton } = await import("@/components/events/SubscribeToEventButton");
+const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock");
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
 const { AnswerNotices } = await import("./_components/AnswerNotices");
 const { HostedBy } = await import("./_components/HostedBy");
@@ -253,6 +261,8 @@ const PERSON = { id: "u2", first_name: "Ruth", last_name: null, preferred_name: 
 beforeEach(() => {
   inChat = false;
   chatAsked = [];
+  removals = [];
+  restorable = [];
   answerNotices = null;
   answerNoticesAsked = [];
   events = { e1: EVENT, s1: SERIES, x1: EDITED };
@@ -586,7 +596,7 @@ describe("EventDetailPage layout", () => {
   const maker = { id: "u2", person: { ...PERSON } };
   const PARTS = [EventAnswer, AddToCalendarButton, ChatEntry, HostedBy, AttendeeStrip, EventMap];
   const areasOf = (elements: ReactElement[]) =>
-    elements.flatMap((e) => (e.props as { style?: Record<string, string> }).style?.["--areas"] ?? [])[0];
+    elements.flatMap((e) => (e.props as { style?: Record<string, string> }).style?.["--areas-three"] ?? [])[0];
 
   beforeEach(() => {
     events.e1 = FULL;
@@ -619,7 +629,7 @@ describe("EventDetailPage layout", () => {
     events.e1 = { ...FULL, location: null };
     expect(areasOf(await render())).toBe('"details answer answer" "about answer answer" "replies replies side"');
     events.e1 = { ...FULL, location: null, description: null, is_rsvp_enabled: false };
-    expect(areasOf(await render())).toBe('"details details details" "answer answer answer" "side side side"');
+    expect(areasOf(await render())).toBe('"details answer answer" "side side side"');
   });
 
   it("gives a host's own setting the side column even with nobody to name and no chat", async () => {
@@ -648,7 +658,7 @@ describe("EventDetailPage reply date", () => {
     edited = { data: [{ id: "x1", series_occurrence_date: SUNDAY }], error: null };
     await expect(render("s1", SUNDAY)).rejects.toThrow("redirect /g/g1/calendar/x1");
     // Each page of the read is ordered the same way.
-    expect(editedOrder.slice(0, 2)).toEqual(["created_at", "id"]);
+    expect(editedOrder.slice(0, 4)).toEqual(["is_cancelled", "date_cancelled_at", "created_at", "id"]);
   });
 
   it("sends a series link with no date to the first date's edited page", async () => {
@@ -685,19 +695,23 @@ describe("EventDetailPage reply date", () => {
     await expect(render("s1", addRecurrenceInterval(SUNDAY, "daily", 1, "America/New_York"))).rejects.toThrow("not found");
   });
 
-  it("shows the replies as unavailable when the series' edited dates can't be read", async () => {
+  it("shows an error, not a date that may be cancelled as on, when the series' edited dates can't be read", async () => {
     edited = { data: null, error: FAILED };
-    const types = (await render("s1", SUNDAY)).map((e) => e.type);
-    expect(types).toContain(ErrorState);
-    expect(types).not.toContain(EventAnswer);
+    for (const is_rsvp_enabled of [true, false]) {
+      events.s1 = { ...SERIES, is_rsvp_enabled };
+      const elements = await render("s1", SUNDAY);
+      const types = elements.map((e) => e.type);
+      expect(elements.find((e) => e.type === ErrorState)?.props).toEqual({ thing: "the event" });
+      for (const gone of [EventAnswer, AttendeeStrip, AddToCalendarButton]) expect(types).not.toContain(gone);
+    }
   });
 
-  it("shows no replies error when that read fails on a series that takes no replies", async () => {
-    events.s1 = { ...SERIES, is_rsvp_enabled: false };
-    edited = { data: null, error: FAILED };
-    const types = (await render("s1", SUNDAY)).map((e) => e.type);
-    expect(types).not.toContain(ErrorState);
-    expect(types).not.toContain(EventAnswer);
+  it("shows a date at the time the event has now, whatever time the link holds", async () => {
+    const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+    events.s1 = { ...SERIES, end_time: later(SERIES_START.toISOString(), 3600000) };
+    const link = later(SUNDAY, -60000);
+    const elements = await render("s1", link);
+    expect(elements.find((e) => e.type === AddToCalendarButton)?.props).toMatchObject({ startTime: SUNDAY, endTime: later(SUNDAY, 3600000) });
   });
 });
 
@@ -1050,5 +1064,110 @@ describe("EventDetailPage spots", () => {
     expect((await props(EventAnswer))!.spots).toMatchObject({ closed: true, isHost: false });
     access = { canManage: true, canDelete: false };
     expect((await props(EventAnswer))!.spots).toMatchObject({ closed: true, isHost: true });
+  });
+});
+
+describe("EventDetailPage of a cancelled event", () => {
+  const DAY = 86400000;
+  const ago = new Date(Date.now() - DAY).toISOString();
+  const WHOLE = { event_cancelled_at: ago, event_cancel_shown_until: new Date(Date.now() + 27 * DAY).toISOString() };
+  const MEETING = { meeting_url: "https://example.com/room", meeting_lead_minutes: 15 };
+  const row = (over: Partial<CancelledEventRow>): CancelledEventRow => ({
+    event_id: "s1", occurrence_date: SUNDAY_DAY, group_id: "g1", title: "Supper", starts_at: SUNDAY, is_every_date: false, ...over,
+  });
+  const cancelled = { is_cancelled: true, date_cancelled_at: ago };
+  const placeholder = { ...EDITED, ...cancelled, start_time: SUNDAY, cancel_placeholder: true };
+  type Block = { subject: object; canRestore: boolean; isRemoved: boolean; deleting: { occurrenceISO: string | null; cancelledRowId: string | null } | null };
+  const blockOf = (elements: ReactElement[]) => elements.find((e) => e.type === CancelledEvent)?.props as Block | undefined;
+  const editOf = (elements: ReactElement[]) => (elements.find((e) => e.type === PageHeader)?.props as { actions: ReactNode }).actions;
+
+  it("keeps who's coming and the subscribe button, and drops the answer, Join, Add to calendar and Edit", async () => {
+    events.e1 = { ...EVENT, ...MEETING, event_cancelled_at: ago };
+    access = { canManage: true, canDelete: true };
+    const elements = await render();
+    const types = elements.map((e) => e.type);
+    expect(types).toEqual(expect.arrayContaining([CancelledEvent, AttendeeStrip, SubscribeToEventButton]));
+    for (const gone of [EventAnswer, JoinMeetingBlock, AddToCalendarButton]) expect(types).not.toContain(gone);
+    expect(editOf(elements)).toBeFalsy();
+  });
+
+  it("shows a member the removal alone, and a host what the database still lets them restore", async () => {
+    events.e1 = { ...EVENT, event_cancelled_at: ago };
+    expect(blockOf(await render())).toMatchObject({ subject: { eventId: "e1", target: "event" }, canRestore: false, deleting: null, isRemoved: false });
+    access = { canManage: true, canDelete: false };
+    restorable = [row({ event_id: "e1", occurrence_date: null })];
+    expect(blockOf(await render())).toMatchObject({ canRestore: true, deleting: null });
+    restorable = [];
+    expect(blockOf(await render())?.canRestore).toBe(false);
+    restorable = null;
+    expect(blockOf(await render())?.canRestore).toBe(true);
+  });
+
+  it("opens one cancelled date by its series, on its own day", async () => {
+    events.x1 = placeholder;
+    edited = { data: [placeholder], error: null };
+    await expect(render("x1")).rejects.toThrow(`redirect /g/g1/calendar/s1?occurrence=${encodeURIComponent(SUNDAY)}`);
+    access = { canManage: true, canDelete: true };
+    restorable = [row({})];
+    expect(blockOf(await render("s1", SUNDAY))).toMatchObject({
+      subject: { eventId: "s1", date: SUNDAY_DAY, target: "date" },
+      canRestore: true,
+      deleting: { occurrenceISO: SUNDAY, cancelledRowId: "x1" },
+    });
+    expect(blockOf(await render("s1", new Date(Date.parse(SUNDAY) + 7 * DAY).toISOString()))).toBeUndefined();
+  });
+
+  it("keeps an edited date on its own page", async () => {
+    events.x1 = { ...EDITED, ...cancelled };
+    expect(blockOf(await render("x1"))?.subject).toEqual({ eventId: "s1", date: SUNDAY_DAY, target: "date" });
+    events.x1 = { ...EDITED, ...cancelled, ...WHOLE };
+    restorable = [row({ is_every_date: true, occurrence_date: "2031-01-01" })];
+    expect(blockOf(await render("x1"))).toMatchObject({ subject: { target: "series" }, canRestore: true });
+  });
+
+  it("says a date after the four weeks is cancelled too", async () => {
+    events.s1 = { ...SERIES, ...WHOLE };
+    expect(blockOf(await render("s1", new Date(Date.parse(SUNDAY) + 10 * 7 * DAY).toISOString()))).toMatchObject({ subject: { target: "series" } });
+  });
+
+  it("leaves a date that started before the cancel as it was, without Edit or every date", async () => {
+    const start = new Date(Date.now() - 2 * 3600000).toISOString();
+    events.s1 = { ...SERIES, start_time: start, end_time: new Date(Date.now() + 3600000).toISOString(), ...WHOLE, event_cancelled_at: new Date(Date.now() - 3600000).toISOString() };
+    access = { canManage: true, canDelete: true };
+    const elements = await render("s1", start);
+    expect(blockOf(elements)).toBeUndefined();
+    expect(elements.find((e) => e.type === EventAnswer)?.props).toMatchObject({ everyDate: null });
+    expect(editOf(elements)).toBeFalsy();
+    await expect(render("s1")).rejects.toThrow("redirect /g/g1/calendar/s1?occurrence=");
+  });
+
+  it("opens the next date from a link that names none, once a first date that was cancelled too has passed", async () => {
+    const first = new Date(Date.now() - 2 * DAY).toISOString();
+    events.s1 = { ...SERIES, start_time: first, ...WHOLE, event_cancelled_at: new Date(Date.now() - 3 * DAY).toISOString() };
+    const next = addRecurrenceInterval(first, "weekly", 1, "America/New_York");
+    await expect(render("s1")).rejects.toThrow(`redirect /g/g1/calendar/s1?occurrence=${encodeURIComponent(next)}`);
+  });
+
+  it("goes by the date's own start, not the time in a link made before the event moved", async () => {
+    // Cancelled an hour before it starts, and the link is from when it started two hours before that.
+    const day = dayKey(new Date(Date.now() - 2 * DAY).toISOString(), "America/New_York");
+    const noon = Date.parse(`${day}T17:00:00.000Z`);
+    events.s1 = { ...SERIES, start_time: new Date(noon).toISOString(), ...WHOLE, event_cancelled_at: new Date(noon - 3600000).toISOString() };
+    expect(blockOf(await render("s1", new Date(noon - 3 * 3600000).toISOString()))).toMatchObject({ subject: { target: "series" } });
+  });
+
+  it("tells someone who removed it, by the event or by the date", async () => {
+    events.x1 = { ...EDITED, ...cancelled };
+    removals = [{ event_id: "s1", occurrence_date: SUNDAY_DAY }];
+    expect(blockOf(await render("x1"))?.isRemoved).toBe(true);
+    removals = [{ event_id: "s1", occurrence_date: "2031-01-01" }];
+    expect(blockOf(await render("x1"))?.isRemoved).toBe(false);
+  });
+
+  it("does not find a deleted date, by its own link or its series'", async () => {
+    events.x1 = { ...EDITED, is_cancelled: true };
+    edited = { data: [events.x1], error: null };
+    await expect(render("x1")).rejects.toThrow("not found");
+    await expect(render("s1", SUNDAY)).rejects.toThrow("not found");
   });
 });

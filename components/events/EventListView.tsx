@@ -16,6 +16,8 @@ import { formatEventDate, formatEventRange, formatInZone } from "@/lib/time/zone
 import { notesWithMeeting, type MeetingDetails } from "@/lib/meetings";
 import type { CalendarGroup } from "@/components/events/EventsPageClient";
 import { everyDateStatuses } from "@/lib/events/everyDate";
+import { CANCELLED_LABEL } from "@/lib/events/cancelled";
+import { isCancelledOccurrence } from "@/lib/events/cancelledNotices";
 import type { EveryDateRead } from "@/lib/events/everyDateReads";
 import { opensForm, withEveryDatePicked, withGoingPicked } from "@/lib/events/questions";
 import { everyDateRow, isWaiting, replyFor, replyKey, type ReplyRow } from "@/lib/events/replies";
@@ -114,7 +116,8 @@ export function EventListView({
             ? `?occurrence=${encodeURIComponent(event.start_time)}`
             : "";
           const viewHref = groupPath(event.group_id, `/calendar/${event.id}${occurrenceParam}`);
-          const key = event.is_rsvp_enabled ? replyKey(event, timeZone) : null;
+          const isCancelled = isCancelledOccurrence(event);
+          const key = event.is_rsvp_enabled && !isCancelled ? replyKey(event, timeZone) : null;
           const editHref = groupPath(event.group_id, `/calendar/${event.id}/edit${occurrenceParam}`);
           const series = event.series_id ? (seriesById.get(event.series_id) ?? event) : event;
           const everyDate =
@@ -158,6 +161,11 @@ export function EventListView({
                         >
                           {event.title}
                         </Link>
+                        {isCancelled && (
+                          <Badge variant="destructive" className="text-base">
+                            {CANCELLED_LABEL}
+                          </Badge>
+                        )}
                         {showGroupName && group && (
                           <Badge
                             variant="secondary"
@@ -200,7 +208,7 @@ export function EventListView({
                       >
                         View
                       </Button>
-                      {group?.canManage && (
+                      {group?.canManage && !isCancelled && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -211,17 +219,19 @@ export function EventListView({
                           Edit
                         </Button>
                       )}
-                      <div className="relative z-10 overflow-visible">
-                        <AddToCalendarButton
-                          instance={`event-list-${event.id}-${index}`}
-                          eventTitle={event.title}
-                          startTime={event.start_time}
-                          endTime={event.end_time}
-                          location={event.location}
-                          description={notesWithMeeting(event.description, series)}
-                          timeZone={timeZone}
-                        />
-                      </div>
+                      {!isCancelled && (
+                        <div className="relative z-10 overflow-visible">
+                          <AddToCalendarButton
+                            instance={`event-list-${event.id}-${index}`}
+                            eventTitle={event.title}
+                            startTime={event.start_time}
+                            endTime={event.end_time}
+                            location={event.location}
+                            description={notesWithMeeting(event.description, series)}
+                            timeZone={timeZone}
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
 

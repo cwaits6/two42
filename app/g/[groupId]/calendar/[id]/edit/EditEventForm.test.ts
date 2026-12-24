@@ -14,9 +14,16 @@ const insert = vi.fn();
 const remove = vi.fn();
 const rpc = vi.fn();
 const refresh = vi.fn();
+/** What the form is told can still be cancelled. */
+let targets: ("event" | "date" | "series")[] = [];
+/** The error a write of the event gets, and the row a later read finds. */
+let writeError: { code: string } | null = null;
+let stored: object | null = null;
+const said = vi.fn();
 const replace = vi.fn();
+const push = vi.fn();
 /** The rows an update lands on; none is a failed save. */
-let landed = [{ id: "e1" }];
+let landed: { id: string }[] = [{ id: "e1" }];
 /** Each write in the order it was made. */
 let order: string[] = [];
 let search = new URLSearchParams();
@@ -26,10 +33,10 @@ let section: SectionProps | null = null;
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace, refresh }),
+  useRouter: () => ({ push, replace, refresh }),
   useSearchParams: () => search,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (line: string) => said(line), info: vi.fn() } }));
 vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
 vi.mock("@/components/events/LocationInput", () => ({
   LocationInput: ({ id, name }: { id: string; name: string }) => createElement("input", { id, name }),
@@ -55,8 +62,9 @@ vi.mock("@/lib/supabase/client", () => {
   const chain = {
     eq: () => chain,
     not: () => chain,
-    select: async () => ({ data: landed, error: null }),
+    select: async () => ({ data: landed, error: writeError }),
   };
+  const reading = { eq: () => reading, maybeSingle: async () => ({ data: stored }) };
   return {
     createClient: () => ({
       auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
@@ -65,6 +73,7 @@ vi.mock("@/lib/supabase/client", () => {
         return rpc(fn, args) ?? { error: null };
       },
       from: () => ({
+        select: () => reading,
         update: (row: unknown) => {
           order.push("update");
           update(row);
@@ -72,7 +81,7 @@ vi.mock("@/lib/supabase/client", () => {
         },
         insert: async (row: unknown) => {
           insert(row);
-          return { error: null };
+          return { error: writeError };
         },
         delete: () => {
           remove();
@@ -117,8 +126,14 @@ beforeEach(() => {
   remove.mockReset();
   rpc.mockReset();
   refresh.mockReset();
+  said.mockReset();
   replace.mockReset();
+  push.mockReset();
   order = [];
+  targets = [];
+  writeError = null;
+  stored = null;
+  landed = [{ id: "e1" }];
   search = new URLSearchParams();
 });
 
@@ -150,6 +165,7 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
           coHosts,
           questions,
           canDelete,
+          cancelChoices: { eventId: shown.series_id ?? shown.id, date: "2026-11-05", dateLabel: "Thursday, November 5", targets },
           messagesOn,
         })
       )
@@ -835,5 +851,65 @@ describe("EditEventForm spots and reply-by date", () => {
     expect(field(container, "spot_limit")).toBeNull();
     await submit();
     expect(update.mock.calls[0][0]).toMatchObject({ is_rsvp_enabled: false, spot_limit: 8, reply_by: asking.reply_by });
+  });
+});
+
+describe("EditEventForm on an event that is or can be cancelled", () => {
+  const labels = (container: HTMLElement) => [...container.querySelectorAll("button")].map((b) => b.textContent);
+
+  it("offers a co-host both cancels on a date and no Delete event", async () => {
+    targets = ["date", "series"];
+    const { container } = await mount(event, false);
+    expect(labels(container)).toEqual(expect.arrayContaining(["Cancel this date", "Cancel event"]));
+    expect(labels(container)).not.toContain("Delete event");
+  });
+
+  it("opens the event's page once it is cancelled", async () => {
+    targets = ["event"];
+    const { container } = await mount(event, false);
+    const press = (within: ParentNode) =>
+      act(async () => [...within.querySelectorAll("button")].find((b) => b.textContent === "Cancel event")!.click());
+    await press(container);
+    expect(push).not.toHaveBeenCalled();
+    await press(document.querySelector('[role="alertdialog"], [role="dialog"]')!);
+    expect(rpc).toHaveBeenCalledWith("event_cancel", { _event_id: "e1" });
+    expect(push).toHaveBeenCalledWith("/g/g1/calendar/e1");
+  });
+
+  it("offers no cancel once nothing of it is to come", async () => {
+    const { container } = await mount();
+    expect(labels(container).filter((l) => l?.startsWith("Cancel "))).toEqual([]);
+  });
+
+  it.each([
+    ["EC002", "This event is cancelled. Restore it before you edit it."],
+    ["EC003", "This event has started, so it can't be changed."],
+  ])("says why a save from a form opened before the cancel is refused: %s", async (code, line) => {
+    writeError = { code };
+    const { submit } = await mount();
+    await submit();
+    expect(said).toHaveBeenCalledWith(line);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("says it for one date", async () => {
+    writeError = { code: "EC002" };
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container, submit } = await mount(series);
+    await pickScope(container, "This date only");
+    await submit();
+    expect(insert).toHaveBeenCalledOnce();
+    expect(said).toHaveBeenCalledWith("This event is cancelled. Restore it before you edit it.");
+  });
+
+  it("says it when the save lands on no row because the date was cancelled", async () => {
+    landed = [];
+    stored = { start_time: "2099-01-01T00:00:00Z", is_cancelled: true, date_cancelled_at: "2026-11-01T00:00:00Z" };
+    const { submit } = await mount();
+    await submit();
+    expect(said).toHaveBeenCalledWith("This event is cancelled. Restore it before you edit it.");
+    stored = null;
+    await submit();
+    expect(said).toHaveBeenLastCalledWith("Couldn't save the event. Try again.");
   });
 });

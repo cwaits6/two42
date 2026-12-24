@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
 import { logWarn } from "@/lib/log";
+import { CANCELLED_EVENTS_HEADER, READS_CANCELLED_EVENTS } from "@/lib/supabase/cancelledEventsHeader";
 
 type NamedCookie = { name: string };
 
@@ -46,6 +47,15 @@ export async function verifiedBearerUser(
 }
 
 /**
+ * The web app shows cancelled events. A phone app does only when it says so, so
+ * an installed version that doesn't know them is not handed one through a route.
+ */
+async function cancelledEventsHeaders(fromPhone: boolean): Promise<Record<string, string>> {
+  if (!fromPhone) return READS_CANCELLED_EVENTS;
+  return (await headers()).get(CANCELLED_EVENTS_HEADER) === "1" ? READS_CANCELLED_EVENTS : {};
+}
+
+/**
  * The request client: the signed-in member's cookies, or, on a request with
  * no auth cookies, a verified bearer token. Cookies win when both are sent.
  */
@@ -57,7 +67,12 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
-      ...(bearer ? { global: { headers: { Authorization: `Bearer ${bearer}` } } } : {}),
+      global: {
+        headers: {
+          ...(await cancelledEventsHeaders(!!bearer)),
+          ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        },
+      },
       cookies: {
         getAll() {
           return cookieStore.getAll();

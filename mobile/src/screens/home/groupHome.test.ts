@@ -1,4 +1,5 @@
 // The web Home's own cases, run against the app's port of its rules.
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { AnsweredPrayerRow, GroupHomeReads, LessonRow, ServingSignupRow } from "@/data/homeReads";
 import { hiddenDirectoryRow } from "@/data/hiddenPeople";
 import { hiddenPerson } from "@/data/testing/hiddenPeopleRpc";
@@ -57,7 +58,7 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     spot_limit: null,
     reply_by: null,
     ...NO_HEAD_COUNT_SETTINGS,
-    is_cancelled: false,
+    ...NOT_CANCELLED,
     ...over,
   };
 }
@@ -99,6 +100,7 @@ const moved = (original: string, over: Partial<Event>) =>
 function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
   return {
     events: [],
+    removals: [],
     rsvps: [],
     formEventIds: [],
     spots: NO_SPOTS_READ,
@@ -822,5 +824,56 @@ describe("a This week row's spots", () => {
   it("say which events a saved reply must be read back for", () => {
     const events = [event({ id: "potluck", start_time: start, spot_limit: 3 }), event({ id: "open", start_time: start })];
     expect([isLimited(events, "potluck"), isLimited(events, "open"), isLimited(null, "potluck")]).toEqual([true, false, false]);
+  });
+});
+
+describe("cancelled dates on Home", () => {
+  const AT = "2026-11-02T00:00:00Z";
+  const marked = { is_cancelled: true, date_cancelled_at: AT };
+  const placeholder = cancelled(NOV_8, { ...marked, cancel_placeholder: true });
+  const wholly = { event_cancelled_at: AT, event_cancel_shown_until: "2026-11-30T00:00:00Z" };
+  const titles = (events: Event[], removals: Parameters<typeof dateNotices>[2] = []) =>
+    dateNotices(events, ctx(), removals).map((n) => [n.kind, n.title]);
+
+  it("get one notice, which opens the date by its series", () => {
+    const notices = dateNotices([SUNDAYS, placeholder], ctx());
+    expect(notices).toEqual([
+      {
+        kind: "cancelled",
+        key: "cancelled-sundays-2026-11-08",
+        title: "Sunday morning on Nov 8 is cancelled",
+        detail: "The next one is Sun, Nov 15 at 9:30 AM.",
+        open: { app: `/g/${GROUP}/calendar/sundays?occurrence=${encodeURIComponent(NOV_8)}` },
+      },
+    ]);
+  });
+
+  it("are not also said to have moved", () => {
+    const row = moved(NOV_8, { start_time: "2026-11-07T15:00:00Z", ...marked });
+    expect(titles([SUNDAYS, row])).toEqual([["cancelled", "Sunday morning on Nov 7 is cancelled"]]);
+  });
+
+  it("get one notice for a whole event, with no word of its deleted dates", () => {
+    expect(titles([{ ...SUNDAYS, ...wholly }, cancelled(NOV_8, wholly), cancelled(NOV_15, wholly)])).toEqual([]);
+    expect(titles([{ ...SUNDAYS, ...wholly }])).toEqual([["cancelled", "Sunday morning is cancelled"]]);
+  });
+
+  it("say nothing to someone who removed them", () => {
+    expect(titles([SUNDAYS, placeholder], [{ event_id: "sundays", occurrence_date: "2026-11-08" }])).toEqual([]);
+  });
+
+  it("leave the whole Home once removed", () => {
+    const events = [SUNDAYS, placeholder];
+    expect(buildGroupHome(reads({ events }), ctx()).notices).toHaveLength(1);
+    const removals = [{ event_id: "sundays", occurrence_date: "2026-11-08" }];
+    expect(buildGroupHome(reads({ events, removals }), ctx()).notices).toEqual([]);
+  });
+
+  it("are not in this week or the join panel", () => {
+    const live = event({ id: "live", start_time: "2026-11-03T14:05:00Z", meeting_url: "https://example.zoom.us/j/1", event_cancelled_at: AT });
+    const home = buildGroupHome(reads({ events: [SUNDAYS, placeholder, live] }), ctx());
+    expect(home.startingNow).toBeNull();
+    expect(home.weekRows).toEqual([]);
+    expect(home.notices.map((n) => n.kind)).toEqual(["cancelled", "cancelled"]);
   });
 });
