@@ -522,7 +522,7 @@ describe("the demo's group chat and team chat", () => {
 describe("the demo's event chats", () => {
   const POTLUCK = "e0000000-0000-0000-0000-000000000003";
   const PICNIC = "e0000000-0000-0000-0000-00000000000a";
-  const CLEANUP = "e0000000-0000-0000-0000-00000000000e";
+  const CLEANUP = "e0000000-0000-0000-0000-00000000000f";
   const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
   const GROUP_B = "c0000000-0000-0000-0000-00000000000b";
 

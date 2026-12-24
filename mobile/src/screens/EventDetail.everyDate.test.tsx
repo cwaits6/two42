@@ -12,7 +12,9 @@ import { NO_COUNTS } from "@/shared/headCounts";
 import { EventDetail } from "./EventDetail";
 
 jest.mock("@/services", () => ({
-  backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), setEveryDate: jest.fn() },
+  backend: {
+    event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), setEveryDate: jest.fn(), eventChat: jest.fn(),
+  },
 }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
@@ -75,6 +77,7 @@ beforeEach(() => {
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   setEveryDate.mockResolvedValue({ ok: true, refused: [] });
   setHouseholdReply.mockResolvedValue({ ok: true });
+  jest.mocked(backend.eventChat).mockResolvedValue(null);
   replyChanges.set(null);
 });
 
