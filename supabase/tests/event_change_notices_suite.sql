@@ -367,6 +367,8 @@ select is(pg_temp.read_as('lee', 'select string_agg(event_title || '' '' || acti
 select is(pg_temp.read_as('henry', 'select count(*) from public.my_event_notes()'), '0', 'and nobody else''s');
 
 -- ── Cancel, restore and delete an event ─────────────────────────────────────
+-- Everything here is one moment, so what came first is set by hand.
+update public.event_notices set created_at = created_at - interval '1 hour';
 select is(pg_temp.checks('cohost', 'cancel', 'picnic'), 'ask', 'a cancel asks');
 select is(pg_temp.does('cohost', 'cancel', 'picnic', null, null, 'Rain'), 'ask', 'a co-host cancels');
 select is(pg_temp.told(), 'dana for sam, henry, lee, n1, n2, ramon for sam only, sid, sol', 'the same people are told');
@@ -508,6 +510,9 @@ select is((select count(*) from public.event_notice_readers r join public.event_
 
 -- The writer's account goes; the note stays without a name.
 select is(pg_temp.reads('sid', 'daily', pg_temp.day(2)) like '%(lee)%', true, 'a note by Lee');
+update public.group_members set role = 'leader' where profile_id = pg_temp.id('chloe');
+delete from public.group_members where profile_id = pg_temp.id('lee');
+select is(pg_temp.read_as('lee', 'select count(*) from public.my_event_notes()'), '0', 'a host who left the group no longer has its notes in their download');
 update public.profiles set role = 'admin' where id = pg_temp.id('chloe');
 delete from auth.users where id = pg_temp.id('lee');
 select is(pg_temp.reads('sid', 'daily', pg_temp.day(2)) not like '%(lee)%' and pg_temp.reads('sid', 'daily', pg_temp.day(2)) like '%(a host)%', true, 'stays when Lee''s account is gone, without the name');

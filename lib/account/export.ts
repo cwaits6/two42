@@ -12,6 +12,8 @@
  * Nothing else selected does: no co-attendees of a serving date, no one else's
  * RSVPs, and no one who prayed for a request. What a group wrote, such as an
  * event's title or its own name, is included only for a group they are in now.
+ * The notes they sent as a host come from a function that answers only the signed-in
+ * person, so those are read as them.
  */
 import type { PostgrestError } from "@supabase/supabase-js";
 import { NOTICE_COLUMNS } from "@/lib/notifications/choices";
@@ -21,7 +23,7 @@ import { hashedRequestsOf } from "@/lib/prayer/hashedRequests";
 import { loadPrayerKeys } from "@/lib/prayer/keys";
 import type { Tables } from "@/lib/supabase/database.types";
 import { fetchAll } from "@/lib/supabase/fetchAll";
-import { createServiceClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { rowsOf } from "./rows";
 
 type PrayerRow = Pick<
@@ -57,11 +59,33 @@ export const MESSAGES_NOTE =
   "lists only the conversations you're in and the phones you use for Messages. To keep a copy of what was " +
   "said, open the iPhone app and go to Settings, then Messages, then Export my messages.";
 
-/** Null when the person has no profile in this org. Throws on any failed read, never a partial file. */
+const FAR_YEARS = 14;
+const STAND_IN_YEARS = 28;
+
+/**
+ * The day an answer is for. One that stayed behind when its event moved is kept under a stand-in day, whole
+ * steps of 28 years away; no real one is that far from today.
+ */
+export function realDay(day: string, today: Date = new Date()): string {
+  const rest = day.slice(4);
+  let year = Number(day.slice(0, 4));
+  while (year - today.getFullYear() > FAR_YEARS) year -= STAND_IN_YEARS;
+  while (today.getFullYear() - year > FAR_YEARS) year += STAND_IN_YEARS;
+  return `${year}${rest}`;
+}
+
+/** `rows` under the day each is for. */
+const onRealDays = <T extends { occurrence_date: string }>(rows: T[]): T[] =>
+  rows.map((row) => ({ ...row, occurrence_date: realDay(row.occurrence_date) }));
+
+/**
+ * The signed-in person's own data. Null when they have no profile in this org. Throws on any failed read, never a partial file.
+ */
 export async function buildAccountExport(orgId: string, personId: string) {
   const keys = loadPrayerKeys();
   if (!keys) throw new Error("prayer keys are not configured");
   const service = await createServiceClient();
+  const asThemself = await createClient();
 
   const [profile] = rowsOf<Record<string, unknown> & { family_id: string | null; email: string | null }>(
     await service
@@ -74,7 +98,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, sentNotes] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -348,6 +372,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("event_id")
         .range(from, to),
     ),
+    fetchAll((from, to) => asThemself.rpc("my_event_notes").order("told_at").range(from, to)),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -422,20 +447,20 @@ export async function buildAccountExport(orgId: string, personId: string) {
     }>(rsvps, "rsvps").map((r) => ({
       event: inCurrentGroup(r.events) ? (r.events?.title ?? null) : null,
       event_starts_at: inCurrentGroup(r.events) ? (r.events?.start_time ?? null) : null,
-      date: r.occurrence_date,
+      date: realDay(r.occurrence_date),
       status: r.status,
       on_waiting_list: r.waiting_order !== null,
       from_answer_for_every_date: r.from_series,
       answered_at: r.created_at,
     })),
-    event_head_counts: rowsOf<{
+    event_head_counts: onRealDays(rowsOf<{
       occurrence_date: string;
       others_adults: number;
       others_kids: number;
       childcare_kids: number;
       events: EventEmbed | null;
       event_others_choices: OthersChoiceEmbed[];
-    }>(headCounts, "event head counts")
+    }>(headCounts, "event head counts"))
       .sort(byDate)
       .map((c) => ({
         event: eventOf(c.events),
@@ -445,18 +470,17 @@ export async function buildAccountExport(orgId: string, personId: string) {
         kids_needing_childcare: c.childcare_kids,
         others_coming_choices: othersChoicesOf(c.events, c.event_others_choices),
       })),
-    event_notes: rowsOf<{ occurrence_date: string; note: string; events: EventEmbed | null }>(eventNotes, "event notes")
+    event_notes: onRealDays(rowsOf<{ occurrence_date: string; note: string; events: EventEmbed | null }>(eventNotes, "event notes"))
       .sort(byDate)
       .map((n) => ({ event: eventOf(n.events), date: n.occurrence_date, note: n.note })),
-    event_question_answers: questionAnswers.sort(byDate).map(({ event_questions: q, ...a }) => ({
+    event_question_answers: onRealDays(questionAnswers).sort(byDate).map(({ event_questions: q, ...a }) => ({
       event: eventOf(q?.events),
       date: a.occurrence_date,
       question: inCurrentGroup(q?.events) ? (q?.prompt ?? null) : null,
       answer: a.answer,
     })),
-    event_food_needs: rowsOf<{ occurrence_date: string; food_needs: string; rsvps: { events: EventEmbed | null } | null }>(
-      foodNeeds,
-      "event food needs",
+    event_food_needs: onRealDays(
+      rowsOf<{ occurrence_date: string; food_needs: string; rsvps: { events: EventEmbed | null } | null }>(foodNeeds, "event food needs"),
     )
       .sort(byDate)
       .map((f) => ({ event: eventOf(f.rsvps?.events), date: f.occurrence_date, food_needs: f.food_needs })),
@@ -503,7 +527,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     cancelled_events_removed_from_calendar: rowsOf<{ occurrence_date: string | null; created_at: string; events: EventEmbed | null }>(
       removals,
       "removed cancelled events",
-    ).map((r) => ({ event: eventOf(r.events), date: r.occurrence_date, removed_at: r.created_at })),
+    ).map((r) => ({ event: eventOf(r.events), date: r.occurrence_date && realDay(r.occurrence_date), removed_at: r.created_at })),
     // A choice says nothing without its event, so one for a group they left is out.
     event_answer_notices: rowsOf<{ choice: string; updated_at: string; events: EventEmbed | null }>(
       answerChoices,
@@ -511,6 +535,17 @@ export async function buildAccountExport(orgId: string, personId: string) {
     )
       .filter((c) => inCurrentGroup(c.events))
       .map((c) => ({ event: eventOf(c.events), choice: c.choice, chosen_at: c.updated_at })),
+    // What they wrote to the people told of an event they host.
+    event_change_notes: rowsOf<{ event_title: string; action: string; occurrence_date: string | null; note: string; told_at: string }>(
+      sentNotes,
+      "notes sent as a host",
+    ).map((n) => ({
+      event: n.event_title,
+      sent_with: n.action,
+      date: n.occurrence_date && realDay(n.occurrence_date),
+      note: n.note,
+      sent_at: n.told_at,
+    })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
         group_id: string;
