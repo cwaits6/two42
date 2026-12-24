@@ -144,6 +144,22 @@ COMMENT ON FUNCTION "public"."app_current_org_id"() IS 'Org of the calling princ
 
 
 
+CREATE OR REPLACE FUNCTION "public"."app_reads_cancelled_events"() RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(
+    nullif(pg_catalog.current_setting('request.headers', true), '')::json ->> 'x-two42-cancelled-events', '') = '1';
+$$;
+
+
+ALTER FUNCTION "public"."app_reads_cancelled_events"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."app_reads_cancelled_events"() IS 'Whether this request comes from a client that shows a cancelled event as cancelled. Not an access rule: anyone can send the header, and the group rule still decides who reads an event. Can go, with its policy, once no supported app version is older than the header.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."app_request_org_id"() RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -334,6 +350,41 @@ ALTER FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") OWNER TO
 
 
 COMMENT ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") IS 'True when the caller may see reports on messages in the conversation: a church admin, or a leader of the group when it is a group chat. Once the conversation is gone, a church admin still may while a report in their own church names it. Tenant anchor: the caller''s own org, which the conversation, or the report, must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."cancelled_events"("_group_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("event_id" "uuid", "occurrence_date" "date", "group_id" "uuid", "title" "text", "starts_at" timestamp with time zone, "is_every_date" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select c.*
+  from (
+    select e.id as event_id,
+      case when e.recurrence_frequency is not null then n.occurrence_date end as occurrence_date,
+      e.group_id, e.title, n.starts_at, e.recurrence_frequency is not null as is_every_date
+    from public.events e
+    cross join lateral public.event_next_date(e.id, pg_catalog.now()) n
+    where e.org_id = public.app_current_org_id() and e.series_id is null and e.event_cancelled_at is not null
+      and (_group_id is null or e.group_id = _group_id)
+      and public.can_manage_event(e.id)
+    union all
+    select root.id, (d.series_occurrence_date at time zone o.timezone)::date, d.group_id, d.title, d.start_time, false
+    from public.events d
+    join public.events root on root.id = d.series_id and root.org_id = d.org_id and root.event_cancelled_at is null
+    join public.organizations o on o.id = d.org_id
+    where d.org_id = public.app_current_org_id() and d.date_cancelled_at is not null
+      and d.start_time > pg_catalog.now()
+      and (_group_id is null or d.group_id = _group_id)
+      and public.can_manage_event(root.id)
+  ) c
+  order by c.starts_at, c.title, c.event_id;
+$$;
+
+
+ALTER FUNCTION "public"."cancelled_events"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."cancelled_events"("_group_id" "uuid") IS 'The cancelled events and dates the caller can still restore, in one group or all of theirs, soonest first. An event cancelled as a whole comes once, at its next date, for as long as it has one to come; a date cancelled on its own then counts as one, and is not listed beside it. Never says who removed what. Tenant anchor: app_current_org_id(); can_manage_event() decides each row.';
 
 
 
@@ -2457,7 +2508,7 @@ CREATE OR REPLACE FUNCTION "public"."event_answer_holds"("_org_id" "uuid", "_hos
     where e.id = _event_id and e.org_id = _org_id
       and coalesce(c.choice, 'daily') = _mode
       and public.event_chat_host(e.id, h.id)
-      and case when _date is null then e.is_rsvp_enabled else exists (
+      and case when _date is null then e.is_rsvp_enabled and e.event_cancelled_at is null else exists (
         select 1
         from public.event_date_facts(e.id, _date) f
         cross join lateral public.event_date_times(e.id, _date) t
@@ -2893,6 +2944,7 @@ begin
 
   perform public.event_series_hold(_event_id, _profile_ids);
   perform public.event_date_lock(_event_id, _occurrence_date);
+  perform public.event_refuse_answer(_event_id, _occurrence_date);
 end;
 $$;
 
@@ -2900,7 +2952,7 @@ $$;
 ALTER FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) IS 'Takes every lock a saved answer needs, in the one order, before it writes. SECURITY DEFINER because rsvp_set() runs as the caller, who may not lock an events row; it reads and writes nothing else. Tenant anchor: the events row, whose org must equal app_current_org_id() and whose group the caller must be an active member of, else 42501.';
+COMMENT ON FUNCTION "public"."event_answers_lock"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) IS 'Takes every lock a saved answer needs, in the one order, before it writes, then refuses a cancelled date (EC001). SECURITY DEFINER because rsvp_set() runs as the caller, who may not lock an events row; it reads and writes nothing else. Tenant anchor: the events row, whose org must equal app_current_org_id() and whose group the caller must be an active member of, else 42501.';
 
 
 
@@ -3028,6 +3080,95 @@ ALTER FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid"
 
 
 COMMENT ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid") IS 'Internal: whether the waiting list moves this person in: in the event''s group and not Pending. Anyone else is skipped and takes no spot.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_cancel"("_event_id" "uuid", "_occurrence_date" "date" DEFAULT NULL::"date") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_current_org_id();
+  _root public.events;
+  _zone text;
+  _now timestamptz;
+  _state record;
+  _done integer;
+begin
+  if auth.uid() is null or _org is null or not public.can_manage_event(_event_id) then
+    raise exception 'only a host can cancel an event' using errcode = '42501';
+  end if;
+  -- Every answer holds this row for share before it takes a date, so nothing
+  -- else of the event moves until this is done.
+  select e.* into _root from public.events e where e.id = _event_id and e.org_id = _org for update;
+  if not found or not public.can_manage_event(_event_id) then
+    raise exception 'only a host can cancel an event' using errcode = '42501';
+  end if;
+  if _root.series_id is not null then
+    raise exception 'a cancel names the event, not a date edited on its own' using errcode = '22023';
+  end if;
+  select o.timezone into _zone from public.organizations o where o.id = _org;
+  _now := pg_catalog.clock_timestamp();
+
+  -- Cancelled already: the first cancel's four weeks stand.
+  if _root.event_cancelled_at is not null then
+    return;
+  end if;
+
+  if _occurrence_date is null or _root.recurrence_frequency is null then
+    if not exists (select 1 from public.event_next_date(_event_id, _now)) then
+      raise exception 'the event has started and can no longer change' using errcode = 'EC003';
+    end if;
+    update public.events e
+       set event_cancelled_at = _now,
+           event_cancel_shown_until = case when _root.recurrence_frequency is not null
+             then public.event_four_weeks_after(_now, _zone) end
+     where e.org_id = _org and (e.id = _event_id or e.series_id = _event_id);
+    return;
+  end if;
+
+  -- Deleting a date takes only that date's row, so the row is locked before it is read.
+  perform 1
+  from public.events e
+  where e.org_id = _org and e.series_id = _event_id
+    and (coalesce(e.series_occurrence_date, e.start_time) at time zone _zone)::date = _occurrence_date
+  for update;
+  select * into _state from public.event_date_state(_event_id, _occurrence_date);
+  if _state.state = 'date_cancelled' then
+    return;
+  end if;
+  if _state.state <> 'on' then
+    raise exception 'the event has no such date' using errcode = '22023';
+  end if;
+  if _state.starts_at <= _now then
+    raise exception 'the event has started and can no longer change' using errcode = 'EC003';
+  end if;
+
+  if _state.exception_id is not null then
+    update public.events e set is_cancelled = true, date_cancelled_at = _now
+    where e.id = _state.exception_id and e.org_id = _org;
+  else
+    -- created_by is the maker's, so the row doesn't tell who cancelled.
+    insert into public.events (
+      org_id, group_id, series_id, series_occurrence_date, title, description, location, calendar_id, created_by,
+      is_rsvp_enabled, start_time, end_time, is_cancelled, date_cancelled_at, cancel_placeholder)
+    values (
+      _org, _root.group_id, _event_id, _state.starts_at, _root.title, _root.description, _root.location,
+      _root.calendar_id, _root.created_by, _root.is_rsvp_enabled, _state.starts_at,
+      _state.starts_at + (_root.end_time - _root.start_time), true, _now, true);
+  end if;
+  get diagnostics _done = row_count;
+  if _done <> 1 then
+    raise exception 'the date was not cancelled' using errcode = 'P0002';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_cancel"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_cancel"("_event_id" "uuid", "_occurrence_date" "date") IS 'Cancels one date of a repeating event, or with no date the event: its one date, or every date still to come. Writes no answer and no notice. Does nothing when it is cancelled already. Raises 42501 for anyone can_manage_event() refuses, EC003 once the date has started or nothing is to come, by the date''s own time, and 22023 for a day the event does not have, a deleted date or a one-date row''s id. Tenant anchor: the caller''s own org (app_current_org_id()), which the event row must be in; every row written carries it.';
 
 
 
@@ -3457,6 +3598,57 @@ COMMENT ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occurre
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after" timestamp with time zone, "_until" timestamp with time zone) RETURNS TABLE("occurrence_date" "date", "starts_at" timestamp with time zone, "state" "text", "exception_id" "uuid")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  with series as (
+    select e.id, e.org_id, o.timezone, e.start_time at time zone o.timezone as first_at,
+      e.recurrence_frequency as frequency, greatest(e.recurrence_interval, 1) as every,
+      case when e.recurrence_end_mode = 'count' then coalesce(e.recurrence_count, 1) end as dates,
+      least(_until, case when e.recurrence_end_mode = 'until' then e.recurrence_until end) as last_at,
+      extract(epoch from _after - e.start_time) as elapsed,
+      86400 * greatest(e.recurrence_interval, 1) * case e.recurrence_frequency
+        when 'daily' then 1 when 'weekly' then 7 when 'monthly' then 30.44 else 365.25 end as step
+    from public.events e
+    join public.organizations o on o.id = e.org_id
+    where e.id = _event_id and e.series_id is null
+  ),
+  days as (
+    select d.day
+    from series s
+    cross join lateral (
+      select (s.first_at + pg_catalog.make_interval(
+          days => case s.frequency when 'daily' then 1 when 'weekly' then 7 else 0 end * s.every * n,
+          months => case s.frequency when 'monthly' then 1 when 'yearly' then 12 else 0 end * s.every * n))::date as day
+      from pg_catalog.generate_series(
+        greatest(0, pg_catalog.floor(s.elapsed / s.step)::integer - 1),
+        least(
+          coalesce(s.dates - 1, 2147483646),
+          greatest(0, pg_catalog.floor(s.elapsed / s.step)::integer - 1) + 1499)) n
+    ) d
+    where s.frequency is not null and d.day <= (s.last_at at time zone s.timezone)::date
+    union
+    select s.first_at::date from series s where s.frequency is null
+    union
+    select (coalesce(d.series_occurrence_date, d.start_time) at time zone s.timezone)::date
+    from series s
+    join public.events d on d.series_id = s.id and d.org_id = s.org_id
+  )
+  select days.day, t.starts_at, t.state, t.exception_id
+  from days
+  cross join lateral public.event_date_state(_event_id, days.day) t
+  where t.state not in ('deleted', 'none') and t.starts_at > _after and t.starts_at <= _until;
+$$;
+
+
+ALTER FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after" timestamp with time zone, "_until" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after" timestamp with time zone, "_until" timestamp with time zone) IS 'Internal: the dates of an event that start after one moment and by another, cancelled ones included and deleted ones left out, at most 1500 of its series. A date edited on its own counts at its own time.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("org_id" "uuid", "group_id" "uuid", "edited_id" "uuid", "title" "text", "spot_limit" integer, "asks_others" boolean, "reply_by" timestamp with time zone, "rsvps_on" boolean, "is_held" boolean, "starts_at" timestamp with time zone)
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -3469,12 +3661,9 @@ begin
       e.ask_head_counts and e.allow_others,
       e.reply_by,
       coalesce(x.is_rsvp_enabled, e.is_rsvp_enabled) and (x.id is not null or f.falls_on),
-      case when x.id is not null then not x.is_cancelled else f.falls_on end,
-      case
-        when x.id is not null then x.start_time
-        when e.recurrence_frequency is null then e.start_time
-        else (_occurrence_date + (e.start_time at time zone o.timezone)::time) at time zone o.timezone
-      end
+      case when x.id is not null then not x.is_cancelled else f.falls_on end
+        and (e.event_cancelled_at is null or s.starts_at <= e.event_cancelled_at),
+      s.starts_at
     from public.events e
     join public.organizations o on o.id = e.org_id
     left join lateral (
@@ -3489,6 +3678,13 @@ begin
     cross join lateral (
       select x.id is null and public.event_falls_on(e.id, _occurrence_date) as falls_on offset 0
     ) f
+    cross join lateral (
+      select case
+        when x.id is not null then x.start_time
+        when e.recurrence_frequency is null then e.start_time
+        else (_occurrence_date + (e.start_time at time zone o.timezone)::time) at time zone o.timezone
+      end as starts_at
+    ) s
     where e.id = _event_id and e.series_id is null;
 end;
 $$;
@@ -3498,6 +3694,47 @@ ALTER FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date
 
 
 COMMENT ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: what one date of an event is held to. The limit, whether it asks for others and the reply-by time are the event''s own; whether it asks for RSVPs, its start and whether it is held at all are the date''s, when that date was edited on its own. A day the event no longer falls on is not held, and with a limit takes no new replies. No row for a date edited on its own named directly.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_date_is_cancelled"("_event_id" "uuid", "_occurrence_date" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce((
+    select s.state in ('date_cancelled', 'event_cancelled')
+      -- A day the event does not fall on takes no answers either while all of it is cancelled.
+      or (s.state in ('none', 'deleted') and e.event_cancelled_at is not null)
+    from public.events e
+    cross join lateral public.event_date_state(e.id, _occurrence_date) s
+    where e.id = _event_id
+  ), false);
+$$;
+
+
+ALTER FUNCTION "public"."event_date_is_cancelled"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_date_is_cancelled"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: whether a date takes no answers because it, or its whole event, is cancelled. False for an event that is gone, so a delete in progress is never refused.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_date_is_on"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce((
+    select f.is_held
+    from public.event_date_facts(_event_id, _occurrence_date) f
+    where f.org_id = _org_id
+  ), false);
+$$;
+
+
+ALTER FUNCTION "public"."event_date_is_on"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_date_is_on"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date") IS 'Whether a date of an event is held: neither cancelled nor deleted, and still a day of the event. For the check just before a reminder or a request to answer goes. _event_id is the event''s own row. Tenant anchor: _org_id, which the event must be in. service_role only.';
 
 
 
@@ -3519,6 +3756,45 @@ ALTER FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date"
 
 
 COMMENT ON FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: holds the event''s row and one of its dates until the transaction ends, so one answer at a time is weighed against the free spots.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_date_state"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("state" "text", "starts_at" timestamp with time zone, "exception_id" "uuid")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select case
+      when x.id is not null and x.is_cancelled and x.date_cancelled_at is null then 'deleted'
+      when x.id is null and not public.event_falls_on(e.id, _occurrence_date) then 'none'
+      when e.event_cancelled_at < s.starts_at then 'event_cancelled'
+      when x.date_cancelled_at is not null then 'date_cancelled'
+      else 'on'
+    end, s.starts_at, x.id
+  from public.events e
+  join public.organizations o on o.id = e.org_id
+  left join lateral (
+    select d.id, d.is_cancelled, d.date_cancelled_at, d.start_time
+    from public.events d
+    where d.series_id = e.id and d.org_id = e.org_id
+      and (coalesce(d.series_occurrence_date, d.start_time) at time zone o.timezone)::date = _occurrence_date
+    order by d.is_cancelled, d.date_cancelled_at nulls last, d.created_at, d.id
+    limit 1
+  ) x on true
+  cross join lateral (
+    select case
+      when x.id is not null then x.start_time
+      when e.recurrence_frequency is null then e.start_time
+      else (_occurrence_date + (e.start_time at time zone o.timezone)::time) at time zone o.timezone
+    end as starts_at
+  ) s
+  where e.id = _event_id and e.series_id is null;
+$$;
+
+
+ALTER FUNCTION "public"."event_date_state"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_date_state"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: what one date of an event is: on, date_cancelled, event_cancelled, deleted, or none for a day the event does not fall on; when it starts; and its exception row. A date that started before its whole event was cancelled is on.';
 
 
 
@@ -3755,6 +4031,21 @@ COMMENT ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_four_weeks_after"("_from" timestamp with time zone, "_zone" "text") RETURNS timestamp with time zone
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select ((_from at time zone _zone) + interval '28 days') at time zone _zone;
+$$;
+
+
+ALTER FUNCTION "public"."event_four_weeks_after"("_from" timestamp with time zone, "_zone" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_four_weeks_after"("_from" timestamp with time zone, "_zone" "text") IS 'Internal: 28 days later at the same clock time in a zone, across a clock change too. How long the dates of an event cancelled as a whole show Cancelled.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_going_people"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("profile_id" "uuid", "family_id" "uuid", "is_child" boolean)
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -3939,6 +4230,35 @@ COMMENT ON FUNCTION "public"."event_last_date"("_event_id" "uuid") IS 'Internal:
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp with time zone) RETURNS TABLE("occurrence_date" "date", "starts_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+#variable_conflict use_column
+declare
+  _days integer;
+begin
+  foreach _days in array array[45, 800, 40000] loop
+    return query
+      select d.occurrence_date, d.starts_at
+      from public.event_coming_dates(_event_id, _after, _after + pg_catalog.make_interval(days => _days)) d
+      order by d.starts_at, d.occurrence_date
+      limit 1;
+    if found then
+      return;
+    end if;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp with time zone) IS 'Internal: the first date of an event that starts after a moment. A cancelled date counts, a deleted one does not.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) RETURNS TABLE("profile_id" "uuid", "message" "text", "email" "text", "first_name" "text", "preferred_name" "text", "about" "jsonb", "was_pushed" boolean, "push_reminders" boolean, "email_reminders" boolean, "push_requests" boolean, "email_requests" boolean)
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -3964,7 +4284,20 @@ begin
       using errcode = 'ER001';
   end if;
 
-  if not (_remind or _ask) or not _facts.is_held or _facts.starts_at <= pg_catalog.now() then
+  if not (_remind or _ask) or _facts.starts_at <= pg_catalog.now() then
+    return;
+  end if;
+  -- A firing that meets a cancelled date uses up what is due, so a restore after
+  -- it sends nothing late. A list made before the cancel keeps who is unsent.
+  if public.event_date_is_cancelled(_event_id, _occurrence_date) then
+    insert into public.event_reminder_passes (org_id, event_id, occurrence_date, kind)
+    select _org_id, _event_id, _occurrence_date, due.kind
+    from (values ('reminder', _remind), ('request', _ask)) as due (kind, is_due)
+    where due.is_due
+    on conflict do nothing;
+    return;
+  end if;
+  if not _facts.is_held then
     return;
   end if;
   _asking := _ask and _facts.rsvps_on
@@ -4132,7 +4465,7 @@ $$;
 ALTER FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) IS 'Fixes who one date of an event sends its reminder and its request to answer to, when that list does not exist yet, then claims at most _limit people past _after who still fit, with what to send, the household members without an account to name, and their choices. Tenant anchor: the event''s own org_id, compared with _org_id; a mismatch raises ER001. service_role only.';
+COMMENT ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) IS 'Fixes who one date of an event sends its reminder and its request to answer to, when that list does not exist yet, then claims at most _limit people past _after who still fit, with what to send, the household members without an account to name, and their choices. For a cancelled date it returns nobody and records what was due as handled. Tenant anchor: the event''s own org_id, compared with _org_id; a mismatch raises ER001. service_role only.';
 
 
 
@@ -4409,6 +4742,42 @@ COMMENT ON FUNCTION "public"."event_questions_lock"() IS 'Refuses a new kind, or
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_questions_refuse_cancelled"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row jsonb := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+  _event uuid;
+  _cancelled timestamptz;
+begin
+  _event := case tg_table_name
+    when 'event_questions' then (_row ->> 'event_id')::uuid
+    else (select q.event_id from public.event_questions q where q.id = (_row ->> 'question_id')::uuid)
+  end;
+  select e.event_cancelled_at into _cancelled
+  from public.events e
+  where e.id = _event and e.org_id = (_row ->> 'org_id')::uuid
+  for share;
+  if _cancelled is not null then
+    perform public.event_refuse_edit(exists (
+      select 1 from public.event_next_date(_event, pg_catalog.clock_timestamp())));
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_questions_refuse_cancelled"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_questions_refuse_cancelled"() IS 'Trigger on event_questions and event_question_choices for writes by a client: what a cancelled event asks does not change (EC002, or EC003 once nothing of it is to come). SECURITY DEFINER because a host may not lock an events row. The event and org_id are the row''s own.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -4567,6 +4936,45 @@ COMMENT ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questi
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_refuse_answer"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if public.event_date_is_cancelled(_event_id, _occurrence_date) then
+    raise exception 'the event is cancelled and takes no answers' using errcode = 'EC001';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_refuse_answer"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_refuse_answer"("_event_id" "uuid", "_occurrence_date" "date") IS 'Internal: raises EC001 for a date that is cancelled. Call it after the date''s lock.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_refuse_edit"("_can_restore" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if _can_restore then
+    raise exception 'the event is cancelled; restore it before you edit it' using errcode = 'EC002';
+  end if;
+  raise exception 'the event has started and can no longer change' using errcode = 'EC003';
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_refuse_edit"("_can_restore" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_refuse_edit"("_can_restore" boolean) IS 'Internal: refuses an edit of a cancelled event or date: EC002 while it can still be restored, EC003 after.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_reminder_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_reply_event_id" "uuid") RETURNS TABLE("profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text")
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -4612,6 +5020,46 @@ COMMENT ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "_b
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_remove_from_calendar"("_event_id" "uuid", "_occurrence_date" "date" DEFAULT NULL::"date") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_current_org_id();
+  _me uuid := auth.uid();
+  _root public.events;
+  _state text;
+begin
+  select e.* into _root
+  from public.events e
+  where e.id = _event_id and e.org_id = _org and e.series_id is null and public.is_group_member(e.group_id)
+  for share;
+  if _me is null or not found then
+    raise exception 'event % not found', _event_id using errcode = '42501';
+  end if;
+  if _occurrence_date is not null and _root.recurrence_frequency is not null then
+    select s.state into _state from public.event_date_state(_event_id, _occurrence_date) s;
+  end if;
+  if _root.event_cancelled_at is not null and _state is distinct from 'on' then
+    _occurrence_date := null;
+  elsif _state is distinct from 'date_cancelled' then
+    raise exception 'only a cancelled event comes off a calendar' using errcode = '22023';
+  end if;
+
+  insert into public.event_removals (org_id, group_id, event_id, occurrence_date, profile_id)
+  values (_org, _root.group_id, _event_id, _occurrence_date, _me)
+  on conflict on constraint event_removals_once do nothing;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_remove_from_calendar"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_remove_from_calendar"("_event_id" "uuid", "_occurrence_date" "date") IS 'Takes a cancelled event, or one date cancelled on its own, off the caller''s own calendar, Home and subscribed calendars. While the whole event is cancelled every cancelled date of it goes, whichever is named. Raises 42501 outside the event''s group and 22023 for an event or date that is on or deleted. Tenant anchor: the caller''s own org and auth.uid(); it writes only the caller''s row. SECURITY DEFINER because nobody may write event_removals directly.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") RETURNS TABLE("going" integer, "maybe" integer)
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -4636,6 +5084,149 @@ COMMENT ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "d
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_restore"("_event_id" "uuid", "_occurrence_date" "date" DEFAULT NULL::"date") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_current_org_id();
+  _root public.events;
+  _zone text;
+  _now timestamptz;
+  _state record;
+  _held public.events;
+  _dates date[];
+  _people uuid[];
+  _done integer;
+begin
+  if auth.uid() is null or _org is null or not public.can_manage_event(_event_id) then
+    raise exception 'only a host can restore an event' using errcode = '42501';
+  end if;
+  select e.* into _root from public.events e where e.id = _event_id and e.org_id = _org for update;
+  if not found or not public.can_manage_event(_event_id) then
+    raise exception 'only a host can restore an event' using errcode = '42501';
+  end if;
+  if _root.series_id is not null then
+    raise exception 'a restore names the event, not a date edited on its own' using errcode = '22023';
+  end if;
+  select o.timezone into _zone from public.organizations o where o.id = _org;
+  _now := pg_catalog.clock_timestamp();
+
+  if _occurrence_date is null or _root.recurrence_frequency is null then
+    if _root.event_cancelled_at is null then
+      return;
+    end if;
+    if not exists (select 1 from public.event_next_date(_event_id, _now)) then
+      raise exception 'the event has started and can no longer change' using errcode = 'EC003';
+    end if;
+
+    -- What started meanwhile was not held, and must not look as if it was.
+    update public.events e
+       set is_cancelled = true, date_cancelled_at = coalesce(e.date_cancelled_at, _root.event_cancelled_at),
+           cancel_hidden = coalesce(e.start_time > _root.event_cancel_shown_until, false)
+     where e.org_id = _org and e.series_id = _event_id
+       and e.start_time > _root.event_cancelled_at and e.start_time <= _now
+       and (not e.is_cancelled or e.date_cancelled_at is not null);
+    insert into public.events (
+      org_id, group_id, series_id, series_occurrence_date, title, description, location, calendar_id, created_by,
+      is_rsvp_enabled, start_time, end_time, is_cancelled, date_cancelled_at, cancel_placeholder, cancel_hidden)
+    select _org, _root.group_id, _event_id, d.starts_at, _root.title, _root.description, _root.location,
+           _root.calendar_id, _root.created_by, _root.is_rsvp_enabled, d.starts_at,
+           d.starts_at + (_root.end_time - _root.start_time), true, _root.event_cancelled_at, true,
+           coalesce(d.starts_at > _root.event_cancel_shown_until, false)
+    from public.event_coming_dates(_event_id, _root.event_cancelled_at, _now) d
+    where d.exception_id is null and _root.recurrence_frequency is not null;
+
+    _dates := array(
+      select d.day
+      from (
+        select distinct r.occurrence_date as day
+        from public.rsvps r
+        where r.org_id = _org and r.event_id = _event_id and r.from_series
+      ) d
+      cross join lateral public.event_date_state(_event_id, d.day) s
+      left join public.events x on x.id = s.exception_id and x.org_id = _org
+      where s.state = 'event_cancelled' and s.starts_at > _now and x.date_cancelled_at is null
+      order by 1);
+    perform public.event_series_thaw(_event_id, _dates);
+
+    -- The triggers on the event's own row then move in who waited, and after
+    -- them fill the dates from the answers for every date.
+    update public.events e
+       set event_cancelled_at = null, event_cancel_shown_until = null
+     where e.org_id = _org and (e.id = _event_id or e.series_id = _event_id);
+    get diagnostics _done = row_count;
+    if _done = 0 then
+      raise exception 'the event was not restored' using errcode = 'P0002';
+    end if;
+
+    delete from public.event_removals x
+    where x.org_id = _org and x.event_id = _event_id and x.occurrence_date is null;
+    return;
+  end if;
+
+  if _root.event_cancelled_at is not null then
+    raise exception 'the whole event is cancelled; restore it first' using errcode = 'EC002';
+  end if;
+  -- Deleting a date takes only that date's row, so the row is locked before it is read.
+  perform 1
+  from public.events e
+  where e.org_id = _org and e.series_id = _event_id
+    and (coalesce(e.series_occurrence_date, e.start_time) at time zone _zone)::date = _occurrence_date
+  for update;
+  select * into _state from public.event_date_state(_event_id, _occurrence_date);
+  if _state.state = 'on' then
+    return;
+  end if;
+  if _state.state <> 'date_cancelled' then
+    raise exception 'the event has no such cancelled date' using errcode = '22023';
+  end if;
+  if _state.starts_at <= _now then
+    raise exception 'the event has started and can no longer change' using errcode = 'EC003';
+  end if;
+
+  perform public.event_series_thaw(_event_id, array[_occurrence_date]);
+  select e.* into _held from public.events e where e.id = _state.exception_id and e.org_id = _org;
+  -- The triggers on events then move in who waited, and after them fill the
+  -- date from the answers for every date.
+  if _held.cancel_placeholder and public.event_falls_on(_event_id, _occurrence_date) then
+    delete from public.events e where e.id = _held.id and e.org_id = _org;
+  else
+    update public.events e
+       set is_cancelled = false, date_cancelled_at = null, cancel_placeholder = false, cancel_hidden = false
+     where e.id = _held.id and e.org_id = _org;
+  end if;
+  get diagnostics _done = row_count;
+  if _done <> 1 then
+    raise exception 'the date was not restored' using errcode = 'P0002';
+  end if;
+
+  -- Someone still Going to every date may have changed what they say with it.
+  _people := array(
+    select r.user_id
+    from public.rsvps r
+    join public.event_series_answers a
+      on a.org_id = r.org_id and a.event_id = r.event_id and a.profile_id = r.user_id and a.status = 'yes'
+    where r.org_id = _org and r.event_id = _event_id and r.occurrence_date = _occurrence_date
+      and r.from_series and r.status = 'yes');
+  if _people <> '{}' and (select t.is_open from public.event_date_times(_event_id, _occurrence_date) t) then
+    perform public.event_series_hold(_event_id, _people);
+    perform public.event_series_apply(_event_id, array[_occurrence_date], _people, 'clear');
+  end if;
+
+  delete from public.event_removals x
+  where x.org_id = _org and x.event_id = _event_id and x.occurrence_date = _occurrence_date;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_restore"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_restore"("_event_id" "uuid", "_occurrence_date" "date") IS 'Puts a cancelled event, or one cancelled date of a repeating event, back with the answers it had, and ends every removal of what came back. Restoring the event marks each date that started meanwhile cancelled for good, and leaves dates that were deleted or cancelled on their own as they are. Waiting answers move in first, then answers for every date fill what they lack. Does nothing when it is on already. Raises 42501 for anyone can_manage_event() refuses, EC003 once the date has started or nothing is to come, EC002 for one date while the whole event is cancelled, and 22023 for a deleted date or a day the event does not have. Writes no notice but the one a move-in from the waiting list owes. Tenant anchor: the caller''s own org (app_current_org_id()), which the event row must be in; every row written carries it.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_series_answers_ended"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4656,7 +5247,7 @@ begin
         where r.event_id = _event_id
       ) d
       cross join lateral public.event_date_times(_event_id, d.day) t
-      where t.ends_at > pg_catalog.now()
+      where t.ends_at > pg_catalog.now() and not public.event_date_is_cancelled(_event_id, d.day)
       order by 1);
     foreach _date in array _dates loop
       perform public.event_date_lock(_event_id, _date);
@@ -4683,7 +5274,7 @@ $$;
 ALTER FUNCTION "public"."event_series_answers_ended"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_series_answers_ended"() IS 'After answers for every date end, by a clear or because the person left the group, deletes the rows they filled on dates that have not ended, which frees spots, and settles the household''s counts. Dates that have ended, and answers given for one date, stay. SECURITY DEFINER because it writes rows of other people. The org, event and person are the deleted rows'' own.';
+COMMENT ON FUNCTION "public"."event_series_answers_ended"() IS 'After answers for every date end, by a clear or because the person left the group, deletes the rows they filled on dates that have not ended, which frees spots, and settles the household''s counts. Dates that have ended or are cancelled, and answers given for one date, stay; event_series_thaw() catches up a cancelled date when it is restored. SECURITY DEFINER because it writes rows of other people. The org, event and person are the deleted rows'' own.';
 
 
 
@@ -5111,6 +5702,53 @@ COMMENT ON FUNCTION "public"."event_series_restore"("_event_id" "uuid", "_occurr
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_series_thaw"("_event_id" "uuid", "_dates" "date"[]) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  delete from public.rsvps r
+  where r.event_id = _event_id and r.occurrence_date = any (_dates) and r.from_series
+    and not exists (
+      select 1 from public.event_series_answers a
+      where a.org_id = r.org_id and a.event_id = r.event_id and a.profile_id = r.user_id and a.status = r.status);
+  delete from public.event_answer_notes n
+  where n.event_id = _event_id and n.occurrence_date = any (_dates) and n.from_series
+    and not exists (
+      select 1 from public.event_series_notes s
+      where s.org_id = n.org_id and s.event_id = n.event_id and s.profile_id = n.profile_id);
+  delete from public.event_short_answers n
+  where n.event_id = _event_id and n.occurrence_date = any (_dates) and n.from_series
+    and not exists (
+      select 1 from public.event_series_short_answers s
+      where s.org_id = n.org_id and s.question_id = n.question_id and s.profile_id = n.profile_id);
+  delete from public.event_answer_food_needs f
+  using public.rsvps r
+  where f.event_id = _event_id and f.occurrence_date = any (_dates)
+    and r.org_id = f.org_id and r.event_id = f.event_id and r.occurrence_date = f.occurrence_date
+    and r.user_id = f.profile_id and r.from_series
+    and not exists (
+      select 1 from public.event_series_food_needs s
+      where s.org_id = f.org_id and s.event_id = f.event_id and s.profile_id = f.profile_id);
+  delete from public.event_choice_answers c
+  using public.rsvps r
+  where c.event_id = _event_id and c.occurrence_date = any (_dates)
+    and r.org_id = c.org_id and r.event_id = c.event_id and r.occurrence_date = c.occurrence_date
+    and r.user_id = c.profile_id and r.from_series
+    and not exists (
+      select 1 from public.event_series_choice_answers s
+      where s.org_id = c.org_id and s.question_id = c.question_id and s.profile_id = c.profile_id);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_series_thaw"("_event_id" "uuid", "_dates" "date"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_series_thaw"("_event_id" "uuid", "_dates" "date"[]) IS 'Internal: just before cancelled dates are restored, drops what was copied onto them from answers for every date that have since ended or changed. The dates are filled again once they are on, after those already waiting. Answers given for the date itself stay. SECURITY DEFINER because it writes rows of other people. Tenant anchor: its callers, which match the event to an org first; every row it compares shares the org_id. Granted to nobody.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_series_words_ended"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -5131,10 +5769,12 @@ begin
     where a.org_id = _done.org_id and a.event_id = _done.event_id and a.profile_id = _done.writer_id;
     delete from public.event_answer_notes n
     where n.org_id = _done.org_id and n.event_id = _done.event_id and n.profile_id = _done.writer_id and n.from_series
-      and (select t.ends_at from public.event_date_times(n.event_id, n.occurrence_date) t) > pg_catalog.now();
+      and (select t.ends_at from public.event_date_times(n.event_id, n.occurrence_date) t) > pg_catalog.now()
+      and not public.event_date_is_cancelled(n.event_id, n.occurrence_date);
     delete from public.event_short_answers a
     where a.org_id = _done.org_id and a.event_id = _done.event_id and a.profile_id = _done.writer_id and a.from_series
-      and (select t.ends_at from public.event_date_times(a.event_id, a.occurrence_date) t) > pg_catalog.now();
+      and (select t.ends_at from public.event_date_times(a.event_id, a.occurrence_date) t) > pg_catalog.now()
+      and not public.event_date_is_cancelled(a.event_id, a.occurrence_date);
   end loop;
   return null;
 end;
@@ -5144,7 +5784,7 @@ $$;
 ALTER FUNCTION "public"."event_series_words_ended"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."event_series_words_ended"() IS 'After the last person a writer''s words for every date were for is gone, or the writer left the group, deletes those words and their copies on dates that have not ended. SECURITY DEFINER because it writes tables no member can. The org, event and writer are the deleted rows'' own.';
+COMMENT ON FUNCTION "public"."event_series_words_ended"() IS 'After the last person a writer''s words for every date were for is gone, or the writer left the group, deletes those words and their copies on dates that have not ended and are not cancelled. SECURITY DEFINER because it writes tables no member can. The org, event and writer are the deleted rows'' own.';
 
 
 
@@ -5390,6 +6030,56 @@ COMMENT ON FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurrence
 
 
 
+CREATE OR REPLACE FUNCTION "public"."events_cancelled_dates_follow"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  update public.events d
+     set title = new.title, description = new.description, location = new.location, calendar_id = new.calendar_id,
+         is_rsvp_enabled = new.is_rsvp_enabled, start_time = day.starts_at,
+         end_time = day.starts_at + (new.end_time - new.start_time)
+    from public.organizations o
+    cross join lateral (
+      select ((d2.day + (new.start_time at time zone o.timezone)::time) at time zone o.timezone) as starts_at, d2.id
+      from (
+        select x.id, (x.series_occurrence_date at time zone o.timezone)::date as day
+        from public.events x
+        where x.series_id = new.id and x.org_id = new.org_id and x.cancel_placeholder
+          and x.start_time > pg_catalog.now()
+      ) d2
+    ) day
+   where o.id = new.org_id and d.id = day.id and d.org_id = new.org_id;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_cancelled_dates_follow"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_cancelled_dates_follow"() IS 'After an edit of every date, gives the coming dates that are cancelled and were never edited on their own the event''s new details, on their own days. SECURITY DEFINER because those rows refuse a client''s edit. The org is the events row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_delete_cancelled_date"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  new.date_cancelled_at := null;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_delete_cancelled_date"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_delete_cancelled_date"() IS 'Trigger on events: a client that marks a cancelled date deleted deletes it. The policies on events decide who may.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."events_fill_every_date"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -5401,6 +6091,11 @@ declare
   _date date;
 begin
   if not exists (select 1 from public.event_series_answers a where a.event_id = _root and a.org_id = _event.org_id) then
+    return null;
+  end if;
+  -- No date is held now, which is not the event leaving its days.
+  -- event_restore() fills them again.
+  if exists (select 1 from public.events e where e.id = _root and e.org_id = _event.org_id and e.event_cancelled_at is not null) then
     return null;
   end if;
 
@@ -5519,6 +6214,98 @@ ALTER FUNCTION "public"."events_identity_guard"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_identity_guard"() IS 'Trigger on events: keeps a host without the calendar permission from changing who made the event, its group or its series, and a co-host from changing how it repeats, which would delete dates. Runs as the caller.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_refuse_cancelled"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _root record;
+  _held record;
+begin
+  if tg_op = 'DELETE' then
+    -- Deleting the row of one date would bring the date back.
+    if old.series_id is not null and num_nonnulls(old.date_cancelled_at, old.event_cancelled_at) > 0 then
+      perform public.event_refuse_edit(old.start_time > pg_catalog.clock_timestamp());
+    end if;
+    return old;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if new.is_cancelled and new.date_cancelled_at is null and new.series_id is not null then
+      new.cancel_placeholder := false;
+      new.cancel_hidden := false;
+      new.event_cancelled_at := old.event_cancelled_at;
+      new.event_cancel_shown_until := old.event_cancel_shown_until;
+      return new;
+    end if;
+    if (new.date_cancelled_at, new.cancel_placeholder, new.cancel_hidden, new.event_cancelled_at, new.event_cancel_shown_until)
+       is distinct from
+       (old.date_cancelled_at, old.cancel_placeholder, old.cancel_hidden, old.event_cancelled_at, old.event_cancel_shown_until) then
+      raise exception 'only event_cancel() and event_restore() cancel or restore' using errcode = '42501';
+    end if;
+    if old.event_cancelled_at is not null then
+      perform public.event_refuse_edit(exists (
+        select 1 from public.event_next_date(coalesce(old.series_id, old.id), pg_catalog.clock_timestamp())));
+    elsif old.date_cancelled_at is not null then
+      perform public.event_refuse_edit(old.start_time > pg_catalog.clock_timestamp());
+    end if;
+    return new;
+  end if;
+
+  if num_nonnulls(new.date_cancelled_at, new.event_cancelled_at, new.event_cancel_shown_until) > 0
+     or new.cancel_placeholder or new.cancel_hidden then
+    raise exception 'only event_cancel() and event_restore() cancel or restore' using errcode = '42501';
+  end if;
+  if new.series_id is null then
+    return new;
+  end if;
+
+  -- Waits out a cancel of the same event.
+  select e.id, e.event_cancelled_at, e.event_cancel_shown_until, o.timezone into _root
+  from public.events e
+  join public.organizations o on o.id = e.org_id
+  where e.id = new.series_id and e.org_id = new.org_id
+  for share of e;
+  if not found then
+    return new;
+  end if;
+
+  if _root.event_cancelled_at is not null then
+    if not new.is_cancelled then
+      perform public.event_refuse_edit(exists (
+        select 1 from public.event_next_date(_root.id, pg_catalog.clock_timestamp())));
+    end if;
+    new.event_cancelled_at := _root.event_cancelled_at;
+    new.event_cancel_shown_until := _root.event_cancel_shown_until;
+  end if;
+
+  for _held in
+    select d.id, d.start_time
+    from public.events d
+    where d.series_id = _root.id and d.org_id = new.org_id and d.date_cancelled_at is not null
+      and (coalesce(d.series_occurrence_date, d.start_time) at time zone _root.timezone)::date
+        = (coalesce(new.series_occurrence_date, new.start_time) at time zone _root.timezone)::date
+  loop
+    if not new.is_cancelled then
+      perform public.event_refuse_edit(_held.start_time > pg_catalog.clock_timestamp());
+    end if;
+    -- A form open before the cancel deletes the date: the cancelled row is deleted with it.
+    update public.events d
+       set date_cancelled_at = null, cancel_placeholder = false, cancel_hidden = false
+     where d.id = _held.id and d.org_id = new.org_id;
+  end loop;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_refuse_cancelled"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_refuse_cancelled"() IS 'Trigger on events for writes by a client: only a restore makes a cancelled event or date on again. Refuses its edit, a new exception row for its day, and any date edit while the whole event is cancelled (EC002 while it can be restored, EC003 after), and a direct write of the cancel marks (42501). Deleting it stays allowed, by the policies on events, which still refuse a co-host. SECURITY DEFINER because the event''s own row may be hidden from an older app; the event and org_id are the row''s own.';
 
 
 
@@ -10561,6 +11348,28 @@ COMMENT ON FUNCTION "public"."provision_organization"("_name" "text", "_owner_em
 
 
 
+CREATE OR REPLACE FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) RETURNS TABLE("id" "uuid")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select q.id
+  from public.queued_emails q
+  where q.org_id = _org_id
+    and q.send_after <= _now
+    and (q.claimed_at is null or q.claimed_at < _stale_before)
+    and (q.event_id is null or public.event_date_is_on(q.org_id, q.event_id, q.event_date))
+  order by q.created_at
+  limit _limit;
+$$;
+
+
+ALTER FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) IS 'One church''s queued emails that may go now, oldest first: past send_after, claimed by nobody or by a firing that stopped, and not about a date that is cancelled. Tenant anchor: _org_id, matched on every row. service_role only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid") RETURNS integer
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -10572,6 +11381,7 @@ CREATE OR REPLACE FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid"
       and not exists (
         select 1
         from public.event_date_facts(q.event_id, q.event_date) f
+        cross join lateral public.event_date_state(q.event_id, q.event_date) d
         join public.events e on e.id = q.event_id and e.org_id = _org_id
         join public.profiles p on p.id = q.profile_id and p.org_id = _org_id
         join public.group_members gm
@@ -10581,7 +11391,8 @@ CREATE OR REPLACE FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid"
           on own.org_id = _org_id and own.event_id = q.event_id
          and own.occurrence_date = q.event_date and own.user_id = p.id
         where f.org_id = _org_id
-          and f.is_held and f.starts_at > pg_catalog.now()
+          and (f.is_held or d.state in ('date_cancelled', 'event_cancelled'))
+          and f.starts_at > pg_catalog.now()
           and e.reminder_days_before > 0
           and p.role <> 'pending'
           and not exists (
@@ -10625,7 +11436,7 @@ $$;
 ALTER FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid") IS 'Deletes one church''s held-back event emails that should no longer go: the date is off, the time to answer has passed, the person left or turned the email off, or an answer changed. Returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
+COMMENT ON FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid") IS 'Deletes one church''s held-back event emails that should no longer go: the date is deleted or gone, the time to answer has passed, the person left or turned the email off, or an answer changed. One for a cancelled date stays, for a restore. Emails to hosts about answers go with event_answer_emails_prune(). Returns how many went. Tenant anchor: the _org_id predicate on every row it reads and deletes. service_role only.';
 
 
 
@@ -13476,6 +14287,9 @@ begin
     raise exception 'only a repeating event has every date' using errcode = '22023';
   end if;
 
+  if _event.event_cancelled_at is not null then
+    raise exception 'the event is cancelled and takes no answers' using errcode = 'EC001';
+  end if;
   perform public.event_answer_save_start(_event_id, null, _profile_ids);
 
   if _status is null then
@@ -13696,7 +14510,7 @@ begin
         and r.occurrence_date <> all (_dates)
     ) d
     cross join lateral public.event_date_times(_event_id, d.day) t
-    where t.ends_at > pg_catalog.now()
+    where t.ends_at > pg_catalog.now() and not public.event_date_is_cancelled(_event_id, d.day)
     order by 1);
   if _paused <> '{}' then
     perform public.event_date_lock(_event_id, d.day)
@@ -13753,7 +14567,7 @@ $$;
 ALTER FUNCTION "public"."rsvp_set_every_date"("_event_id" "uuid", "_profile_ids" "uuid"[], "_status" "text", "_saves_words" boolean, "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."rsvp_set_every_date"("_event_id" "uuid", "_profile_ids" "uuid"[], "_status" "text", "_saves_words" boolean, "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") IS 'Sets or clears (no _status) the answer of each named person for every date of a repeating event, with what a Going answer says, and writes it onto every date that has not ended. All of it or none. _saves_words false leaves the caller''s note and short answers alone; true saves them as given, named or not. Counts left out keep their value. Returns each date that kept the household''s earlier others coming because the new number does not fit, with the spots left there. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of, and every row read or written carries that org_id. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for nobody named, an event that does not repeat or ask for replies, or more said than Going takes, and HC001, HC002, EA001, EA002 and EA003 as rsvp_answer_set() does. The only client path that writes an answer for every date.';
+COMMENT ON FUNCTION "public"."rsvp_set_every_date"("_event_id" "uuid", "_profile_ids" "uuid"[], "_status" "text", "_saves_words" boolean, "_note" "text", "_short_answers" "jsonb", "_people" "jsonb", "_others_adults" smallint, "_others_kids" smallint, "_childcare_kids" smallint, "_others_choices" "jsonb") IS 'Sets or clears (no _status) the answer of each named person for every date of a repeating event, with what a Going answer says, and writes it onto every date that has not ended and is not cancelled. All of it or none. _saves_words false leaves the caller''s note and short answers alone; true saves them as given, named or not. Counts left out keep their value. Returns each date that kept the household''s earlier others coming because the new number does not fit, with the spots left there. Tenant anchor: the caller''s own profiles row (auth.uid(), app_current_org_id()); the event must be in that org and in a group the caller is an active member of, and every row read or written carries that org_id. Raises 42501 for anyone outside my_household_profile_ids() of the event''s group, 22023 for nobody named, an event that does not repeat or ask for replies, or more said than Going takes, EC001 while the whole event is cancelled, and HC001, HC002, EA001, EA002 and EA003 as rsvp_answer_set() does. The only client path that writes an answer for every date.';
 
 
 
@@ -14104,6 +14918,33 @@ ALTER FUNCTION "public"."rsvps_place"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."rsvps_place"() IS 'After a statement with a new Going, places everyone it left at 0: the first row''s call places them all. SECURITY DEFINER because event_place_answers() is granted to nobody. The event and org_id are the row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."rsvps_refuse_cancelled"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op <> 'INSERT' then
+    perform public.event_series_hold(old.event_id, array[old.user_id]);
+    perform public.event_date_lock(old.event_id, old.occurrence_date);
+    perform public.event_refuse_answer(old.event_id, old.occurrence_date);
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  perform public.event_date_lock(new.event_id, new.occurrence_date);
+  perform public.event_refuse_answer(new.event_id, new.occurrence_date);
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."rsvps_refuse_cancelled"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."rsvps_refuse_cancelled"() IS 'Trigger on rsvps for writes by a client, so a direct write and an installed app version cannot add, change or clear an answer on a cancelled date (EC001). A deleted account, a member linked to an account and the functions here write as the owner, and pass. SECURITY DEFINER because a member may not lock an events row. The event is the row''s own.';
 
 
 
@@ -17360,6 +18201,24 @@ COMMENT ON COLUMN "public"."event_reminder_sends"."pushed_at" IS 'Set just befor
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_removals" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date",
+    "profile_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."event_removals" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_removals" IS 'A cancelled event, or one cancelled date of it, that a person took off their own calendar, Home and subscribed calendars. event_id is the event''s own row, never a date edited on its own; no occurrence_date means the whole event. Private to that person: hosts and church admins cannot read it. Written by event_remove_from_calendar() and ended by event_restore() only.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_series_answers" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "event_id" "uuid" NOT NULL,
@@ -17587,6 +18446,14 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "spot_limit" integer,
     "reply_by" timestamp with time zone,
     "chat_enabled" boolean DEFAULT false NOT NULL,
+    "date_cancelled_at" timestamp with time zone,
+    "cancel_placeholder" boolean DEFAULT false NOT NULL,
+    "cancel_hidden" boolean DEFAULT false NOT NULL,
+    "event_cancelled_at" timestamp with time zone,
+    "event_cancel_shown_until" timestamp with time zone,
+    CONSTRAINT "events_cancel_marks_need_cancel" CHECK ((("date_cancelled_at" IS NOT NULL) OR (NOT ("cancel_placeholder" OR "cancel_hidden")))),
+    CONSTRAINT "events_cancel_shown_until_needs_cancel" CHECK ((("event_cancelled_at" IS NOT NULL) OR ("event_cancel_shown_until" IS NULL))),
+    CONSTRAINT "events_date_cancelled_is_cancelled" CHECK ((("date_cancelled_at" IS NULL) OR "is_cancelled")),
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
     CONSTRAINT "events_meeting_lead_minutes_check" CHECK ((("meeting_lead_minutes" >= 0) AND ("meeting_lead_minutes" <= 1440))),
     CONSTRAINT "events_others_limit_check" CHECK ((("others_limit" >= 1) AND ("others_limit" <= 9))),
@@ -17599,6 +18466,10 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
 
 
 ALTER TABLE "public"."events" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."events"."is_cancelled" IS 'With no date_cancelled_at: this date of a repeating event is deleted, and nothing brings it back. With one: the date is cancelled and a host can restore it until it starts.';
+
 
 
 COMMENT ON COLUMN "public"."events"."calendar_meeting_details" IS 'Overrides group_settings.calendar_meeting_details for this event or series; null follows the group.';
@@ -17650,6 +18521,26 @@ COMMENT ON COLUMN "public"."events"."reply_by" IS 'After this, a new Going or Ma
 
 
 COMMENT ON COLUMN "public"."events"."chat_enabled" IS 'Whether a host turned on a chat for this event. The saved choice only: the chat also needs is_rsvp_enabled and show_attendee_list, and an event that does not repeat and is not one date of a series. Decide access only through conversation_reader().';
+
+
+
+COMMENT ON COLUMN "public"."events"."date_cancelled_at" IS 'When this one date was cancelled on its own, or passed while its whole event was cancelled. Written by event_cancel() and event_restore() only.';
+
+
+
+COMMENT ON COLUMN "public"."events"."cancel_placeholder" IS 'The row exists only because its date was cancelled: the date was never edited on its own, so the row follows its event''s details and goes when the date is restored.';
+
+
+
+COMMENT ON COLUMN "public"."events"."cancel_hidden" IS 'The date passed, more than four weeks after its whole event was cancelled. It stays off every calendar; its page still says it is cancelled.';
+
+
+
+COMMENT ON COLUMN "public"."events"."event_cancelled_at" IS 'When the whole event was cancelled, on its own row and on each exception row. A date that started by then is not cancelled. Requests from app versions that do not know this mark do not see the row: app_reads_cancelled_events().';
+
+
+
+COMMENT ON COLUMN "public"."events"."event_cancel_shown_until" IS 'The last start time shown as Cancelled after a repeating event was cancelled as a whole: four weeks later at the same clock time in the church''s zone. Null for an event with one date, which has no limit.';
 
 
 
@@ -18776,7 +19667,7 @@ COMMENT ON TABLE "public"."queued_emails" IS 'Emails waiting to be sent: new ann
 
 
 
-COMMENT ON COLUMN "public"."queued_emails"."event_id" IS 'The event an event reminder or a request to answer is about, on the series for any of its dates; null for any other email. queued_event_emails_prune() checks these rows again before they go.';
+COMMENT ON COLUMN "public"."queued_emails"."event_id" IS 'The event an event reminder or a request to answer is about, on the series for any of its dates; null for any other email. queued_event_emails_prune() checks these rows again before they go, and queued_emails_due() leaves them out while their date is cancelled.';
 
 
 
@@ -20139,6 +21030,16 @@ ALTER TABLE ONLY "public"."event_reminder_sends"
 
 
 
+ALTER TABLE ONLY "public"."event_removals"
+    ADD CONSTRAINT "event_removals_once" UNIQUE NULLS NOT DISTINCT ("event_id", "occurrence_date", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_removals"
+    ADD CONSTRAINT "event_removals_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."event_series_answers"
     ADD CONSTRAINT "event_series_answers_org_key" UNIQUE ("event_id", "profile_id", "org_id");
 
@@ -21269,6 +22170,14 @@ CREATE INDEX "event_reminder_sends_profile_id_idx" ON "public"."event_reminder_s
 
 
 
+CREATE INDEX "event_removals_org_id_idx" ON "public"."event_removals" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_removals_profile_idx" ON "public"."event_removals" USING "btree" ("profile_id", "org_id");
+
+
+
 CREATE INDEX "event_series_answers_member_idx" ON "public"."event_series_answers" USING "btree" ("group_id", "profile_id", "org_id");
 
 
@@ -21382,6 +22291,14 @@ CREATE UNIQUE INDEX "event_spot_notices_unsent_key" ON "public"."event_spot_noti
 
 
 CREATE INDEX "events_calendar_id_idx" ON "public"."events" USING "btree" ("calendar_id");
+
+
+
+CREATE INDEX "events_date_cancelled_idx" ON "public"."events" USING "btree" ("group_id", "org_id", "start_time") WHERE ("date_cancelled_at" IS NOT NULL);
+
+
+
+CREATE INDEX "events_event_cancelled_idx" ON "public"."events" USING "btree" ("group_id", "org_id") WHERE ("event_cancelled_at" IS NOT NULL);
 
 
 
@@ -22250,7 +23167,15 @@ CREATE OR REPLACE TRIGGER "event_hosts_tell_event_chat" AFTER INSERT OR DELETE O
 
 
 
+CREATE OR REPLACE TRIGGER "event_question_choices_a_refuse_cancelled" BEFORE INSERT OR DELETE OR UPDATE ON "public"."event_question_choices" FOR EACH ROW WHEN ((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"]))) EXECUTE FUNCTION "public"."event_questions_refuse_cancelled"();
+
+
+
 CREATE OR REPLACE TRIGGER "event_question_choices_lock" BEFORE DELETE ON "public"."event_question_choices" FOR EACH ROW EXECUTE FUNCTION "public"."event_question_choices_lock"();
+
+
+
+CREATE OR REPLACE TRIGGER "event_questions_a_refuse_cancelled" BEFORE INSERT OR DELETE OR UPDATE ON "public"."event_questions" FOR EACH ROW WHEN ((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"]))) EXECUTE FUNCTION "public"."event_questions_refuse_cancelled"();
 
 
 
@@ -22270,6 +23195,18 @@ CREATE OR REPLACE TRIGGER "event_short_answers_mark" BEFORE INSERT OR UPDATE ON 
 
 
 
+CREATE OR REPLACE TRIGGER "events_a_delete_cancelled_date" BEFORE UPDATE OF "is_cancelled" ON "public"."events" FOR EACH ROW WHEN (("new"."is_cancelled" AND ("old"."date_cancelled_at" IS NOT NULL) AND (CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"])))) EXECUTE FUNCTION "public"."events_delete_cancelled_date"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_b_refuse_cancelled" BEFORE INSERT OR DELETE OR UPDATE ON "public"."events" FOR EACH ROW WHEN ((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"]))) EXECUTE FUNCTION "public"."events_refuse_cancelled"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_cancelled_dates_follow" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((("old"."series_id" IS NULL) AND ("new"."recurrence_frequency" IS NOT NULL) AND ((((((("old"."title" IS DISTINCT FROM "new"."title") OR ("old"."description" IS DISTINCT FROM "new"."description")) OR ("old"."location" IS DISTINCT FROM "new"."location")) OR ("old"."calendar_id" IS DISTINCT FROM "new"."calendar_id")) OR ("old"."is_rsvp_enabled" IS DISTINCT FROM "new"."is_rsvp_enabled")) OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."end_time" IS DISTINCT FROM "new"."end_time")))) EXECUTE FUNCTION "public"."events_cancelled_dates_follow"();
+
+
+
 CREATE OR REPLACE TRIGGER "events_chat_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN ("new"."chat_enabled") EXECUTE FUNCTION "public"."event_chat_event_changed"();
 
 
@@ -22283,6 +23220,10 @@ CREATE OR REPLACE TRIGGER "events_free_spots_on_delete" AFTER DELETE ON "public"
 
 
 CREATE OR REPLACE TRIGGER "events_free_spots_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN (("new"."series_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_free_spots_on_restore" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((("old"."event_cancelled_at" IS NOT NULL) AND ("new"."event_cancelled_at" IS NULL) AND ("new"."series_id" IS NULL))) EXECUTE FUNCTION "public"."events_free_spots"();
 
 
 
@@ -22303,6 +23244,10 @@ CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_delete" AFTER DELETE ON "
 
 
 CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN (("new"."series_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_fill_every_date"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_restore" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((("old"."event_cancelled_at" IS NOT NULL) AND ("new"."event_cancelled_at" IS NULL) AND ("new"."series_id" IS NULL) AND ("new"."recurrence_frequency" IS NOT NULL))) EXECUTE FUNCTION "public"."events_fill_every_date"();
 
 
 
@@ -22623,6 +23568,10 @@ CREATE OR REPLACE TRIGGER "records_profile_member_edit" BEFORE UPDATE ON "public
 
 
 CREATE OR REPLACE TRIGGER "reported_messages_queue_photo_cleanup" BEFORE DELETE ON "public"."reported_messages" FOR EACH ROW EXECUTE FUNCTION "public"."reported_message_queue_photo_cleanup"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_a_refuse_cancelled" BEFORE INSERT OR DELETE OR UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"]))) EXECUTE FUNCTION "public"."rsvps_refuse_cancelled"();
 
 
 
@@ -23276,6 +24225,21 @@ ALTER TABLE ONLY "public"."event_reminder_sends"
 
 ALTER TABLE ONLY "public"."event_reminder_sends"
     ADD CONSTRAINT "event_reminder_sends_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_removals"
+    ADD CONSTRAINT "event_removals_event_fkey" FOREIGN KEY ("event_id", "org_id", "group_id") REFERENCES "public"."events"("id", "org_id", "group_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_removals"
+    ADD CONSTRAINT "event_removals_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_removals"
+    ADD CONSTRAINT "event_removals_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -25389,6 +26353,10 @@ CREATE POLICY "Members remove their own reactions" ON "public"."announcement_rea
 
 
 
+CREATE POLICY "Older apps don't see cancelled events" ON "public"."events" AS RESTRICTIVE FOR SELECT TO "authenticated", "anon" USING ((("event_cancelled_at" IS NULL) OR ( SELECT "public"."app_reads_cancelled_events"() AS "app_reads_cancelled_events")));
+
+
+
 CREATE POLICY "Org readable within request org" ON "public"."organizations" FOR SELECT TO "authenticated", "anon" USING (("id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -25560,6 +26528,10 @@ CREATE POLICY "People read their own, hosts read all" ON "public"."event_series_
 CREATE POLICY "People read their own, hosts read all" ON "public"."event_short_answers" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."events" "e"
   WHERE (("e"."id" = "event_short_answers"."event_id") AND ("e"."org_id" = "event_short_answers"."org_id") AND (("event_short_answers"."profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."can_manage_event"("e"."id") AS "can_manage_event")))))));
+
+
+
+CREATE POLICY "People read what they removed" ON "public"."event_removals" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("profile_id" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
@@ -25817,6 +26789,9 @@ ALTER TABLE "public"."event_reminder_passes" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_reminder_sends" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_removals" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_series_answers" ENABLE ROW LEVEL SECURITY;
 
 
@@ -26048,6 +27023,10 @@ CREATE POLICY "org isolation" ON "public"."event_reminder_passes" AS RESTRICTIVE
 
 
 CREATE POLICY "org isolation" ON "public"."event_reminder_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_removals" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -26660,6 +27639,13 @@ GRANT ALL ON FUNCTION "public"."app_current_org_id"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."app_reads_cancelled_events"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."app_reads_cancelled_events"() TO "anon";
+GRANT ALL ON FUNCTION "public"."app_reads_cancelled_events"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."app_reads_cancelled_events"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "anon";
 GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "service_role";
@@ -26705,6 +27691,12 @@ GRANT ALL ON FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid"
 REVOKE ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."cancelled_events"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."cancelled_events"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."cancelled_events"("_group_id" "uuid") TO "service_role";
 
 
 
@@ -27029,6 +28021,12 @@ GRANT ALL ON FUNCTION "public"."event_can_move_in"("_org_id" "uuid", "_group_id"
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_cancel"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_cancel"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_cancel"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_chat_closed"("_event_id" "uuid", "_at" timestamp with time zone) TO "service_role";
 
@@ -27098,13 +28096,33 @@ GRANT ALL ON FUNCTION "public"."event_choice_totals"("_event_id" "uuid", "_occur
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after" timestamp with time zone, "_until" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after" timestamp with time zone, "_until" timestamp with time zone) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_date_is_cancelled"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_date_is_cancelled"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_date_is_on"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_date_is_on"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_date_lock"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_date_state"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_date_state"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
 
 
@@ -27131,6 +28149,11 @@ GRANT ALL ON FUNCTION "public"."event_fill_spots"("_event_id" "uuid", "_occurren
 REVOKE ALL ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_food_needs"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_four_weeks_after"("_from" timestamp with time zone, "_zone" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_four_weeks_after"("_from" timestamp with time zone, "_zone" "text") TO "service_role";
 
 
 
@@ -27168,6 +28191,11 @@ GRANT ALL ON FUNCTION "public"."event_last_date"("_event_id" "uuid") TO "service
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_next_date"("_event_id" "uuid", "_after" timestamp with time zone) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_notice_claim"("_org_id" "uuid", "_event_id" "uuid", "_occurrence_date" "date", "_edited_id" "uuid", "_remind" boolean, "_ask" boolean, "_after" "uuid", "_limit" integer) TO "service_role";
 
@@ -27198,9 +28226,24 @@ GRANT ALL ON FUNCTION "public"."event_questions_lock"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_questions_refuse_cancelled"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_questions_refuse_cancelled"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_questions_save"("_event_id" "uuid", "_questions" "jsonb", "_read" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_refuse_answer"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_refuse_answer"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_refuse_edit"("_can_restore" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_refuse_edit"("_can_restore" boolean) TO "service_role";
 
 
 
@@ -27214,9 +28257,21 @@ GRANT ALL ON FUNCTION "public"."event_reminder_passes_prune"("_org_id" "uuid", "
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_remove_from_calendar"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_remove_from_calendar"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_remove_from_calendar"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_reply_counts"("_event_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_restore"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_restore"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_restore"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
 
 
@@ -27252,6 +28307,11 @@ GRANT ALL ON FUNCTION "public"."event_series_lock"("_event_id" "uuid") TO "servi
 
 REVOKE ALL ON FUNCTION "public"."event_series_restore"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_series_restore"("_event_id" "uuid", "_occurrence_date" "date", "_profile_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_series_thaw"("_event_id" "uuid", "_dates" "date"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_series_thaw"("_event_id" "uuid", "_dates" "date"[]) TO "service_role";
 
 
 
@@ -27301,6 +28361,16 @@ GRANT ALL ON FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurren
 
 
 
+REVOKE ALL ON FUNCTION "public"."events_cancelled_dates_follow"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_cancelled_dates_follow"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_delete_cancelled_date"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_delete_cancelled_date"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."events_fill_every_date"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_fill_every_date"() TO "service_role";
 
@@ -27314,6 +28384,11 @@ GRANT ALL ON FUNCTION "public"."events_free_spots"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."events_identity_guard"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_identity_guard"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."events_identity_guard"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_refuse_cancelled"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_refuse_cancelled"() TO "service_role";
 
 
 
@@ -28026,6 +29101,11 @@ GRANT ALL ON FUNCTION "public"."provision_organization"("_name" "text", "_owner_
 
 
 
+REVOKE ALL ON FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."queued_event_emails_prune"("_org_id" "uuid") TO "service_role";
 
@@ -28383,6 +29463,11 @@ GRANT ALL ON FUNCTION "public"."rsvps_log_move_in"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."rsvps_place"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rsvps_place"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."rsvps_refuse_cancelled"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."rsvps_refuse_cancelled"() TO "service_role";
 
 
 
@@ -28901,6 +29986,11 @@ GRANT ALL ON TABLE "public"."event_reminder_passes" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."event_reminder_sends" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_removals" TO "service_role";
+GRANT SELECT ON TABLE "public"."event_removals" TO "authenticated";
 
 
 

@@ -97,6 +97,23 @@ describe("the month view", () => {
   });
 });
 
+describe("a cancelled event", () => {
+  it.each(["month", "week"] as const)("carries the word on its row in the %s view, and no other row does", async (unit) => {
+    const today = DateTime.now().setZone(ZONE).set({ hour: 23, minute: 30 }).toUTC().toISO()!;
+    const on = { ...study, start_time: today };
+    const off = { ...on, id: "x1", title: "Game night", event_cancelled_at: "2020-01-01T00:00:00Z" } as Event;
+    jest.mocked(backend.eventsBetween).mockResolvedValue([on, off]);
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <PeriodView unit={unit} top={null} groups={[group]} visibleGroupIds={new Set(["g1"])} showGroupName={false} />
+      </GroupContext.Provider>,
+    );
+    expect(await screen.findByText("Game night")).toBeTruthy();
+    expect(screen.getByText("Weekly study")).toBeTruthy();
+    expect(screen.getAllByText("Cancelled")).toHaveLength(1);
+  });
+});
+
 describe("the month view for all groups", () => {
   const other = { groupId: "g2", name: "Sunday class", isLeader: false, permissions: [], color: "#2F6E45" } as GroupMembership;
   const classDate = { id: "c1", group_id: "g2", title: "Class", start_time: tenth.plus({ hours: 1 }).toUTC().toISO()!, end_time: null, location: null } as Event;

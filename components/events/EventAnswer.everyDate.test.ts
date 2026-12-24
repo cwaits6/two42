@@ -7,6 +7,7 @@ import { NO_DETAILS } from "@/lib/events/answerDetails";
 import { NO_COUNTS, NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/lib/events/headCounts";
 import type { HeldStatuses } from "@/lib/events/householdReply";
 import type { EventQuestion } from "@/lib/events/questions";
+import { CANCELLED_ANSWER } from "@/lib/events/cancelled";
 import { NO_DATE_SPOTS } from "@/lib/events/spots";
 
 let stub: RsvpClientStub;
@@ -124,6 +125,15 @@ describe("the choice for every date on the event's page", () => {
     await view.click(GOING);
     expect(view.pressed()).toEqual([CANT_GO]);
     expect(view.alerts()).toEqual(["Couldn't save your reply. Try again."]);
+  });
+
+  it("says the event was cancelled since the page was read, and reads it again", async () => {
+    answer = () => ({ error: { code: "EC001", message: "refused" } }) as WriteResult;
+    const view = await open(every({ me: "no" }));
+    await view.click(GOING);
+    expect(view.pressed()).toEqual([CANT_GO]);
+    expect(view.alerts()).toEqual([CANCELLED_ANSWER]);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("keeps one chooser, over the choice while the date's answer is folded", async () => {

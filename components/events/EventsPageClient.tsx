@@ -4,6 +4,7 @@ import { useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Rss, ChevronDown, Plus } from "lucide-react";
+import { CancelledEventsDialog } from "@/components/events/CancelledEventsDialog";
 import { CalendarViewSwitch } from "@/components/events/CalendarToolbar";
 import { EventCalendarView } from "@/components/events/EventCalendarView";
 import { EventListView } from "@/components/events/EventListView";
@@ -18,6 +19,8 @@ import { useIsPhone } from "@/components/events/useIsPhone";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { groupPath } from "@/lib/groups/active";
 import { failureMessage } from "@/lib/errorCopy";
+import { CANCELLED_EVENTS_LABEL, type Removal } from "@/lib/events/cancelled";
+import { withoutRemoved } from "@/lib/events/cancelledNotices";
 import { expandUpcomingEvents } from "@/lib/recurrence";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,6 +48,12 @@ interface EventsPageClientProps {
   /** The groups this page spans, in membership order. */
   groups: CalendarGroup[];
   allEvents: Event[];
+  /** The cancelled events and dates the viewer took off their own calendar. */
+  removals: readonly Removal[];
+  /** The viewer has a cancelled event to restore, or it couldn't be read whether they do. */
+  canRestore: boolean;
+  /** The one group this is the calendar of; none for all of the viewer's groups. */
+  pinnedGroupId?: string;
   /** The viewer's replies, for every date the list can show. */
   replies: ReplyRow[];
   /** The events whose quick Going opens their page; null when they couldn't be read. */
@@ -73,6 +82,9 @@ async function requestToken(): Promise<TokenResult> {
 export function EventsPageClient({
   groups,
   allEvents,
+  removals,
+  canRestore,
+  pinnedGroupId,
   replies,
   formEventIds,
   everyDateRead,
@@ -90,6 +102,7 @@ export function EventsPageClient({
   const { visibleGroupIds } = viewState;
   const isPhone = useIsPhone();
   const view = shownView(viewState, isPhone);
+  const [cancelledOpen, setCancelledOpen] = useState(false);
   const [switchUsed, setSwitchUsed] = useState(false);
   const viewSwitch = (
     <CalendarViewSwitch
@@ -144,8 +157,19 @@ export function EventsPageClient({
   // For the list view, expand recurring events from the ±1-year window and
   // keep upcoming occurrences of the visible groups.
   const upcomingVisible = useMemo(
-    () => expandUpcomingEvents(allEvents.filter((e) => visibleGroupIds.has(e.group_id)), timeZone),
-    [allEvents, visibleGroupIds, timeZone]
+    () =>
+      withoutRemoved(
+        expandUpcomingEvents(
+          allEvents.filter((e) => visibleGroupIds.has(e.group_id)),
+          timeZone,
+          undefined,
+          undefined,
+          { cancelled: true }
+        ),
+        removals,
+        timeZone
+      ),
+    [allEvents, removals, visibleGroupIds, timeZone]
   );
 
   // Add event targets a group whose calendar the viewer manages. One such visible group is a
@@ -245,6 +269,11 @@ export function EventsPageClient({
         title="Calendar"
         actions={
           <>
+            {canRestore && (
+              <Button variant="outline" onClick={() => setCancelledOpen(true)}>
+                {CANCELLED_EVENTS_LABEL}
+              </Button>
+            )}
             {subscribeMenu}
             {!listEmptyCarriesAdd && addEventAction}
           </>
@@ -293,6 +322,7 @@ export function EventsPageClient({
         <EventCalendarView
           groups={groups}
           events={allEvents}
+          removals={removals}
           visibleGroupIds={visibleGroupIds}
           onDateClick={onDateClick}
           timeZone={timeZone}
@@ -304,6 +334,7 @@ export function EventsPageClient({
         <EventWeekView
           groups={groups}
           events={allEvents}
+          removals={removals}
           visibleGroupIds={visibleGroupIds}
           timeZone={timeZone}
           viewSwitch={viewSwitch}
@@ -326,6 +357,12 @@ export function EventsPageClient({
         />
       )}
 
+      <CancelledEventsDialog
+        open={cancelledOpen}
+        onOpenChange={setCancelledOpen}
+        groupId={pinnedGroupId}
+        timeZone={timeZone}
+      />
       <SubscribeDialog
         feedName={feed?.name ?? null}
         state={subscribeState}

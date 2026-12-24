@@ -232,7 +232,7 @@ end;
 $$;
 
 comment on function public.events_message_dates() is
-  'Trigger: when a date gets a row of its own, because it was edited, cancelled or deleted on its own, its messages stay with that row. SECURITY DEFINER because no client role writes event_messages. Tenant anchor: the new events row''s own org_id.';
+  'Trigger: when a date gets a row of its own, because it was edited, cancelled or deleted on its own, its messages stay with that row. When the row goes, as a restore may do, they are on the date by their position again. SECURITY DEFINER because no client role writes event_messages. Tenant anchor: the new events row''s own org_id.';
 
 create trigger events_message_dates
   after insert on public.events
@@ -315,8 +315,16 @@ begin
         else e.start_time
       end as starts_at
     ) t
-    where e.id = _event_id
-      and not e.is_cancelled
+    -- A date cancelled on its own is opened by its event and day, though a row holds it.
+    where e.id = coalesce((
+        select c.id
+        from public.events c
+        join public.organizations z on z.id = c.org_id
+        where c.series_id = _event_id and c.date_cancelled_at is not null
+          and (coalesce(c.series_occurrence_date, c.start_time) at time zone z.timezone)::date = _date
+        order by c.created_at, c.id
+        limit 1), _event_id)
+      and (not e.is_cancelled or e.date_cancelled_at is not null)
       and (e.series_id is not null or e.recurrence_frequency is null or (
         public.event_falls_on(e.id, d.day)
         and not exists (
@@ -327,7 +335,7 @@ end;
 $$;
 
 comment on function public.event_message_target(uuid, date) is
-  'Internal: the one date a page shows, as messages know it. A date with its own row is named by that row, whatever _date says; an event that does not repeat has one date. No row for a day of a repeating event that a row of its own covers, that it does not fall on, or that was deleted, so a moved date hidden behind one that stayed never shows its messages there. Every row carries the event''s own org_id.';
+  'Internal: the one date a page shows, as messages know it. A date with its own row is named by that row, whatever _date says; an event that does not repeat has one date. A date cancelled on its own is found by its row and by the event and its day. No row for a day of a repeating event that the row of an edited date covers, that it does not fall on, or that was deleted, so a moved date hidden behind one that stayed never shows its messages there. Every row carries the event''s own org_id.';
 
 create function public.event_message_page(_event_id uuid, _date date) returns uuid
   language sql stable set search_path = ''
@@ -344,7 +352,7 @@ as $$
 $$;
 
 comment on function public.event_message_page(uuid, date) is
-  'Internal: the event whose page shows a date, as the event page redirects: the date''s own row when it was edited, else the event asked for. For counting and sending, where a form may still name the repeating event for a date another host has edited since. Never for reading messages.';
+  'Internal: the event whose page shows a date, as the event page redirects: the date''s own row when it was edited, else the event asked for. For counting and sending, where a form may still name the repeating event for a date another host has edited since. A date cancelled on its own needs none of this: event_message_target() finds it. Never for reading messages.';
 
 create function public.event_messages_about(_event_id uuid, _date date)
   returns setof public.event_messages
@@ -587,12 +595,14 @@ begin
 
   return query
     select _id, _org, true, _people, _unreachable,
-      _target.group_id, coalesce(_target.date_event_id, _target.event_id),
-      case when _target.date_event_id is null and e.recurrence_frequency is not null then _target.starts_at end,
+      _target.group_id, coalesce(own.id, _target.event_id),
+      case when own.id is null and e.recurrence_frequency is not null then _target.starts_at end,
       _target.title, _target.starts_at, _target.ends_at, public.get_own_email(),
       s.first_name, s.last_name, s.preferred_name, s.suffix
     from public.events e
     join public.profiles s on s.id = _me and s.org_id = _org
+    -- The row of a date that was only cancelled goes when it is restored, so a link names the event and the day.
+    left join public.events own on own.id = _target.date_event_id and own.org_id = _org and not own.cancel_placeholder
     where e.id = _target.event_id and e.org_id = _org;
 end;
 $$;
@@ -669,25 +679,27 @@ create function public.event_message_place(_message_id uuid)
 as $$
   select
     case
-      when m.date_event_id is not null then case when own.is_cancelled then null else own.id end
+      when x.id is not null then case when not x.is_deleted then case when x.cancel_placeholder then e.id else x.id end end
       when e.recurrence_frequency is null then case when m.step = 0 then e.id end
-      when x.id is not null then case when x.is_cancelled then null else x.id end
       when public.event_falls_on(e.id, d.day) then e.id
     end,
-    case when m.date_event_id is null and e.recurrence_frequency is not null and x.id is null
-              and public.event_falls_on(e.id, d.day)
-      then (d.day + (e.start_time at time zone o.timezone)::time) at time zone o.timezone end
+    case
+      when x.id is not null then case when x.cancel_placeholder then x.start_time end
+      when e.recurrence_frequency is not null and public.event_falls_on(e.id, d.day)
+        then (d.day + (e.start_time at time zone o.timezone)::time) at time zone o.timezone
+    end
   from public.event_messages m
   join public.events e on e.id = m.event_id and e.org_id = m.org_id
   join public.organizations o on o.id = m.org_id
-  left join public.events own on own.id = m.date_event_id and own.org_id = m.org_id
   cross join lateral (select public.event_step_day(e.id, m.step) as day) d
+  -- The message's own row, else the one that holds its day now.
   left join lateral (
-    select y.id, y.is_cancelled
+    select y.id, y.start_time, y.cancel_placeholder, y.is_cancelled and y.date_cancelled_at is null as is_deleted
     from public.events y
-    where y.org_id = m.org_id and y.series_id = e.id
-      and (coalesce(y.series_occurrence_date, y.start_time) at time zone o.timezone)::date = d.day
-    order by y.is_cancelled, y.created_at, y.id
+    where y.org_id = m.org_id and (y.id = m.date_event_id or (
+      m.date_event_id is null and e.recurrence_frequency is not null and y.series_id = e.id
+      and (coalesce(y.series_occurrence_date, y.start_time) at time zone o.timezone)::date = d.day))
+    order by y.is_cancelled, y.date_cancelled_at nulls last, y.created_at, y.id
     limit 1
   ) x on true
   where m.id = _message_id
@@ -700,7 +712,7 @@ as $$
 $$;
 
 comment on function public.event_message_place(uuid) is
-  'Where the date a message is about is now, for its link: the event to open and, for a date of a repeating event with no row of its own, when it starts. A moved date hidden behind one that stayed opens the one that stayed. One row of nulls when the date is gone; no row for anyone but the message''s readers and the event''s hosts. SECURITY DEFINER because no client role reads the tables. Tenant anchor: auth.uid(), and the message''s org_id must equal app_current_org_id().';
+  'Where the date a message is about is now, for its link: the event to open and, for a date of a repeating event that was never edited on its own, when it starts. A cancelled date still opens. A moved date hidden behind one that stayed opens the one that stayed. One row of nulls when the date was deleted; no row for anyone but the message''s readers and the event''s hosts. SECURITY DEFINER because no client role reads the tables. Tenant anchor: auth.uid(), and the message''s org_id must equal app_current_org_id().';
 
 -- ── Sending ─────────────────────────────────────────────────────────────────
 -- Run by the web route on the service key, which bypasses row security, so each

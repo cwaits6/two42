@@ -41,7 +41,17 @@ export interface Event {
   recurrence_until: string | null;
   series_id: string | null;
   series_occurrence_date: string | null;
+  /** On its own, an exception row that deletes its date. With `date_cancelled_at`, the date is cancelled and a host can restore it. */
   is_cancelled: boolean;
+  date_cancelled_at: string | null;
+  /** The row is there only because its date was cancelled; its date is still the series'. */
+  cancel_placeholder: boolean;
+  /** The date passed out of sight while the whole event was cancelled, so no calendar shows it. */
+  cancel_hidden: boolean;
+  /** When the whole event was cancelled, on its own row and its dates'. A date that started by then is on. */
+  event_cancelled_at: string | null;
+  /** The last start a cancelled repeating event still shows as Cancelled; null for an event with one date. */
+  event_cancel_shown_until: string | null;
   meeting_url: string | null;
   meeting_id: string | null;
   meeting_passcode: string | null;

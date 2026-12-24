@@ -1,3 +1,4 @@
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { EditableEvent } from "@/data/eventColumns";
 import type { Event } from "@/data/types";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
@@ -40,7 +41,7 @@ const series: EditableEvent = {
   recurrence_until: null,
   series_id: null,
   series_occurrence_date: null,
-  is_cancelled: false,
+  ...NOT_CANCELLED,
   meeting_url: "https://example.zoom.us/j/1",
   meeting_id: null,
   meeting_passcode: null,

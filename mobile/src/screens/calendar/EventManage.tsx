@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
-import { Icon, useToolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon, type IconName } from "@/ui/Icon";
 import { Alert, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -8,6 +8,7 @@ import type { EventAccess } from "@/data/eventHosts";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { cancelLabel } from "@/shared/cancelled";
 import { everyDateText } from "@/shared/deleteEventCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { countUpcomingOccurrences } from "@/shared/recurrence";
@@ -15,8 +16,10 @@ import { formatEventDate } from "@/shared/zone";
 import { colors, MIN_TARGET } from "@/theme/tokens";
 
 import { canManageCalendar } from "./canManageCalendar";
+import { cancelOptions, cancelSubject } from "./cancelOptions";
 import { publishEventChange } from "./eventChanges";
 import { cancelledDateRow, isSeries } from "./eventFormRows";
+import type { CancelAsk } from "./useCancelAction";
 
 /** Where Edit event opens: a date of a series carries its date, any other row opens on its own. */
 export function editHref(routeGroupId: string, event: Pick<Event, "id" | "group_id" | "start_time" | "recurrence_frequency" | "series_id">, occurrence: string | null): Href {
@@ -95,19 +98,26 @@ export async function confirmDelete(
 }
 
 /**
- * Edit event and Delete event for whoever can manage the group's calendar or made this event, and
- * Edit event alone for a co-host: a `…` menu in the header on the event's own page, or a `…`
+ * Edit event, the cancel actions and Delete event for whoever can manage the group's calendar or made
+ * this event, and all but Delete event for a co-host, each while it can be done; nothing when none can.
+ * A `…` menu in the header on the event's own page, or a `…`
  * button beside the event shown next to the calendar.
  */
 export function EventManage({
   event,
   occurrence,
   access,
+  hasDateToCome,
+  onCancel,
   placement,
 }: {
   event: Event;
   occurrence: string | null;
   access: EventAccess;
+  /** The event has a date that hasn't started, so all of it can be cancelled. */
+  hasDateToCome: boolean;
+  /** Asks for the cancel; left out while another is being saved. */
+  onCancel?: CancelAsk;
   placement: "header" | "inline";
 }) {
   const toolbarIcon = useToolbarIcon();
@@ -118,6 +128,7 @@ export function EventManage({
   const manages = canManageCalendar(group);
   const canDelete = manages || access.canDelete;
   if (!canDelete && !access.canEdit) return null;
+  const { editable, cancels } = cancelOptions(event, hasDateToCome, occurrence, new Date());
 
   const edit = () => router.push(editHref(routeGroupId ?? group.groupId, event, occurrence));
   const remove = () => {
@@ -132,18 +143,28 @@ export function EventManage({
     });
   };
 
+  const actions: { label: string; icon: IconName; destructive?: boolean; run: () => void }[] = [
+    ...(editable ? [{ label: "Edit event", icon: "edit" as const, run: edit }] : []),
+    ...(onCancel
+      ? cancels.map((target) => ({
+          label: cancelLabel(target),
+          icon: "calendarSkipped" as const,
+          run: () => onCancel("cancel", cancelSubject(event, target, viewer.timeZone), formatEventDate(event.start_time, viewer.timeZone)),
+        }))
+      : []),
+    ...(canDelete ? [{ label: "Delete event", icon: "delete" as const, destructive: true, run: remove }] : []),
+  ];
+  if (actions.length === 0) return null;
+
   if (placement === "header") {
     return (
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Event actions">
-          <Stack.Toolbar.MenuAction icon={toolbarIcon("edit")} onPress={edit}>
-            Edit event
-          </Stack.Toolbar.MenuAction>
-          {canDelete ? (
-            <Stack.Toolbar.MenuAction icon={toolbarIcon("delete")} destructive onPress={remove}>
-              Delete event
+          {actions.map((action) => (
+            <Stack.Toolbar.MenuAction key={action.label} icon={toolbarIcon(action.icon)} destructive={action.destructive} onPress={action.run}>
+              {action.label}
             </Stack.Toolbar.MenuAction>
-          ) : null}
+          ))}
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
     );
@@ -152,17 +173,18 @@ export function EventManage({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Event actions"
-      onPress={() =>
+      onPress={() => {
+        const destructive = actions.findIndex((action) => action.destructive);
         showActionSheet(
-          canDelete
-            ? { options: ["Edit event", "Delete event", "Cancel"], destructiveButtonIndex: 1, cancelButtonIndex: 2 }
-            : { options: ["Edit event", "Cancel"], cancelButtonIndex: 1 },
-          (index) => {
-            if (index === 0) edit();
-            else if (index === 1 && canDelete) remove();
+          {
+            // "Close" beside "Cancel event", so the two can't be mistaken for each other.
+            options: [...actions.map((action) => action.label), onCancel && cancels.length > 0 ? "Close" : "Cancel"],
+            ...(destructive >= 0 ? { destructiveButtonIndex: destructive } : {}),
+            cancelButtonIndex: actions.length,
           },
-        )
-      }
+          (index) => actions[index]?.run(),
+        );
+      }}
       style={({ pressed }) => [styles.more, pressed && styles.pressed]}
       testID="event-actions"
     >

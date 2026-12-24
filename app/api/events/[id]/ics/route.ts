@@ -4,6 +4,8 @@ import {
   hashSubscriptionToken,
   subscriptionTokenExpiryDate,
 } from "@/lib/calendar/subscription-token";
+import { dateState, isShown } from "@/lib/events/cancelled";
+import { withoutRemoved } from "@/lib/events/cancelledNotices";
 import type { Event } from "@/lib/types";
 import type { MeetingFields } from "@/lib/meetings";
 import { isMemberRole } from "@/lib/roles";
@@ -11,6 +13,7 @@ import { orgTimeZoneById } from "@/lib/time/orgZone";
 import { calendarSharingByGroup, keepOutFor } from "@/lib/calendar/keepOut";
 import type { SharingColumns } from "@/lib/calendar/sharing";
 import { logError } from "@/lib/log";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 
 export async function GET(
   request: Request,
@@ -96,16 +99,15 @@ export async function GET(
 
   // A cross-org event id falls out as "not found" — the 404 below is the
   // correct answer (a distinguishing status would be an org-existence oracle).
-  // A cancelled date is not found either: there is nothing to put on a calendar.
+  // A deleted date is not found either: there is nothing to put on a calendar.
   const { data: event, error } = await supabase
     .from("events")
     .select("*")
     .eq("id", id)
     .eq("org_id", sub.org_id)
-    .eq("is_cancelled", false)
     .single();
 
-  if (error || !event) {
+  if (error || !event || dateState(event as Event, event.start_time) === "deleted") {
     return new Response("Event not found", { status: 404 });
   }
 
@@ -158,16 +160,43 @@ export async function GET(
     if (anchor) sharingSource = anchor;
   }
 
+  // The owner's own removals only. The subscription stays valid and empty, and
+  // fills again after a restore.
+  const { data: removals, error: removalsError } = await fetchAll((from, to) =>
+    supabase
+      .from("event_removals")
+      .select("event_id, occurrence_date")
+      .eq("org_id", sub.org_id)
+      .eq("profile_id", sub.user_id)
+      .eq("event_id", typedEvent.series_id ?? typedEvent.id)
+      .order("id")
+      .range(from, to)
+  );
+  if (removalsError) {
+    logError("Failed to fetch the owner's removals for event ICS", removalsError, { route: "/api/events/[id]/ics" });
+    return new Response("Something went wrong", { status: 500 });
+  }
+  const timeZone = await orgTimeZoneById(supabase, sub.org_id);
+
   // A subscription to a series lists its dates in the window, without the
   // deleted ones and with the moved ones at their new times.
-  let entries = [{ event: typedEvent, uid: typedEvent.id }];
+  const cancelled = { cancelled: true };
+  let entries = withoutRemoved(
+    isShown(typedEvent, typedEvent.start_time, cancelled) ? [typedEvent] : [],
+    removals ?? [],
+    timeZone
+  ).map((shown) => ({ event: shown, uid: shown.id }));
   if (!typedEvent.series_id && typedEvent.recurrence_frequency) {
-    const { data: exceptions, error: exceptionsError } = await supabase
-      .from("events")
-      .select("*")
-      .eq("series_id", typedEvent.id)
-      .eq("org_id", sub.org_id)
-      .eq("group_id", typedEvent.group_id);
+    const { data: exceptions, error: exceptionsError } = await fetchAll((from, to) =>
+      supabase
+        .from("events")
+        .select("*")
+        .eq("series_id", typedEvent.id)
+        .eq("org_id", sub.org_id)
+        .eq("group_id", typedEvent.group_id)
+        .order("id")
+        .range(from, to)
+    );
     if (exceptionsError) {
       logError(
         "Failed to fetch moved and deleted dates for event ICS",
@@ -179,9 +208,10 @@ export async function GET(
     const { start, end } = subscriptionWindow();
     entries = calendarEntries(
       [typedEvent, ...((exceptions ?? []) as Event[])],
-      await orgTimeZoneById(supabase, sub.org_id),
+      timeZone,
       start,
-      end
+      end,
+      removals ?? []
     );
   }
 

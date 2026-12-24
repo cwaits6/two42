@@ -37,7 +37,7 @@ it("fetches the group's file as the member and keeps its name", async () => {
   });
   const [url, init] = fetchMock.mock.calls[0];
   expect(url).toBe(`https://two42.io/api/groups/${GROUP}/contacts`);
-  expect(init?.headers).toEqual({ Authorization: "Bearer tok" });
+  expect(init?.headers).toEqual({ Authorization: "Bearer tok", "x-two42-cancelled-events": "1" });
 });
 
 it("asks a signed-out member to sign in again without a request", async () => {

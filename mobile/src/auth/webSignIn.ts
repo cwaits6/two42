@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { webUrl } from "@/config";
+import { memberHeaders } from "@/data/memberHeaders";
 import { logWarn } from "@/log";
 
 const ROUTE = "/api/auth/app-sign-in";
@@ -26,7 +27,7 @@ export async function requestWebSignIn(client: SupabaseClient, path: string): Pr
     if (!access || !asker) return null;
     response = await fetch(webUrl(ROUTE), {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${access}` },
+      headers: { Accept: "application/json", "Content-Type": "application/json", ...memberHeaders(access) },
       body: JSON.stringify({ path }),
     });
   } catch (error) {

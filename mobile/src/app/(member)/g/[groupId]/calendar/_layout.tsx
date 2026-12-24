@@ -8,6 +8,16 @@ export default function TabStack() {
     <Stack screenOptions={options}>
       <Stack.Screen name="new" options={{ presentation: "modal" }} />
       <Stack.Screen name="edit/[eventId]" options={{ presentation: "modal" }} />
+      <Stack.Screen
+        name="cancelled"
+        options={{
+          presentation: "formSheet",
+          // The sheet sizes to its own content, which a native header is not part of.
+          headerShown: false,
+          sheetAllowedDetents: "fitToContents",
+          sheetGrabberVisible: true,
+        }}
+      />
     </Stack>
   );
 }

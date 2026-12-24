@@ -1,0 +1,202 @@
+# Signs in to the demo build as EMAIL, who leads the group the app opens on.
+# Cancels Canoe Trip from its "…" menu: its page then says so and takes no
+# answer, the List, Month and Home mark it, and "Cancelled events" leads back to
+# the page that restores it with its answers. Then one date of Sunday Class is
+# cancelled on its own, and taken off the leader's calendar. SHOT names the
+# screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+# Nothing in this group is cancelled yet.
+- assertNotVisible:
+    id: "calendar-cancelled-events"
+- scrollUntilVisible:
+    element:
+      text: ".*Canoe Trip.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: ".*Canoe Trip.*"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Cancel event"
+    timeout: 10000
+- assertVisible: "Delete event"
+- assertNotVisible: "Cancel this date"
+- takeScreenshot: ${SHOT}-1-menu
+- tapOn: "Cancel event"
+- extendedWaitUntil:
+    visible: "Cancel this event."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-2-cancel-question
+- tapOn: "Cancel event"
+- extendedWaitUntil:
+    visible: "This event is cancelled."
+    timeout: 30000
+- assertVisible: "Cancelled"
+- assertVisible: "Restore event"
+- assertVisible: "Remove from my calendar"
+- assertNotVisible: "Are you going."
+- takeScreenshot: ${SHOT}-3-event-cancelled
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Delete event"
+    timeout: 10000
+- assertNotVisible: "Edit event"
+- assertNotVisible: "Cancel event"
+- takeScreenshot: ${SHOT}-4-menu-cancelled
+# A tap outside the menu closes it, and also reaches what is under it: here, the event's date.
+- tapOn:
+    point: "20%,26%"
+- extendedWaitUntil:
+    notVisible: "Delete event"
+    timeout: 10000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-home
+- scrollUntilVisible:
+    element:
+      id: "home-notice-cancelled"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Canoe Trip on .* is cancelled.*"
+- takeScreenshot: ${SHOT}-5-home-notice
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+# The tab still shows the event; tapping it again goes back to the calendar.
+- runFlow:
+    when:
+      notVisible:
+        id: "calendar-subscribe"
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- scrollUntilVisible:
+    element:
+      id: "calendar-cancelled-events"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- scrollUntilVisible:
+    element:
+      text: ".*Cancelled.*Canoe Trip.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-6-list
+- scrollUntilVisible:
+    element:
+      id: "calendar-cancelled-events"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "calendar-cancelled-events"
+- extendedWaitUntil:
+    visible:
+      id: "cancelled-event-Canoe Trip"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-7-cancelled-events
+- tapOn:
+    id: "cancelled-event-Canoe Trip"
+- extendedWaitUntil:
+    visible:
+      id: "event-restore"
+    timeout: 30000
+- tapOn:
+    id: "event-restore"
+- extendedWaitUntil:
+    visible: "Restore this event."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-8-restore-question
+# The page's own button, behind the question, has the same words.
+- tapOn:
+    text: "Restore event"
+    rightOf: "Not now"
+- extendedWaitUntil:
+    visible: "Event restored."
+    timeout: 30000
+- assertNotVisible: "This event is cancelled."
+- scrollUntilVisible:
+    element:
+      id: "event-reply-yes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-9-restored
+# One date of a repeating event, opened from the List.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 30000
+- assertNotVisible:
+    id: "calendar-cancelled-events"
+- scrollUntilVisible:
+    element:
+      text: ".*Sunday Class.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    text: ".*Sunday Class.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Cancel this date"
+    timeout: 10000
+- assertVisible: "Cancel event"
+- takeScreenshot: ${SHOT}-10-date-menu
+- tapOn: "Cancel this date"
+- extendedWaitUntil:
+    visible: "Cancel this date."
+    timeout: 10000
+- tapOn: "Cancel this date"
+- extendedWaitUntil:
+    visible: "Date cancelled."
+    timeout: 30000
+# Clear of the tab bar, which would take the tap.
+- scrollUntilVisible:
+    element:
+      id: "event-remove"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "This date is cancelled."
+- assertVisible: "Restore this date"
+- takeScreenshot: ${SHOT}-11-date-cancelled
+- tapOn:
+    id: "event-remove"
+- extendedWaitUntil:
+    visible: "Remove from your calendar."
+    timeout: 10000
+- tapOn: "Remove"
+- extendedWaitUntil:
+    visible: "You removed this from your calendar."
+    timeout: 30000
+- assertVisible: "Restore this date"
+- takeScreenshot: ${SHOT}-12-removed

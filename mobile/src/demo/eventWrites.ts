@@ -1,11 +1,14 @@
 import type { SharingColumns } from "@/data/eventColumns";
+import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { EventWritesBackend } from "@/data/eventWrites";
 import type { Event } from "@/data/types";
 import { SHARE_ALL } from "@/shared/calendarSharing";
 import { GROUP_REMINDERS_DEFAULT } from "@/shared/eventReminders";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import { DELETE_QUESTION_FAILED } from "@/shared/questions";
+import { dayKey } from "@/shared/zone";
 
+import { demoEditRefusal } from "./cancelledEvents";
 import { createDemoEventAnswers, type DemoEventAnswers } from "./eventAnswers";
 
 const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_event_notes: null, calendar_event_location: null };
@@ -19,6 +22,7 @@ export function createDemoEventWrites(
   events: Event[],
   makers = new Map<string, string>(),
   answers: DemoEventAnswers = createDemoEventAnswers({ questions: {}, dates: {} }),
+  zone = "America/New_York",
 ): EventWritesBackend {
   const sharing = new Map<string, SharingColumns>();
   let added = 0;
@@ -37,7 +41,7 @@ export function createDemoEventWrites(
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
-    is_cancelled: false,
+    ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,
     meeting_passcode: null,
@@ -83,6 +87,9 @@ export function createDemoEventWrites(
     },
 
     async saveEventQuestions(_viewer, eventId, questions) {
+      const row = events.find((e) => e.id === eventId);
+      const refusal = row ? demoEditRefusal(events, row, zone) : null;
+      if (refusal) return { ok: false, message: refusal, stale: false };
       if (answers.saveQuestions(eventId, questions)) return { ok: true };
       return { ok: false, message: "Couldn't save the event. Try again.", stale: true };
     },
@@ -104,6 +111,8 @@ export function createDemoEventWrites(
     async saveEvent(_viewer, groupId, eventId, update) {
       const at = find(groupId, eventId);
       if (at < 0) return { ok: false, message: "Couldn't save the event. Try again." };
+      const refusal = demoEditRefusal(events, events[at], zone);
+      if (refusal) return { ok: false, message: refusal };
       const [row, own] = columnsOf(update);
       events[at] = { ...events[at], ...row };
       keepSharing(eventId, own);
@@ -111,19 +120,32 @@ export function createDemoEventWrites(
     },
 
     async saveEventDate(_viewer, row) {
+      const refusal = demoEditRefusal(events, { ...row, series_occurrence_date: row.series_occurrence_date ?? null }, zone);
+      if (refusal) return { ok: false, message: refusal };
       events.push(base(row));
       return { ok: true };
     },
 
     async cancelEventDate(_viewer, row) {
-      events.push(base(row));
+      const day = dayKey(row.series_occurrence_date ?? row.start_time, zone);
+      // A date that was cancelled is deleted in place, so nothing of it is left to restore.
+      const held = events.findIndex((e) => e.series_id === row.series_id && !!e.date_cancelled_at && dayKey(e.series_occurrence_date ?? e.start_time, zone) === day);
+      if (held >= 0) events.splice(held, 1);
+      const root = events.find((e) => e.id === row.series_id);
+      events.push(
+        base({
+          ...row,
+          event_cancelled_at: root?.event_cancelled_at ?? null,
+          event_cancel_shown_until: root?.event_cancel_shown_until ?? null,
+        }),
+      );
       return { ok: true };
     },
 
     async cancelMovedDate(_viewer, groupId, eventId) {
       const at = find(groupId, eventId);
       if (at < 0 || !events[at].series_id) return { ok: false, message: "Couldn't delete this date. Try again." };
-      events[at] = { ...events[at], is_cancelled: true };
+      events[at] = { ...events[at], is_cancelled: true, date_cancelled_at: null, cancel_placeholder: false };
       return { ok: true };
     },
 

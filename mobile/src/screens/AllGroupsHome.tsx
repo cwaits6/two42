@@ -20,7 +20,9 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AnnouncementCard } from "./AnnouncementCard";
+import { useEventChanges } from "./calendar/eventChanges";
 import { EventRow } from "./EventRow";
+import { NoticeCard } from "./home/NoticeCard";
 import { TabHeader } from "./TabHeader";
 
 function GroupTile({ group }: { group: GroupMembership }) {
@@ -83,9 +85,14 @@ export function AllGroupsHome() {
     [viewer.userId, groups.map((g) => [g.groupId, g.name, g.color, g.isLeader].join(":")).join(",")],
     "/g/[groupId]",
   );
+  // An event cancelled, restored or changed on this phone changes the cards and the week.
+  useEventChanges(() => refresh());
   const data = state.status === "ready" ? state.data : null;
   const zone = viewer.timeZone;
   const name = viewer.preferredName || viewer.firstName;
+
+  const openEvent = (groupId: string, event: Event) =>
+    router.push(`${base}/in/${groupId}/event/${event.id}?occurrence=${encodeURIComponent(event.start_time)}` as Href);
 
   async function openGroup(groupId: string) {
     await activeGroup.showAll(false);
@@ -126,6 +133,14 @@ export function AllGroupsHome() {
               />
             ))}
 
+            {data.notices.map(({ item, group }) => (
+              <NoticeCard
+                key={item.key}
+                notice={{ kind: "cancelled", title: item.title, detail: item.detail, open: item.occurrence }}
+                onOpen={(occurrence) => openEvent(group.groupId, occurrence)}
+              />
+            ))}
+
             <Text variant="heading" style={styles.sectionTitle}>
               This week
             </Text>
@@ -136,11 +151,7 @@ export function AllGroupsHome() {
                 event={event}
                 groupName={group.name}
                 zone={zone}
-                onPress={() =>
-                  router.push(
-                    `${base}/in/${group.groupId}/event/${event.id}?occurrence=${encodeURIComponent(event.start_time)}` as Href,
-                  )
-                }
+                onPress={() => openEvent(group.groupId, event)}
               />
             ))}
 

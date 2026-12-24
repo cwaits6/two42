@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { Ban } from "lucide-react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin from "@fullcalendar/interaction";
@@ -12,11 +13,15 @@ import { blockStyle } from "@/components/events/blockStyle";
 import { CalendarToolbar } from "@/components/events/CalendarToolbar";
 import type { CalendarGroup } from "@/components/events/EventsPageClient";
 import { eventDetailHref, expandVisibleEvents } from "@/components/events/visibleEvents";
+import { CANCELLED_LABEL, type Removal } from "@/lib/events/cancelled";
+import { isCancelledOccurrence } from "@/lib/events/cancelledNotices";
 import type { Event } from "@/lib/types";
 
 interface EventCalendarViewProps {
   groups: CalendarGroup[];
   events: Event[];
+  /** The cancelled events and dates the viewer took off their own calendar. */
+  removals: readonly Removal[];
   visibleGroupIds: ReadonlySet<string>;
   /** A day click creates an event when the viewer leads exactly one visible group. */
   onDateClick?: (date: string) => void;
@@ -50,6 +55,7 @@ const THEME = [
 export default function EventCalendarView({
   groups,
   events,
+  removals,
   visibleGroupIds,
   onDateClick,
   timeZone,
@@ -63,7 +69,7 @@ export default function EventCalendarView({
   const colors = useMemo(() => new Map(groups.map((g) => [g.id, g.color])), [groups]);
 
   const filteredEvents: EventInput[] = useMemo(() => {
-    return expandVisibleEvents(events, visibleGroupIds, timeZone).map((e) => {
+    return expandVisibleEvents(events, visibleGroupIds, timeZone, removals).map((e) => {
       const color = colors.get(e.group_id) ?? "var(--color-brand-primary)";
       const style = blockStyle(color);
       return {
@@ -77,7 +83,7 @@ export default function EventCalendarView({
         extendedProps: { event: e },
       };
     });
-  }, [events, visibleGroupIds, timeZone, colors]);
+  }, [events, visibleGroupIds, timeZone, removals, colors]);
 
   const api = () => calendarRef.current?.getApi();
 
@@ -113,7 +119,7 @@ export default function EventCalendarView({
           timeZone={timeZone}
           events={filteredEvents}
           eventDisplay="block"
-          eventContent={renderEvent}
+          eventContent={compact ? renderCompactEvent : renderEvent}
           eventClick={handleEventClick}
           dateClick={handleDateClick}
           selectable={!!onDateClick}
@@ -124,12 +130,33 @@ export default function EventCalendarView({
   );
 }
 
+const isCancelled = (arg: EventContentArg) => isCancelledOccurrence(arg.event.extendedProps.event as Event);
+
 /** Time and title wrap inside the cell rather than being clipped mid-word. */
-function renderEvent(arg: EventContentArg) {
+export function renderEvent(arg: EventContentArg) {
   return (
     <span className="block whitespace-normal px-1 py-0.5 text-sm leading-snug">
       {arg.timeText && <span className="font-semibold">{arg.timeText} </span>}
+      {isCancelled(arg) && <span className="font-semibold">{CANCELLED_LABEL} </span>}
       {arg.event.title}
+    </span>
+  );
+}
+
+/** A phone's cell is too narrow for the word, so an icon stands in for it, and a long title stops at three lines. */
+export function renderCompactEvent(arg: EventContentArg) {
+  return (
+    <span className="block whitespace-normal px-1 py-0.5 text-sm leading-snug">
+      {arg.timeText && <span className="block font-semibold">{arg.timeText} </span>}
+      <span className="line-clamp-3">
+        {isCancelled(arg) && (
+          <>
+            <Ban className="mr-0.5 inline size-4 align-text-bottom" aria-hidden="true" />
+            <span className="sr-only">{CANCELLED_LABEL} </span>
+          </>
+        )}
+        {arg.event.title}
+      </span>
     </span>
   );
 }

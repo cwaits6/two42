@@ -6,6 +6,7 @@ import type { Event, GroupMembership, ReplySummary, RsvpStatus, Viewer } from "@
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
+import { CANCELLED_ANSWER, STARTED_EDIT } from "@/shared/cancelled";
 import { NO_DETAILS, type AnswerAsks } from "@/shared/answerDetails";
 import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
@@ -13,7 +14,7 @@ import type { EventQuestion } from "@/shared/questions";
 import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), answerNotices: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn(), changeCancelled: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {} }));
@@ -50,7 +51,7 @@ const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { 
   groupName: "Group A",
   replies: { going: mine === "yes" ? 1 : 0, maybe: 0, goingNames: [], maybeNames: [], mine, household: [] },
   hosts: { maker: null, coHosts: [] },
-  access: { canEdit: false, canDelete: false },
+  access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false,
 });
 
 async function show(message?: string) {
@@ -506,7 +507,7 @@ describe("an event that asks for others and childcare", () => {
         headCounts: { totals: { adults: 1, kids: 1, others: 0, childcare_kids: null }, own, sets: [] },
       },
       hosts: { maker: null, coHosts: [] },
-      access: { canEdit: false, canDelete: false },
+      access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false,
     };
   };
   const open = async (first: EventDetailRead, then: EventDetailRead = first) => {
@@ -949,5 +950,119 @@ describe("an event with a spot limit", () => {
     await fireEvent.press(screen.getByText("Going"));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Not saved", message));
     await waitFor(() => expect(screen.getByText(/^Replies closed on /)).toBeTruthy());
+  });
+});
+
+describe("a cancelled event's page", () => {
+  const leader = { ...group, isLeader: true };
+  const cancelledEvent = { ...event, event_cancelled_at: "2026-11-01T00:00:00Z", meeting_url: "https://example.zoom.us/j/1" } as Event;
+  const read = (over: Partial<EventDetailRead> = {}): EventDetailRead => ({ ...detail("yes"), event: cancelledEvent, ...over });
+  const change = jest.mocked(backend.changeCancelled);
+  const showTo = async (shown: GroupMembership, first: EventDetailRead) => {
+    readEvent.mockReset();
+    readEvent.mockResolvedValue(first);
+    await render(
+      <GroupContext.Provider value={{ viewer, group: shown }}>
+        <EventDetail eventId="potluck" occurrence={null} />
+      </GroupContext.Provider>,
+    );
+    await screen.findByText("Potluck Dinner");
+  };
+  const confirm = (label: string) =>
+    jest.spyOn(Alert, "alert").mockImplementation((_title, _text, buttons) => buttons?.find((b) => b.text === label)?.onPress?.());
+  afterEach(() => jest.restoreAllMocks());
+
+  it("says so, keeps who's coming, and offers no answer, Join or Add to calendar", async () => {
+    await showTo(group, read({ event: { ...cancelledEvent, start_time: new Date(Date.now() + 60_000).toISOString() } }));
+    expect(screen.getByText("Cancelled")).toBeTruthy();
+    expect(screen.getByText("This event is cancelled.")).toBeTruthy();
+    expect(screen.getByText(/^1 going/)).toBeTruthy();
+    expect(screen.queryByText("Are you going?")).toBeNull();
+    expect(screen.queryByText(/ONLINE MEETING/)).toBeNull();
+    expect(screen.queryByText("Add to calendar")).toBeNull();
+    expect(screen.getByTestId("event-subscribe")).toBeTruthy();
+  });
+
+  it("says when its answers couldn't be read, beside what a host can still do", async () => {
+    await showTo(leader, read({ replies: "unavailable" }));
+    expect(screen.getByText("This event is cancelled.")).toBeTruthy();
+    expect(screen.getByText("Replies unavailable. Try again later.")).toBeTruthy();
+    expect(screen.getByTestId("event-restore")).toBeTruthy();
+  });
+
+  it("keeps Send a message for a host and the messages for everyone they went to", async () => {
+    const row = { id: "m1", body: "Come at 10 anyway.", sent_at: start, first_name: "Zoe", last_name: null, preferred_name: null, suffix: null };
+    eventMessages.mockResolvedValue({ view: "sent", rows: [{ ...row, choice: "going", people: 1 }] });
+    await showTo(leader, read({ access: { canEdit: true, canDelete: false } }));
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    expect(await screen.findByText("Sent messages")).toBeTruthy();
+    await screen.unmount();
+    await showTo(leader, read({ access: { canEdit: true, canDelete: false }, replies: "unavailable" }));
+    expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    await screen.unmount();
+    eventMessages.mockResolvedValue({ view: "received", rows: [{ ...row, is_own: true, about_names: [] }] });
+    await showTo(group, read());
+    expect(await screen.findByText("Come at 10 anyway.")).toBeTruthy();
+    expect(screen.queryByTestId("event-send-message")).toBeNull();
+  });
+
+  it("offers Restore to a host only, and only while it can be restored", async () => {
+    await showTo(group, read());
+    expect(screen.queryByTestId("event-restore")).toBeNull();
+    await screen.unmount();
+    await showTo(group, read({ access: { canEdit: true, canDelete: false } }));
+    expect(screen.getByLabelText("Restore event")).toBeTruthy();
+    await screen.unmount();
+    await showTo(leader, read({ hasDateToCome: false }));
+    expect(screen.queryByTestId("event-restore")).toBeNull();
+    expect(screen.getByTestId("event-remove")).toBeTruthy();
+  });
+
+  it("restores after a confirmation, then shows the event as on", async () => {
+    await showTo(leader, read());
+    change.mockResolvedValue({ ok: true });
+    readEvent.mockResolvedValue(detail("yes"));
+    const alert = confirm("Restore event");
+    await fireEvent.press(screen.getByTestId("event-restore"));
+    expect(alert.mock.calls[0][0]).toBe("Restore this event?");
+    expect(change).toHaveBeenCalledWith(viewer, "restore", { eventId: "potluck", date, target: "event" });
+    expect(await screen.findByText("Event restored.")).toBeTruthy();
+    expect(screen.queryByText("This event is cancelled.")).toBeNull();
+    expect(screen.getByText("Are you going?")).toBeTruthy();
+  });
+
+  it("asks nothing of the server when the question is declined, and says why a restore failed", async () => {
+    await showTo(leader, read());
+    confirm("Not now");
+    await fireEvent.press(screen.getByTestId("event-restore"));
+    expect(change).not.toHaveBeenCalled();
+    change.mockResolvedValue({ ok: false, message: STARTED_EDIT });
+    const alert = confirm("Restore event");
+    await fireEvent.press(screen.getByTestId("event-restore"));
+    await waitFor(() => expect(alert).toHaveBeenLastCalledWith("Couldn't restore the event", STARTED_EDIT));
+    expect(screen.getByText("This event is cancelled.")).toBeTruthy();
+  });
+
+  it("says that the reader removed it in place of the action", async () => {
+    await showTo(group, read({ removed: true }));
+    expect(screen.getByText("You removed this from your calendar.")).toBeTruthy();
+    expect(screen.queryByTestId("event-remove")).toBeNull();
+  });
+
+  it("speaks of the date when one date is cancelled", async () => {
+    const on = { ...event, recurrence_frequency: "weekly", is_cancelled: true, date_cancelled_at: "2026-11-01T00:00:00Z" } as Event;
+    await showTo(leader, read({ event: on }));
+    expect(screen.getByText("This date is cancelled.")).toBeTruthy();
+    expect(screen.getByLabelText("Restore this date")).toBeTruthy();
+  });
+
+  it("is read again when an answer is refused because it was cancelled since", async () => {
+    await showTo(group, detail(null));
+    setReply.mockResolvedValue({ ok: false, message: CANCELLED_ANSWER });
+    readEvent.mockResolvedValue(read());
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await fireEvent.press(screen.getByTestId("event-reply-maybe"));
+    expect(alert).toHaveBeenCalledWith("Not saved", CANCELLED_ANSWER);
+    expect(await screen.findByText("This event is cancelled.")).toBeTruthy();
   });
 });

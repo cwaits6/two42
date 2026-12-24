@@ -24,7 +24,7 @@ function stubClient(single: Event, list: Event[], other: Result): SupabaseClient
     );
   return {
     from: (table: string) =>
-      query(() => (table === "events" ? { data: list, error: null } : other)),
+      query(() => (table === "events" ? { data: list, error: null } : table === "event_removals" ? { data: [], error: null } : other)),
     rpc: (name: string) => (name === HIDDEN_RPC ? hiddenRpc() : Promise.resolve({ data: false, error: null })),
   } as unknown as SupabaseClient;
 }
@@ -106,6 +106,7 @@ describe("opening a repeating event with no date left to show", () => {
     const detail = await open([firstDate]);
     expect(detail).toMatchObject({ event: { id: "s1", start_time: week(0) }, isDateGone: true });
     expect((await open([]))!.isDateGone).toBeUndefined();
+    expect((await open([{ ...firstDate, date_cancelled_at: week(-1), cancel_placeholder: true }]))!.isDateGone).toBeUndefined();
     expect((await open([firstDate, { ...firstDate, id: "x1", is_cancelled: false }]))!.isDateGone).toBeUndefined();
   });
 });

@@ -2,15 +2,18 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Removal } from "@/lib/events/cancelled";
 import type { Event } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
 vi.mock("@/components/events/useIsPhone", () => ({ useIsPhone: () => false }));
+const removalsIn: Record<string, readonly Removal[]> = {};
 // Each view renders the switch inside its own subtree, as the real ones do.
 function view(name: string) {
-  return function View({ viewSwitch }: { viewSwitch: ReactNode }) {
+  return function View({ viewSwitch, removals }: { viewSwitch: ReactNode; removals: readonly Removal[] }) {
+    removalsIn[name] = removals;
     return createElement("section", { "data-view": name }, viewSwitch);
   };
 }
@@ -77,6 +80,8 @@ async function mount({
   canManage = false,
   allEvents = [] as Event[],
   groups = undefined as TestGroup[] | undefined,
+  canRestore = false,
+  removals = [] as Removal[],
 } = {}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -87,6 +92,8 @@ async function mount({
       createElement(EventsPageClient, {
         groups: groups ?? [{ id: "g1", name: "Group", color: "#b4532a", canManage }],
         allEvents,
+        removals,
+        canRestore,
         replies: [],
         formEventIds: [],
         everyDateRead: { answers: [], askingIds: [] },
@@ -251,5 +258,26 @@ describe("EventsPageClient Subscribe", () => {
     await act(async () => resolve({ ok: true, json: async () => ({ token: "tokP" }) }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(appleHref()).toBe(`webcal://${window.location.host}/api/calendar/feed.ics?token=tokP&group=g2`);
+  });
+});
+
+describe("EventsPageClient Cancelled events", () => {
+  it("tells Month and Week what the person removed", async () => {
+    const removals = [{ event_id: "e1", occurrence_date: null }];
+    const { container, radio } = await mount({ allEvents: [UPCOMING], removals });
+    for (const [label, name] of [["Month", "month"], ["Week", "week"]]) {
+      await act(async () => radio(label).click());
+      expect(container.querySelector(`[data-view="${name}"]`)).not.toBeNull();
+      expect(removalsIn[name], label).toEqual(removals);
+    }
+  });
+
+  const button = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Cancelled events");
+
+  it("offers the list only to someone with something to restore", async () => {
+    expect(button((await mount({ canManage: true })).container)).toBeUndefined();
+    act(() => mounted!.root.unmount());
+    expect(button((await mount({ canRestore: true })).container)).toBeDefined();
   });
 });

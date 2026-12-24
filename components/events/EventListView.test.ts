@@ -90,6 +90,7 @@ async function mount(
   formEventIds: string[] | null = [],
   spotsRead: SpotsRead = NO_SPOTS_READ,
   everyDateRead: EveryDateRead = NO_EVERY_DATE_READ,
+  canManage = false,
 ) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -98,7 +99,7 @@ async function mount(
   await act(async () => {
     root.render(
       createElement(EventListView, {
-        groups,
+        groups: groups.map((g) => ({ ...g, canManage })),
         events,
         replies,
         formEventIds,
@@ -325,5 +326,33 @@ describe("EventListView quick Going", () => {
 
   it("opens the page for every event when which need it can't be read", async () => {
     expect((await forms(null)).every(Boolean)).toBe(true);
+  });
+});
+
+describe("EventListView with a cancelled date", () => {
+  const cancelled = {
+    ...dates[1],
+    id: "x1",
+    series_id: SUNDAYS.id,
+    series_occurrence_date: dates[1].start_time,
+    recurrence_frequency: null,
+    is_cancelled: true,
+    date_cancelled_at: "2031-10-01T00:00:00Z",
+    event_cancelled_at: null,
+  } as Event;
+
+  it("marks the card and leaves only the way to its page", async () => {
+    const { container, cards } = await mount([], [dates[0], cancelled]);
+
+    expect(container.textContent?.match(/Cancelled/g)).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
+    expect(notesAdded).toHaveLength(1);
+    expect(container.querySelector(`a[href*="x1"]`)).not.toBeNull();
+  });
+
+  it("has no Edit link for someone who manages the calendar, though the dates that are on do", async () => {
+    const { container } = await mount([], [dates[0], cancelled], null, new Map(), [], NO_SPOTS_READ, NO_EVERY_DATE_READ, true);
+    const edits = Array.from(container.querySelectorAll('a[href*="/edit"]')).map((a) => a.getAttribute("href"));
+    expect(edits).toEqual([expect.stringContaining(`/g/b/calendar/${SUNDAYS.id}/edit`)]);
   });
 });

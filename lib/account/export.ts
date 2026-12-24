@@ -76,7 +76,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, notices, answerChoices, hostMessages, gotMessages] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, hostMessages, gotMessages] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -331,6 +331,15 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("event_id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      service
+        .from("event_removals")
+        .select("occurrence_date, created_at, events(group_id, title)")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
     service.from("notification_choices").select(NOTICE_COLUMNS).eq("org_id", orgId).eq("profile_id", personId),
     fetchAll((from, to) =>
       service
@@ -513,6 +522,10 @@ export async function buildAccountExport(orgId: string, personId: string) {
       everyFood,
       "food needs for every date",
     ).map((f) => ({ event: eventOf(f.event_series_answers?.events), food_needs: f.food_needs })),
+    cancelled_events_removed_from_calendar: rowsOf<{ occurrence_date: string | null; created_at: string; events: EventEmbed | null }>(
+      removals,
+      "removed cancelled events",
+    ).map((r) => ({ event: eventOf(r.events), date: r.occurrence_date, removed_at: r.created_at })),
     // A choice says nothing without its event, so one for a group they left is out.
     event_answer_notices: rowsOf<{ choice: string; updated_at: string; events: EventEmbed | null }>(
       answerChoices,

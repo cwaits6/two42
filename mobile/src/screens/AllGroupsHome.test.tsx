@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
-import type { GroupMembership, Viewer } from "@/data/types";
+import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 
@@ -18,7 +18,7 @@ jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));
 jest.mock("@/services", () => ({
   backend: {
-    upcomingEvents: jest.fn(async () => []),
+    homeDates: jest.fn(async () => ({ events: [], notices: [] })),
     announcements: jest.fn(async () => []),
     announcementCounts: jest.fn(),
     openPrayerCounts: jest.fn(),
@@ -75,5 +75,16 @@ describe("All groups Home", () => {
     await show();
     expect(screen.getByText("Group A")).toBeTruthy();
     expect(screen.queryByText(/prayer request/)).toBeNull();
+  });
+
+  it("says which events are cancelled, and opens one in its own group", async () => {
+    const occurrence = { id: "e1", start_time: "2026-11-05T00:00:00Z" } as Event;
+    jest.mocked(backend.homeDates).mockImplementation(async (_viewer, groupId) => ({
+      events: [],
+      notices: groupId === "b" ? [{ key: "n", at: 1, title: "Game night is cancelled", detail: null, occurrence }] : [],
+    }));
+    await show();
+    await fireEvent.press(screen.getByTestId("home-notice-cancelled"));
+    expect(mockPush).toHaveBeenCalledWith(`/g/a/in/b/event/e1?occurrence=${encodeURIComponent(occurrence.start_time)}`);
   });
 });

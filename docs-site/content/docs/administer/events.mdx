@@ -1,10 +1,13 @@
 ---
 title: Events
-description: Who adds, edits and deletes a group's events, how to add co-hosts and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to add co-hosts and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
+  - "app/g/[groupId]/calendar/[id]/_components/CancelledEvent.tsx"
   - "components/events/NewEventForm.tsx"
+  - "components/events/CancelActionDialog.tsx"
+  - "components/events/CancelledEventsDialog.tsx"
   - "components/events/HeadCountFields.tsx"
   - "components/events/SpotFields.tsx"
   - "components/events/QuestionsSection.tsx"
@@ -17,6 +20,9 @@ sources:
   - "lib/recurrence.ts"
   - "lib/events/reminders.ts"
   - "lib/events/hosts.ts"
+  - "lib/events/cancelled.ts"
+  - "lib/events/cancelledEvents.ts"
+  - "lib/events/cancelActions.ts"
   - "lib/events/chat.ts"
   - "lib/events/coHosts.ts"
   - "lib/events/attendees.ts"
@@ -53,17 +59,17 @@ sources:
   - "mobile/src/data/eventHosts.ts"
 ---
 
-## Who adds, edits and deletes events
+## Who adds, edits, cancels and deletes events
 
-Only a group's leaders, and members a leader gives **Manage calendar**, add events. They can also edit and delete every event in the group. See [Permissions](/docs/administer/roles#permissions). A church admin adds events only in a group they lead.
+Only a group's leaders, and members a leader gives **Manage calendar**, add events. They can also edit, cancel, restore and delete every event in the group. See [Permissions](/docs/administer/roles#permissions). A church admin adds events only in a group they lead.
 
 The person who makes an event is its host. Hosts work on their own event without **Manage calendar**:
 
-| | Edit the event | Delete it, or one of its dates | Add and remove co-hosts |
-|---|---|---|---|
-| A leader, or a member with **Manage calendar** | Yes, any event | Yes, any event | Yes, any event |
-| The person who made the event | Yes | Yes | Yes |
-| A [co-host](#co-hosts) | Yes | No | No |
+| | Edit the event | Cancel and restore it, or one of its dates | Delete it, or one of its dates | Add and remove co-hosts |
+|---|---|---|---|---|
+| A leader, or a member with **Manage calendar** | Yes, any event | Yes, any event | Yes, any event | Yes, any event |
+| The person who made the event | Yes | Yes | Yes | Yes |
+| A [co-host](#co-hosts) | Yes | Yes | No | No |
 
 A host who leaves the group can no longer change the event. Members see the events, answer RSVPs and subscribe to the calendar; see [Calendar](/docs/use/calendar).
 
@@ -282,6 +288,7 @@ The people a message was sent to read it on the event's page under **Messages fr
 
 - Messages stay with their date when you move the event, one date or every date. A message about a date that moves past the event's last day shows again if the event moves back.
 - Turning off **Ask for RSVPs** takes the button away and keeps the list.
+- Cancelling an event or a date keeps both, and so does restoring it.
 - Deleting the event deletes its messages. The messages of a deleted date no longer show.
 
 ## Co-hosts
@@ -304,21 +311,53 @@ To remove a co-host, tap the **x** next to their name. They can't edit the event
 - A co-host who leaves the group stops being a co-host, and isn't one again if they come back.
 - A co-host without an account who is [linked to an account](/docs/administer/groups#turn-a-member-without-an-account-into-an-account) stays a co-host through that account, in the same place under **Hosted by**. If the account was already a co-host, it keeps its own place. No email or notification is sent about it.
 
+## Cancel an event
+
+Cancel an event when it won't happen but people should see that. It stays on the calendar marked **Cancelled**, keeps the answers it had and takes no new ones. two42 tells nobody, so let people know yourself. You can [send a message](#send-a-message) from the event's page, before or after you cancel.
+
+1. Open the event and choose **Edit event**. For a repeating event, open it from the date you want.
+2. Choose **Cancel event**, or **Cancel this date** for one date of a repeating event.
+3. Read the question and choose the same button again. For every date, the button is **Cancel all dates**.
+
+- **Cancel this date** cancels only that date. The other dates go on as before.
+- **Cancel event** on a repeating event cancels every date still to come. Dates in the next 4 weeks stay on the calendar marked **Cancelled**, and later dates come off it. Dates that have started don't change.
+- An event or date that has started can't be cancelled.
+- A cancelled event can't be edited. Restore it first.
+- It sends no reminder and no request to answer, and nobody moves in from its [waiting list](#limit-spots) while it is cancelled.
+- An [event chat](#give-an-event-a-chat) stays open, for the same people and the same time.
+- **Send a message**, **Sent messages** and [**Messages from hosts**](/docs/use/calendar#messages-from-hosts) stay on its page.
+
+What members see, and how they take a cancelled event off their own calendar, is in [Cancelled events](/docs/use/calendar#cancelled-events).
+
+## Restore an event
+
+You can restore an event or a date until it starts, and a repeating event while it has a date still to come.
+
+1. On the calendar, choose **Cancelled events**. It lists what you can still restore, soonest first. The button shows only when there is something to restore.
+2. Choose the event, then **Restore event** or **Restore this date**.
+
+A cancelled event that is still on the calendar can also be opened there.
+
+- It comes back with the answers it had, and nobody is told. If spots are free, people on the waiting list move in then and are told as usual.
+- It comes back for everyone who removed it from their calendar.
+- Restoring a repeating event brings back its dates still to come. A date you cancelled on its own stays cancelled, and a deleted date stays deleted.
+- A reminder still to come goes out as usual. One whose time passed while the event was cancelled isn't sent late.
+
 ## Delete an event
 
-A co-host doesn't see **Delete event**.
+To let people see that an event is off, or to keep a way back, [cancel it](#cancel-an-event) instead. A co-host doesn't see **Delete event**.
 
-1. Open the event, choose **Edit event**, then **Delete event**.
+1. Open the event, choose **Edit event**, then **Delete event**. A cancelled event has **Delete event** on its own page.
 2. For a repeating event opened from one of its dates, choose **This date only** or **Delete all dates**. Otherwise, confirm with **Delete event**.
 
 Deleting a date saved for **This date only** deletes just that date. Deleting an event with a [chat](#give-an-event-a-chat) deletes the chat and its messages for everyone. A report on one of its messages stays for the church admins. Deleting can't be undone.
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit and delete events there too, and hosts work on their own events:
+The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit, cancel, restore and delete events there too, and hosts work on their own events:
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs** and **Chat for this event** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
-- An event's **…** button has **Edit event** and **Delete event**. For a repeating event they ask **This date only** or **Every date** (**All dates** when deleting), as on the web. A co-host has only **Edit event**.
+- An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.

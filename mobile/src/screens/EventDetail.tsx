@@ -7,6 +7,7 @@ import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
+import { CANCELLED_ANSWER } from "@/shared/cancelled";
 import { eventRootId } from "@/shared/coHosts";
 import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
@@ -17,6 +18,7 @@ import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
+import { CancelledLabel } from "@/ui/CancelledLabel";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -24,6 +26,9 @@ import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
 import { AnswerNotices } from "./calendar/AnswerNotices";
+import { CancelledCard } from "./calendar/CancelledCard";
+import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
+import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
@@ -33,6 +38,7 @@ import { withHouseholdReply } from "./calendar/householdReplies";
 import { NotesAndAnswers } from "./calendar/NotesAndAnswers";
 import type { SavedForm } from "./calendar/useAnswerDraft";
 import { SendMessageButton } from "./calendar/SendMessageButton";
+import { useCancelAction } from "./calendar/useCancelAction";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
 import { useMessageLink } from "./calendar/useMessageLink";
 import { WhosComing } from "./calendar/WhosComing";
@@ -72,7 +78,7 @@ type DateProps = {
   everyDatePicked?: number;
   /** What an emailed link that opened this page asked for. A new one starts the answer over. */
   link?: EventLink;
-  /** Where Edit event and Delete event go for someone who may use them; none when left out. */
+  /** Where Edit event, the cancel actions and Delete event go for someone who may use them; none when left out. */
   manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
   onReplied?: (event: Event, status: RsvpStatus | null) => void;
@@ -142,6 +148,7 @@ function EventDate({
     refreshChat();
   });
   const router = useRouter();
+  const cancelling = useCancelAction(viewer, readAgain);
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
   if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
@@ -197,7 +204,7 @@ function EventDate({
     if (!result.ok) {
       setSaving(null);
       // A refusal may come from a question, a limit or a reply-by date a host changed since this was read.
-      if (form || spots.limited || spots.replyBy) refresh();
+      if (form || spots.limited || spots.replyBy || result.message === CANCELLED_ANSWER) refresh();
       Alert.alert("Not saved", result.message);
       return false;
     }
@@ -249,7 +256,7 @@ function EventDate({
     setSavingEvery(null);
     if (result.ok) return result.refused.map((date) => refusedDateLine(date.spots_left, formatEventDate(date.starts_at, zone)));
     // A refusal may come from a question a host changed since this was read.
-    if (form) refresh();
+    if (form || result.message === CANCELLED_ANSWER) refresh();
     Alert.alert("Not saved", result.message);
     return null;
   }
@@ -261,16 +268,34 @@ function EventDate({
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
       <SendMessageButton key={`${eventRootId(event)}|${date}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
     ) : null;
+  const options = cancelOptions(event, detail.hasDateToCome, shownDate, now);
+  const manageEvent = (placement: "header" | "inline") => (
+    <EventManage
+      event={event}
+      occurrence={shownDate}
+      access={detail.access}
+      hasDateToCome={detail.hasDateToCome}
+      onCancel={cancelling.running ? undefined : cancelling.ask}
+      placement={placement}
+    />
+  );
+  const whosComing = replies ? (
+    <>
+      <WhosComing replies={replies} viewer={viewer} action={sendMessage} />
+      <NotesAndAnswers replies={replies} viewer={viewer} />
+    </>
+  ) : null;
   return (
     <View style={styles.stack}>
-      {manage === "header" ? <EventManage event={event} occurrence={shownDate} access={detail.access} placement="header" /> : null}
+      {manage === "header" ? manageEvent("header") : null}
       <View style={styles.head}>
         <View style={styles.eyebrowRow}>
           <Text variant="eyebrow" color={colors.marigoldText} style={styles.eyebrow}>
             {detail.groupName.toUpperCase()}
           </Text>
-          {manage === "inline" ? <EventManage event={event} occurrence={shownDate} access={detail.access} placement="inline" /> : null}
+          {manage === "inline" ? manageEvent("inline") : null}
         </View>
+        {options.cancelled ? <CancelledLabel /> : null}
         <Text variant="title">{event.title}</Text>
         <Text variant="body">{formatEventDate(event.start_time, zone)}</Text>
         <Text variant="body" color={colors.subtle}>
@@ -283,7 +308,13 @@ function EventDate({
         ) : null}
       </View>
 
-      {hasMeeting(event) && joinState !== "ended" ? (
+      {cancelling.done || cancelling.running?.action === "cancel" ? (
+        <Text variant="bodyStrong" color={colors.subtle} accessibilityLiveRegion="polite" testID="event-cancel-status">
+          {cancelling.running?.line ?? cancelling.done}
+        </Text>
+      ) : null}
+
+      {!options.cancelled && hasMeeting(event) && joinState !== "ended" ? (
         <Card>
           <Text variant="eyebrow" color={joinState === "live" ? colors.success : colors.marigoldText}>
             {joinState === "live" ? "LIVE NOW · ONLINE MEETING" : "ONLINE MEETING"}
@@ -316,7 +347,24 @@ function EventDate({
 
       {detail.access.canEdit ? <AnswerNotices eventId={eventRootId(event)} /> : null}
 
-      {replies ? (
+      {options.cancelled ? (
+        <CancelledCard
+          target={options.target}
+          canRestore={options.restorable && (canManageCalendar(group) || detail.access.canEdit)}
+          removed={detail.removed}
+          running={cancelling.running}
+          onAsk={(action) => cancelling.ask(action, cancelSubject(event, options.target, zone), formatEventDate(event.start_time, zone))}
+        >
+          {detail.replies === "unavailable" ? (
+            <>
+              <RepliesUnavailable />
+              {sendMessage}
+            </>
+          ) : (
+            whosComing
+          )}
+        </CancelledCard>
+      ) : replies ? (
         <Card>
           <Text variant="heading">Are you going?</Text>
           {canReply ? (
@@ -343,15 +391,12 @@ function EventDate({
               Replies are closed for this date.
             </Text>
           )}
-          <WhosComing replies={replies} viewer={viewer} action={sendMessage} />
-          <NotesAndAnswers replies={replies} viewer={viewer} />
+          {whosComing}
         </Card>
       ) : detail.replies === "unavailable" ? (
         <Card>
           <Text variant="heading">Are you going?</Text>
-          <Text variant="callout" color={colors.muted}>
-            Replies unavailable. Try again later.
-          </Text>
+          <RepliesUnavailable />
           {sendMessage}
         </Card>
       ) : null}
@@ -381,7 +426,7 @@ function EventDate({
         </Card>
       ) : null}
 
-      <Button kind="secondary" label="Add to calendar" onPress={() => addToCalendar(event)} />
+      {options.cancelled ? null : <Button kind="secondary" label="Add to calendar" onPress={() => addToCalendar(event)} />}
       <Button
         kind="secondary"
         label="Subscribe"
@@ -392,6 +437,12 @@ function EventDate({
     </View>
   );
 }
+
+const RepliesUnavailable = () => (
+  <Text variant="callout" color={colors.muted}>
+    Replies unavailable. Try again later.
+  </Text>
+);
 
 const styles = StyleSheet.create({
   stack: { gap: space.lg },

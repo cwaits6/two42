@@ -2,10 +2,12 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ErrorState } from "@/components/states/ErrorState";
+import { NoticeCard } from "@/components/groups/home/NoticeCard";
 import { HomeGreeting } from "@/components/groups/HomeGreeting";
 import { createClient } from "@/lib/supabase/server";
 import { groupPath, type ActiveGroup } from "@/lib/groups/active";
 import { loadHomeCards, type HomeCard, type HomeEvent } from "@/lib/groups/home";
+import { getRemovals } from "@/lib/events/cancelledEvents";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { formatEventTime, formatInZone } from "@/lib/time/zone";
 
@@ -89,8 +91,8 @@ export async function HomeLauncher({
   orgId: string;
 }) {
   const supabase = await createClient();
-  const timeZone = await getOrgTimeZone();
-  const home = await loadHomeCards(supabase, { orgId, groups: memberships, timeZone });
+  const [timeZone, removals] = await Promise.all([getOrgTimeZone(), getRemovals()]);
+  const home = await loadHomeCards(supabase, { orgId, groups: memberships, timeZone, removals });
   const cards = home
     ? home.cards.map((card) => ({ group: card.group, activity: card }))
     : memberships.map((group) => ({ group, activity: null }));
@@ -124,6 +126,14 @@ export async function HomeLauncher({
             ))}
           </div>
         </section>
+
+        {home && home.notices.length > 0 && (
+          <div className="space-y-3">
+            {home.notices.map((notice) => (
+              <NoticeCard key={notice.key} notice={notice} />
+            ))}
+          </div>
+        )}
 
         {home && (
           <section>

@@ -38,7 +38,7 @@ const read = (over: { canEdit?: boolean; waiting?: number; event?: Partial<Event
     groupName: "Group A",
     replies: { going: 0, maybe: 0, goingNames: [], mine: null, household: [], waiting: { size: over.waiting ?? 0, entries: [] } },
     hosts: { maker: null, coHosts: [] },
-    access: { canEdit: over.canEdit ?? true, canDelete: false },
+    access: { canEdit: over.canEdit ?? true, canDelete: false }, hasDateToCome: true, removed: false,
   }) as EventDetail;
 
 async function show(over: Parameters<typeof read>[0] = {}) {

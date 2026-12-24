@@ -30,6 +30,7 @@ export function PeriodView({
   groups,
   visibleGroupIds,
   showGroupName,
+  onRefresh,
 }: {
   unit: PeriodUnit;
   /** What sits over the days: the view switch, and the calendar's own controls. */
@@ -40,6 +41,8 @@ export function PeriodView({
   visibleGroupIds: ReadonlySet<string>;
   /** Rows name their group when the calendar shows more than one. */
   showGroupName: boolean;
+  /** Pulling the days down reads what `top` shows again too. */
+  onRefresh?: () => void;
 }) {
   const { viewer, group: routeGroup } = useGroup();
   const zone = viewer.timeZone;
@@ -106,7 +109,14 @@ export function PeriodView({
     );
 
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
+    <Screen
+      onRefresh={() => {
+        refresh();
+        onRefresh?.();
+      }}
+      refreshing={refreshing}
+      wide={selection.wide}
+    >
       {top}
       <ListDetail
         wide={selection.wide}

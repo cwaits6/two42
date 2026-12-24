@@ -2,8 +2,10 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import type { Event, RsvpStatus } from "@/data/types";
 import { eventSummary } from "@/screens/EventRow";
+import { isCancelledOccurrence } from "@/shared/cancelledNotices";
 import type { EveryDateStatus } from "@/shared/everyDate";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { CancelledLabel } from "@/ui/CancelledLabel";
 import { Card, styles as cardStyles } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
@@ -56,6 +58,7 @@ export function ListRow({
         onPress={onPress}
         style={({ pressed }) => [styles.open, pressed && cardStyles.pressed]}
       >
+        {isCancelledOccurrence(event) ? <CancelledLabel /> : null}
         <Text variant="bodyStrong">{event.title}</Text>
         <Text variant="callout" color={colors.muted}>
           {groupName ? `${groupName} · ${summary}` : summary}

@@ -55,7 +55,7 @@ function read({ on = study, date = {}, from = [], every = {}, asks = { questions
     details: { asks, own: NO_DETAILS, prefill: null, host: null, writers: [] },
     ...(every ? { everyDate: { statuses: every, counts: NO_COUNTS, details: { ...NO_DETAILS, note }, prefill: null } } : {}),
   };
-  return { event: on, groupName: "Group A", replies, hosts: { maker: null, coHosts: [] }, access: { canEdit: false, canDelete: false } };
+  return { event: on, groupName: "Group A", replies, hosts: { maker: null, coHosts: [] }, access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false };
 }
 
 async function open(first: EventDetailRead, { then = first, everyDatePicked = 0 } = {}) {

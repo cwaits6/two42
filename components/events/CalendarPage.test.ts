@@ -144,6 +144,22 @@ describe("CalendarPage", () => {
     expect(text).toContain("From your answer for every date");
   });
 
+  it("marks a cancelled event, unless the viewer took it off their calendar", async () => {
+    const CANCELLED = { event_cancelled_at: "2026-11-01T14:00:00Z", event_cancel_shown_until: "2026-11-29T14:00:00Z" };
+    reads.events = [{ ...potluck, ...CANCELLED }];
+    expect((await show()).text).toContain("Fall potluckCancelled");
+    await act(async () => root?.unmount());
+    reads.event_removals = [{ event_id: "e1", occurrence_date: null }];
+    expect((await show()).text).not.toContain("Fall potluck");
+  });
+
+  it("offers Cancelled events only to someone with something to restore", async () => {
+    expect((await show()).text).not.toContain("Cancelled events");
+    await act(async () => root?.unmount());
+    reads.cancelled_events = [{ event_id: "e1" }];
+    expect((await show()).text).toContain("Cancelled events");
+  });
+
   it("leaves Going open to someone with Manage calendar once replies close", async () => {
     reads.events = [{ ...potluck, reply_by: "2026-11-02T14:00:00Z" }];
     group = { ...MEMBER, permissions: [...GROUP_PERMISSIONS] };

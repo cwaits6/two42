@@ -1,7 +1,7 @@
 // The email each event message becomes: which one, and where its links go.
 
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { noticeExpiry, renderNotice } from "../_shared/event-notice-email.ts";
+import { noticeExpiry, noticeSend, renderNotice } from "../_shared/event-notice-email.ts";
 import type { EventMessage, EventNotice } from "../_shared/event-reminders.ts";
 
 const START = "2026-11-10T01:00:00.000Z";
@@ -83,4 +83,29 @@ Deno.test("a held-back request is no use past the reply-by date, and a reminder 
   assertEquals(noticeExpiry(notice("household", [], REPLY_BY)).toISOString(), REPLY_BY);
   assertEquals(noticeExpiry(notice("reminder", [], REPLY_BY)).toISOString(), START);
   assertEquals(noticeExpiry(notice("request")).toISOString(), START);
+});
+
+Deno.test("each email is sent with the event's own row and the date, so a held-back one can be checked", () => {
+  const branding = {
+    orgName: "Hillside",
+    accent: "#B85C38",
+    fromAddress: "noreply@two42.example",
+    replyTo: "office@hillside.example",
+  };
+  const about = [{ id: SAM, name: "Sam" }];
+  for (const message of ["reminder", "request", "household"] as const) {
+    const of = notice(message, about, REPLY_BY);
+    // A date edited on its own: the record is still kept under the event.
+    of.date.replyEventId = "edited";
+    const email = noticeSend(of, {
+      apiKey: "k",
+      siteUrl: "https://two42.example",
+      timeZone: "America/Chicago",
+      branding,
+    });
+    assertEquals(email.event, { eventId: "s1", occurrenceDate: "2026-11-09", message, about: [SAM] });
+    assertEquals([email.orgId, email.profileId, email.refId], ["o1", "p1", "p1"]);
+    assertEquals(email.expiresAt, noticeExpiry(of));
+    assertEquals([email.payload.to, email.payload.reply_to], ["dana@example.test", "office@hillside.example"]);
+  }
 });

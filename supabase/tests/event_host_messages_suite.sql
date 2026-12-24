@@ -487,6 +487,63 @@ select is(pg_temp.sent('pat', 'edited') || '|' || pg_temp.sent('pat', 'raced', p
 update public.events set is_cancelled = true where id = pg_temp.id('edited');
 select is(pg_temp.count('lee', 'raced', 'everyone', pg_temp.day(1)) || pg_temp.start('lee', 'raced', 'everyone', 'x', pg_temp.day(1)), '2202322023', 'a date that was deleted takes none');
 
+-- ── Cancelled and restored ──────────────────────────────────────────────────
+create function pg_temp.cancelling(_do text, _event text, _day date default null) returns text language sql as $$
+  select pg_temp.act('lee', format('select ''done'' from public.%I(%L, %L)', _do, pg_temp.id(_event), _day));
+$$;
+do $$ begin perform pg_temp.event('off', 'weekly', 4); end $$;
+select set_config('hm.c1', pg_temp.send('lee', 'off', 'everyone', 'before', pg_temp.day(1)), true);
+select set_config('hm.others', pg_temp.count('lee', 'off', 'everyone', pg_temp.day(1)), true);
+select is(pg_temp.cancelling('event_cancel', 'off', pg_temp.day(1)), 'done', 'a host cancels one date');
+select is((select count(*)::int from public.events where series_id = pg_temp.id('off') and cancel_placeholder), 1, 'which a row of its own holds');
+select is(pg_temp.sent('pat', 'off', pg_temp.day(1)) || '|' || pg_temp.got('sol', 'off', pg_temp.day(1)), 'before|before', 'its messages still show, to hosts and readers');
+select is(pg_temp.place('sol', pg_temp.id('c1')::text), pg_temp.id('off') || ' ' || pg_temp.day(1), 'and a link opens the cancelled date, by the event and its day');
+select is(pg_temp.count('lee', 'off', 'everyone', pg_temp.day(1)), current_setting('hm.others'), 'a host can still count');
+select is(pg_temp.act('lee', format('select open_event_id || '' '' || (occurrence at time zone ''America/New_York'')::date from public.event_message_start(%L, %L, ''everyone'', ''link'', gen_random_uuid())',
+  pg_temp.id('off'), pg_temp.day(1))), pg_temp.id('off') || ' ' || pg_temp.day(1), 'and send, with a link that lasts after a restore');
+delete from public.event_messages where body = 'link';
+select set_config('hm.c2', pg_temp.send('lee', 'off', 'everyone', 'during', pg_temp.day(1)), true);
+select is(pg_temp.sent('pat', 'off', pg_temp.day(1)) || '|' || pg_temp.got('sol', 'off', pg_temp.day(1)), 'before, during|before, during', 'both messages show');
+select is(pg_temp.sent('pat', 'off', pg_temp.day(0)) || pg_temp.sent('pat', 'off', pg_temp.day(2)), '', 'on that date only');
+select is(pg_temp.count('sol', 'off', 'everyone', pg_temp.day(1)) || pg_temp.sent('sol', 'off', pg_temp.day(1)) || pg_temp.sent('owner_b', 'off', pg_temp.day(1)), '425014250142501',
+  'nobody else can count or read the list');
+select is(pg_temp.cancelling('event_restore', 'off', pg_temp.day(1)), 'done', 'a host restores the date');
+select is((select count(*)::int from public.events where series_id = pg_temp.id('off')), 0, 'its row goes');
+select is(pg_temp.sent('pat', 'off', pg_temp.day(1)) || '|' || pg_temp.got('sol', 'off', pg_temp.day(1)), 'before, during|before, during', 'and both messages are still listed');
+select is(pg_temp.place('sol', pg_temp.id(m)::text), pg_temp.id('off') || ' ' || pg_temp.day(1), 'with links that open it') from unnest(array['c1', 'c2']) m;
+
+-- Cancelled, then every date moved onto the cancelled day.
+select pg_temp.cancelling('event_cancel', 'off', pg_temp.day(1));
+select set_config('hm.c3', pg_temp.send('lee', 'off', 'everyone', 'first', pg_temp.day(0)), true);
+select pg_temp.move('off', pg_temp.day(1));
+select is(pg_temp.sent('pat', 'off', pg_temp.day(1)), 'before, during', 'a cancelled date stays on its day with only its own messages');
+select is(pg_temp.place('sol', pg_temp.id('c3')::text), pg_temp.id('off') || ' ' || pg_temp.day(1), 'and the date that moved onto it opens the one that stayed');
+select pg_temp.move('off', pg_temp.day());
+select is(pg_temp.sent('pat', 'off', pg_temp.day(0)) || '|' || pg_temp.sent('pat', 'off', pg_temp.day(1)), 'first|before, during', 'moved back, each has its own');
+
+-- A date edited on its own first keeps its row and its page.
+select pg_temp.own_date('offed', 'off', pg_temp.day(2), false, pg_temp.day(2, 1));
+select set_config('hm.c4', pg_temp.send('lee', 'offed', 'everyone', 'edited'), true);
+select is(pg_temp.cancelling('event_cancel', 'off', pg_temp.day(2)), 'done', 'an edited date is cancelled');
+select is(pg_temp.sent('pat', 'offed') || '|' || pg_temp.got('sol', 'offed') || '|' || pg_temp.place('sol', pg_temp.id('c4')::text), 'edited|edited|' || pg_temp.id('offed'),
+  'and its own page shows its messages');
+select is(pg_temp.count('lee', 'offed', 'everyone'), current_setting('hm.others'), 'where a host can still send');
+update public.events set date_cancelled_at = null where id = pg_temp.id('offed');
+select is(pg_temp.sent('pat', 'offed') || pg_temp.got('sol', 'offed') || pg_temp.count('lee', 'offed', 'everyone') || pg_temp.place('sol', pg_temp.id('c4')::text), '22023gone',
+  'a cancelled date that is then deleted shows none and takes none');
+
+-- The whole event, one that repeats and one that does not.
+select set_config('hm.o1', pg_temp.send('lee', 'single', 'everyone', 'on', pg_temp.day(1, 3)), true);
+select is(pg_temp.cancelling('event_cancel', e), 'done', 'a host cancels all of ' || e) from unnest(array['off', 'single']) e;
+select is(pg_temp.sent('pat', 'off', pg_temp.day(0)) || '|' || pg_temp.got('sol', 'off', pg_temp.day(1)) || '|' || pg_temp.got('sol', 'single', pg_temp.day(1, 3)),
+  'first|before, during|on, one-off', 'every date keeps its messages while the event is cancelled');
+select is(pg_temp.place('sol', pg_temp.id('c3')::text) || '|' || pg_temp.place('sol', pg_temp.id('o1')::text), pg_temp.id('off') || ' ' || pg_temp.day(0) || '|' || pg_temp.id('single'),
+  'and their links');
+select pg_temp.send('lee', 'off', 'everyone', 'all off', pg_temp.day(3));
+select is(pg_temp.sent('pat', 'off', pg_temp.day(3)), 'all off', 'a host can still send about a date of it');
+select is(pg_temp.cancelling('event_restore', 'off'), 'done', 'a host restores it');
+select is(pg_temp.sent('pat', 'off', pg_temp.day(3)) || '|' || pg_temp.sent('pat', 'off', pg_temp.day(1)), 'all off|before, during', 'with its messages');
+
 -- A daily event whose Wednesday was edited on its own.
 do $$ begin perform pg_temp.event('daily', 'daily', 10); end $$;
 select set_config('hm.tue', pg_temp.send('pat', 'daily', 'everyone', 'tuesday', pg_temp.day(0, 2)), true);

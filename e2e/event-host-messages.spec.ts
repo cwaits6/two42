@@ -6,6 +6,7 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // A weekly Group B event with Isaac as its co-host, who has no permission; Zoe
 // leads the group. Henry is the only one who answered Maybe to its first date.
 // Chloe, his spouse, and the church admin are in the group and host nothing.
+// The last tests cancel that date, then restore it.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
@@ -141,3 +142,51 @@ for (const [at, viewport] of [["390", PHONE], ["1280", WIDE]] as const) {
     }
   });
 }
+
+test.describe("once the date is cancelled", () => {
+  const DURING = "Come at 10 anyway.";
+  /** Cancels or restores the first date as the co-host. */
+  const asCoHost = (action: "event_cancel" | "event_restore") =>
+    sql(`select set_config('request.jwt.claims', json_build_object('sub', p.id)::text, true)
+           from public.profiles p where p.email = '${oneGroup.email}';
+         select public.${action}(e.id, (e.start_time at time zone o.timezone)::date)
+           from public.events e join public.organizations o on o.id = e.org_id where e.id = '${HOSTED}';`);
+
+  test("a host still sends and reads, the one it went to still reads, and nobody else sees a sign of it", async ({ browser, baseURL }) => {
+    const date = dateUrl(0);
+    asCoHost("event_cancel");
+    const host = await openAs(browser, baseURL!, "oneGroup");
+    await host.page.goto(date);
+    await expect(host.page.getByRole("heading", { name: "This date is cancelled." })).toBeVisible();
+    await expect(sent(host.page)).toContainText("Bring a folding chair.");
+    await button(host.page).click();
+    const form = host.page.getByRole("dialog");
+    await form.getByRole("button", { name: "Maybe", exact: true }).click();
+    await form.getByLabel("Message").fill(DURING);
+    await form.getByRole("button", { name: "Send to 1 person" }).click();
+    await expect(sent(host.page)).toContainText(DURING);
+
+    const reader = await openAs(browser, baseURL!, "householdPrimary");
+    const id = sql(`select id from public.event_messages where event_id = '${HOSTED}' and body = '${DURING}'`);
+    await reader.page.goto(`${url}?message=${id}`);
+    await expect(reader.page.getByRole("heading", { name: "This date is cancelled." })).toBeVisible();
+    await expect(received(reader.page)).toContainText(DURING);
+    await expect(received(reader.page)).toContainText("Bring a folding chair.");
+    await expect(button(reader.page)).toHaveCount(0);
+
+    const other = await openAs(browser, baseURL!, "spouse");
+    await other.page.goto(date);
+    await expect(other.page.getByRole("heading", { name: "This date is cancelled." })).toBeVisible();
+    await expect(received(other.page)).toHaveCount(0);
+    await expect(sent(other.page)).toHaveCount(0);
+    await expect(button(other.page)).toHaveCount(0);
+
+    asCoHost("event_restore");
+    await host.page.goto(date);
+    await loaded(host.page);
+    await expect(host.page.getByRole("heading", { name: "This date is cancelled." })).toHaveCount(0);
+    await expect(sent(host.page)).toContainText(DURING);
+    await expect(sent(host.page)).toContainText("Bring a folding chair.");
+    for (const { context } of [host, reader, other]) await context.close();
+  });
+});

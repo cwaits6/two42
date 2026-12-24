@@ -7,6 +7,8 @@ import { DIFFERENT_ACCOUNT_TEXT } from "@/shared/householdJoin";
 import { HOUSEHOLD_INVITE_INVALID_TEXT, INVITE_INVALID_TEXT, JOIN_TRIES_TEXT, inviteJoinErrorMessage } from "@/shared/invites";
 import { PASSWORD_AUTH_ERRORS } from "@/shared/passwordRules";
 
+import { memberHeaders } from "./memberHeaders";
+
 /**
  * An invite or setup link's preview. `invalid` is every dead link alike;
  * `refused` carries the web's own sentence (too many tries); `failed` is a
@@ -100,7 +102,7 @@ async function callWeb(client: SupabaseClient, path: string, init: RequestInit =
     const response = await fetch(webUrl(path), {
       ...init,
       signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "Content-Type": "application/json", ...(token ? memberHeaders(token) : {}) },
     });
     let body: unknown = null;
     try {

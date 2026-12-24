@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { AppState } from "react-native";
 
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/config";
+import { READS_CANCELLED_EVENTS } from "@/shared/cancelledEventsHeader";
 
 // The session is kept in the Keychain rather than plain app storage.
 const keychainStorage = {
@@ -13,6 +14,7 @@ const keychainStorage = {
 
 export function createSupabaseClient(): SupabaseClient {
   const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    global: { headers: READS_CANCELLED_EVENTS },
     auth: {
       storage: keychainStorage,
       autoRefreshToken: true,

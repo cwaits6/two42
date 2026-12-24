@@ -14,6 +14,7 @@ import {
   sendOrKeep,
   STALE_CLAIM_MS,
 } from "../_shared/email-queue.ts";
+import { selected } from "./selected.ts";
 import type { Org } from "../_shared/orgs.ts";
 import { nextQuotaReset } from "../_shared/rate-limit.ts";
 import type { SendOutcome } from "../_shared/serving-hourly.ts";
@@ -33,6 +34,8 @@ interface Row {
   claimed_at: string | null;
   attempts: number;
   created_at: string;
+  event_id: string | null;
+  event_date: string | null;
 }
 
 let serial = 0;
@@ -50,6 +53,8 @@ function row(org: string, over: Partial<Row> = {}): Row {
     claimed_at: null,
     attempts: 0,
     created_at: new Date(NOW.getTime() - 3_600_000 + serial).toISOString(),
+    event_id: null,
+    event_date: null,
     ...over,
   };
 }
@@ -59,8 +64,19 @@ interface Recorded {
   filters: string[];
 }
 
-/** `outdated` names the event emails the database would find no longer hold. */
-function fakeQueue(rows: Row[], opts: { outdated?: string[]; failPrune?: boolean } = {}) {
+/**
+ * `isOn` answers each check of an event's date: the due read's, then the one
+ * before the send. `outdated` names the event emails the database would find
+ * no longer hold.
+ */
+function fakeQueue(
+  rows: Row[],
+  { isOn = () => true, outdated, failPrune }: {
+    isOn?: (eventId: string, check: "due" | "send") => boolean | Error;
+    outdated?: string[];
+    failPrune?: boolean;
+  } = {},
+) {
   const queries: Recorded[] = [];
 
   function unclaimed(r: Row, orFilter: string): boolean {
@@ -72,10 +88,13 @@ function fakeQueue(rows: Row[], opts: { outdated?: string[]; failPrune?: boolean
     const recorded: Recorded = { op: "select", filters: [] };
     queries.push(recorded);
     let values: Record<string, unknown> | null = null;
-    let limit = Infinity;
     const preds: Array<(r: Row) => boolean> = [];
+    let columns = "";
     const chain = {
-      select: () => chain,
+      select: (names: string) => {
+        columns = names;
+        return chain;
+      },
       update: (v: Record<string, unknown>) => {
         recorded.op = "update";
         values = v;
@@ -100,44 +119,48 @@ function fakeQueue(rows: Row[], opts: { outdated?: string[]; failPrune?: boolean
         preds.push((r) => (r as unknown as Record<string, string>)[c] < v);
         return chain;
       },
-      lte: (c: string, v: string) => {
-        recorded.filters.push(`${c}<=${v}`);
-        preds.push((r) => (r as unknown as Record<string, string>)[c] <= v);
-        return chain;
-      },
       or: (f: string) => {
         recorded.filters.push(`or(${f})`);
         preds.push((r) => unclaimed(r, f));
         return chain;
       },
-      order: () => chain,
-      limit: (n: number) => {
-        limit = n;
-        return chain;
-      },
       then(resolve: (v: unknown) => unknown) {
-        const hit = rows
-          .filter((r) => preds.every((p) => p(r)))
-          .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
-          .slice(0, limit);
+        const hit = rows.filter((r) => preds.every((p) => p(r)));
         if (recorded.op === "delete") {
           for (const r of hit) rows.splice(rows.indexOf(r), 1);
         } else if (recorded.op === "update") {
           for (const r of hit) Object.assign(r, values);
         }
-        return resolve({ data: hit.map((r) => ({ ...r })), error: null });
+        return resolve({ data: selected(hit, columns), error: null });
       },
     };
     return chain;
   }
 
-  const rpc = (fn: string, args: { _org_id: string }) => {
+  function rpc(fn: string, args: Record<string, string>) {
     queries.push({ op: fn, filters: [`org_id=${args._org_id}`] });
-    if (opts.failPrune) return Promise.resolve({ data: null, error: { message: "boom" } });
-    const gone = rows.filter((r) => r.org_id === args._org_id && opts.outdated?.includes(r.id));
-    for (const r of gone) rows.splice(rows.indexOf(r), 1);
-    return Promise.resolve({ data: gone.length, error: null });
-  };
+    if (fn === "event_date_is_on") {
+      const on = isOn(args._event_id, "send");
+      return Promise.resolve(
+        on instanceof Error ? { data: null, error: { message: on.message } } : { data: on, error: null },
+      );
+    }
+    if (fn === "queued_event_emails_prune") {
+      if (failPrune) return Promise.resolve({ data: null, error: { message: "boom" } });
+      const gone = rows.filter((r) => r.org_id === args._org_id && outdated?.includes(r.id));
+      for (const r of gone) rows.splice(rows.indexOf(r), 1);
+      return Promise.resolve({ data: gone.length, error: null });
+    }
+    const due = rows
+      .filter((r) =>
+        r.org_id === args._org_id && r.send_after <= args._now &&
+        (r.claimed_at === null || r.claimed_at < args._stale_before) &&
+        (r.event_id === null || isOn(r.event_id, "due") === true)
+      )
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+      .slice(0, Number(args._limit));
+    return Promise.resolve({ data: due.map((r) => ({ id: r.id })), error: null });
+  }
 
   const client = { from, rpc } as unknown as QueuedEmailsClient;
   return { client, queries };
@@ -259,6 +282,39 @@ Deno.test("out of time, the claimed rows are released", async () => {
   assertEquals(sent.map((e) => e.id), ["t1"]);
   assertEquals(rows.map((r) => [r.id, r.claimed_at]), [["t2", null]]);
 });
+
+const REMINDER = { event_id: "ev", event_date: "2026-12-10" };
+
+Deno.test("a reminder for a cancelled date waits in the queue, and goes once the date is on again", async () => {
+  const rows = [row("o", { id: "reminder", ...REMINDER }), row("o", { id: "other" })];
+  let on = false;
+  const { client } = fakeQueue(rows, { isOn: () => on });
+  const { send, sent } = sender();
+  await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  assertEquals(sent.map((e) => e.id), ["other"]);
+  assertEquals(rows.map((r) => [r.id, r.claimed_at, r.attempts]), [["reminder", null, 0]]);
+
+  on = true;
+  await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  await runQueuedEmails(client, [church("o")], { now: NOW, send });
+  assertEquals(sent.map((e) => e.id), ["other", "reminder"]);
+  assertEquals(rows, []);
+});
+
+for (const [name, answer, failures] of [
+  ["a date cancelled after the claim", false, 0],
+  ["a check that fails", new Error("down"), 1],
+] as const) {
+  Deno.test(`${name} sends no reminder and releases the row with its tries`, async () => {
+    const rows = [row("o", { id: "reminder", attempts: 2, ...REMINDER }), row("o", { id: "other" })];
+    const { client } = fakeQueue(rows, { isOn: (_id, check) => check === "due" || answer });
+    const { send, sent } = sender();
+    const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+    assertEquals(sent.map((e) => e.id), ["other"]);
+    assertEquals(rows.map((r) => [r.id, r.claimed_at, r.attempts]), [["reminder", null, 2]]);
+    assertEquals(run.failedItems.length, failures);
+  });
+}
 
 function keeper(fail = false) {
   const kept: Record<string, unknown>[] = [];

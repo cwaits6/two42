@@ -70,6 +70,7 @@ export const PRIVACY: LegalDocument = {
           "Your groups and teams, your role in each, any labels a leader gives you in a group, your RSVPs and your serving turns.",
           "With an RSVP, if you give them: a note to the event's hosts, your food needs and your answers to the hosts' questions, and how many others come with your household, how many need childcare and what those others chose. Someone in your household can enter your food needs and choices for you.",
           "Messages a host sends about an event, and who each one was sent to.",
+          "Which cancelled events you remove from your calendar, and when.",
           "If you sign up for a group's Supper club: who you signed up with, whether you can host and how many seats, the address for the suppers you host, pets, notes on getting in, whether kids are welcome, dates you can't host, your allergies and food needs, your table, what you're asked to bring, and your Going or Not going for each supper. You can turn off Supper club emails in Settings.",
           "Prayer requests you post, by name or anonymous, the requests you say you are praying for, and comments you add to a request. The text of a request or a comment is stored encrypted. An anonymous request, or a comment with your name hidden, stores no author, only a code the app uses to recognize it as yours.",
           "Comments you add to an announcement and the emoji you react to it with. These are stored as written, not encrypted.",

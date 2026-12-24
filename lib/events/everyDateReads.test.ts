@@ -34,6 +34,7 @@ const weekly = (id: string, over: Partial<Row> = {}): Row => ({
   series_id: null,
   group_id: "g1",
   recurrence_frequency: "weekly",
+  event_cancelled_at: null,
   is_rsvp_enabled: true,
   ask_head_counts: false,
   allow_others: false,
@@ -52,6 +53,10 @@ beforeEach(() => {
 });
 
 describe("getEveryDateRead", () => {
+  it("asks nothing for an event cancelled whole", async () => {
+    expect(await getEveryDateRead([weekly("s1", { event_cancelled_at: "2026-11-01T12:00:00Z" })])).toEqual(NO_EVERY_DATE_READ);
+  });
+
   it("reads the household's answers for the repeating events that ask for RSVPs, and no others", async () => {
     const read = await getEveryDateRead([
       weekly("s1"),

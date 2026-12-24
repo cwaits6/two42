@@ -1,4 +1,5 @@
 import { ReadError } from "@/data/backend";
+import { NOT_CANCELLED, type HomeDates } from "@/data/cancelledEvents";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types";
 
@@ -48,7 +49,7 @@ function event(id: string, groupId: string, start: string): Event {
     recurrence_until: null,
     series_id: null,
     series_occurrence_date: null,
-    is_cancelled: false,
+    ...NOT_CANCELLED,
     meeting_url: null,
     meeting_id: null,
     meeting_passcode: null,
@@ -71,8 +72,8 @@ describe("All groups Home", () => {
   it("lists the week's events across groups in start order, each with its group", () => {
     const home = buildAllGroupsHome(
       [
-        { group: a, events: [event("a1", "a", "2026-12-02T01:00:00Z"), event("a2", "a", "2026-12-04T01:00:00Z")], announcements: [] },
-        { group: b, events: [event("b1", "b", "2026-12-03T01:00:00Z")], announcements: [] },
+        { group: a, events: [event("a1", "a", "2026-12-02T01:00:00Z"), event("a2", "a", "2026-12-04T01:00:00Z")], announcements: [], notices: [] },
+        { group: b, events: [event("b1", "b", "2026-12-03T01:00:00Z")], announcements: [], notices: [] },
       ],
       now,
     );
@@ -90,6 +91,7 @@ describe("All groups Home", () => {
           group: a,
           events: [event("started", "a", "2026-12-01T11:00:00Z"), event("later", "a", "2026-12-09T01:00:00Z")],
           announcements: [],
+          notices: [],
         },
       ],
       now,
@@ -107,9 +109,25 @@ describe("All groups Home", () => {
     expect(nextEvent([ended(2), later], now)?.id).toBe("ended");
     expect(nextEvent([ended(4), later], now)?.id).toBe("later");
     expect(nextEvent([ended(4)], now)).toBeNull();
-    const home = buildAllGroupsHome([{ group: a, events: [ended(2), later], announcements: [] }], now);
+    const home = buildAllGroupsHome([{ group: a, events: [ended(2), later], announcements: [], notices: [] }], now);
     expect(home.cards[0].next?.id).toBe("ended");
     expect(home.thisWeek.map(({ item }) => item.id)).toEqual(["later"]);
+  });
+
+  it("lists the groups' cancelled dates soonest first, each with its group", () => {
+    const notice = (key: string, at: number) => ({ key, at, title: key, detail: null, occurrence: event(key, "a", "2026-12-03T01:00:00Z") });
+    const home = buildAllGroupsHome(
+      [
+        { group: a, events: [], announcements: [], notices: [notice("later", 2)] },
+        { group: b, events: [], announcements: [], notices: [notice("sooner", 1)] },
+      ],
+      now,
+    );
+    expect(home.notices.map(({ item, group }) => [item.key, group.groupId])).toEqual([
+      ["sooner", "b"],
+      ["later", "a"],
+    ]);
+    expect(home.thisWeek).toEqual([]);
   });
 
   it("keeps the three newest announcements across groups, newest first", () => {
@@ -118,11 +136,13 @@ describe("All groups Home", () => {
         {
           group: a,
           events: [],
+          notices: [],
           announcements: [announcement("a1", "a", "2026-11-30T00:00:00Z"), announcement("a2", "a", "2026-11-20T00:00:00Z")],
         },
         {
           group: b,
           events: [],
+          notices: [],
           announcements: [announcement("b1", "b", null, "2026-11-28T00:00:00Z"), announcement("b2", "b", "2026-11-10T00:00:00Z")],
         },
       ],
@@ -138,8 +158,8 @@ describe("All groups Home", () => {
   it("gives each group a card in membership order with its next event", () => {
     const home = buildAllGroupsHome(
       [
-        { group: b, events: [event("b1", "b", "2026-12-03T01:00:00Z")], announcements: [] },
-        { group: a, events: [], announcements: [] },
+        { group: b, events: [event("b1", "b", "2026-12-03T01:00:00Z")], announcements: [], notices: [] },
+        { group: a, events: [], announcements: [], notices: [] },
       ],
       now,
     );
@@ -157,7 +177,7 @@ describe("All groups Home", () => {
       event("a-week-out", "a", "2026-12-08T12:00:00Z"),
     ];
     expect(thisWeek(events, now).map((e) => e.id)).toEqual(["starting", "sixth-day"]);
-    const home = buildAllGroupsHome([{ group: a, events, announcements: [] }], now);
+    const home = buildAllGroupsHome([{ group: a, events, announcements: [], notices: [] }], now);
     expect(home.thisWeek.map(({ item }) => item.id)).toEqual(thisWeek(events, now).map((e) => e.id));
   });
 
@@ -167,9 +187,10 @@ describe("All groups Home", () => {
   });
 
   const fakeBackend = () => ({
-    upcomingEvents: jest.fn(async (_viewer: Viewer, groupId: string, _endedGraceMs?: number) => [
-      event(`${groupId}1`, groupId, "2026-12-02T01:00:00Z"),
-    ]),
+    homeDates: jest.fn(async (_viewer: Viewer, groupId: string, _endedGraceMs?: number): Promise<HomeDates> => ({
+      events: [event(`${groupId}1`, groupId, "2026-12-02T01:00:00Z")],
+      notices: [],
+    })),
     announcements: jest.fn(async (_viewer: Viewer, _groupId: string, _limit?: number) => [] as Announcement[]),
     announcementCounts: jest.fn(async (_viewer: Viewer, _groupIds: string[]) => ({ a: 1 }) as Record<string, number>),
     openPrayerCounts: jest.fn(async (_viewer: Viewer, _groupIds: string[]) => ({ a: 2 }) as Record<string, number>),
@@ -179,7 +200,7 @@ describe("All groups Home", () => {
   it("reads every group's events and three newest announcements", async () => {
     const backend = fakeBackend();
     const home = await readAllGroupsHome(backend, viewer, [a, b], now);
-    expect(backend.upcomingEvents.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+    expect(backend.homeDates.mock.calls.map((call) => [call[1], call[2]])).toEqual([
       ["a", 3 * 60 * 60 * 1000],
       ["b", 3 * 60 * 60 * 1000],
     ]);
@@ -193,9 +214,9 @@ describe("All groups Home", () => {
   it("fails when any group's read fails, rather than showing a partial week", async () => {
     const backend = {
       ...fakeBackend(),
-      upcomingEvents: jest.fn(async (_viewer: Viewer, groupId: string) => {
+      homeDates: jest.fn(async (_viewer: Viewer, groupId: string): Promise<HomeDates> => {
         if (groupId === "b") throw new Error("offline");
-        return [];
+        return { events: [], notices: [] };
       }),
     };
     await expect(readAllGroupsHome(backend, viewer, [a, b], now)).rejects.toThrow("offline");

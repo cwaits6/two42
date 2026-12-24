@@ -36,9 +36,13 @@ describe("seriesHeldOn", () => {
     expect(seriesHeldOn(late, "2031-11-02T04:00:00.000Z", ZONE)).toBe(true);
   });
 
-  it("is not held on a cancelled day", () => {
-    const instant = "2030-04-06T00:30:00.000Z";
-    expect(seriesHeldOn(monthly, instant, ZONE, new Set(["2030-04-05"]))).toBe(false);
-    expect(seriesHeldOn(monthly, instant, ZONE, new Set(["2030-04-06"]))).toBe(true);
+  it("still falls on its days while the whole event is cancelled, past the four weeks calendars show too", () => {
+    const cancelled = {
+      ...monthly,
+      event_cancelled_at: "2030-01-10T12:00:00.000Z",
+      event_cancel_shown_until: "2030-02-07T12:00:00.000Z",
+    };
+    expect(seriesHeldOn(cancelled, "2030-04-06T00:30:00.000Z", ZONE)).toBe(true);
+    expect(seriesHeldOn(cancelled, "2030-04-07T00:30:00.000Z", ZONE)).toBe(false);
   });
 });
