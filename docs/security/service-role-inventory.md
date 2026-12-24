@@ -954,15 +954,24 @@ message's date is now, for a reader or a host of the event; anyone else gets
 nothing, as for a message that does not exist.
 
 **`event_message_target()`, `event_message_people()`,
-`event_message_audience()`, `event_step_of()`, `event_step_day()`,
-`event_schedule_step()`, `event_schedule_day()`** — internal; EXECUTE is revoked
-from `authenticated` as well. `event_message_audience()` chooses who gets a
-message, and the count and the send both read it. Every table is filtered on the
-event's own `org_id`.
+`event_message_audience()`, `event_message_reach()`, `event_messages_about()`,
+`event_step_of()`, `event_step_day()`, `event_schedule_step()`,
+`event_schedule_day()`** — internal; EXECUTE is revoked from `authenticated` as
+well. `event_message_audience()` chooses who gets a message, and the count and
+the send both read it. Every table is filtered on the event's own `org_id`.
+`event_message_reach()` answers whether a push or an email can reach one person;
+it filters on the `_org_id` it is given, and `service_role` may execute it,
+because `event_message_outbox()` calls it as the invoker.
 
 **`events_keep_series_step()`** and **`events_message_dates()`** — trigger
 functions on `events`, which keep each message with its date when an event or one
 of its dates moves. The org is the row's own.
+
+**`events_message_steps()`** — trigger function on `events`, `SECURITY DEFINER`,
+EXECUTE revoked from every client role. It runs when an event's repeat frequency
+or interval changes, and writes `event_messages` and the event's own dates in
+`events`: the first date's messages stay with the first date, and any other stays
+on its day. The org is the changed row's own, on every read and write.
 
 **`event_message_outbox(_org_id, _message_id)`** — EXECUTE: `service_role` only,
 `SECURITY INVOKER`. **It is the recipient query of a push and email fan-out**, and

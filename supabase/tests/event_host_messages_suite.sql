@@ -6,7 +6,8 @@
 -- Cohost co-hosts it. Adam is a church admin and a plain member. Dana, Ramon
 -- and their kid Sam, who has no account, are a household; Kim, with no account
 -- either, is Lee's. Sol has no household, Hal is hidden, Pen is Pending, Gus
--- left the group and Otto is in another one. Everyone can be emailed and
+-- left the group and Otto is in another one. Pen and Otto are in Sam's
+-- household too, so neither may be told about Sam. Everyone can be emailed and
 -- nobody has a phone unless a check says otherwise.
 --
 -- Run locally on the branch's own stack (never `supabase test db`):
@@ -76,6 +77,7 @@ begin
   update public.profiles set first_name = 'lee', last_name = 'x', family_id = lees, relationship = 'primary' where id = lee;
   update public.profiles set family_id = reyes, relationship = 'primary' where id = current_setting('hm.dana')::uuid;
   update public.profiles set family_id = reyes, relationship = 'spouse' where id = current_setting('hm.ramon')::uuid;
+  update public.profiles set family_id = reyes, relationship = 'other' where id in (current_setting('hm.pen')::uuid, current_setting('hm.otto')::uuid);
 end $$;
 
 create function pg_temp.id(_name text) returns uuid language sql stable as $$
@@ -223,6 +225,10 @@ select is(pg_temp.who('weekly', 'no_reply'), 'adam, cohost, dana (sam), lee+kim,
   'No reply yet: members with no answer, and the household of someone without an account who has none');
 select is(pg_temp.who('weekly', 'everyone'), 'adam, cohost, dana+sam, hal, lee+kim, maker, ramon+sam, sol',
   'Everyone: the whole group with any answer or none, each reader once, never Pending and never the sender');
+select is((select count(*) from unnest(array['everyone', 'no_reply']) c
+    cross join lateral public.event_message_audience(pg_temp.id('weekly'), pg_temp.day(), c, pg_temp.id('pat')) a
+    where a.reader_id in (pg_temp.id('pen'), pg_temp.id('otto'))), 0::bigint,
+  'someone in Sam''s household who is Pending, or not in the group, is not told about Sam');
 select is(pg_temp.who('weekly', 'going', pg_temp.day(1)), 'ramon', 'another date has its own answers');
 select is(pg_temp.who('weekly', 'no_reply', pg_temp.day(1)), 'adam, cohost, dana+sam, hal, lee+kim, maker, ramon (sam), sol',
   'and its own people with none');
