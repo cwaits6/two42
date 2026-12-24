@@ -92,7 +92,7 @@ function nextThursdayNoon(): string {
   return d.toISOString();
 }
 
-function makeServiceClient(removals: Row[] | null = []) {
+function makeServiceClient(removals: Row[] | null = [], earlier: Row[] = []) {
   const predicates: Array<[string, unknown]> = [];
   const events = [
     event("event-live", "Weekly event", false),
@@ -108,6 +108,7 @@ function makeServiceClient(removals: Row[] | null = []) {
       recurrence_end_mode: "never",
       series_id: null,
     },
+    ...earlier,
     {
       ...event("series-deleted", "Thursday study", true),
       series_id: "series",
@@ -203,6 +204,19 @@ describe("GET /api/events/[id]/ics", () => {
     expect(uids.length).toBeGreaterThanOrEqual(55);
     expect(body).not.toContain(`UID:series-${nextThursdayNoon().slice(0, 10)}`);
     expect(predicates).toEqual(expect.arrayContaining([["series_id", "series"], ["group_id", GROUP]]));
+  });
+
+  it("leaves out a deleted date past the most rows one answer holds", async () => {
+    const past = Array.from({ length: MAX_ROWS }, (_, i) => ({
+      ...event(`past-${i}`, "Thursday study", true),
+      series_id: "series",
+      series_occurrence_date: "2025-01-09T12:00:00.000Z",
+      start_time: "2025-01-09T12:00:00.000Z",
+    }));
+    createServiceClient.mockResolvedValue(makeServiceClient([], past).client);
+    const body = await (await icsRequest("series")).text();
+    expect(body).toContain("UID:series-");
+    expect(body).not.toContain(`UID:series-${nextThursdayNoon().slice(0, 10)}`);
   });
 
   const removal = (over: Row = {}) => ({ org_id: ORG, profile_id: OWNER, event_id: "called-off", occurrence_date: null, ...over });

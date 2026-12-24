@@ -6,7 +6,18 @@ import type { CancelledEventRow } from "@/lib/events/cancelled";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const rpc = vi.fn<(fn: string, args: object) => Promise<{ data: unknown; error: unknown }>>();
+type Read = { data: CancelledEventRow[] | null; error: { code: string } | null };
+/** The API gives at most this many rows of one answer. */
+const MAX_ROWS = 1000;
+let result: Read;
+const chain = {
+  order: () => chain,
+  range: async (from: number, to: number): Promise<Read> =>
+    result.data ? { data: result.data.slice(from, Math.min(to + 1, from + MAX_ROWS)), error: null } : result,
+  // An answer awaited without a range.
+  then: (resolve: (read: Read) => unknown) => resolve({ ...result, data: result.data?.slice(0, MAX_ROWS) ?? null }),
+};
+const rpc = vi.fn<(fn: string, args: object) => typeof chain>(() => chain);
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -34,7 +45,7 @@ async function show(groupId?: string) {
 }
 
 beforeEach(() => {
-  rpc.mockReset();
+  rpc.mockClear();
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -45,10 +56,10 @@ afterEach(async () => {
 
 describe("Cancelled events", () => {
   it("lists what can be restored, each opening its page", async () => {
-    rpc.mockResolvedValue({
+    result = {
       data: [row(), row({ event_id: "s1", title: "Sunday class", occurrence_date: "2031-11-09", starts_at: "2031-11-09T14:30:00Z", is_every_date: true })],
       error: null,
-    });
+    };
     await show("g1");
     expect(rpc).toHaveBeenCalledWith("cancelled_events", { _group_id: "g1" });
     expect(Array.from(container.querySelectorAll("a")).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
@@ -58,17 +69,23 @@ describe("Cancelled events", () => {
   });
 
   it("asks for every group when none is given, and says when there is nothing", async () => {
-    rpc.mockResolvedValue({ data: [], error: null });
+    result = { data: [], error: null };
     await show();
     expect(rpc).toHaveBeenCalledWith("cancelled_events", {});
     expect(container.textContent).toBe("No cancelled events.");
   });
 
+  it("lists every one past the most rows one answer holds", async () => {
+    result = { data: Array.from({ length: MAX_ROWS + 1 }, (_, i) => row({ event_id: `e${i}` })), error: null };
+    await show();
+    expect(container.querySelectorAll("a")).toHaveLength(MAX_ROWS + 1);
+  });
+
   it("never says there is nothing when the read failed, and tries again", async () => {
-    rpc.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+    result = { data: null, error: { code: "57014" } };
     await show();
     expect(container.textContent).not.toContain("No cancelled events");
-    rpc.mockResolvedValue({ data: [row()], error: null });
+    result = { data: [row()], error: null };
     await act(async () => container.querySelector("button")!.click());
     expect(container.textContent).toContain("Fall potluck");
   });

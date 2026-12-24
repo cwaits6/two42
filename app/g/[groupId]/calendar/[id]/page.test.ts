@@ -707,9 +707,11 @@ describe("EventDetailPage reply date", () => {
   });
 
   it("shows a date at the time the event has now, whatever time the link holds", async () => {
-    const link = new Date(Date.parse(SUNDAY) - 60000).toISOString();
+    const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+    events.s1 = { ...SERIES, end_time: later(SERIES_START.toISOString(), 3600000) };
+    const link = later(SUNDAY, -60000);
     const elements = await render("s1", link);
-    expect(elements.find((e) => e.type === AddToCalendarButton)?.props).toMatchObject({ startTime: SUNDAY });
+    expect(elements.find((e) => e.type === AddToCalendarButton)?.props).toMatchObject({ startTime: SUNDAY, endTime: later(SUNDAY, 3600000) });
   });
 });
 

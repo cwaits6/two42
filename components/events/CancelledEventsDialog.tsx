@@ -15,6 +15,7 @@ import {
 import { groupPath } from "@/lib/groups/active";
 import { logError } from "@/lib/log";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { dayKey, localToUTCISO } from "@/lib/time/zone";
 
 /** The page of a row's date. A date moved to another day is found by the day it had in its series. */
@@ -58,7 +59,16 @@ export function CancelledEventsList({ groupId, timeZone }: { groupId?: string; t
   const [rows, setRows] = useState<CancelledEventRow[] | "loading" | "failed">("loading");
 
   const read = useCallback(async () => {
-    const { data, error } = await createClient().rpc("cancelled_events", groupId ? { _group_id: groupId } : {});
+    const supabase = createClient();
+    const { data, error } = await fetchAll((from, to) =>
+      supabase
+        .rpc("cancelled_events", groupId ? { _group_id: groupId } : {})
+        .order("starts_at")
+        .order("title")
+        .order("event_id")
+        .order("occurrence_date")
+        .range(from, to),
+    );
     if (error) logError("Failed to load the cancelled events", error);
     return error ? ("failed" as const) : (data as CancelledEventRow[]);
   }, [groupId]);

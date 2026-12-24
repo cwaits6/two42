@@ -72,6 +72,13 @@ describe("what the member removed", () => {
   });
 });
 
+it("what the member removed is read past the most rows one answer holds", async () => {
+  const rows = (length: number) => ok(Array.from({ length }, (_, i) => ({ event_id: `e${i}`, occurrence_date: null })));
+  const { client, queries } = recordingClient({ event_removals: [rows(500), rows(500), rows(1)] });
+  expect(await readRemovals(client, viewer)).toHaveLength(1001);
+  expect(queries.event_removals.map((calls) => calls.at(-1))).toEqual([["range", 0, 499], ["range", 500, 999], ["range", 1000, 1499]]);
+});
+
 describe("a save of a cancelled event", () => {
   const save = (events: Parameters<typeof recordingClient>[0]["events"]) =>
     createSupabaseEventWrites(recordingClient({ events }).client).saveEvent(viewer, "g1", "e1", { title: "New" });

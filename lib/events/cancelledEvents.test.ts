@@ -46,6 +46,11 @@ describe("getCancelledEvents", () => {
 });
 
 describe("getRemovals", () => {
+  it("reads past the most rows one answer holds", async () => {
+    result = { data: Array.from({ length: MAX_ROWS + 1 }, (_, i) => ({ event_id: `e${i}`, occurrence_date: null })), error: null };
+    expect(await getRemovals()).toHaveLength(MAX_ROWS + 1);
+  });
+
   it("reads the person's own, and hides nothing when that fails", async () => {
     result = { data: [{ event_id: "e1", occurrence_date: null }], error: null };
     expect(await getRemovals()).toEqual([{ event_id: "e1", occurrence_date: null }]);
