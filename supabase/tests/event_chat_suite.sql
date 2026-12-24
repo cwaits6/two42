@@ -463,8 +463,8 @@ select pg_temp.put('start_time = ''2031-11-02 21:00+00''');
 select is(pg_temp.queued(), '', 'a move within the day keeps everyone');
 savepoint moved;
 select pg_temp.put('start_time = ''2031-11-09 23:00+00'', end_time = ''2031-11-10 01:00+00''');
-select is(pg_temp.readers(), 'cal,coh,lee,mak', 'answers are for a day, so a move to another leaves only the hosts');
-select is((select string_agg(q, ',' order by q) from unnest(string_to_array(pg_temp.queued(), ',')) q), 'remove goi,remove par', 'and the phones are told to take out everyone else');
+select is(pg_temp.readers(), 'cal,coh,goi,lee,mak,par', 'the answers move to another day with the event, so everyone stays');
+select is(pg_temp.queued(), '', 'and the phones are told to take out and add nobody');
 rollback to savepoint moved;
 -- The event is on 2 November in New York and 3 November in Tokyo.
 savepoint zone;
@@ -524,12 +524,9 @@ select is(pg_temp.upload('goi', 'one'), 'rows:1', 'while it is open, someone in 
 select is(pg_temp.upload('non', 'two'), '42501', 'someone outside it can''t');
 select is(pg_temp.sees_file('lee', 'one') || pg_temp.sees_file('non', 'one'), '10', 'and only people in it read the photo');
 
--- The answers are for 2 November; the day of the event is what they follow, so
--- each move of the event moves them too.
+-- The answers for 2 November move with the event.
 create function pg_temp.move(_start timestamptz, _end timestamptz) returns void language plpgsql as $$
 begin
-  update public.rsvps r set occurrence_date = (_start at time zone o.timezone)::date
-  from public.organizations o where o.id = r.org_id and r.event_id = pg_temp.fx('ev');
   update public.events set start_time = _start, end_time = _end where id = pg_temp.fx('ev');
 end $$;
 -- Closed moments ago: the clock is past the close by less than a second.
