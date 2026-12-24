@@ -98,9 +98,10 @@ describe("About hosting", () => {
       const read = await real(...args);
       return { ...read, ...change(read) };
     });
+  /** The phone reports the form's text as this many lines, each 24 points tall. */
   const draws = (count: number) =>
-    fireEvent(screen.getByTestId("about-hosting-measure", { includeHiddenElements: true }), "textLayout", {
-      nativeEvent: { lines: Array.from({ length: count }, () => ({})) },
+    fireEvent(screen.getByText(B), "textLayout", {
+      nativeEvent: { lines: Array.from({ length: count }, (_, i) => ({ y: i * 24, height: 24 })) },
     });
   afterEach(() => jest.restoreAllMocks());
 
@@ -131,14 +132,17 @@ describe("About hosting", () => {
     const preview = await screen.findByTestId("about-hosting-preview");
     const siblings = preview.parent!.children;
     expect(within(siblings[siblings.indexOf(preview) + 1] as typeof preview).getByLabelText("I can host")).toBeTruthy();
-    expect(within(preview).getByText(B).props.numberOfLines).toBe(4);
-    expect(screen.queryByText("Read more")).toBeNull();
+    const shown = () => screen.getByTestId("about-hosting-text");
 
     await draws(4);
+    expect(shown()).not.toHaveStyle({ overflow: "hidden" });
     expect(screen.queryByText("Read more")).toBeNull();
     await draws(5);
+    expect(shown()).toHaveStyle({ maxHeight: 96, overflow: "hidden" });
     await fireEvent.press(screen.getByText("Read more"));
-    expect(within(preview).getByText(B).props.numberOfLines).toBeUndefined();
+    expect(shown()).not.toHaveStyle({ overflow: "hidden" });
+    await draws(9);
+    expect(shown()).not.toHaveStyle({ overflow: "hidden" });
     expect(screen.queryByText(/^(Read|Show) (more|less)$/)).toBeNull();
   });
 

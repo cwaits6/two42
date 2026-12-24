@@ -21,30 +21,20 @@ export function AboutHostingSection({ text }: { text: string | null }) {
 /** The same text in the sign-up form: four lines, then Read more, which leaves it open. */
 export function AboutHostingPreview({ text }: { text: string | null }) {
   const [open, setOpen] = useState(false);
-  const [lines, setLines] = useState(0);
+  // Where the fifth line starts; null when four lines hold it all.
+  const [cut, setCut] = useState<number | null>(null);
   if (!text?.trim()) return null;
+  const clipped = cut !== null && !open;
   return (
     <View style={styles.preview} testID="about-hosting-preview">
       <Text variant="bodyStrong" accessibilityRole="header">
         About hosting
       </Text>
-      <View>
-        <Text numberOfLines={open ? undefined : PREVIEW_LINES}>{text}</Text>
-        {open ? null : (
-          // A clamped Text may report only the lines it shows, so an unseen copy counts them all.
-          <Text
-            style={styles.measure}
-            aria-hidden
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            onTextLayout={(event) => setLines(event.nativeEvent.lines.length)}
-            testID="about-hosting-measure"
-          >
-            {text}
-          </Text>
-        )}
+      {/* Clipped by height: iOS drops a blank line where numberOfLines cuts, which joins two paragraphs. */}
+      <View style={clipped ? [styles.clip, { maxHeight: cut }] : undefined} testID="about-hosting-text">
+        <Text onTextLayout={(event) => setCut(event.nativeEvent.lines[PREVIEW_LINES]?.y ?? null)}>{text}</Text>
       </View>
-      {lines > PREVIEW_LINES && !open ? (
+      {clipped ? (
         <Button kind="plain" label="Read more" style={styles.more} onPress={() => setOpen(true)} testID="about-hosting-more" />
       ) : null}
     </View>
@@ -53,7 +43,7 @@ export function AboutHostingPreview({ text }: { text: string | null }) {
 
 const styles = StyleSheet.create({
   section: { gap: space.md },
-  preview: { gap: space.xs },
-  measure: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0, pointerEvents: "none" },
+  preview: { gap: space.xs, marginBottom: space.sm },
+  clip: { overflow: "hidden" },
   more: { alignSelf: "flex-start", paddingHorizontal: 0 },
 });
