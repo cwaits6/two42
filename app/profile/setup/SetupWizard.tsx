@@ -605,7 +605,7 @@ export function SetupWizard({
 
       <Card className="py-6">
         <CardContent className="space-y-6">
-          <DirectoryNotice notShown="Gender isn't shown there." />
+          <DirectoryNotice also="Gender shows there only as Son or Daughter, for someone listed as a child in a household." />
 
           <div ref={headingRef} tabIndex={-1} className="outline-none">
             {current === "About you" && (
@@ -614,7 +614,7 @@ export function SetupWizard({
             {current === "Gender" && (
               <StepHeading
                 name={current}
-                intro="Lets people filter the directory by Male or Female. It isn't shown on your entry."
+                intro="Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter."
               />
             )}
             {current === "Gender" && (

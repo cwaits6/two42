@@ -69,3 +69,41 @@ it("offers neither to anyone else, and never says they edit their own profile", 
   expect(screen.queryByText(HELP)).toBeNull();
   expect(screen.getAllByText(/They edit their own profile/)).toHaveLength(1);
 });
+
+describe("the relationship on a person's row", () => {
+  const rows = (people: HouseholdPerson[]) => ({ ...household(true), people });
+
+  it("names a member without an account by their gender, and Child without one", async () => {
+    mockHousehold = rows([
+      person("p2", "Eli", { isMember: true, gender: "male" }),
+      person("p3", "Zoe", { isMember: true, gender: "female" }),
+      person("p4", "Robin", { isMember: true, gender: null }),
+    ]);
+    await render(<Household />);
+    expect(screen.getByText("Son · No account")).toBeTruthy();
+    expect(screen.getByText("Daughter · No account")).toBeTruthy();
+    expect(screen.getByText("Child · No account")).toBeTruthy();
+  });
+
+  it("names a member with an account by their gender, and keeps every other relationship", async () => {
+    mockHousehold = rows([
+      person("p1", "Owen", { noAccount: false, gender: "male" }),
+      person("p5", "Ivy", { noAccount: false, gender: "female" }),
+      person("p6", "Robin", { noAccount: false }),
+      person("p7", "Bo", { noAccount: false, relationship: "spouse", gender: "female" }),
+    ]);
+    await render(<Household />);
+    expect(screen.getByText("Son")).toBeTruthy();
+    expect(screen.getByText("Daughter")).toBeTruthy();
+    expect(screen.getByText("Child")).toBeTruthy();
+    expect(screen.getByText("Spouse")).toBeTruthy();
+  });
+
+  it("keeps Child for a child listed without an account", async () => {
+    mockHousehold = rows([person("l1", "Sam", { birth_month: 5, birth_day: 3 }), person("l2", "Lee", {})]);
+    await render(<Household />);
+    expect(screen.getByText("Child · Birthday May 3")).toBeTruthy();
+    expect(screen.getByText("Child")).toBeTruthy();
+    expect(screen.queryByText(/Son|Daughter/)).toBeNull();
+  });
+});

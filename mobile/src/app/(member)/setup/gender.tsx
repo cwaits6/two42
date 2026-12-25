@@ -25,7 +25,7 @@ export default function GenderStep() {
     <Screen>
       <StepIntro
         step="Gender"
-        intro="Lets people filter the directory by Male or Female. It isn’t shown on your entry."
+        intro="Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter."
       />
       <Card>
         {locks.gender ? (

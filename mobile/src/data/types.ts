@@ -342,6 +342,8 @@ export interface HouseholdPerson {
   last_name: string | null;
   preferred_name: string | null;
   relationship: string | null;
+  /** Only on the viewer's own household, for a person who has a profile. */
+  gender?: Gender | null;
   phone_mobile?: string | null;
   birth_month?: number | null;
   birth_day?: number | null;

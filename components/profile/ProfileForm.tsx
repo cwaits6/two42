@@ -669,7 +669,7 @@ export function ProfileForm({
     <form onSubmit={handleSubmit} noValidate>
       <Card>
         <CardContent className="space-y-5 pt-6">
-          {!isAdmin && <DirectoryNotice notShown="Title and gender aren't shown there." />}
+          {!isAdmin && <DirectoryNotice also="Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household." />}
 
           {(!nameLocked || isAdmin) && <RequiredLegend />}
 
@@ -1026,8 +1026,8 @@ export function ProfileForm({
             />
             <RecordsNote records={records} field="gender" onUseChurchValue={useChurchValue} busy={restoring || saving} />
             <p className="text-base text-muted-foreground">
-              Lets people filter the directory by Male or Female. It isn&apos;t shown on the
-              entry.
+              Lets people filter the directory by Male or Female. Someone listed as a child in a
+              household shows as Son or Daughter.
             </p>
           </div>
           )}

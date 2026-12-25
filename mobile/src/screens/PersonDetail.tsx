@@ -168,7 +168,7 @@ export function PersonDetail({
         {person.relationship && person.relationship !== "primary" ? (
           <View style={styles.chip}>
             <Text variant="label" color={colors.subtle}>
-              {relLabel(person.relationship)}
+              {relLabel(person.relationship, person.gender)}
             </Text>
           </View>
         ) : null}
@@ -315,7 +315,7 @@ export function HouseholdDetail({
           const detail = m.phone_mobile
             ? `${formatPhone(m.phone_mobile)} · mobile`
             : m.relationship !== "primary"
-              ? relLabel(m.relationship)
+              ? relLabel(m.relationship, entry?.gender)
               : null;
           return (
             <Row

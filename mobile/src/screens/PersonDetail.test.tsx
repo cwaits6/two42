@@ -82,6 +82,7 @@ describe("someone hidden from the directory", () => {
   it("shows the name and nothing else, with no way to message or save them", async () => {
     await render(<PersonDetail person={hidden} household={household} viewerId="olivia" controls={null} onMessage={jest.fn()} onSaveContact={jest.fn()} />);
     expect(texts()).toEqual(["Hank Mockingham"]);
+    expect(screen.queryByText(/Son|Daughter|Child|Primary/)).toBeNull();
     expect(screen.queryByTestId("person-message")).toBeNull();
     expect(screen.queryByTestId("save-contact")).toBeNull();
   });
@@ -208,6 +209,54 @@ describe("a person's entry", () => {
     const shown = live({ people: { olivia: { birthday: { state: "shown", value: { month: 3, day: 14 } } } }, canHide: { person: "henry", household: "h1" } });
     await render(<PersonDetail person={{ ...olivia, birth_month: 3, birth_day: 14 }} household={household} controls={controls(shown)} />);
     expect(screen.queryByLabelText("Don't show: birthday")).toBeNull();
+  });
+});
+
+describe("a child's relationship", () => {
+  const child = (id: string, gender: DirectoryPerson["gender"]) =>
+    ({ ...henry, id, first_name: id, relationship: "child", gender }) as DirectoryPerson;
+
+  it.each([
+    ["male", "Son"],
+    ["female", "Daughter"],
+    [null, "Child"],
+  ] as const)("reads on their entry by their gender: %s gives %s", async (gender, label) => {
+    await render(<PersonDetail person={child("Owen", gender)} household={household} controls={null} />);
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
+  it("stays Spouse for a spouse with a gender", async () => {
+    await render(<PersonDetail person={olivia} household={household} controls={null} />);
+    expect(screen.getByText("Spouse")).toBeTruthy();
+    expect(screen.queryByText(/Son|Daughter/)).toBeNull();
+  });
+
+  it("reads on the household's entry by the gender the viewer can read, and leaves a listed child alone", async () => {
+    const member = (id: string) => ({ id, first_name: id, last_name: "Mockingham", preferred_name: null, relationship: "child", phone_mobile: null });
+    const grown = {
+      ...household,
+      members: [member("Owen"), member("Ivy"), member("Robin"), member("Unread")],
+      family_members_list: [
+        { id: "jack", first_name: "Jack", last_name: "Mockingham", preferred_name: null, relationship: "child", claimed_profile_id: null, graduation_year: null },
+      ],
+    } as unknown as DirectoryHouseholdFull;
+    // Unread is in the household but not among the people this viewer can read.
+    await render(
+      <HouseholdDetail
+        household={grown}
+        people={[child("Owen", "male"), child("Ivy", "female"), child("Robin", null)]}
+        viewerFamilyId={null}
+        today={new Date(2026, 11, 2)}
+        controls={null}
+      />,
+    );
+    const shown = texts();
+    const after = (name: string) => shown[shown.indexOf(`${name} Mockingham`) + 1];
+    expect(after("Owen")).toBe("Son");
+    expect(after("Ivy")).toBe("Daughter");
+    expect(after("Robin")).toBe("Child");
+    expect(after("Unread")).toBe("Child");
+    expect(shown.filter((text) => /^(Son|Daughter|Child)$/.test(text))).toHaveLength(4);
   });
 });
 

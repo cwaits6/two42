@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAnniversary, householdPhoneLabel, showsHouseholdPhone } from "./utils";
+import { formatAnniversary, householdPhoneLabel, relLabel, showsHouseholdPhone } from "./utils";
 import type { FamilyDirectoryFull } from "@/lib/types";
 
 const members = [
@@ -39,5 +39,26 @@ describe("showsHouseholdPhone", () => {
 
   it("leaves out this person's own number, which is their mobile line", () => {
     expect(showsHouseholdPhone(person(null), { phone_profile_id: "me" })).toBe(false);
+  });
+});
+
+describe("relLabel", () => {
+  it("names a child by their gender, and Child without one", () => {
+    expect(relLabel("child", "male")).toBe("Son");
+    expect(relLabel("child", "female")).toBe("Daughter");
+    expect(relLabel("child", null)).toBe("Child");
+    expect(relLabel("child")).toBe("Child");
+  });
+
+  it.each([
+    ["primary", "Primary"],
+    ["spouse", "Spouse"],
+    ["parent", "Parent"],
+    ["sibling", "Sibling"],
+    ["other", "Other"],
+  ])("keeps %s as %s whatever the gender", (relationship, label) => {
+    expect(relLabel(relationship)).toBe(label);
+    expect(relLabel(relationship, "male")).toBe(label);
+    expect(relLabel(relationship, "female")).toBe(label);
   });
 });

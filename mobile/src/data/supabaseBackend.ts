@@ -108,6 +108,7 @@ import type {
   DirectoryHousehold,
   DirectoryPerson,
   Event,
+  Gender,
   GroupMembership,
   HouseholdPerson,
   OwnHousehold,
@@ -150,6 +151,7 @@ type JsonPerson = {
   last_name?: string | null;
   preferred_name?: string | null;
   relationship?: string | null;
+  gender?: Gender | null;
   phone_mobile?: string | null;
   birth_month?: number | null;
   birth_day?: number | null;
@@ -191,6 +193,8 @@ export function householdPeople(members: unknown, others: unknown): HouseholdPer
     is_class_member: p.is_class_member ?? false,
     noAccount,
     avatar_url: p.avatar_url ?? null,
+    // A listed person has no gender to carry.
+    ...(!noAccount && p.gender ? { gender: p.gender } : {}),
   });
   return [
     ...list(members).map((p) => person(p, false)),
@@ -884,7 +888,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!household) return null;
       const { data: others, error: othersError } = await client
         .from("profiles")
-        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile, avatar_url, has_login")
+        .select("id, first_name, last_name, preferred_name, relationship, gender, phone_mobile, avatar_url, has_login")
         .eq("org_id", viewer.orgId)
         .eq("family_id", profile.family_id)
         .neq("id", viewer.userId)

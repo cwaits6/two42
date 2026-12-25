@@ -32,6 +32,19 @@ describe("householdPeople", () => {
     expect(householdPeople([{ id: "m4", avatar_url: photo }], [{ id: "f4" }]).map((p) => p.avatar_url)).toEqual([photo, null]);
   });
 
+  it("carries a gender for a person who has a profile, and none for a listed person", () => {
+    const people = householdPeople(
+      [{ id: "m5", gender: "male" }, { id: "m6", gender: "female" }, { id: "m7", gender: null }],
+      [{ id: "f5", gender: "male" } as { id: string }],
+    );
+    expect(people.map((p) => [p.id, p.gender])).toEqual([
+      ["m5", "male"],
+      ["m6", "female"],
+      ["m7", undefined],
+      ["f5", undefined],
+    ]);
+  });
+
   it("drops a listed person who has since made an account, so nobody appears twice", () => {
     const people = householdPeople(
       [{ id: "m2", first_name: "Sam" }],

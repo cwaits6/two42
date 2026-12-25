@@ -2177,6 +2177,7 @@ export function createDemoBackend(): Backend {
       if (!own) return null;
       const people = peopleIn(own.id)
         .filter((p) => p.id !== viewer.userId)
+        .map((p) => (p.noAccount ? p : { ...p, gender: profileOf(p.id).gender }))
         .map((p) => (p.noAccount || memberSignsIn(p.id) ? p : { ...p, noAccount: true, isMember: true }));
       const anniversary = anniversaries.get(own.id) ?? DEMO_ANNIVERSARIES[own.id];
       const details = {

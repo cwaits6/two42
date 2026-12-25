@@ -36,11 +36,12 @@ export function showsHouseholdPhone(
   return Boolean(family.phone_profile_id) || !profile.phone_home;
 }
 
-export function relLabel(rel: string): string {
+/** A gender turns "Child" into "Son" or "Daughter"; pass one only for a person who has a profile. */
+export function relLabel(rel: string, gender?: "male" | "female" | null): string {
   switch (rel) {
     case "primary": return "Primary";
     case "spouse": return "Spouse";
-    case "child": return "Child";
+    case "child": return gender === "male" ? "Son" : gender === "female" ? "Daughter" : "Child";
     case "parent": return "Parent";
     case "sibling": return "Sibling";
     default: return "Other";

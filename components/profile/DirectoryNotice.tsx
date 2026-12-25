@@ -2,13 +2,13 @@ import { CHILD_INVITE_REFUSED } from "@/lib/household";
 
 /**
  * Above the optional fields of a form whose answers reach the directory.
- * `notShown` names the form's other fields that never reach it, so the notice stays true.
+ * `also` says how the form's other fields reach it, so the notice stays true.
  */
-export function DirectoryNotice({ notShown }: { notShown?: string }) {
+export function DirectoryNotice({ also }: { also?: string }) {
   return (
     <p className="text-base text-muted-foreground">
       Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves.{" "}
-      {notShown && `${notShown} `}
+      {also && `${also} `}
       Leave out anything you don&apos;t want shown.
     </p>
   );

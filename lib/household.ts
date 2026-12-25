@@ -35,7 +35,7 @@ export const CHILD_INVITE_REFUSED =
  */
 export type HouseholdSummary = Pick<
   Profile,
-  "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "relationship" | "role" | "avatar_url" | "phone_mobile"
+  "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "relationship" | "gender" | "role" | "avatar_url" | "phone_mobile"
 > &
   HasLogin;
 

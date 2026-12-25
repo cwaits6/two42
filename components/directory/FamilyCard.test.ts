@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { FamilyCard } from "./FamilyCard";
-import type { FamilyDirectoryFull } from "@/lib/types";
+import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,6 +50,53 @@ describe("FamilyCard", () => {
     expect(host.textContent).toContain("Grown MockinghamChild");
     expect(host.textContent).not.toContain("Jack MockinghamChild");
     expect(host.textContent).toContain("Pat MockinghamParent");
+    expect(host.textContent).toContain("Lily Mockingham3rd grade");
+  });
+
+  it("names a child who has a profile by the gender the viewer can read, and leaves a listed child alone", async () => {
+    const member = (first_name: string, phone_mobile: string | null = null) => ({
+      id: first_name,
+      first_name,
+      last_name: "Mockingham",
+      preferred_name: null,
+      avatar_url: null,
+      relationship: "child",
+      phone_mobile,
+    });
+    const family = {
+      id: "f1",
+      family_name: "Mockingham",
+      members: [member("Owen"), member("Ivy"), member("Robin"), member("Unread"), member("Cal", "5125550100")],
+      family_members_list: [
+        { ...member("Jack"), claimed_profile_id: null },
+        { ...member("Lily"), claimed_profile_id: null, graduation_year: 2036 },
+      ],
+    } as unknown as FamilyDirectoryFull;
+    // Unread is in the household but not among the people this viewer can read.
+    const profileMap = Object.fromEntries(
+      (
+        [
+          ["Owen", "male"],
+          ["Ivy", "female"],
+          ["Robin", null],
+          ["Cal", "male"],
+        ] as const
+      ).map(([id, gender]) => [id, { id, gender } as DirectoryProfile]),
+    );
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root.render(createElement(FamilyCard, { family, profileMap, onOpenPerson: () => {}, viewerFamilyId: null, today }));
+    });
+
+    expect(host.textContent).toContain("Owen MockinghamSon");
+    expect(host.textContent).toContain("Ivy MockinghamDaughter");
+    expect(host.textContent).toContain("Robin MockinghamChild");
+    expect(host.textContent).toContain("Unread MockinghamChild");
+    expect(host.textContent).toMatch(/Cal Mockingham[^A-Za-z]+ · mobile/);
+    expect(host.textContent).not.toMatch(/Jack Mockingham(Child|Son|Daughter)/);
     expect(host.textContent).toContain("Lily Mockingham3rd grade");
   });
 
