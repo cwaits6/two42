@@ -41,7 +41,7 @@ const EVENT: InvitationEvent = {
 type Row = { state: string; emailAfter: number | null; claimed: boolean; person: Partial<InvitationPerson> };
 
 /** The database as the claim and the mark leave it, for one event of one church. */
-function database(people: Record<string, Partial<InvitationPerson>>, start: Partial<InvitationEvent> = {}) {
+function database(people: Record<string, Partial<InvitationPerson>>, start: Partial<InvitationEvent> = {}, org: Org = ORG) {
   const rows = new Map<string, Row>(
     Object.entries(people).map(([id, person]) => [id, { state: "due", emailAfter: null, claimed: false, person }]),
   );
@@ -63,7 +63,7 @@ function database(people: Record<string, Partial<InvitationPerson>>, start: Part
     client: {
       rpc(fn: string, args: { _org_id: string } & Record<string, unknown>): Promise<{ data: unknown; error: { message: string } | null }> {
         db.calls.push({ fn, args });
-        assertEquals(args._org_id, ORG.id, `${fn} carries the church`);
+        assertEquals(args._org_id, org.id, `${fn} carries the church`);
         if (db.failing.has(fn)) return Promise.resolve({ data: null, error: { message: `${fn} down` } });
         if (fn === "event_invitations_open") return Promise.resolve({ data: [db.event.id], error: null });
         if (fn === "event_invitation_claim") {
@@ -374,6 +374,69 @@ Deno.test("a push whose receipt says it reached nobody is followed by the email 
   db.later();
   await firing(db, pusher, sender);
   assertEquals(pusher.pushes.length, 3, "and nobody is pushed again");
+});
+
+Deno.test("with two churches, each event's calls, pushes and emails carry its own church", async () => {
+  const grace: Org = { ...ORG, branding: { display_name: "Grace" } };
+  const other: Org = { id: "org-b", name: "Hillside", timezone: "America/New_York", branding: { display_name: "Hillside" }, org_email_domains: [] };
+  const churches = [
+    { org: grace, db: database({ ann: {}, bob: { push_on: false }, cal: {} }) },
+    { org: other, db: database({ dee: {}, eli: { push_on: false }, fay: {} }, { id: "e2", group_id: "g2" }, other) },
+  ];
+  const of = (orgId: string) => churches.find((c) => c.org.id === orgId)!;
+  const client: EventInvitationsClient = {
+    rpc(fn, args) {
+      const { db } = of(args._org_id);
+      if ("_event_id" in args) assertEquals(args._event_id, db.event.id, `${fn} names an event of the church it carries`);
+      return db.client.rpc(fn, args);
+    },
+  };
+  const pushedBy: Array<[string, string[]]> = [];
+  const pusher = pusherOf();
+  const builtFor: Array<[string, string, string]> = [];
+  const sender = senderOf();
+  const run = await runEventInvitations(client, churches.map((c) => c.org), {
+    now: NOW,
+    pusher: {
+      pushEach(org, toggle, notices) {
+        pushedBy.push([org, notices.map((n) => n.profileId)]);
+        return pusher.pushEach(org, toggle, notices);
+      },
+    },
+    remainingMs: () => 100_000,
+    siteUrl: SITE,
+    email: (org) => {
+      const build = invitationEmails(org, DEFAULTS, SITE);
+      return (event, person, url) => {
+        builtFor.push([org.id, event.id, person.profile_id]);
+        return build(event, person, url);
+      };
+    },
+    send: sender.send,
+  });
+
+  assertEquals(pushedBy, [["org-a", ["ann", "cal"]], ["org-b", ["dee", "fay"]]]);
+  assertEquals(pusher.pushes.map((p) => [p.profileId, p.body]), [
+    ["ann", "Saturday, May 10 at 12:00 PM · Hall B"],
+    ["cal", "Saturday, May 10 at 12:00 PM · Hall B"],
+    ["dee", "Saturday, May 10 at 1:00 PM · Hall B"],
+    ["fay", "Saturday, May 10 at 1:00 PM · Hall B"],
+  ], "each push gives the date in its own church's time zone");
+  assertEquals(builtFor, [["org-a", "e1", "bob"], ["org-b", "e2", "eli"]]);
+  assertEquals(sender.sent.map((s) => [s.payload.from, s.payload.subject]), [
+    ["Grace <noreply@two42.example>", "New event: Spring picnic on Saturday, May 10 at 12:00 PM"],
+    ["Hillside <noreply@two42.example>", "New event: Spring picnic on Saturday, May 10 at 1:00 PM"],
+  ]);
+  assertEquals(run.summary.invitations, 6);
+
+  // A late receipt is settled in the church of the push it is for.
+  await run.settleLate(pusher.pushes.filter((p) => p.profileId === "fay").map((notice) => ({ notice, outcome: "refused" })));
+  assertEquals(builtFor.at(-1), ["org-b", "e2", "fay"]);
+  assertEquals(sender.sent.at(-1)!.payload.from, "Hillside <noreply@two42.example>");
+  assertEquals(churches.map((c) => c.db.states()), [
+    { ann: "pushed", bob: "emailed", cal: "pushed" },
+    { dee: "pushed", eli: "emailed", fay: "emailed" },
+  ]);
 });
 
 Deno.test("everyone is claimed a page at a time until nobody is left", async () => {
