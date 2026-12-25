@@ -103,3 +103,13 @@ npm ci && npm run build
 ```
 
 The build first adds the docs of older releases from the release tags in your clone (`git fetch --tags` to get them), and builds the current docs alone when it finds none. Set `DOCS_MAX_VERSIONS=0` to skip them.
+
+After the build, two more commands check the built site in `out/`:
+
+```bash
+npx playwright install chromium   # once, for check:browser
+npm run check:out                 # every page was made, each footer shows its version, each search index holds one version
+npm run check:browser             # search stays in the version being read, and the d key leaves the theme alone
+```
+
+Both fail when the build has no older version of the docs. For these two, run `git fetch --tags` before the build and do not set `DOCS_MAX_VERSIONS=0`.
