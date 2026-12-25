@@ -14,5 +14,7 @@ dev_id=app.two42.mobile.dev
 if ! grep -qs "PRODUCT_BUNDLE_IDENTIFIER = $dev_id;" ios/*.xcodeproj/project.pbxproj; then
   npx expo prebuild --platform ios --clean
 fi
+# A project kept from an earlier run may predate a patch.
+[ ! -d ios/Pods ] || node scripts/check-native-patches.js
 
 npx expo run:ios --device "$@"

@@ -100,6 +100,7 @@ else
   path="full native build (no simulator app is saved for this native fingerprint)"
   echo "build path: $path"
   npx expo prebuild --platform ios --clean
+  node scripts/check-native-patches.js
   step "generate the iOS project"
   set -o pipefail
   xcodebuild \

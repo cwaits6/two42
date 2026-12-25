@@ -42,4 +42,11 @@ elif [ "$status" -eq 0 ]; then
   echo "$label: flow passed but left no screenshots" | tee -a "$out/devices.txt"
   status=1
 fi
+# What a flow leaves on the simulator outside the app, where Maestro cannot
+# read it, is checked by checks/FLOW.sh, given the simulator.
+check="$(dirname "$flow")/checks/$(basename "$flow" .yaml).sh"
+if [ "$status" -eq 0 ] && [ -f "$check" ] && ! bash "$check" "$udid"; then
+  echo "$label: the flow passed but $(basename "$check") failed" | tee -a "$out/devices.txt"
+  status=1
+fi
 exit "$status"

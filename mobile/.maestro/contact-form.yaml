@@ -1,0 +1,63 @@
+# Signs in to the demo build as EMAIL and saves the member's own entry to the
+# phone's contacts twice: as seeded, with a birthday and no year, then with a
+# birth year added in My profile. Each time it takes a screenshot of the
+# system's new-contact form scrolled to the birthday and taps the form's Done,
+# which saves the contact in the simulator's own address book.
+# checks/contact-form.sh then reads what the form received from that address
+# book. The form is drawn by the system, so its rows are reached by swipes.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- runFlow:
+    file: contact-form-save.yaml
+    env:
+      SHOT: ${SHOT}-1-new-contact-birthday-no-year
+- tapOn:
+    id: "BackButton"
+- scrollUntilVisible:
+    element: "Edit"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element: "Year"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+# The label and the field both read Year; the field is the second.
+- tapOn:
+    text: "Year"
+    index: 1
+- inputText: "1980"
+- extendedWaitUntil:
+    visible: "1980"
+    timeout: 15000
+# The number pad has no return key; a tap outside the field closes it.
+- tapOn: "The year is optional."
+- scrollUntilVisible:
+    element: "Save profile"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- runFlow:
+    file: contact-form-save.yaml
+    env:
+      SHOT: ${SHOT}-2-new-contact-birthday

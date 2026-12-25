@@ -230,6 +230,18 @@ describe("contactFromPerson", () => {
     expect(contactFromPerson(person, on("android")).dates).toEqual([{ label: "birthday", date: { month: 3, day: 9 } }]);
   });
 
+  it("saves February 29 without a year as that day", () => {
+    const contact = contactFromPerson({ ...blank, birth_month: 2, birth_day: 29 }, on("ios"));
+    expect(contact.birthday).toEqual({ month: 2, day: 29 });
+    expect("year" in contact.birthday!).toBe(false);
+  });
+
+  it("saves no birthday for an entry that arrives without one, as a hidden or records-only birthday does", () => {
+    const person = { ...blank, birth_year: 1980 };
+    expect("birthday" in contactFromPerson(person, on("ios"))).toBe(false);
+    expect("dates" in contactFromPerson(person, on("android"))).toBe(false);
+  });
+
   it("carries the household's phone, address and anniversary, as the entry shows them", () => {
     const contact = contactFromPerson(blank, on("ios", { household }));
     expect(contact.phones).toEqual([{ label: "home", number: "+12175550100" }]);

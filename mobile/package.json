@@ -69,10 +69,20 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "licenses": "node scripts/licenses/generate.js",
+    "patches:check": "node scripts/check-native-patches.js",
     "postinstall": "patch-package && npm run licenses",
-    "eas-build-post-install": "npm run licenses"
+    "eas-build-post-install": "npm run licenses && node scripts/check-native-patches.js --eas"
   },
   "private": true,
+  "expo": {
+    "autolinking": {
+      "ios": {
+        "buildFromSource": [
+          "expo-contacts"
+        ]
+      }
+    }
+  },
   "overrides": {
     "plist": "^5.0.1"
   },

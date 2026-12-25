@@ -1,0 +1,6 @@
+# What builds the contact and hands it to the phone's new-contact form, and the
+# check of what the form saved. A patch under patches/ and package.json run
+# every group, this one included.
+directory contact-form|mobile/src/screens/contactFromPerson.ts
+directory contact-form|mobile/src/screens/saveContact.ts
+contact-form|mobile/.maestro/checks/contact-form.sh

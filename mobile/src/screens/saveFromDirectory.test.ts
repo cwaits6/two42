@@ -32,6 +32,25 @@ describe("saveFromDirectory", () => {
     });
   });
 
+  it("saves no birthday that shows only from the church's records, shown or not", () => {
+    const save = saveFromDirectory(directory, { group: null, timeZone: "UTC" });
+    // The entry as drawn with the live birthday, and as drawn after Don't show.
+    save({ ...held, birth_month: 4, birth_day: 4 });
+    save({ ...held, birth_month: null, birth_day: null });
+    for (const [person] of jest.mocked(saveContact).mock.calls) {
+      expect(person.birth_month).toBeNull();
+      expect(person).toBe(held);
+    }
+    expect(saveContact).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves a member's own entry with the birthday and year two42 holds", () => {
+    const own = { ...held, id: "u3", birth_month: 4, birth_day: 4, birth_year: 1980 } as DirectoryPerson;
+    const mine = { ...directory, held: { people: [held, own], households: [{ id: "f1" }] } } as typeof directory;
+    saveFromDirectory(mine, { group: null, timeZone: "UTC" })({ ...own, birth_year: null });
+    expect(jest.mocked(saveContact).mock.calls[0][0]).toMatchObject({ id: "u3", birth_month: 4, birth_day: 4, birth_year: 1980 });
+  });
+
   it("names the group only when the person is in it", () => {
     saveFromDirectory(directory, { group: { groupId: "g2", name: "Men's Group" }, timeZone: "UTC" })(held);
     expect(jest.mocked(saveContact).mock.calls[0][1].groupName).toBeNull();

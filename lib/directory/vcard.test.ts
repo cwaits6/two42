@@ -205,6 +205,19 @@ describe("buildVCard", () => {
     expect(lines(card({ profile, reader: "apple" }))).toContain("BDAY:1984-03-09");
   });
 
+  it("writes February 29 without a year as that day, for every reader", () => {
+    const profile = { ...person, birth_month: 2, birth_day: 29 };
+    expect(lines(card({ profile }))).toContain("BDAY:--02-29");
+    expect(lines(card({ profile, reader: "apple" }))).toContain("BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29");
+  });
+
+  it("writes no birthday for an entry that arrives without one, whatever the year", () => {
+    const profile = { ...person, birth_year: 1984 };
+    for (const reader of ["apple", "other"] as const) {
+      expect(lines(card({ profile, reader })).some((line) => line.startsWith("BDAY"))).toBe(false);
+    }
+  });
+
   it("falls back to the household's address and phone, as the entry does", () => {
     const out = lines(card({ household }));
     expect(out).toContain("TEL;TYPE=HOME:+12175550100");
