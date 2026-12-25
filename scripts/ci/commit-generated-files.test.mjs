@@ -55,7 +55,7 @@ function fakeApi({ head = {}, pull = {}, moveRefTo = null, refuseRef = false, st
     pull: {
       state: "open",
       user: { login: "renovate[bot]" },
-      head: { sha: HEAD, ref: "renovate/thing", repo: { full_name: REPO } },
+      head: { sha: HEAD, ref: "renovate/thing", repo: { full_name: REPO, node_id: "R_repo" } },
       ...pull,
     },
   };
@@ -102,15 +102,17 @@ function fakeApi({ head = {}, pull = {}, moveRefTo = null, refuseRef = false, st
     }
     if (init.method === "POST" && path === "git/trees") return json(201, { sha: "newtree" });
     if (init.method === "POST" && path === "git/commits") return json(201, { sha: "b".repeat(40) });
-    if (init.method === "PATCH" && path === "git/refs/heads/renovate/thing") {
+    if (init.method === "POST" && path === "/graphql") {
       if (moveRefTo) {
+        state.ref = moveRefTo;
         state.pull = { ...state.pull, head: { ...state.pull.head, sha: moveRefTo } };
-        return json(422, { message: "Update is not a fast forward" });
       }
-      if (refuseRef) return json(422, { message: "Reference update failed" });
-      if (body.force !== false) return json(500, {});
-      state.ref = body.sha;
-      return json(200, {});
+      const { ref, from, to } = body.variables;
+      if (refuseRef || ref !== "refs/heads/renovate/thing" || from !== state.ref) {
+        return json(200, { errors: [{ message: "Reference update failed" }] });
+      }
+      state.ref = to;
+      return json(200, { data: { updateRefs: { clientMutationId: null } } });
     }
     return json(404, {});
   };
@@ -153,7 +155,9 @@ describe("what the bot commits", () => {
     expect(commit).not.toHaveProperty("author");
     expect(commit).not.toHaveProperty("committer");
     expect(commit.message.endsWith("\n\nSigned-off-by: release-bot[bot] <4242+release-bot[bot]@users.noreply.github.com>\n")).toBe(true);
-    expect(written(state, "git/refs/heads/renovate/thing")).toEqual([{ sha: "b".repeat(40), force: false }]);
+    const [move] = written(state, "/graphql");
+    expect(move.variables).toEqual({ repository: "R_repo", ref: "refs/heads/renovate/thing", from: HEAD, to: "b".repeat(40) });
+    expect(move.query).toContain("beforeOid: $from, afterOid: $to, force: false");
     expect(result.summary).toContain(`Committed \`${"b".repeat(40)}\``);
     expect(result.summary).toContain(`- \`${LICENSES}\``);
   });
@@ -270,13 +274,15 @@ describe("when the bot commits nothing", () => {
     expect(result.summary).toContain(`Committed nothing: the head moved to \`${moved}\` after this work started.`);
   });
 
-  it("leaves the branch alone when the head moves while the commit is made", async () => {
+  it.each([
+    ["moves", "c".repeat(40)],
+    ["is rewound", "e".repeat(40)],
+  ])("leaves the branch alone when the head %s while the commit is made", async (_what, moved) => {
     put(LICENSES, "new");
-    const moved = "c".repeat(40);
     const { state, fetchImpl } = fakeApi({ head: { [LICENSES]: "old" }, moveRefTo: moved });
     const result = await run(env("licenses"), fetchImpl);
     expect(result.status).toBe(0);
-    expect(state.ref).toBe(HEAD);
+    expect(state.ref).toBe(moved);
     expect(result.summary).toContain(`Committed nothing: the head moved to \`${moved}\` while this commit was made.`);
   });
 
@@ -299,7 +305,7 @@ describe("when the commit cannot be trusted", () => {
   it("fails when the branch refuses the commit and the head has not moved", async () => {
     put(LICENSES, "new");
     const { state, fetchImpl } = fakeApi({ head: { [LICENSES]: "old" }, refuseRef: true });
-    await expect(run(env("licenses"), fetchImpl)).rejects.toThrow("PATCH git/refs/heads/renovate/thing answered 422");
+    await expect(run(env("licenses"), fetchImpl)).rejects.toThrow("the branch refused the commit: Reference update failed");
     expect(state.ref).toBe(HEAD);
   });
 
@@ -308,7 +314,7 @@ describe("when the commit cannot be trusted", () => {
     const { state, fetchImpl } = fakeApi({ head: { [LICENSES]: "old" }, storeBlobAs: "d".repeat(40) });
     await expect(run(env("licenses"), fetchImpl)).rejects.toThrow(`the blob stored for ${LICENSES} is not the file that was sent`);
     expect(state.ref).toBe(HEAD);
-    expect(state.calls.filter((call) => call.startsWith("PATCH") || call === "POST git/commits")).toEqual([]);
+    expect(state.calls.filter((call) => call === "POST /graphql" || call === "POST git/commits")).toEqual([]);
   });
 
   it("fails without a write when a library folder's listing is cut short, since a deletion could be missed", async () => {

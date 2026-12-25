@@ -38,7 +38,7 @@ expect() {
   local want=$1 what=$2 author=$3 got
   shift 3
   if [ $# -gt 0 ]; then printf '%s\n' "$@" >"$tmp/head"; else : >"$tmp/head"; fi
-  got=$("$HERE/library-stale.sh" "$tmp/changed" "$author" "$tmp/head" "$BOT" | head -n 1)
+  got=$("$HERE/library-stale.sh" "$tmp/changed" "$author" "$tmp/head" "$BOT" | sed -n 1p)
   if [ "$got" = "$want" ]; then
     echo "ok: $want for $what"
   else
@@ -82,14 +82,14 @@ pr "$MLS/rust/src/lib.rs"
 expect true "a change to the crate's source" "$RENOVATE" "$MLS/rust/src/lib.rs"
 
 # Unsure means no commit.
-got=$("$HERE/library-stale.sh" "$tmp/no-such-list" "$RENOVATE" "$tmp/head" "$BOT" | head -n 1)
+got=$("$HERE/library-stale.sh" "$tmp/no-such-list" "$RENOVATE" "$tmp/head" "$BOT" | sed -n 1p)
 if [ "$got" = false ]; then
   echo "ok: false when the pull request's paths could not be listed"
 else
   echo "FAILED: should be false when the pull request's paths could not be listed, but it is $got"
   failures=$((failures + 1))
 fi
-got=$("$HERE/library-stale.sh" "$tmp/changed" "$BOT" "$tmp/no-such-list" "$BOT" | head -n 1)
+got=$("$HERE/library-stale.sh" "$tmp/changed" "$BOT" "$tmp/no-such-list" "$BOT" | sed -n 1p)
 if [ "$got" = false ]; then
   echo "ok: false when the bot's head commit could not be listed"
 else

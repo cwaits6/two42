@@ -8,8 +8,9 @@
 // Renovate opened from a branch in this repository, and only on top of the
 // head the files were made from. Anything else in the folder fails the run
 // before the first request. The commit goes through the git database API with
-// no author, so GitHub signs it as the App, and the branch moves without
-// force, so a head that moved meanwhile keeps what it has.
+// no author, so GitHub signs it as the App, and the branch moves only while it
+// still points at that head, so a branch that moved or was rewound meanwhile
+// keeps what it has.
 //
 // Inputs, all from the environment: GH_TOKEN, GITHUB_REPOSITORY, PR_NUMBER,
 // HEAD_SHA, HEAD_REF, SET (licenses | phone | library), FILES_DIR, BOT_LOGIN.
@@ -37,6 +38,13 @@ const MESSAGES = {
   phone: () => "chore(deps): move the edge functions to the web app's libphonenumber-js",
   library: (head) => `chore(mobile): commit the encryption library built from ${head.slice(0, 8)}`,
 };
+
+// The REST ref update takes no expected value, so it would undo a rewind.
+const MOVE_REF = `mutation ($repository: ID!, $ref: GitRefname!, $from: GitObjectID!, $to: GitObjectID!) {
+  updateRefs(input: { repositoryId: $repository, refUpdates: [{ name: $ref, beforeOid: $from, afterOid: $to, force: false }] }) {
+    clientMutationId
+  }
+}`;
 
 /** A file the run must not commit, or a set that is not whole. */
 export class Refused extends Error {}
@@ -136,13 +144,6 @@ export function readSet(set, dir) {
   throw new Refused(`unknown set ${JSON.stringify(set)}`);
 }
 
-class ApiError extends Error {
-  constructor(method, path, status) {
-    super(`${method} ${path} answered ${status}`);
-    this.status = status;
-  }
-}
-
 function client(fetchImpl, token, repository) {
   return async (method, path, body) => {
     const url = path.startsWith("/") ? `https://api.github.com${path}` : `https://api.github.com/repos/${repository}/${path}`;
@@ -157,7 +158,7 @@ function client(fetchImpl, token, repository) {
       },
       body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
     });
-    if (!response.ok) throw new ApiError(method, path, response.status);
+    if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
     return response.json();
   };
 }
@@ -255,14 +256,12 @@ export async function run(env, fetchImpl = fetch) {
   // No author or committer: GitHub then writes the App as both and signs the commit.
   const commit = await api("POST", "git/commits", { message, tree: tree.sha, parents: [env.HEAD_SHA] });
 
-  try {
-    const ref = env.HEAD_REF.split("/").map(encodeURIComponent).join("/");
-    await api("PATCH", `git/refs/heads/${ref}`, { sha: commit.sha, force: false });
-  } catch (error) {
-    // A refused fast-forward is a head that moved; any other refusal is a failure.
-    if (!(error instanceof ApiError) || error.status !== 422) throw error;
+  const variables = { repository: pull.head.repo.node_id, ref: `refs/heads/${env.HEAD_REF}`, from: env.HEAD_SHA, to: commit.sha };
+  const moved = await api("POST", "/graphql", { query: MOVE_REF, variables });
+  // GraphQL answers 200 to a refused update. With the head where it was, the refusal is a failure.
+  if (moved.errors?.length) {
     const now = await api("GET", `pulls/${env.PR_NUMBER}`);
-    if (now.head?.sha === env.HEAD_SHA) throw error;
+    if (now.head?.sha === env.HEAD_SHA) throw new Error(`the branch refused the commit: ${moved.errors[0].message}`);
     return done(0, `Committed nothing: the head moved to \`${now.head?.sha}\` while this commit was made.`);
   }
   const what = [...changed.map((p) => `- \`${p}\``), ...removed.map((p) => `- \`${p}\` (deleted)`)].join("\n");
