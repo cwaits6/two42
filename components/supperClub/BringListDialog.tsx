@@ -114,7 +114,7 @@ export function BringListDialog({
           <DialogHeader>
             <DialogTitle>What guests bring</DialogTitle>
             <DialogDescription className="text-base">
-              {supper.label}. Each guest sees what their party brings, and the reminder email says it.
+              {supper.label}. Each guest sees what their party brings on the Supper club page.
             </DialogDescription>
           </DialogHeader>
           {guests.length === 0 ? (

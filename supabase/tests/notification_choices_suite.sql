@@ -108,6 +108,32 @@ select is(pg_temp.new_events('bob'), '00', 'which changes neither choice');
 select is(pg_temp.run_as('bob', format('update public.notification_choices set push_new_events = true, email_new_events = true where profile_id = %L', pg_temp.id('bob'))), '1', 'both go back on');
 delete from public.push_devices where profile_id = pg_temp.id('bob');
 
+-- ── The serving and Supper club pushes ──────────────────────────────────────
+select col_type_is('public', 'notification_choices', 'push_serving', 'boolean', 'push_serving is a boolean');
+select col_type_is('public', 'notification_choices', 'push_supper_club', 'boolean', 'push_supper_club is a boolean');
+select col_not_null('public', 'notification_choices', 'push_serving', 'push_serving is never null');
+select col_not_null('public', 'notification_choices', 'push_supper_club', 'push_supper_club is never null');
+select is(
+  (select string_agg(concat(push_serving::int, push_supper_club::int), ' ') from public.notification_choices
+    where profile_id in (select id from ids where name not in ('org_a', 'org_b'))),
+  '11 11 11 11 11 11', 'everyone starts with both on');
+select is(pg_temp.run_as('ann', format('select 1 from public.notification_choices where profile_id = %L and push_serving and push_supper_club', pg_temp.id('ann'))), '1', 'a person reads their own two');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set push_serving = false where profile_id = %L', pg_temp.id('ann'))), '1', 'and turns the serving push off');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set push_supper_club = false where profile_id = %L', pg_temp.id('ann'))), '1', 'and the Supper club push');
+select is((select concat(push_serving::int, push_supper_club::int) from public.notification_choices where profile_id = pg_temp.id('ann')), '00', 'both are saved');
+select is(pg_temp.choices('ann'), '11011 00110 1', 'and no other choice moved');
+select is(
+  (select concat(email_announcements::int, email_supper_club::int, email_event_reminders::int) from public.profiles where id = pg_temp.id('ann')),
+  '110', 'nor did an email switch of theirs');
+select is(pg_temp.run_as(who, format('update public.notification_choices set push_serving = false, push_supper_club = false where profile_id = %L', pg_temp.id('bob'))), '0',
+  who || ' cannot change bob''s')
+from unnest(array['ann', 'admin', 'far']) who;
+select is(pg_temp.run_as(who, format('select 1 from public.notification_choices where profile_id = %L', pg_temp.id('bob'))), '0',
+  who || ' cannot read bob''s')
+from unnest(array['ann', 'admin', 'far']) who;
+select is((select concat(push_serving::int, push_supper_club::int) from public.notification_choices where profile_id = pg_temp.id('bob')), '11', 'which stay on');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set push_serving = true, push_supper_club = true where profile_id = %L', pg_temp.id('ann'))), '1', 'a person turns both back on');
+
 -- ── A new choice reaches the old switches, on every phone ───────────────────
 select is(pg_temp.phone('bob', 'b1') || pg_temp.phone('bob', 'b2'), '11', 'bob has two phones');
 select is(pg_temp.old_switches('bob'), '0 11 11', 'both on');

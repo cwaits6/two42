@@ -278,7 +278,7 @@ function RotationForm({ setup }: { setup: Setup }) {
           />
           <SwitchRow
             label="Hosts say what each guest brings"
-            detail="Each guest sees what their party brings, and the reminder email says it."
+            detail="Each guest sees what their party brings on the Supper club page."
             value={values.bringList}
             disabled={saving}
             onChange={(on) => set("bringList", on)}

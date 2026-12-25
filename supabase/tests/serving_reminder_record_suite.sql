@@ -1,6 +1,6 @@
 -- The serving reminder sent record: the two tables no client can reach, the
--- claim the hourly job makes before it mails anyone, the pass that fixes a
--- day's recipients, the nightly cleanup's bounded delete, the cut-over from
+-- claim the hourly job makes before it tells anyone, the pass that fixes a
+-- day's recipients, what the claim says may reach each of them, the nightly cleanup's bounded delete, the cut-over from
 -- the daily job, and the cron entries.
 --
 -- Run locally through the shared stack's container (never `supabase test db`):
@@ -201,6 +201,113 @@ select is(
   0, 'and no pass was written for it');
 select is(pg_temp.claim('rr.org_b', array['rr.team', 'rr.team_b']), 'SR001',
   'one wrong team refuses the whole call');
+
+-- ── What may reach each person ──────────────────────────────────────────────
+-- A team of its own: ada has an account and both choices on, bea turned the
+-- serving email off, cal turned the serving push off, dot has an address and
+-- no account, eli has neither, fay has an account and no address, and gus is pending.
+do $$
+declare
+  org_a uuid := current_setting('rr.org_a')::uuid;
+  who text;
+  _id uuid;
+  team uuid;
+  signup uuid;
+begin
+  insert into public.teams (org_id, group_id, name, is_serving_role)
+    select org_a, group_id, 'Welcome', true from public.teams where id = current_setting('rr.team')::uuid
+    returning id into team;
+  insert into public.serving_team_settings (org_id, team_id, enabled) values (org_a, team, true);
+  insert into public.serving_signups (org_id, team_id, service_date, created_by)
+    values (org_a, team, current_setting('rr.sunday')::date, current_setting('rr.henry')::uuid) returning id into signup;
+  foreach who in array array['ada', 'bea', 'cal', 'dot', 'eli', 'fay', 'gus'] loop
+    _id := gen_random_uuid();
+    insert into public.access_requests (org_id, name, email, status)
+      values (org_a, initcap(who), who || '@reminder.example.test', 'approved');
+    insert into auth.users (id, email) values (_id, who || '@reminder.example.test');
+    insert into public.serving_signup_attendees (org_id, signup_id, profile_id) values (org_a, signup, _id);
+    perform set_config('rr.' || who, _id::text, true);
+  end loop;
+  update public.profiles set email_announcements = false where id = current_setting('rr.bea')::uuid;
+  update public.notification_choices set push_serving = false where profile_id = current_setting('rr.cal')::uuid;
+  update public.profiles set role = 'pending' where id = current_setting('rr.gus')::uuid;
+  alter table public.profiles disable trigger profiles_keep_has_login;
+  update public.profiles set has_login = false where id = current_setting('rr.dot')::uuid;
+  update public.profiles set has_login = false, email = null where id = current_setting('rr.eli')::uuid;
+  alter table public.profiles enable trigger profiles_keep_has_login;
+  update public.profiles set email = null where id = current_setting('rr.fay')::uuid;
+  perform set_config('rr.team_reach', team::text, true);
+end $$;
+
+-- Each person the claim returns with has_login, email_on, push_on and was_pushed, or the SQLSTATE.
+create function pg_temp.reach() returns text language plpgsql as $$
+declare out text;
+begin
+  set local role service_role;
+  begin
+    select coalesce(string_agg(who || ':' || flags, ',' order by who), '-')
+    into out
+    from (
+      select (select n from unnest(array['ada', 'bea', 'cal', 'dot', 'eli', 'fay', 'gus']) n
+               where current_setting('rr.' || n)::uuid = c.profile_id) as who,
+             concat(c.has_login::int, c.email_on::int, c.push_on::int, c.was_pushed::int) as flags
+      from public.serving_reminder_claim(
+        current_setting('rr.org_a')::uuid,
+        current_setting('rr.today')::date,
+        current_setting('rr.sunday')::date,
+        array[current_setting('rr.team_reach')::uuid]) c
+    ) named;
+  exception when others then
+    out := sqlstate;
+  end;
+  set local role none;
+  return out;
+end $$;
+
+select is(pg_temp.reach(), 'ada:1110,bea:1010,cal:1100,dot:0100,fay:1010',
+  'the claim takes everyone with an address or an account who is not pending, and says what may reach each');
+select is(
+  (select count(*)::int from public.serving_reminder_sends
+    where team_id = current_setting('rr.team_reach')::uuid
+      and profile_id in (current_setting('rr.eli')::uuid, current_setting('rr.gus')::uuid)),
+  0, 'someone with no address and no account has no send, nor does someone pending');
+select is(
+  (select count(*)::int from public.serving_reminder_sends
+    where team_id = current_setting('rr.team_reach')::uuid and pushed_at is not null),
+  0, 'no send starts with a push marked');
+
+-- The worker marks ada's and bea's pushes. Ada's firing is cut off; bea's push
+-- is refused and her send released with the mark cleared; cal's is released.
+update public.serving_reminder_sends set pushed_at = now()
+  where team_id = current_setting('rr.team_reach')::uuid
+    and profile_id in (current_setting('rr.ada')::uuid, current_setting('rr.bea')::uuid);
+update public.serving_reminder_sends set claimed_at = now() - interval '11 minutes'
+  where team_id = current_setting('rr.team_reach')::uuid and profile_id = current_setting('rr.ada')::uuid;
+update public.serving_reminder_sends set claimed_at = null, pushed_at = null
+  where team_id = current_setting('rr.team_reach')::uuid and profile_id = current_setting('rr.bea')::uuid;
+update public.serving_reminder_sends set claimed_at = null
+  where team_id = current_setting('rr.team_reach')::uuid and profile_id = current_setting('rr.cal')::uuid;
+select is(pg_temp.reach(), 'ada:1111,bea:1010,cal:1100',
+  'a later claim says a push may have gone to the person whose mark was left, and to nobody else');
+select is(
+  (select count(*)::int from public.serving_reminder_sends
+    where team_id = current_setting('rr.team_reach')::uuid and pushed_at is not null),
+  1, 'claiming again keeps the mark');
+
+-- Released once more with the mark kept, and the choices changed in between.
+update public.serving_reminder_sends set claimed_at = null
+  where team_id = current_setting('rr.team_reach')::uuid
+    and profile_id in (current_setting('rr.ada')::uuid, current_setting('rr.bea')::uuid, current_setting('rr.cal')::uuid);
+update public.notification_choices set push_serving = false where profile_id = current_setting('rr.ada')::uuid;
+update public.notification_choices set push_serving = true where profile_id = current_setting('rr.cal')::uuid;
+update public.profiles set email_announcements = true where id = current_setting('rr.bea')::uuid;
+update public.profiles set role = 'pending' where id = current_setting('rr.cal')::uuid;
+select is(pg_temp.reach(), 'ada:1101,bea:1110,cal:1000',
+  'the mark survives a release, the choices are read as they stand, and someone made pending since the pass gets nothing');
+delete from public.notification_choices where profile_id = current_setting('rr.bea')::uuid;
+update public.serving_reminder_sends set claimed_at = null
+  where team_id = current_setting('rr.team_reach')::uuid and profile_id = current_setting('rr.bea')::uuid;
+select is(pg_temp.reach(), 'bea:1110', 'a person with no saved choices has the starting value: Push on');
 
 -- ── A person's rows go with the person ──────────────────────────────────────
 delete from auth.users where id = current_setting('rr.chloe')::uuid;

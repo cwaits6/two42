@@ -14,7 +14,15 @@ import { permission, registeredToken, syncRegistration } from "@/push/notificati
 import { backend, pushDevices, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
-import { EVENT_NOTICES, OTHER_NOTICES, switchName, type NoticeChoices } from "@/shared/notificationChoices";
+import {
+  ANNOUNCEMENT_NOTICES,
+  EVENT_NOTICES,
+  EVENT_NOTICES_HELP,
+  SERVING_NOTICES,
+  SERVING_NOTICES_HEADING,
+  switchName,
+  type NoticeChoices,
+} from "@/shared/notificationChoices";
 import { appearance } from "@/theme/appearanceChoice";
 import { reactionUsage } from "@/ui/reactions/reactionUsage";
 
@@ -391,6 +399,8 @@ describe("Notifications", () => {
     push_answers: true,
     email_answers: false,
     push_announcements: true,
+    push_serving: true,
+    push_supper_club: false,
     email_group_announcements: true,
     email_announcements: true,
     email_supper_club: true,
@@ -410,7 +420,7 @@ describe("Notifications", () => {
   it("lists the web's rows with a Push and an Email switch, while the phone's notifications are off too", async () => {
     await render(<Notifications />);
     expect(await screen.findByText("Turn on notifications")).toBeTruthy();
-    for (const row of [...EVENT_NOTICES, ...OTHER_NOTICES]) {
+    for (const row of [...EVENT_NOTICES, ...SERVING_NOTICES, ...ANNOUNCEMENT_NOTICES]) {
       expect(screen.getByText(row.label)).toBeTruthy();
       expect(value(switchName(row, "Email"))).toBe(CHOICES[row.email]);
       if (row.push) expect(value(switchName(row, "Push"))).toBe(CHOICES[row.push]);
@@ -418,6 +428,36 @@ describe("Notifications", () => {
     }
     expect(screen.getByText("Saved as soon as you change it.")).toBeTruthy();
     expect(screen.queryByLabelText("Messages")).toBeNull();
+    expect(
+      screen.getByText(
+        "Get a reminder before your group’s events, before you serve and before a supper, a note when your group posts an announcement, and each new message.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("puts serving and Supper club under their own heading with Push and Email, and Announcements after the line about push", async () => {
+    await render(<Notifications />);
+    await screen.findByText(SERVING_NOTICES_HEADING);
+    expect(screen.getAllByText(EVENT_NOTICES_HELP.replace(/'/g, "’"))).toHaveLength(1);
+    expect(screen.getByText("\"You’re serving\" goes only by email, with a calendar file.")).toBeTruthy();
+    expect(value("Serving reminders and open dates, Push")).toBe(true);
+    expect(value("Supper club, Push")).toBe(false);
+    const shown = screen.getAllByTestId(/^notice-push_/).map((node) => node.props.testID as string);
+    expect(shown.slice(-4)).toEqual(["notice-push_answers", "notice-push_serving", "notice-push_supper_club", "notice-push_announcements"]);
+  });
+
+  it("saves the serving Push choice with the person's other choices", async () => {
+    await render(<Notifications />);
+    await fireEvent(await screen.findByLabelText("Serving reminders and open dates, Push"), "valueChange", false);
+    expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.anything(), "push_serving", false);
+  });
+
+  it("names serving and suppers when the phone's notifications are denied", async () => {
+    jest.mocked(permission).mockResolvedValue("denied" as never);
+    await render(<Notifications />);
+    expect(
+      await screen.findByText("Turn on notifications for two42 in your phone’s Settings to hear about events, serving, suppers, announcements and messages."),
+    ).toBeTruthy();
   });
 
   it("says what New events sends, and saves its switches", async () => {

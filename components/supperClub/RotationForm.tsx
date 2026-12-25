@@ -356,7 +356,7 @@ export function RotationForm({
                 Hosts say what each guest brings
               </Label>
             </div>
-            <p className="text-base text-muted-foreground">Each guest sees what their party brings, and the reminder email says it.</p>
+            <p className="text-base text-muted-foreground">Each guest sees what their party brings on the Supper club page.</p>
           </div>
 
           {values.format === "new_tables" && (

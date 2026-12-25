@@ -39,6 +39,15 @@ describe("the push payloads the sender writes", () => {
     expect(pushTarget(payloads.message, group)).toBe(`/g/${group}/messages/${payloads.message.conversationId}`);
   });
 
+  it("opens the team's Serving page for the serving example", () => {
+    const { groupId, teamId } = payloads.serving;
+    expect(pushTarget(payloads.serving)).toBe(`/g/${groupId}/group/serving/${teamId}`);
+  });
+
+  it("opens the Supper club page for the supper_club example", () => {
+    expect(pushTarget(payloads.supper_club)).toBe(`/g/${payloads.supper_club.groupId}/group/supper-club`);
+  });
+
   it.each(Object.entries(payloads))("opens a screen for the %s example", (_kind, payload) => {
     expect(pushTarget(payload, "c0000000-0000-0000-0000-00000000000b")).not.toBeNull();
   });

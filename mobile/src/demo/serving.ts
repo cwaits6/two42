@@ -22,6 +22,7 @@ import { failureMessage } from "@/shared/errorCopy";
 import { servingCards, teamCoverage } from "@/shared/servingCards";
 import { formatMonthDay, pastServiceDates, teamServiceDates, todayIn, upcomingServiceDates } from "@/shared/servingDates";
 import { personName, spouseFirstName } from "@/shared/servingDisplay";
+import { teamNote } from "@/shared/teamNote";
 
 import { servingTally } from "@/data/servingTeamReads";
 
@@ -190,11 +191,23 @@ export function createDemoServingStore(
     stored(upcoming[2], CHLOE, [CHLOE]),
   ];
 
+  // The newest note sent with each team's open dates, and the last of those dates.
+  const notes: Record<string, { note: string; sent_at: string; sent_by: string | null; lastDate: string }> = {
+    [DEMO_SERVING_TEAM]: {
+      note: "We especially need help on the last two Sundays.\nThank you for serving!",
+      sent_at: new Date().toISOString(),
+      sent_by: AVA,
+      lastDate: upcoming[upcoming.length - 1],
+    },
+  };
+
   const deleted = new Set<string>();
   // As the server's delete does: a date shared with someone stays with them, and one left with nobody
   // goes if it is still to come or they booked it.
   deletions?.onDelete((profileId) => {
     deleted.add(profileId);
+    // A note stays, without its sender's name.
+    for (const sent of Object.values(notes)) if (sent.sent_by === profileId) sent.sent_by = null;
     for (const teamId of Object.keys(rosters)) rosters[teamId] = rosters[teamId].filter((r) => r.profile_id !== profileId);
     signups = signups.flatMap((s) => {
       if (s.created_by !== profileId && !s.attendeeIds.includes(profileId)) return [s];
@@ -429,8 +442,33 @@ export function createDemoServingStore(
       return (rosters[teamId] ?? []).filter((r) => hasLogin(r.profile_id)).length;
     },
 
-    async servingEmailTeam(teamId) {
-      if (!settingsOf[teamId]?.enabled) return { ok: false, message: failureMessage("email the team", 404) };
+    async servingTeamNote(viewer, group, teamId) {
+      const sent = notes[teamId];
+      if (!sent || !settingsOf[teamId]?.enabled || sent.lastDate < today()) return null;
+      if (!inGroup(group.groupId).some((t) => t.id === teamId)) return null;
+      if (!membership(teamId) && !managesTeams(group)) return null;
+      const sender = sent.sent_by ? named(sent.sent_by) : null;
+      return teamNote(
+        {
+          note: sent.note,
+          sent_at: sent.sent_at,
+          sender_first_name: sender?.first_name ?? null,
+          sender_last_name: sender?.last_name ?? null,
+          sender_preferred_name: sender?.preferred_name ?? null,
+          sender_suffix: sender?.suffix ?? null,
+        },
+        viewer.timeZone,
+      );
+    },
+
+    async servingEmailTeam(teamId, message) {
+      if (!settingsOf[teamId]?.enabled) return { ok: false, message: failureMessage("ask the team", 404) };
+      const settings = servingSettings(teamId);
+      const dates = settings ? teamServiceDates(settings, today()) : [];
+      const open = dates.filter((d) => !signups.some((s) => s.team_id === teamId && s.service_date === d));
+      if (message.trim() && open.length > 0) {
+        notes[teamId] = { note: message.trim(), sent_at: new Date().toISOString(), sent_by: me(), lastDate: open[open.length - 1] };
+      }
       // The demo sends nothing; it answers as the web app would.
       return { ok: true, message: emailSentCopy((rosters[teamId] ?? []).filter((r) => hasLogin(r.profile_id)).length) };
     },

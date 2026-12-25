@@ -225,8 +225,8 @@ begin
     returning id into _signup;
   insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
     values (_org, _signup, _owner);
-  insert into public.serving_broadcasts (org_id, team_id, sent_by, subject)
-    values (_org, _serving_group, _owner, _tag || ' broadcast');
+  insert into public.serving_broadcasts (org_id, team_id, sent_by, subject, open_dates, note)
+    values (_org, _serving_group, _owner, _tag || ' broadcast', array[current_date + 30], _tag || ' note');
   insert into public.org_email_domains (org_id, domain, resend_domain_id, status, dns_records)
     values (_org, _tag || '.mail.example.test', _tag || '-resend-id', 'pending', '[]'::jsonb);
   -- org_domains and org_domain_worker_events are retired but still present
@@ -488,6 +488,9 @@ declare
   directory_email_cross text;
   team_count_own integer;
   team_count_cross integer;
+  team_note_own bigint;
+  team_note_cross bigint;
+  choices_cross_written bigint;
   email_fn_error text := null;
   own_c bigint; cross_c bigint;
   t text;
@@ -556,6 +559,10 @@ begin
     directory_email_cross := public.profile_directory_email(owner_b);
     team_count_own := public.serving_team_email_count(team_a);
     team_count_cross := public.serving_team_email_count(team_b);
+    select count(*) into team_note_own from public.serving_team_note(team_a);
+    select count(*) into team_note_cross from public.serving_team_note(team_b);
+    update public.notification_choices set push_serving = false, push_supper_club = false where org_id = org_b;
+    get diagnostics choices_cross_written = row_count;
   exception when others then
     email_fn_error := sqlerrm;
   end;
@@ -662,6 +669,16 @@ begin
       select ok(team_count_own >= 1, 'org A group leader gets a count from serving_team_email_count() for an own-org team');
     insert into tenancy_leak_results
       select ok(team_count_cross is null, 'org A group leader gets no count from serving_team_email_count() for an org B team');
+    insert into tenancy_leak_results
+      select ok(team_note_own = 1, 'org A team member reads the note of an own-org team from serving_team_note()');
+    insert into tenancy_leak_results
+      select ok(team_note_cross = 0, 'org A team member reads no note of an org B team from serving_team_note()');
+    insert into tenancy_leak_results
+      select ok(choices_cross_written = 0, 'org A member turns off no serving or Supper club push choice in org B');
+    insert into tenancy_leak_results
+      select ok(
+        (select bool_and(push_serving and push_supper_club) from public.notification_choices where org_id = org_b),
+        'and org B''s push choices are as they were');
   end if;
 
   insert into tenancy_leak_results

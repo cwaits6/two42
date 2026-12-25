@@ -1,14 +1,16 @@
-// Supper club emails sent from the app: the tables once published, a
+// Supper club notices sent from the app: the tables once published, a
 // supper's new date once moved, and a supper that is off once its date is
-// deleted. The recipients' addresses are readable only
-// on the service client, so every chain here filters on the orgId the route
-// resolved from the caller's session, and recipients come only from the
+// deleted. Each goes as a push first, and as an email to whoever no push is
+// known to have reached. The recipients' addresses and phones are readable
+// only on the service client, so every chain here filters on the orgId the
+// route resolved from the caller's session, and recipients come only from the
 // seats of the tables concerned.
 
 import { formatFromHeader, resolveEmailBranding } from "@/lib/email/identity";
 import { sendEmail } from "@/lib/email/send";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
+import { pushChoiceOff, sendPushFirst } from "@/lib/notifications/pushFirst";
 import { createServiceClient } from "@/lib/supabase/server";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import {
@@ -18,32 +20,63 @@ import {
   greetingName,
   type RenderedEmail,
 } from "@/supabase/functions/_shared/email-html";
+import type { PushFirstPerson } from "@/supabase/functions/_shared/push-first";
+import {
+  supperMovedPush,
+  supperOffPush,
+  supperPushNotice,
+  type SupperPushText,
+  yourTablePush,
+} from "@/supabase/functions/_shared/supper-push";
 import type { NotifyResult } from "./emailOutcome";
 import { supperWhen, partyName } from "./labels";
 
-const NOTHING: NotifyResult = { sent: 0, failed: 0 };
+/** How a send went, and the work to run once the caller is answered. */
+export interface Notified {
+  result: NotifyResult;
+  /** Reads what became of the pushes, and emails whoever got none after all. */
+  followUp: () => Promise<void>;
+}
+
+const NOTHING: Notified = { result: { sent: 0, failed: 0 }, followUp: async () => {} };
 
 type Service = Awaited<ReturnType<typeof createServiceClient>>;
 
 interface Recipient {
   id: string;
-  email: string;
+  /** Null when no email may go to them: no address, or Supper club email off. */
+  email: string | null;
+  /** An account, with Supper club push on. */
+  push: boolean;
   name: string | null;
 }
 
-/** The people who get Supper club email, of those named, in this church. */
+/** The people a Supper club email or push may reach, of those named, in this church. */
 async function recipients(service: Service, orgId: string, profileIds: string[]): Promise<Map<string, Recipient>> {
   if (profileIds.length === 0) return new Map();
   const { data, error } = await service
     .from("profiles")
-    .select("id, email, first_name, preferred_name, role, email_supper_club")
+    .select("id, email, first_name, preferred_name, role, email_supper_club, has_login")
     .eq("org_id", orgId)
     .in("id", profileIds);
   if (error) throw new Error("Failed to load Supper club recipients");
+  const people = (data ?? []).filter((p) => p.role !== "pending");
+  const pushOff = await pushChoiceOff(
+    service,
+    orgId,
+    people.filter((p) => p.has_login).map((p) => p.id),
+    "push_supper_club",
+  );
   return new Map(
-    (data ?? [])
-      .filter((p) => p.role !== "pending" && p.email && p.email_supper_club)
-      .map((p) => [p.id, { id: p.id, email: p.email as string, name: greetingName(p.preferred_name, p.first_name) }]),
+    people
+      .map((p): Recipient => ({
+        id: p.id,
+        email: p.email && p.email_supper_club ? p.email : null,
+        push: p.has_login === true && !pushOff.has(p.id),
+        name: greetingName(p.preferred_name, p.first_name),
+      }))
+      .filter((p) => p.email || p.push)
+      .map((p) => [p.id, p]),
   );
 }
 
@@ -77,49 +110,73 @@ type Brand = { orgName: string; accent: string };
 
 interface Message {
   to: Recipient;
-  build: (brand: Brand) => RenderedEmail;
+  groupId: string;
+  push: SupperPushText;
+  /** Absent where the notice has no email. */
+  build?: (brand: Brand) => RenderedEmail;
 }
 
-async function send(orgId: string, messages: Message[]): Promise<NotifyResult> {
+async function send(orgId: string, messages: Message[]): Promise<Notified> {
   if (messages.length === 0) return NOTHING;
-  const b = await resolveEmailBranding(orgId);
-  let sent = 0;
-  let failed = 0;
-  let queued = 0;
-  for (const { to, build } of messages) {
-    const email = build({ orgName: b.orgName, accent: b.accent });
-    try {
-      const result = await sendEmail(
-        {
-          from: formatFromHeader(b.orgName, b.fromAddress),
-          to: to.email,
-          ...(b.replyTo ? { replyTo: b.replyTo } : {}),
-          subject: email.subject,
-          html: email.html,
-        },
-        { queue: { orgId, profileId: to.id } },
-      );
-      if (result.error) throw result.error;
-      if (result.queued) queued++;
-      else sent++;
-    } catch (err) {
-      failed++;
-      logError("Failed to send a Supper club email", err, { ids: { org: orgId, profile: to.id } });
-    }
-  }
-  return { sent, failed, ...(queued ? { queued } : {}) };
+  let branding: Awaited<ReturnType<typeof resolveEmailBranding>> | null = null;
+  const people = messages.flatMap(({ to, groupId, push, build }): PushFirstPerson[] => {
+    const address = build ? to.email : null;
+    if (!to.push && !address) return [];
+    return [
+      {
+        profileId: to.id,
+        push: to.push ? supperPushNotice(to.id, groupId, push) : null,
+        email: address
+          ? async () => {
+              try {
+                const b = (branding ??= await resolveEmailBranding(orgId));
+                const email = build!({ orgName: b.orgName, accent: b.accent });
+                const result = await sendEmail(
+                  {
+                    from: formatFromHeader(b.orgName, b.fromAddress),
+                    to: address,
+                    ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+                    subject: email.subject,
+                    html: email.html,
+                  },
+                  { queue: { orgId, profileId: to.id } },
+                );
+                if (result.error) throw result.error;
+                return result.queued ? "queued" : "sent";
+              } catch (err) {
+                logError("Failed to send a Supper club email", err, { ids: { org: orgId, profile: to.id } });
+                return "failed";
+              }
+            }
+          : null,
+      },
+    ];
+  });
+  if (people.length === 0) return NOTHING;
+  const { result, followUp } = await sendPushFirst(orgId, people, {
+    onPushError: (err) => logError("Pushes were not sent", err, { route: "/api/supper-club", step: "push", ids: { org: orgId } }),
+  });
+  return {
+    result: { sent: result.told, failed: result.missed, ...(result.queued ? { queued: result.queued } : {}) },
+    followUp,
+  };
 }
 
 function pageUrl(groupId: string): string {
   return `${siteConfig.url}/g/${groupId}/supper-club`;
 }
 
-/** One email per person whose tables changed: their suppers, dates and hosts. */
+/**
+ * One notice per person whose tables changed. The push names their first
+ * supper still to come; the email lists their suppers, dates and hosts. A
+ * person with no supper is told only by push, that their table changed.
+ */
 export async function notifyTablesPublished(
   orgId: string,
   rotationId: string,
   profileIds: string[],
-): Promise<NotifyResult> {
+  now: Date = new Date(),
+): Promise<Notified> {
   if (profileIds.length === 0) return NOTHING;
   const service = await createServiceClient();
 
@@ -131,7 +188,7 @@ export async function notifyTablesPublished(
     .eq("status", "published")
     .maybeSingle();
   if (rotationError) throw new Error("Failed to load the Supper club rotation");
-  // An ended rotation sends no more supper email.
+  // An ended rotation tells nobody about its suppers any more.
   if (!rotation) return NOTHING;
 
   const to = await recipients(service, orgId, profileIds);
@@ -172,42 +229,52 @@ export async function notifyTablesPublished(
   const names = await firstNames(service, orgId, [...hostParties.values()].flat());
   const zone = await orgTimeZoneById(service, orgId);
 
-  const messages = [...to.values()].flatMap((person): Message[] => {
+  const hostNames = (hostPartyId: string | null) =>
+    hostPartyId
+      ? partyName((hostParties.get(hostPartyId) ?? []).map((id) => names.get(id) ?? "").filter(Boolean)) || null
+      : null;
+
+  const messages = [...to.values()].map((person): Message => {
     const party = partyOf.get(person.id);
     const tables = new Set((seats ?? []).filter((s) => s.party_id === party).map((s) => s.table_id));
     const mine = (suppers ?? []).filter((d) => tables.has(d.table_id));
-    if (mine.length === 0) return [];
-    return [
-      {
-        to: person,
-        build: (brand) =>
-          supperTablesEmail({
-            ...brand,
-            name: person.name,
-            rotationTitle: rotation.title,
-            suppers: mine.map((d) => ({
-              dateLabel: supperWhen(d.starts_at, zone),
-              hostNames: d.host_party_id
-                ? partyName((hostParties.get(d.host_party_id) ?? []).map((id) => names.get(id) ?? "").filter(Boolean))
-                : null,
-            })),
-            pageUrl: pageUrl(rotation.group_id),
-          }),
-      },
-    ];
+    const next = mine.find((d) => Date.parse(d.starts_at) > now.getTime());
+    return {
+      to: person,
+      groupId: rotation.group_id,
+      push: yourTablePush(
+        rotation.title,
+        next ? { date: supperWhen(next.starts_at, zone), host: hostNames(next.host_party_id) } : null,
+      ),
+      ...(mine.length > 0
+        ? {
+            build: (brand: Brand) =>
+              supperTablesEmail({
+                ...brand,
+                name: person.name,
+                rotationTitle: rotation.title,
+                suppers: mine.map((d) => ({
+                  dateLabel: supperWhen(d.starts_at, zone),
+                  hostNames: hostNames(d.host_party_id),
+                })),
+                pageUrl: pageUrl(rotation.group_id),
+              }),
+          }
+        : {}),
+    };
   });
   return send(orgId, messages);
 }
 
 /**
- * One email per person at each moved supper's table, with the old and new
+ * One notice per person at each moved supper's table, with the old and new
  * date. The person who moved it gets none.
  */
 export async function notifySuppersMoved(
   orgId: string,
   moves: { supperId: string; oldStartsAt: string }[],
   actorId: string,
-): Promise<NotifyResult> {
+): Promise<Notified> {
   if (moves.length === 0) return NOTHING;
   const service = await createServiceClient();
 
@@ -231,7 +298,7 @@ export async function notifySuppersMoved(
         .in("id", rotationIds)
     : { data: [], error: null };
   if (rotationsError) throw new Error("Failed to load Supper club rotations");
-  // Only a running rotation's suppers: an ended rotation sends no more supper email.
+  // Only a running rotation's suppers: an ended rotation tells nobody any more.
   const titles = new Map((rotations ?? []).map((s) => [s.id, s.title]));
 
   const tableIds = [...new Set((suppers ?? []).map((d) => d.table_id))];
@@ -261,16 +328,20 @@ export async function notifySuppersMoved(
     return atTable.flatMap((id) => {
       const person = to.get(id);
       if (!person) return [];
+      const oldDate = supperWhen(move.oldStartsAt, zone);
+      const newDate = supperWhen(d.starts_at, zone);
       return [
         {
           to: person,
+          groupId: d.group_id,
+          push: supperMovedPush(newDate, oldDate),
           build: (brand) =>
             supperMovedEmail({
               ...brand,
               name: person.name,
               rotationTitle,
-              oldDateLabel: supperWhen(move.oldStartsAt, zone),
-              newDateLabel: supperWhen(d.starts_at, zone),
+              oldDateLabel: oldDate,
+              newDateLabel: newDate,
               pageUrl: pageUrl(d.group_id),
             }),
         },
@@ -281,7 +352,7 @@ export async function notifySuppersMoved(
 }
 
 /**
- * The emails for a rotation date about to be deleted: one to each person at
+ * The notices for a rotation date about to be deleted: one to each person at
  * each of its suppers, saying it's off, and none to the person deleting it.
  * Read before the delete, because the date's suppers go with it, and so do
  * the tables and seats of a rotation whose tables change each supper. Call
@@ -291,7 +362,7 @@ export async function prepareDateDeletedEmails(
   orgId: string,
   dateId: string,
   actorId: string,
-): Promise<() => Promise<NotifyResult>> {
+): Promise<() => Promise<Notified>> {
   const service = await createServiceClient();
 
   const { data: suppers, error: suppersError } = await service
@@ -311,7 +382,7 @@ export async function prepareDateDeletedEmails(
     .eq("status", "published")
     .maybeSingle();
   if (rotationError) throw new Error("Failed to load the Supper club rotation");
-  // An ended rotation sends no more supper email.
+  // An ended rotation tells nobody about its suppers any more.
   if (!rotation) return async () => NOTHING;
 
   const { data: seats, error: seatsError } = await service
@@ -339,15 +410,18 @@ export async function prepareDateDeletedEmails(
         const person = to.get(id);
         if (!person || emailed.has(id)) return [];
         emailed.add(id);
+        const dateLabel = supperWhen(d.starts_at, zone);
         return [
           {
             to: person,
+            groupId: d.group_id,
+            push: supperOffPush(rotation.title, dateLabel),
             build: (brand) =>
               supperCancelledEmail({
                 ...brand,
                 name: person.name,
                 rotationTitle: rotation.title,
-                dateLabel: supperWhen(d.starts_at, zone),
+                dateLabel,
                 pageUrl: pageUrl(d.group_id),
               }),
           },

@@ -102,8 +102,8 @@ export async function setTeamChat(client: SupabaseClient, teamId: string, on: bo
 }
 
 /**
- * Emails the team through the web app's route, which lists the open dates with
- * a sign-up button each and sends it. The app never sends the email itself.
+ * Asks the team through the web app's route, which sends the open dates to
+ * each person's phone or by email. The app never sends them itself.
  */
 export async function emailTeam(client: SupabaseClient, teamId: string, message: string): Promise<ServingWriteResult> {
   let answer: WebAnswer;
@@ -114,20 +114,20 @@ export async function emailTeam(client: SupabaseClient, teamId: string, message:
       body: JSON.stringify({ groupId: teamId, message: message.trim() || undefined }),
     });
   } catch (error) {
-    logError("Email the team failed", error, { route: TEAM_ROUTE, step: "broadcast" });
-    return refused(failureMessage("email the team", "network"));
+    logError("Ask the team failed", error, { route: TEAM_ROUTE, step: "broadcast" });
+    return refused(failureMessage("ask the team", "network"));
   }
-  if (answer === "signedOut") return refused(failureMessage("email the team", 401));
-  const body = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown; queued?: unknown; unsent?: unknown }) : {};
+  if (answer === "signedOut") return refused(failureMessage("ask the team", 401));
+  const body = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown; queued?: unknown; unsent?: unknown; unconfirmed?: unknown }) : {};
   const sent = body.sent;
   const queued = typeof body.queued === "number" ? body.queued : 0;
   const unsent = typeof body.unsent === "number" ? body.unsent : 0;
-  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent, queued, unsent));
+  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent, queued, unsent, body.unconfirmed === true));
   if (answer.status === 200) {
-    logError("Email the team answered with another page", { status: 200 }, { route: TEAM_ROUTE, step: "broadcast" });
-    return refused(failureMessage("email the team"));
+    logError("Ask the team answered with another page", { status: 200 }, { route: TEAM_ROUTE, step: "broadcast" });
+    return refused(failureMessage("ask the team"));
   }
-  return refused(failureMessage("email the team", answer.status));
+  return refused(failureMessage("ask the team", answer.status));
 }
 
 function teamPayload(form: TeamFormInput) {

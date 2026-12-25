@@ -1,6 +1,6 @@
 // The supper reminder run against a recording fake: the church every chain
-// and call carries, who the email reaches and what it says, and how
-// Resend's answers settle the sent record.
+// and call carries, who the push and the email reach and what they say, and
+// how the push service's answers and Resend's settle the sent record.
 
 import { assertEquals } from "jsr:@std/assert@1";
 import type { ReminderSupperRow } from "../_shared/supper-reminder-due.ts";
@@ -12,6 +12,7 @@ import {
 } from "../_shared/supper-reminders.ts";
 import type { Org } from "../_shared/orgs.ts";
 import type { SendOutcome } from "../_shared/serving-hourly.ts";
+import type { PushNotice, PushOutcome, UndeliveredPush } from "../_shared/expo-push.ts";
 
 const church = (id: string): Org => ({
   id,
@@ -32,11 +33,16 @@ const supper = (id: string, starts_at: string, group_id = "g1"): ReminderSupperR
   host_party_id: "host",
 });
 
-const claim = (profile_id: string): SupperClaimRow => ({
+const claim = (profile_id: string, extra: Partial<SupperClaimRow> = {}): SupperClaimRow => ({
   profile_id,
   email: `${profile_id}@example.test`,
   first_name: profile_id,
   preferred_name: null,
+  email_on: true,
+  // Off unless a test turns it on, so the tests of the email path send no push.
+  push_on: false,
+  was_pushed: false,
+  ...extra,
 });
 
 interface Recorded {
@@ -146,17 +152,40 @@ function fakeClient(options: FakeOptions = {}) {
   return { client, queries };
 }
 
-function deps(outcomes: SendOutcome[] = []) {
+interface PushFake {
+  /** What the push service answers for each person; anyone not named has no phone. */
+  outcomes?: Record<string, PushOutcome>;
+  /** The people whose receipt says no phone got the push after all. */
+  late?: Record<string, UndeliveredPush["outcome"]>;
+}
+
+function deps(outcomes: SendOutcome[] = [], push: PushFake = {}, receiptBudgetMs = 97_000) {
   const mailed: SupperReminder[] = [];
+  const pushed: Array<{ orgId: string; notice: PushNotice }> = [];
   return {
     mailed,
+    pushed,
     deps: {
       now: NOW,
       budgetMs: 90_000,
+      receiptBudgetMs,
       elapsed: () => 0,
       sender: () => (reminder: SupperReminder) => {
         mailed.push(reminder);
         return Promise.resolve(outcomes.shift() ?? "sent");
+      },
+      pusher: {
+        pushEach: (orgId: string, _toggle: null, notices: PushNotice[]) => {
+          for (const notice of notices) pushed.push({ orgId, notice });
+          return Promise.resolve(notices.map((notice): PushOutcome => push.outcomes?.[notice.profileId] ?? "no_phone"));
+        },
+        finish: () =>
+          Promise.resolve(
+            pushed.flatMap(({ notice }): UndeliveredPush[] => {
+              const outcome = push.late?.[notice.profileId];
+              return outcome ? [{ notice, outcome }] : [];
+            }),
+          ),
       },
     },
   };
@@ -292,4 +321,129 @@ Deno.test("an ended rotation's suppers get no reminder", async () => {
   await runSupperReminders(client, [church("o")], d);
   assertEquals(mailed, []);
   assertEquals(queries.some((q) => q.table === "suppers" || q.rpc === "supper_reminder_claim"), false);
+});
+
+// ── Push first ───────────────────────────────────────────────────────────────
+
+const pushOn = (profile_id: string, extra: Partial<SupperClaimRow> = {}) => claim(profile_id, { push_on: true, ...extra });
+
+const one = (claims: SupperClaimRow[]) =>
+  fakeClient({ on: { o: ["g1"] }, suppers: { o: [supper("d1", "2027-01-10T00:00:00Z")] }, claims: { d1: claims } });
+
+/** The writes to the sent record, in order: what was set and for whom. */
+const writes = (queries: Recorded[]) =>
+  queries.filter((q) => q.table === "supper_reminder_sends").map((q) => [q.values, q.filters.at(-1)]);
+
+Deno.test("a person a push reaches gets no email, and the push carries no address or names of who is coming", async () => {
+  const { client, queries } = one([pushOn("isaac"), claim("ruth")]);
+  const { deps: d, mailed, pushed } = deps([], { outcomes: { isaac: "reached" } });
+  const run = await runSupperReminders(client, [church("o")], d);
+
+  assertEquals(mailed.map((m) => m.profileId), ["ruth"]);
+  assertEquals(run.emailsSent, 1);
+  assertEquals(pushed, [{
+    orgId: "o",
+    notice: {
+      profileId: "isaac",
+      title: "Supper tomorrow",
+      body: "Saturday, January 9 at 6:00 PM, hosted by Henry and Chloe.",
+      data: { kind: "supper_club", groupId: "g1" },
+    },
+  }]);
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["isaac"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["isaac","ruth"]'],
+  ]);
+});
+
+for (const outcome of ["no_phone", "gone", "refused", "unsent"] as const) {
+  Deno.test(`a supper push that answers ${outcome} clears its mark and the email goes`, async () => {
+    const { client, queries } = one([pushOn("isaac")]);
+    const { deps: d, mailed } = deps([], { outcomes: { isaac: outcome } });
+    await runSupperReminders(client, [church("o")], d);
+    assertEquals(mailed.map((m) => m.profileId), ["isaac"]);
+    assertEquals(writes(queries), [
+      [{ pushed_at: NOW.toISOString() }, 'profile_id in ["isaac"]'],
+      [{ pushed_at: null }, 'profile_id in ["isaac"]'],
+      [{ sent_at: NOW.toISOString() }, 'profile_id in ["isaac"]'],
+    ]);
+  });
+}
+
+Deno.test("a supper push nobody can confirm keeps its mark, the email goes, and no later firing pushes again", async () => {
+  const { client, queries } = one([pushOn("isaac")]);
+  const { deps: d, mailed } = deps([], { outcomes: { isaac: "unknown" } });
+  await runSupperReminders(client, [church("o")], d);
+  assertEquals(mailed.map((m) => m.profileId), ["isaac"]);
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["isaac"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["isaac"]'],
+  ]);
+
+  const later = one([pushOn("isaac", { was_pushed: true })]);
+  const again = deps([], { outcomes: { isaac: "reached" } });
+  await runSupperReminders(later.client, [church("o")], again.deps);
+  assertEquals(again.pushed, []);
+  assertEquals(again.mailed.map((m) => m.profileId), ["isaac"]);
+});
+
+Deno.test("with Push on and Email off the push goes alone; refused, it is left for a later firing", async () => {
+  const { client, queries } = one([
+    pushOn("isaac", { email_on: false }),
+    pushOn("ruth", { email_on: false }),
+    pushOn("henry", { email_on: false, email: null }),
+  ]);
+  const { deps: d, mailed, pushed } = deps([], { outcomes: { isaac: "reached", ruth: "refused" } });
+  await runSupperReminders(client, [church("o")], d);
+  assertEquals(pushed.map((p) => p.notice.profileId), ["isaac", "ruth", "henry"]);
+  assertEquals(mailed, []);
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["isaac","ruth","henry"]'],
+    [{ pushed_at: null }, 'profile_id in ["ruth","henry"]'],
+    // Henry has no phone and no email: his switches leave nothing to send.
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["isaac","henry"]'],
+    [{ claimed_at: null }, 'profile_id in ["ruth"]'],
+  ]);
+});
+
+Deno.test("a rate limit stops the supper emails and not the pushes", async () => {
+  const { client, queries } = fakeClient({
+    on: { o: ["g1"] },
+    suppers: { o: [supper("d1", "2027-01-10T00:00:00Z"), supper("d2", "2027-01-10T00:30:00Z")] },
+    claims: { d1: [claim("isaac")], d2: [pushOn("ruth"), claim("henry")] },
+  });
+  const { deps: d, mailed, pushed } = deps(["rate_limited"], { outcomes: { ruth: "reached" } });
+  const run = await runSupperReminders(client, [church("o")], d);
+  assertEquals(run.rateLimited, true);
+  assertEquals(mailed.map((m) => m.profileId), ["isaac"]);
+  assertEquals(pushed.map((p) => p.notice.profileId), ["ruth"]);
+  assertEquals(writes(queries), [
+    [{ claimed_at: null }, 'profile_id in ["isaac"]'],
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["ruth"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ruth"]'],
+    [{ claimed_at: null }, 'profile_id in ["henry"]'],
+  ]);
+});
+
+Deno.test("a supper push its receipt says nobody got is followed by the email, or opened again when no email may go", async () => {
+  const { client, queries } = one([pushOn("isaac"), pushOn("ruth", { email_on: false }), pushOn("henry", { email_on: false })]);
+  const { deps: d, mailed } = deps([], {
+    outcomes: { isaac: "reached", ruth: "reached", henry: "reached" },
+    late: { isaac: "refused", ruth: "refused", henry: "unknown" },
+  });
+  const run = await runSupperReminders(client, [church("o")], d);
+  assertEquals(mailed.map((m) => m.profileId), ["isaac"]);
+  assertEquals(run.emailsSent, 1);
+  assertEquals(writes(queries).slice(2), [
+    [{ sent_at: null, claimed_at: null, pushed_at: null }, 'profile_id in ["ruth"]'],
+  ]);
+});
+
+Deno.test("past the receipt budget the email after a late refusal is left to a later firing", async () => {
+  const { client, queries } = one([pushOn("isaac")]);
+  const { deps: d, mailed } = deps([], { outcomes: { isaac: "reached" }, late: { isaac: "unknown" } }, 0);
+  await runSupperReminders(client, [church("o")], d);
+  assertEquals(mailed, []);
+  // The mark stays: the push may have arrived, so only the email is owed.
+  assertEquals(writes(queries).at(-1), [{ sent_at: null, claimed_at: null }, 'profile_id in ["isaac"]']);
 });

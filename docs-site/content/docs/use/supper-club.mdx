@@ -25,6 +25,8 @@ sources:
   - "app/api/supper-club/suppers/[supperId]/move/**"
   - "supabase/functions/send-supper-reminders/**"
   - "supabase/functions/_shared/supper-reminders.ts"
+  - "supabase/functions/_shared/supper-push.ts"
+  - "supabase/functions/_shared/push-first.ts"
   - "mobile/src/app/(member)/g/[groupId]/group/supper-club/**"
   - "mobile/src/screens/supperClub/**"
 ---
@@ -45,13 +47,13 @@ If you were in the last rotation, the page shows **Sign up again** with your ans
 
 ## The waiting list
 
-Once the tables are published, **Join the waiting list** if you're not signed up. The leader seats you at a table with room whose supper is still to come, and your table shows on the Supper club page once they publish the change. Until then you see no table. Tell the leader about any food needs. **Leave the waiting list** takes you off it.
+Once the tables are published, **Join the waiting list** if you're not signed up. The page says "The tables are set. The leader seats you when there's room, and we let you know." The leader seats you at a table with room whose supper is still to come, and your table shows on the Supper club page once they publish the change. Until then you see no table. Tell the leader about any food needs. **Leave the waiting list** takes you off it.
 
 ## Your table
 
 Once the tables are published, the page shows **Your next supper** and your later ones: the time, how long it lasts, the host, the address and who is at the table. Your group's Home shows your next supper too.
 
-You see a host's address for the suppers you're at. If you join a table partway through a rotation, you don't see the address of a host whose suppers there all happened before you joined. Answer **Going** or **Not going** for yourself and your partner, until the supper starts. If the supper is moved, you're asked again, and your answer counts for the new date. If the host has said, **You're bringing** shows what your party brings, and the reminder email the day before says it too.
+You see a host's address for the suppers you're at. If you join a table partway through a rotation, you don't see the address of a host whose suppers there all happened before you joined. Answer **Going** or **Not going** for yourself and your partner, until the supper starts. If the supper is moved, you're asked again, and your answer counts for the new date. If the host has said, **You're bringing** shows what your party brings, and the reminder email the day before says it too. The reminder push doesn't.
 
 **Calendar link** gives you a link for your own suppers in your calendar app. Each supper ends there at its own length.
 
@@ -59,7 +61,7 @@ You see a host's address for the suppers you're at. If you join a table partway 
 
 You see who is going and the food needs of the parties coming. **What guests bring** lets you pick something for each guest party (choosing **Something else** asks what they bring, marked \* as required), or **Suggest** to fill the list and change what you like, then **Save list**. Your supper shows the list once it's saved.
 
-If you can't host one supper, choose **Can't host this supper**. The leader finds another host, moves the supper or moves your guests, and your table hears once it's sorted. **I can host after all** takes it back. You can also **Move supper** to another date and time within the rotation. Everyone else at the table gets an email with the new date, and is asked to reply again. A supper that has already happened can't be moved.
+If you can't host one supper, choose **Can't host this supper**. The leader finds another host, moves the supper or moves your guests, and your table hears once it's sorted. **I can host after all** takes it back. You can also **Move supper** to another date and time within the rotation. Everyone else at the table is told the new date, and is asked to reply again. A supper that has already happened can't be moved.
 
 A supper lasts 3 hours to start. **Change length** sets how long it lasts, from 1½ to 4 hours, and **Save length** saves it. Each person's calendar link shows the new end time. Nobody gets an email, and replies stay.
 
@@ -67,11 +69,26 @@ A supper lasts 3 hours to start. **Change length** sets how long it lasts, from 
 
 After sign-ups close, **Withdraw from this rotation** frees your seats at the suppers still to come. Suppers that have happened keep you.
 
-If a leader deletes a date, everyone at that date's suppers gets an email saying their supper is off. The leader who deletes it gets no email, and neither do people who turned off Supper club emails.
+When a leader ends the rotation, you keep seeing your tables, replies stop, and nobody is told about suppers any more. An email already on its way can still arrive.
 
-If the day's email limit has been reached, a tables, moved-supper or deleted-date email can arrive the next day instead.
+## Supper club notices
 
-When a leader ends the rotation, you keep seeing your tables, replies stop, and no new supper emails go out. An email already on its way can still arrive.
+Four notices come to your phone when you have the two42 iPhone app, and by email when they can't reach it. Tap one and the app opens the group's Supper club page.
+
+| Notice | When | Who gets it | On your phone |
+|---|---|---|---|
+| Your table | When a leader publishes the tables, or changes to them | Each person whose table or host changed | The rotation, then **your table**, with your next supper's date and host, or "Your table changed." when you have no supper still to come |
+| Supper moved | When a supper or a rotation date moves | Everyone at the table, except the person who moved it | **Your supper moved**, with the new date and the old one, and "Please say again whether you're going." |
+| Supper is off | When a leader deletes a rotation date | Everyone at that date's suppers, except the leader who deleted it | **Your supper is off**, with the rotation and the date |
+| Supper reminder | The day before the supper | Each person at the table who hasn't said **Not going** | **Supper tomorrow**, with the time and the host's name |
+
+Each goes by push first. If it reaches at least one of your phones, you get no email for it. If it can't, you get the email when Email for **Supper club** is on: with no phone signed in with notifications on, with Push off, or when every phone refused it. If two42 can't tell whether your phone got it, you get the email too, and the push isn't sent again. With Push on and Email off you get only the push; with both off you get neither. Both switches are in [Settings](/docs/use/settings#choose-your-notifications).
+
+A phone can show a push while it is locked, so the reminder push leaves out the address, who is coming and what you bring. They are on the Supper club page, and in the reminder email. An older push about a supper that has changed again opens the page as it is now.
+
+The day's email limit doesn't stop or delay a push. If it has been reached, a tables, moved-supper or deleted-date email can arrive the next day instead.
+
+Nobody waiting for a church admin's approval gets any of these. An ended rotation sends none.
 
 ## In the iPhone app
 
@@ -82,6 +99,8 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Sup
 - Once tables are published: your suppers with **Going** or **Not going**, **Add to calendar** for one supper, and **Calendar link**. If you're not at a table, **Join the waiting list**.
 - A host gets **What guests bring**, **Can't host this supper**, **Move supper** and **Change length**.
 - **Withdraw from this rotation** after sign-ups close.
+
+A tap on a Supper club push opens the group's Supper club page, also when the app was closed or another group is open. If the group is gone or you've left it, the app shows that page's usual message. An app version from before these pushes opens with no page; update the app.
 
 A leader runs the rotation in the app too, with **Manage rotation**: see [Supper club](/docs/administer/supper-club#in-the-iphone-app).
 

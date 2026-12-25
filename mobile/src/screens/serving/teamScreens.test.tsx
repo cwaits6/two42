@@ -406,7 +406,7 @@ describe("Team settings", () => {
   });
 });
 
-describe("Email the team", () => {
+describe("Ask the team", () => {
   const read = (signups: ServingTeamRead["signups"] = []): ServingTeamRead => ({
     today: "2026-11-04",
     team: { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true },
@@ -423,10 +423,10 @@ describe("Email the team", () => {
     mockParams = { teamId: "t1" };
     b.servingTeam.mockResolvedValue(read([{ id: "s1", service_date: "2026-11-08", created_by: "x", attendees: [] }]));
     b.servingEmailReach.mockResolvedValue(4);
-    b.servingEmailTeam.mockResolvedValue({ ok: true, message: "Email sent to 4 team members." });
+    b.servingEmailTeam.mockResolvedValue({ ok: true, message: "Sent to 4 team members." });
     await withGroup(<EmailTeamForm />);
     expect(
-      await screen.findByText("Everyone on the team (4 members) will get an email listing the open dates below, each with a button to sign up."),
+      await screen.findByText("Everyone on the team (4 members) will get the open dates below, on their phone or by email."),
     ).toBeTruthy();
     expect(screen.getByText("• Sun, Nov 15")).toBeTruthy();
     expect(screen.queryByText("• Sun, Nov 8")).toBeNull();
@@ -434,15 +434,15 @@ describe("Email the team", () => {
     await fireEvent.press(screen.getByLabelText("Send to 4 members"));
     expect(b.servingEmailTeam).toHaveBeenCalledWith("t1", "Thanks!");
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
-    expect(teamPageNotice.take()).toEqual({ ok: true, message: "Email sent to 4 team members." });
+    expect(teamPageNotice.take()).toEqual({ ok: true, message: "Sent to 4 team members." });
   });
 
-  it("can't send when no one on the team can get email", async () => {
+  it("can't send when no one on the team can be reached", async () => {
     mockParams = { teamId: "t1" };
     b.servingTeam.mockResolvedValue(read());
     b.servingEmailReach.mockResolvedValue(0);
     await withGroup(<EmailTeamForm />);
-    expect(await screen.findByText("No one on this team can get email yet. Add people under Team members on the team’s page first.")).toBeTruthy();
+    expect(await screen.findByText("No one on this team can be reached by phone or email yet. Add people under Team members on the team’s page first.")).toBeTruthy();
     expect(screen.getByLabelText("Send to 0 members").props.accessibilityState).toEqual({ disabled: true });
   });
 
@@ -450,11 +450,37 @@ describe("Email the team", () => {
     mockParams = { teamId: "t1" };
     b.servingTeam.mockResolvedValue(read());
     b.servingEmailReach.mockResolvedValue(null);
-    b.servingEmailTeam.mockResolvedValue({ ok: false, message: "Couldn't email the team. Wait a minute, then try again." });
+    b.servingEmailTeam.mockResolvedValue({ ok: false, message: "Couldn't ask the team. Wait a minute, then try again." });
     await withGroup(<EmailTeamForm />);
     await fireEvent.press(await screen.findByLabelText("Send"));
-    expect(await screen.findByText("Couldn't email the team. Wait a minute, then try again.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't ask the team. Wait a minute, then try again.")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("keeps the note in the form when the send fails for everyone", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeam.mockResolvedValue(read());
+    b.servingEmailReach.mockResolvedValue(2);
+    b.servingEmailTeam.mockResolvedValue({ ok: false, message: "Couldn't ask the team. Try again." });
+    await withGroup(<EmailTeamForm />);
+    await fireEvent.changeText(await screen.findByTestId("email-team-note"), "Please help");
+    await fireEvent.press(screen.getByLabelText("Send to 2 members"));
+    expect(await screen.findByText("Couldn't ask the team. Try again.")).toBeTruthy();
+    expect(screen.getByTestId("email-team-note").props.value).toBe("Please help");
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("closes with only the unconfirmed result when nobody could be confirmed, and says where the note shows", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeam.mockResolvedValue(read());
+    b.servingEmailReach.mockResolvedValue(2);
+    const unconfirmed = { ok: true, message: "We couldn't confirm that anyone got it. Let them know the open dates." };
+    b.servingEmailTeam.mockResolvedValue(unconfirmed);
+    await withGroup(<EmailTeamForm />);
+    expect(await screen.findByText("The whole note shows on the team’s page until these dates pass or you send a newer one.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Send to 2 members"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(teamPageNotice.take()).toEqual(unconfirmed);
   });
 });
 

@@ -78,13 +78,15 @@ const INITIAL: NoticeChoices = {
   push_answers: true,
   email_answers: false,
   push_announcements: true,
+  push_serving: true,
+  push_supper_club: true,
   email_group_announcements: true,
   email_announcements: true,
   email_supper_club: true,
 };
 
 describe("NotificationsCard", () => {
-  it("names each switch by its row and column, with Email alone for serving and Supper club", async () => {
+  it("names each switch by its row and column, with Announcements last", async () => {
     const { names, container } = await mount();
     expect(names).toEqual([
       "New events, Push",
@@ -99,13 +101,42 @@ describe("NotificationsCard", () => {
       "Messages from hosts, Email",
       "Answers to events you host, Push",
       "Answers to events you host, Email",
+      "Serving reminders and open dates, Push",
+      "Serving reminders and open dates, Email",
+      "Supper club, Push",
+      "Supper club, Email",
       "Announcements, Push",
       "Announcements, Email",
-      "Serving reminders and open dates, Email",
-      "Supper club, Email",
     ]);
-    expect(container.textContent).toContain(EVENT_NOTICES_HELP);
     expect(container.textContent).not.toContain("Messages,");
+  });
+
+  it("says once what push needs, above the rows it covers and so before Announcements", async () => {
+    const { container } = await mount();
+    const text = container.textContent ?? "";
+    expect(text.split(EVENT_NOTICES_HELP)).toHaveLength(2);
+    expect(text.indexOf(EVENT_NOTICES_HELP)).toBeLessThan(text.indexOf("Events"));
+    expect(text.indexOf("Supper club")).toBeLessThan(text.lastIndexOf("Announcements"));
+  });
+
+  it("puts serving and Supper club under their own heading, with what stays email only", async () => {
+    const { container } = await mount();
+    const headings = [...container.querySelectorAll("h3")].map((h) => h.textContent);
+    expect(headings).toEqual(["Events", "Serving and Supper club"]);
+    const list = container.querySelector('ul[aria-labelledby="serving-notices"]')!;
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      'Serving reminders and open dates"You\'re serving" goes only by email, with a calendar file.',
+      "Supper club",
+    ]);
+  });
+
+  it.each(["push_serving", "push_supper_club"])("saves %s with the person's other choices", async (choice) => {
+    update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
+    const { control, isOn } = await mount();
+    await act(async () => control(choice).click());
+    expect(update.mock.calls).toEqual([[{ [choice]: false }]]);
+    expect(filters).toEqual([["notification_choices", "profile_id", "u1"]]);
+    expect(isOn(choice)).toBe(false);
   });
 
   it("puts New events first under Events, and says what it is for under its label", async () => {

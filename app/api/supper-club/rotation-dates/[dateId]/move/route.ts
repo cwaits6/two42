@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { emailOutcome } from "@/lib/supperClub/emailOutcome";
+import { answerThenFollowUp } from "@/lib/supperClub/followUp";
 import { notifySuppersMoved } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
 import { DATE_HAPPENED, supperClubRefusal, instantFrom, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
+
+export const maxDuration = 60;
 
 /**
  * Moves one of the rotation's dates, which moves each table's supper on it
@@ -59,9 +62,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ dat
     .filter((d) => was.has(d.id) && was.get(d.id) !== d.starts_at)
     .map((d) => ({ supperId: d.id, oldStartsAt: was.get(d.id) as string }));
   try {
-    return NextResponse.json(emailOutcome(await notifySuppersMoved(orgId, moves, user.id)));
+    return NextResponse.json(emailOutcome(answerThenFollowUp(await notifySuppersMoved(orgId, moves, user.id), (err) =>
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotation-dates/[dateId]/move", step: "follow-up" }),
+    )));
   } catch (err) {
-    logError("Failed to email moved suppers", err, { route: "/api/supper-club/rotation-dates/[dateId]/move" });
+    logError("Failed to tell the tables about moved suppers", err, { route: "/api/supper-club/rotation-dates/[dateId]/move" });
     return NextResponse.json(emailOutcome(null));
   }
 }

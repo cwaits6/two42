@@ -13,7 +13,7 @@ describe("movedNotice", () => {
   it("says nothing changed when the supper already starts then", () => {
     expect(movedNotice("Supper moved.", { ...emailOutcome({ sent: 0, failed: 0 }), unchanged: true })).toEqual({
       kind: "success",
-      text: "It already starts then. Nothing changed and no emails went out.",
+      text: "It already starts then. Nothing changed and nobody was told.",
     });
   });
 
@@ -23,15 +23,15 @@ describe("movedNotice", () => {
       text: "Supper moved.",
     });
     expect(movedNotice("Supper moved.", emailOutcome({ sent: 3, failed: 1 })).kind).toBe("warning");
-    expect(movedNotice("Date moved.", emailOutcome(null)).text).toBe("Date moved. No emails went out. Let the table know the new date.");
-    expect(movedNotice("Supper moved.", emailOutcome({ sent: 3, failed: 1 })).text).toContain("Some emails didn't go out.");
+    expect(movedNotice("Date moved.", emailOutcome(null)).text).toBe("Date moved. Nobody was told. Let the table know the new date.");
+    expect(movedNotice("Supper moved.", emailOutcome({ sent: 3, failed: 1 })).text).toContain("Some people weren't told.");
   });
 });
 
 describe("publishedNotice", () => {
   it("counts the people emailed, not the people whose tables changed", () => {
     expect(publishedNotice({ changed: 5, ...emailOutcome({ sent: 4, failed: 0 }) }).text).toBe(
-      "Tables published. 4 people were emailed."
+      "Tables published. 4 people were told."
     );
   });
 
@@ -51,9 +51,9 @@ describe("deletedNotice", () => {
     expect(deletedNotice(emailOutcome({ sent: 3, failed: 0 }))).toEqual({ kind: "success", text: "Date deleted." });
     expect(deletedNotice(emailOutcome({ sent: 2, failed: 1 }))).toEqual({
       kind: "warning",
-      text: "Date deleted. Some emails didn't go out. Let the tables know their supper is off.",
+      text: "Date deleted. Some people weren't told. Let the tables know their supper is off.",
     });
-    expect(deletedNotice(emailOutcome(null)).text).toBe("Date deleted. No emails went out. Let the tables know their supper is off.");
+    expect(deletedNotice(emailOutcome(null)).text).toBe("Date deleted. Nobody was told. Let the tables know their supper is off.");
   });
 });
 
@@ -62,7 +62,7 @@ describe("emails kept until the daily email limit resets", () => {
     const outcome = emailOutcome({ sent: 4, failed: 0, queued: 2 });
     expect(outcome).toEqual({ sent: 4, queued: 2, unsent: false });
     expect(publishedNotice({ changed: 6, ...outcome }).text).toBe(
-      "Tables published. 4 people were emailed. 2 emails go out when the daily email limit resets.",
+      "Tables published. 4 people were told. 2 emails go out when the daily email limit resets.",
     );
     expect(movedNotice("Supper moved.", emailOutcome({ sent: 0, failed: 0, queued: 1 })).text).toBe(
       "Supper moved. 1 email goes out when the daily email limit resets.",
@@ -74,13 +74,13 @@ describe("emails kept until the daily email limit resets", () => {
     const outcome = emailOutcome({ sent: 1, failed: 1, queued: 2 });
     expect(movedNotice("Supper moved.", outcome)).toEqual({
       kind: "warning",
-      text: "Supper moved. Some emails didn't go out. Let the table know the new date. 2 emails go out when the daily email limit resets.",
+      text: "Supper moved. Some people weren't told. Let the table know the new date. 2 emails go out when the daily email limit resets.",
     });
     expect(publishedNotice({ changed: 4, ...outcome }).text).toBe(
-      "Tables published. Some emails didn't go out. Let the people at the tables know. 2 emails go out when the daily email limit resets.",
+      "Tables published. Some people weren't told. Let the people at the tables know. 2 emails go out when the daily email limit resets.",
     );
     expect(deletedNotice(outcome).text).toBe(
-      "Date deleted. Some emails didn't go out. Let the tables know their supper is off. 2 emails go out when the daily email limit resets.",
+      "Date deleted. Some people weren't told. Let the tables know their supper is off. 2 emails go out when the daily email limit resets.",
     );
   });
 });

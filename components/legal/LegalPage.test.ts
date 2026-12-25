@@ -75,6 +75,20 @@ describe("the privacy policy", () => {
     expect(privacyText).toContain(sentence);
   });
 
+  it.each([
+    "a team's name and the date you serve or the dates still open, with the start of a leader's note, or a supper's rotation, date and host's name",
+    "A note a leader or team lead sends with a team's open dates.",
+    "A note sent with a team's open dates is seen by the people on that team, its leads, the group's leaders and members they let manage teams.",
+    "Keeps notes the person sent with a team's open dates, without their name.",
+    "You can turn off Supper club notices in Settings.",
+  ])("covers serving and Supper club notices: %s", (sentence) => {
+    expect(privacyText).toContain(sentence);
+  });
+
+  it("no longer says the Supper club switch is for emails alone", () => {
+    expect(privacyText).not.toContain("You can turn off Supper club emails in Settings.");
+  });
+
   it("says what a notice about a changed event carries, who reads a host's note, and that the note stays", () => {
     for (const line of [
       "a change to an event, with the event's title, time and place, a host's note, and the first name of anyone in your household it is for",

@@ -167,10 +167,10 @@ export function rotationPage(
     dates: data.dates.map((d) => ({ id: d.id, startsAt: d.starts_at, when: supperWhen(d.starts_at, zone) })),
     proposed: status === "draft" || status === "open" ? rotationDateStarts(rotation, zone) : [],
     moveDescription: published
-      ? "Each table's supper on this date moves too, unless its host already moved it. The people at those tables get an email."
+      ? "Each table's supper on this date moves too, unless its host already moved it. The people at those tables are told."
       : "Choose the new date and time.",
     deleteDescription: published
-      ? "Each table's supper on this date is deleted too. The people at those tables get an email saying it's off."
+      ? "Each table's supper on this date is deleted too. The people at those tables are told it's off."
       : "It comes off the rotation's dates.",
     signUps: {
       canChange,

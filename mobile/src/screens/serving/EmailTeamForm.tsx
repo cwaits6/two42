@@ -3,8 +3,10 @@ import { useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
+import { curly } from "@/screens/calendar/curly";
 import { backend } from "@/services";
-import { emailReachCopy } from "@/shared/emailTeam";
+import { ASK_NOTE_HELP, ASK_TEAM, emailReachCopy } from "@/shared/emailTeam";
+import { failureMessage } from "@/shared/errorCopy";
 import { formatServingDate } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
@@ -19,8 +21,8 @@ import { teamPageNotice } from "./teamNotices";
 const ROUTE = "/g/[groupId]/group/serving/email";
 
 /**
- * Email the team: the open dates the email lists and a personal note. The
- * web app sends it, each date with its own sign-up button.
+ * Ask the team: the open dates and a personal note. The web app sends them,
+ * to each person's phone or by email. A failed send leaves the form open with its text.
  */
 export function EmailTeamForm() {
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
@@ -59,7 +61,7 @@ export function EmailTeamForm() {
     setFailure(null);
     const result = await backend
       .servingEmailTeam(teamId, message)
-      .catch(() => ({ ok: false, message: "Couldn't email the team. Try again." }));
+      .catch(() => ({ ok: false, message: failureMessage("ask the team") }));
     sending.current = false;
     setBusy(false);
     if (!result.ok) {
@@ -74,7 +76,7 @@ export function EmailTeamForm() {
 
   return (
     <>
-      <Stack.Screen options={{ title: read ? `Email ${read.team.name}` : "Email the team", gestureEnabled: !busy && !message.trim() }} />
+      <Stack.Screen options={{ title: read ? `Ask ${read.team.name}` : ASK_TEAM, gestureEnabled: !busy && !message.trim() }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={cancel}>
           Cancel
@@ -98,11 +100,13 @@ export function EmailTeamForm() {
           <>
             {copy.nobody ? (
               <View style={styles.nobody}>
-                <Text variant="body">No one on this team can get email yet. Add people under Team members on the team’s page first.</Text>
+                <Text variant="body">
+                  No one on this team can be reached by phone or email yet. Add people under Team members on the team’s page first.
+                </Text>
               </View>
             ) : (
               <Text variant="callout" color={colors.muted}>
-                {`${copy.everyone} will get an email listing the open dates below, each with a button to sign up.`}
+                {copy.intro}
               </Text>
             )}
             {openDates.length === 0 ? (
@@ -126,7 +130,7 @@ export function EmailTeamForm() {
               multiline
               maxLength={1000}
               editable={!busy}
-              placeholder="e.g. We especially need help the last two weeks of the month."
+              hint={curly(ASK_NOTE_HELP)}
               testID="email-team-note"
             />
           </>

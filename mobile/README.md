@@ -27,7 +27,7 @@ next to the TestFlight one: bundle ID `app.two42.mobile.dev`, scheme
 [Run it on your iPhone](#run-it-on-your-iphone).
 | Push registration | `register_push_device(p_token, p_platform)`, `unregister_push_device(p_token)` |
 | Notification choices | the member's own `notification_choices` row and three `email_*` columns on `profiles`, for the person; `messages` and `is_paused` on the phone's own `push_devices` row |
-| Push tap data | `kind: "event_reminder"`, for a reminder, a request to answer or a notice that an event changed, with `groupId`, `eventId` and, for one date of a repeating event, `occurrence`; `kind: "announcement"` with `groupId`, `announcementId` |
+| Push tap data | `kind: "event_reminder"`, for a reminder, a request to answer or a notice that an event changed, with `groupId`, `eventId` and, for one date of a repeating event, `occurrence`; `kind: "announcement"` with `groupId`, `announcementId`; `kind: "serving"`, for a serving reminder or a team's open dates, with `groupId`, `teamId`; `kind: "supper_club"`, for a Supper club notice, with `groupId` |
 
 ## Environment
 
@@ -527,7 +527,9 @@ puts it:
             "groupId": "<Group A id>", "eventId": "e0000000-0000-0000-0000-000000000001" } }
 ```
 
-Use `"kind": "announcement"` with `"announcementId"` for an announcement.
+Use `"kind": "announcement"` with `"announcementId"` for an announcement. Use
+`"kind": "serving"` with `"teamId"` for a team's Serving page, and
+`"kind": "supper_club"` with only `"groupId"` for the Supper club page.
 
 ## Run it on your iPhone
 

@@ -1,6 +1,6 @@
 ---
 title: Teams
-description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving emails, how a leader gives a team permissions, and who changes the prayer team.
+description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving notices, how a leader gives a team permissions, and who changes the prayer team.
 sources:
   - "app/g/[groupId]/settings/teams/**"
   - "app/g/[groupId]/settings/serving/**"
@@ -11,6 +11,8 @@ sources:
   - "components/serving/TeamRoster.tsx"
   - "components/serving/AssignDialog.tsx"
   - "components/serving/ServingSchedule.tsx"
+  - "components/serving/EmailTeamButton.tsx"
+  - "app/api/serving/broadcast/**"
   - "components/serving/addSomeoneNew.ts"
   - "lib/serving/assign.ts"
   - "lib/serving/assignable.ts"
@@ -100,13 +102,46 @@ The team's card, and its page under **Serving**, then list what its members get,
   - **Rolling**: the next number of weeks you enter in **Next**, from 1 to 26. A team with no settings saved shows the next 8 Sundays.
   - **Set dates**: every Sunday from **From** to **To**, which must be within a year.
 - **Ask for more weeks?**: how many following weeks a sign-up offers in one go: **No**, or **1 more** to **3 more**.
-- **Reminder email days**: the days of the week the team's reminder emails go out.
-- **Reminder email time**: the hour they go out, from **6:00 AM** to **9:00 PM** in the church's time zone. It starts at **9:00 AM**.
+- **Reminder days**: the days of the week the team's reminders go out.
+- **Reminder time**: the hour they go out, from **6:00 AM** to **9:00 PM** in the church's time zone. It starts at **9:00 AM**.
 - **Team chat**: on the team's page under **Serving**, when the church has Messages on. See [Turn a team's chat on or off](#turn-a-teams-chat-on-or-off).
 
 Choose **Save settings**. If the **Team chat** change can't be saved, the other settings still are: the message says so, and **Team chat** shows as it was.
 
-Reminder emails go to the people on the next serving date. Sending them is the job of the scheduled edge functions; see [Edge functions](/docs/run/edge-functions).
+Reminders go to the people on the next serving date: as a push to someone with the two42 iPhone app, and by email to someone no push reached. See [Serving notices](/docs/use/serving#serving-notices). Sending them is the job of the scheduled edge functions; see [Edge functions](/docs/run/edge-functions).
+
+## Ask the team
+
+On a team's page under **Serving**, a team lead, a leader or a member with **Manage teams** has **Ask the team** while the team has an open date. With every date covered the button is off and the page says **Every date is covered.**
+
+1. Select **Ask the team**. **Ask** and the team's name opens with the open dates and "Everyone on the team (8 members) will get the open dates below, on their phone or by email."
+2. Write something under **Add a personal note** if you like. It can be left empty and takes up to 1,000 characters. "The whole note shows on the team's page until these dates pass or you send a newer one."
+3. Select the send button, such as **Send to 8 members**.
+
+The number counts each person the open dates can reach, once: someone with an email address and Email for **Serving reminders and open dates** on, or someone with an account, a phone signed in with notifications on and Push for that row on. Someone waiting for a church admin's approval isn't counted. When it is nobody, the page says "No one on this team can be reached by phone or email yet. Add people under Team members on this page first."
+
+Each person gets the open dates as a push, or by email when no push reached them. You get them too when you are on the team.
+
+The page then says how it went:
+
+- "Sent to 8 team members." counts each person told, by a push or by an email, once. No screen says how many got which, or names who wasn't reached.
+- "2 more go out when the daily email limit resets." is added for emails that wait. A push never waits for the limit.
+- "1 didn't get it. Let them know the open dates." is added for someone who should have been told and wasn't.
+- "We couldn't confirm that anyone got it. Let them know the open dates." shows alone when nobody was told for sure and a push may still have reached someone. The note shows on the team's page.
+- "Couldn't ask the team. Try again." shows when nobody could be told. The form stays open with your note, and the team's page shows no new note. Without a connection it says "Couldn't ask the team. Check your connection and try again."
+
+If the push service refuses a phone only after the result shows, the numbers don't change; that person gets the email when their Email switch is on.
+
+### The note
+
+A note shows on the team's page above the open dates, with your name and the date, to the team's members, its lead, the group's leaders and members with **Manage teams**. Nobody else sees it. See [Read a note to the team](/docs/use/serving#read-a-note-to-the-team).
+
+- It shows through the last of the open dates it was sent with, also when those dates get covered or **Team settings** changes the team's dates.
+- A newer note replaces it at once, whoever sent the first. Sending with no note leaves it in place, and so do the monthly open dates.
+- A note can't be edited or taken back.
+- two42 keeps each note until the team or its group is deleted. No page shows an older one.
+- If you leave the team or the group, the note stays with your name. If you delete your account, it stays without a name.
+- A note can't be reported, and blocking someone doesn't hide theirs.
 
 ## Put someone on a date
 
@@ -161,7 +196,7 @@ On a date you or another leader filled:
 
 A date a person took themselves has no **Change** for you; you can still remove them from it.
 
-Each person you put on a date gets the **You're serving** email, with a **Cancel my turn** button, when they have an email address, aren't waiting for a church admin's approval, and have Email for **Serving reminders and open dates** on. They get the team's reminders like anyone else on a date. They can also cancel the date themselves on the team's page. A member without an account shows on the date by name, and gets these emails only once a leader has entered an email for them; otherwise, tell them yourself. When **Let people respond from the email without signing in** is off, their email has no **Cancel my turn** button, because they can't sign in; it asks them to tell the person who put them on the date instead.
+Each person you put on a date gets the **You're serving** email, with a **Cancel my turn** button, when they have an email address, aren't waiting for a church admin's approval, and have Email for **Serving reminders and open dates** on. They get the team's reminders like anyone else on a date. **You're serving** goes only by email, also to someone with the app. They can also cancel the date themselves on the team's page. A member without an account shows on the date by name, and gets these emails only once a leader has entered an email for them; otherwise, tell them yourself. When **Let people respond from the email without signing in** is off, their email has no **Cancel my turn** button, because they can't sign in; it asks them to tell the person who put them on the date instead.
 
 With a couple, each of the two gets their own email, and the team's reminder goes to both. You are never emailed about a date you filled, including when you are one of the couple. When you change who is on a date, only the people who weren't on it before are emailed. When you remove a person, they aren't emailed; the team's other leads who have an email address get the email that the date is open again.
 
@@ -195,6 +230,6 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Every
 - On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included: on a team that gives permissions, only a leader sees **Add person** and **…** beside a name. Giving a team permissions is on the web only. Coming back to a team or to **Teams** shows any change made since you left it.
 - **Serving emails** and **Who has served** are under the teams. **Who has served** lists each member with their total and their turns on each team.
 - **Team settings** has a **Team chat** switch, as on the web, while the church has Messages on. It gives everyone on the team one chat in the app; turning it off hides the chat and stops new messages, and keeps the messages already sent for when it is back on. A team lead, a leader, a member with **Manage teams** or a church admin can change it. See [Group chats and team chats](/docs/use/messages#group-chats-and-team-chats).
-- On a team's page under **Serving**, team leads, leaders and members with **Manage teams** have **Email the team**, **Team settings** and **Team members**, and can remove anyone from a date. A member who cancels on a date that someone who isn't their spouse is on too comes off it alone, as on the web.
+- On a team's page under **Serving**, team leads, leaders and members with **Manage teams** have **Ask the team**, **Team settings** and **Team members**, and can remove anyone from a date. A member who cancels on a date that someone who isn't their spouse is on too comes off it alone, as on the web.
 
 See [iPhone app](/docs/run/iphone-app#serving).

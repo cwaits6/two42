@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { emailOutcome } from "@/lib/supperClub/emailOutcome";
+import { answerThenFollowUp } from "@/lib/supperClub/followUp";
 import { notifyTablesPublished } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
 import { supperClubRefusal, serverError } from "@/lib/supperClub/routeErrors";
@@ -8,8 +9,10 @@ import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/database.types";
 
+export const maxDuration = 60;
+
 /**
- * Publishes the rotation's saved draft, then emails each person whose tables
+ * Publishes the rotation's saved draft, then tells each person whose tables
  * changed. A body naming the `draft` the leader confirmed publishes only when
  * the saved draft is still that one; a request with no body publishes the
  * saved draft as it is, as builds of the app before that check do.
@@ -56,9 +59,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ rot
 
   const changed = ((data ?? []) as { profile_id: string }[]).map((row) => row.profile_id);
   try {
-    return NextResponse.json({ changed: changed.length, ...emailOutcome(await notifyTablesPublished(orgId, rotationId, changed)) });
+    const result = answerThenFollowUp(await notifyTablesPublished(orgId, rotationId, changed), (err) =>
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotations/[rotationId]/publish", step: "follow-up" }),
+    );
+    return NextResponse.json({ changed: changed.length, ...emailOutcome(result) });
   } catch (err) {
-    logError("Failed to email published Supper club tables", err, { route: "/api/supper-club/rotations/[rotationId]/publish" });
+    logError("Failed to tell people about published Supper club tables", err, { route: "/api/supper-club/rotations/[rotationId]/publish" });
     return NextResponse.json({ changed: changed.length, ...emailOutcome(null) });
   }
 }

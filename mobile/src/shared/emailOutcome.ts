@@ -2,12 +2,13 @@
 // Holds only the members the app uses.
 
 export interface EmailOutcome {
+  /** People told, by a push or by an email. */
   sent: number;
   /** Kept to send once the daily email limit resets; absent when none were. */
   queued?: number;
-  /** True when someone who should have had an email did not. */
+  /** True when someone who should have been told was not. */
   unsent: boolean;
-  /** True when the save changed nothing, so no one was emailed or asked again. */
+  /** True when the save changed nothing, so no one was told or asked again. */
   unchanged?: boolean;
 }
 
@@ -28,12 +29,12 @@ function queuedText(outcome: EmailOutcome | null): string {
 }
 
 function unsentCount(outcome: EmailOutcome): string {
-  return outcome.sent === 0 ? "No emails went out." : "Some emails didn't go out.";
+  return outcome.sent === 0 ? "Nobody was told." : "Some people weren't told.";
 }
 
 /** After a supper or a rotation date moved. */
 export function movedNotice(saved: string, outcome: EmailOutcome | null): Notice {
-  if (outcome?.unchanged) return { kind: "success", text: "It already starts then. Nothing changed and no emails went out." };
+  if (outcome?.unchanged) return { kind: "success", text: "It already starts then. Nothing changed and nobody was told." };
   if (!outcome || !outcome.unsent) return { kind: "success", text: `${saved}${queuedText(outcome)}` };
   return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the table know the new date.${queuedText(outcome)}` };
 }
@@ -45,7 +46,7 @@ export function publishedNotice(outcome: EmailOutcome & { changed: number }): No
   }
   if (outcome.changed === 0) return { kind: "success", text: "Tables published. No one's table changed." };
   if (outcome.sent === 0) return { kind: "success", text: `Tables published.${queuedText(outcome)}` };
-  return { kind: "success", text: `Tables published. ${people(outcome.sent)} emailed.${queuedText(outcome)}` };
+  return { kind: "success", text: `Tables published. ${people(outcome.sent)} told.${queuedText(outcome)}` };
 }
 
 /** After a rotation date and its suppers were deleted. */

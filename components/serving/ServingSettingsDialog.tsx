@@ -273,9 +273,9 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
           </div>
 
           <div className="space-y-2">
-            <Label className="text-base">Reminder email days</Label>
+            <Label className="text-base">Reminder days</Label>
             <Segmented
-              label="Reminder email days"
+              label="Reminder days"
               multiple
               options={DAY_OPTIONS}
               value={reminderDays}
@@ -285,7 +285,7 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
 
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor={hourId} className="text-base">
-              Reminder email time
+              Reminder time
             </Label>
             <Select
               items={SEND_HOUR_OPTIONS}
@@ -296,7 +296,7 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
                 setSendHourChosen(true);
               }}
             >
-              <SelectTrigger id={hourId} className="h-12 text-base" aria-label="Reminder email time">
+              <SelectTrigger id={hourId} className="h-12 text-base" aria-label="Reminder time">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

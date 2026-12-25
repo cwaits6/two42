@@ -47,6 +47,8 @@ const STARTING: NoticeChoices = {
   push_answers: true,
   email_answers: false,
   push_announcements: true,
+  push_serving: true,
+  push_supper_club: true,
   email_group_announcements: true,
   email_announcements: true,
   email_supper_club: true,

@@ -22,6 +22,7 @@ jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("@/services", () => ({
   backend: {
     servingTeam: jest.fn(),
+    servingTeamNote: jest.fn(),
     servingTeams: jest.fn(),
     servingSignUp: jest.fn(),
     servingCancel: jest.fn(),
@@ -42,6 +43,7 @@ const permissionTeams = jest.mocked(backend.servingPermissionTeams);
 const roster = jest.mocked(backend.servingTeamRoster);
 const setMember = jest.mocked(backend.servingSetMember);
 const teamChat = jest.mocked(backend.teamChat);
+const teamNote = jest.mocked(backend.servingTeamNote);
 
 const TODAY = "2026-11-04";
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -122,6 +124,46 @@ beforeEach(() => {
   });
   setMember.mockResolvedValue({ ok: true, message: "Removed Noah Sampleton from Serving Team." });
   teamChat.mockResolvedValue(null);
+  teamNote.mockResolvedValue(null);
+});
+
+describe("the note to the team", () => {
+  const LONG = `We need two more people.\n\n${"Please look at the last Sundays of the month. ".repeat(12)}`.trim();
+
+  it("shows the whole note with its sender and date above the dates, and reads it for the viewer's group", async () => {
+    teamNote.mockResolvedValue({ heading: "Note from Zoe Mockingham", sentOn: "2026-11-02", note: LONG });
+    await renderTeam();
+    expect(await screen.findByText("Note from Zoe Mockingham")).toBeTruthy();
+    expect(screen.getByText("Sent Mon, Nov 2")).toBeTruthy();
+    const body = screen.getByText(LONG);
+    expect(body.props.numberOfLines).toBeUndefined();
+    expect(teamNote).toHaveBeenCalledWith(viewer, expect.objectContaining({ groupId: "g1" }), "t1");
+  });
+
+  it("shows no note card when the server gives none", async () => {
+    await renderTeam();
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    expect(screen.queryByTestId("team-note")).toBeNull();
+    expect(screen.queryByTestId("team-note-failed")).toBeNull();
+  });
+
+  it("says so when the note can't be read, keeps the dates, and reads it again on Try again", async () => {
+    teamNote.mockRejectedValueOnce(new Error("offline"));
+    await renderTeam();
+    expect(await screen.findByText("Couldn’t load the note to the team. Try again.")).toBeTruthy();
+    expect(screen.getByLabelText("Sign up for Sun, Nov 22")).toBeTruthy();
+    teamNote.mockResolvedValue({ heading: "Note to the team", sentOn: "2026-11-02", note: "Thanks" });
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("Note to the team")).toBeTruthy();
+  });
+
+  it("shows no note while sign-ups are off", async () => {
+    teamNote.mockResolvedValue({ heading: "Note to the team", sentOn: "2026-11-02", note: "Thanks" });
+    readTeam.mockResolvedValue(read({ settings: null, dates: [], signups: [] }));
+    await renderTeam();
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    expect(screen.queryByText("Note to the team")).toBeNull();
+  });
 });
 
 describe("a team's schedule", () => {
@@ -286,11 +328,11 @@ describe("a team's chat", () => {
 });
 
 describe("a team's tools for whoever runs it", () => {
-  it("gives a member no Team settings and no Email the team, and the team's members to read only", async () => {
+  it("gives a member no Team settings and no Ask the team, and the team's members to read only", async () => {
     await renderTeam();
     expect(await screen.findByText("Serving Team")).toBeTruthy();
     expect(screen.queryByText("Team settings")).toBeNull();
-    expect(screen.queryByText("Email the team")).toBeNull();
+    expect(screen.queryByText("Ask the team")).toBeNull();
     expect(screen.getByText("Team members")).toBeTruthy();
     expect(await screen.findByLabelText("Noah Sampleton")).toBeTruthy();
     expect(screen.getAllByLabelText(/^(Zoe|Noah) /).map((row) => row.props.accessibilityLabel)).toEqual(["Zoe Mockingham, Team lead", "Noah Sampleton"]);
@@ -317,11 +359,11 @@ describe("a team's tools for whoever runs it", () => {
     await waitFor(() => expect(readTeams).toHaveBeenCalledTimes(2));
   });
 
-  it("gives a team lead Email the team, Team settings and the roster, with Remove only for people who aren't leads", async () => {
+  it("gives a team lead Ask the team, Team settings and the roster, with Remove only for people who aren't leads", async () => {
     readTeam.mockResolvedValue(read({ membership: { is_leader: true } }));
     await renderTeam();
     expect(await screen.findByText("Team members")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Email the team"));
+    await fireEvent.press(screen.getByText("Ask the team"));
     expect(readTeams).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/serving/email", params: { teamId: "t1" } });
     await fireEvent.press(screen.getByText("Team settings"));
@@ -332,7 +374,7 @@ describe("a team's tools for whoever runs it", () => {
     expect(screen.getByText("Put someone on a date")).toBeTruthy();
   });
 
-  it("says every date is covered and keeps Email the team from opening", async () => {
+  it("says every date is covered and keeps Ask the team from opening", async () => {
     readTeam.mockResolvedValue(
       read({
         membership: { is_leader: true },
@@ -346,7 +388,7 @@ describe("a team's tools for whoever runs it", () => {
     );
     await renderTeam();
     expect(await screen.findByText("Every date is covered.")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Email the team"));
+    await fireEvent.press(screen.getByText("Ask the team"));
     expect(mockPush).not.toHaveBeenCalled();
   });
 
@@ -355,7 +397,7 @@ describe("a team's tools for whoever runs it", () => {
     await renderTeam(["teams"]);
     expect(await screen.findByText("Signing up is off for this team. Turn it on in Team settings.")).toBeTruthy();
     expect(screen.getByText("Team settings")).toBeTruthy();
-    expect(screen.queryByText("Email the team")).toBeNull();
+    expect(screen.queryByText("Ask the team")).toBeNull();
   });
 
   it("leaves the prayer team's roster to a leader or its lead", async () => {

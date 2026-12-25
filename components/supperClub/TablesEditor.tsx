@@ -298,7 +298,7 @@ export function TablesEditor({
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-lg text-muted-foreground">
-              Seat each party at a table with room. Nobody else moves, and only that table gets an email when you publish.
+              Seat each party at a table with room. Nobody else moves, and only that table is told when you publish.
             </p>
             <ul className="divide-y divide-border rounded-xl border border-border">
               {waiting.map(({ dateId, party }) => {
@@ -537,8 +537,8 @@ export function TablesEditor({
         title={published ? "Publish these changes?" : "Publish tables?"}
         description={
           published
-            ? "Each person whose table or host changed gets one email. Nobody else does."
-            : "Each person sees their own table and gets one email with their suppers, dates and host."
+            ? "Each person whose table or host changed is told once. Nobody else is."
+            : "Each person sees their own table and is told their suppers, dates and host, once."
         }
         confirmLabel={published ? "Publish changes" : "Publish tables"}
         pendingLabel="Publishing…"

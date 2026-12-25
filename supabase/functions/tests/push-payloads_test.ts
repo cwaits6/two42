@@ -11,6 +11,8 @@ import { invitationPush } from "../_shared/event-invitations.ts";
 import { eventPushNotice } from "../_shared/event-reminders.ts";
 import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
+import { servingPushNotice } from "../_shared/serving-push.ts";
+import { supperPushNotice } from "../_shared/supper-push.ts";
 import type { PushData } from "../_shared/expo-push.ts";
 // Resolves only while routing.ts imports nothing; if it gains an import, move PushPayload to a file of its own.
 import type { PushPayload } from "../../../mobile/src/push/routing.ts";
@@ -26,7 +28,9 @@ true satisfies Same<PushData, PushPayload>;
 type Drifted =
   | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string; messageId?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
-  | { kind: "message"; conversationId: string; seq: string; ciphertext?: string };
+  | { kind: "message"; conversationId: string; seq: number; ciphertext?: string }
+  | { kind: "serving"; groupId: string; teamId: string }
+  | { kind: "supper_club"; groupId: number };
 // @ts-expect-error Drifted is not the sender's format
 true satisfies Same<PushData, Drifted>;
 
@@ -165,5 +169,20 @@ Deno.test("a message carries the example message payload", () => {
     "ann",
     example.ciphertext,
   );
+  assertEquals<unknown>(notice.data, example);
+});
+
+Deno.test("a serving notice carries the example serving payload", () => {
+  const example = payloads.serving;
+  const notice = servingPushNotice(
+    { profileId: "ann", groupId: example.groupId, teamId: example.teamId, teamName: "Greeters" },
+    "You're serving on Sunday, November 8, 2026.",
+  );
+  assertEquals<unknown>(notice.data, example);
+});
+
+Deno.test("a Supper club notice carries the example supper_club payload", () => {
+  const example = payloads.supper_club;
+  const notice = supperPushNotice("ann", example.groupId, { title: "Supper tomorrow", body: "Saturday, January 9." });
   assertEquals<unknown>(notice.data, example);
 });

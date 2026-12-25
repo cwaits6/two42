@@ -44,10 +44,10 @@ describe("the rotation page", () => {
     expect(page.subtitle).toBe("Tables published · Same table, hosts take turns");
     expect(page.actions).toEqual({ openSignUps: false, tables: "View tables", edit: true, end: true, startNext: false, delete: false });
     expect(page.moveDescription).toBe(
-      "Each table's supper on this date moves too, unless its host already moved it. The people at those tables get an email.",
+      "Each table's supper on this date moves too, unless its host already moved it. The people at those tables are told.",
     );
     expect(page.deleteDescription).toBe(
-      "Each table's supper on this date is deleted too. The people at those tables get an email saying it's off.",
+      "Each table's supper on this date is deleted too. The people at those tables are told it's off.",
     );
     // Proposing dates again would replace the published suppers' dates.
     expect(page.proposed).toEqual([]);

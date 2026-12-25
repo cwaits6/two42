@@ -75,7 +75,7 @@ function respond(status: number, body: unknown) {
 const sent = { sent: 3, unsent: false };
 const DRAFT = { version: 1 as const, seed: 3, tables: [] };
 
-describe("the writes that email the tables go through the web app", () => {
+describe("the writes that tell the tables go through the web app", () => {
   it("moves a date with the member's token and the web's notice", async () => {
     const fetchMock = respond(200, sent);
     const { client, calls } = fake();
@@ -88,7 +88,7 @@ describe("the writes that email the tables go through the web app", () => {
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({ startsAt: "2027-01-09T23:00:00.000Z" });
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token");
-    // Never a direct write, which would skip the email.
+    // Never a direct write, which would tell nobody.
     expect(calls).toEqual([]);
   });
 
@@ -120,7 +120,7 @@ describe("the writes that email the tables go through the web app", () => {
     const fetchMock = respond(200, { sent: 1, unsent: true });
     await expect(supperDateDelete(fake().client, "d1")).resolves.toEqual({
       ok: true,
-      notice: { kind: "warning", text: "Date deleted. Some emails didn't go out. Let the tables know their supper is off." },
+      notice: { kind: "warning", text: "Date deleted. Some people weren't told. Let the tables know their supper is off." },
     });
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/supper-club\/rotation-dates\/d1$/);
     expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
@@ -130,7 +130,7 @@ describe("the writes that email the tables go through the web app", () => {
     const fetchMock = respond(200, { changed: 4, ...sent });
     await expect(supperPublish(fake().client, "r1", DRAFT)).resolves.toEqual({
       ok: true,
-      notice: { kind: "success", text: "Tables published. 3 people were emailed." },
+      notice: { kind: "success", text: "Tables published. 3 people were told." },
     });
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/supper-club\/rotations\/r1\/publish$/);
     respond(400, { error: "Check the tables and try again." });

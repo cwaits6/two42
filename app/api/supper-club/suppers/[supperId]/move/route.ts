@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { emailOutcome } from "@/lib/supperClub/emailOutcome";
+import { answerThenFollowUp } from "@/lib/supperClub/followUp";
 import { notifySuppersMoved } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
 import { SUPPER_HAPPENED, supperClubRefusal, instantFrom, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
+
+export const maxDuration = 60;
 
 /**
  * Moves one supper. Row security lets its host or anyone who manages the group's Supper club;
@@ -60,10 +63,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ sup
 
   try {
     return NextResponse.json(
-      emailOutcome(await notifySuppersMoved(orgId, [{ supperId, oldStartsAt: before.starts_at }], user.id)),
+      emailOutcome(
+        answerThenFollowUp(await notifySuppersMoved(orgId, [{ supperId, oldStartsAt: before.starts_at }], user.id), (err) =>
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/suppers/[supperId]/move", step: "follow-up" }),
+    ),
+      ),
     );
   } catch (err) {
-    logError("Failed to email a moved supper", err, { route: "/api/supper-club/suppers/[supperId]/move" });
+    logError("Failed to tell the table about a moved supper", err, { route: "/api/supper-club/suppers/[supperId]/move" });
     return NextResponse.json(emailOutcome(null));
   }
 }
