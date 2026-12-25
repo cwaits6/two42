@@ -126,6 +126,10 @@ jobs:
       - name: macOS job path rules
         run: scripts/paths-changed.test.sh
 
+      # When the bot commits a rebuilt MLS library to a Renovate pull request.
+      - name: Library commit rules
+        run: scripts/library-stale.test.sh
+
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
         env:

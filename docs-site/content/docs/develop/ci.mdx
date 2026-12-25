@@ -8,6 +8,10 @@ sources:
   - "scripts/ci/hold-watch/*.mjs"
   - "scripts/ci/expo-versions-prepare.mjs"
   - "scripts/ci/expo-versions-pr.mjs"
+  - "mobile/scripts/library-stale.sh"
+  - "mobile/scripts/library-stale.test.sh"
+  - "scripts/ci/phone-library-version.mjs"
+  - "scripts/ci/commit-generated-files.mjs"
 ---
 
 The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tree/main/.github/workflows). To run a check yourself before pushing, see [Local workflow](/docs/develop/local-workflow).
@@ -41,11 +45,42 @@ Every workflow with a required check starts on every pull request, whatever it c
 
 "Unit tests" also fails when `renovate.json5` holds a version back and no watcher in `scripts/ci/hold-watch/holds.mjs` names that hold with the same range. See [Held-back versions and their watchers](#held-back-versions-and-their-watchers).
 
+"Edge function unit tests" also fails while the edge functions' `libphonenumber-js` version, in `supabase/functions/_shared/phone.ts` and `deno.lock`, differs from the version the web app's `package-lock.json` resolves. The rule is `scripts/ci/phone-library-version.mjs`.
+
 "PR closes its tickets" is skipped for pull requests opened by bots (Renovate and the release PR), and "Docs freshness" for the release PR. "MLS crate tests" and "MLS library for Android" are skipped unless the encryption library's files change.
 
 The macOS jobs are not required. GitHub's macOS runners are often short, so the nightly full simulator run on `main` is what catches a simulator failure. Fix one that ran and failed before merging.
 
 Playwright boundaries always starts, then decides by the changed paths whether to run the specs; when it does not, it skips them and passes.
+
+## What GitHub redoes on a Renovate pull request
+
+Renovate changes a version but cannot run the project's tools, so the files the project makes from that version go out of date. On a pull request that Renovate opened from a branch in this repository, GitHub makes those files again, and the release bot commits them to the pull request's branch when they are out of date. The checks start again on the bot's commit. A pull request with nothing out of date gets no commit.
+
+| Files | Out of date when | What the bot commits |
+| --- | --- | --- |
+| The encryption library's license list, `mobile/modules/two42-mls/rust/licenses.json` | the list written from the pull request's dependencies differs from the committed one | the new list |
+| The edge functions' `libphonenumber-js`, `supabase/functions/_shared/phone.ts` and `deno.lock` | their version differs from the version `package-lock.json` resolves | `phone.ts` on the web app's version, and `deno.lock` with that version's entries and none of the old version's |
+| The built encryption library: the files under the module's `ios/Frameworks/` and `android/src/main/jniLibs/`, and `checksums.txt` | the pull request changes the Rust crate's source or dependencies, and its head is not already the bot's library commit | the iPhone and Android files built from that head, with their hashes, in one commit |
+
+The edge functions always follow the web app's version; the bot never changes `package.json` or `package-lock.json`. Until the bot's commit lands, "MLS crate tests" fails on an old license list and "Edge function unit tests" fails on a version difference, so Renovate does not merge that head.
+
+Two builds of the same source differ today, so hashes do not decide whether the library is out of date. The rule is `mobile/scripts/library-stale.sh`, and `mobile/scripts/library-stale.test.sh` checks it. Every new head is built and committed again, whoever pushed it: a Renovate rebase, a person's push, or the bot's own commit of the license list or the phone number files. The bot's library commit is the one head that starts no further commit.
+
+The bot commits nothing, and the run's summary says why, in these cases:
+
+- The iPhone build or the Android build of the head failed or did not run. No check fails because the committed library is old; the pull request waits for the maintainer, who rebuilds as [the module's README](https://github.com/cwaits6/two42/blob/main/mobile/modules/two42-mls/README.md) describes.
+- The head moved after the work started. GitHub does the work again on the new head.
+- The job was handed a file that is not one of those in the table. The run fails.
+
+The jobs that install, build or run anything from the pull request have read-only access and no secret. A separate job holds the bot's key. It runs only `scripts/ci/commit-generated-files.mjs`, from the base branch and not from the pull request, so a change to that script takes effect once it is on `main`.
+
+A person still does these by hand:
+
+- On a pull request a person opened, all three: run `node mobile/scripts/licenses/rust.js`, name the web app's version in `phone.ts` and refresh `deno.lock`, and rebuild the library.
+- Merge every phone app update, the encryption library's included. Renovate merges none of them, and no pull request with a library commit merges by itself.
+
+The web `libphonenumber-js` update merges like other web updates, once the checks pass on the bot's commit.
 
 ## Jobs that run only when a change can affect them
 

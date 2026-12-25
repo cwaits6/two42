@@ -147,6 +147,17 @@ The app build never compiles Rust. After a change under `rust/`:
    Replace `ios/Frameworks/` and `android/src/main/jniLibs/` with the copies
    in those folders, run `./write-checksums.sh` and commit the result.
 
+On a pull request that Renovate opened, GitHub does two of these and the
+release bot commits the result to the pull request's branch: the license list
+from step 1, when it is stale, and step 3, when the pull request changes
+`rust/` and both the iOS and the Android build of its head succeeded. The
+library commit holds both platforms' files and a `checksums.txt` written from
+them. If a build failed or did not run, there is no library commit and no
+failing check for it: do steps 2 and 3 by hand. A person merges every one of
+these pull requests. On a pull request a person opened, all three steps are
+by hand. The rule for when the library is committed is
+`mobile/scripts/library-stale.sh`.
+
 ### Interop vectors, fuzzing and dependency checks
 
 The "MLS crate tests" job runs these besides the scenarios; each fails the job.

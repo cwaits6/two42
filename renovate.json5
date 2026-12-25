@@ -13,8 +13,10 @@
   // (https://github.com/npm/cli/issues/9800). npm 11 is also what Node 26
   // ships to CI. To lift: delete this constraint and the npm rule below.
   "constraints": { "npm": "^11" },
-  // The pgtap job commits regenerated types to Renovate branches as the App
-  // bot; an unlisted author makes Renovate treat the branch as hand-edited.
+  // CI commits to Renovate branches as the App bot: regenerated types, the
+  // encryption library's license list and built library, and the edge
+  // functions' libphonenumber-js version. An unlisted author makes Renovate
+  // treat the branch as hand-edited and stop rebasing it.
   "gitIgnoredAuthors": ["269082166+cwaits6-release-bot[bot]@users.noreply.github.com"],
   "packageRules": [
     // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
@@ -183,8 +185,10 @@
     // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
     // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
     //
-    // The app ships a built copy of this library, so its PR also needs the
-    // library rebuilt and licenses.json regenerated (mobile/modules/two42-mls/README.md).
+    // The app ships a built copy of this library. CI commits the regenerated
+    // licenses.json and the rebuilt library to this PR
+    // (mobile/modules/two42-mls/README.md); a person still merges it, because
+    // the mobile/** rule above turns automerge off.
     {
       "description": "Phone app: the encryption library's Rust crates in their own PR",
       "matchFileNames": ["mobile/modules/two42-mls/**"],
@@ -203,11 +207,10 @@
       "allowedVersions": "<0.38.0"
     },
     {
-      "description": "Web libphonenumber-js in its own PR for a person: supabase/functions/_shared/phone.ts and deno.lock must move to the same version",
+      "description": "Web libphonenumber-js in its own PR: CI moves supabase/functions/_shared/phone.ts and deno.lock to the same version",
       "matchFileNames": ["package.json"],
       "matchPackageNames": ["libphonenumber-js"],
-      "groupName": "libphonenumber-js",
-      "automerge": false
+      "groupName": "libphonenumber-js"
     }
   ]
 }

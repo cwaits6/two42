@@ -82,6 +82,16 @@ expect true mobile-mls-binaries.yml NOTICES mobile/scripts/licenses/rust.js
 expect true mobile-mls-binaries.yml NOTICES mobile/scripts/licenses/notices.js
 expect false mobile-mls-binaries.yml NOTICES mobile/scripts/licenses/generate.js
 
+# What makes the committed library out of date: the crate, never a build
+# script or a built file.
+expect true mobile-mls-binaries.yml LIBRARY "$MLS/rust/Cargo.lock"
+expect true mobile-mls-binaries.yml LIBRARY "$MLS/rust/Cargo.toml"
+expect true mobile-mls-binaries.yml LIBRARY "$MLS/rust/src/lib.rs"
+expect false mobile-mls-binaries.yml LIBRARY "$MLS/build-ios.sh"
+expect false mobile-mls-binaries.yml LIBRARY "$MLS/checksums.txt"
+expect false mobile-mls-binaries.yml LIBRARY "$MLS/ios/Frameworks/Two42MlsCore.xcframework/Info.plist"
+expect false mobile-mls-binaries.yml LIBRARY mobile/package-lock.json
+
 # A change that could not be listed runs the job.
 got=$("$HERE/paths-changed.sh" "$tmp/no-such-list" "mobile/*")
 if [ "$got" = true ]; then
