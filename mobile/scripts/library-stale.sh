@@ -12,8 +12,9 @@
 # CHANGED_FILE lists the paths the pull request changes and HEAD_FILES_FILE
 # the paths its head commit changes, one per line from the repository root.
 # Prints true or false, then the reason on a second line. A list that could
-# not be made prints false: unlike paths-changed.sh, which runs a job when
-# unsure, nothing is committed when unsure. A path git wrote in quotes counts
+# not be made, or a head commit whose author could not be read, prints false:
+# unlike paths-changed.sh, which runs a job when unsure, nothing is committed
+# when unsure. A path git wrote in quotes counts
 # as no match for the same reason.
 # Usage: LIBRARY_PATHS=... library-stale.sh CHANGED_FILE HEAD_AUTHOR_EMAIL HEAD_FILES_FILE BOT_EMAIL
 set -euo pipefail
@@ -46,6 +47,10 @@ grep -v '^"' "$changed" >"$tmp" || true
 # shellcheck disable=SC2086 # the list is patterns separated by spaces
 if [ "$(set -f; "$HERE/paths-changed.sh" "$tmp" $LIBRARY_PATHS)" != true ]; then
   answer false "The pull request does not change the encryption library's source or dependencies."
+fi
+
+if [ -z "$author" ]; then
+  answer false "The head commit's author could not be read."
 fi
 
 if [ "$author" != "$bot" ]; then

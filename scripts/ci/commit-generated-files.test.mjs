@@ -47,7 +47,7 @@ function putLibrary({ ios = true, android = true } = {}) {
  * A stand-in for the GitHub API over one repository whose head holds `head`,
  * a map of path → text. Records every request and every write.
  */
-function fakeApi({ head = {}, pull = {}, moveRefTo = null } = {}) {
+function fakeApi({ head = {}, pull = {}, moveRefTo = null, refuseRef = false, storeBlobAs = null, truncated = false } = {}) {
   const state = {
     calls: [],
     writes: [],
@@ -94,11 +94,11 @@ function fakeApi({ head = {}, pull = {}, moveRefTo = null } = {}) {
     if (init.method === "GET" && path === `git/commits/${HEAD}`) return json(200, { tree: { sha: root } });
     if (init.method === "GET" && path.startsWith("git/trees/")) {
       const [sha, recursive] = path.slice("git/trees/".length).split("?");
-      return json(200, { tree: recursive ? flatten(sha) : trees.get(sha), truncated: false });
+      return json(200, { tree: recursive ? flatten(sha) : trees.get(sha), truncated: Boolean(recursive) && truncated });
     }
     if (init.method === "GET" && path === "/users/release-bot%5Bbot%5D") return json(200, { id: 4242 });
     if (init.method === "POST" && path === "git/blobs") {
-      return json(201, { sha: blobId(Buffer.from(body.content, "base64")) });
+      return json(201, { sha: storeBlobAs ?? blobId(Buffer.from(body.content, "base64")) });
     }
     if (init.method === "POST" && path === "git/trees") return json(201, { sha: "newtree" });
     if (init.method === "POST" && path === "git/commits") return json(201, { sha: "b".repeat(40) });
@@ -107,6 +107,7 @@ function fakeApi({ head = {}, pull = {}, moveRefTo = null } = {}) {
         state.pull = { ...state.pull, head: { ...state.pull.head, sha: moveRefTo } };
         return json(422, { message: "Update is not a fast forward" });
       }
+      if (refuseRef) return json(422, { message: "Reference update failed" });
       if (body.force !== false) return json(500, {});
       state.ref = body.sha;
       return json(200, {});
@@ -294,6 +295,67 @@ describe("when the bot commits nothing", () => {
   });
 });
 
+describe("when the commit cannot be trusted", () => {
+  it("fails when the branch refuses the commit and the head has not moved", async () => {
+    put(LICENSES, "new");
+    const { state, fetchImpl } = fakeApi({ head: { [LICENSES]: "old" }, refuseRef: true });
+    await expect(run(env("licenses"), fetchImpl)).rejects.toThrow("PATCH git/refs/heads/renovate/thing answered 422");
+    expect(state.ref).toBe(HEAD);
+  });
+
+  it("fails, and leaves the branch alone, when the stored file is not the one sent", async () => {
+    put(LICENSES, "new");
+    const { state, fetchImpl } = fakeApi({ head: { [LICENSES]: "old" }, storeBlobAs: "d".repeat(40) });
+    await expect(run(env("licenses"), fetchImpl)).rejects.toThrow(`the blob stored for ${LICENSES} is not the file that was sent`);
+    expect(state.ref).toBe(HEAD);
+    expect(state.calls.filter((call) => call.startsWith("PATCH") || call === "POST git/commits")).toEqual([]);
+  });
+
+  it("fails without a write when a library folder's listing is cut short, since a deletion could be missed", async () => {
+    putLibrary();
+    const { state, fetchImpl } = fakeApi({
+      head: { [`${MODULE}/${FRAMEWORK}/ios-x86/libtwo42_mls_core.a`]: "gone" },
+      truncated: true,
+    });
+    await expect(run(env("library"), fetchImpl)).rejects.toThrow(`the listing of ${MODULE}/ios/Frameworks/ is not complete`);
+    expect(state.writes).toEqual([]);
+  });
+});
+
+describe("run as a command", () => {
+  const SCRIPT = fileURLToPath(new URL("./commit-generated-files.mjs", import.meta.url));
+  const command = (extra) => {
+    const summary = join(dir, "..", `summary-${process.pid}-${Date.now()}`);
+    try {
+      const result = spawnSync(process.execPath, [SCRIPT], {
+        env: { PATH: process.env.PATH, ...env("licenses"), GITHUB_STEP_SUMMARY: summary, ...extra },
+        encoding: "utf8",
+      });
+      return { ...result, summary: readFileSync(summary, "utf8") };
+    } finally {
+      rmSync(summary, { force: true });
+    }
+  };
+
+  it("fails the run and writes the summary when a file is refused", () => {
+    put(LICENSES, "new");
+    put(".github/workflows/test.yml", "on: push");
+    const result = command({});
+    expect(result.status).toBe(1);
+    expect(result.summary).toContain("### Bot commit: licenses");
+    expect(result.summary).toContain("Committed nothing: not a file of this set: .github/workflows/test.yml.");
+    expect(result.stdout).toContain("Committed nothing:");
+  });
+
+  it("fails the run and writes the summary when the work throws", () => {
+    // FILES_DIR is not a folder, which is an error of the run and not a refused file.
+    const result = command({ FILES_DIR: join(dir, "no-such-folder") });
+    expect(result.status).toBe(1);
+    expect(result.summary).toContain("### Bot commit: licenses");
+    expect(result.summary).toContain("Committed nothing:");
+  });
+});
+
 describe("files the bot refuses", () => {
   async function refused(set) {
     const { state, fetchImpl } = fakeApi();
@@ -323,10 +385,15 @@ describe("files the bot refuses", () => {
   });
 
   it("refuses a symbolic link", async () => {
-    put("elsewhere", "new");
-    mkdirSync(join(dir, dirname(LICENSES)), { recursive: true });
-    symlinkSync(join(dir, "elsewhere"), join(dir, LICENSES));
-    await refused("licenses");
+    const outside = mkdtempSync(join(tmpdir(), "outside-"));
+    try {
+      writeFileSync(join(outside, "elsewhere"), "new");
+      mkdirSync(join(dir, dirname(LICENSES)), { recursive: true });
+      symlinkSync(join(outside, "elsewhere"), join(dir, LICENSES));
+      expect(await refused("licenses")).toContain(`Committed nothing: ${LICENSES} is not a regular file.`);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("refuses a library file outside the two library folders", async () => {

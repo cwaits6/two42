@@ -73,7 +73,18 @@ describe("the jobs that commit", () => {
     expect(step.env.HEAD_SHA).toBe("${{ github.event.pull_request.head.sha }}");
     expect(step.env.HEAD_REF).toBe("${{ github.event.pull_request.head.ref }}");
     expect(step.env.PR_NUMBER).toBe("${{ github.event.pull_request.number }}");
-    expect(["licenses", "phone", "library"]).toContain(step.env.SET);
+  });
+
+  it.each([
+    ["mobile-mls-binaries.yml", "commit-notices", "licenses", "needs.notices.outputs.stale == 'true'"],
+    ["supabase.yml", "commit-phone-library", "phone", "needs.deno-test.outputs.phone-fix == 'true'"],
+    ["mobile-mls-binaries.yml", "commit-library", "library", "needs.changes.outputs.library == 'true'"],
+  ])("%s:%s commits its own set, and only when there are files to commit", (file, id, set, last) => {
+    const { job: j } = job(file, id);
+    expect(j.steps.find((s) => s.env?.GH_TOKEN).env.SET).toBe(set);
+    const clauses = j.if.split("&&").map((clause) => clause.trim());
+    expect(clauses[0]).toBe("!cancelled()");
+    expect(clauses.at(-1)).toBe(last);
   });
 
   it("commits the library only when both builds of the head succeeded, and never fails for a build", () => {
@@ -123,7 +134,7 @@ describe("the jobs that make the files", () => {
     const match = steps.find((s) => s.name === "Phone number library versions match");
     expect(match.if).toBeUndefined();
     expect(match.env.MATCH).toBe("${{ steps.phone.outputs.match }}");
-    expect(match.run).toContain("exit 1");
+    expect(match.run).toMatch(/^if \[ "\$MATCH" != true \]; then\n(?:.*\n)*? *exit 1\nfi\n?$/);
     // After the upload, so a Renovate head stays red until the bot's commit.
     expect(names.indexOf(match.name)).toBeGreaterThan(names.indexOf("Upload the moved phone number files for the Renovate branch"));
     expect(names.indexOf(match.name)).toBeLessThan(names.indexOf("Type-check shared edge function modules"));
@@ -133,9 +144,43 @@ describe("the jobs that make the files", () => {
     const { steps } = job("supabase.yml", "deno-test").job;
     const fix = steps.find((s) => s.id === "phone-fix");
     expect(fix.if).toBe("env.RENOVATE_PR == 'true' && steps.phone.outputs.match == 'false'");
+    expect(job("supabase.yml", "deno-test").job.env.RENOVATE_PR.replace(/\s+/g, " ").trim()).toBe(
+      "${{ github.event_name == 'pull_request'" +
+        " && github.event.pull_request.user.login == 'renovate[bot]'" +
+        " && github.event.pull_request.head.repo.full_name == github.repository }}",
+    );
     for (const step of steps) {
       if (step !== fix) expect(step.run ?? "").not.toContain("--frozen=false");
     }
+  });
+
+  it("uploads the moved phone number files only after they pass the version check", () => {
+    const { steps } = job("supabase.yml", "deno-test").job;
+    const lines = steps.find((s) => s.id === "phone-fix").run.split("\n").map((line) => line.trim());
+    const check = lines.indexOf("node scripts/ci/phone-library-version.mjs --check");
+    const deno = lines.flatMap((line, at) => (line.startsWith("deno ") ? [at] : []));
+    const copies = lines.flatMap((line, at) => (line.startsWith("cp ") ? [at] : []));
+    expect(deno).toHaveLength(3);
+    expect(copies).toHaveLength(2);
+    expect(check).toBeGreaterThan(Math.max(...deno));
+    expect(check).toBeLessThan(Math.min(...copies));
+    expect(check).toBeLessThan(lines.indexOf('echo "made=true" >> "$GITHUB_OUTPUT"'));
+    expect(job("supabase.yml", "deno-test").job.outputs["phone-fix"]).toBe("${{ steps.phone-fix.outputs.made }}");
+    const upload = steps.find((s) => s.name === "Upload the moved phone number files for the Renovate branch");
+    expect(upload.if).toBe("steps.phone-fix.outputs.made == 'true'");
+  });
+
+  it("asks the library rule about the pull request's head commit, not the merge commit it checked out", () => {
+    const { job: j } = job("mobile-mls-binaries.yml", "changes");
+    expect(j.outputs.library).toBe("${{ steps.library.outputs.stale }}");
+    const step = j.steps.find((s) => s.id === "library");
+    expect(step.env.HEAD_SHA).toBe("${{ github.event.pull_request.head.sha }}");
+    expect(step.run).toContain('author=$(git log -1 --format=%ae "$HEAD_SHA" || true)');
+    expect(step.run).toContain('git diff --name-only --no-renames "$HEAD_SHA^" "$HEAD_SHA" >"$RUNNER_TEMP/head-paths"');
+    expect(step.run).toContain(
+      'mobile/scripts/library-stale.sh "$RUNNER_TEMP/changed-paths" "$author" "$RUNNER_TEMP/head-paths" "$BOT_EMAIL" >"$RUNNER_TEMP/library-stale"',
+    );
+    expect(step.run).toContain('echo "stale=$(sed -n 1p "$RUNNER_TEMP/library-stale")" >>"$GITHUB_OUTPUT"');
   });
 });
 

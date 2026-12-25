@@ -96,6 +96,14 @@ else
   echo "FAILED: should be false when the bot's head commit could not be listed, but it is $got"
   failures=$((failures + 1))
 fi
+printf '%s\n' "$MLS/rust/Cargo.lock" >"$tmp/head"
+got=$("$HERE/library-stale.sh" "$tmp/changed" "" "$tmp/head" "$BOT")
+if [ "$(echo "$got" | sed -n 1p)" = false ] && [ "$(echo "$got" | sed -n 2p)" = "The head commit's author could not be read." ]; then
+  echo "ok: false when the head commit's author could not be read"
+else
+  echo "FAILED: should be false, with its reason, when the head commit's author could not be read, but it is $got"
+  failures=$((failures + 1))
+fi
 
 reason=$("$HERE/library-stale.sh" "$tmp/changed" "$RENOVATE" "$tmp/head" "$BOT" | sed -n 2p)
 if [ -n "$reason" ]; then

@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   EDGE_LOCK,
@@ -172,6 +174,17 @@ describe("the command", () => {
     expect(main("--check", root, {}, out)).toBe(1);
     put(files("1.13.19", "1.13.19", "1.13.19"));
     expect(main("--check", root, {}, out)).toBe(0);
+  });
+
+  it("--check run as a command exits 1 on a difference and 0 on a match", () => {
+    const script = fileURLToPath(new URL("./phone-library-version.mjs", import.meta.url));
+    const check = () => spawnSync(process.execPath, [script, "--check"], { cwd: root, encoding: "utf8" });
+    put(files("1.13.20", "1.13.19", "1.13.19"));
+    expect(check().status).toBe(1);
+    put(files("1.13.19", "1.13.19", "1.13.19"));
+    expect(check().status).toBe(0);
+    rmSync(join(root, WEB_LOCK));
+    expect(check().status).toBe(1);
   });
 
   it("--write moves the edge functions and never writes the web app's lock file", () => {
