@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { memberDatesByPerson, type MemberDates, type MemberDatesRow } from "@/lib/directory/memberSince";
 import { logError } from "@/lib/log";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 
 const NONE: Record<string, MemberDates> = {};
 
@@ -34,7 +35,9 @@ export function useGroupDates(groupId: string | null): {
     if (!groupId) return;
     let cancelled = false;
     void (async () => {
-      const { data, error } = await supabase.rpc("group_member_dates", { _group_id: groupId });
+      const { data, error } = await fetchAll((from, to) =>
+        supabase.rpc("group_member_dates", { _group_id: groupId }).order("profile_id").range(from, to),
+      );
       if (cancelled) return;
       if (error) {
         logError("group dates load error", error, { step: "group_member_dates" });

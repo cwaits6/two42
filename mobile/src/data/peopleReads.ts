@@ -257,7 +257,9 @@ export async function readMemberAdmin(client: SupabaseClient, viewer: Viewer, gr
 
 /** The group's dates from group_member_dates(), which leaves out what this viewer may not read. */
 export async function readGroupDates(client: SupabaseClient, groupId: string): Promise<Record<string, MemberDates>> {
-  const { data, error } = await client.rpc("group_member_dates", { _group_id: groupId });
+  const { data, error } = await fetchAll((from, to) =>
+    client.rpc("group_member_dates", { _group_id: groupId }).order("profile_id").range(from, to),
+  );
   if (error) fail("Group dates read failed", error, "/g/[groupId]/directory", "group_member_dates");
   return memberDatesByPerson((data ?? []) as MemberDatesRow[]);
 }

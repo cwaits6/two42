@@ -177,7 +177,8 @@ describe("Member since reads", () => {
       p1: { since: { year: 2015, month: 9, day: null }, origin: "set", changedBy: "p2", joined: { year: 2026, month: 10 } },
       p3: { since: null, origin: null, changedBy: null, joined: null },
     });
-    expect(statements).toEqual([expect.objectContaining({ op: "rpc", table: "group_member_dates", values: { _group_id: "g1" } })]);
+    expect(statements[0]).toMatchObject({ op: "rpc", table: "group_member_dates", values: { _group_id: "g1" } });
+    expect(has(statements[0], "order", "profile_id")).toBe(true);
   });
 
   it("reads the viewer's own dates by group, null where there is none", async () => {

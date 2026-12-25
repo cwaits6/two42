@@ -161,7 +161,11 @@ describe("demo Member since", () => {
     const ann = admin.memberships.find((m) => admin.noAccount.includes(m.profileId))!;
     const held = (await backend.groupDates(viewer, GROUP_B))[ann.profileId];
     expect(held).toMatchObject({ origin: "filled", changedBy: null, joined: null });
-    expect(held.since?.day).not.toBeNull();
+    const [year, month, day] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" })
+      .format(new Date())
+      .split("-")
+      .map(Number);
+    expect(held.since).toEqual({ year, month, day });
     await backend.removeGroupMember(viewer, GROUP_B, ann.id);
     expect((await backend.groupDates(viewer, GROUP_B))[ann.profileId]).toBeUndefined();
   });

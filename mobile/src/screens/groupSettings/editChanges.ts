@@ -10,6 +10,8 @@ export type EditMemberChanges = {
   details: WithoutAccountDraft | null;
   /** Set only when the date differs from what is saved; a null date clears it. */
   memberSince: { date: MemberSince | null } | null;
+  /** The date was typed in but does not make a date yet; Save shows its error. */
+  unfinishedDate: boolean;
 };
 
 /** What Save writes: only what differs from what is saved. */
@@ -29,15 +31,17 @@ export function editChanges(input: {
     !!details &&
     !!saved &&
     (Object.keys(details) as (keyof WithoutAccountDraft)[]).some((field) => details[field].trim() !== saved[field].trim());
+  const unfinishedDate = !!since && date === null && Object.values(since.parts).some((part) => part.trim() !== "");
   return {
     role: draftRole !== role ? draftRole : null,
     add: [...draftLabels].filter((id) => !applied.includes(id)),
     remove: applied.filter((id) => !draftLabels.has(id)),
     details: detailsChanged ? details : null,
-    memberSince: since && !sameMemberSince(since.saved, date) ? { date } : null,
+    memberSince: since && !unfinishedDate && !sameMemberSince(since.saved, date) ? { date } : null,
+    unfinishedDate,
   };
 }
 
 export function hasChanges(changes: EditMemberChanges): boolean {
-  return changes.role !== null || changes.add.length > 0 || changes.remove.length > 0 || changes.details !== null || changes.memberSince !== null;
+  return changes.role !== null || changes.add.length > 0 || changes.remove.length > 0 || changes.details !== null || changes.memberSince !== null || changes.unfinishedDate;
 }

@@ -94,7 +94,7 @@ export function memberSinceErrors(parts: MemberSinceParts, today: string): Membe
   if (!yearValid) return { year: MONTH_YEAR_NEEDED };
 
   const day = dayText ? whole(dayText) : null;
-  if (dayText && (day === null || day < 1 || day > new Date(year, month, 0).getDate())) {
+  if (dayText && (day === null || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate())) {
     return { day: DAY_NOT_IN_MONTH };
   }
 

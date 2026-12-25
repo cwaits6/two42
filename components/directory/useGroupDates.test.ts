@@ -17,7 +17,15 @@ const row = (profile_id: string, since_year: number | null) => ({
 });
 type Answer = { data: unknown[] | null; error: { code: string } | null };
 let answers: Record<string, Answer | Promise<Answer>>;
-const rpc = vi.fn(async (_name: string, args: { _group_id: string }) => answers[args._group_id]);
+// Answers one page of the group's rows, so the hook's paged read ends on an empty one.
+const rpc = vi.fn((_name: string, args: { _group_id: string }) => ({
+  order: () => ({
+    range: async (from: number, to: number) => {
+      const answer = await answers[args._group_id];
+      return { ...answer, data: answer.data?.slice(from, to + 1) ?? null };
+    },
+  }),
+}));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
 vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
 
@@ -108,7 +116,8 @@ it("keeps the dates it has while a reload is on its way, and says they are not t
 it("reads again on reload", async () => {
   await show("g1");
   answers.g1 = { data: [row("ava", 2014)], error: null };
+  rpc.mockClear();
   await act(async () => probe.seen!.reload());
-  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenCalled();
   expect(probe.seen!.dates.ava.since?.year).toBe(2014);
 });

@@ -96,9 +96,10 @@ describe("directoryOpenPath", () => {
     expect(directoryOpenPath(key, at)).toBe(path);
   });
 
-  it("carries no scope for a person opened from a group's roster on Groups, whatever group is shown", () => {
+  it("carries the scope from a roster on Groups only when its group is the one shown", () => {
     expect(directoryOpenPath("person:p1:c", oneGroup)).toBe("/g/a/directory/person/p1?from=c");
-    expect(directoryOpenPath("person:p1:b", { ...oneGroup, membersView: true })).toBe("/g/a/directory/person/p1?from=b");
+    expect(directoryOpenPath("person:p1:b", { ...oneGroup, membersView: true })).toBe("/g/a/directory/person/p1?from=b&scope=b");
+    expect(directoryOpenPath("person:p1:b", allMine)).toBe("/g/a/directory/person/p1?from=b");
   });
 
   it("opens a roster by its own path", () => {
@@ -110,11 +111,12 @@ describe("paneDates", () => {
   const dates = { p1: { since: { year: 2015, month: 9, day: null }, origin: null, changedBy: null, joined: null } };
 
   it("shows the person's dates in the group the directory is on", () => {
-    expect(paneDates(dates, "p1", undefined)).toBe(dates.p1);
-    expect(paneDates(dates, "p2", undefined)).toBeUndefined();
+    expect(paneDates(dates, "p1", undefined, "b")).toBe(dates.p1);
+    expect(paneDates(dates, "p2", undefined, "b")).toBeUndefined();
   });
 
-  it("shows none for a person opened from a roster on Groups", () => {
-    expect(paneDates(dates, "p1", "c")).toBeUndefined();
+  it("shows them from a roster on Groups only when its group is the one shown", () => {
+    expect(paneDates(dates, "p1", "b", "b")).toBe(dates.p1);
+    expect(paneDates(dates, "p1", "c", "b")).toBeUndefined();
   });
 });

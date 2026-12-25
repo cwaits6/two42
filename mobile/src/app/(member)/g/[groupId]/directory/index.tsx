@@ -366,7 +366,7 @@ export default function Directory() {
                     household={householdOf(directory, openPerson)}
                     viewerId={viewer.userId}
                     controls={controls}
-                    dates={paneDates(groupDates.dates, openPerson.id, openFrom)}
+                    dates={paneDates(groupDates.dates, openPerson.id, openFrom, scopedGroupId)}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
                       group: groups.find((g) => g.groupId === (openFrom ?? contactGroupId)) ?? null,

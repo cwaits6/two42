@@ -6,7 +6,7 @@ import { GROUP_B } from "./fixtures/personas";
 // Ruth's Member since in Group B is Sep 12 2015, set by Zoe, who leads the
 // group. Caleb has a date there too and hides his details. Isaac and Leo are
 // members of Group B; Leo is in Group C as well. The hooks write the two dates
-// and hide Caleb, then delete the dates and list him again.
+// and hide Caleb, then put back the rows that were there and list him again.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
@@ -32,17 +32,34 @@ const SET_SQL = `
   update public.profiles set is_unlisted = true where id = '${CALEB}';
 `;
 
-function runSql(sql: string) {
-  execFileSync(
+function runSql(sql: string): string {
+  return execFileSync(
     "docker",
     ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
-      "-v", "ON_ERROR_STOP=1", "-q", "-c", sql],
-    { stdio: ["ignore", "ignore", "inherit"] },
-  );
+      "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A", "-c", sql],
+    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" },
+  ).trim();
 }
 
-test.beforeAll(() => runSql(SET_SQL));
-test.afterAll(() => runSql(CLEAR_SQL));
+// The two rows as they were, as JSON, to put back afterwards.
+let before: string | null = null;
+
+test.beforeAll(() => {
+  before = runSql(`
+    select coalesce(json_agg(s), '[]') from public.group_member_since s
+      join public.group_members gm on gm.id = s.group_member_id
+      where gm.group_id = '${GROUP_B}' and gm.profile_id in ('${RUTH}', '${CALEB}');
+  `);
+  runSql(SET_SQL);
+});
+test.afterAll(() => {
+  if (before === null) return;
+  runSql(`
+    ${CLEAR_SQL}
+    insert into public.group_member_since
+      select * from json_populate_recordset(null::public.group_member_since, $rows$${before}$rows$);
+  `);
+});
 
 type DatesRow = {
   profile_id: string;
@@ -70,7 +87,15 @@ async function openEntry(page: Page, name: string) {
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
-const scopeControl = (page: Page) => page.getByRole("combobox", { name: "Show people from" });
+/** Opens Ruth and waits for the date, so the group's dates are on the page before checking for an absence. */
+async function waitForDates(page: Page) {
+  await openEntry(page, RUTH_NAME);
+  await expect(page.getByRole("main").getByText("Member since Sep 2015", { exact: true })).toBeVisible();
+  const back = page.getByRole("button", { name: "Back to the list" });
+  if (await back.isVisible()) await back.click();
+}
+
+const scopeControl =(page: Page) => page.getByRole("combobox", { name: "Show people from" });
 
 for (const width of [390, 1280]) {
   test.describe(`at ${width}`, () => {
@@ -97,6 +122,7 @@ for (const width of [390, 1280]) {
       test("sees no date for someone who hides their details", async ({ page }) => {
         const answers = datesAnswers(page);
         await page.goto(`/g/${GROUP_B}/directory`);
+        await waitForDates(page);
         await openEntry(page, CALEB_NAME);
         await expect(page.getByRole("main").getByText(/Member since|Joined two42/)).toHaveCount(0);
         const rows = await answers();
@@ -143,6 +169,7 @@ for (const width of [390, 1280]) {
 
       test("sees no date for someone who hides their details", async ({ page }) => {
         await page.goto(`/g/${GROUP_B}/directory`);
+        await waitForDates(page);
         await openEntry(page, CALEB_NAME);
         await expect(page.getByRole("main").getByText(/Member since|Joined two42/)).toHaveCount(0);
       });

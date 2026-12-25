@@ -154,7 +154,7 @@ describe("Edit member", () => {
       saved,
       details: { ...saved, lastName: "Lee " },
     });
-    expect(changes).toEqual({ role: null, add: ["l3"], remove: ["l1"], details: null, memberSince: null });
+    expect(changes).toEqual({ role: null, add: ["l3"], remove: ["l1"], details: null, memberSince: null, unfinishedDate: false });
     expect(hasChanges(changes)).toBe(true);
   });
 
@@ -181,6 +181,9 @@ describe("Edit member's Member since", () => {
     expect(hasChanges(editChanges({ ...base, since: { saved: sep2015, parts: { month: "9", day: "", year: "2015" } } }))).toBe(false);
     expect(hasChanges(editChanges({ ...base, since: { saved: null, parts: { month: "", day: "", year: "" } } }))).toBe(false);
     expect(editChanges({ ...base, since: null }).memberSince).toBeNull();
+    const started = editChanges({ ...base, since: { saved: null, parts: { month: "", day: "", year: "2015" } } });
+    expect(started.memberSince).toBeNull();
+    expect(hasChanges(started)).toBe(true);
   });
 
   it("sends a new date, a day added, and a cleared date", () => {
