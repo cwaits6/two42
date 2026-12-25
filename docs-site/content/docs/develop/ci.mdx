@@ -65,7 +65,7 @@ Renovate changes a version but cannot run the project's tools, so the files the 
 
 The edge functions always follow the web app's version; the bot never changes `package.json` or `package-lock.json`. Until the bot's commit lands, "MLS crate tests" fails on an old license list and "Edge function unit tests" fails on a version difference, so Renovate does not merge that head.
 
-Two builds of the same source differ today, so hashes do not decide whether the library is out of date. The rule is `mobile/scripts/library-stale.sh`, and `mobile/scripts/library-stale.test.sh` checks it. Every new head is built and committed again, whoever pushed it: a Renovate rebase, a person's push, or the bot's own commit of the license list or the phone number files. The bot's library commit is the one head that starts no further commit.
+Two builds of the same source differ today, so hashes do not decide whether the library is out of date. The rule is `mobile/scripts/library-stale.sh`, and `mobile/scripts/library-stale.test.sh` checks it. Every new head is built and committed again, whoever pushed it: a Renovate rebase, a person's push, or the bot's own commit of the license list or the phone number files. The bot's library commit is the one head that starts no further commit. When the rule cannot read the pull request's paths, or the head commit's author or paths, no library is committed.
 
 The bot commits nothing, and the run's summary says why, in these cases:
 
