@@ -1,0 +1,15 @@
+{"name":"openmls_sqlite_storage","vers":"0.1.0-pre.1","deps":[{"name":"rusqlite","req":"^0.32","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.1.0","deps":[{"name":"rusqlite","req":"^0.32","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.1.1-rc.1","deps":[{"name":"rusqlite","req":"^0.32","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.1.1","deps":[{"name":"rusqlite","req":"^0.32","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.2.0","deps":[{"name":"rusqlite","req":"^0.32","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.3.0-rc.1","deps":[{"name":"rusqlite","req":"^0.37","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.3.0-rc.2","deps":[{"name":"rusqlite","req":"^0.37","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.3.0-rc.3","deps":[{"name":"rusqlite","req":"^0.37","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.3.0-rc.4","deps":[{"name":"rusqlite","req":"^0.37","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.3.0","deps":[{"name":"rusqlite","req":"^0.37","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.4.0-rc.1","deps":[{"name":"rusqlite","req":"^0.41","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.4.0-rc.2","deps":[{"name":"rusqlite","req":"^0.41","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.4.0-rc.3","deps":[{"name":"rusqlite","req":"^0.41","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.4.0-rc.4","deps":[{"name":"rusqlite","req":"^0.41","kind":"normal"}],"yanked":false}
+{"name":"openmls_sqlite_storage","vers":"0.4.0","deps":[{"name":"rusqlite","req":"^0.41","kind":"normal"}],"yanked":false}

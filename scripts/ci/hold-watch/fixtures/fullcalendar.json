@@ -1,0 +1,122 @@
+{
+  "@fullcalendar/core": {
+    "name": "@fullcalendar/core",
+    "dist-tags": {
+      "latest": "7.2.0"
+    },
+    "versions": {
+      "7.1.5": {
+        "name": "@fullcalendar/core",
+        "version": "7.1.5"
+      },
+      "7.2.0": {
+        "name": "@fullcalendar/core",
+        "version": "7.2.0"
+      },
+      "7.0.0-rc.3": {
+        "name": "@fullcalendar/core",
+        "version": "7.0.0-rc.3"
+      }
+    }
+  },
+  "@fullcalendar/daygrid": {
+    "name": "@fullcalendar/daygrid",
+    "dist-tags": {
+      "latest": "6.1.22"
+    },
+    "versions": {
+      "6.1.21": {
+        "name": "@fullcalendar/daygrid",
+        "version": "6.1.21"
+      },
+      "6.1.22": {
+        "name": "@fullcalendar/daygrid",
+        "version": "6.1.22"
+      },
+      "7.0.0-beta.6": {
+        "name": "@fullcalendar/daygrid",
+        "version": "7.0.0-beta.6"
+      }
+    }
+  },
+  "@fullcalendar/interaction": {
+    "name": "@fullcalendar/interaction",
+    "dist-tags": {
+      "latest": "6.1.22"
+    },
+    "versions": {
+      "6.1.21": {
+        "name": "@fullcalendar/interaction",
+        "version": "6.1.21"
+      },
+      "6.1.22": {
+        "name": "@fullcalendar/interaction",
+        "version": "6.1.22"
+      },
+      "7.0.0-beta.6": {
+        "name": "@fullcalendar/interaction",
+        "version": "7.0.0-beta.6"
+      }
+    }
+  },
+  "@fullcalendar/luxon3": {
+    "name": "@fullcalendar/luxon3",
+    "dist-tags": {
+      "latest": "6.1.22"
+    },
+    "versions": {
+      "6.1.21": {
+        "name": "@fullcalendar/luxon3",
+        "version": "6.1.21"
+      },
+      "6.1.22": {
+        "name": "@fullcalendar/luxon3",
+        "version": "6.1.22"
+      },
+      "7.0.0-beta.6": {
+        "name": "@fullcalendar/luxon3",
+        "version": "7.0.0-beta.6"
+      }
+    }
+  },
+  "@fullcalendar/react": {
+    "name": "@fullcalendar/react",
+    "dist-tags": {
+      "latest": "7.2.0"
+    },
+    "versions": {
+      "7.1.5": {
+        "name": "@fullcalendar/react",
+        "version": "7.1.5"
+      },
+      "7.2.0": {
+        "name": "@fullcalendar/react",
+        "version": "7.2.0"
+      },
+      "7.0.0-rc.3": {
+        "name": "@fullcalendar/react",
+        "version": "7.0.0-rc.3"
+      }
+    }
+  },
+  "@fullcalendar/timegrid": {
+    "name": "@fullcalendar/timegrid",
+    "dist-tags": {
+      "latest": "6.1.22"
+    },
+    "versions": {
+      "6.1.21": {
+        "name": "@fullcalendar/timegrid",
+        "version": "6.1.21"
+      },
+      "6.1.22": {
+        "name": "@fullcalendar/timegrid",
+        "version": "6.1.22"
+      },
+      "7.0.0-beta.6": {
+        "name": "@fullcalendar/timegrid",
+        "version": "7.0.0-beta.6"
+      }
+    }
+  }
+}

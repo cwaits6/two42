@@ -1,0 +1,43 @@
+{
+  "name": "eslint-plugin-react",
+  "dist-tags": {
+    "latest": "7.37.5"
+  },
+  "versions": {
+    "7.37.2": {
+      "name": "eslint-plugin-react",
+      "version": "7.37.2",
+      "peerDependencies": {
+        "eslint": "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7"
+      }
+    },
+    "7.37.3": {
+      "name": "eslint-plugin-react",
+      "version": "7.37.3",
+      "peerDependencies": {
+        "eslint": "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7"
+      }
+    },
+    "7.37.4": {
+      "name": "eslint-plugin-react",
+      "version": "7.37.4",
+      "peerDependencies": {
+        "eslint": "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7"
+      }
+    },
+    "7.37.5": {
+      "name": "eslint-plugin-react",
+      "version": "7.37.5",
+      "peerDependencies": {
+        "eslint": "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7"
+      }
+    },
+    "7.8.0-rc.0": {
+      "name": "eslint-plugin-react",
+      "version": "7.8.0-rc.0",
+      "peerDependencies": {
+        "eslint": "^3.0.0 || ^4.0.0"
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "eslint",
+  "dist-tags": {
+    "latest": "10.17.0"
+  },
+  "versions": {
+    "10.15.0": {
+      "name": "eslint",
+      "version": "10.15.0"
+    },
+    "10.16.0": {
+      "name": "eslint",
+      "version": "10.16.0"
+    },
+    "10.17.0": {
+      "name": "eslint",
+      "version": "10.17.0"
+    },
+    "10.0.0-rc.2": {
+      "name": "eslint",
+      "version": "10.0.0-rc.2"
+    },
+    "9.39.5": {
+      "name": "eslint",
+      "version": "9.39.5"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+name: Watch held-back versions
+
+# renovate.json5 holds some versions back until something else is ready. Each
+# hold has a watcher in scripts/ci/hold-watch/holds.mjs; this runs them and
+# opens one issue for a hold when its reason is gone. It changes no file and
+# no version. A watcher whose hold has left renovate.json5 does nothing.
+#
+# The two probe jobs install or build versions newer than the project uses,
+# which Renovate's minimum release age has not yet passed. They get read
+# access and no secret. Only open-issues can write an issue, and it runs
+# nothing but scripts/ci/hold-watch/run.mjs.
+
+on:
+  schedule:
+    - cron: '0 8 * * 1' # Mondays 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      hold:
+        description: The hold to check
+        type: choice
+        default: all
+        options:
+          - all
+          - npm-12-guard
+          - fullcalendar-v7-guard
+          - node-runtime-guard
+          - eslint-10-guard
+          - typescript-7-guard
+          - otel-3-guard
+          - rusqlite-guard
+
+# A run by hand and the Monday run must not both open the same issue.
+concurrency:
+  group: hold-watch
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  probe-npm:
+    name: Probe the newest npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.probe.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Is the npm hold in this run?
+        id: select
+        env:
+          HOLD: ${{ inputs.hold }}
+        run: node scripts/ci/hold-watch/probe-npm.mjs --selected >> "$GITHUB_OUTPUT"
+
+      - name: Run a lockfile-only install with the newest npm
+        id: probe
+        if: steps.select.outputs.watch == 'true'
+        run: node scripts/ci/hold-watch/probe-npm.mjs
+
+  probe-otel:
+    name: Build with the newest OpenTelemetry family
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.probe.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Is the OpenTelemetry hold in this run?
+        id: select
+        env:
+          HOLD: ${{ inputs.hold }}
+        run: node scripts/ci/hold-watch/probe-otel.mjs --selected >> "$GITHUB_OUTPUT"
+
+      - if: steps.select.outputs.watch == 'true'
+        run: npm ci
+
+      - name: Build the committed versions, then the newest family
+        id: probe
+        if: steps.select.outputs.watch == 'true'
+        run: node scripts/ci/hold-watch/probe-otel.mjs
+
+  open-issues:
+    name: Check each hold and open issues
+    needs: [probe-npm, probe-otel]
+    # A failed probe must not stop the watchers that need no probe.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Run the watchers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HOLD: ${{ inputs.hold }}
+          NPM_PROBE: ${{ needs.probe-npm.outputs.result }}
+          OTEL_PROBE: ${{ needs.probe-otel.outputs.result }}
+        run: node scripts/ci/hold-watch/run.mjs
