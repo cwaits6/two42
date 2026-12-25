@@ -51,6 +51,7 @@ sources:
   - "app/g/[groupId]/calendar/[id]/_components/HostMessages.tsx"
   - "lib/events/questions.ts"
   - "lib/events/spots.ts"
+  - "lib/events/repeatEvery.ts"
   - "app/g/[groupId]/calendar/[id]/_components/WaitingList.tsx"
   - "app/g/[groupId]/calendar/[id]/_components/AnswerNotices.tsx"
   - "app/g/[groupId]/calendar/[id]/_components/NotesAndAnswers.tsx"
@@ -116,7 +117,7 @@ Fields marked \* are required: **Title** and **Start time**. Editing an event as
 - The invitation goes to every member of the group who has an account and isn't pending, other leaders and co-hosts included. It doesn't go to you. Someone who joins the group after it has started going out gets none.
 - It goes to a person's phone first, and by email when it can't reach their phone. Each person's **Push** and **Email** switches for **New events** in [Settings](/docs/use/settings#choose-your-notifications) decide which they can get. The group's **Send event reminders** and the event's **Send a reminder** don't stop it.
 - A repeating event sends one invitation for the whole event. It shows the first date.
-- It names the event, the group, the date and time, the location, the reply-by date and how the event repeats. It doesn't say who added the event or who else was told, and it leaves out the online meeting's link and passcode.
+- It names the event, the group, the date and time, the location, the reply-by date and how the event repeats It doesn't say who added the event or who else was told, and it leaves out the online meeting's link and passcode.
 - When the event asks for RSVPs, the email has **Going**, **Maybe** and **Can't go**. Otherwise it has **View event**. A member without an account gets no invitation; the people of their household who get one read that the person is invited too.
 - You aren't told who got it or how many did.
 
@@ -200,8 +201,18 @@ On the event's page, members see the adult and kid totals and their own househol
 
 Turn on **Repeats**, then choose:
 
+- **Every**: how many days, weeks, months or years pass between two dates. Type a whole number from 1 to 12. It starts at 1, which repeats every day, week, month or year. Any other entry shows "Enter a number from 1 to 12." and the event isn't saved.
 - **How often**: **Daily**, **Weekly**, **Monthly** or **Yearly**.
 - **Ends**: **Never**, **After a number of times** (2 to 999, entered in **Number of times**), or **On a date** (entered in **Repeat until**). The field for the end you choose is required.
+
+A line under **Every** and **How often** says the result, such as "Repeats weekly" or "Repeats every 2 weeks". With **Every** at 2 and **How often** at **Weekly**, the event is on every other week: a week it skips is not a date of the event, so no view lists it and it has no answers and no reminder.
+
+- The first date is the start you entered. Each date keeps the same time of day, also when the clocks change.
+- **After a number of times** counts dates of the event: every 2 weeks, 4 times, is 4 dates over 6 weeks.
+- **On a date** ends the event on that date. A date of the event that falls on it is the last one.
+- A monthly or yearly event that starts on the 29th, 30th or 31st is on the last day of a shorter month.
+
+**Every** is on the form that adds an event. The form that edits an event doesn't show the repeat settings, and saving it keeps how the event repeats.
 
 Members can answer each date, or [every date at once](/docs/use/calendar#answer-every-date-at-once). An answer for every date counts on each date, dates the event gains later included, and goes on the waiting list of a date that is full. If you set a spot limit later, people already going to every date keep their spots on the dates the event has.
 
@@ -220,7 +231,7 @@ Under **Calendar subscriptions**, an event uses the group's settings from **Grou
 **Send a reminder** sends two messages before a date of the event:
 
 - **An event reminder** to the members who answered **Going** or **Maybe** for that date.
-- **A request to answer** to the group's members who haven't answered, when **Ask for RSVPs** is on and the event happens once or repeats less often than every week. When a person without an account hasn't answered, the members of their household in the group are told instead.
+- **A request to answer** to the group's members who haven't answered, when **Ask for RSVPs** is on and the event happens once or repeats less often than every week: every 2 weeks or more, every 8 days or more, monthly or yearly. An event that repeats every week, or every 7 days or fewer, asks nobody. When a person without an account hasn't answered, the members of their household in the group are told instead.
 
 It offers **1 day before**, **2 days before**, **1 week before** or **No reminder**, which sends neither. It starts on the group's **Default for new events**.
 
@@ -453,6 +464,7 @@ Deleting a date saved for **This date only** deletes just that date. Deleting an
 The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit, cancel, restore and delete events there too, and hosts work on their own events:
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs**, **Chat for this event** and **Tell the group** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
+- With **Repeats** on, **Every** is a row with a number field at its right, directly above **How often**. The line that says the result, such as "Repeats every 2 weeks", is under the two rows.
 - **Location** suggests addresses as you type, as on the web. Tap a suggestion to fill in its full address, which you can then change. What is in the field is what saves, so you can type "Room 242" and ignore the list. If suggestions aren't available, the field still takes what you type, and saving doesn't wait for them. Saving the event itself needs a network connection.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).

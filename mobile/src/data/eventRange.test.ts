@@ -72,6 +72,21 @@ const to = new Date("2026-12-06T05:00:00Z");
 const starts = (events: Event[]) => events.map((e) => `${e.id} ${e.start_time}`);
 
 describe("occurrencesBetween", () => {
+  it("lists an event set to every 2 weeks on every other week, at the same hour across the clock change", () => {
+    // Sundays at 10:00 AM in New York from Oct 25; the clocks go back on Nov 1.
+    const fortnight = row({ id: "f1", start_time: "2026-10-25T14:00:00Z", recurrence_frequency: "weekly", recurrence_interval: 2, recurrence_end_mode: "never" });
+    expect(starts(occurrencesBetween([fortnight], ZONE, from, to))).toEqual([
+      "f1 2026-11-08T15:00:00.000Z",
+      "f1 2026-11-22T15:00:00.000Z",
+    ]);
+  });
+
+  it("lists an event set to every 3 months once in every third month", () => {
+    const quarterly = row({ id: "q1", start_time: "2026-10-25T14:00:00Z", recurrence_frequency: "monthly", recurrence_interval: 3, recurrence_end_mode: "never" });
+    const found = occurrencesBetween([quarterly], ZONE, new Date("2026-10-01T04:00:00Z"), new Date("2027-08-01T04:00:00Z"));
+    expect(found.map((e) => e.start_time.slice(0, 10))).toEqual(["2026-10-25", "2027-01-25", "2027-04-25", "2027-07-25"]);
+  });
+
   it("lists a long-running series' dates in the range, with cancelled and edited dates applied", () => {
     expect(starts(occurrencesBetween([series, cancelled, moved, oneOff], ZONE, from, to))).toEqual([
       "s1 2026-11-04T00:00:00.000Z",

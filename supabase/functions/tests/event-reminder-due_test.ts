@@ -269,6 +269,28 @@ Deno.test("a single event is recorded under its own id and local day", () => {
   }]);
 });
 
+Deno.test("an event set to every 2 weeks is due before each of its dates, and in no week it skips", () => {
+  // Tuesdays at 7:00 PM local from Oct 27, across the clock change of Nov 1.
+  const series = weekly("s", "2026-10-28T00:00:00.000Z", { recurrence_interval: 2 });
+  const seen: string[] = [];
+  for (let day = at("2026-10-20T15:00:00Z"); day < at("2026-12-10T15:00:00Z"); day = new Date(day.getTime() + DAY)) {
+    for (const date of due([series], day)) {
+      assertEquals([date.remind, date.ask], [true, true]);
+      seen.push(`${date.occurrenceDate} ${new Date(date.startIso).toLocaleTimeString("en-US", { timeZone: CHICAGO, hour: "numeric", minute: "2-digit" })}`);
+    }
+  }
+  assertEquals(seen, ["2026-10-27 7:00 PM", "2026-11-10 7:00 PM", "2026-11-24 7:00 PM", "2026-12-08 7:00 PM"]);
+});
+
+Deno.test("an event set to every 3 months is due once in every third month", () => {
+  const series = row("s", "2026-10-28T00:00:00.000Z", { recurrence_frequency: "monthly", recurrence_interval: 3, recurrence_end_mode: "never" });
+  const seen: string[] = [];
+  for (let day = at("2026-10-20T15:00:00Z"); day < at("2027-08-01T15:00:00Z"); day = new Date(day.getTime() + DAY)) {
+    for (const date of due([series], day)) seen.push(date.occurrenceDate);
+  }
+  assertEquals(seen, ["2026-10-27", "2027-01-27", "2027-04-27", "2027-07-27"]);
+});
+
 // ── Requests to answer ──────────────────────────────────────────────────────
 
 Deno.test("single events and events less often than weekly ask; daily and weekly ones do not", () => {
@@ -285,6 +307,14 @@ Deno.test("with no reply-by date the request is due with the reminder", () => {
   assertEquals(kinds([row("e", plus(FIRING, 3 * HOUR), { is_rsvp_enabled: false })]), [[true, false]]);
   assertEquals(kinds([row("e", plus(FIRING, 3 * HOUR), { reminder_days_before: 0 })]), []);
   assertEquals(kinds([weekly("s", plus(FIRING, 3 * HOUR))]), [[true, false]]);
+});
+
+Deno.test("an event set to every 2 weeks asks, and a weekly one with the number 1 does not", () => {
+  assertEquals(kinds([weekly("s", plus(FIRING, 3 * HOUR), { recurrence_interval: 2 })]), [[true, true]]);
+  assertEquals(kinds([weekly("s", plus(FIRING, 3 * HOUR), { recurrence_interval: 1 })]), [[true, false]]);
+  assertEquals(kinds([weekly("s", plus(FIRING, 3 * HOUR), { recurrence_interval: 2, is_rsvp_enabled: false })]), [[true, false]]);
+  // A firing in the week it skips finds nothing to send.
+  assertEquals(kinds([weekly("s", plus(FIRING, 3 * HOUR - 7 * DAY), { recurrence_interval: 2 })]), []);
 });
 
 Deno.test("with a reply-by date the request counts back from it, and the reminder from the start", () => {

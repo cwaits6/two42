@@ -407,6 +407,17 @@ describe("EditEventForm on every date of a repeating event", () => {
     expect(section!.coHosts).toEqual([{ id: "u3" }]);
   });
 
+  it("leaves how the event repeats alone when the time is changed on an event set to every 2 weeks", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container, submit } = await mount({ ...series, recurrence_interval: 2 } as Event);
+    await act(async () => type(container.querySelector<HTMLInputElement>("#start_time")!, "2027-03-17T18:00"));
+    await submit();
+    const row = update.mock.calls[0][0] as Record<string, unknown>;
+    expect(row).toMatchObject({ start_time: "2027-03-04T00:00:00.000Z" });
+    expect(row).not.toHaveProperty("recurrence_interval");
+    expect(row).not.toHaveProperty("recurrence_frequency");
+  });
+
   it("writes no time when only the title is changed", async () => {
     search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
     const { submit } = await mount(series);

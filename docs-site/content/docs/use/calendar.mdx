@@ -219,7 +219,7 @@ A host can add a note. The whole note shows on the event's page, such as "Note f
 Before a date, two42 sends one of two messages:
 
 - **An event reminder**, to everyone who answered **Going** or **Maybe** for that date, an answer for every date included.
-- **A request to answer**, "Are you going?", to members of the group who haven't answered. It goes only for an event that asks for RSVPs and happens once, or repeats less often than every week. A weekly or daily event asks nobody.
+- **A request to answer**, "Are you going?", to members of the group who haven't answered. It goes only for an event that asks for RSVPs and happens once, or repeats less often than every week. An event that repeats every week, or every 7 days or fewer, asks nobody. One that repeats every 2 weeks or more, or every 8 days or more, asks.
 
 If you answered **Can't go**, you get neither. If you're on the waiting list, you have answered, so nobody asks you and you get no event reminder.
 
@@ -332,6 +332,8 @@ Fill in the event and select **Save event**. Fields marked \* are required: **Ti
 
 Turn on **Repeats**, then choose **How often** (**Daily**, **Weekly**, **Monthly** or **Yearly**) and when it **Ends**: **Never**, **After a number of times**, or **On a date**.
 
+**Every** sets how many days, weeks, months or years pass between two dates: a whole number from 1 to 12, starting at 1. With 2 and **Weekly**, the line under it reads "Repeats every 2 weeks" and the event is on every other week. See [Make it repeat](/docs/administer/events#make-it-repeat).
+
 ### Edit, cancel or delete an event
 
 Leaders, members with **Manage calendar** and the event's hosts see **Edit event** on its page. A co-host can edit and cancel the event but not delete it. See [Co-hosts](/docs/administer/events#co-hosts).
@@ -347,6 +349,7 @@ To change a repeating event, open the date and select **Edit event**. Under **Re
 Notifications about events come to the phone once its notifications are on. While the phone's notifications are off, a card on **Notifications** offers to turn them on: "Get a reminder before your group’s events, before you serve and before a supper, a note when your group posts an announcement, and each new message." Once the phone has refused them, it says "Turn on notifications for two42 in your phone’s Settings to hear about events, serving, suppers, announcements and messages." Tapping a notification about an event opens the event. One about serving opens the team's page, and one about Supper club opens the **Supper club** page; see [Serving notices](/docs/use/serving#serving-notices) and [Supper club notices](/docs/use/supper-club#supper-club-notices).
 
 - Reply with **Going**, **Maybe** or **Can't go** in **List** or on the event's page, which lists **Who's coming**, or shows only the numbers when a host has hidden the names.
+- A repeating event's page says how it repeats under the time, such as "Repeats weekly" or "Repeats every 2 weeks".
 - On a repeating event, **Every date** in **List** and on the event's page has **Going to every date** and **Can’t go to every date**, as [on the web](#answer-every-date-at-once).
 - On the event's page, **Who is this reply for?** answers for the people of your household in the group, as [on the web](#reply-for-your-household). You can unchoose yourself, and an answer shows as chosen only when everyone chosen has it.
 - When the event asks who else is coming or about childcare, set the numbers and tap **Save**, as [on the web](#say-who-else-is-coming). **Change answer** opens them again.

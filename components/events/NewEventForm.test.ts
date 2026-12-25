@@ -429,6 +429,90 @@ describe("NewEventForm spots and reply-by date", () => {
   });
 });
 
+describe("NewEventForm repeat every", () => {
+  const pick = (label: string) =>
+    act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  const line = () => mounted!.container.querySelector('[data-testid="repeats-line"]')?.textContent ?? null;
+  const ERROR = "Enter a number from 1 to 12.";
+
+  it("shows only while Repeats is on, starts at 1 and sits before How often with no step buttons", async () => {
+    const { input } = await mount();
+    expect(input("recurrence_interval")).toBeNull();
+    await act(async () => input("is_recurring").click());
+    const every = input("recurrence_interval");
+    expect(every.value).toBe("1");
+    expect(every.type).toBe("text");
+    expect(every.getAttribute("inputmode")).toBe("numeric");
+    expect(mounted!.container.querySelector('label[for="recurrence_interval"]')!.textContent).toBe("Every");
+    const cell = every.parentElement!;
+    expect(cell.querySelector("button")).toBeNull();
+    const howOften = mounted!.container.querySelector('label[for="recurrence_frequency"]')!;
+    expect(cell.compareDocumentPosition(howOften) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cell.parentElement).toBe(howOften.parentElement!.parentElement);
+  });
+
+  it("says the result in words, and follows the number and How often", async () => {
+    const { input, type } = await mount();
+    await act(async () => input("is_recurring").click());
+    expect(line()).toBe("Repeats weekly");
+    await type("recurrence_interval", "2");
+    expect(line()).toBe("Repeats every 2 weeks");
+    await pick("Monthly");
+    expect(line()).toBe("Repeats every 2 months");
+    await type("recurrence_interval", "1");
+    expect(line()).toBe("Repeats monthly");
+  });
+
+  it.each(["", "0", "13", "1.5"])("marks and moves to %j, hides the line and does not save", async (typed) => {
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await act(async () => input("is_recurring").click());
+    await type("recurrence_interval", typed);
+    await submit();
+    expect(insert).not.toHaveBeenCalled();
+    const every = input("recurrence_interval");
+    expect(every.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(every.getAttribute("aria-describedby")!)!.textContent).toBe(ERROR);
+    expect(document.activeElement).toBe(every);
+    expect(line()).toBeNull();
+    await type("recurrence_interval", "2");
+    expect(mounted!.container.textContent).not.toContain(ERROR);
+    expect(line()).toBe("Repeats every 2 weeks");
+  });
+
+  it("saves the chosen number", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await act(async () => input("is_recurring").click());
+    await type("recurrence_interval", "2");
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ recurrence_frequency: "weekly", recurrence_interval: 2 });
+  });
+
+  it("saves 1 when the number is left alone", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await act(async () => input("is_recurring").click());
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ recurrence_frequency: "weekly", recurrence_interval: 1 });
+  });
+
+  it("saves a one-time event when Repeats is turned off over a number it would refuse", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await act(async () => input("is_recurring").click());
+    await type("recurrence_interval", "13");
+    await submit();
+    expect(insert).not.toHaveBeenCalled();
+    await act(async () => input("is_recurring").click());
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ recurrence_frequency: null, recurrence_interval: 1 });
+  });
+});
+
 describe("NewEventForm Tell the group", () => {
   const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="tell_group-help"]')!;
   const help = () => mounted!.container.querySelector("#tell_group-help")!.textContent;

@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { Alert, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -20,12 +20,13 @@ import { zoneName } from "@/shared/eventTimes";
 import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields";
 import { questionErrors, QUESTIONS_TITLE, questionsChanged, stillEmpty } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
+import { EVERY_LABEL, everyNumber, repeatsLine } from "@/shared/repeatEvery";
 import { KEEP_EDITING, needsQuestion, SAVE_CHANGES, resentFacts, SAVED_NOT_ALL_TOLD, sentFacts, TELL_QUESTION, type SentFacts, type TellQuestion } from "@/shared/tell";
 import { TELL_GROUP_LABEL, tellGroupHelp, tellGroupShown, tellGroupStartsOn } from "@/shared/tellGroup";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -117,6 +118,7 @@ function choose<T extends string>(title: string, labels: Record<T, string>, onCh
 const ERROR_KEYS: Partial<Record<keyof EventFormValues, keyof EventFormErrors>> = {
   title: "title",
   end: "end_time",
+  every: "recurrence_interval",
   count: "recurrence_count",
   until: "recurrence_until",
   meetingUrl: "meeting_url",
@@ -125,6 +127,48 @@ const ERROR_KEYS: Partial<Record<keyof EventFormValues, keyof EventFormErrors>> 
 /** The header, which the page scrolls under. */
 const HEADER_ROOM = MIN_TARGET + space.xxl * 2;
 const REMINDER_LABELS = Object.fromEntries(REMINDER_DAYS.map((days) => [String(days), reminderLabel(days)])) as Record<string, string>;
+
+/** The number between two dates of a repeating event: a row with the field at its right, and its error under it. */
+function EveryRow({
+  value,
+  onChangeText,
+  error,
+  disabled,
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  error?: string;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      <Row
+        label={EVERY_LABEL}
+        trailing={
+          <TextInput
+            accessibilityLabel={EVERY_LABEL}
+            accessibilityHint={error}
+            value={value}
+            onChangeText={onChangeText}
+            keyboardType="number-pad"
+            maxLength={3}
+            selectTextOnFocus
+            editable={!disabled}
+            style={[styles.every, !!error && styles.everyInvalid]}
+            testID="event-every"
+          />
+        }
+      />
+      {error ? (
+        <View style={styles.everyError}>
+          <Text variant="caption" color={colors.danger} accessibilityRole="alert" testID="event-every-error">
+            {error}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
 
 /** Add event, or Edit event when `eventId` is given; `groupId` is the group the event belongs to. */
 export function EventFormScreen({
@@ -508,6 +552,7 @@ function EventFormBody({
 
   const asDate = (local: string) => new Date(localToUTCISO(local, zone));
   const fromDate = (picked: Date) => isoToLocalInput(picked.toISOString(), zone);
+  const repeatsWords = repeatsLine(values.frequency, everyNumber(values.every));
   const hasMeetingText = !!(values.meetingUrl.trim() || values.meetingId.trim());
 
   return (
@@ -740,10 +785,17 @@ function EventFormBody({
               value={values.repeats}
               onChange={(on) => set("repeats", on)}
               disabled={saving}
+              testID="event-repeats"
             />
             {values.repeats ? (
               <>
                 <RowGroup>
+                  <EveryRow
+                    value={values.every}
+                    onChangeText={(text) => set("every", text)}
+                    error={errors.recurrence_interval}
+                    disabled={saving}
+                  />
                   <Row
                     label="How often"
                     detail={RECURRENCE_LABELS[values.frequency]}
@@ -751,6 +803,13 @@ function EventFormBody({
                     onPress={() => choose<RecurrenceFrequency>("How often", RECURRENCE_LABELS, (v) => set("frequency", v))}
                     testID="event-frequency"
                   />
+                </RowGroup>
+                {repeatsWords && !errors.recurrence_interval ? (
+                  <Text variant="caption" color={colors.muted} testID="event-repeats-line">
+                    {repeatsWords}
+                  </Text>
+                ) : null}
+                <RowGroup>
                   <Row
                     label="Ends"
                     detail={END_MODE_LABELS[values.endMode]}
@@ -915,4 +974,25 @@ const styles = StyleSheet.create({
   picker: { gap: space.sm, justifyContent: "space-between" },
   showAttendees: { minHeight: 48, justifyContent: "center" },
   end: { height: space.lg },
+  every: {
+    minHeight: MIN_TARGET + 8,
+    minWidth: 72,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.field,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    fontFamily: fonts.body,
+    fontSize: 17,
+    color: colors.espresso,
+    textAlign: "right",
+  },
+  everyInvalid: { borderColor: colors.danger },
+  everyError: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.hairline,
+  },
 });
