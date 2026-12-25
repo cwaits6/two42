@@ -385,6 +385,37 @@ node scripts/check-workflow-permissions.mjs
 
 A caller with no `permissions` at job or file level runs with the repository default, which the check cannot see, so it skips that call.
 
+## `ci/hold-watch/` — does every held-back version have a watcher?
+
+`renovate.json5` holds some versions back until something else is ready. A hold is a package rule with `allowedVersions`, or a key of `constraints`. `ci/hold-watch/holds.mjs` lists each hold with the range it expects and what its watcher reads; `.github/workflows/hold-watch.yml` runs the watchers each Monday and opens one issue for a hold when its reason is gone.
+
+`ci/hold-watch/check.test.mjs` reads `renovate.json5`, that list and the workflow in the **Unit tests** job. It fails when:
+
+- `renovate.json5` has a hold that no entry in `holds.mjs` names. The message names the packages and the rule's description.
+- A hold's range in `renovate.json5` differs from the range its entry names.
+- Only some rules of a hold with several are left.
+- The comment above a hold does not say `<id>: watched by .github/workflows/hold-watch.yml`.
+- The workflow loses its Monday schedule, its run by hand, a job or the watcher step.
+- A job that installs or builds a newer version (`probe-npm`, `probe-otel`) has more than `contents: read`, reads a secret or a token, or can save a cache.
+- A probe job stops giving its result as a job output, or the job that opens issues stops reading it.
+- The job that opens issues runs or uses anything but `ci/hold-watch/run.mjs`, checkout and setup-node, or the files it runs import anything outside Node and that folder.
+
+An entry in `holds.mjs` whose hold has left `renovate.json5` is not a failure, so lifting a hold and removing its entry can be two pull requests. A rule with `enabled: false` is not a hold.
+
+`renovate.json5` is read as JSON with comments and trailing commas. Unquoted keys or single-quoted strings fail the check.
+
+To see what each watcher reads and what it would open, without a token:
+
+```bash
+node scripts/ci/hold-watch/run.mjs --dry-run                       # every hold
+node scripts/ci/hold-watch/run.mjs --dry-run --hold=eslint-10-guard
+GH_REPO=cwaits6/two42 node scripts/ci/hold-watch/run.mjs --dry-run # also read the issues already opened
+```
+
+A dry run opens nothing. It skips the npm and OpenTelemetry holds, whose verdicts come from the probe jobs. `node scripts/ci/hold-watch/probe-npm.mjs` runs the npm probe in a temporary folder. `probe-otel.mjs` installs the newest OpenTelemetry family into the checkout and builds it, so leave it to the workflow.
+
+How to add a hold with its watcher: [Checks on a pull request](../docs-site/content/docs/develop/ci.mdx), "Held-back versions and their watchers".
+
 ## `start-supabase-stack.sh` — the CI jobs' stack start
 
 The `Playwright boundaries` job in `.github/workflows/test.yml` and the weekly
