@@ -51,7 +51,9 @@ export function eventRootId(event: { id: string; series_id: string | null }): st
 /** Who "Hosted by" names: the maker first unless they chose not to show, each person once, no one the viewer can't read. */
 export function orderedHosts({ maker, makerShown, coHosts }: EventHosts): HostPerson[] {
   const seen = new Set<string>();
-  return [...(maker && makerShown ? [maker] : []), ...coHosts].flatMap(({ id, person }) => {
+  // A maker can also hold a co-host row, when the event's maker is changed to a co-host.
+  const listed = maker && !makerShown ? coHosts.filter((h) => h.id !== maker.id) : coHosts;
+  return [...(maker && makerShown ? [maker] : []), ...listed].flatMap(({ id, person }) => {
     if (!person || !hasName(person) || seen.has(id)) return [];
     seen.add(id);
     return [person];

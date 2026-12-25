@@ -195,6 +195,18 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
 const pickScope = (container: HTMLElement, scope: "This date only" | "Every date") =>
   act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === scope)!.click());
 
+describe("EditEventForm show me as a host", () => {
+  it("leaves a choice made elsewhere alone when a refresh brings it in", async () => {
+    showAsHost = true;
+    const { submit, render } = await mount();
+    showAsHost = false;
+    await render([]);
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
+  });
+});
+
 describe("EditEventForm chat", () => {
   const ASKS = { ...event, is_rsvp_enabled: true, show_attendee_list: true, chat_enabled: true } as Event;
   const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="chat_enabled-help"]');

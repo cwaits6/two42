@@ -80,6 +80,11 @@ describe("orderedHosts", () => {
     expect(orderedHosts({ ...hosts, coHosts: [host(ten[1])] }).map((p) => p.id)).toEqual(["p1"]);
   });
 
+  it("leaves out a maker who chose not to show and is also listed as a co-host", () => {
+    const hosts = { maker: host(ten[2]), makerShown: false, coHosts: [host(ten[2]), host(ten[0])] };
+    expect(orderedHosts(hosts).map((p) => p.id)).toEqual(["p0"]);
+  });
+
   it("names no one when the maker chose not to show and there is no co-host", () => {
     expect(orderedHosts({ maker: host(ten[2]), makerShown: false, coHosts: [] })).toEqual([]);
   });

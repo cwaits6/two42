@@ -118,7 +118,7 @@ export function EditEventForm({
   groupSharing,
   groupRemindersOff,
   coHosts,
-  showAsHost: loadedShowAsHost,
+  showAsHost: storedShowAsHost,
   questions: storedQuestions,
   canDelete,
   cancelChoices,
@@ -158,6 +158,8 @@ export function EditEventForm({
 
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(event.is_rsvp_enabled ?? true);
   const [showAttendees, setShowAttendees] = useState(event.show_attendee_list);
+  // Held as loaded: a refresh must not make an untouched switch look changed and overwrite the stored choice.
+  const [loadedShowAsHost] = useState(storedShowAsHost);
   const [showAsHost, setShowAsHost] = useState(loadedShowAsHost ?? true);
   const [chatOn, setChatOn] = useState(event.chat_enabled ?? false);
   const [headCounts, setHeadCounts] = useState<HeadCountSettings>({
