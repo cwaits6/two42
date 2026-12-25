@@ -116,7 +116,6 @@ export function hiddenDirectoryRow(p: HiddenPerson): DirectoryProfile {
     occupation: null,
     employer: null,
     groups: [],
-    created_at: "",
     gender: null,
   };
 }

@@ -44,7 +44,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-24",
+  lastUpdated: "2026-12-25",
   sections: [
     {
       heading: "What this policy covers",
@@ -71,6 +71,8 @@ export const PRIVACY: LegalDocument = {
           "Your profile: name, preferred name, how to say your name, photo, birthday, anniversary, phone numbers, address, occupation, and a work email, a website and social profiles if you add them, and anything else you add. Leave out anything you don't want stored. A church admin, or whoever manages your household, can also add or change these details.",
           "Your household: the people listed in it, including children without their own account. A parent or a church admin chooses what to enter about a child; a child no one adds is not stored in the household, only kept as a suggestion if your church turns on suggesting children, as described below.",
           "Your groups and teams, your role in each, any labels a leader gives you in a group, your RSVPs and your serving turns.",
+          "For each group you are in, your Member since: the month and year you started coming, with the day if one is entered, and who set or cleared it last. two42 fills in the day you join a group. You or one of the group's leaders can change it or clear it, and it is deleted when you leave the group.",
+          "When your account was made, which two42 sets and no one can change.",
           "With an RSVP, if you give them: a note to the event's hosts, your food needs and your answers to the hosts' questions, and how many others come with your household, how many need childcare and what those others chose. Someone in your household can enter your food needs and choices for you.",
           "Messages a host sends about an event, and who each one was sent to.",
           "Which cancelled events you remove from your calendar, and when.",
@@ -106,6 +108,7 @@ export const PRIVACY: LegalDocument = {
           "The directory shows what each person entered, except a birth year. The year goes into a phone contact someone saves from the directory, and church admins see it in the member list they download. A church admin chooses whether members see everyone in the church or only people they share a group with.",
           "You can hide your details from the directory. People who share a group with you still see your name and photo, and that you are in the group. Your household still shows its name, address and home phone while someone else in it with an account is listed. When no one else is, the household leaves the directory too, with everyone listed in it.",
           "You can hide your email address from everyone but yourself and church admins, except when you send a message as an event's host. The people who get it by email can see your address.",
+          "Your Member since in a group is seen by everyone in that group, in the group's own directory, as a month and a year. The month and year your account was made shows there as Joined two42, only to that group's leaders. The group's leaders also see who set or cleared your Member since last, when they can see that person's name. Being a church admin gives no extra access to either date. While you hide your details from the directory, no one else sees either date.",
           "Group content — events, announcements, lessons, prayer requests and funds — is seen by that group's members. A church admin sees every person and group in the church, including who is in each group, its teams and labels, and requests to join it. They don't see a group's events, announcements, lessons, prayer requests or funds unless they are in that group.",
           "A leader can make a group private, so members who aren't in it can't find it.",
           "A prayer request posted by name shows the author to group members who can see that person in the directory, and to church admins and the author's household who are in the group. An anonymous request shows no author in the app to anyone but the author: not to other members, leaders or church admins. A leader can edit or delete any prayer request in their group, without learning who wrote an anonymous one.",

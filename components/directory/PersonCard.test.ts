@@ -18,6 +18,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 
 const { PersonCard } = await import("./PersonCard");
 import type { DirectoryProfile } from "@/lib/types";
+import type { MemberDates } from "@/lib/directory/memberSince";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -109,6 +110,46 @@ describe("PersonCard relationship", () => {
     await render("someone-else", { relationship: "spouse", gender: "female" });
     expect(badge()).toBe("Spouse");
     expect(host.textContent).not.toMatch(/Son|Daughter/);
+  });
+});
+
+describe("PersonCard's dates", () => {
+  const since = { year: 2015, month: 9, day: 12 };
+  async function renderWith(dates: MemberDates | undefined, overrides: Partial<DirectoryProfile> = {}) {
+    await act(async () => {
+      root.render(createElement(PersonCard, { profile: { ...profile, ...overrides }, family: null, viewerId: "other", dates }));
+    });
+  }
+
+  it("shows Member since as a month and a year, also when a day is saved", async () => {
+    await renderWith({ since, origin: null, changedBy: null, joined: null });
+    expect(host.textContent).toContain("Member since Sep 2015");
+    expect(host.textContent).not.toContain("12");
+    expect(host.textContent).not.toContain("Joined two42");
+  });
+
+  it("shows Joined two42 when the dates carry it, as they do for a leader", async () => {
+    await renderWith({ since, origin: "set", changedBy: "lead", joined: { year: 2026, month: 10 } });
+    expect(host.textContent).toContain("Member since Sep 2015");
+    expect(host.textContent).toContain("Joined two42 Oct 2026");
+  });
+
+  it("shows Joined two42 alone for a person with no Member since", async () => {
+    await renderWith({ since: null, origin: "cleared", changedBy: "lead", joined: { year: 2026, month: 10 } });
+    expect(host.textContent).not.toContain("Member since");
+    expect(host.textContent).toContain("Joined two42 Oct 2026");
+  });
+
+  it("shows neither where no dates are passed, as outside one group and in the profile preview", async () => {
+    await renderWith(undefined);
+    expect(host.textContent).not.toContain("Member since");
+    expect(host.textContent).not.toContain("Joined two42");
+  });
+
+  it("shows neither for a person who hides their details, whatever is passed", async () => {
+    await renderWith({ since, origin: "set", changedBy: "lead", joined: { year: 2026, month: 10 } }, { hidden: true });
+    expect(host.textContent).not.toContain("Member since");
+    expect(host.textContent).not.toContain("Joined two42");
   });
 });
 

@@ -1632,6 +1632,10 @@ export function createDemoBackend(): Backend {
       me: () => me().id,
       roster: (groupId) =>
         inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
+      hidden: (profileId) => profileOf(profileId).is_unlisted === true,
+      pending: (profileId) => churchAdmin.roleOf(profileId) === "pending",
+      signsIn: (profileId) => memberSignsIn(profileId),
+      groupsOf: (profileId) => groupsOf(anyone(profileId)).map((g) => g.id),
       emails: (except) =>
         everyone()
           .filter((p) => p.id !== except)

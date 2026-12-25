@@ -591,7 +591,8 @@ begin
                          'mls_message_senders', 'messages_backup_tries', 'event_spot_notices',
                          'event_chat_people', 'event_answer_changes', 'event_answer_tells',
                          'event_messages', 'event_message_readers',
-                         'event_invitations', 'event_invitation_people') then
+                         'event_invitations', 'event_invitation_people',
+                         'group_member_since', 'account_dates') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -609,7 +610,8 @@ begin
       -- messages_backup_tries / event_spot_notices / event_chat_people /
       -- event_answer_changes / event_answer_tells / event_messages /
       -- event_message_readers / event_invitations /
-      -- event_invitation_people): a privilege denial is the intended,
+      -- event_invitation_people / group_member_since /
+      -- account_dates): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.

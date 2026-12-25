@@ -26,6 +26,7 @@ import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { SAVE_EVERYONE, useSaveEveryone } from "@/screens/saveEveryone";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
+import { useGroupDates } from "@/screens/useGroupDates";
 import { useGroupRoster } from "@/screens/useGroupRoster";
 import type { CelebrationWhen } from "@/shared/celebrations";
 import { daysUntilNextOccurrence, formatDaysUntil, formatOccurrence } from "@/shared/directoryDates";
@@ -111,21 +112,24 @@ export default function Directory() {
     if (kind === "roster") return path as Href;
     // A household screen passes the scope on to the people it opens, for a saved contact.
     if (kind === "household") {
-      if (scopedGroupId) return `${path}?from=${scopedGroupId}` as Href;
+      if (scopedGroupId) return `${path}?from=${scopedGroupId}&scope=${scopedGroupId}` as Href;
       return (churchWide ? `${path}?churchWide=1` : path) as Href;
     }
     if (rosterGroupId) return `${path}?from=${rosterGroupId}` as Href;
-    if (view === "members" && scopedGroupId) return `${path}?group=${scopedGroupId}` as Href;
-    if (scopedGroupId) return `${path}?from=${scopedGroupId}` as Href;
+    // `scope` shows the person's dates in that one group; a person opened from a roster on Groups carries none.
+    if (view === "members" && scopedGroupId) return `${path}?group=${scopedGroupId}&scope=${scopedGroupId}` as Href;
+    if (scopedGroupId) return `${path}?from=${scopedGroupId}&scope=${scopedGroupId}` as Href;
     return (churchWide ? `${path}?churchWide=1` : path) as Href;
   });
   const addsMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
   const roster = useGroupRoster(view === "members" ? scopedGroupId : null);
+  const groupDates = useGroupDates(scopedGroupId);
   const [refreshes, setRefreshes] = useState(0);
   const refreshAll = () => {
     setDateChecks((n) => n + 1);
     refresh();
     roster.refresh();
+    groupDates.refresh();
     setRefreshes((n) => n + 1);
   };
   // Adding, editing or removing a member changes the rosters and the labels shown here.
@@ -374,6 +378,7 @@ export default function Directory() {
                     household={householdOf(directory, openPerson)}
                     viewerId={viewer.userId}
                     controls={controls}
+                    dates={openFrom ? undefined : groupDates.dates[openPerson.id]}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
                       group: groups.find((g) => g.groupId === (openFrom ?? contactGroupId)) ?? null,

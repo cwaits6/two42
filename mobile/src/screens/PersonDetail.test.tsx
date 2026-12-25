@@ -346,3 +346,33 @@ describe("Message on a person's entry", () => {
     expect(screen.queryByTestId("person-message")).toBeNull();
   });
 });
+
+describe("Member since and Joined two42", () => {
+  const dates = { since: { year: 2015, month: 9, day: 4 }, origin: null, changedBy: null, joined: null };
+
+  it("shows the month and year, never the day", async () => {
+    await render(<PersonDetail person={olivia} household={null} viewerId="henry" controls={null} dates={dates} />);
+    expect(screen.getByText("Member since Sep 2015")).toBeTruthy();
+    expect(screen.queryByText(/Joined two42/)).toBeNull();
+    expect(screen.queryByText("No contact details shared.")).toBeNull();
+  });
+
+  it("adds Joined two42 when the data holds it, which it does for a leader alone", async () => {
+    await render(
+      <PersonDetail person={olivia} household={null} viewerId="henry" controls={null} dates={{ ...dates, joined: { year: 2026, month: 10 } }} />,
+    );
+    expect(screen.getByText("Joined two42 Oct 2026")).toBeTruthy();
+  });
+
+  it("shows neither without dates, and neither for someone hidden even when dates are passed", async () => {
+    const first = await render(<PersonDetail person={olivia} household={null} viewerId="henry" controls={null} />);
+    expect(screen.queryByText(/Member since/)).toBeNull();
+    first.unmount();
+    const hidden = { ...olivia, hidden: true } as DirectoryPerson;
+    await render(
+      <PersonDetail person={hidden} household={null} viewerId="henry" controls={null} dates={{ ...dates, joined: { year: 2026, month: 10 } }} />,
+    );
+    expect(screen.queryByText(/Member since/)).toBeNull();
+    expect(screen.queryByText(/Joined two42/)).toBeNull();
+  });
+});

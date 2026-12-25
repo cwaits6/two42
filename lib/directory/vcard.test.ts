@@ -28,7 +28,6 @@ const person: DirectoryProfile = {
   occupation: null,
   employer: null,
   groups: [],
-  created_at: "2026-01-01T00:00:00Z",
   suffix: null,
   gender: null,
 };
@@ -134,6 +133,8 @@ describe("buildVCard", () => {
       ]),
     );
     expect(out.some((l) => l.startsWith("NOTE:Likes"))).toBe(false);
+    // A saved contact writes a date with a day, which most Member since dates don't have.
+    expect(out.join("\n")).not.toMatch(/member since/i);
   });
 
   it("carries how to say the name, the work email, the website and each social profile", () => {

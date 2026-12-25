@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { fetchAll } from "@/shared/fetchAll";
+import { memberDatesByPerson, type MemberDates, type MemberDatesRow, type MemberSince } from "@/shared/memberSince";
 import { NO_PENDING_TEXT, parseJoinPolicy, pendingRequestsEmptyText } from "@/shared/joining";
 import {
   moreDatesRows,
@@ -252,4 +253,22 @@ export async function readMemberAdmin(client: SupabaseClient, viewer: Viewer, gr
       ...(hidden.data ?? []).filter((p) => !p.has_login).map((p) => p.id),
     ],
   };
+}
+
+/** The group's dates from group_member_dates(), which leaves out what this viewer may not read. */
+export async function readGroupDates(client: SupabaseClient, groupId: string): Promise<Record<string, MemberDates>> {
+  const { data, error } = await client.rpc("group_member_dates", { _group_id: groupId });
+  if (error) fail("Group dates read failed", error, "/g/[groupId]/directory", "group_member_dates");
+  return memberDatesByPerson((data ?? []) as MemberDatesRow[]);
+}
+
+export async function readOwnMemberSince(client: SupabaseClient): Promise<Record<string, MemberSince | null>> {
+  const { data, error } = await client.rpc("own_member_since");
+  if (error) fail("Own Member since read failed", error, "/profile/my-profile", "own_member_since");
+  const found: Record<string, MemberSince | null> = {};
+  for (const row of (data ?? []) as { group_id: string; since_year: number | null; since_month: number | null; since_day: number | null }[]) {
+    found[row.group_id] =
+      row.since_year !== null && row.since_month !== null ? { year: row.since_year, month: row.since_month, day: row.since_day } : null;
+  }
+  return found;
 }

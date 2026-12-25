@@ -42,7 +42,6 @@ const FIELDS: Record<keyof ProfileColumns, true> = {
   setup_completed: true,
   approved_at: true,
   approved_by: true,
-  created_at: true,
   updated_at: true,
 };
 

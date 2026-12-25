@@ -76,6 +76,7 @@ const directory = {
   loading: false,
   error: false,
   reload: () => {},
+  groupDates: {},
 };
 vi.mock("@/components/directory/DirectoryContext", () => ({ useDirectory: () => directory }));
 vi.mock("@/components/directory/FamilyCard", () => ({

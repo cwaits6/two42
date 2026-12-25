@@ -1,4 +1,12 @@
-import { readGroupLabels, readGroupToDo, readInviteLinks, readJoinRequests, readMemberAdmin } from "./peopleReads";
+import {
+  readGroupDates,
+  readGroupLabels,
+  readGroupToDo,
+  readInviteLinks,
+  readJoinRequests,
+  readMemberAdmin,
+  readOwnMemberSince,
+} from "./peopleReads";
 import { failed, has, ok, pagingClient, type Statement } from "./recordingClient";
 import { hiddenPerson } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
@@ -157,5 +165,35 @@ describe("readMemberAdmin", () => {
       hiddenPerson("h2", "Rita", "Quill", { has_login: false }),
     ]);
     expect((await readMemberAdmin(client, viewer, "g1")).noAccount).toEqual(["h2"]);
+  });
+});
+
+describe("Member since reads", () => {
+  it("reads one group's dates through the function, keyed by person", async () => {
+    const row = { profile_id: "p1", since_year: 2015, since_month: 9, since_day: null, since_origin: "set", changed_by: "p2", joined_year: 2026, joined_month: 10 };
+    const bare = { profile_id: "p3", since_year: null, since_month: null, since_day: null, since_origin: null, changed_by: null, joined_year: null, joined_month: null };
+    const { client, statements } = pagingClient(() => ok([row, bare]));
+    await expect(readGroupDates(client, "g1")).resolves.toEqual({
+      p1: { since: { year: 2015, month: 9, day: null }, origin: "set", changedBy: "p2", joined: { year: 2026, month: 10 } },
+      p3: { since: null, origin: null, changedBy: null, joined: null },
+    });
+    expect(statements).toEqual([expect.objectContaining({ op: "rpc", table: "group_member_dates", values: { _group_id: "g1" } })]);
+  });
+
+  it("reads the viewer's own dates by group, null where there is none", async () => {
+    const { client, statements } = pagingClient(() =>
+      ok([
+        { group_id: "g1", since_year: 2015, since_month: 9, since_day: 4 },
+        { group_id: "g2", since_year: null, since_month: null, since_day: null },
+      ]),
+    );
+    await expect(readOwnMemberSince(client)).resolves.toEqual({ g1: { year: 2015, month: 9, day: 4 }, g2: null });
+    expect(statements[0]).toMatchObject({ op: "rpc", table: "own_member_since" });
+  });
+
+  it("fails the read when the function does", async () => {
+    const { client } = pagingClient(() => failed("XX000"));
+    await expect(readGroupDates(client, "g1")).rejects.toBeTruthy();
+    await expect(readOwnMemberSince(client)).rejects.toBeTruthy();
   });
 });

@@ -45,6 +45,8 @@ function GroupsTabInner() {
     orgName,
     currentUserId,
     reload: reloadDirectory,
+    groupDates,
+    scope,
   } = useDirectory();
   const discoveryOn = useDiscoveryOn();
   const discovery = useDiscoverableGroups();
@@ -158,6 +160,11 @@ function GroupsTabInner() {
                     panel.profile.family_id ? (familyMap[panel.profile.family_id] ?? null) : null
                   }
                   groupId={panel.fromGroup.id}
+                  dates={
+                    scope.kind === "group" && scope.groupId === panel.fromGroup.id
+                      ? groupDates[panel.profile.id]
+                      : undefined
+                  }
                 />
               </>
             )

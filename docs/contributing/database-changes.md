@@ -65,3 +65,4 @@ The web app has no installed versions: a tab left open gets the "new version" no
 | `profiles.email_event_reminders` | `notification_choices.email_reminders` | 0.42.0 | 0.42.0 |
 | `push_devices.event_reminders` | `notification_choices.push_reminders` | 0.42.0 | 0.42.0 |
 | `push_devices.announcements` | `notification_choices.push_announcements` | 0.42.0 | 0.42.0 |
+| `profiles.created_at` (every row holds null) | `account_dates`, read through `group_member_dates()` | 0.42.0 | 0.42.0 |

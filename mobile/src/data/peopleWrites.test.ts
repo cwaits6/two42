@@ -12,6 +12,7 @@ import {
   reviewJoinRequest,
   revokeInviteLink,
   saveLabel,
+  saveMemberSince,
   saveMemberWithoutAccount,
   setMemberLabels,
   setMemberRole,
@@ -255,5 +256,44 @@ describe("members", () => {
       added: ["l1"],
       removed: [],
     });
+  });
+});
+
+describe("saveMemberSince", () => {
+  it("sends the date, and nulls to clear it", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(saveMemberSince(client, "g1", "p1", { year: 2015, month: 9, day: null })).resolves.toEqual({ ok: true });
+    await expect(saveMemberSince(client, "g1", "p1", null)).resolves.toEqual({ ok: true });
+    expect(statements.map((s) => s.values)).toEqual([
+      { _group_id: "g1", _profile_id: "p1", _year: 2015, _month: 9, _day: null },
+      { _group_id: "g1", _profile_id: "p1", _year: null, _month: null, _day: null },
+    ]);
+    expect(statements[0]).toMatchObject({ op: "rpc", table: "member_since_save" });
+  });
+
+  it.each([
+    ["MS002", { month: "Choose a month and enter a year." }],
+    ["MS003", { day: "Enter a day that is in that month." }],
+    ["MS004", { year: "Enter a date that isn't in the future." }],
+  ])("puts a %s refusal on the part to correct", async (code, errors) => {
+    const { client } = recordingClient(() => failed(code));
+    await expect(saveMemberSince(client, "g1", "p1", { year: 2015, month: 9, day: 31 })).resolves.toEqual({
+      ok: false,
+      message: Object.values(errors)[0],
+      errors,
+    });
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("does not log a save the viewer may not make", async () => {
+    const { client } = recordingClient(() => failed("42501"));
+    await expect(saveMemberSince(client, "g1", "p1", null)).resolves.toEqual({ ok: false, message: "Couldn't save Member since. Try again." });
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("logs any other failure", async () => {
+    const { client } = recordingClient(() => failed("XX000"));
+    await expect(saveMemberSince(client, "g1", "p1", null)).resolves.toEqual({ ok: false, message: "Couldn't save Member since. Try again." });
+    expect(logError).toHaveBeenCalled();
   });
 });

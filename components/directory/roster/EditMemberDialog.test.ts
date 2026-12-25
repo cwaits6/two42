@@ -131,6 +131,90 @@ describe("EditMemberDialog", () => {
     expect(onSave.mock.calls[1][0].details).toBeUndefined();
   });
 
+  describe("Member since", () => {
+    const TODAY = "2026-12-25";
+    const since = (value: { year: number; month: number; day: number | null } | null, status: string | null = null) => ({
+      memberSince: { value, status, today: TODAY },
+    });
+
+    it("is left out unless the caller passes it, as for anyone who does not lead the group", async () => {
+      await render(vi.fn().mockResolvedValue(null));
+      expect(document.body.textContent).not.toContain("Member since");
+      expect(input("Year")).toBeNull();
+    });
+
+    it("shows the three parts, the saved date and the help text for a leader", async () => {
+      await render(vi.fn().mockResolvedValue(null), undefined, undefined, since({ year: 2015, month: 9, day: null }, "Set by Zoe Sampleton"));
+      expect(document.querySelector("legend")?.textContent).toBe("Member since");
+      expect(field("Month")).toBeDefined();
+      expect(input("Day (optional)")?.value).toBe("");
+      expect(input("Year")?.value).toBe("2015");
+      expect(document.body.textContent).toContain("When they started coming to Young Families, even if that was before two42.");
+      expect(document.body.textContent).toContain("Set by Zoe Sampleton");
+    });
+
+    it("shows Cleared by with no date above it", async () => {
+      await render(vi.fn().mockResolvedValue(null), undefined, undefined, since(null, "Cleared by Zoe Sampleton"));
+      expect(input("Year")?.value).toBe("");
+      expect(input("Day (optional)")?.value).toBe("");
+      expect(document.body.textContent).toContain("Cleared by Zoe Sampleton");
+    });
+
+    it("shows that two42 filled the date in", async () => {
+      await render(vi.fn().mockResolvedValue(null), undefined, undefined, since({ year: 2026, month: 12, day: 20 }, "Filled in when they joined"));
+      expect(input("Day (optional)")?.value).toBe("20");
+      expect(document.body.textContent).toContain("Filled in when they joined");
+    });
+
+    it("shows no line when there is none, as when nobody set a date or the name cannot be seen", async () => {
+      await render(vi.fn().mockResolvedValue(null), undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      expect(document.body.textContent).not.toMatch(/Set by|Cleared by|Filled in/);
+    });
+
+    it("sends the date only when it changed", async () => {
+      const onSave = vi.fn().mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      await save();
+      expect(onSave.mock.calls[0][0].memberSince).toBeUndefined();
+
+      await type("Day (optional)", "12");
+      await save();
+      expect(onSave.mock.calls[1][0].memberSince).toEqual({ year: 2015, month: 9, day: 12 });
+
+      // The baseline is now what that save wrote.
+      await save();
+      expect(onSave.mock.calls[2][0].memberSince).toBeUndefined();
+    });
+
+    it.each([
+      ["Year", "", "Choose a month and enter a year."],
+      ["Day (optional)", "31", "Enter a day that is in that month."],
+      ["Year", "2027", "Enter a date that isn't in the future."],
+    ])("shows the error for %s %j and does not save", async (label, value, message) => {
+      const onSave = vi.fn().mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      await type(label, value);
+      await save();
+      expect(onSave).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain(message);
+      expect(document.activeElement).toBe(input(label));
+    });
+
+    it("shows a refusal from the save on its field and keeps the baseline", async () => {
+      const onSave = vi
+        .fn()
+        .mockResolvedValueOnce({ memberSince: { year: "Enter a date that isn't in the future." } })
+        .mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      await type("Year", "2016");
+      await save();
+      expect(document.body.textContent).toContain("Enter a date that isn't in the future.");
+      expect(document.activeElement).toBe(input("Year"));
+      await save();
+      expect(onSave.mock.calls[1][0].memberSince).toEqual({ year: 2016, month: 9, day: null });
+    });
+  });
+
   it("cannot be closed while a save is running", async () => {
     let finish: (value: null) => void = () => {};
     const onSave = vi.fn(() => new Promise<null>((resolve) => (finish = resolve)));

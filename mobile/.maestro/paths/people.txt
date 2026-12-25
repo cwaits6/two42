@@ -2,3 +2,8 @@
 people roles|mobile/src/data/people*
 people roles|mobile/src/data/joinRequests*
 people roles|mobile/src/demo/people*
+# The directory flow shows Member since on an entry and in the own profile
+# form, and the people flow shows it in Edit member.
+directory people|mobile/src/screens/MemberSinceFields*
+directory people|mobile/src/screens/useGroupDates*
+directory people|mobile/src/shared/memberSince*

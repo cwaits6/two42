@@ -11,6 +11,7 @@ import { PersonDetail } from "@/screens/PersonDetail";
 import { PROFILE_WHERE, useOpenReport } from "@/screens/reportTarget";
 import { displayName } from "@/shared/names";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
+import { useGroupDates } from "@/screens/useGroupDates";
 import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -21,7 +22,8 @@ export default function PersonScreen() {
     group: groupId,
     from,
     churchWide,
-  } = useLocalSearchParams<{ personId: string; group?: string; from?: string; churchWide?: string }>();
+    scope,
+  } = useLocalSearchParams<{ personId: string; group?: string; from?: string; churchWide?: string; scope?: string }>();
   const { viewer, group } = useGroup();
   const { groups } = useMember();
   // `group` also turns on member actions; `from` only names the group in a saved contact.
@@ -34,10 +36,16 @@ export default function PersonScreen() {
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
+  // `scope` is the one group the directory showed when this person was opened; without it no dates show.
+  const groupDates = useGroupDates(scope ?? null);
+  const refreshAll = () => {
+    refresh();
+    groupDates.refresh();
+  };
   // A save from this person's Edit member changes the details shown here.
-  const latestRefresh = useRef(refresh);
+  const latestRefresh = useRef(refreshAll);
   useEffect(() => {
-    latestRefresh.current = refresh;
+    latestRefresh.current = refreshAll;
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
   const block = person ? blockPerson(person) : undefined;
@@ -64,7 +72,7 @@ export default function PersonScreen() {
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       ) : null}
-      <Screen onRefresh={refresh} refreshing={refreshing}>
+      <Screen onRefresh={refreshAll} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading their details" /> : null}
         {state.status === "failed" ? <Failed what="their details" reference={state.reference} onRetry={reload} /> : null}
         {directory && !person ? <Empty message="This person isn’t in the group’s directory." /> : null}
@@ -75,6 +83,7 @@ export default function PersonScreen() {
             household={householdOf(directory, person)}
             viewerId={viewer.userId}
             controls={controls}
+            dates={groupDates.dates[person.id]}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
             onSaveContact={saveFromDirectory(directory, {
               group: groups.find((g) => g.groupId === contactGroupId) ?? null,

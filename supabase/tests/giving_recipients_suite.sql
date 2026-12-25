@@ -586,8 +586,11 @@ select is(pg_temp.state(pg_temp.fx('bf_pending')), 'none|none|no role|review|act
 -- The removal side of the race needs a second connection; what can be seen from
 -- one is that the row carries this transaction's lock once the guard has read it.
 insert into fx values ('locked', pg_temp.new_person(pg_temp.fx('org'), 'locked@funds.test'));
+-- Added with no Member since: the foreign key of that row would hold this one too.
+select set_config('app.member_since_copy', 'on', true);
 insert into public.group_members (org_id, group_id, profile_id)
 values (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('locked'));
+select set_config('app.member_since_copy', '', true);
 select is(
   (select xmax::text from public.group_members
     where group_id = pg_temp.fx('group') and profile_id = pg_temp.fx('locked')),

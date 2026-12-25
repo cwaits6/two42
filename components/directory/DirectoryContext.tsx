@@ -12,10 +12,12 @@ import {
   type ScopeOption,
 } from "@/components/directory/scope";
 import { useDirectoryData } from "@/components/directory/useDirectoryData";
+import { useGroupDates } from "@/components/directory/useGroupDates";
 import { LiveDetailsProvider, useLiveDirectory } from "@/components/directory/LiveDetailsContext";
 import { mergeDirectory } from "@/components/directory/mergeDirectory";
 import { calendarDate } from "@/components/directory/utils";
 import type { ActiveGroup } from "@/lib/groups/active";
+import type { MemberDates } from "@/lib/directory/memberSince";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 export interface DirectoryContextValue {
@@ -37,6 +39,9 @@ export interface DirectoryContextValue {
   familyMap: Record<string, FamilyDirectoryFull>;
   groupRosters: GroupRosters;
   groupsByProfile: Record<string, string[]>;
+  /** Member since and Joined two42 by person, only while the scope is one group; empty otherwise. */
+  groupDates: Record<string, MemberDates>;
+  reloadGroupDates: () => void;
   memberships: ActiveGroup[];
   activeGroupId: string | null;
   /** The group named in a saved contact's notes: the scope's group, none church-wide, else the page's. */
@@ -47,6 +52,8 @@ export interface DirectoryContextValue {
   currentFamilyId: string | null;
   /** Local midnight of the church's calendar date, never the browser's. */
   today: Date;
+  /** The same date as "YYYY-MM-DD". */
+  todayDate: string;
   loading: boolean;
   error: boolean;
   reload: () => void;
@@ -127,6 +134,7 @@ export function DirectoryProvider({
     [merged.people, scope, data.groupRosters, membershipIds]
   );
   const listedMembers = useMemo(() => members.filter((m) => !m.hidden), [members]);
+  const groupDates = useGroupDates(scope.kind === "group" ? scope.groupId : null);
   const families = useMemo(
     () => scopeFamilies(merged.families, scope, data.groupRosters, membershipIds),
     [merged.families, scope, data.groupRosters, membershipIds]
@@ -145,6 +153,8 @@ export function DirectoryProvider({
     familyMap,
     groupRosters: data.groupRosters,
     groupsByProfile: data.groupsByProfile,
+    groupDates: groupDates.dates,
+    reloadGroupDates: groupDates.reload,
     memberships,
     activeGroupId,
     contactGroupId: scope.kind === "group" ? scope.groupId : scope.kind === "org" ? null : activeGroupId,
@@ -153,6 +163,7 @@ export function DirectoryProvider({
     currentUserId,
     currentFamilyId,
     today: churchToday,
+    todayDate: today,
     loading: data.loading,
     error: data.error,
     reload,

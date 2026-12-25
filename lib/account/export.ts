@@ -47,7 +47,7 @@ const PROFILE_COLUMNS =
   "address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, " +
   "anniversary, occupation, employer, phonetic_first_name, phonetic_last_name, work_email, website_url, " +
   "website_kind, social_profiles, bio, relationship, role, is_unlisted, hide_email, " +
-  "email_announcements, email_group_announcements, email_supper_club, created_at";
+  "email_announcements, email_group_announcements, email_supper_club";
 
 const HOUSEHOLD_COLUMNS =
   "family_name, address_line1, address_line2, city, state, postal_code, phone_home, " +
@@ -99,13 +99,18 @@ export async function buildAccountExport(orgId: string, personId: string) {
   );
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
+  // profiles.created_at holds no date any more; the file keeps the key.
+  const [dates] = rowsOf<{ profile_created_at: string }>(
+    await service.from("account_dates").select("profile_created_at").eq("org_id", orgId).eq("profile_id", personId),
+    "account dates",
+  );
 
   const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, sentNotes, hostMessages, gotMessages] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
         .from("group_members")
-        .select("group_id, role, joined_at, groups(name)")
+        .select("group_id, role, joined_at, groups(name), group_member_since(since_year, since_month, since_day)")
         .eq("org_id", orgId)
         .eq("profile_id", personId)
         .order("group_id")
@@ -398,10 +403,13 @@ export async function buildAccountExport(orgId: string, personId: string) {
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
-  const memberships = rowsOf<{ group_id: string; role: string; joined_at: string; groups: { name: string } | null }>(
-    groups,
-    "groups",
-  );
+  const memberships = rowsOf<{
+    group_id: string;
+    role: string;
+    joined_at: string;
+    groups: { name: string } | null;
+    group_member_since: { since_year: number | null; since_month: number | null; since_day: number | null } | null;
+  }>(groups, "groups");
   // A person's entries outlive their membership, but a title or a name is the
   // group's content: once they leave, only their own words, answers and dates
   // go in the file. A row with no group to check counts as a group they left.
@@ -446,11 +454,24 @@ export async function buildAccountExport(orgId: string, personId: string) {
   ].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   return {
-    profile: ownProfile,
+    profile: { ...ownProfile, created_at: dates?.profile_created_at ?? null } as typeof ownProfile,
     notification_choices: rowsOf<Record<string, boolean>>(notices, "notification choices")[0] ?? null,
     household: rowsOf<Record<string, unknown>>(households, "household")[0] ?? null,
     household_entries: rowsOf<Record<string, unknown>>(entries, "household entries"),
-    groups: memberships.map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),
+    groups: memberships.map((g) => ({
+      group: named(g.groups),
+      role: g.role,
+      joined_at: g.joined_at,
+      // Null for no date, which is also what a cleared one is.
+      member_since:
+        g.group_member_since && g.group_member_since.since_year !== null
+          ? {
+              year: g.group_member_since.since_year,
+              month: g.group_member_since.since_month,
+              day: g.group_member_since.since_day,
+            }
+          : null,
+    })),
     teams: rowsOf<{ is_leader: boolean; assigned_at: string; teams: { group_id: string; name: string } | null }>(
       teams,
       "teams",

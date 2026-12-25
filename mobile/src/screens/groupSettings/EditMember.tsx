@@ -15,9 +15,21 @@ import {
   type WithoutAccountDraft,
   type WithoutAccountErrors,
 } from "@/shared/memberWithoutAccount";
+import {
+  leaderHelp,
+  MEMBER_SINCE_LABEL,
+  memberSinceErrors,
+  memberSinceParts,
+  memberSinceStatus,
+  type MemberDates,
+  type MemberSince,
+  type MemberSinceErrors,
+  type MemberSinceParts,
+} from "@/shared/memberSince";
 import { displayName } from "@/shared/names";
 import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
+import { todayIn } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
@@ -25,6 +37,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { MemberSinceFields } from "../MemberSinceFields";
 import { ChoiceRows } from "./ChoiceRows";
 import { editChanges, hasChanges } from "./editChanges";
 import { LabelDot } from "./LabelDot";
@@ -38,7 +51,15 @@ const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
   { value: "member", label: "Member" },
 ];
 
-type Loaded = { admin: MemberAdmin; person: DirectoryPerson | undefined; orgName: string };
+type Loaded = {
+  admin: MemberAdmin;
+  person: DirectoryPerson | undefined;
+  orgName: string;
+  /** The person's dates, for a leader alone; undefined for someone who hides their details. */
+  dates: MemberDates | undefined;
+  /** Who set or cleared the date last, when the leader can see that person by name. */
+  changedByName: string | null;
+};
 
 /** Edit member: a member without an account's details, a leader's role change, and the group's labels. */
 export function EditMember() {
@@ -50,11 +71,20 @@ export function EditMember() {
   const { state, reload } = useLoad<Loaded | null>(
     async () => {
       if (!group) return null;
-      const [admin, directory] = await Promise.all([
+      const [admin, directory, groupDates] = await Promise.all([
         backend.memberAdmin(viewer, group.groupId),
         backend.directory(viewer, groups.map((g) => g.groupId)),
+        group.isLeader ? backend.groupDates(viewer, group.groupId) : null,
       ]);
-      return { admin, person: directory.people.find((p) => p.id === personId), orgName: directory.orgName };
+      const dates = groupDates?.[personId];
+      const changedBy = dates?.changedBy ? directory.people.find((p) => p.id === dates.changedBy) : undefined;
+      return {
+        admin,
+        person: directory.people.find((p) => p.id === personId),
+        orgName: directory.orgName,
+        dates,
+        changedByName: changedBy ? displayName(changedBy) : null,
+      };
     },
     [group?.groupId, personId],
     "/g/[groupId]/directory",
@@ -73,6 +103,8 @@ export function EditMember() {
         group={group}
         person={loaded.person}
         orgName={loaded.orgName}
+        dates={loaded.dates}
+        changedByName={loaded.changedByName}
         membership={membership}
         labels={loaded.admin.labels}
         applied={loaded.admin.applied[personId] ?? []}
@@ -100,6 +132,8 @@ function EditFields({
   group,
   person,
   orgName,
+  dates,
+  changedByName,
   membership,
   labels,
   applied,
@@ -109,6 +143,8 @@ function EditFields({
   group: GroupMembership;
   person: DirectoryPerson;
   orgName: string;
+  dates: MemberDates | undefined;
+  changedByName: string | null;
   membership: Membership;
   labels: GroupLabel[];
   applied: string[];
@@ -130,13 +166,28 @@ function EditFields({
   // What the profile holds: a save that wrote the details and then failed on a label stays open,
   // and a second try compares against what it wrote.
   const [saved, setSaved] = useState<WithoutAccountDraft | null>(initialDetails);
+  // Only a leader sets the date, and never for someone who hides their details.
+  const showsSince = group.isLeader && !person.hidden && !!dates;
+  const [sinceParts, setSinceParts] = useState<MemberSinceParts>(() => memberSinceParts(dates?.since ?? null));
+  const [savedSince, setSavedSince] = useState<MemberSince | null>(dates?.since ?? null);
+  const [sinceErrors, setSinceErrors] = useState<MemberSinceErrors>({});
+  // The line names who set the date as loaded; after a save here it goes until the form is opened again.
+  const [sinceStatus, setSinceStatus] = useState(() => memberSinceStatus(dates, () => changedByName));
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const fields = useRef<WithoutAccountFieldsHandle>(null);
   const name = displayName(person);
-  const changes = editChanges({ role: savedRole, draftRole, applied: savedLabels, draftLabels, saved, details });
+  const changes = editChanges({
+    role: savedRole,
+    draftRole,
+    applied: savedLabels,
+    draftLabels,
+    saved,
+    details,
+    since: showsSince ? { saved: savedSince, parts: sinceParts } : null,
+  });
   const dirty = hasChanges(changes);
 
   function toggle(id: string) {
@@ -168,6 +219,11 @@ function EditFields({
         fields.current?.focusFirstError(found);
         return;
       }
+    }
+    if (showsSince) {
+      const found = memberSinceErrors(sinceParts, todayIn(viewer.timeZone));
+      setSinceErrors(found);
+      if (Object.keys(found).length > 0) return;
     }
     if (!dirty) {
       router.back();
@@ -205,6 +261,17 @@ function EditFields({
           setSavedLabels((held) => [...held.filter((id) => !removed.includes(id)), ...added]);
         }
         if (!result.ok) problems.push(result.message);
+      }
+      if (changes.memberSince) {
+        const result = await backend.saveMemberSince(viewer, group.groupId, person.id, changes.memberSince.date);
+        if (result.ok) {
+          changed = true;
+          setSavedSince(changes.memberSince.date);
+          setSinceStatus(null);
+        } else if (result.errors) {
+          setSinceErrors(result.errors);
+          problems.push(result.message);
+        } else problems.push(result.message);
       }
       if (problems.length > 0) {
         setFailure(problems[0]);
@@ -278,6 +345,29 @@ function EditFields({
             {isSelf ? (
               <Text variant="callout" color={colors.muted}>
                 Another leader can change your role.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {showsSince ? (
+          <View style={styles.section}>
+            <Text variant="heading">{MEMBER_SINCE_LABEL}</Text>
+            <MemberSinceFields
+              parts={sinceParts}
+              errors={sinceErrors}
+              disabled={busy}
+              testID="member-since"
+              onChange={(parts) => {
+                setSinceParts(parts);
+                setSinceErrors({});
+              }}
+            />
+            <Text variant="callout" color={colors.muted}>
+              {leaderHelp(group.name)}
+            </Text>
+            {sinceStatus ? (
+              <Text variant="callout" color={colors.muted} testID="member-since-status">
+                {sinceStatus}
               </Text>
             ) : null}
           </View>

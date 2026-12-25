@@ -142,6 +142,12 @@ describe("contactFromPerson", () => {
     expect("department" in contact).toBe(false);
   });
 
+  it("holds no Member since, whatever the entry showed", () => {
+    for (const platform of ["ios", "android"] as const) {
+      expect(JSON.stringify(contactFromPerson(full, on(platform)))).not.toMatch(/member since|joined two42/i);
+    }
+  });
+
   it("on Android, puts the two lines in the note", () => {
     expect(contactFromPerson(blank, on("android"))).toEqual({
       givenName: "Henry",

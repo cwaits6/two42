@@ -154,7 +154,7 @@ describe("Edit member", () => {
       saved,
       details: { ...saved, lastName: "Lee " },
     });
-    expect(changes).toEqual({ role: null, add: ["l3"], remove: ["l1"], details: null });
+    expect(changes).toEqual({ role: null, add: ["l3"], remove: ["l1"], details: null, memberSince: null });
     expect(hasChanges(changes)).toBe(true);
   });
 
@@ -170,6 +170,27 @@ describe("Edit member", () => {
     expect(changes.role).toBe("leader");
     expect(changes.details?.email).toBe("ann@example.test");
     expect(hasChanges(editChanges({ role: "member", draftRole: "member", applied: [], draftLabels: new Set(), saved: null, details: null }))).toBe(false);
+  });
+});
+
+describe("Edit member's Member since", () => {
+  const base = { role: "member" as const, draftRole: "member" as const, applied: [], draftLabels: new Set<string>(), saved: null, details: null };
+  const sep2015 = { year: 2015, month: 9, day: null };
+
+  it("is no change when the date is as saved, or the form has no field", () => {
+    expect(hasChanges(editChanges({ ...base, since: { saved: sep2015, parts: { month: "9", day: "", year: "2015" } } }))).toBe(false);
+    expect(hasChanges(editChanges({ ...base, since: { saved: null, parts: { month: "", day: "", year: "" } } }))).toBe(false);
+    expect(editChanges({ ...base, since: null }).memberSince).toBeNull();
+  });
+
+  it("sends a new date, a day added, and a cleared date", () => {
+    expect(editChanges({ ...base, since: { saved: null, parts: { month: "9", day: "", year: "2015" } } }).memberSince).toEqual({ date: sep2015 });
+    expect(editChanges({ ...base, since: { saved: sep2015, parts: { month: "9", day: "4", year: "2015" } } }).memberSince).toEqual({
+      date: { year: 2015, month: 9, day: 4 },
+    });
+    const cleared = editChanges({ ...base, since: { saved: sep2015, parts: { month: "", day: "", year: "" } } });
+    expect(cleared.memberSince).toEqual({ date: null });
+    expect(hasChanges(cleared)).toBe(true);
   });
 });
 
