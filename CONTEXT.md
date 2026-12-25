@@ -74,6 +74,10 @@ _Avoid_: guest (for everyone at an event), participant, RSVP (as a person)
 Room for one attendee on a date of an event with a limit. A person going takes one, and so does each of the others coming with them. An answer that doesn't fit stands on the date's waiting list.
 _Avoid_: place, seat, capacity, ticket
 
+**Invitation**:
+The one message that tells a member about a new event, sent when the person adding it leaves "Tell the group" on. It goes as a push, and by email only to someone it can't reach on a phone. Each member gets it once for an event, and a repeating event sends one for the whole event. It is not an answer, and it is not an invite link, which is how a person joins a group or household.
+_Avoid_: invite (for this message), announcement, new-event notice
+
 **Event reminder**:
 The message sent before a date of an event to the members who answered Going or Maybe for that date. It goes as a push, and by email only to someone it can't reach on a phone. An answer is for one date, or for every date of a repeating event: an every-date answer counts for each date still to come that has no answer of its own. The event chooses how far ahead it goes, the group sets the default or turns them off, and each person can stop getting them.
 _Avoid_: notification, alert, event email

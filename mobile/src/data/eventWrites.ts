@@ -42,8 +42,15 @@ export type EventWritesBackend = {
   /**
    * Adds the event with its questions to the group's calendar, all or none, adding the calendar first for
    * a group that has none. Adding the same id again, after a dropped connection, changes that event.
+   * With `tellGroup` the group's members get one invitation; adding the same id again sends no second.
    */
-  addEvent(viewer: Viewer, group: { groupId: string; name: string }, event: NewEvent, questions: readonly EventQuestion[]): Promise<EventAdded>;
+  addEvent(
+    viewer: Viewer,
+    group: { groupId: string; name: string },
+    event: NewEvent,
+    questions: readonly EventQuestion[],
+    tellGroup: boolean,
+  ): Promise<EventAdded>;
   /** Saves the questions as the form holds them, deleting those of `stored`, which it started from, that it no longer does. */
   saveEventQuestions(
     viewer: Viewer,
@@ -169,15 +176,17 @@ export async function addEvent(
   group: { groupId: string; name: string },
   event: NewEvent,
   questions: readonly EventQuestion[],
+  tellGroup: boolean,
 ): Promise<EventAdded> {
   const action = "add the event";
   const calendarId = await ensureGroupCalendar(client, viewer, group.groupId, group.name);
   if (!calendarId) return { ok: false, message: failureMessage(action) };
-  const { error } = await client.rpc("event_add", {
+  const { error } = await client.rpc("event_add_and_tell", {
     _event: { ...event, group_id: group.groupId, calendar_id: calendarId, created_by: viewer.userId },
     _questions: questionArgs(questions, [])._questions,
+    _tell_group: tellGroup,
   });
-  return error ? refused({ data: null, error }, "event_add", action, { event: event.id }) : { ok: true, id: event.id };
+  return error ? refused({ data: null, error }, "event_add_and_tell", action, { event: event.id }) : { ok: true, id: event.id };
 }
 
 export async function saveEventQuestions(
@@ -263,7 +272,7 @@ export function createSupabaseEventWrites(client: SupabaseClient): EventWritesBa
     eventFormSettings: (viewer, groupId) => readEventFormSettings(client, viewer, groupId),
     eventForEdit: (viewer, groupId, eventId) => readEventForEdit(client, viewer, groupId, eventId),
     eventQuestions: (viewer, eventId) => readEventQuestions(client, viewer, eventId),
-    addEvent: (viewer, group, event, questions) => addEvent(client, viewer, group, event, questions),
+    addEvent: (viewer, group, event, questions, tellGroup) => addEvent(client, viewer, group, event, questions, tellGroup),
     saveEventQuestions: (_viewer, eventId, questions, stored) => saveEventQuestions(client, eventId, questions, stored),
     deleteEventQuestion: (viewer, eventId, questionId) => deleteEventQuestion(client, viewer, eventId, questionId),
     saveEvent: (viewer, groupId, eventId, update) => saveEvent(client, viewer, groupId, eventId, update),

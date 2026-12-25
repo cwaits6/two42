@@ -21,6 +21,7 @@ import { LEAD_LABELS, LEAD_OPTIONS, meetingIntro } from "@/shared/meetingFields"
 import { questionErrors, QUESTIONS_TITLE, questionsChanged, stillEmpty } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
 import { KEEP_EDITING, needsQuestion, SAVE_CHANGES, resentFacts, SAVED_NOT_ALL_TOLD, sentFacts, TELL_QUESTION, type SentFacts, type TellQuestion } from "@/shared/tell";
+import { TELL_GROUP_LABEL, tellGroupHelp, tellGroupShown, tellGroupStartsOn } from "@/shared/tellGroup";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
@@ -256,6 +257,12 @@ function EventFormBody({
   const [sharingTouched, setSharingTouched] = useState(false);
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
+  // The start can pass while the form is open.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const [failure, setFailure] = useState<string | null>(null);
   // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
   const [sent, setSent] = useState<SentFacts>([]);
@@ -371,6 +378,14 @@ function EventFormBody({
     else setFailure(result.message);
   }
 
+  const tellGroupAt = (at: number) =>
+    tellGroupShown({
+      choice: values.tellGroup,
+      startsOn: tellGroupStartsOn({ repeats: values.repeats, frequency: values.frequency, interval: 1 }),
+      startPassed: !(new Date(localToUTCISO(values.start, zone)).getTime() > at),
+    });
+  const tellGroup = tellGroupAt(now);
+
   async function add() {
     const found = newEventErrors(values, zone);
     setErrors(found);
@@ -379,7 +394,14 @@ function EventFormBody({
     setSaving(true);
     setFailure(null);
     await finish(
-      await backend.addEvent(viewer, group, { ...newEventRow(values, group.groupId, zone, messagesOn), id: newId }, values.rsvp ? values.questions : []),
+      await backend.addEvent(
+        viewer,
+        group,
+        { ...newEventRow(values, group.groupId, zone, messagesOn), id: newId },
+        values.rsvp ? values.questions : [],
+        // The server refuses a start that has passed as well.
+        tellGroupAt(Date.now()).on,
+      ),
     );
   }
 
@@ -865,6 +887,19 @@ function EventFormBody({
             )}
           </Card>
         ) : null}
+
+        {editing ? null : (
+          <Card>
+            <SwitchRow
+              label={TELL_GROUP_LABEL}
+              detail={tellGroupHelp(tellGroup, group.name)}
+              value={tellGroup.on}
+              onChange={(on) => set("tellGroup", on)}
+              disabled={saving || tellGroup.disabled}
+              testID="tell-group-switch"
+            />
+          </Card>
+        )}
         <View style={styles.end} />
       </Screen>
     </>

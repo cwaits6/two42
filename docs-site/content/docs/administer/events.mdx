@@ -1,11 +1,14 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
   - "app/g/[groupId]/calendar/[id]/_components/CancelledEvent.tsx"
   - "components/events/NewEventForm.tsx"
+  - "components/events/TellGroupField.tsx"
+  - "lib/events/tellGroup.ts"
+  - "supabase/migrations/20270101060000_event_invitations.sql"
   - "components/events/CancelActionDialog.tsx"
   - "components/events/CancelledEventsDialog.tsx"
   - "components/events/TellPeople.tsx"
@@ -98,9 +101,25 @@ Every event time is entered and shown in the church's time zone, set by a church
 5. Leave **Show me as a host** on to be named under **Hosted by** on the event's page, or turn it off. It is on for a new event, and shows whether **Ask for RSVPs** is on or off. See [Show me as a host](#show-me-as-a-host).
 6. Choose when to **Send a reminder**. See [Set a reminder](#set-a-reminder).
 7. Fill in the optional sections below if you need them.
-8. Choose **Save event**.
+8. Choose whether to **Tell the group**. See [Tell the group about a new event](#tell-the-group-about-a-new-event).
+9. Choose **Save event**.
 
 Fields marked \* are required: **Title** and **Start time**. Editing an event asks for the same two.
+
+### Tell the group about a new event
+
+**Tell the group** is the last switch on **Add event**. With it on, the form says "Members of Tuesday group get one notification or email about this event.", with your group's name. Saving the event then sends each member one invitation, within about 5 minutes. With it off, "Nobody is told about this event.", then or later.
+
+- It starts on for an event that happens once, and for one that repeats monthly or yearly. It starts off for one that repeats daily or weekly. Once you change it, it keeps your choice whatever you set under **How often**.
+- When the **Start time** has passed, it is off and can't be changed, and the form says "This event has already started, so nobody is told." Move the start to the future and it works again.
+- The invitation goes to every member of the group who has an account and isn't pending, other leaders and co-hosts included. It doesn't go to you. Someone who joins the group after it has started going out gets none.
+- It goes to a person's phone first, and by email when it can't reach their phone. Each person's **Push** and **Email** switches for **New events** in [Settings](/docs/use/settings#choose-your-notifications) decide which they can get. The group's **Send event reminders** and the event's **Send a reminder** don't stop it.
+- A repeating event sends one invitation for the whole event. It shows the first date.
+- It names the event, the group, the date and time, the location, the reply-by date and how the event repeats. It doesn't say who added the event or who else was told, and it leaves out the online meeting's link and passcode.
+- When the event asks for RSVPs, the email has **Going**, **Maybe** and **Can't go**. Otherwise it has **View event**. A member without an account gets no invitation; the people of their household who get one read that the person is invited too.
+- You aren't told who got it or how many did.
+
+The switch is only on **Add event**. Editing an event, or saving or deleting one date, sends no invitation. If you cancel or delete the event, or the first date of a repeating one, before an invitation has gone, it isn't sent, and restoring the event sends none. An invitation still to go shows the event as it is then, with a new time or location. two42 keeps trying to send for up to a day, and never after the event has started. An email held back by the day's email limit can wait longer than a day. An invitation is not an answer: members who don't answer still get the [request to answer](#set-a-reminder). See [Hear about a new event](/docs/use/calendar#hear-about-a-new-event) for what members get.
 
 ### Ask for head counts
 
@@ -432,7 +451,7 @@ Deleting a date saved for **This date only** deletes just that date. Deleting an
 
 The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit, cancel, restore and delete events there too, and hosts work on their own events:
 
-- **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs** and **Chat for this event** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
+- **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs**, **Chat for this event** and **Tell the group** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.

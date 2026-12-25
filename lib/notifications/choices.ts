@@ -1,5 +1,7 @@
 /** A person's own choice of notices, by the column that holds it. Those named `email_*announcements` and `email_supper_club` are on `profiles`. */
 export interface NoticeChoices {
+  push_new_events: boolean;
+  email_new_events: boolean;
   push_reminders: boolean;
   email_reminders: boolean;
   push_requests: boolean;
@@ -20,12 +22,20 @@ export type NoticeChoice = keyof NoticeChoices;
 
 export interface NoticeRow {
   label: string;
+  /** What the row is for, where its label does not say. */
+  help?: string;
   /** Absent where nothing goes to a phone. */
   push?: NoticeChoice;
   email: NoticeChoice;
 }
 
 export const EVENT_NOTICES: readonly NoticeRow[] = [
+  {
+    label: "New events",
+    help: "When someone adds an event to one of your groups. If you get the notification, you don't get the email.",
+    push: "push_new_events",
+    email: "email_new_events",
+  },
   { label: "Reminders", push: "push_reminders", email: "email_reminders" },
   { label: "Requests to answer", push: "push_requests", email: "email_requests" },
   { label: "Changes and cancellations", push: "push_changes", email: "email_changes" },
@@ -47,7 +57,7 @@ export const switchName = (row: NoticeRow, channel: "Push" | "Email") => `${row.
 
 /** The columns to read from each table. */
 export const NOTICE_COLUMNS =
-  "push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_announcements";
+  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_announcements";
 export const PROFILE_NOTICE_COLUMNS = "email_group_announcements, email_announcements, email_supper_club";
 
 /** Whether a choice is saved on the person's profile rather than with their other choices. */

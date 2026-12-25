@@ -19,13 +19,15 @@ vi.mock("@/lib/supabase/current-user", () => ({
 const profileResult = vi.fn();
 let choicesResult: { data: object | null; error: { code: string } | null };
 let choicesFor: unknown[];
+let choicesColumns = "";
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => ({
-      select: () => ({
+      select: (columns: string) => ({
         eq: (...filter: unknown[]) => ({
           single: () => profileResult(),
           maybeSingle: async () => {
+            choicesColumns = columns;
             choicesFor = [table, ...filter];
             return choicesResult;
           },
@@ -81,7 +83,7 @@ beforeEach(() => {
   getPlatformAdmin.mockReset();
   getPlatformAdmin.mockResolvedValue(null);
   listBlockedPeople.mockClear();
-  choicesResult = { data: { push_reminders: true, email_reminders: false }, error: null };
+  choicesResult = { data: { push_reminders: true, email_reminders: false, push_new_events: false, email_new_events: true }, error: null };
   choicesFor = [];
 });
 
@@ -117,6 +119,8 @@ describe("SettingsPage", () => {
     const [card] = elementsOf(await SettingsPage(), NotificationsCard);
     expect(choicesFor).toEqual(["notification_choices", "profile_id", "user-1"]);
     expect(card.props.initial).toMatchObject({ push_reminders: true, email_reminders: false, email_supper_club: false });
+    expect(card.props.initial).toMatchObject({ push_new_events: false, email_new_events: true });
+    expect(choicesColumns.split(", ")).toEqual(expect.arrayContaining(["push_new_events", "email_new_events"]));
   });
 
   it("says the switches couldn't be loaded rather than showing made-up ones", async () => {

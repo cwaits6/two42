@@ -36,6 +36,8 @@ import { NO_SPOT_DRAFT, spotColumns, spotErrors } from "@/lib/events/spots";
 import { EventChatField } from "@/components/events/EventChatField";
 import { chatColumn, chatShown } from "@/lib/events/chat";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
+import { TellGroupField } from "@/components/events/TellGroupField";
+import { tellGroupHelp, tellGroupShown, tellGroupStartsOn } from "@/lib/events/tellGroup";
 import { ShowAsHostField } from "@/components/events/ShowAsHostField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
@@ -95,6 +97,17 @@ type FieldErrors = MeetingFieldErrors & {
   recurrence_until?: string;
 };
 
+const isStillToStart = (startISO: string) => new Date(startISO).getTime() > Date.now();
+
+/** A start the field can't give yet, such as one cleared to type another, has not passed. */
+function startHasPassed(start: string, timeZone: string, now: number): boolean {
+  try {
+    return !(new Date(localToUTCISO(start, timeZone)).getTime() > now);
+  } catch {
+    return false;
+  }
+}
+
 export function NewEventForm({
   groupId,
   groupName,
@@ -130,6 +143,9 @@ export function NewEventForm({
   const [meetingLeadMinutes, setMeetingLeadMinutes] = useState("15");
   const [ownSharing, setOwnSharing] = useState<CalendarSharing | null>(null);
   const [reminderDays, setReminderDays] = useState(groupReminders.defaultDays);
+  // Null until the person touches the switch; until then it follows Repeats and How often.
+  const [tellGroupChoice, setTellGroupChoice] = useState<boolean | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const chatForm = { messagesOn, asks: isRsvpEnabled, repeats: isRecurring, oneDate: false, showsNames: showAttendees };
   const [errors, setErrors] = useState<FieldErrors>({});
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
@@ -150,6 +166,18 @@ export function NewEventForm({
   useEffect(() => {
     if (focusTarget) document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
+
+  // The start can pass while the form is open.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const tellGroup = tellGroupShown({
+    choice: tellGroupChoice,
+    startsOn: tellGroupStartsOn({ repeats: isRecurring, frequency: recurrenceFrequency, interval: 1 }),
+    startPassed: startHasPassed(startTime, timeZone, now),
+  });
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -255,7 +283,13 @@ export function NewEventForm({
       ...sharingColumns(ownSharing),
     };
     const { _questions } = questionArgs(isRsvpEnabled ? questions : [], []);
-    const { error } = await supabase.rpc("event_add", { _event: event, _questions });
+    // The start can have passed since the form last drew; the server refuses it as well.
+    const startsLater = isStillToStart(event.start_time);
+    const { error } = await supabase.rpc("event_add_and_tell", {
+      _event: event,
+      _questions,
+      _tell_group: startsLater && tellGroup.on,
+    });
     setLoading(false);
 
     if (error) {
@@ -493,6 +527,13 @@ export function NewEventForm({
               own={ownSharing}
               onChange={setOwnSharing}
               isRecurring={isRecurring}
+            />
+
+            <TellGroupField
+              checked={tellGroup.on}
+              disabled={tellGroup.disabled}
+              help={tellGroupHelp(tellGroup, groupName)}
+              onChange={setTellGroupChoice}
             />
 
             <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row">

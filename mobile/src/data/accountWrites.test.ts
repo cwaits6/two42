@@ -55,7 +55,7 @@ const SUMMARY: DeletionSummary = {
 beforeEach(() => jest.mocked(logError).mockClear());
 
 describe("noticeChoices", () => {
-  const OWN = { push_reminders: true, email_reminders: false };
+  const OWN = { push_new_events: false, email_new_events: true, push_reminders: true, email_reminders: false };
 
   it("reads the member's own choices from both tables, and a profile setting never chosen as on", async () => {
     const { client, statements } = recordingClient(({ table }) =>

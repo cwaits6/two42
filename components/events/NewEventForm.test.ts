@@ -35,9 +35,9 @@ vi.mock("@/components/events/ReminderField", () => ({
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
-    rpc: async (fn: string, args: { _event: unknown; _questions: unknown }) => {
-      expect(fn).toBe("event_add");
-      return insert(args._event, args._questions);
+    rpc: async (fn: string, args: { _event: unknown; _questions: unknown; _tell_group: boolean }) => {
+      expect(fn).toBe("event_add_and_tell");
+      return insert(args._event, args._questions, args._tell_group);
     },
   }),
 }));
@@ -426,5 +426,107 @@ describe("NewEventForm spots and reply-by date", () => {
     const { input } = await mount();
     await act(async () => input("is_rsvp_enabled").click());
     expect([field("spot_limit"), field("reply_by")]).toEqual([null, null]);
+  });
+});
+
+describe("NewEventForm Tell the group", () => {
+  const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="tell_group-help"]')!;
+  const help = () => mounted!.container.querySelector("#tell_group-help")!.textContent;
+  const on = () => field().getAttribute("aria-checked") === "true";
+  const told = () => insert.mock.calls.at(-1)![2] as boolean;
+  const pick = (label: string) =>
+    act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+
+  beforeEach(() => {
+    // Before the date the form opens on, 2026-11-05 at 9:00 in Chicago.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-01T12:00:00Z"));
+    insert.mockResolvedValue({ error: null });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("starts on for a one-time event, with RSVPs on or off, and tells the group on save", async () => {
+    const { input, type, submit } = await mount();
+    expect(on()).toBe(true);
+    expect(help()).toBe("Members of Group get one notification or email about this event.");
+    await act(async () => input("is_rsvp_enabled").click());
+    expect(on()).toBe(true);
+    await type("title", "Supper");
+    await submit();
+    expect(told()).toBe(true);
+  });
+
+  it("starts off for a daily and a weekly event, and on for a monthly and a yearly one", async () => {
+    const { input } = await mount();
+    await act(async () => input("is_recurring").click());
+    expect(on()).toBe(false);
+    expect(help()).toBe("Nobody is told about this event.");
+    for (const [often, starts] of [["Monthly", true], ["Daily", false], ["Yearly", true], ["Weekly", false]] as const) {
+      await pick(often);
+      expect([often, on()]).toEqual([often, starts]);
+    }
+    await act(async () => input("is_recurring").click());
+    expect(on()).toBe(true);
+  });
+
+  it("keeps the person's choice once they touch it, whatever How often becomes", async () => {
+    const { input, type, submit } = await mount();
+    await act(async () => input("is_recurring").click());
+    await act(async () => field().click());
+    expect(on()).toBe(true);
+    await pick("Daily");
+    expect(on()).toBe(true);
+    await type("title", "Supper");
+    await submit();
+    expect(told()).toBe(true);
+
+    await act(async () => field().click());
+    await pick("Monthly");
+    await act(async () => input("is_recurring").click());
+    expect(on()).toBe(false);
+    await submit();
+    expect(told()).toBe(false);
+  });
+
+  it("is off and can't be used once the start has passed, says why, and tells nobody", async () => {
+    const { type, submit } = await mount();
+    await type("start_time", "2026-10-31T09:00");
+    expect(on()).toBe(false);
+    expect(field().hasAttribute("data-disabled")).toBe(true);
+    expect(help()).toBe("This event has already started, so nobody is told.");
+    await type("title", "Supper");
+    await submit();
+    expect(told()).toBe(false);
+  });
+
+  it("works again when the start moves to the future, with the starting value or the person's choice", async () => {
+    const { type } = await mount();
+    await type("start_time", "2026-10-31T09:00");
+    await type("start_time", "2026-11-06T09:00");
+    expect([on(), field().hasAttribute("data-disabled")]).toEqual([true, false]);
+    await act(async () => field().click());
+    await type("start_time", "2026-10-31T09:00");
+    expect(on()).toBe(false);
+    await type("start_time", "2026-11-06T09:00");
+    expect([on(), field().hasAttribute("data-disabled")]).toEqual([false, false]);
+  });
+
+  it("stays on screen, and usable, while the start is cleared to enter another", async () => {
+    const { type } = await mount();
+    await type("title", "Supper");
+    await type("start_time", "");
+    expect([on(), field().hasAttribute("data-disabled")]).toEqual([true, false]);
+    expect(mounted!.container.querySelector<HTMLInputElement>("#title")!.value).toBe("Supper");
+    await type("start_time", "2026-10-31T09:00");
+    expect(help()).toBe("This event has already started, so nobody is told.");
+  });
+
+  it("tells nobody when the start passes while the form is open", async () => {
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    expect(on()).toBe(true);
+    vi.setSystemTime(new Date("2026-11-06T12:00:00Z"));
+    await submit();
+    expect(told()).toBe(false);
   });
 });

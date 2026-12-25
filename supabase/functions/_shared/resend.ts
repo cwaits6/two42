@@ -54,6 +54,15 @@ export function eventNoticeIdempotencyKey(
   return `event-${message}/${r.eventId}/${r.occurrenceDate}/${r.profileId}`;
 }
 
+/**
+ * The key under which Resend deduplicates one person's invitation to one event.
+ * A retry is built again from the event and may differ; if the first try went
+ * out, Resend refuses the changed repeat, which counts as sent.
+ */
+export function eventInvitationIdempotencyKey(r: { eventId: string; profileId: string }): string {
+  return `event-invitation/${r.eventId}/${r.profileId}`;
+}
+
 /** The key under which Resend deduplicates one person's reminder for one supper on one date. */
 export function supperReminderIdempotencyKey(r: { supperId: string; supperDate: string; profileId: string }): string {
   return `supper-reminder/${r.supperId}/${r.supperDate}/${r.profileId}`;

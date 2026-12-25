@@ -59,6 +59,8 @@ export type EventFormValues = {
   chat: boolean;
   spots: SpotDraft;
   questions: EventQuestion[];
+  /** "Tell the group" on Add event: the person's own choice, null until they touch the switch. Never a column. */
+  tellGroup: boolean | null;
 };
 
 export type EventFormErrors = {
@@ -102,6 +104,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     chat: false,
     spots: NO_SPOT_DRAFT,
     questions: [],
+    tellGroup: null,
   };
 }
 
@@ -161,6 +164,7 @@ export function editEventValues(
     chat: event.chat_enabled,
     spots: spotDraftOf(event, zone),
     questions,
+    tellGroup: null,
   };
 }
 

@@ -17,6 +17,7 @@ import {
   eventHouseholdEmail,
   eventNoticeEmail,
   eventReminderEmail,
+  eventInvitationEmail,
   eventRequestEmail,
   greeting,
   greetingName,
@@ -106,6 +107,20 @@ const reminders = [
     headline: "Is Sam <u>R</u> going?",
     clause: "Sam <u>R</u> hasn't answered",
     household: { line: "", linkLabel: "Answer for Sam <u>R</u>", url: "https://two42.example/g/g1/calendar/e1?for=s" },
+    settingsUrl: "https://two42.example/settings",
+  }),
+  eventInvitationEmail({
+    ...BASE,
+    groupName: "Young <u>families</u>",
+    title: "Fall <u>potluck</u>",
+    dateLabel: "Monday, November 9 at 7:00 PM",
+    location: "Hall <u>B</u>",
+    replyByLabel: "Friday, November 6 at 9:00 PM",
+    repeatsLabel: "Monthly",
+    repeats: true,
+    answers: [{ label: "Going", url: "https://two42.example/g/g1/calendar/e1?reply=yes" }],
+    eventUrl: "https://two42.example/g/g1/calendar/e1",
+    household: { line: "Sam <u>R</u> is invited too.", linkLabel: "Answer for Sam <u>R</u>", url: "https://x?a&for=s" },
     settingsUrl: "https://two42.example/settings",
   }),
 ];
@@ -485,4 +500,83 @@ Deno.test("an event notice names the event above the facts, then the note, who w
 Deno.test("an event notice leaves out what it has nothing for", () => {
   const { html } = eventNoticeEmail({ ...NOTICE, forLine: null, lead: null, facts: [], note: null, waiting: [], closing: null, eventUrl: null });
   for (const text of ["This is for", "Your next date", "When:", "Note from", "waiting list", "answer", "View event"]) assert(!html.includes(text), text);
+});
+
+const INVITATION = {
+  orgName: "Grace Fellowship",
+  accent: "#B85C38",
+  name: "Ava",
+  groupName: "Young families",
+  title: "Spring picnic",
+  dateLabel: "Saturday, May 10 at 12:00 PM",
+  location: "Hall B",
+  replyByLabel: "Thursday, May 8 at 9:00 PM",
+  repeatsLabel: null,
+  repeats: false,
+  answers: [
+    { label: "Going", url: "https://two42.example/g/g1/calendar/e1?reply=yes" },
+    { label: "Maybe", url: "https://two42.example/g/g1/calendar/e1?reply=maybe" },
+    { label: "Can't go", url: "https://two42.example/g/g1/calendar/e1?reply=no" },
+  ],
+  eventUrl: "https://two42.example/g/g1/calendar/e1",
+  household: null,
+  settingsUrl: "https://two42.example/settings",
+};
+
+Deno.test("the invitation with answer buttons asks, lists the facts and has the three buttons", () => {
+  const { subject, html } = eventInvitationEmail(INVITATION);
+  assertEquals(subject, "New event: Spring picnic on Saturday, May 10 at 12:00 PM");
+  const text = plain(html);
+  assert(text.includes("New event in Young families"), text);
+  assert(text.includes("Hi Ava, Spring picnic is on the calendar. Are you going?"), text);
+  assert(text.includes("When: Saturday, May 10 at 12:00 PM\nWhere: Hall B\nReply by: Thursday, May 8 at 9:00 PM"), text);
+  assertEquals([...html.matchAll(/href="[^"]*\?reply=(\w+)"[^>]*>([^<]+)</g)].map((m) => `${m[1]}:${m[2]}`), [
+    "yes:Going",
+    "maybe:Maybe",
+    "no:Can&#39;t go",
+  ]);
+  assert(!text.includes("View event"), "no other button");
+  assert(!text.includes("Repeats:"), "an event that does not repeat says nothing of it");
+  assert(!text.includes("Your answer is for"), text);
+  assert(text.includes("To stop these emails, turn off Email for New events in Settings."), text);
+  assert(html.includes('<a href="https://two42.example/settings"'), "Settings is a link");
+});
+
+Deno.test("the invitation to an event that asks for no answer has one button, which opens it", () => {
+  const { html } = eventInvitationEmail({ ...INVITATION, answers: [], replyByLabel: null, location: null });
+  const text = plain(html);
+  assert(text.includes("Hi Ava, Spring picnic is on the calendar."), text);
+  assert(!text.includes("Are you going?"), text);
+  assert(!text.includes("Where:") && !text.includes("Reply by:"), "what the event does not have is left out");
+  assertEquals([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), [
+    "https://two42.example/g/g1/calendar/e1",
+    "https://two42.example/settings",
+  ]);
+  assert(text.includes("View event"), text);
+});
+
+Deno.test("the invitation to a repeating event says how it repeats and which date its buttons answer", () => {
+  const monthly = plain(eventInvitationEmail({ ...INVITATION, replyByLabel: null, repeats: true, repeatsLabel: "Monthly" }).html);
+  assert(monthly.includes("Where: Hall B\nRepeats: Monthly"), monthly);
+  assert(monthly.includes("Your answer is for Saturday, May 10 at 12:00 PM. You can answer the other dates on the event's page."), monthly);
+  const noButtons = plain(eventInvitationEmail({ ...INVITATION, answers: [], repeats: true, repeatsLabel: "Monthly" }).html);
+  assert(!noButtons.includes("Your answer is for"), "nothing to say about buttons it does not have");
+  const everyFew = plain(eventInvitationEmail({ ...INVITATION, repeats: true, repeatsLabel: null }).html);
+  assert(!everyFew.includes("Repeats:") && everyFew.includes("Your answer is for"), everyFew);
+});
+
+Deno.test("the invitation greets without a name, names the household, and keeps its subject on one line", () => {
+  const { subject, html } = eventInvitationEmail({
+    ...INVITATION,
+    name: null,
+    groupName: null,
+    title: "Picnic\r\nBcc: x@example.test",
+    household: { line: "Sam is invited too.", linkLabel: "Answer for Sam", url: "https://two42.example/g/g1/calendar/e1?for=s" },
+  });
+  assertEquals(subject, "New event: Picnic Bcc: x@example.test on Saturday, May 10 at 12:00 PM");
+  const text = plain(html);
+  assert(text.includes("Hi, Picnic"), text);
+  assert(text.includes("New event") && !text.includes("New event in"), text);
+  assert(text.includes("Sam is invited too.\nAnswer for Sam"), text);
+  assert(html.includes('href="https://two42.example/g/g1/calendar/e1?for=s"'));
 });

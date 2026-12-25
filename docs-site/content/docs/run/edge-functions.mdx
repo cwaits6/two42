@@ -15,6 +15,9 @@ sources:
   - "supabase/functions/_shared/event-spot-notices.ts"
   - "supabase/functions/_shared/event-answer-notices.ts"
   - "supabase/functions/_shared/event-answer-email.ts"
+  - "supabase/functions/_shared/event-invitations.ts"
+  - "supabase/functions/_shared/event-invitation-email.ts"
+  - "supabase/functions/_shared/event-invitation-text.ts"
   - "supabase/functions/_shared/email-queue.ts"
   - "supabase/functions/_shared/expo-push.ts"
   - "supabase/functions/_shared/records-refresh.ts"
@@ -88,6 +91,8 @@ In the same firing it sends each comment written on an announcement in the last 
 In the same firing it tells the people who moved in from an event's waiting list, by email and on their phones. For someone without an account it tells the people of their household who are in the event's group. These go out whatever the person's reminder settings and phone switches are, since they say that an answer changed. The database writes down who is owed one when they move in. Each is sent once: the email is added to the queue under a key of its own, and a push that may have reached Expo is not sent again. One the job never got to send is tried again at a later firing.
 
 In the same firing it tells each host who chose **Each answer** about the answers to their event, by push, or by email when no phone took it and the host has **Email** on for **Answers to events you host**. The database writes down which hosts are owed one when the answer is saved, so a host who chooses it later hears of nothing from before. One notice covers a whole save, and an answer that is back where it started by then sends none. A push that may have reached Expo is not sent again, and one that never left is tried at a later firing while its date hasn't ended. The firing reads Expo's receipts before it sends the email queue, so a host whose every phone was refused gets the email in the same firing. The run's answer has these counts under `answers`.
+
+In the same firing it sends each new event's invitation, when the person who added the event left **Tell the group** on. The database writes down the event when it is added, and the firing fixes the list of people when it first reaches it: the members of the event's group who have an account and aren't pending, without the person who added it. Each person gets it once, by push, or by email when no phone took it and the person has **Email** on for **New events** and an address. A push that may have reached Expo is not sent again; that person gets the email under the same rule. When Expo refuses a whole request, or the person's phones can't be read, the person gets the email in that firing too; with **Email** off or no address, their push is tried again at the next firing. The firing reads Expo's receipts before it settles, so a person whose every phone was refused gets the email in the same firing. Each invitation is built from the event as it is then, and none goes for an event that has started, or one that was cancelled or deleted, the first date of a repeating event included. A person who left the group or is pending by then gets none. When Resend answers with its quota, the pushes still go and the emails wait in the invitation's own record, not in the email queue, until midnight UTC; a firing after that builds and sends them, unless the event has started. What fails is tried again at later firings for up to a day, apart from that wait. The group's **Send event reminders** is never read. The run's answer has these counts under `invitations`.
 
 The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
 
@@ -180,6 +185,7 @@ Deletes data that has expired, one church at a time. It never deletes a church.
 | Prayer requests | Only when the church admin has chosen a period under **Old prayer requests** in the church settings: 6, 12 or 24 months after posting. Unset, prayer requests are kept. |
 | Serving, event and Supper club reminder records | 35 days after the date they cover |
 | What hosts were told, or are to be told, about answers to their events | 35 days after the date the answer is for. An answer for every date, 35 days after the event's last date; an event with no end keeps it until the event is deleted |
+| Who was sent, or is to be sent, an invitation to a new event | Until the event or the person is deleted |
 | What was recorded for sending a notice about a changed event | A day after it was sent. A host's note, and who was told it, stays until its event or date is deleted |
 | Usage counts | 13 months after the day they count |
 | Encrypted photo files from Messages that nobody can open any more: those a deleted account sent, and those of a chat deleted with its group, team or event | Each night, when they weren't removed at the time, for every church, a suspended one included. Up to 10,000 per church per night; the rest wait for the next night. |

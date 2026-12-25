@@ -732,6 +732,31 @@ every date of an event with no end is kept until the event or the person is
 deleted.
 `event_answer_notices_suite.sql` pins all of it.
 
+### Invitations to a new event
+
+`20270101060000_event_invitations.sql` adds two tables, each with `org_id` and
+its fail-closed default, the restrictive isolation floor and composite foreign
+keys that cascade from `events` and `profiles`.
+
+- `event_invitations` is one row for a new event whose group is to be told.
+  `added_by` is nulled alone when that person is deleted, so the invitation
+  still goes.
+- `event_invitation_people` is one row for each person on the list, with how
+  the invitation reached them, or why it didn't.
+
+Both have **no permissive policy or client grant**: a row says who was told of
+an event, and by which channel, and no member, leader or church admin reads it.
+The `events_start_invitation()` trigger is the only writer of the first, with
+the new event's own `org_id`; only the service key reads and settles the rest,
+through the `event_invitation*` functions, each on `_org_id`. The list is the
+event's own group in the event's own church, and a person without an account is
+named only to people of their own household, matched on `org_id` as well. The
+rows are kept until the event or the person is deleted and go with them.
+`notification_choices` gains `push_new_events` and `email_new_events` under
+that table's own policies and column grant.
+`event_invitations_suite.sql` pins all of it, with a second church's event,
+people and household in the fixture.
+
 ### Messages from hosts
 
 `20270101030000_event_host_messages.sql` adds two tables, each with `org_id` and

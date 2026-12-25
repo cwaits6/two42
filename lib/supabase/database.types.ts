@@ -1009,6 +1009,82 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"event_invitation_people": {
+                  Row: {
+                    "claimed_at": string | null,"email_after": string | null,"event_id": string,"org_id": string,"profile_id": string,"state": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "claimed_at"?: string | null,"email_after"?: string | null,"event_id": string,"org_id"?: string,"profile_id": string,"state"?: string
+                  }
+                  Update: {
+                    "claimed_at"?: string | null,"email_after"?: string | null,"event_id"?: string,"org_id"?: string,"profile_id"?: string,"state"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_invitation_people_invitation_fkey"
+      columns: ["event_id","org_id"]
+isOneToOne: false
+      referencedRelation: "event_invitations"
+      referencedColumns: ["event_id","org_id"]
+    },{
+      foreignKeyName: "event_invitation_people_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_invitation_people_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_invitation_people_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"event_invitations": {
+                  Row: {
+                    "added_by": string | null,"created_at": string,"event_id": string,"finished_at": string | null,"listed_at": string | null,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"created_at"?: string,"event_id": string,"finished_at"?: string | null,"listed_at"?: string | null,"org_id"?: string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"created_at"?: string,"event_id"?: string,"finished_at"?: string | null,"listed_at"?: string | null,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_invitations_added_by_fkey"
+      columns: ["added_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_invitations_added_by_fkey"
+      columns: ["added_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_invitations_event_fkey"
+      columns: ["event_id","org_id"]
+isOneToOne: true
+      referencedRelation: "events"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_invitations_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"event_message_readers": {
                   Row: {
                     "about": (string)[],"is_own": boolean,"message_id": string,"org_id": string,"reader_id": string,"state": string
@@ -2793,14 +2869,14 @@ isOneToOne: false
                   ]
                 },"notification_choices": {
                   Row: {
-                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_reminders": boolean,"push_requests": boolean
+                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
                   }
                   Update: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
                   }
                   Relationships: [
                     {
@@ -5148,6 +5224,9 @@ isOneToOne: false
 "event_add":
 { Args: { "_event": Json,"_questions"?: Json }; Returns: undefined
                            },
+"event_add_and_tell":
+{ Args: { "_event": Json,"_questions": Json,"_tell_group": boolean }; Returns: undefined
+                           },
 "event_answer_changes_prune":
 { Args: { "_before": string,"_limit": number,"_org_id": string }; Returns: number
                            },
@@ -5351,6 +5430,15 @@ isOneToOne: false
                            },
 "event_ids_opening_form":
 { Args: { "_group_ids": (string)[] }; Returns: (string)[]
+                           },
+"event_invitation_claim":
+{ Args: { "_event_id": string,"_limit": number,"_org_id": string,"_skip_profiles"?: (string)[] }; Returns: Json
+                           },
+"event_invitation_mark":
+{ Args: { "_email_after"?: string,"_event_id": string,"_org_id": string,"_profile_ids": (string)[],"_state": string }; Returns: undefined
+                           },
+"event_invitations_open":
+{ Args: { "_org_id": string }; Returns: string[]
                            },
 "event_is_root":
 { Args: { "_event_id": string }; Returns: boolean

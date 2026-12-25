@@ -16,6 +16,14 @@ appId: app.two42.mobile
     visible: "My profile"
     timeout: 10000
 - tapOn: "Notifications"
+- extendedWaitUntil:
+    visible:
+      id: "notice-push_new_events"
+    timeout: 30000
+- assertVisible: "New events"
+- assertVisible:
+    id: "notice-email_new_events"
+- takeScreenshot: ${SHOT}-1-notifications-new-events
 - scrollUntilVisible:
     element:
       text: "Supper club"

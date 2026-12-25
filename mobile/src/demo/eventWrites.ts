@@ -114,7 +114,8 @@ export function createDemoEventWrites(
       return answers.deleteQuestion(eventId, questionId) ? { ok: true } : { ok: false, message: DELETE_QUESTION_FAILED };
     },
 
-    async addEvent(viewer, group, event, questions) {
+    // The fixture sends nothing, so the choice to tell the group is taken and dropped.
+    async addEvent(viewer, group, event, questions, _tellGroup) {
       const [{ show_maker_as_host: shown, ...row }, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
       events.push(created);

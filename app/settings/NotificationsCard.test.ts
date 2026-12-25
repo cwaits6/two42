@@ -65,6 +65,8 @@ async function mount() {
 
 // What a new member starts with.
 const INITIAL: NoticeChoices = {
+  push_new_events: true,
+  email_new_events: true,
   push_reminders: true,
   email_reminders: false,
   push_requests: true,
@@ -85,6 +87,8 @@ describe("NotificationsCard", () => {
   it("names each switch by its row and column, with Email alone for serving and Supper club", async () => {
     const { names, container } = await mount();
     expect(names).toEqual([
+      "New events, Push",
+      "New events, Email",
       "Reminders, Push",
       "Reminders, Email",
       "Requests to answer, Push",
@@ -102,6 +106,29 @@ describe("NotificationsCard", () => {
     ]);
     expect(container.textContent).toContain(EVENT_NOTICES_HELP);
     expect(container.textContent).not.toContain("Messages,");
+  });
+
+  it("puts New events first under Events, and says what it is for under its label", async () => {
+    const { container } = await mount();
+    const [first, second] = [...container.querySelectorAll('ul[aria-labelledby="event-notices"] > li')];
+    expect(first.textContent).toBe(
+      "New eventsWhen someone adds an event to one of your groups. If you get the notification, you don't get the email.",
+    );
+    expect(second.textContent).toBe("Reminders");
+    const text = container.textContent!;
+    expect(text.indexOf(EVENT_NOTICES_HELP)).toBeLessThan(text.indexOf("New events"));
+  });
+
+  it("saves each New events choice on its own, leaving the event switches as they were", async () => {
+    update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
+    const { control, isOn } = await mount();
+    await act(async () => control("push_new_events").click());
+    await act(async () => control("email_new_events").click());
+    expect(update.mock.calls).toEqual([[{ push_new_events: false }], [{ email_new_events: false }]]);
+    expect(filters).toEqual([["notification_choices", "profile_id", "u1"], ["notification_choices", "profile_id", "u1"]]);
+    for (const [choice, on] of Object.entries(INITIAL)) {
+      expect([choice, isOn(choice)]).toEqual([choice, choice.endsWith("new_events") ? false : on]);
+    }
   });
 
   it("shows the choices as saved", async () => {
