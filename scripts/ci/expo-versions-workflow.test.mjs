@@ -8,6 +8,9 @@ const text = readFileSync(
 );
 const workflow = parse(text);
 const { prepare, "pull-request": pullRequest } = workflow.jobs;
+const mobile = parse(
+  readFileSync(new URL("../../.github/workflows/mobile.yml", import.meta.url), "utf8"),
+);
 const usesOf = (job) => job.steps.map((s) => s.uses).filter(Boolean);
 const runsOf = (job) => job.steps.map((s) => s.run).filter(Boolean);
 
@@ -71,5 +74,30 @@ describe("the weekly Expo versions workflow", () => {
     expect(step.env.BASE_SHA).toBe("${{ github.sha }}");
     expect(step.env.RUN_ATTEMPT).toBe("${{ github.run_attempt }}");
     expect(text).not.toMatch(/gh pr merge|--auto|enablePullRequestAutoMerge|automerge/i);
+  });
+
+  // A pull request opened with GITHUB_TOKEN starts no workflow, and a commit
+  // made with it is not signed for the bot.
+  it("opens the pull request with the release bot's App token", () => {
+    const token = pullRequest.steps.find((s) => s.uses?.startsWith("actions/create-github-app-token@"));
+    expect(token.with).toEqual({
+      "client-id": "${{ secrets.APP_CLIENT_ID }}",
+      "private-key": "${{ secrets.APP_PRIVATE_KEY }}",
+    });
+    expect(pullRequest.steps.at(-1).env.GH_TOKEN).toBe(`\${{ steps.${token.id}.outputs.token }}`);
+    expect(text).not.toMatch(/GITHUB_TOKEN\s*}}|github\.token/);
+  });
+
+  it("gives the required phone app check nothing that keeps it off the bot's pull request", () => {
+    const trigger = mobile.on.pull_request;
+    expect(trigger.branches).toEqual(["main"]);
+    // A new pull request is "opened"; a remade branch is "synchronize".
+    expect(trigger.types).toEqual(expect.arrayContaining(["opened", "synchronize"]));
+    for (const filter of ["paths", "paths-ignore", "branches-ignore"]) {
+      expect(trigger[filter]).toBeUndefined();
+    }
+    const { checks } = mobile.jobs;
+    expect(checks.name).toBe("Mobile type check, lint, tests and bundle");
+    expect(checks.if).not.toMatch(/actor|\[bot\]|head_ref|user\.login|user\.type/);
   });
 });
