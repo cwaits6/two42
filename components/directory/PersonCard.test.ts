@@ -120,6 +120,8 @@ describe("PersonCard for someone hidden from the directory", () => {
     first_name: "Hana",
     preferred_name: "Han",
     has_login: true,
+    relationship: "child",
+    gender: "male",
     avatar_url: "https://signed/hana.jpg",
     phone_mobile: "5550100",
     email: "hana@example.test",
