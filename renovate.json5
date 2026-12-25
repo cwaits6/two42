@@ -139,6 +139,48 @@
       "schedule": ["before 6am on Monday"],
       "automerge": false
     },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // Expo pins these for each SDK (node_modules/expo/bundledNativeModules.json).
+    // Take them with `npx expo install --fix` in mobile/, never from here: a
+    // newer react-native than the SDK expects breaks the iPhone and Android builds.
+    {
+      "description": "Phone app: Expo picks the versions of React Native and the native packages it pins",
+      "matchFileNames": ["mobile/package.json"],
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "react-native",
+        "react-native-gesture-handler",
+        "react-native-reanimated",
+        "react-native-safe-area-context",
+        "react-native-screens",
+        "react-native-web",
+        "react-native-worklets",
+        "@types/react"
+      ],
+      "enabled": false
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Phone app: Expo's own packages take patch releases here; a new minor or SDK comes from Expo's tool",
+      "matchFileNames": ["mobile/package.json"],
+      "matchPackageNames": ["expo", "expo-*", "@expo/ui", "eslint-config-expo", "jest-expo"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // The app ships a built copy of this library, so its PR also needs the
+    // library rebuilt and licenses.json regenerated (mobile/modules/two42-mls/README.md).
+    {
+      "description": "Phone app: the encryption library's Rust crates in their own PR",
+      "matchFileNames": ["mobile/modules/two42-mls/**"],
+      "groupName": "phone app encryption library"
+    },
     {
       "description": "Update fumadocs-core and fumadocs-ui together: each one requires the exact version of the other",
       "matchPackageNames": ["fumadocs-core", "fumadocs-ui"],
