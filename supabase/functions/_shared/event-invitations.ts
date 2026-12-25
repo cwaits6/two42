@@ -7,7 +7,9 @@
 //
 // Push first: a person a push reaches on any phone gets no email. A person is
 // marked pushing before the push goes, so one whose result is unknown is never
-// pushed again and gets the email, if they want email. An email the daily limit
+// pushed again and gets the email, if they want email. So does one whose push
+// the push service was never asked for or refused outright; without email, that
+// push is tried again by a later firing. An email the daily limit
 // holds back is not stored: the person waits, and the email is built again from
 // the event as it is when it goes.
 //
@@ -173,10 +175,12 @@ export async function runEventInvitations(
     return data as T;
   };
 
+  const addressOf = (person: InvitationPerson) => (person.email_on && person.email?.trim()) || null;
+
   /** Emails the person if they want it and have an address. `pushTried`: a push went, or may have. */
   async function emailRule(org: Org, event: InvitationEvent, person: InvitationPerson, pushTried: boolean): Promise<Settled> {
-    const email = person.email?.trim();
-    if (!person.email_on || !email) return { state: "none" };
+    const email = addressOf(person);
+    if (!email) return { state: "none" };
     const waitForReset = (): Settled => {
       emailsWaiting++;
       return { state: "waiting", emailAfter: nextQuotaReset(deps.now) };
@@ -282,11 +286,12 @@ export async function runEventInvitations(
               pushed.set(noticeOf.get(person)!, { org, event, person });
               settle(person, { state: "pushed" });
               sent++;
-            } else if (outcome === "unsent") {
-              // Expo was asked for nothing, so the push can be tried again.
+            } else if (outcome === "unsent" && !addressOf(person)) {
+              // No push left and no email can stand in for it, so the push is tried again.
               settle(person, { state: "due", later: true });
             } else {
-              const settled = await emailRule(org, event, person, outcome !== undefined);
+              // An unsent push took none of their phones: the email goes, as for a refused one.
+              const settled = await emailRule(org, event, person, outcome !== undefined && outcome !== "unsent");
               if (settled.state === "emailed") sent++;
               settle(person, settled);
             }

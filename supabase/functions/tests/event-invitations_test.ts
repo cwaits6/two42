@@ -258,27 +258,40 @@ Deno.test("with one phone reached and another in doubt the member gets no email"
   assertEquals(db.states(), { ann: "pushed" });
 });
 
-Deno.test("a push Expo was never asked for is tried again by a later firing, and nobody is emailed meanwhile", async () => {
-  const db = database({ ann: {} });
+Deno.test("when the push service refuses a whole request, a member who takes email gets it, and the push of one who does not is tried again", async () => {
+  const db = database({ ann: {}, bob: { email_on: false }, cal: { email: null } });
   const sender = senderOf();
-  const first = pusherOf({ ann: "unsent" });
+  const first = pusherOf({ ann: "unsent", bob: "unsent", cal: "unsent" });
   const run = await firing(db, first, sender);
-  assertEquals(first.pushes.length, 1, "handed back once, not claimed again in the same firing");
-  assertEquals([db.states(), sender.sent, run.summary.invitations], [{ ann: "due" }, [], 0]);
-  const second = pusherOf();
+  assertEquals(first.pushes.length, 3, "handed back once, not claimed again in the same firing");
+  assertEquals([db.states(), sender.to(), run.summary.invitations], [{ ann: "emailed", bob: "due", cal: "due" }, ["ann"], 1]);
+  db.later();
+  const second = pusherOf({ cal: "unsent" });
   await firing(db, second, sender);
-  assertEquals([second.pushes.length, db.states()], [1, { ann: "pushed" }]);
+  assertEquals(second.pushes.map((p) => p.profileId), ["bob", "cal"], "nobody who got the email is pushed as well");
+  assertEquals([db.states(), sender.to()], [{ ann: "emailed", bob: "pushed", cal: "due" }, ["ann"]]);
 });
 
-Deno.test("phones that cannot be read fail the event and leave everyone for a later firing", async () => {
+Deno.test("an email that fails after a push the service was never asked for leaves the push to try again", async () => {
   const db = database({ ann: {} });
+  const sender = senderOf({ ann: "retry" });
+  await firing(db, pusherOf({ ann: "unsent" }), sender);
+  assertEquals(db.states(), { ann: "due" });
+  db.later();
+  const second = pusherOf();
+  await firing(db, second, sender);
+  assertEquals([second.pushes.length, db.states(), sender.to()], [1, { ann: "pushed" }, ["ann"]]);
+});
+
+Deno.test("phones that cannot be read fail the event; the email goes to whoever takes it, and the rest wait for a later firing", async () => {
+  const db = database({ ann: {}, bob: { email_on: false } });
   const sender = senderOf();
   let run!: Awaited<ReturnType<typeof firing>>;
   await logged(async () => {
     run = await firing(db, { pushes: [], pushEach: () => Promise.reject(new Error("push_devices query failed")) }, sender);
   });
-  assertEquals(db.states(), { ann: "due" });
-  assertEquals(sender.sent, []);
+  assertEquals(db.states(), { ann: "emailed", bob: "due" });
+  assertEquals(sender.to(), ["ann"]);
   assertEquals(run.summary.failedItems, [{ org: "org-a", item: "e1", error: "push_devices query failed" }]);
 });
 
@@ -402,6 +415,22 @@ Deno.test("the email of an event that asks for RSVPs has the three answer button
   assert(!html(email).includes("View event"));
 });
 
+Deno.test("the push carries the event's reply-by date", async () => {
+  const db = database({ ann: {} }, { reply_by: "2031-05-09T02:00:00.000Z" });
+  const pusher = pusherOf();
+  await firing(db, pusher, senderOf());
+  assertEquals(pusher.pushes[0].body, "Saturday, May 10 at 12:00 PM · Hall B · Reply by Thursday, May 8 at 9:00 PM");
+});
+
+Deno.test("the email of a repeating event that asks for no answer has no line about which date an answer is for", async () => {
+  const db = database({ ann: { push_on: false } }, { asks: false, recurrence_frequency: "monthly" });
+  const sender = senderOf();
+  await firing(db, pusherOf(), sender);
+  assert(html(sender.sent[0]).includes("<strong>Repeats:</strong> Monthly"));
+  assert(html(sender.sent[0]).includes(">View event<"));
+  assert(!html(sender.sent[0]).includes("Your answer is for"));
+});
+
 Deno.test("the email of an event that asks for none has one button, which opens it", async () => {
   const db = database({ ann: { push_on: false } }, { asks: false });
   const sender = senderOf();
@@ -444,13 +473,21 @@ Deno.test("a household member's invitation names the person without an account, 
   assertEquals(sender.to(), ["ann"], "and nothing is sent about Sam on its own");
 });
 
-Deno.test("an invitation says nothing of who added the event, and carries no answer in its push", async () => {
-  const db = database({ ann: {} });
+Deno.test("an invitation says nothing of who added the event or how to join its meeting, and carries no answer in its push", async () => {
+  // More than the claim hands over: nothing may pass on what it was not asked to show.
+  const extra = {
+    added_by: "lead-1",
+    added_by_name: "Lena Leader",
+    meeting_url: "https://meet.example/room-77",
+    meeting_id: "880 1234 5678",
+    meeting_passcode: "open-sesame",
+  };
+  const db = database({ ann: {}, bob: { push_on: false } }, extra as Partial<InvitationEvent>);
   const pusher = pusherOf();
-  await firing(db, pusher, senderOf());
+  const sender = senderOf();
+  await firing(db, pusher, sender);
   assertEquals(Object.keys(pusher.pushes[0].data).sort(), ["eventId", "groupId", "kind"]);
-  assertEquals(Object.keys(db.event).sort(), [
-    "asks", "date_event_id", "group_id", "group_name", "id", "location", "recurrence_frequency", "recurrence_interval",
-    "reply_by", "starts_at", "title",
-  ]);
+  const said = JSON.stringify(pusher.pushes) + JSON.stringify(sender.sent);
+  for (const secret of Object.values(extra)) assert(!said.includes(secret), `${secret} is in neither the push nor the email`);
+  assert(!said.includes("Ann"), "nor is anyone else who was told");
 });

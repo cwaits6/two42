@@ -181,6 +181,27 @@ select is(pg_temp.new_events('cam'), '10', 'all five event emails turned off by 
 select is(pg_temp.new_events('admin'), '01', 'all five event pushes turned off by hand: Push starts off');
 select is(pg_temp.new_events('ann') || ' ' || pg_temp.new_events('bob'), '10 01', 'a second run changes nobody');
 
+-- One switch left on keeps its channel on, whichever of the five it is.
+create temp table one_on (switch text primary key, starts text);
+do $$
+declare _switch text;
+begin
+  foreach _switch in array array['push_reminders', 'push_requests', 'push_changes', 'push_host_messages', 'push_answers',
+    'email_reminders', 'email_requests', 'email_changes', 'email_host_messages', 'email_answers'] loop
+    update public.notification_choices set
+      push_reminders = false, push_requests = false, push_changes = false, push_host_messages = false, push_answers = false,
+      email_reminders = false, email_requests = false, email_changes = false, email_host_messages = false, email_answers = false,
+      push_new_events = true, email_new_events = true
+    where profile_id = pg_temp.id('dot');
+    execute format('update public.notification_choices set %I = true where profile_id = %L', _switch, pg_temp.id('dot'));
+    perform private.notification_new_events_backfill();
+    insert into one_on values (_switch, pg_temp.new_events('dot'));
+  end loop;
+end $$;
+select is(starts, case when switch like 'push%' then '10' else '01' end,
+  format('with only %s on, that channel of New events starts on', switch))
+from one_on order by switch;
+
 -- ── Gone with the person ────────────────────────────────────────────────────
 do $$ begin
   perform public.delete_person(_org_id => pg_temp.id('org_a'), _person_id => pg_temp.id('cam'));

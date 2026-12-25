@@ -491,6 +491,16 @@ describe("NewEventForm Tell the group", () => {
     expect([on(), field().hasAttribute("data-disabled")]).toEqual([false, false]);
   });
 
+  it("stays on screen, and usable, while the start is cleared to enter another", async () => {
+    const { type } = await mount();
+    await type("title", "Supper");
+    await type("start_time", "");
+    expect([on(), field().hasAttribute("data-disabled")]).toEqual([true, false]);
+    expect(mounted!.container.querySelector<HTMLInputElement>("#title")!.value).toBe("Supper");
+    await type("start_time", "2026-10-31T09:00");
+    expect(help()).toBe("This event has already started, so nobody is told.");
+  });
+
   it("tells nobody when the start passes while the form is open", async () => {
     const { type, submit } = await mount();
     await type("title", "Supper");

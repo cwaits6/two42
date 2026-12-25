@@ -14,6 +14,7 @@ grant select on ids to service_role;
 create function pg_temp.id(_name text) returns uuid language sql stable as $$ select id from ids where name = _name $$;
 
 -- sam has no account and lives with house; sam_b is the same in the other church.
+-- kit is as sam, but is not in the group.
 do $$
 declare
   org_a uuid; org_b uuid; grp uuid; grp_b uuid; who text; _id uuid; fam uuid; fam_b uuid;
@@ -56,7 +57,7 @@ begin
   update public.profiles set family_id = fam where id = pg_temp.id('house');
   update public.profiles set family_id = fam_b where id = pg_temp.id('bea');
 
-  foreach who in array array['sam', 'sam_b'] loop
+  foreach who in array array['sam', 'sam_b', 'kit'] loop
     _id := gen_random_uuid();
     insert into public.access_requests (org_id, name, email, status)
       values (case who when 'sam_b' then org_b else org_a end, who, who || '@invitations.example.test', 'approved');
@@ -66,9 +67,13 @@ begin
       family_id = case who when 'sam_b' then fam_b else fam end
     where id = _id;
     alter table public.profiles enable trigger profiles_keep_has_login;
-    insert into public.group_members (org_id, group_id, profile_id)
-      values (case who when 'sam_b' then org_b else org_a end, case who when 'sam_b' then grp_b else grp end, _id)
-      on conflict do nothing;
+    if who = 'kit' then
+      delete from public.group_members where profile_id = _id;
+    else
+      insert into public.group_members (org_id, group_id, profile_id)
+        values (case who when 'sam_b' then org_b else org_a end, case who when 'sam_b' then grp_b else grp end, _id)
+        on conflict do nothing;
+    end if;
     insert into ids values (who, _id);
   end loop;
 
@@ -126,7 +131,7 @@ $$;
 
 -- "who:PE>names" for each person handed over: P or p for Push, E or e for Email,
 -- ! when no push may go, ~ for an email that waited. The event's facts go to `last`.
-create temp table last (event jsonb);
+create temp table last (event jsonb, person jsonb);
 grant all on last to service_role;
 create function pg_temp.claim(_event text, _limit integer default 100, _skip text[] default '{}', _org text default 'org_a')
   returns text language plpgsql as $$
@@ -137,7 +142,7 @@ begin
     got := public.event_invitation_claim(pg_temp.id(_org), pg_temp.id(_event), _limit,
       array(select pg_temp.id(s) from unnest(_skip) s));
     delete from last;
-    insert into last values (got -> 'event');
+    insert into last values (got -> 'event', got -> 'people' -> 0);
     select string_agg(i.name || ':'
         || case when (p ->> 'push_on')::boolean then 'P' else 'p' end
         || case when (p ->> 'email_on')::boolean then 'E' else 'e' end
@@ -172,6 +177,17 @@ $$;
 create function pg_temp.finished(_event text) returns boolean language sql volatile as $$
   select finished_at is not null from public.event_invitations where event_id = pg_temp.id(_event);
 $$;
+
+-- The events the job finds open for a church.
+create function pg_temp.open(_org text) returns text language plpgsql as $$
+declare out text;
+begin
+  set local role service_role;
+  select coalesce(string_agg(i.name, ' ' order by i.name), '-') into out
+  from public.event_invitations_open(pg_temp.id(_org)) e join ids i on i.id = e;
+  reset role;
+  return out;
+end $$;
 
 -- ── What starts an invitation ───────────────────────────────────────────────
 select is(pg_temp.save('lead', 'quiet', false), '1', 'an event is saved with the switch off');
@@ -230,12 +246,7 @@ select is((select string_agg(has_function_privilege(r, f, 'execute')::text, ' ')
 select ok(not has_function_privilege('anon', 'public.event_add_and_tell(jsonb,jsonb,boolean)', 'execute'), 'and someone signed out adds no event');
 
 -- ── Who is listed ───────────────────────────────────────────────────────────
-do $$ begin
-  set local role service_role;
-  create temp table open_now on commit drop as select e from public.event_invitations_open(pg_temp.id('org_a')) e;
-  reset role;
-end $$;
-select is((select string_agg(i.name, ' ' order by i.name) from open_now o join ids i on i.id = o.e), 'monthly supper', 'the job finds the open invitations of its church');
+select is(pg_temp.open('org_a'), 'monthly supper', 'the job finds the open invitations of its church');
 
 update public.group_settings set event_reminders_enabled = false where group_id = pg_temp.id('grp');
 insert into public.group_settings (org_id, group_id, event_reminders_enabled)
@@ -245,10 +256,16 @@ insert into public.group_settings (org_id, group_id, event_reminders_enabled)
 select is(pg_temp.claim('supper', 100, '{}', 'org_b'), 'ER001', 'another church claims nothing of it');
 select is(pg_temp.states('supper'), '-', 'and lists nobody');
 select is(pg_temp.claim('supper'), 'hidden:PE house:PE>Sam mem:PE',
-  'each member with an account is listed, the hidden one too, and Sam is named to their household; the adder, a pending person, someone outside the group, someone without an account and another church are not, and the group''s reminder switch changes nothing');
+  'each member with an account is listed, the hidden one too, and Sam is named to their household, but not Kit, who is outside the group; the adder, a pending person, someone outside the group, someone without an account and another church are not, and the group''s reminder switch changes nothing');
 select is((select event ->> 'title' || '|' || (event ->> 'group_name') || '|' || (event ->> 'asks') || '|' || coalesce(event ->> 'reply_by', '-')
   || '|' || coalesce(event ->> 'recurrence_frequency', '-') || '|' || coalesce(event ->> 'date_event_id', '-') from last),
   'supper|Invitations group|true|-|-|-', 'with the event as it is');
+select is((select string_agg(k, ' ' order by k) from last, jsonb_object_keys(event) k),
+  'asks date_event_id group_id group_name id location recurrence_frequency recurrence_interval reply_by starts_at title',
+  'and nothing of who added it, its meeting link or its passcode');
+select is((select string_agg(k, ' ' order by k) from last, jsonb_object_keys(person) k),
+  'about can_push email email_on first_name preferred_name profile_id push_on waited',
+  'each person comes with their own name, address and choices, and nobody else''s');
 select is((select (event ->> 'starts_at')::timestamptz from last), '2031-05-10 12:00-05'::timestamptz, 'and its start');
 select is(pg_temp.claim('supper'), '-', 'a second firing at the same time is handed nobody');
 select is(pg_temp.finished('supper'), false, 'while the first still works on them');
@@ -322,6 +339,8 @@ select is(pg_temp.claim('picnic'), 'hidden:Pe house:PE late:PE mem:pE', 'nor aft
 select is((select (event ->> 'asks') || '|' || coalesce(event ->> 'reply_by', '-') from last), 'false|-', 'when the invitation leaves the date out and asks for no answer');
 
 select is(pg_temp.save('bea', 'b_event', true), '1', 'the other church adds an event');
+select is(pg_temp.open('org_b'), 'b_event', 'its job finds that one alone');
+select ok(pg_temp.open('org_a') !~ 'b_event' and pg_temp.open('org_a') ~ 'picnic', 'and this church''s job finds its own, never that one');
 select is(pg_temp.claim('b_event', 100, '{}', 'org_b'), '-', 'whose only member added it, so nobody is told about its Sam');
 select is(pg_temp.claim('b_event'), 'ER001', 'and this church claims nothing of it');
 
@@ -387,6 +406,13 @@ select is(pg_temp.claim('deleted'), 'ER001', 'so there is nothing to claim');
 
 -- ── A repeating event: its first date ───────────────────────────────────────
 select is(pg_temp.claim('monthly'), 'hidden:Pe house:PE>Sam mem:pE', 'a monthly event invites once, for its first date');
+update public.event_invitation_people set claimed_at = null where event_id = pg_temp.id('monthly');
+insert into public.event_series_answers (org_id, event_id, group_id, profile_id, status)
+  values (pg_temp.id('org_a'), pg_temp.id('monthly'), pg_temp.id('grp'), pg_temp.id('sam'), 'yes');
+select is(pg_temp.claim('monthly'), 'hidden:Pe house:PE mem:pE', 'Sam is not named once they have an answer for every date');
+delete from public.event_series_answers where event_id = pg_temp.id('monthly');
+update public.event_invitation_people set claimed_at = null where event_id = pg_temp.id('monthly');
+select is(pg_temp.claim('monthly'), 'hidden:Pe house:PE>Sam mem:pE', 'and is again without it');
 select is((select (event ->> 'recurrence_frequency') || '|' || (event ->> 'recurrence_interval') || '|' || coalesce(event ->> 'date_event_id', '-')
   || '|' || ((event ->> 'starts_at')::timestamptz = '2031-05-10 12:00-05') from last), 'monthly|1|-|true', 'and says how it repeats');
 update public.event_invitation_people set claimed_at = null where event_id = pg_temp.id('monthly');

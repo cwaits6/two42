@@ -270,7 +270,7 @@ export function eventInvitationEmail(opts: {
   const buttons = opts.answers
     .map(({ label, url }) => `<span style="display:inline-block;margin:0 8px 8px 0;">${button(url, label, opts.accent)}</span>`)
     .join("\n");
-  const firstDateOnly = asks && opts.repeats
+  const firstDateOnly = opts.repeats
     ? `\n${paragraph(`Your answer is for ${escapeHtml(opts.dateLabel)}. You can answer the other dates on the event&#39;s page.`)}`
     : "";
   return {

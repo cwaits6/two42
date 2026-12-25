@@ -98,6 +98,15 @@ type FieldErrors = MeetingFieldErrors & {
 
 const isStillToStart = (startISO: string) => new Date(startISO).getTime() > Date.now();
 
+/** A start the field can't give yet, such as one cleared to type another, has not passed. */
+function startHasPassed(start: string, timeZone: string, now: number): boolean {
+  try {
+    return !(new Date(localToUTCISO(start, timeZone)).getTime() > now);
+  } catch {
+    return false;
+  }
+}
+
 export function NewEventForm({
   groupId,
   groupName,
@@ -165,7 +174,7 @@ export function NewEventForm({
   const tellGroup = tellGroupShown({
     choice: tellGroupChoice,
     startsOn: tellGroupStartsOn({ repeats: isRecurring, frequency: recurrenceFrequency, interval: 1 }),
-    startPassed: !(new Date(localToUTCISO(startTime, timeZone)).getTime() > now),
+    startPassed: startHasPassed(startTime, timeZone, now),
   });
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {

@@ -1200,6 +1200,14 @@ describe("Tell the group", () => {
     expect(told()).toBe(false);
   });
 
+  it("tells nobody when the start passes while the form is open", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
+    jest.mocked(Date.now).mockReturnValue(new Date("2027-03-11T12:00:00Z").getTime());
+    await save();
+    expect(told()).toBe(false);
+  });
+
   it("isn't on the form that changes an event", async () => {
     await open(leader, { groupId: "g1", eventId: "s1" });
     expect(screen.queryByLabelText("Tell the group")).toBeNull();
