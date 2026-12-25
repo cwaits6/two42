@@ -70,12 +70,13 @@ export function createSupabaseEventLocations(client: SupabaseClient): EventLocat
       const kept = maps.get(key);
       if (kept !== undefined) return kept;
       const body = await ask("map", "map", { location, width, height, scale }, MAP_MS);
-      const map = field(body, "map");
-      // Only an answer the server gave is kept: a failure is asked again next time.
-      if (map !== null && typeof map !== "string") return null;
+      const map = text(field(body, "map")) || null;
+      // The server answers "no map" for a Google failure too. Only `found: false` says the
+      // location is not a real address; anything else is asked again next time.
+      if (!map && field(body, "found") !== false) return null;
       if (maps.size >= MAPS_KEPT) maps.delete(maps.keys().next().value!);
-      maps.set(key, map || null);
-      return map || null;
+      maps.set(key, map);
+      return map;
     },
   };
 }

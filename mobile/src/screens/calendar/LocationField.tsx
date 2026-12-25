@@ -1,6 +1,6 @@
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 
 import type { LocationSuggestion } from "@/data/eventLocations";
 import { backend } from "@/services";
@@ -10,6 +10,10 @@ import { Text } from "@/ui/Text";
 
 const MIN_QUERY_LENGTH = 3;
 const DEBOUNCE_MS = 250;
+/** Longer than the form takes to scroll the field into place, so the list is measured where it rests. */
+const SETTLE_MS = 400;
+/** Below one row and the credit, a bound would hide the list; the form scrolls instead. */
+const LEAST_ROOM = 96;
 
 /**
  * The Location field of an event, with address suggestions under it on an
@@ -22,12 +26,15 @@ export function LocationField({
   onChangeText,
   editable = true,
   onOpen,
+  page,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   editable?: boolean;
   /** The list opened: `top` is the field's place in its parent, for the form to scroll the list clear of the keyboard. */
   onOpen?: (top: number) => void;
+  /** The scrolling page the field is on, which reaches the bottom of the screen: the list is kept above the keyboard on it. */
+  page?: RefObject<HostInstance | null>;
 }) {
   const suggests = Platform.OS === "ios";
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
@@ -100,6 +107,29 @@ export function LocationField({
     if (open) opened.current?.(top.current);
   }, [open]);
 
+  // The list never runs under the keyboard: past the room above it, the rows scroll and the credit stays in view.
+  const list = useRef<HostInstance>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    // A sheet measures from its own top and the keyboard from the screen's, so the keyboard's edge is found from the page's foot.
+    const fit = () =>
+      page?.current?.measureInWindow((_x, pageTop, _width, pageHeight) =>
+        list.current?.measureInWindow((_listX, listTop) => {
+          const keyboard = Keyboard.metrics();
+          const above =
+            keyboard && keyboard.height > 0 ? Math.floor(pageTop + pageHeight - keyboard.height - listTop - space.sm) : null;
+          setRoom(above !== null && above >= LEAST_ROOM ? above : null);
+        }),
+      );
+    const settled = setTimeout(fit, SETTLE_MS);
+    const shown = Keyboard.addListener("keyboardDidShow", fit);
+    return () => {
+      clearTimeout(settled);
+      shown.remove();
+    };
+  }, [open, page]);
+
   // One tree with and without the list: a field that moved in the tree would be mounted again and lose the keyboard.
   return (
     <View style={styles.wrap} onLayout={(event) => (top.current = event.nativeEvent.layout.y)}>
@@ -113,23 +143,30 @@ export function LocationField({
         testID="event-location"
       />
       {open ? (
-        <View style={styles.list} accessibilityLabel="Suggested addresses" testID="location-suggestions">
-          {suggestions.map((suggestion, index) => (
-            <Pressable
-              key={`${suggestion.id}-${index}`}
-              accessibilityRole="button"
-              onPress={() => void pick(suggestion)}
-              style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}
-              testID="location-suggestion"
-            >
-              <Text variant="body">{suggestion.main}</Text>
-              {suggestion.secondary ? (
-                <Text variant="caption" color={colors.muted}>
-                  {suggestion.secondary}
-                </Text>
-              ) : null}
-            </Pressable>
-          ))}
+        <View
+          ref={list}
+          style={[styles.list, room !== null && { maxHeight: room }]}
+          accessibilityLabel="Suggested addresses"
+          testID="location-suggestions"
+        >
+          <ScrollView style={styles.rows} bounces={false} keyboardShouldPersistTaps="handled">
+            {suggestions.map((suggestion, index) => (
+              <Pressable
+                key={`${suggestion.id}-${index}`}
+                accessibilityRole="button"
+                onPress={() => void pick(suggestion)}
+                style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}
+                testID="location-suggestion"
+              >
+                <Text variant="body">{suggestion.main}</Text>
+                {suggestion.secondary ? (
+                  <Text variant="caption" color={colors.muted}>
+                    {suggestion.secondary}
+                  </Text>
+                ) : null}
+              </Pressable>
+            ))}
+          </ScrollView>
           {/* Google's terms require this wherever its suggestions appear without its map. */}
           <Text variant="caption" color={colors.muted} style={styles.credit} testID="location-credit">
             Google Maps
@@ -149,6 +186,7 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
     overflow: "hidden",
   },
+  rows: { flexGrow: 0, flexShrink: 1 },
   row: { minHeight: 48, justifyContent: "center", paddingHorizontal: space.md, paddingVertical: space.sm },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
   pressed: { backgroundColor: colors.panel },

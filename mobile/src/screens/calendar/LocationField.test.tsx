@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { useState } from "react";
-import { Platform, StyleSheet } from "react-native";
+import { useState, type RefObject } from "react";
+import { Keyboard, Platform, StyleSheet, View, type HostInstance } from "react-native";
 
 import type { LocationSuggestion } from "@/data/eventLocations";
 import { backend } from "@/services";
@@ -18,9 +18,9 @@ const OAK: LocationSuggestion = { id: "p1", text: "200 Oak Street, Springfield, 
 const HALL: LocationSuggestion = { id: "p2", text: "Oak Hall", main: "Oak Hall", secondary: null };
 const FULL = "200 Oak St, Springfield, IL 62701, USA";
 
-function Form({ editable }: { editable?: boolean }) {
+function Form({ editable, page }: { editable?: boolean; page?: RefObject<HostInstance | null> }) {
   const [value, setValue] = useState("");
-  return <LocationField value={value} onChangeText={setValue} editable={editable} />;
+  return <LocationField value={value} onChangeText={setValue} editable={editable} page={page} />;
 }
 
 const field = () => screen.getByTestId("event-location");
@@ -145,6 +145,78 @@ describe("the Location field's suggestions", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  describe("above the keyboard", () => {
+    /** A sheet 60 points down a screen 880 high: it measures from its own top, the keyboard from the screen's. */
+    const PAGE = { top: 0, height: 820 };
+    const page = { current: { measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => callback(0, PAGE.top, 400, PAGE.height) } } as RefObject<HostInstance | null>;
+    /** The list's top edge on the sheet, once the form has scrolled the field into place. */
+    const listAt = (y: number) =>
+      jest
+        .spyOn(View.prototype as unknown as HostInstance, "measureInWindow")
+        .mockImplementation((callback) => callback(0, y, 300, 0));
+    const keyboardAt = (screenY: number, height = 300) => jest.spyOn(Keyboard, "metrics").mockReturnValue({ screenX: 0, screenY, width: 400, height });
+    const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(400)));
+    const height = () => StyleSheet.flatten(list()!.props.style).maxHeight;
+
+    let keyboardShown: () => void = () => {};
+    beforeEach(() => {
+      jest.spyOn(Keyboard, "addListener").mockImplementation((name, listener) => {
+        if (name === "keyboardDidShow") keyboardShown = listener as () => void;
+        return { remove: jest.fn() } as unknown as ReturnType<typeof Keyboard.addListener>;
+      });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    async function opened(on: typeof page | null = page) {
+      await render(<Form page={on ?? undefined} />);
+      await type("200 Oak");
+      await wait();
+    }
+
+    it("are held to the room between the field and the keyboard, with the credit outside the rows that scroll", async () => {
+      listAt(370);
+      keyboardAt(600, 280);
+      await opened();
+      expect(height()).toBeUndefined();
+      await settle();
+      expect(height()).toBe(162);
+      const [rows, credit] = list()!.children as { props: { testID?: string } }[];
+      expect(list()!.children).toHaveLength(2);
+      expect(credit.props.testID).toBe("location-credit");
+      expect(screen.getAllByTestId("location-suggestion")).toHaveLength(2);
+      expect(rows.props.testID).toBeUndefined();
+    });
+
+    it("are not held with no keyboard on the screen, or with no room for a row", async () => {
+      listAt(370);
+      keyboardAt(900, 0);
+      await opened();
+      await settle();
+      expect(height()).toBeUndefined();
+      keyboardAt(460, 420);
+      await act(async () => keyboardShown());
+      expect(height()).toBeUndefined();
+    });
+
+    it("are not held on a page that gives no measure of itself", async () => {
+      listAt(370);
+      keyboardAt(600, 280);
+      await opened(null);
+      await settle();
+      expect(height()).toBeUndefined();
+    });
+
+    it("are measured again when the keyboard comes up", async () => {
+      listAt(370);
+      keyboardAt(900, 0);
+      await opened();
+      await settle();
+      keyboardAt(600, 280);
+      await act(async () => keyboardShown());
+      expect(height()).toBe(162);
+    });
+  });
+
   it("keep the field in place when the list opens, so the keyboard stays", async () => {
     await render(<Form />);
     const before = field();
@@ -237,15 +309,18 @@ describe("a late or failed answer", () => {
     expect(field().props.value).toBe("Oak Hall");
   });
 
-  it("changes nothing after the form is gone", async () => {
-    const late = deferred<LocationSuggestion[]>();
-    suggest.mockReturnValue(late.promise);
-    const view = await render(<Form />);
+  it("writes no address to a form that is gone", async () => {
+    const late = deferred<string | null>();
+    address.mockReturnValue(late.promise);
+    const onChangeText = jest.fn();
+    const view = await render(<LocationField value="200 Oak" onChangeText={onChangeText} />);
     await type("200 Oak");
     await wait();
+    await fireEvent.press(screen.getByText("200 Oak Street"));
+    expect(onChangeText).toHaveBeenLastCalledWith(OAK.text);
     await view.unmount();
-    await act(async () => late.resolve([OAK]));
-    expect(screen.queryByTestId("location-suggestions")).toBeNull();
+    await act(async () => late.resolve(FULL));
+    expect(onChangeText).not.toHaveBeenCalledWith(FULL);
   });
 
   it("leaves a plain text field when the service is down or never answers", async () => {

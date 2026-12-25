@@ -45,6 +45,8 @@ Then set six values and clear two.
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | the example sets a placeholder, and any non-empty value loads Google Maps with it, so event maps show an error instead of staying out |
 | `RESEND_API_KEY` | the example sets a placeholder; the app does not need Resend locally |
 
+`GOOGLE_MAPS_SERVER_API_KEY` is empty in the example. Leave it empty: the iPhone app's **Location** is then a plain text field and its event page shows no map.
+
 To try church records locally, also set `RECORDS_KEY_SECRET` to `openssl rand -base64 32`; left unset, no page shows them. Leave `RECORDS_KEY_SECRET_PREVIOUS` unset: it is only for [rotating the secret](/docs/run/environment#rotating-the-records-secret).
 
 Leave `NEXT_PUBLIC_LANDING_URL` and `NEXT_PUBLIC_STAGING` commented out: locally one host serves every page, with no Staging banner. Leave `NEXT_PUBLIC_APP_STORE_URL` commented out too, unless you want the Messages page to link the App Store listing.
@@ -53,7 +55,7 @@ Leave `SUPPORT_EMAIL` and `APP_VERSION_ID` commented out too. **Help** then open
 
 Leave `APP_STORE_WEBHOOK_SECRET`, `RELEASE_DISPATCH_TOKEN` and `RELEASE_DISPATCH_REPOSITORY` commented out as well. They are only for [holding the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store) on production; unset, `/api/release/app-store` answers 503 and starts nothing. Leave `EXPO_ACCESS_TOKEN` commented out unless your Expo project requires an access token for push; see [Push notifications](/docs/run/environment#push-notifications).
 
-Leave the rest as it is; `EXPO_ACCESS_TOKEN` is not needed locally. The app runs without Resend or Google Maps: without a Resend key, invite emails fail with "We couldn't send the email", and with the Maps key empty the event location is a plain text field and event maps are left out.
+Leave the rest as it is; `EXPO_ACCESS_TOKEN` is not needed locally. The app runs without Resend or Google Maps: without a Resend key, invite emails fail with "We couldn't send the email", and with both Maps keys empty the event location is a plain text field and event maps are left out, on the web and in the iPhone app.
 
 Every variable is described in [Environment variables](/docs/run/environment).
 

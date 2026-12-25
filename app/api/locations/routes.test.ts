@@ -170,6 +170,21 @@ describe("POST /api/locations/map", () => {
       google({ status: "OK", results: [{ formatted_address: "242 Some St", partial_match: true, types: ["street_address"], geometry: { location: { lat: 1, lng: 2 } } }] })
     );
     const { POST } = await ROUTES.map.load();
-    expect(await (await POST(post({ ...ROUTES.map.body, location: "Room 242" }))).json()).toEqual({ map: null });
+    expect(await (await POST(post({ ...ROUTES.map.body, location: "Room 242" }))).json()).toEqual({ map: null, found: false });
+  });
+
+  it("does not say the address is not real when Google fails, so the app asks again", async () => {
+    fetchMock.mockResolvedValueOnce(google({ status: "OVER_QUERY_LIMIT", results: [] }));
+    const { POST } = await ROUTES.map.load();
+    expect(await (await POST(post(ROUTES.map.body))).json()).toEqual({ map: null });
+  });
+
+  it("answers 429 past 60 in a minute, and asks Google nothing for the 61st", async () => {
+    fetchMock.mockImplementation(async () => google({ status: "ZERO_RESULTS", results: [] }));
+    const { POST } = await ROUTES.map.load();
+    for (let i = 0; i < 60; i += 1) expect((await POST(post(ROUTES.map.body))).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(60);
+    expect((await POST(post(ROUTES.map.body))).status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledTimes(60);
   });
 });

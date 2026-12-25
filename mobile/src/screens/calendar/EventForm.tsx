@@ -557,6 +557,7 @@ function EventFormBody({
             value={values.location}
             onChangeText={(text) => set("location", text)}
             editable={!saving}
+            page={scroller}
             // Puts the field at the top of the page, so the list under it is above the keyboard.
             onOpen={(top) => scroller.current?.scrollTo({ y: Math.max(0, detailsTop.current + top - HEADER_ROOM), animated: true })}
           />

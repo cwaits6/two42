@@ -105,9 +105,19 @@ describe("the map of a location", () => {
     expect(await backend.locationMap("Room 242", SIZE)).toBe("AQID");
     expect(await backend.locationMap(TYPED, { ...SIZE, width: 400 })).toBe("AQID");
     expect(fetched).toHaveBeenCalledTimes(3);
-    const none = respond(200, { map: null });
+    const none = respond(200, { map: null, found: false });
     expect(await backend.locationMap("Fellowship hall", SIZE)).toBeNull();
     expect(await backend.locationMap("Fellowship hall", SIZE)).toBeNull();
     expect(none).toHaveBeenCalledTimes(1);
+  });
+
+  it("is asked again after the server could not reach Google, which it answers as no map", async () => {
+    const backend = locations();
+    const failed = respond(200, { map: null });
+    expect(await backend.locationMap(TYPED, SIZE)).toBeNull();
+    expect(await backend.locationMap(TYPED, SIZE)).toBeNull();
+    expect(failed).toHaveBeenCalledTimes(2);
+    respond(200, { map: "AQID" });
+    expect(await backend.locationMap(TYPED, SIZE)).toBe("AQID");
   });
 });

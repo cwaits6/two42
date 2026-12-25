@@ -108,13 +108,27 @@ describe("the map of an event's location", () => {
     expect(locationMap).toHaveBeenLastCalledWith("Room 242", expect.anything());
   });
 
-  it("changes nothing after the page is gone", async () => {
-    const late = deferred<string | null>();
-    locationMap.mockReturnValue(late.promise);
+  it.each([
+    ["has no map", () => Promise.resolve(null)],
+    ["never gets an answer", () => new Promise<string | null>(() => {})],
+  ])("takes the map away when the location changes to one that %s", async (_name, answer) => {
     const { view } = await show();
-    await view.unmount();
-    await act(async () => late.resolve("AQID"));
+    expect(map()).toBeTruthy();
+    locationMap.mockImplementation(answer);
+    await view.rerender(<EventMap location="Room 242" onPress={jest.fn()} />);
+    await act(async () => {});
     expect(map()).toBeNull();
+    expect(screen.getByTestId("event-map-measure").children).toHaveLength(0);
+  });
+
+  it("keeps the new location's map when the old location's answer comes late", async () => {
+    const late = deferred<string | null>();
+    locationMap.mockReturnValueOnce(late.promise).mockResolvedValueOnce("BAUG");
+    const { view } = await show("12 Elm St, Springfield, IL 62701, USA");
+    await view.rerender(<EventMap location={ADDRESS} onPress={jest.fn()} />);
+    await act(async () => {});
+    await act(async () => late.resolve("AQID"));
+    expect(screen.getByTestId("event-map-picture", { includeHiddenElements: true }).props.source).toEqual({ uri: "data:image/png;base64,BAUG" });
   });
 
   it("is left out on Android", async () => {

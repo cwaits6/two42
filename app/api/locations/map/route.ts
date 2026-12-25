@@ -19,12 +19,12 @@ function parse(body: unknown): ({ location: string } & MapSize) | null {
 
 /**
  * The map picture for the phone app's event page, as base64 in JSON so the
- * location never sits in an address. Null when the location is not a real
- * address or Google fails.
+ * location never sits in an address. `found: false` says the location is not
+ * a real address, which the app may keep; a Google failure carries no `found`.
  */
 export async function POST(request: Request) {
   const asked = await lookupRequest(request, parse, limiter);
   if (!asked.ok) return asked.response;
   const { location, ...size } = asked.body;
-  return answer({ map: await locationMap(location, size) });
+  return answer(await locationMap(location, size));
 }

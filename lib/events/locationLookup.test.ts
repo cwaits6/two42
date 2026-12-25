@@ -123,7 +123,7 @@ describe("locationAddress", () => {
 describe("locationMap", () => {
   it("draws a picture for a street address, with the size capped and the pin at the place", async () => {
     fetchMock.mockResolvedValueOnce(geocoded()).mockResolvedValueOnce(picture());
-    expect(await locationMap(TYPED, { width: 1280, height: 280, scale: 3 })).toBe(Buffer.from([1, 2, 3]).toString("base64"));
+    expect(await locationMap(TYPED, { width: 1280, height: 280, scale: 3 })).toEqual({ map: Buffer.from([1, 2, 3]).toString("base64") });
     const geocode = new URL(fetchMock.mock.calls[0][0]);
     expect(geocode.origin + geocode.pathname).toBe("https://maps.googleapis.com/maps/api/geocode/json");
     expect(Object.fromEntries(geocode.searchParams)).toEqual({ address: TYPED, key: "server-key" });
@@ -141,7 +141,7 @@ describe("locationMap", () => {
 
   it("draws a picture for a named place", async () => {
     fetchMock.mockResolvedValueOnce(geocoded({ types: ["establishment", "point_of_interest"] })).mockResolvedValueOnce(picture());
-    expect(await locationMap("Oak House", SIZE)).not.toBeNull();
+    expect((await locationMap("Oak House", SIZE)).map).toBeTruthy();
   });
 
   it.each([
@@ -149,32 +149,32 @@ describe("locationMap", () => {
     ["a town alone", () => geocoded({ types: ["locality", "political"] })],
     ["a postal code alone", () => geocoded({ types: ["postal_code"] })],
     ["no result", () => json({ status: "ZERO_RESULTS", results: [] })],
-  ])("draws nothing for %s, and asks for no picture", async (_name, answer) => {
+  ])("says %s is not a real address, and asks for no picture", async (_name, answer) => {
     fetchMock.mockResolvedValueOnce(answer());
-    expect(await locationMap("Room 242", SIZE)).toBeNull();
+    expect(await locationMap("Room 242", SIZE)).toEqual({ map: null, found: false });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(logError).not.toHaveBeenCalled();
   });
 
-  it("draws nothing when Google refuses the geocode", async () => {
+  it("draws nothing, and does not say the address is not real, when Google refuses the geocode", async () => {
     fetchMock.mockResolvedValueOnce(json({ status: "REQUEST_DENIED", error_message: `denied for ${TYPED}`, results: [] }));
-    expect(await locationMap(TYPED, SIZE)).toBeNull();
+    expect(await locationMap(TYPED, SIZE)).toEqual({ map: null });
     expect(logError).toHaveBeenCalledWith("Location geocode refused", { code: "REQUEST_DENIED" }, { step: "geocode" });
   });
 
   it("draws nothing when the geocode times out", async () => {
     fetchMock.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
-    expect(await locationMap(TYPED, SIZE)).toBeNull();
+    expect(await locationMap(TYPED, SIZE)).toEqual({ map: null });
     expect(logError.mock.calls[0][2]).toEqual({ step: "geocode" });
   });
 
   it("draws nothing when the picture is refused or is not a picture", async () => {
     fetchMock.mockResolvedValueOnce(geocoded()).mockResolvedValueOnce(new Response("The Maps Static API is not enabled", { status: 403 }));
-    expect(await locationMap(TYPED, SIZE)).toBeNull();
+    expect(await locationMap(TYPED, SIZE)).toEqual({ map: null });
     fetchMock.mockResolvedValueOnce(geocoded()).mockResolvedValueOnce(json({ error: "nope" }));
-    expect(await locationMap(TYPED, SIZE)).toBeNull();
+    expect(await locationMap(TYPED, SIZE)).toEqual({ map: null });
     fetchMock.mockResolvedValueOnce(geocoded()).mockRejectedValueOnce(new TypeError("fetch failed"));
-    expect(await locationMap(TYPED, SIZE)).toBeNull();
+    expect(await locationMap(TYPED, SIZE)).toEqual({ map: null });
     expect(logError.mock.calls.map((call) => call[2])).toEqual([{ step: "static_map" }, { step: "static_map" }, { step: "static_map" }]);
     expect(JSON.stringify(logError.mock.calls.map(([what, , context]) => [what, context]))).not.toContain("Oak");
     expect(logged()).not.toContain("39.8");

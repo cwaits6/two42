@@ -96,11 +96,21 @@ function geocodeResults(results: unknown): GeocodeResult[] {
 }
 
 /**
- * A map picture of an event's location as base64 PNG, or null when the
- * location is not a real address (by the same rule as the web event page) or
- * Google fails. The coordinates stay on the server.
+ * `found: false` only when Google answered and the location is not a real
+ * address. A failure carries no `found`, so a caller keeps the first and asks
+ * again after the second.
  */
-export async function locationMap(location: string, size: MapSize): Promise<string | null> {
+export type LocationMap = { map: string } | { map: null; found?: false };
+
+const NOT_AN_ADDRESS: LocationMap = { map: null, found: false };
+const FAILED: LocationMap = { map: null };
+
+/**
+ * A map picture of an event's location as base64 PNG, when the location is a
+ * real address by the same rule as the web event page. The coordinates stay
+ * on the server.
+ */
+export async function locationMap(location: string, size: MapSize): Promise<LocationMap> {
   const key = locationKey();
   let step = "geocode";
   try {
@@ -109,15 +119,16 @@ export async function locationMap(location: string, size: MapSize): Promise<stri
     });
     if (!geocode.ok) {
       logError("Location geocode refused", { status: geocode.status }, { step });
-      return null;
+      return FAILED;
     }
     const answer = record(await geocode.json());
     if (answer.status !== "OK") {
-      if (answer.status !== "ZERO_RESULTS") logError("Location geocode refused", { code: answer.status }, { step });
-      return null;
+      if (answer.status === "ZERO_RESULTS") return NOT_AN_ADDRESS;
+      logError("Location geocode refused", { code: answer.status }, { step });
+      return FAILED;
     }
     const place = mappablePlace(geocodeResults(answer.results));
-    if (!place) return null;
+    if (!place) return NOT_AN_ADDRESS;
 
     step = "static_map";
     const width = Math.min(Math.round(size.width), MAP_MAX_WIDTH);
@@ -134,11 +145,11 @@ export async function locationMap(location: string, size: MapSize): Promise<stri
     const picture = await fetch(`${STATIC_MAP_URL}?${params}`, { signal: AbortSignal.timeout(MAP_MS) });
     if (!picture.ok || !picture.headers.get("content-type")?.startsWith("image/")) {
       logError("Location map refused", { status: picture.status }, { step });
-      return null;
+      return FAILED;
     }
-    return Buffer.from(await picture.arrayBuffer()).toString("base64");
+    return { map: Buffer.from(await picture.arrayBuffer()).toString("base64") };
   } catch (error) {
     logError("Location map unavailable", error, { step });
-    return null;
+    return FAILED;
   }
 }
