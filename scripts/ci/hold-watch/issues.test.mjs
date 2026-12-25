@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { HOLDS, OTEL_PACKAGES } from "./holds.mjs";
+import { HOLDS, OTEL_PACKAGES } from "./fixtures/holds.mjs";
 import { decide, issueBody, issueTitle, markerFor, readMarker, watcherIssues } from "./issues.mjs";
 import { parseRenovateConfig, presentHolds } from "./renovate-config.mjs";
 import { main, runWatchers } from "./run.mjs";
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const root = new URL("../../../", import.meta.url);
-const configText = readFileSync(new URL("renovate.json5", root), "utf8");
-const packageJson = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
+const configText = readFileSync(new URL("./fixtures/renovate.json5", import.meta.url), "utf8");
+const packageJson = JSON.parse(readFileSync(new URL("./fixtures/package.json", import.meta.url), "utf8"));
 const present = presentHolds(parseRenovateConfig(configText), HOLDS);
 const holdOf = (id) => HOLDS.find((hold) => hold.id === id);
 
@@ -328,6 +328,7 @@ describe("a run of the watchers", () => {
     const { fetch, calls } = standIn({ issues, replies });
     const lines = [];
     const result = await runWatchers({
+      holds: HOLDS,
       configText,
       packageJson,
       env,
@@ -459,6 +460,7 @@ describe("a run of the watchers", () => {
       url.startsWith(`${ISSUES_URL}?`) ? { ok: false, status: 502 } : fetch(url, init);
     const lines = [];
     const { failed, opened } = await runWatchers({
+      holds: HOLDS,
       configText,
       packageJson,
       env,
@@ -491,6 +493,7 @@ describe("a run of the watchers", () => {
       const out = [];
       const err = [];
       const code = await main({
+        holds: HOLDS,
         args,
         env,
         readText,
@@ -530,7 +533,7 @@ describe("a run of the watchers", () => {
     it("opens nothing with --dry-run, or without a token", async () => {
       expect((await command({ args: ["--dry-run"] })).posts).toEqual([]);
       const { fetch, calls } = standIn();
-      const code = await main({ args: [], env: { ...env, GH_TOKEN: "" }, readText: (path) => files[path], fetch, today: "2026-12-28", out: () => {}, err: () => {} });
+      const code = await main({ holds: HOLDS, args: [], env: { ...env, GH_TOKEN: "" }, readText: (path) => files[path], fetch, today: "2026-12-28", out: () => {}, err: () => {} });
       expect(code).toBe(0);
       expect(calls.filter((call) => call.method === "POST")).toEqual([]);
     });

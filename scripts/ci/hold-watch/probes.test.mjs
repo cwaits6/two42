@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { HOLDS, OTEL_PACKAGES } from "./holds.mjs";
+import { HOLDS, OTEL_PACKAGES } from "./fixtures/holds.mjs";
 import { isWatched, main as npmMain, probeNpm } from "./probe-npm.mjs";
 import { main as otelMain, probeOtel, traceVerdict } from "./probe-otel.mjs";
 import { otelTrace, npmProbe } from "./verdicts.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
-const root = new URL("../../../", import.meta.url);
-const configText = readFileSync(new URL("renovate.json5", root), "utf8");
+const configText = readFileSync(new URL("./fixtures/renovate.json5", import.meta.url), "utf8");
 
 const trace = fixture("instrumentation.nft.json");
 const autoInstrumentations = fixture("auto-instrumentations-node.package.json");
@@ -21,16 +20,16 @@ const packument = (...versions) => ({
 
 describe("which runs cover a probe's hold", () => {
   it("covers it for all holds or its own id, and not for another hold", () => {
-    expect(isWatched("otel-3-guard", "", configText)).toBe(true);
-    expect(isWatched("otel-3-guard", "all", configText)).toBe(true);
-    expect(isWatched("otel-3-guard", "otel-3-guard", configText)).toBe(true);
-    expect(isWatched("otel-3-guard", "npm-12-guard", configText)).toBe(false);
+    expect(isWatched("otel-3-guard", "", configText, HOLDS)).toBe(true);
+    expect(isWatched("otel-3-guard", "all", configText, HOLDS)).toBe(true);
+    expect(isWatched("otel-3-guard", "otel-3-guard", configText, HOLDS)).toBe(true);
+    expect(isWatched("otel-3-guard", "npm-12-guard", configText, HOLDS)).toBe(false);
   });
 
   it("does not cover a hold that is gone from renovate.json5", () => {
     const gone = configText.replace('"constraints": { "npm": "^11" },', "").replace('"matchPackageNames": ["npm"]', '"matchPackageNames": ["other"]');
-    expect(isWatched("npm-12-guard", "all", gone)).toBe(false);
-    expect(isWatched("otel-3-guard", "all", gone)).toBe(true);
+    expect(isWatched("npm-12-guard", "all", gone, HOLDS)).toBe(false);
+    expect(isWatched("otel-3-guard", "all", gone, HOLDS)).toBe(true);
   });
 });
 
@@ -172,6 +171,18 @@ describe("the OpenTelemetry probe", () => {
     expect(steps.filter((step) => step === "npx next build")).toHaveLength(1);
   });
 
+  it("fails when the install cannot read the registry", async () => {
+    for (const code of ["ETIMEDOUT", "E503", "ENOTFOUND"]) {
+      const { options } = standIn({ results: [0, 1] });
+      const run = options.run;
+      options.run = (...command) => {
+        const done = run(...command);
+        return done.status ? { ...done, output: `npm error code ${code}` } : done;
+      };
+      await expect(probeOtel(options), code).rejects.toThrow(new RegExp(`could not read the registry \\(${code}\\)`));
+    }
+  });
+
   it("the hold stays when the build with the newest family fails, and the summary shows the error", async () => {
     const { options, summaries } = standIn({ results: [0, 0, 1] });
     const result = await probeOtel(options);
@@ -213,6 +224,7 @@ describe("the OpenTelemetry probe", () => {
         args,
         env,
         configText,
+        holds: HOLDS,
         output: (line) => outputs.push(line),
         log: (line) => lines.push(line),
         err: (text) => errors.push(text),
@@ -294,6 +306,7 @@ describe("the npm probe", () => {
         args,
         env,
         configText,
+        holds: HOLDS,
         fetch,
         install: installer(status, output).install,
         output: (line) => outputs.push(line),

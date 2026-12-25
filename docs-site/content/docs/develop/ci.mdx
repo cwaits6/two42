@@ -100,7 +100,7 @@ Every hold has a watcher. The "Watch held-back versions" workflow (`hold-watch.y
 
 The newer OpenTelemetry family once built without error and then failed on every request, because the build left packages out of the deployed function. So this watcher builds. It builds the committed versions first; if that build fails or its trace is incomplete, the run fails. It then installs the newest version of the five held packages, runs a production build and reads `.next/server/instrumentation.js.nft.json`. It opens the issue only when that file lists `forwarded-parse` and every dependency of `@opentelemetry/auto-instrumentations-node` as installed in the test build, less the five held packages.
 
-If the install or the build fails with the newest family, the hold stays and the run summary shows the error. The issue says that the watcher proved only that the build traces the packages. Check a preview deploy with `OTEL_EXPORTER_OTLP_ENDPOINT` set before the hold moves.
+If the install or the build fails with the newest family, the hold stays and the run summary shows the error. If the install fails because npm cannot read the registry, the run fails. The issue says that the watcher proved only that the build traces the packages. Check a preview deploy with `OTEL_EXPORTER_OTLP_ENDPOINT` set before the hold moves.
 
 ### Jobs that run newer code
 
@@ -118,6 +118,6 @@ A watcher that must install or build a newer version needs a probe job of its ow
 
 ### Lift a hold
 
-Remove the rule from `renovate.json5`, with the other files the issue names. Remove every rule of a hold that has several. The entry in `holds.mjs` and the option in the workflow can go in the same pull request or a later one: a watcher whose hold is gone does nothing.
+Remove the rule from `renovate.json5`, with the other files the issue names. Remove every rule of a hold that has several. The entry in `holds.mjs` and the option in the workflow can go in the same pull request or a later one: a watcher whose hold is gone does nothing. The tests use their own copies of the holds in `scripts/ci/hold-watch/fixtures/`, so neither change needs a test edit.
 
 To change a held range, change `allowedVersions` in `renovate.json5` and in the entry in `holds.mjs` together.

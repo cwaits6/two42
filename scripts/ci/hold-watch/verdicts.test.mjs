@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { OTEL_PACKAGES } from "./holds.mjs";
+import { OTEL_PACKAGES } from "./fixtures/holds.mjs";
 import { allStable, cargoRequirement, npmProbe, otelTrace, peerAccepts, vercelNode } from "./verdicts.mjs";
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const json = (name) => JSON.parse(fixture(name));
-const root = new URL("../../../", import.meta.url);
-const packageJson = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
+const packageJson = JSON.parse(readFileSync(new URL("./fixtures/package.json", import.meta.url), "utf8"));
 
 /** A copy of a registry reply that also lists the given versions. */
 function withVersions(packument, ...versions) {

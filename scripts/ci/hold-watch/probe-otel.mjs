@@ -44,6 +44,10 @@ export function traceVerdict(trace, autoInstrumentationsPackageJson) {
   return { expected, missing };
 }
 
+// npm's codes for a registry it could not read, which say nothing about the family.
+const TRANSPORT_ERROR =
+  /npm (?:error|ERR!) code (E[45]\d\d|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EIDLETIMEOUT|ERR_SOCKET_TIMEOUT)\b/;
+
 /**
  * The probe, over the commands and files it needs:
  * `run(command, args)` returns `{ status, output }`; `readJson(path)` returns
@@ -88,6 +92,11 @@ export async function probeOtel({ fetch, run, readJson, clean, summary = () => {
   const specs = Object.entries(versions).map(([name, version]) => `${name}@${version}`);
   const install = run("npm", ["install", "--no-audit", "--no-fund", ...specs]);
   if (install.status !== 0) {
+    const transport = TRANSPORT_ERROR.exec(install.output);
+    if (transport) {
+      log(install.output);
+      throw new Error(`The install of the newest OpenTelemetry family could not read the registry (${transport[1]}).`);
+    }
     return stays("install-failed", "The install of the newest OpenTelemetry family failed", install.output);
   }
   clean();
@@ -110,10 +119,10 @@ export async function probeOtel({ fetch, run, readJson, clean, summary = () => {
  * result. `output(line)` writes a line to the step's outputs; the rest is
  * what probeOtel() takes.
  */
-export async function main({ args, env, configText, output, log, err, ...probe }) {
+export async function main({ args, env, configText, output, log, err, holds, ...probe }) {
   try {
     if (args.includes("--selected")) {
-      log(`watch=${isWatched(HOLD_ID, env.HOLD, configText)}`);
+      log(`watch=${isWatched(HOLD_ID, env.HOLD, configText, holds)}`);
       return 0;
     }
     const result = await probeOtel({ ...probe, log });

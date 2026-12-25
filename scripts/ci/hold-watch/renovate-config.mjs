@@ -138,7 +138,7 @@ function describe(found) {
   return `${names}${what}, allowedVersions "${found.range}"`;
 }
 
-/** Every hold in the config: each rule with `allowedVersions`, each key of `constraints`. */
+/** Every hold in the config: each enabled rule with `allowedVersions`, each key of `constraints`. */
 export function findHolds(parsed) {
   const holds = [];
   for (const [name, range] of Object.entries(parsed.config.constraints ?? {})) {
@@ -146,7 +146,7 @@ export function findHolds(parsed) {
     holds.push({ type: "constraint", name, range: String(range), ...at });
   }
   for (const { rule, startLine, endLine, comment } of parsed.rules) {
-    if (rule?.allowedVersions === undefined) continue;
+    if (rule?.allowedVersions === undefined || rule.enabled === false) continue;
     holds.push({
       type: "rule",
       packages: sorted(rule.matchPackageNames),

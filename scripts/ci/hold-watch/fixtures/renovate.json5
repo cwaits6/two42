@@ -1,0 +1,209 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>cwaits6/renovate-config"
+  ],
+  "lockFileMaintenance": {
+    "automergeSchedule": ["at any time"]
+  },
+  // npm-12-guard: watched by .github/workflows/hold-watch.yml.
+  // npm 12 refuses the registry tarball of a package that declares
+  // bundleDependencies (@tailwindcss/oxide-wasm32-wasi) during a lockfile-only
+  // install, so the lockfile step fails with EALLOWREMOTE
+  // (https://github.com/npm/cli/issues/9800). npm 11 is also what Node 26
+  // ships to CI. To lift: delete this constraint and the npm rule below.
+  "constraints": { "npm": "^11" },
+  // The pgtap job commits regenerated types to Renovate branches as the App
+  // bot; an unlisted author makes Renovate treat the branch as hand-edited.
+  "gitIgnoredAuthors": ["269082166+cwaits6-release-bot[bot]@users.noreply.github.com"],
+  "packageRules": [
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Bump override ranges in package.json: npm rejects the lockfile-only `npm install <name>@<version>` with EOVERRIDE for an overridden name",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["overrides"],
+      "rangeStrategy": "bump"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // eslint-10-guard: watched by .github/workflows/hold-watch.yml.
+    {
+      "description": "Keep ESLint on v9 until eslint-plugin-react supports ESLint 10",
+      "matchPackageNames": ["eslint"],
+      "allowedVersions": "<10.0.0"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // typescript-7-guard: watched by .github/workflows/hold-watch.yml.
+    {
+      "description": "Keep TypeScript on v6 until typescript-eslint supports TS 7 (peer range is <6.1.0 as of typescript-eslint 8.x)",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7.0.0"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // fullcalendar-v7-guard: watched by .github/workflows/hold-watch.yml.
+    // core/react shipped stable v7 (7.0.2) but daygrid/timegrid/interaction are
+    // still beta/rc — mixing majors breaks the build. Hold all @fullcalendar
+    // packages on v6 until every one has a stable v7. To enable: bump
+    // allowedVersions to "<8.0.0" (or delete this rule). groupName keeps the
+    // eventual bump to a single atomic PR across all six packages.
+    {
+      "description": "Keep FullCalendar on v6 until stable v7 ships for all packages",
+      "matchPackageNames": ["@fullcalendar/**"],
+      "allowedVersions": "<7.0.0",
+      "groupName": "fullcalendar"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // node-runtime-guard: watched by .github/workflows/hold-watch.yml.
+    // CI, engines.node and @types/node track the Node major Vercel runs in
+    // production; a newer major passes CI and then fails on the deployed
+    // runtime. Lift it once Vercel offers the next major: raise allowedVersions
+    // and move engines.node, @types/node and CI node-version together in one PR.
+    {
+      "description": "Keep Node and @types/node on the major Vercel runs in production",
+      "matchPackageNames": ["node", "@types/node"],
+      "allowedVersions": "<27.0.0",
+      "groupName": "node runtime"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Keep Renovate from raising its own npm constraint (npm-12-guard)",
+      "matchPackageNames": ["npm"],
+      "allowedVersions": "<12.0.0"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Group all non-major npm dependency updates into a single PR",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "non-major dependencies"
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // OpenTelemetry releases as one family with exact peer ranges on
+    // @opentelemetry/api (resources 3.x needs ">=1.10.0 <1.11.0"), so a package
+    // bumped on its own fails npm's peer resolution. Listed after the non-major
+    // rule so this groupName wins for minor and patch bumps too.
+    {
+      "description": "Update every @opentelemetry package together, majors included",
+      "matchPackageNames": ["@opentelemetry/**"],
+      "groupName": "opentelemetry",
+      "separateMajorMinor": false
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // otel-3-guard: watched by .github/workflows/hold-watch.yml.
+    // The 3.x family (sdk-node 0.300, resources 3.0) ships
+    // bundled ESM that Next's output file tracing cannot follow, so the
+    // deployed function lacked forwarded-parse and every request 500'd. Lift
+    // these caps only once a `next build` lists forwarded-parse (and the rest
+    // of the family's runtime deps) in .next/server/instrumentation.js.nft.json,
+    // and check a `vercel deploy` preview with OTEL_EXPORTER_OTLP_ENDPOINT set.
+    {
+      "description": "Hold @opentelemetry/api below the 3.x family's peer range",
+      "matchPackageNames": ["@opentelemetry/api"],
+      "allowedVersions": "<1.10.0"
+    },
+    {
+      "description": "Hold the 0.x OpenTelemetry packages below the 3.x family",
+      "matchPackageNames": [
+        "@opentelemetry/sdk-node",
+        "@opentelemetry/exporter-trace-otlp-http"
+      ],
+      "allowedVersions": "<0.300.0"
+    },
+    {
+      "description": "Hold auto-instrumentations-node below its 3.x-family release",
+      "matchPackageNames": ["@opentelemetry/auto-instrumentations-node"],
+      "allowedVersions": "<0.82.0"
+    },
+    {
+      "description": "Hold @opentelemetry/resources on 2.x",
+      "matchPackageNames": ["@opentelemetry/resources"],
+      "allowedVersions": "<3.0.0"
+    },
+    // Last so it overrides the preset's automerge. The phone app's native
+    // packages must match its Expo SDK (`npx expo install --fix`), and the
+    // simulator check that would catch a mismatch is not a required check.
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Phone app: one weekly PR for a person to merge",
+      "matchFileNames": ["mobile/**"],
+      "groupName": "phone app dependencies",
+      "schedule": ["before 6am on Monday"],
+      "automerge": false
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // Expo pins these for each SDK (node_modules/expo/bundledNativeModules.json).
+    // Take them with `npx expo install --fix` in mobile/, never from here: a
+    // newer react-native than the SDK expects breaks the iPhone and Android builds.
+    {
+      "description": "Phone app: Expo picks the versions of React Native and the native packages it pins",
+      "matchFileNames": ["mobile/package.json"],
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "react-native",
+        "react-native-gesture-handler",
+        "react-native-reanimated",
+        "react-native-safe-area-context",
+        "react-native-screens",
+        "react-native-web",
+        "react-native-worklets",
+        "@types/react"
+      ],
+      "enabled": false
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Phone app: Expo's own packages take patch releases here; a new minor or SDK comes from Expo's tool",
+      "matchFileNames": ["mobile/package.json"],
+      "matchPackageNames": ["expo", "expo-*", "@expo/ui", "eslint-config-expo", "jest-expo"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // The app ships a built copy of this library, so its PR also needs the
+    // library rebuilt and licenses.json regenerated (mobile/modules/two42-mls/README.md).
+    {
+      "description": "Phone app: the encryption library's Rust crates in their own PR",
+      "matchFileNames": ["mobile/modules/two42-mls/**"],
+      "groupName": "phone app encryption library"
+    },
+    {
+      "description": "Update fumadocs-core and fumadocs-ui together: each one requires the exact version of the other",
+      "matchPackageNames": ["fumadocs-core", "fumadocs-ui"],
+      "groupName": "fumadocs"
+    },
+    // rusqlite-guard: watched by .github/workflows/hold-watch.yml.
+    {
+      "description": "Hold rusqlite on the release openmls_sqlite_storage uses: only one crate may link sqlite3",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["rusqlite"],
+      "allowedVersions": "<0.38.0"
+    },
+    {
+      "description": "Web libphonenumber-js in its own PR for a person: supabase/functions/_shared/phone.ts and deno.lock must move to the same version",
+      "matchFileNames": ["package.json"],
+      "matchPackageNames": ["libphonenumber-js"],
+      "groupName": "libphonenumber-js",
+      "automerge": false
+    }
+  ]
+}

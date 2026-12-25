@@ -182,11 +182,12 @@ export async function runWatchers({
  * The command. Returns the exit code: 1 when a watcher failed or the run
  * could not start, so a source that cannot be read never ends a run green.
  */
-export async function main({ args, env, readText, fetch, today, out, err }) {
+export async function main({ args, env, readText, fetch, today, out, err, holds = HOLDS }) {
   const holdArg = args.find((arg) => arg.startsWith("--hold="))?.slice("--hold=".length);
   const dryRun = args.includes("--dry-run") || !env.GH_TOKEN;
   try {
     const { failed } = await runWatchers({
+      holds,
       select: holdArg ?? env.HOLD,
       configText: readText("renovate.json5"),
       packageJson: JSON.parse(readText("package.json")),

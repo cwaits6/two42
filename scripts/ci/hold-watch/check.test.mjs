@@ -1,17 +1,19 @@
 // The check that every hold in renovate.json5 has a watcher. It reads the
 // real config, the list of watched holds and the watcher workflow, so a pull
 // request that adds a hold, drops a watcher or changes a held range without
-// its watcher fails the unit tests.
+// its watcher fails the unit tests. The cases that show what the check catches
+// edit the frozen copies in fixtures/, so lifting a hold does not break them.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { HOLDS, WORKFLOW_PATH } from "./holds.mjs";
+import { HOLDS as REAL_HOLDS } from "./holds.mjs";
+import { HOLDS, WORKFLOW_PATH } from "./fixtures/holds.mjs";
 import { checkHolds, checkWorkflow, findHolds, parseRenovateConfig, presentHolds } from "./renovate-config.mjs";
 
-const root = new URL("../../../", import.meta.url);
-const configText = readFileSync(new URL("renovate.json5", root), "utf8");
-const workflowText = readFileSync(new URL(WORKFLOW_PATH, root), "utf8");
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const configText = read("./fixtures/renovate.json5");
+const workflowText = read("./fixtures/hold-watch.yml");
 const config = () => parseRenovateConfig(configText);
 const workflow = () => parse(workflowText);
 
@@ -32,12 +34,14 @@ function withoutRule(start, text = configText) {
   return lines.join("\n");
 }
 
-describe("renovate.json5 and its watchers", () => {
-  it("has no problem as committed", () => {
-    expect(checkHolds(config(), HOLDS)).toEqual([]);
-    expect(checkWorkflow(workflow(), HOLDS)).toEqual([]);
+describe("the real config and workflow", () => {
+  it("have no problem as committed", () => {
+    expect(checkHolds(parseRenovateConfig(read("../../../renovate.json5")), REAL_HOLDS)).toEqual([]);
+    expect(checkWorkflow(parse(read(`../../../${WORKFLOW_PATH}`)), REAL_HOLDS)).toEqual([]);
   });
+});
 
+describe("renovate.json5 and its watchers", () => {
   it("has seven holds, each with a watcher", () => {
     const present = presentHolds(config(), HOLDS);
     expect([...present.keys()]).toEqual([
@@ -67,6 +71,14 @@ describe("renovate.json5 and its watchers", () => {
     for (const { rule } of disabled) expect(rule.allowedVersions).toBeUndefined();
     expect(found.flatMap((hold) => hold.packages ?? [])).not.toContain("react-native");
     expect(found.flatMap((hold) => hold.packages ?? [])).not.toContain("expo");
+  });
+
+  it("does not take a disabled rule with allowedVersions for a hold", () => {
+    const parsed = edited(
+      '"packageRules": [',
+      '"packageRules": [\n    { "matchPackageNames": ["left-pad"], "allowedVersions": "<2", "enabled": false },',
+    );
+    expect(checkHolds(parsed, HOLDS)).toEqual([]);
   });
 
   it("reads each rule's lines and the comment above it", () => {

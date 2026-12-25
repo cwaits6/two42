@@ -73,13 +73,13 @@ function install(version) {
  * The command. Returns the exit code: 1 when the probe could not give a
  * result. `output(line)` writes a line to the step's outputs.
  */
-export async function main({ args, env, configText, fetch, install, output, log, err }) {
+export async function main({ args, env, configText, fetch, install, output, log, err, holds = HOLDS }) {
   try {
     if (args.includes("--selected")) {
-      log(`watch=${isWatched(HOLD_ID, env.HOLD, configText)}`);
+      log(`watch=${isWatched(HOLD_ID, env.HOLD, configText, holds)}`);
       return 0;
     }
-    const hold = HOLDS.find((entry) => entry.id === HOLD_ID);
+    const hold = holds.find((entry) => entry.id === HOLD_ID);
     const result = await probeNpm({ fetch, heldRange: hold.rules[0].allowedVersions, install, log });
     output(`result=${JSON.stringify(result)}`);
     log(`result=${JSON.stringify(result)}`);
