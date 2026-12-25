@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getOptionalUser } from "@/lib/supabase/current-user";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -69,13 +70,17 @@ export default async function EditEventPage({
 
   // The event row came through RLS, so its org_id is the caller's own. The
   // form still works without the group's settings: it follows them unnamed.
-  const [settings, hosts, questions, messagesOn] = await Promise.all([
+  const [settings, hosts, questions, messagesOn, user] = await Promise.all([
     getGroupSettings(supabase, event.org_id, group.id).catch(() => null),
     // One date's form doesn't show them: they belong to the series.
     event.series_id ? null : getEventHosts(group, event),
     event.series_id ? null : getQuestions(supabase, event.id),
     getMessagesOn(),
+    getOptionalUser(),
   ]);
+  // Only the person who made the event chooses, and on the whole event.
+  const showAsHost =
+    !event.series_id && !!user && event.created_by === user.id ? (event as Event).show_maker_as_host : null;
 
   // The form reads the occurrence date from the URL.
   return (
@@ -94,6 +99,7 @@ export default async function EditEventPage({
         groupSharing={settings && groupSharing(settings)}
         groupRemindersOff={settings ? !settings.event_reminders_enabled : false}
         coHosts={hosts && hosts.coHosts}
+        showAsHost={showAsHost}
         questions={questions}
         canDelete={access.canDelete}
         cancelChoices={cancelling}

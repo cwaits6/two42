@@ -865,10 +865,12 @@ export function createDemoBackend(): Backend {
     return edited !== undefined ? edited : demoStoredPhoto(id);
   };
   const eventCoHosts = new Map<string, string[]>();
+  const eventMakerHidden = new Set<string>();
   const eventHosts = createDemoEventHosts({
     events,
     makers: eventMakers,
     coHosts: eventCoHosts,
+    makerHidden: eventMakerHidden,
     me: () => me().id,
     manages: (groupId) => managesWith(groupId, "calendar"),
     person: (id) => ({ id, ...named(id), avatar_url: photoOf(id) }),
@@ -1500,7 +1502,7 @@ export function createDemoBackend(): Backend {
     address: (id) => emailOf(anyone(id)),
   });
 
-  const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE);
+  const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE, eventMakerHidden);
   const eventTell = createDemoEventTell({
     events,
     zone: ZONE,

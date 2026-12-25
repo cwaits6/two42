@@ -277,7 +277,7 @@ beforeEach(() => {
   replyFilter = null;
   editedOrder = [];
   access = { canManage: false, canDelete: false };
-  hosts = { maker: null, coHosts: [] };
+  hosts = { maker: null, makerShown: true, coHosts: [] };
   rsvps = { data: [GOING], error: null };
   people = { data: [PERSON], error: null };
   profiles = { data: [], error: null };
@@ -561,7 +561,7 @@ describe("EventDetailPage hosts", () => {
     ((await render()).find((e) => e.type === PageHeader)!.props as { actions: unknown }).actions;
 
   it("names the person who made the event, then its co-hosts", async () => {
-    hosts = { maker: { id: "u2", person: ruth }, coHosts: [{ id: "u3", person: isaac }] };
+    hosts = { maker: { id: "u2", person: ruth }, makerShown: true, coHosts: [{ id: "u3", person: isaac }] };
     const shown = (await render()).find((e) => e.type === HostedBy)!;
     expect(shown.props).toEqual({ hosts: [ruth, isaac] });
     expect(HostedBy({ hosts: [ruth, isaac] })).not.toBeNull();
@@ -580,7 +580,7 @@ describe("EventDetailPage hosts", () => {
 
   it("gives a host when to be told about answers, after Hosted by, and asks nothing for anyone else", async () => {
     const isaac = { id: "u3", first_name: "Isaac", last_name: "Seed", preferred_name: null, suffix: null, avatar_url: null };
-    hosts = { maker: { id: "u3", person: isaac }, coHosts: [] };
+    hosts = { maker: { id: "u3", person: isaac }, makerShown: true, coHosts: [] };
     answerNotices = { choice: "each", push: true, email: false, repeats: false };
     expect(await renderedTypes()).not.toContain(AnswerNotices);
     access = "failed";
@@ -674,7 +674,7 @@ describe("EventDetailPage layout", () => {
 
   beforeEach(() => {
     events.e1 = FULL;
-    hosts = { maker, coHosts: [] };
+    hosts = { maker, makerShown: true, coHosts: [] };
   });
 
   it("keeps a phone's order in the page, with the chat directly above Hosted by", async () => {
@@ -707,15 +707,32 @@ describe("EventDetailPage layout", () => {
   });
 
   it("gives a host's own setting the side column even with nobody to name and no chat", async () => {
-    hosts = { maker: null, coHosts: [] };
+    hosts = { maker: null, makerShown: true, coHosts: [] };
     access = { canManage: true, canDelete: true };
     answerNotices = { choice: "daily", push: true, email: false, repeats: false };
     events.e1 = { ...FULL, location: null };
     expect(areasOf(await render())).toBe('"details answer answer" "about answer answer" "replies replies side"');
   });
 
+  it("names only the co-hosts when the maker chose not to show", async () => {
+    const teacher = { ...PERSON, id: "u3", first_name: "Isaac" };
+    hosts = { maker, makerShown: false, coHosts: [{ id: "u3", person: teacher }] };
+    const elements = await render();
+    expect(elements.find((e) => e.type === HostedBy)!.props).toEqual({ hosts: [teacher] });
+    expect(areasOf(elements)).toContain('"replies replies side"');
+  });
+
+  it("shows no Hosted by and leaves no column for it when the maker chose not to show and nobody co-hosts", async () => {
+    hosts = { maker, makerShown: false, coHosts: [] };
+    const elements = await render();
+    expect(elements.map((e) => e.type)).not.toContain(HostedBy);
+    expect(areasOf(elements)).toBe('"details answer answer" "about answer answer" "map answer answer" "replies replies replies"');
+    events.e1 = { ...FULL, location: null, description: null, is_rsvp_enabled: false };
+    expect(areasOf(await render())).not.toContain("side");
+  });
+
   it("gives who's coming the whole row when nobody hosts and there is no chat", async () => {
-    hosts = { maker: null, coHosts: [] };
+    hosts = { maker: null, makerShown: true, coHosts: [] };
     const elements = await render();
     expect(areasOf(elements)).toContain('"replies replies replies"');
     expect(elements.map((e) => e.type)).not.toContain(HostedBy);

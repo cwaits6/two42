@@ -1522,6 +1522,13 @@ the series, and so delete dates. It lets through any role but
 `authenticated`, which is how `delete_person()` and foreign-key actions clear
 `created_by`.
 
+`events_maker_shown_guard()` is a second trigger on `events`, `BEFORE INSERT` and
+`BEFORE UPDATE`, that also runs as the caller. It refuses (`42501`) an
+`authenticated` client that sets `show_maker_as_host` on an event it did not
+make, or on the row of one date, and it puts the setting back to on whenever
+`created_by` changes, for every role. The setting changes what "Hosted by"
+shows and no access: `can_manage_event()` and `can_delete_event()` don't read it.
+
 Pinned by `supabase/tests/event_hosts_suite.sql`.
 
 ## Event attendee list — definer-function bypass surfaces

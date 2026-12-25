@@ -14,5 +14,8 @@ export type GroupSharingColumns = {
   calendar_event_location: boolean;
 };
 
-/** An event row as Edit event reads it: the calendar's columns and what subscriptions carry. */
-export type EditableEvent = Event & SharingColumns;
+/** Who made the event, and whether "Hosted by" names them; a moved date's own are never read. */
+export type MakerColumns = { created_by: string | null; show_maker_as_host: boolean };
+
+/** An event row as Edit event reads it: the calendar's columns, what subscriptions carry and who made it. */
+export type EditableEvent = Event & SharingColumns & MakerColumns;

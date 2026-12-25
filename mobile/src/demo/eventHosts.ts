@@ -7,6 +7,7 @@ export function createDemoEventHosts({
   events,
   makers,
   coHosts = new Map(),
+  makerHidden = new Set(),
   me,
   manages,
   person,
@@ -17,6 +18,8 @@ export function createDemoEventHosts({
   makers: Map<string, string>;
   /** Each event's co-hosts, by event. */
   coHosts?: Map<string, string[]>;
+  /** The events whose maker chose not to show as a host. */
+  makerHidden?: Set<string>;
   me: () => string;
   /** Whether the signed-in person holds Manage calendar in the group. */
   manages: (groupId: string) => boolean;
@@ -38,6 +41,7 @@ export function createDemoEventHosts({
       const maker = makers.get(eventId);
       return {
         maker: maker ? { id: maker, person: person(maker) } : null,
+        makerShown: !makerHidden.has(eventId),
         coHosts: (coHosts.get(eventId) ?? []).filter((id) => inGroup.has(id)).map((id) => ({ id, person: person(id) })),
       };
     },

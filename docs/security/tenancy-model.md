@@ -264,6 +264,8 @@ cancel and restore it (`event_cancel()`, `event_restore()`), both only while the
 are in the group. `can_manage_event()` and `can_delete_event()` hold the rule for
 the `events` write policies, `event_hosts` and the event-image policies, and
 `events_identity_guard()` stops a host from changing who made the event.
+`events.show_maker_as_host` only takes the maker out of "Hosted by": neither
+function reads it, and `events_maker_shown_guard()` lets only the maker change it.
 `event_hosts` rows hang off the root row only, and its foreign key to
 `group_members` keeps a co-host inside the event's group and drops the row when
 they leave. Adding an event still needs `calendar`.

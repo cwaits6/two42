@@ -149,6 +149,26 @@ describe("NewEventForm", () => {
     expect(field()).toBeNull();
   });
 
+  it("shows the person as a host unless they turn it off, with RSVPs on or off", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="show_maker_as_host-help"]');
+    expect(field()!.getAttribute("role")).toBe("switch");
+    expect(field()!.getAttribute("aria-checked")).toBe("true");
+    expect(mounted!.container.textContent).toContain("Show me as a host");
+    expect(mounted!.container.textContent).toContain(
+      "Turn this off to leave your name out of Hosted by. You can still edit the event and see every answer."
+    );
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ created_by: "u1", show_maker_as_host: true });
+    await act(async () => input("is_rsvp_enabled").click());
+    expect(field()).not.toBeNull();
+    await act(async () => field()!.click());
+    await submit();
+    expect(insert.mock.calls[1][0]).toMatchObject({ show_maker_as_host: false });
+  });
+
   describe("the chat", () => {
     const field = () => mounted!.container.querySelector<HTMLElement>('[aria-describedby="chat_enabled-help"]');
     const saved = () => insert.mock.calls.at(-1)![0] as Record<string, unknown>;

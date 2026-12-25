@@ -1,7 +1,8 @@
 -- Event hosts suite: a co-host edits one event and every date of it, and
 -- nothing else; only the person who made it and calendar managers delete it or
 -- change its co-hosts; a co-host can't turn themselves into the maker; leaving
--- the group ends it; and rows stay inside their church and group.
+-- the group ends it; rows stay inside their church and group; and only the
+-- maker chooses whether they show as a host, which changes none of the above.
 --
 -- Run locally (rollback-safe, never mutates the shared local stack):
 --
@@ -246,6 +247,98 @@ end $$;
 select is(pg_temp.sees(pg_temp.fx(who)), want::bigint, format('%s reads %s co-host rows', who, want))
 from (values ('ned', 3), ('elsewhere', 0), ('stranger', 0), ('left', 0), ('pending', 0)) v(who, want);
 
+-- ── Whether the maker shows as a host ───────────────────────────────────────
+-- rows:<n>/<the setting> once _sql has run as _who, or the SQLSTATE; the write is always undone.
+create function pg_temp.shown_after(_who uuid, _sql text, _event uuid) returns text language plpgsql as $$
+declare n bigint; r text;
+begin
+  perform pg_temp.enter(_who);
+  begin
+    execute _sql;
+    get diagnostics n = row_count;
+    set local role none;
+    r := 'rows:' || n || '/' || coalesce((select show_maker_as_host::text from public.events where id = _event), 'no row');
+    raise exception using errcode = 'P0U01';
+  exception
+    when sqlstate 'P0U01' then null;
+    when others then r := sqlstate;
+  end;
+  set local role none;
+  return r;
+end $$;
+create function pg_temp.add(_id uuid, _maker text, _more jsonb) returns text language sql stable as $$
+  select format('select public.event_add(%L)', jsonb_build_object('id', _id, 'group_id', pg_temp.fx('g'), 'title', 'Added',
+    'start_time', '2027-02-01 19:00+00', 'created_by', pg_temp.fx(_maker)) || _more);
+$$;
+create function pg_temp.act(_event text, _date text, _change jsonb) returns text language sql stable as $$
+  select format('select * from public.event_act(''change'', %L, %L, %L, null, gen_random_uuid(), false)',
+    pg_temp.fx(_event), _date, _change);
+$$;
+insert into fx values ('added', gen_random_uuid());
+
+select is((select bool_and(show_maker_as_host) from public.events where org_id = pg_temp.fx('org')), true,
+  'an event made before the setting shows its maker');
+select is(pg_temp.shown_after(pg_temp.fx('manager'), pg_temp.add(pg_temp.fx('added'), 'manager', '{}'), pg_temp.fx('added')),
+  'rows:1/true', 'an event added without the setting, as an installed app adds it, shows its maker');
+select is(pg_temp.shown_after(pg_temp.fx('manager'), pg_temp.add(pg_temp.fx('added'), 'manager', '{"show_maker_as_host": false}'), pg_temp.fx('added')),
+  'rows:1/false', 'the person who adds an event can add it with the setting off');
+select is(pg_temp.shown_after(pg_temp.fx('manager'), pg_temp.add(pg_temp.fx('added'), 'mia', '{"show_maker_as_host": false}'), pg_temp.fx('added')),
+  '42501', 'no one adds an event with the setting off for another person');
+select is(pg_temp.shown_after(pg_temp.fx('mia'), pg_temp.set_event('supper', 'show_maker_as_host = false'), pg_temp.fx('supper')),
+  'rows:1/false', 'the maker turns the setting off with no calendar permission');
+select is(pg_temp.shown_after(pg_temp.fx('mia'), pg_temp.act('study', null, '{"start_time": "2027-01-06 20:00+00", "show_maker_as_host": false}'), pg_temp.fx('study')),
+  'rows:1/false', 'and with a change of time to every date');
+
+-- From here Mia shows on neither event.
+update public.events set show_maker_as_host = false where id in (pg_temp.fx('supper'), pg_temp.fx('study'));
+
+select is(pg_temp.ask(pg_temp.fx(who), pg_temp.fx('supper')), want, format('with the setting off, %s on supper: manage/delete is still %s', who, want))
+from (values ('mia', 'true/true'), ('cole', 'true/false'), ('ned', 'false/false')) v(who, want);
+select is(pg_temp.try(pg_temp.fx('mia'), pg_temp.host('supper', 'ned')), 'rows:1', 'with the setting off, the maker still adds a co-host');
+select is(pg_temp.try(pg_temp.fx('mia'), pg_temp.del('supper')), 'rows:1', 'and still deletes the event');
+
+select is(pg_temp.shown_after(pg_temp.fx(who), pg_temp.set_event('supper', 'show_maker_as_host = true'), pg_temp.fx('supper')),
+  want, format('%s sets the maker''s setting: %s', who, want))
+from (values ('lead', '42501'), ('manager', '42501'), ('cole', '42501'), ('ned', 'rows:0/false'), ('stranger', 'rows:0/false'),
+  ('mia', 'rows:1/true')) v(who, want);
+select is(pg_temp.shown_after(pg_temp.fx(who), pg_temp.act('supper', null, '{"title": "Changed", "show_maker_as_host": true}'), pg_temp.fx('supper')),
+  want, format('%s sets it with a change: %s', who, want))
+from (values ('lead', '42501'), ('manager', '42501'), ('cole', '42501'), ('mia', 'rows:1/true')) v(who, want);
+select is(pg_temp.shown_after(pg_temp.fx(who), pg_temp.add(pg_temp.fx('supper'), 'mia', '{"show_maker_as_host": true}'), pg_temp.fx('supper')),
+  '42501', format('%s sets it by adding the event again: 42501', who))
+from (values ('lead'), ('manager')) v(who);
+
+select is(pg_temp.shown_after(pg_temp.fx(who), pg_temp.retitle('supper'), pg_temp.fx('supper')), 'rows:1/false',
+  format('%s saves a new title and the setting stays off', who))
+from (values ('lead'), ('manager'), ('cole'), ('mia')) v(who);
+select is(pg_temp.shown_after(pg_temp.fx('lead'), pg_temp.act('supper', null, '{"title": "Changed", "start_time": "2027-01-05 20:00+00"}'), pg_temp.fx('supper')),
+  'rows:1/false', 'a change that leaves the setting out leaves it as it was');
+select is(pg_temp.shown_after(pg_temp.fx('cole'), pg_temp.set_event('supper',
+    'title = ''Changed'', description = null, location = ''Hall'', is_rsvp_enabled = true, show_attendee_list = true, reminder_days_before = 1'),
+  pg_temp.fx('supper')), 'rows:1/false', 'a save of the columns an installed app sends leaves it as it was');
+
+-- A repeating event has one setting, on its own row.
+select is((select show_maker_as_host from public.events where id = pg_temp.fx('moved')), true,
+  'turning it off for the whole event leaves the unused copy on a date saved on its own as it was');
+select is(pg_temp.shown_after(pg_temp.fx(who), pg_temp.set_event('moved', 'show_maker_as_host = false'), pg_temp.fx('moved')),
+  '42501', format('%s sets it on one date: 42501', who))
+from (values ('mia'), ('cole'), ('manager')) v(who);
+select is(pg_temp.try(pg_temp.fx('mia'), format(
+    'insert into public.events (org_id, group_id, title, start_time, created_by, series_id, series_occurrence_date, show_maker_as_host)
+     values (%L, %L, ''One date'', ''2027-01-20 19:00+00'', auth.uid(), %L, ''2027-01-20 19:00+00'', false)',
+    pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('study'))), '42501', 'the maker saves no date of their own with it off');
+select is(pg_temp.shown_after(pg_temp.fx('mia'), pg_temp.act('study', '2027-01-20', '{"title": "Changed", "show_maker_as_host": true}'), pg_temp.fx('study')),
+  '22023', 'a change to one date refuses the setting');
+select is(pg_temp.shown_after(pg_temp.fx('mia'), pg_temp.act('study', '2027-01-20', '{"title": "Changed"}'), pg_temp.fx('study')),
+  'rows:1/false', 'and a change to one date leaves the whole event''s as it was');
+
+-- The choice is the maker's own.
+select is(pg_temp.shown_after(pg_temp.fx('manager'), pg_temp.set_event('supper', format('created_by = %L', pg_temp.fx('ned'))), pg_temp.fx('supper')),
+  'rows:1/true', 'a new maker shows: the choice does not pass to another person');
+select is(pg_temp.shown_after(pg_temp.fx('manager'), pg_temp.set_event('supper', 'created_by = auth.uid(), show_maker_as_host = false'), pg_temp.fx('supper')),
+  'rows:1/true', 'and no one takes an event over with the setting off');
+select ok(not has_function_privilege('anon', 'public.events_maker_shown_guard()', 'execute'), 'an anonymous caller does not run the guard');
+
 -- ── Removal and leaving end it at once ──────────────────────────────────────
 select is((select count(*)::int from public.event_hosts where profile_id = pg_temp.fx('left')), 0,
   'leaving the group removes the co-host row');
@@ -255,6 +348,11 @@ select is(pg_temp.try(pg_temp.fx('cole'), pg_temp.retitle('study')), 'rows:1', '
 delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('mia');
 select is(pg_temp.try(pg_temp.fx('mia'), pg_temp.retitle('supper')), 'rows:0', 'the maker edits nothing once they leave the group');
 select is((select created_by from public.events where id = pg_temp.fx('supper')), pg_temp.fx('mia'), 'and stays the maker on record');
+select is(pg_temp.shown_after(pg_temp.fx('mia'), pg_temp.set_event('supper', 'show_maker_as_host = true'), pg_temp.fx('supper')),
+  'rows:0/false', 'and their setting stays as they left it');
+insert into public.group_members (org_id, group_id, profile_id, role) values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('mia'), 'member');
+select is(pg_temp.shown_after(pg_temp.fx('mia'), pg_temp.set_event('supper', 'show_maker_as_host = true'), pg_temp.fx('supper')),
+  'rows:1/true', 'back in the group, they change it again');
 
 delete from public.events where id = pg_temp.fx('study');
 select is((select count(*)::int from public.event_hosts where event_id = pg_temp.fx('study')), 0,
