@@ -430,7 +430,7 @@ function EventFormBody({
   const tellGroupAt = (at: number) =>
     tellGroupShown({
       choice: values.tellGroup,
-      startsOn: tellGroupStartsOn({ repeats: values.repeats, frequency: values.frequency, interval: 1 }),
+      startsOn: tellGroupStartsOn({ repeats: values.repeats, frequency: values.frequency, interval: everyNumber(values.every) }),
       startPassed: !(new Date(localToUTCISO(values.start, zone)).getTime() > at),
     });
   const tellGroup = tellGroupAt(now);

@@ -527,6 +527,16 @@ Deno.test("the email of a repeating event that asks for no answer has no line ab
   assert(!html(sender.sent[0]).includes("Your answer is for"));
 });
 
+Deno.test("the email of an event set to every 2 weeks reads Every 2 weeks, and Weekly at the number 1", async () => {
+  const repeats = async (recurrence_interval: number) => {
+    const sender = senderOf();
+    await firing(database({ ann: { push_on: false } }, { recurrence_frequency: "weekly", recurrence_interval }), pusherOf(), sender);
+    return html(sender.sent[0]).match(/<strong>Repeats:<\/strong> ([^<]*)/)?.[1];
+  };
+  assertEquals(await repeats(2), "Every 2 weeks");
+  assertEquals(await repeats(1), "Weekly");
+});
+
 Deno.test("the email of an event that asks for none has one button, which opens it", async () => {
   const db = database({ ann: { push_on: false } }, { asks: false });
   const sender = senderOf();

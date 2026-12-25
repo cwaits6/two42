@@ -1258,6 +1258,19 @@ describe("Tell the group", () => {
     expect(told()).toBe(true);
   });
 
+  it("follows Every until it is touched: on at every 2 weeks, off at every week", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "1");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent(screen.getByLabelText("Tell the group"), "valueChange", false);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+  });
+
   it("is off and can't be used for an event that has already started", async () => {
     await open(leader, { groupId: "g1", date: "2027-02-10" });
     const row = screen.getByTestId("tell-group-switch");

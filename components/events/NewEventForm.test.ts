@@ -511,6 +511,17 @@ describe("NewEventForm repeat every", () => {
     await submit();
     expect(insert.mock.calls[0][0]).toMatchObject({ recurrence_frequency: null, recurrence_interval: 1 });
   });
+
+  it("saves a one-time event with the number 1 when Repeats is turned off over a number it would accept", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await act(async () => input("is_recurring").click());
+    await type("recurrence_interval", "2");
+    await act(async () => input("is_recurring").click());
+    await submit();
+    expect(insert.mock.calls[0][0]).toMatchObject({ recurrence_frequency: null, recurrence_interval: 1 });
+  });
 });
 
 describe("NewEventForm Tell the group", () => {
@@ -551,6 +562,32 @@ describe("NewEventForm Tell the group", () => {
     }
     await act(async () => input("is_recurring").click());
     expect(on()).toBe(true);
+  });
+
+  it("follows Every: on at every 2 weeks and every 8 days, off at every week and every 7 days", async () => {
+    const { input, type } = await mount();
+    await act(async () => input("is_recurring").click());
+    expect(on()).toBe(false);
+    await type("recurrence_interval", "2");
+    expect(on()).toBe(true);
+    await type("recurrence_interval", "1");
+    expect(on()).toBe(false);
+    await pick("Daily");
+    await type("recurrence_interval", "7");
+    expect(on()).toBe(false);
+    await type("recurrence_interval", "8");
+    expect(on()).toBe(true);
+  });
+
+  it("keeps the person's choice once they touch it, whatever Every becomes", async () => {
+    const { input, type } = await mount();
+    await act(async () => input("is_recurring").click());
+    await type("recurrence_interval", "2");
+    await act(async () => field().click());
+    expect(on()).toBe(false);
+    await type("recurrence_interval", "1");
+    await type("recurrence_interval", "3");
+    expect(on()).toBe(false);
   });
 
   it("keeps the person's choice once they touch it, whatever How often becomes", async () => {

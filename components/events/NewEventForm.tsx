@@ -179,7 +179,7 @@ export function NewEventForm({
 
   const tellGroup = tellGroupShown({
     choice: tellGroupChoice,
-    startsOn: tellGroupStartsOn({ repeats: isRecurring, frequency: recurrenceFrequency, interval: 1 }),
+    startsOn: tellGroupStartsOn({ repeats: isRecurring, frequency: recurrenceFrequency, interval: everyNumber(recurrenceEvery) }),
     startPassed: startHasPassed(startTime, timeZone, now),
   });
 

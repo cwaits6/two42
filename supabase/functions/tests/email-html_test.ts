@@ -561,8 +561,10 @@ Deno.test("the invitation to a repeating event says how it repeats and which dat
   assert(monthly.includes("Your answer is for Saturday, May 10 at 12:00 PM. You can answer the other dates on the event's page."), monthly);
   const noButtons = plain(eventInvitationEmail({ ...INVITATION, answers: [], repeats: true, repeatsLabel: "Monthly" }).html);
   assert(!noButtons.includes("Your answer is for"), "nothing to say about buttons it does not have");
-  const everyFew = plain(eventInvitationEmail({ ...INVITATION, repeats: true, repeatsLabel: null }).html);
-  assert(!everyFew.includes("Repeats:") && everyFew.includes("Your answer is for"), everyFew);
+  const everyFew = plain(eventInvitationEmail({ ...INVITATION, replyByLabel: null, repeats: true, repeatsLabel: "Every 2 weeks" }).html);
+  assert(everyFew.includes("Where: Hall B\nRepeats: Every 2 weeks") && everyFew.includes("Your answer is for"), everyFew);
+  const unnamed = plain(eventInvitationEmail({ ...INVITATION, repeats: true, repeatsLabel: null }).html);
+  assert(!unnamed.includes("Repeats:") && unnamed.includes("Your answer is for"), unnamed);
 });
 
 Deno.test("the invitation greets without a name, names the household, and keeps its subject on one line", () => {
