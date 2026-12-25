@@ -1973,7 +1973,7 @@ begin
       _allowed := _allowed || array['show_attendee_list', 'chat_enabled', 'meeting_url', 'meeting_id', 'meeting_passcode',
         'meeting_show_on_dashboard', 'meeting_lead_minutes', 'calendar_meeting_details', 'calendar_event_notes',
         'calendar_event_location', 'reminder_days_before', 'ask_head_counts', 'allow_others', 'others_limit',
-        'ask_childcare', 'ask_food_needs', 'spot_limit', 'reply_by'];
+        'ask_childcare', 'ask_food_needs', 'spot_limit', 'reply_by', 'show_maker_as_host'];
     end if;
     if pg_catalog.jsonb_typeof(_change) is distinct from 'object' then
       raise exception 'the change is not valid' using errcode = '22023';
@@ -7957,6 +7957,40 @@ ALTER FUNCTION "public"."events_keep_series_step"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_keep_series_step"() IS 'Trigger: gives the row of one date its position in the repeating event when it is made, and keeps it whatever a client sends. SECURITY DEFINER so it reads the series whoever writes. Tenant anchor: the changed events row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_maker_shown_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- The choice is the maker's own, so it never passes to another person.
+  if tg_op = 'UPDATE' and new.created_by is distinct from old.created_by then
+    new.show_maker_as_host := true;
+    return new;
+  end if;
+
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+
+  if new.series_id is not null
+    or new.created_by is distinct from (select auth.uid())
+    or (select auth.uid()) is null then
+    raise exception 'only the person who made the event can choose whether they show as a host'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_maker_shown_guard"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_maker_shown_guard"() IS 'Trigger on events: only the person who made an event sets whether they show as a host, and only on the event''s own row, never on the row of one date. When the maker changes, the setting goes back to on. Runs as the caller.';
 
 
 
@@ -20680,6 +20714,7 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "series_home_date" "date",
     "series_added_date" "date",
     "series_step" integer,
+    "show_maker_as_host" boolean DEFAULT true NOT NULL,
     CONSTRAINT "events_cancel_marks_need_cancel" CHECK ((("date_cancelled_at" IS NOT NULL) OR (NOT ("cancel_placeholder" OR "cancel_hidden")))),
     CONSTRAINT "events_cancel_shown_until_needs_cancel" CHECK ((("event_cancelled_at" IS NOT NULL) OR ("event_cancel_shown_until" IS NULL))),
     CONSTRAINT "events_date_cancelled_is_cancelled" CHECK ((("date_cancelled_at" IS NULL) OR "is_cancelled")),
@@ -20792,6 +20827,10 @@ COMMENT ON COLUMN "public"."events"."series_added_date" IS 'A date back in its p
 
 
 COMMENT ON COLUMN "public"."events"."series_step" IS 'For a date with its own row, its position in the repeating event when that row was made, 0 for the first. Kept by triggers; a value a client sends is ignored.';
+
+
+
+COMMENT ON COLUMN "public"."events"."show_maker_as_host" IS 'Whether "Hosted by" names the person who made the event. Read from the event''s own row, never from the row of one date. Only the person who made the event changes it. It changes what the screens show and nothing about who can manage the event.';
 
 
 
@@ -25622,6 +25661,14 @@ CREATE OR REPLACE TRIGGER "events_identity_guard" BEFORE UPDATE ON "public"."eve
 
 
 CREATE OR REPLACE TRIGGER "events_keep_series_step" BEFORE INSERT OR UPDATE ON "public"."events" FOR EACH ROW EXECUTE FUNCTION "public"."events_keep_series_step"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_maker_shown_guard_insert" BEFORE INSERT ON "public"."events" FOR EACH ROW WHEN ((NOT "new"."show_maker_as_host")) EXECUTE FUNCTION "public"."events_maker_shown_guard"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_maker_shown_guard_update" BEFORE UPDATE ON "public"."events" FOR EACH ROW WHEN ((("old"."show_maker_as_host" IS DISTINCT FROM "new"."show_maker_as_host") OR ("old"."created_by" IS DISTINCT FROM "new"."created_by"))) EXECUTE FUNCTION "public"."events_maker_shown_guard"();
 
 
 
@@ -31116,6 +31163,12 @@ GRANT ALL ON FUNCTION "public"."events_identity_guard"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."events_keep_series_step"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_keep_series_step"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_maker_shown_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_maker_shown_guard"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."events_maker_shown_guard"() TO "service_role";
 
 
 
