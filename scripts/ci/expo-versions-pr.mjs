@@ -411,6 +411,10 @@ export async function run(env, fetchImpl = fetch) {
         `\`main\` already has these versions. Pull request #${pull.number} stays open, because a person pushed a commit to \`${branch}\`.`,
       );
     } else if (pull) {
+      if (!(await headUnchanged())) {
+        summary.push(`\`${branch}\` changed during the run, so this run left it alone.`);
+        return { status: 1, summary };
+      }
       await api("POST", `/issues/${pull.number}/comments`, { body: CLOSE_COMMENT });
       await api("PATCH", `/pulls/${pull.number}`, { state: "closed" });
       if (await headUnchanged()) await api("DELETE", `/git/refs/${ref}`);

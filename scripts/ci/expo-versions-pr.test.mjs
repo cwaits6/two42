@@ -174,11 +174,12 @@ describe("no change", () => {
     expect(gh.sent("DELETE", `/git/refs/heads/${BRANCH}`)).toBeTruthy();
   });
 
-  it("closes the pull request and keeps a branch that changed during the run", async () => {
+  it("leaves the pull request and its branch when the branch changed during the run", async () => {
     const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], headMoves: true });
-    await start(files(), gh);
-    expect(gh.sent("PATCH", "/pulls/41").body).toEqual({ state: "closed" });
-    expect(gh.sent("DELETE", `/git/refs/heads/${BRANCH}`)).toBeUndefined();
+    const { status, summary } = await start(files(), gh);
+    expect(status).toBe(1);
+    expect(gh.writes()).toEqual([]);
+    expect(summary.join("\n")).toContain("changed during the run");
   });
 
   it("leaves the pull request open when a person pushed to the branch", async () => {

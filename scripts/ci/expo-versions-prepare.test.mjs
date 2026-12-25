@@ -270,6 +270,16 @@ describe("Renovate's list", () => {
     expect(parseJsonWithComments('{ "a": "x // y, ]", /* b */ "c": [1, 2,], }')).toEqual({ a: "x // y, ]", c: [1, 2] });
   });
 
+  it("skips a block comment after a trailing comma", () => {
+    expect(parseJsonWithComments('{ "a": [1, /* b */], /* c */ }')).toEqual({ a: [1] });
+  });
+
+  it("does not count a rule that still lets a minor version move", () => {
+    const rule = { matchFileNames: ["mobile/package.json"], enabled: false, matchPackageNames: ["expo"] };
+    const config = { packageRules: [{ ...rule, matchUpdateTypes: ["major"] }] };
+    expect(renovateExpoRules(config)).toEqual({ count: 0, exact: [], prefixes: [] });
+  });
+
   it("stops on a pattern it cannot read", () => {
     const config = { packageRules: [{ matchFileNames: ["mobile/package.json"], enabled: false, matchPackageNames: ["/^expo/"] }] };
     expect(() => renovateExpoRules(config)).toThrow(Stop);

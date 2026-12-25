@@ -91,6 +91,9 @@ export function parseJsonWithComments(text) {
         while (j < text.length && /\s/.test(text[j])) j += 1;
         if (text[j] === "/" && text[j + 1] === "/") {
           while (j < text.length && text[j] !== "\n") j += 1;
+        } else if (text[j] === "/" && text[j + 1] === "*") {
+          const end = text.indexOf("*/", j + 2);
+          j = end === -1 ? text.length : end + 2;
         } else break;
       }
       if (text[j] !== "}" && text[j] !== "]") out += c;
@@ -105,12 +108,13 @@ export function parseJsonWithComments(text) {
 
 /**
  * The phone app packages Renovate leaves to Expo: the rules for
- * mobile/package.json that turn updates off.
+ * mobile/package.json that turn off every update, or both major and minor ones.
  */
 export function renovateExpoRules(config) {
   const rules = (config.packageRules ?? []).filter(
     (rule) =>
       rule.enabled === false &&
+      (!rule.matchUpdateTypes || ["major", "minor"].every((t) => rule.matchUpdateTypes.includes(t))) &&
       Array.isArray(rule.matchFileNames) &&
       rule.matchFileNames.length === 1 &&
       rule.matchFileNames[0] === "mobile/package.json",
