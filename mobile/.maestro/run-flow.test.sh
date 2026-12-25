@@ -30,8 +30,8 @@ cp "$tmp/bin/xcrun" "$tmp/bin/pkill"
 chmod +x "$tmp/bin"/*
 
 for flow in passes fails unchecked; do : >"$tmp/maestro/$flow.yaml"; done
-# Each check records the simulator it was given.
-printf '%s\n' 'echo "$1" >>"$CHECKED"' >"$tmp/maestro/checks/passes.sh"
+# Each check records the simulator it was given, and the passing one the time.
+printf '%s\n' 'echo "$1" >>"$CHECKED"' 'echo "$2" >"$CHECKED.since"' >"$tmp/maestro/checks/passes.sh"
 printf '%s\n' 'echo "$1" >>"$CHECKED"' 'exit 1' >"$tmp/maestro/checks/fails.sh"
 
 # Runs FLOW with the stand-ins: the exit status in $status, the output in
@@ -53,9 +53,13 @@ check() {
   fi
 }
 
+before=$(date +%s)
 run passes.yaml
+since=$(cat "$tmp/checked.since")
 check "a flow whose check passes passes" 0 "$status"
 check "the check is given the simulator" SIM-1 "$(cat "$tmp/checked")"
+check "the check is given when the flow started" yes \
+  "$([ "$since" -ge "$before" ] && [ "$since" -le "$(date +%s)" ] && echo yes || echo no)"
 
 run fails.yaml
 check "a flow whose check fails fails" 1 "$status"
