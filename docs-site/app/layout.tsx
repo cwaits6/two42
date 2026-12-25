@@ -23,7 +23,9 @@ export default function Layout({ children }: LayoutProps<'/'>) {
       suppressHydrationWarning
     >
       <body className="flex flex-col min-h-screen">
-        <RootProvider search={{ SearchDialog: VersionedSearchDialog }}>{children}</RootProvider>
+        <RootProvider theme={{ hotKey: false }} search={{ SearchDialog: VersionedSearchDialog }}>
+          {children}
+        </RootProvider>
       </body>
     </html>
   );

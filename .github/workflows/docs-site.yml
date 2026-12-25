@@ -23,6 +23,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The build takes each older version of the docs from its release
+          # tag, and the checks after it need at least one.
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -49,3 +53,12 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Check the built pages, footers and search indexes
+        run: npm run check:out
+
+      - name: Install the browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Check search and the d key in a browser
+        run: npm run check:browser
