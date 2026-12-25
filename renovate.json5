@@ -147,7 +147,7 @@
     // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
     // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
     //
-    // Expo pins these for each SDK (node_modules/expo/bundledNativeModules.json).
+    // Expo pins these for each SDK (its native modules list and its versions service).
     // Take them with `npx expo install --fix` in mobile/, never from here: a
     // newer react-native than the SDK expects breaks the iPhone and Android builds.
     // The weekly job in .github/workflows/mobile-expo-versions.yml takes them, and

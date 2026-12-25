@@ -974,6 +974,9 @@ update tool instead (`.github/workflows/mobile-expo-versions.yml`).
 - It changes `package.json`, `package-lock.json` and, for a patched package
   that moved, the name of its file in `patches/`. It never changes the content
   of a patch, and it stays on the Expo SDK that `main` uses.
+- Expo's tool can offer a moved package's config plugin for `app.config.ts`.
+  The job never changes that file; the pull request names each plugin the
+  tool offered.
 - If a patch does not apply to the version Expo's tool picks, the job holds
   that package back and moves the rest. The pull request says so, and every
   later run tries the package again.

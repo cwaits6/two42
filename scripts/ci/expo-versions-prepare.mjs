@@ -57,6 +57,8 @@ export function patchOutputProblems(output) {
   return problems;
 }
 
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+
 /** The config plugins Expo's tool says it could not add to a dynamic app config. */
 export function configPluginsOffered(output) {
   if (!output.includes("Cannot automatically write to dynamic config")) return [];
@@ -252,9 +254,11 @@ export async function run({ root, outDir, baseSha, exec = realExec, fetch: fetch
   const before = new Map(patches.map((p) => [p.name, installed(p.name)]));
 
   const held = [];
-  const plugins = new Set();
+  let plugins = new Set();
   let carried = [];
   for (;;) {
+    // A pass that is started again after a hold-back offers its plugins again.
+    plugins = new Set();
     if (held.length) {
       const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
       const exclude = [...(basePkg.expo?.install?.exclude ?? []), ...held.map((h) => h.name)];
@@ -285,29 +289,33 @@ export async function run({ root, outDir, baseSha, exec = realExec, fetch: fetch
     }
     if (!upToDate) throw new Stop("Expo's update tool left packages it still wants to move.");
 
+    // Every moved patch gets its new name before the one test, so an error
+    // names the package whose patch does not apply and no other.
     carried = [];
-    let failed = null;
     for (const patch of patches) {
       const now = installed(patch.name);
       if (now === before.get(patch.name)) continue;
       if (!now) throw new Stop(`${patch.name} has a patch and is no longer installed.`);
       const next = patchFileName(patch.name, now);
       renameSync(join(patchesDir, patch.file), join(patchesDir, next));
-      const applied = exec("npx", ["patch-package", "--error-on-fail"], { cwd: mobile });
-      const problems = patchOutputProblems(applied.stdout + applied.stderr).filter(
-        (p) => p.name === patch.name || p.name === null,
-      );
-      if (applied.status !== 0 || problems.length) {
-        failed = { name: patch.name, from: before.get(patch.name), to: now };
-        break;
-      }
       carried.push({ name: patch.name, from: before.get(patch.name), to: now, file: next });
+    }
+    let failed = null;
+    if (carried.length) {
+      const applied = exec("npx", ["patch-package", "--error-on-fail"], { cwd: mobile });
+      const problems = patchOutputProblems(applied.stdout + applied.stderr);
+      failed = carried.find((c) => problems.some((p) => p.name === c.name)) ?? null;
+      if (!failed && (applied.status !== 0 || problems.some((p) => p.name === null))) {
+        const other = problems.find((p) => p.kind === "error" && p.name !== null);
+        if (other) throw new Stop(`The patch for ${other.name} does not apply, and this run did not move it.`);
+        failed = carried[0];
+      }
     }
     if (!failed) break;
     if (held.some((h) => h.name === failed.name)) {
       throw new Stop(`Expo's update tool moved ${failed.name} although it was held back.`);
     }
-    held.push({ ...failed, reason: "patch-does-not-apply" });
+    held.push({ name: failed.name, from: failed.from, to: failed.to, reason: "patch-does-not-apply" });
     restore();
     must("The install of the phone app on main", npmCi());
   }
@@ -391,6 +399,7 @@ export async function run({ root, outDir, baseSha, exec = realExec, fetch: fetch
     held,
     carried: carried.map(({ name, from, to }) => ({ name, from, to })),
     listProblems,
+    plugins: [...plugins].filter((name) => PACKAGE_NAME.test(name)).sort(),
   };
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(join(outDir, "mobile", "patches"), { recursive: true });

@@ -16,7 +16,7 @@ const NEW_PATCH = "expo-contacts+58.0.14.patch";
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const basePkg = () => ({
   name: "two42-mobile",
-  dependencies: { expo: "~58.1.0", "expo-contacts": "~58.0.12", react: "19.3.1", "react-native": "0.88.2" },
+  dependencies: { expo: "~58.1.0", "expo-contacts": "~58.0.12", "expo-font": "~58.0.12", react: "19.3.1", "react-native": "0.88.2" },
   devDependencies: { "jest-expo": "^58.0.16" },
   scripts: { postinstall: "patch-package" },
 });
@@ -53,7 +53,7 @@ function files({ edit, lock, patches = { [OLD_PATCH]: PATCH }, report = {}, extr
   for (const [name, bytes] of Object.entries(patches)) writeFileSync(join(dir, "mobile", "patches", name), bytes);
   writeFileSync(
     join(dir, "report.json"),
-    json({ baseSha: BASE_SHA, sdk: 58, held: [], carried: [], listProblems: [], ...report }),
+    json({ baseSha: BASE_SHA, sdk: 58, held: [], carried: [], listProblems: [], plugins: [], ...report }),
   );
   extra?.(dir);
   return dir;
@@ -61,12 +61,15 @@ function files({ edit, lock, patches = { [OLD_PATCH]: PATCH }, report = {}, extr
 
 /**
  * GitHub, as far as the script uses it. `pull` is the open pull request,
- * `head` the branch's commit, `ahead` its commits that main does not have.
+ * `head` the branch's commit, `ahead` its commits that main does not have,
+ * `mainInstalls` versions in main's lock file that differ from its package list.
  */
-function github({ pull = null, head = null, ahead = [], behaviors = { "expo-contacts": "saving a contact with a birthday" }, headCommit, headMoves = false } = {}) {
+function github({ pull = null, head = null, ahead = [], behaviors = { "expo-contacts": "saving a contact with a birthday" }, headCommit, headMoves = false, mainInstalls = {}, aheadBy } = {}) {
   const requests = [];
   const basePkgText = json(basePkg());
-  const baseLockText = json(lockFor(basePkg()));
+  const baseLock = lockFor(basePkg());
+  for (const [name, version] of Object.entries(mainInstalls)) baseLock.packages[`node_modules/${name}`].version = version;
+  const baseLockText = json(baseLock);
   let refReads = 0;
   const reply = (status, body) => ({
     ok: status < 400,
@@ -93,14 +96,15 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
         ]);
       }
       if (path === `/contents/mobile/package.json?ref=${BASE_SHA}`) return reply(200, basePkgText);
+      if (path === `/contents/mobile/package-lock.json?ref=${BASE_SHA}`) return reply(200, baseLockText);
       if (path === `/contents/mobile/patches/behaviors.json?ref=${BASE_SHA}`) return reply(200, json(behaviors));
-      if (path.startsWith("/pulls?")) return reply(200, pull ? [pull] : []);
+      if (path.startsWith("/pulls?")) return reply(200, [pull].flat().filter(Boolean));
       if (path === `/git/ref/heads/${BRANCH}`) {
         refReads += 1;
         if (!head) return reply(404, {});
         return reply(200, { object: { sha: headMoves && refReads > 1 ? "f".repeat(40) : head } });
       }
-      if (path.startsWith(`/compare/${BASE_SHA}...`)) return reply(200, { ahead_by: ahead.length, commits: ahead });
+      if (path.startsWith(`/compare/${BASE_SHA}...`)) return reply(200, { ahead_by: aheadBy ?? ahead.length, commits: ahead });
       if (path === `/git/commits/${BASE_SHA}`) return reply(200, { tree: { sha: "base-tree" } });
       if (path === `/git/commits/${head}`) return reply(200, headCommit ?? { tree: { sha: "old-tree" }, parents: [{ sha: "c".repeat(40) }] });
       if (path === `/users/${encodeURIComponent(BOT)}`) return reply(200, { id: 269082166 });
@@ -122,8 +126,10 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
 }
 
 const botPull = { number: 41, user: { login: BOT }, head: { repo: { full_name: REPO } } };
-const botCommit = { author: { login: BOT } };
-const personCommit = { author: { login: "someone" } };
+const signed = { verification: { verified: true } };
+const botCommit = { author: { login: BOT }, committer: { login: BOT }, commit: signed };
+const personCommit = { author: { login: "someone" }, committer: { login: "someone" }, commit: signed };
+const personPull = { number: 52, user: { login: "someone" }, head: { repo: { full_name: REPO } } };
 const start = (dir, gh) =>
   run({ GH_TOKEN: "t", GITHUB_REPOSITORY: REPO, BASE_SHA, FILES_DIR: dir, BOT_LOGIN: BOT, BRANCH }, gh.fetchImpl);
 const moveTwo = (pkg) => {
@@ -162,6 +168,13 @@ describe("no change", () => {
     expect(CLOSE_COMMENT).toBe("main already has these versions.");
     expect(gh.sent("PATCH", "/pulls/41").body).toEqual({ state: "closed" });
     expect(gh.sent("DELETE", `/git/refs/heads/${BRANCH}`)).toBeTruthy();
+  });
+
+  it("closes the pull request and keeps a branch that changed during the run", async () => {
+    const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], headMoves: true });
+    await start(files(), gh);
+    expect(gh.sent("PATCH", "/pulls/41").body).toEqual({ state: "closed" });
+    expect(gh.sent("DELETE", `/git/refs/heads/${BRANCH}`)).toBeUndefined();
   });
 
   it("leaves the pull request open when a person pushed to the branch", async () => {
@@ -246,6 +259,66 @@ describe("a change", () => {
     expect(summary.join("\n")).toContain("a person pushed a commit to `chore/expo-supported-versions`");
   });
 
+  for (const [what, commit] of [
+    ["amended the bot's commit", { ...botCommit, committer: { login: "someone" } }],
+    ["left a commit GitHub did not sign", { ...botCommit, commit: { verification: { verified: false } } }],
+  ]) {
+    it(`leaves the branch alone when a person ${what}`, async () => {
+      const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [commit] });
+      const { summary } = await start(files({ edit: moveTwo }), gh);
+      expect(gh.writes()).toEqual([]);
+      expect(summary.join("\n")).toContain("a person pushed a commit");
+    });
+  }
+
+  it("leaves the branch alone when GitHub does not list every commit on it", async () => {
+    const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], aheadBy: 300 });
+    await start(files({ edit: moveTwo }), gh);
+    expect(gh.writes()).toEqual([]);
+  });
+
+  it("opens no second pull request when a person opened one from the branch", async () => {
+    const gh = github({ pull: personPull, head: OLD_HEAD, ahead: [botCommit] });
+    const { status, summary } = await start(files({ edit: moveTwo }), gh);
+    expect(status).toBe(0);
+    expect(gh.writes()).toEqual([]);
+    expect(summary.join("\n")).toContain("a person pushed a commit");
+  });
+
+  it("fails the run when a person's commit is on the branch and no pull request is open", async () => {
+    const gh = github({ head: OLD_HEAD, ahead: [botCommit, personCommit] });
+    const { status, summary } = await start(files({ edit: moveTwo }), gh);
+    expect(status).toBe(1);
+    expect(gh.writes()).toEqual([]);
+    expect(summary.join("\n")).toContain("has a person's commit and no open pull request, so no pull request can open. Delete the branch");
+  });
+
+  it("remakes a branch that has this change on an older main", async () => {
+    const gh = github({
+      pull: botPull,
+      head: OLD_HEAD,
+      ahead: [botCommit],
+      headCommit: { tree: { sha: "new-tree" }, parents: [{ sha: "c".repeat(40) }] },
+    });
+    await start(files({ edit: moveTwo }), gh);
+    expect(gh.sent("POST", "/git/commits").body.parents).toEqual([BASE_SHA]);
+    expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`).body.force).toBe(true);
+  });
+
+  it("names each config plugin Expo's tool offered", async () => {
+    const gh = github();
+    await start(files({ edit: moveTwo, report: { plugins: ["expo-status-bar", "@expo/ui"] } }), gh);
+    expect(gh.sent("POST", "/pulls").body.body).toContain(
+      "Expo's update tool offered to add these config plugins to `mobile/app.config.ts`: `@expo/ui`, `expo-status-bar`. This pull request does not change that file.",
+    );
+  });
+
+  it("says nothing about config plugins when the tool offered none", async () => {
+    const gh = github();
+    await start(files({ edit: moveTwo }), gh);
+    expect(gh.sent("POST", "/pulls").body.body).not.toContain("config plugin");
+  });
+
   it("opens a new pull request on a branch left by one the maintainer closed", async () => {
     const gh = github({ head: OLD_HEAD, ahead: [botCommit] });
     await start(files({ edit: moveTwo }), gh);
@@ -274,6 +347,12 @@ describe("a patched package", () => {
     expect(body).toContain(
       "- `expo-contacts` moved from 58.0.12 to 58.0.14. Its patch applies to the new version without change and is now `mobile/patches/expo-contacts+58.0.14.patch`. Check on the iPhone: saving a contact with a birthday.",
     );
+  });
+
+  it("gives the version main installs as the old one when the patch file is named for an older version", async () => {
+    const gh = github({ mainInstalls: { "expo-contacts": "58.0.13" } });
+    await start(files({ edit: carry, patches: { [NEW_PATCH]: PATCH } }), gh);
+    expect(gh.sent("POST", "/pulls").body.body).toContain("- `expo-contacts` moved from 58.0.13 to 58.0.14.");
   });
 
   it("says a package is held back, why, and what to check", async () => {
@@ -358,6 +437,32 @@ describe("files this job refuses", () => {
     moveTwo(pkg);
     const lock = lockFor(pkg, { "node_modules/evil": { version: "1.0.0", resolved: "https://example.com/evil.tgz", integrity: "sha512-x" } });
     await refused(files({ edit: moveTwo, lock }));
+  });
+
+  it("refuses a lock file entry with no integrity", async () => {
+    const lock = lockFor(basePkg(), {
+      "node_modules/plain": { version: "1.0.0", resolved: "https://registry.npmjs.org/plain/-/plain-1.0.0.tgz" },
+    });
+    await refused(files({ lock }));
+  });
+
+  it("refuses a patch renamed for another package", async () => {
+    await refused(files({ patches: { "expo-font+58.0.12.patch": PATCH } }));
+  });
+
+  it("refuses a report that calls a package held back when its version moved", async () => {
+    await refused(
+      files({
+        edit: carry,
+        report: { held: [{ name: "expo-contacts", from: "58.0.12", to: "58.0.14", reason: "patch-does-not-apply" }] },
+      }),
+    );
+  });
+
+  it("refuses a report with a config plugin that is not a package name, or with no plugin list", async () => {
+    await refused(files({ edit: moveTwo, report: { plugins: ["x`\n## Injected"] } }));
+    await refused(files({ edit: moveTwo, report: { plugins: [{ name: "expo-status-bar" }] } }));
+    await refused(files({ edit: moveTwo, report: { plugins: undefined } }));
   });
 
   it("refuses a patch whose content changed, under the old name or a new one", async () => {

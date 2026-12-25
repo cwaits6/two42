@@ -67,7 +67,7 @@ function parseJson(text, what) {
 
 /**
  * Checks the handed-over files against `main` and works out the change.
- * `base` is `{ pkgText, pkgSha, lockSha, patches: [{ name, sha }] }` as read
+ * `base` is `{ pkgText, pkgSha, lockText, lockSha, patches: [{ name, sha }] }` as read
  * from BASE_SHA. Throws `Refused` for anything this job may not commit.
  */
 export function validate({ filesDir, base, baseSha }) {
@@ -88,6 +88,7 @@ export function validate({ filesDir, base, baseSha }) {
   const pkg = parseJson(pkgBytes.toString("utf8"), PKG);
   const basePkg = parseJson(base.pkgText, `${PKG} on main`);
   const lock = parseJson(lockBytes.toString("utf8"), LOCK);
+  const baseLock = parseJson(base.lockText, `${LOCK} on main`);
 
   if (JSON.stringify(Object.keys(pkg)) !== JSON.stringify(Object.keys(basePkg))) {
     throw new Refused(`${PKG} has a key added, removed or moved.`);
@@ -155,9 +156,14 @@ export function validate({ filesDir, base, baseSha }) {
     if (lock.packages[`node_modules/${name}`]?.version !== version) {
       throw new Refused(`${patch.name} is not named for the version the lock file installs.`);
     }
+    // The patch file can be named for an older version than main installs.
+    const from = baseLock.packages?.[`node_modules/${name}`]?.version;
+    if (typeof from !== "string" || !VERSION.test(from)) {
+      throw new Refused(`${LOCK} on main has no version for ${name}.`);
+    }
     carried.push({
       name,
-      from: parsePatch(old.name).version,
+      from,
       to: version,
       oldFile: old.name,
       file: patch.name,
@@ -170,7 +176,11 @@ export function validate({ filesDir, base, baseSha }) {
     throw new Refused("report.json is for another commit or SDK.");
   }
   const held = [];
-  if (!Array.isArray(report.held) || !Array.isArray(report.listProblems)) {
+  if (
+    !Array.isArray(report.held) ||
+    !Array.isArray(report.listProblems) ||
+    !Array.isArray(report.plugins)
+  ) {
     throw new Refused("report.json is not in the expected shape.");
   }
   for (const h of report.held) {
@@ -193,6 +203,14 @@ export function validate({ filesDir, base, baseSha }) {
     }
     listProblems.push({ kind: p.kind, name: p.name });
   }
+  const plugins = [];
+  for (const name of report.plugins) {
+    if (typeof name !== "string" || !NAME.test(name)) {
+      throw new Refused("report.json names a config plugin this job does not accept.");
+    }
+    if (!plugins.includes(name)) plugins.push(name);
+  }
+  plugins.sort();
 
   const pkgChanged = blobId(pkgBytes) !== base.pkgSha;
   const lockChanged = blobId(lockBytes) !== base.lockSha;
@@ -202,6 +220,7 @@ export function validate({ filesDir, base, baseSha }) {
     carried,
     held,
     listProblems,
+    plugins,
     pkgBytes: pkgChanged ? pkgBytes : null,
     lockBytes: lockChanged ? lockBytes : null,
     effective: pkgChanged || lockChanged || carried.length > 0,
@@ -216,7 +235,7 @@ function listProblemLine({ kind, name }) {
 
 /** The pull request's body. `behaviors` maps a patched package to what its patch does. */
 export function buildBody({ baseSha, change, behaviors }) {
-  const { sdk, moved, carried, held, listProblems } = change;
+  const { sdk, moved, carried, held, listProblems, plugins } = change;
   const lines = [
     "No ticket",
     "",
@@ -230,6 +249,12 @@ export function buildBody({ baseSha, change, behaviors }) {
     for (const m of moved) lines.push(`| \`${m.name}\` | \`${m.from}\` | \`${m.to}\` |`);
   } else {
     lines.push("No version in the package list moved; the lock file did.");
+  }
+  if (plugins.length) {
+    lines.push(
+      "",
+      `Expo's update tool offered to add these config plugins to \`mobile/app.config.ts\`: ${plugins.map((n) => `\`${n}\``).join(", ")}. This pull request does not change that file.`,
+    );
   }
   if (carried.length || held.length) {
     lines.push("", "## Patched packages", "");
@@ -308,6 +333,7 @@ export async function run(env, fetchImpl = fetch) {
   const base = {
     pkgText: await api("GET", `/contents/${PKG}?ref=${baseSha}`, null, { raw: true }),
     pkgSha: shaOf("package.json"),
+    lockText: await api("GET", `/contents/${LOCK}?ref=${baseSha}`, null, { raw: true }),
     lockSha: shaOf("package-lock.json"),
     patches: patchDir.filter((e) => e.type === "file").map((e) => ({ name: e.name, sha: e.sha })),
   };
@@ -342,12 +368,21 @@ export async function run(env, fetchImpl = fetch) {
   const onBranch = pulls.filter((p) => p.head?.repo?.full_name === env.GITHUB_REPOSITORY);
   const pull = onBranch.find((p) => p.user?.login === bot) ?? null;
   const head = (await api("GET", `/git/ref/${ref}`, null, { missing: true }))?.object?.sha ?? null;
-  let person = onBranch.some((p) => p.user?.login !== bot);
+  const theirs = onBranch.some((p) => p.user?.login !== bot);
+  let person = theirs;
   if (head && !person) {
     const compare = await api("GET", `/compare/${baseSha}...${head}?per_page=100`);
+    // An amended or rebased bot commit keeps the bot as author, so the
+    // committer and GitHub's signature count too. This job only ever leaves
+    // one commit on the branch.
+    const own = (c) =>
+      c.author?.login === bot &&
+      [bot, "web-flow"].includes(c.committer?.login) &&
+      c.commit?.verification?.verified === true;
     person =
       compare.ahead_by !== compare.commits.length ||
-      compare.commits.some((c) => c.author?.login !== bot);
+      compare.commits.length > 1 ||
+      !compare.commits.every(own);
   }
   const headUnchanged = async () =>
     ((await api("GET", `/git/ref/${ref}`, null, { missing: true }))?.object?.sha ?? null) === head;
@@ -378,6 +413,12 @@ export async function run(env, fetchImpl = fetch) {
     summary.push(
       `Expo's update tool changed something, but a person pushed a commit to \`${branch}\`, so this run left the branch${pull ? ` and pull request #${pull.number}` : ""} alone.`,
     );
+    // With no pull request open, nobody would see that the branch stops new ones.
+    if (!pull && !theirs) {
+      failures.push(
+        `\`${branch}\` has a person's commit and no open pull request, so no pull request can open. Delete the branch, or open a pull request from it.`,
+      );
+    }
     return finish();
   }
 

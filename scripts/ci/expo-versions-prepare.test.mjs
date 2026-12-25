@@ -89,13 +89,30 @@ const writeJson = (file, value) => writeFileSync(file, `${JSON.stringify(value, 
  * A repository with a phone app in a temp folder, and an `exec` that stands
  * in for npm, Expo's tool and patch-package. `wants` is what Expo's tool
  * moves each package to; `breaks` is the versions the patch does not apply to.
+ * `expoFirst` makes the tool move `expo` in a pass of its own, `neverDone`
+ * makes its check never pass, and `installPrints(n)` adds output to the nth
+ * install.
  */
-function project({ wants = {}, breaks = [], patchVersion = "58.0.12", fix, toolFails = false, offersPlugin = false } = {}) {
+function project({
+  wants = {},
+  breaks = [],
+  patchVersion = "58.0.12",
+  fix,
+  toolFails = false,
+  offersPlugin = false,
+  morePatches = [],
+  moreDeps = {},
+  related = {},
+  renovate = RENOVATE,
+  expoFirst = false,
+  neverDone = false,
+  installPrints = () => "",
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), "expo-versions-"));
   dirs.push(root);
   const mobile = join(root, "mobile");
   mkdirSync(join(mobile, "patches"), { recursive: true });
-  const deps = { expo: "~58.1.0", "expo-contacts": "~58.0.12", "expo-font": "~58.0.12", react: "19.3.1" };
+  const deps = { expo: "~58.1.0", "expo-contacts": "~58.0.12", "expo-font": "~58.0.12", react: "19.3.1", ...moreDeps };
   const version = (specifier) => specifier.replace(/^[~^]/, "");
   writeJson(join(mobile, "package.json"), { name: "app", dependencies: deps, scripts: {} });
   const packages = { "": { name: "app", dependencies: deps } };
@@ -108,14 +125,16 @@ function project({ wants = {}, breaks = [], patchVersion = "58.0.12", fix, toolF
   }
   writeJson(join(mobile, "package-lock.json"), { lockfileVersion: 3, packages });
   writeFileSync(join(mobile, "patches", `expo-contacts+${patchVersion}.patch`), PATCH);
+  for (const file of morePatches) writeFileSync(join(mobile, "patches", file), PATCH);
   writeFileSync(join(mobile, "patches", "behaviors.json"), "{}\n");
-  writeFileSync(join(root, "renovate.json5"), RENOVATE);
+  writeFileSync(join(root, "renovate.json5"), renovate);
   writeFileSync(join(root, ".gitignore"), "node_modules/\n");
   git(root, "init", "-q");
   git(root, "add", "-A");
   git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base");
 
   const calls = [];
+  let installs = 0;
   const installed = (name) => readJson(join(mobile, "node_modules", name, "package.json")).version;
   const patchRun = () => {
     let out = "patch-package 8.0.1\nApplying patches...\n";
@@ -153,13 +172,17 @@ function project({ wants = {}, breaks = [], patchVersion = "58.0.12", fix, toolF
         mkdirSync(join(mobile, path), { recursive: true });
         writeJson(join(mobile, path, "package.json"), { version: entry.version });
       }
-      return patchRun();
+      installs += 1;
+      const applied = patchRun();
+      return { ...applied, stdout: applied.stdout + installPrints(installs) };
     }
     if (line === "npx expo install --fix -- --ignore-scripts") {
       if (toolFails) return { status: 1, stdout: "", stderr: "boom" };
       const pkg = readJson(join(mobile, "package.json"));
       const lock = readJson(join(mobile, "package-lock.json"));
-      for (const [name, to] of pending()) {
+      const all = pending();
+      const expoOnly = expoFirst ? all.filter(([name]) => name === "expo") : [];
+      for (const [name, to] of expoOnly.length ? expoOnly : all) {
         pkg.dependencies[name] = to;
         lock.packages[""].dependencies[name] = to;
         lock.packages[`node_modules/${name}`] = {
@@ -178,7 +201,7 @@ function project({ wants = {}, breaks = [], patchVersion = "58.0.12", fix, toolF
       return { status: 0, stdout: "", stderr: "" };
     }
     if (line === "npx expo install --check --json") {
-      const upToDate = pending().length === 0;
+      const upToDate = !neverDone && pending().length === 0;
       return { status: upToDate ? 0 : 1, stdout: JSON.stringify({ dependencies: [], upToDate }), stderr: "" };
     }
     if (line === "npx patch-package --error-on-fail") return patchRun();
@@ -189,7 +212,7 @@ function project({ wants = {}, breaks = [], patchVersion = "58.0.12", fix, toolF
     json: async () =>
       url.endsWith("/native-modules")
         ? { data: [{ npmPackage: "expo-contacts", versionRange: "~58.0.14" }, { npmPackage: "expo-font", versionRange: "~58.0.12" }, { npmPackage: "jest-expo", versionRange: "~58.0.16" }] }
-        : { data: { sdkVersions: { "58.0.0": { expoVersion: "~58.1.5", facebookReactVersion: "19.3.0", relatedPackages: {} } } } },
+        : { data: { sdkVersions: { "58.0.0": { expoVersion: "~58.1.5", facebookReactVersion: "19.3.0", relatedPackages: related } } } },
   });
   const outDir = join(root, "..", `${root.split("/").pop()}-out`);
   dirs.push(outDir);
@@ -282,6 +305,45 @@ describe("fetchExpoList", () => {
     await expect(fetchExpoList(58, async () => ({ ok: false }))).rejects.toThrow(Stop);
     await expect(fetchExpoList(58, async () => Promise.reject(new Error("offline")))).rejects.toThrow(Stop);
   });
+
+  it("merges every part of Expo's list for the SDK", async () => {
+    const fetchImpl = async (url) => ({
+      ok: true,
+      json: async () =>
+        url.endsWith("/sdks/58.0.0/native-modules")
+          ? { data: [{ npmPackage: "expo-font", versionRange: "~58.0.12" }] }
+          : {
+              data: {
+                sdkVersions: {
+                  "57.0.0": { relatedPackages: { old: "1.0.0" } },
+                  "58.0.0": {
+                    expoVersion: "~58.1.5",
+                    facebookReactVersion: "19.3.0",
+                    facebookReactNativeVersion: "0.88.1",
+                    relatedPackages: { typescript: "~6.0.3", jest: "~30.0.0" },
+                  },
+                },
+              },
+            },
+    });
+    expect(await fetchExpoList(58, fetchImpl)).toEqual({
+      "expo-font": "~58.0.12",
+      typescript: "~6.0.3",
+      jest: "~30.0.0",
+      react: "19.3.0",
+      "react-dom": "19.3.0",
+      expo: "~58.1.5",
+      "react-native": "0.88.1",
+    });
+  });
+
+  it("stops when Expo's list has nothing for the SDK", async () => {
+    const fetchImpl = async (url) => ({
+      ok: true,
+      json: async () => (url.endsWith("/native-modules") ? { data: [] } : { data: { sdkVersions: {} } }),
+    });
+    await expect(fetchExpoList(58, fetchImpl)).rejects.toThrow(/nothing for SDK 58/);
+  });
 });
 
 describe("the run", () => {
@@ -325,6 +387,55 @@ describe("the run", () => {
     expect(summary.join("\n")).toContain("`expo-contacts` is held back at 58.0.12: its patch does not apply to 58.0.14.");
   });
 
+  it("holds back only the package whose patch does not apply when two patched packages move", async () => {
+    const p = project({
+      wants: { "expo-contacts": "~58.0.14", "expo-font": "~58.0.15" },
+      breaks: ["58.0.15"],
+      morePatches: ["expo-font+58.0.12.patch"],
+    });
+    const { report } = await p.start();
+    expect(report.held).toEqual([
+      { name: "expo-font", from: "58.0.12", to: "58.0.15", reason: "patch-does-not-apply" },
+    ]);
+    expect(report.carried).toEqual([{ name: "expo-contacts", from: "58.0.12", to: "58.0.14" }]);
+    expect(readdirSync(join(p.outDir, "mobile", "patches"))).toEqual([
+      "expo-contacts+58.0.14.patch",
+      "expo-font+58.0.12.patch",
+    ]);
+  });
+
+  it("goes on to a second pass when the tool moves expo first", async () => {
+    const p = project({ wants: { expo: "~58.1.5", react: "19.3.0" }, expoFirst: true });
+    await p.start();
+    expect(p.calls.filter((c) => c.includes("--fix"))).toHaveLength(2);
+    expect(readJson(join(p.outDir, "mobile", "package.json")).dependencies).toMatchObject({
+      expo: "~58.1.5",
+      react: "19.3.0",
+    });
+  });
+
+  it("stops and hands over nothing when the tool still wants to move packages after three passes", async () => {
+    const p = project({ wants: { react: "19.3.0" }, neverDone: true });
+    await expect(p.start()).rejects.toThrow(/still wants to move/);
+    expect(p.calls.filter((c) => c.includes("--fix"))).toHaveLength(3);
+    expect(existsSync(p.outDir)).toBe(false);
+  });
+
+  it("stops and hands over nothing when the final install has a patch warning main did not have", async () => {
+    const p = project({
+      wants: { react: "19.3.0" },
+      installPrints: (n) => (n === 2 ? WARNING("expo-font", "58.0.11", "58.0.12") : ""),
+    });
+    await expect(p.start()).rejects.toThrow(/patch warning or error: expo-font/);
+    expect(existsSync(p.outDir)).toBe(false);
+  });
+
+  it("stops when renovate.json5 has lost one of its two phone app rules", async () => {
+    const p = project({ renovate: RENOVATE.replace('"matchPackageNames": ["react", "react-native"],\n      "enabled": false', '"matchPackageNames": ["react", "react-native"],\n      "enabled": true') });
+    await expect(p.start()).rejects.toThrow(/two phone app rules/);
+    expect(existsSync(p.outDir)).toBe(false);
+  });
+
   it("installs the final files from nothing, with scripts on, as the last install", async () => {
     const p = project({ wants: { react: "19.3.0" } });
     await p.start();
@@ -351,10 +462,16 @@ describe("the run", () => {
 
   it("goes on when the tool installs and then cannot add a config plugin to app.config.ts", async () => {
     const p = project({ wants: { react: "19.3.0" }, offersPlugin: true });
-    const { changed, summary } = await p.start();
+    const { changed, summary, report } = await p.start();
     expect(changed).toBe(true);
     expect(readJson(join(p.outDir, "mobile", "package.json")).dependencies.react).toBe("19.3.0");
     expect(summary.join("\n")).toContain("offered to add these config plugins to `mobile/app.config.ts`, which this job never changes: `expo-status-bar`.");
+    expect(report.plugins).toEqual(["expo-status-bar"]);
+  });
+
+  it("hands over no plugin name when the tool offered none", async () => {
+    const { report } = await project({ wants: { react: "19.3.0" } }).start();
+    expect(report.plugins).toEqual([]);
   });
 
   it("reads the plugins the tool offers only from that message", () => {
@@ -380,5 +497,11 @@ describe("the run", () => {
     const p = project();
     const { report } = await p.start();
     expect(report.listProblems).toEqual([{ kind: "not-pinned-by-expo", name: "react-native" }]);
+  });
+
+  it("names a package that only the second part of Expo's list pins", async () => {
+    const p = project({ moreDeps: { typescript: "~6.0.2" }, related: { typescript: "~6.0.3" } });
+    const { report } = await p.start();
+    expect(report.listProblems).toContainEqual({ kind: "not-on-renovate-list", name: "typescript" });
   });
 });
