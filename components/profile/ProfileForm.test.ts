@@ -1011,4 +1011,34 @@ describe("ProfileForm Member since", () => {
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(toast.success).toHaveBeenCalledWith("Profile saved.");
   });
+
+  it("leaves the dates alone when the profile itself was not saved", async () => {
+    written.error = { code: "XX000" };
+    const form = await mount(valid, own(groupB));
+    await form.type("member_since_gb_year", "2016");
+    await form.submit();
+    expect(update).toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't save the profile. Try again.");
+
+    written.rows = [];
+    written.error = null;
+    await form.submit();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("shows a group joined while the form was open, and saves a date for it", async () => {
+    const form = await mount(valid, own(groupB));
+    await act(async () =>
+      root.render(createElement(ProfileForm, { profile: { ...profile, ...valid }, families: [], ...own(groupB, { ...groupC, since: { year: 2020, month: 2, day: null } }) })),
+    );
+    expect((form.field("member_since_gc_year") as HTMLInputElement).value).toBe("2020");
+    await form.submit();
+    expect(rpc).not.toHaveBeenCalled();
+    await form.type("member_since_gc_year", "2019");
+    await form.submit();
+    expect(rpc.mock.calls).toEqual([
+      ["member_since_save", { _group_id: "gc", _profile_id: "p1", _year: 2019, _month: 2, _day: undefined }],
+    ]);
+  });
 });

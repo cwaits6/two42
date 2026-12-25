@@ -300,6 +300,10 @@ export function ProfileForm({
     Object.fromEntries(sinceGroups.map((g) => [g.id, g.since])),
   );
   const [sinceErrors, setSinceErrors] = useState<Record<string, MemberSinceErrors>>({});
+  // A group joined while the form is open arrives with a refresh and has no draft yet: it starts from its own date.
+  const partsOf = (group: OwnMemberSince["groups"][number]) => sinceParts[group.id] ?? memberSinceParts(group.since);
+  const savedOf = (group: OwnMemberSince["groups"][number]) =>
+    group.id in savedSince ? savedSince[group.id] : group.since;
   // An object, so a second submit with the same first error still refocuses.
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -534,7 +538,7 @@ export function ProfileForm({
     const sinceFound: Record<string, MemberSinceErrors> = {};
     let sinceInvalid: string | undefined;
     for (const group of sinceGroups) {
-      const groupErrors = memberSinceErrors(sinceParts[group.id], memberSince!.today);
+      const groupErrors = memberSinceErrors(partsOf(group), memberSince!.today);
       const field = (Object.keys(groupErrors) as (keyof MemberSinceParts)[])[0];
       if (!field) continue;
       sinceFound[group.id] = groupErrors;
@@ -542,8 +546,8 @@ export function ProfileForm({
     }
     setSinceErrors(sinceFound);
     const sinceChanges = sinceGroups
-      .map((group) => ({ groupId: group.id, value: memberSinceValue(sinceParts[group.id]) }))
-      .filter((change) => !sameMemberSince(change.value, savedSince[change.groupId]));
+      .map((group) => ({ groupId: group.id, value: memberSinceValue(partsOf(group)), saved: savedOf(group) }))
+      .filter((change) => !sameMemberSince(change.value, change.saved));
 
     setErrors(found);
     const firstInvalid = Object.keys(found)[0] ?? Object.keys(moreResult?.errors ?? {})[0] ?? sinceInvalid;
@@ -1265,7 +1269,7 @@ export function ProfileForm({
                 </legend>
                 <MemberSinceFields
                   idPrefix={sincePrefix(group.id)}
-                  parts={sinceParts[group.id]}
+                  parts={partsOf(group)}
                   errors={sinceErrors[group.id] ?? {}}
                   onChange={(next) => {
                     setSinceParts((current) => ({ ...current, [group.id]: next }));

@@ -7,17 +7,27 @@ import { logError } from "@/lib/log";
 
 const NONE: Record<string, MemberDates> = {};
 
+export type GroupDatesStatus = "loading" | "ready" | "failed";
+
 /**
  * Member since, and for a leader Joined two42, of each person in one group.
  * Empty unless the directory shows that one group, and when the read fails:
- * an entry then shows no dates, as it does for someone who has none.
+ * an entry then shows no dates, as it does for someone who has none. A form
+ * that edits a date reads `status` first, so a date still on its way, or one
+ * that could not be read, is never taken for no date.
  */
 export function useGroupDates(groupId: string | null): {
   dates: Record<string, MemberDates>;
+  status: GroupDatesStatus;
   reload: () => void;
 } {
   const supabase = useMemo(() => createClient(), []);
-  const [loaded, setLoaded] = useState<{ groupId: string; dates: Record<string, MemberDates> } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    groupId: string;
+    generation: number;
+    failed: boolean;
+    dates: Record<string, MemberDates>;
+  } | null>(null);
   const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
@@ -28,10 +38,10 @@ export function useGroupDates(groupId: string | null): {
       if (cancelled) return;
       if (error) {
         logError("group dates load error", error, { step: "group_member_dates" });
-        setLoaded({ groupId, dates: NONE });
+        setLoaded({ groupId, generation, failed: true, dates: NONE });
         return;
       }
-      setLoaded({ groupId, dates: memberDatesByPerson((data ?? []) as MemberDatesRow[]) });
+      setLoaded({ groupId, generation, failed: false, dates: memberDatesByPerson((data ?? []) as MemberDatesRow[]) });
     })();
     return () => {
       cancelled = true;
@@ -40,6 +50,8 @@ export function useGroupDates(groupId: string | null): {
 
   const reload = useCallback(() => setGeneration((n) => n + 1), []);
   // Another group's dates never show while this group's are on their way.
-  const dates = groupId && loaded?.groupId === groupId ? loaded.dates : NONE;
-  return { dates, reload };
+  const current = groupId && loaded?.groupId === groupId ? loaded : null;
+  const status: GroupDatesStatus =
+    !current || current.generation !== generation ? "loading" : current.failed ? "failed" : "ready";
+  return { dates: current?.dates ?? NONE, status, reload };
 }

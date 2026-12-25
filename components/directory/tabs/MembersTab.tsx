@@ -50,6 +50,7 @@ import {
   type EditMemberErrors,
 } from "@/components/directory/roster/EditMemberDialog";
 import { memberSinceStatus } from "@/lib/directory/memberSince";
+import { failureMessage } from "@/lib/errorCopy";
 import { InviteToTwo42Dialog } from "@/components/directory/roster/InviteToTwo42Dialog";
 import { inviteAfterAdd } from "@/components/directory/roster/addedNotice";
 import { LinkToAccountDialog } from "@/components/directory/roster/LinkToAccountDialog";
@@ -84,6 +85,7 @@ function MembersTabInner() {
     reload,
     contactGroupId,
     groupDates,
+    groupDatesStatus,
     reloadGroupDates,
     todayDate,
   } = useDirectory();
@@ -245,6 +247,12 @@ function MembersTabInner() {
     return null;
   }
 
+  function openEdit(member: DirectoryProfile) {
+    // Dates that could not be read are asked for again, so the form is not stuck without them.
+    if (groupDatesStatus === "failed") reloadGroupDates();
+    setEditing(member);
+  }
+
   async function saveEdit(changes: EditMemberChanges): Promise<EditMemberErrors | null> {
     if (!editing) return null;
     const membership = roster.membershipByProfile.get(editing.id);
@@ -255,11 +263,15 @@ function MembersTabInner() {
       detailsSaved.current = true;
     }
     const errors: string[] = [];
+    let sinceUnsaved = false;
     if (changes.memberSince !== undefined) {
       const saved = await roster.setMemberSince(editing.id, changes.memberSince);
       if (saved.ok) reloadGroupDates();
       else if (saved.errors) return { memberSince: saved.errors };
-      else errors.push("Could not save Member since.");
+      else {
+        sinceUnsaved = true;
+        errors.push(failureMessage("save Member since"));
+      }
     }
     if (changes.role !== membership.role) {
       const error = await roster.setRole(membership.id, changes.role);
@@ -278,7 +290,7 @@ function MembersTabInner() {
       // against what is actually applied.
       await roster.reload();
       toast.error(errors[0]);
-      return null;
+      return sinceUnsaved ? { memberSinceUnsaved: true } : null;
     }
     toast.success("Member updated.");
     closeEdit();
@@ -508,7 +520,7 @@ function MembersTabInner() {
                                   variant="ghost"
                                   size="icon"
                                   aria-label={`Edit ${name}`}
-                                  onClick={() => setEditing(m)}
+                                  onClick={() => openEdit(m)}
                                 >
                                   <Pencil aria-hidden="true" />
                                 </Button>
@@ -616,6 +628,7 @@ function MembersTabInner() {
                     profileMap[id] ? displayName(profileMap[id]) : null,
                   ),
                   today: todayDate,
+                  load: groupDatesStatus,
                 }
               : undefined
           }

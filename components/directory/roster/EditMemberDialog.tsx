@@ -58,7 +58,11 @@ export interface EditMemberChanges {
 }
 
 /** What a save was refused for: the name, email and phone fields, and the Member since fields. */
-export type EditMemberErrors = WithoutAccountErrors & { memberSince?: MemberSinceErrors };
+export type EditMemberErrors = WithoutAccountErrors & {
+  memberSince?: MemberSinceErrors;
+  /** The date was not written and no field is to blame; the form keeps it as a change still to save. */
+  memberSinceUnsaved?: true;
+};
 
 const SINCE_PREFIX = "edit-member-since-";
 
@@ -102,6 +106,8 @@ interface EditMemberDialogProps {
     status: string | null;
     /** The church's calendar day, "YYYY-MM-DD". */
     today: string;
+    /** Whether `value` is what the group holds now. The field waits for "ready", so a date not read yet is never shown as no date. */
+    load: "loading" | "ready" | "failed";
   };
   /** Resolves to messages for the fields a save was refused for. */
   onSave: (changes: EditMemberChanges) => Promise<EditMemberErrors | null | void>;
@@ -138,6 +144,14 @@ export function EditMemberDialog({
   const [sinceParts, setSinceParts] = useState<MemberSinceParts>(() => memberSinceParts(memberSince?.value ?? null));
   // What the database holds now, for the same reason as the details above.
   const [savedSince, setSavedSince] = useState<MemberSince | null>(memberSince?.value ?? null);
+  // The draft starts from the date once it has been read, and only once: a later reload must not replace what was typed.
+  const [sinceSeeded, setSinceSeeded] = useState(memberSince?.load === "ready");
+  if (memberSince?.load === "ready" && !sinceSeeded) {
+    setSinceSeeded(true);
+    setSinceParts(memberSinceParts(memberSince.value));
+    setSavedSince(memberSince.value);
+  }
+  const sinceEditable = memberSince !== undefined && sinceSeeded;
   const [sinceErrors, setSinceErrors] = useState<MemberSinceErrors>({});
   const [saving, setSaving] = useState(false);
   const focusFirstInvalid = useFocusFirstInvalid("edit-without-account");
@@ -162,11 +176,11 @@ export function EditMemberDialog({
     if (field) setSinceFocus({ field });
   }
 
-  const sinceTyped = memberSince !== undefined && Object.keys(memberSinceErrors(sinceParts, memberSince.today)).length === 0
+  const sinceTyped = memberSince !== undefined && sinceEditable && Object.keys(memberSinceErrors(sinceParts, memberSince.today)).length === 0
     ? memberSinceValue(sinceParts)
     : undefined;
   const sinceUnsaved =
-    memberSince !== undefined && (sinceTyped === undefined || !sameMemberSince(sinceTyped, savedSince));
+    sinceEditable && (sinceTyped === undefined || !sameMemberSince(sinceTyped, savedSince));
 
   // Invite and Link start from what is saved, so they wait for any change here
   // to be saved or cancelled rather than drop it.
@@ -190,7 +204,7 @@ export function EditMemberDialog({
       }
     }
     let sinceChange: MemberSince | null | undefined;
-    if (memberSince) {
+    if (memberSince && sinceEditable) {
       const found = memberSinceErrors(sinceParts, memberSince.today);
       setSinceErrors(found);
       if (Object.keys(found).length > 0) {
@@ -220,13 +234,15 @@ export function EditMemberDialog({
       setSaving(false);
     }
     if (refused) {
-      const { memberSince: sinceRefused, ...fields } = refused;
+      const { memberSince: sinceRefused, memberSinceUnsaved, ...fields } = refused;
       setErrors(fields);
-      // The details are written before the date, so a refused date means they were saved.
+      // The details are written before the date, so a date that was refused or failed means they were saved.
       if (sinceRefused) {
         if (detailsChanged) setSavedDetails(details);
         setSinceErrors(sinceRefused);
         focusSince(sinceRefused);
+      } else if (memberSinceUnsaved) {
+        if (detailsChanged) setSavedDetails(details);
       } else {
         focusFirstInvalid(fields);
       }
@@ -329,18 +345,28 @@ export function EditMemberDialog({
           {memberSince && (
             <fieldset className="space-y-2">
               <legend className="mb-2 text-base font-medium">{MEMBER_SINCE_LABEL}</legend>
-              <MemberSinceFields
-                idPrefix={SINCE_PREFIX}
-                parts={sinceParts}
-                errors={sinceErrors}
-                disabled={saving}
-                onChange={(next) => {
-                  setSinceParts(next);
-                  setSinceErrors({});
-                }}
-              />
-              <p className="text-base text-muted-foreground">{leaderHelp(groupName)}</p>
-              {memberSince.status && <p className="text-base text-muted-foreground">{memberSince.status}</p>}
+              {sinceEditable ? (
+                <>
+                  <MemberSinceFields
+                    idPrefix={SINCE_PREFIX}
+                    parts={sinceParts}
+                    errors={sinceErrors}
+                    disabled={saving}
+                    onChange={(next) => {
+                      setSinceParts(next);
+                      setSinceErrors({});
+                    }}
+                  />
+                  <p className="text-base text-muted-foreground">{leaderHelp(groupName)}</p>
+                  {memberSince.status && <p className="text-base text-muted-foreground">{memberSince.status}</p>}
+                </>
+              ) : memberSince.load === "failed" ? (
+                <p role="alert" className="text-base text-destructive">
+                  Couldn&apos;t load Member since. Close this and try again.
+                </p>
+              ) : (
+                <p className="text-base text-muted-foreground">Loading…</p>
+              )}
             </fieldset>
           )}
 

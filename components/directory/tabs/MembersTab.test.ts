@@ -10,14 +10,22 @@ import type { MemberDates } from "@/lib/directory/memberSince";
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: async () => ({ data: [], error: null }) }) }));
-vi.mock("@/components/directory/PersonCard", () => ({ PersonCard: () => null }));
+const shown = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
+vi.mock("@/components/directory/PersonCard", () => ({
+  PersonCard: (props: Record<string, unknown>) => {
+    shown.props = props;
+    return null;
+  },
+}));
 const editWithoutAccount = vi.fn(async () => null);
-const setMemberSince = vi.fn(async () => ({ ok: true }));
+type SinceSaved = { ok: true } | { ok: false; errors: { year?: string } | null };
+const setMemberSince = vi.fn(async (): Promise<SinceSaved> => ({ ok: true }));
 const rosterLabels: { id: string; name: string; color: string | null }[] = [];
 vi.mock("@/components/directory/useGroupRoster", () => ({
   useGroupRoster: () => ({
     editWithoutAccount,
     setMemberSince,
+    reload: async () => {},
     memberships: [],
     membershipByProfile: new Map([
       ["hana", { id: "m1", profileId: "hana", role: "member" }],
@@ -61,12 +69,14 @@ const directory = {
   groupDates: {
     ava: { since: { year: 2015, month: 9, day: null }, origin: "set", changedBy: "hana", joined: null },
   } as Record<string, MemberDates>,
+  groupDatesStatus: "ready" as "loading" | "ready" | "failed",
   reloadGroupDates: vi.fn(),
   todayDate: "2026-12-25",
 };
 vi.mock("@/components/directory/DirectoryContext", () => ({ useDirectory: () => directory }));
 
 const { MembersTab } = await import("./MembersTab");
+const { toast } = await import("sonner");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -112,6 +122,15 @@ describe("MembersTab and hidden people", () => {
   });
 });
 
+describe("MembersTab and a person's dates", () => {
+  it("passes the person's dates in the scope's group to their entry", async () => {
+    window.scrollTo = () => {};
+    const row = [...host.querySelectorAll("button")].find((el) => el.textContent?.includes("Ava Sampleton"))!;
+    await act(async () => row.click());
+    expect(shown.props?.dates).toBe(directory.groupDates.ava);
+  });
+});
+
 describe("Edit member for someone hidden who has no account", () => {
   beforeEach(async () => {
     Object.assign(group, { role: "leader", permissions: ["members"] });
@@ -154,7 +173,12 @@ describe("Edit member and Member since", () => {
     Object.assign(group, { role: "member", permissions: [] });
     rosterLabels.length = 0;
     directory.groupDates.ava.changedBy = "hana";
-    setMemberSince.mockClear();
+    directory.groupDatesStatus = "ready";
+    directory.reloadGroupDates.mockClear();
+    setMemberSince.mockReset();
+    setMemberSince.mockResolvedValue({ ok: true });
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
   });
 
   it("gives a leader the field, with who set the date from the people they can see by name", async () => {
@@ -183,6 +207,54 @@ describe("Edit member and Member since", () => {
     });
     await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click());
     expect(setMemberSince).toHaveBeenCalledWith("ava", { year: 2014, month: 9, day: null });
+    expect(directory.reloadGroupDates).toHaveBeenCalled();
+  });
+
+  async function changeYearAndSave(dialog: HTMLElement, value: string) {
+    const year = dialog.querySelector<HTMLInputElement>("#edit-member-since-year")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(year, value);
+      year.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click());
+  }
+
+  it("shows a date the database refuses on its field and keeps the form open", async () => {
+    Object.assign(group, { role: "leader", permissions: ["members"] });
+    setMemberSince.mockResolvedValue({ ok: false, errors: { year: "Enter a date that isn't in the future." } });
+    const dialog = await openEdit("Ava Sampleton");
+    await changeYearAndSave(dialog, "2014");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Enter a date that isn't in the future.");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("says a save that failed did not save, keeps the form open, and sends the date again on the next Save", async () => {
+    Object.assign(group, { role: "leader", permissions: ["members"] });
+    setMemberSince.mockResolvedValueOnce({ ok: false, errors: null });
+    const dialog = await openEdit("Ava Sampleton");
+    await changeYearAndSave(dialog, "2014");
+    expect(toast.error).toHaveBeenCalledWith("Couldn't save Member since. Try again.");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(directory.reloadGroupDates).not.toHaveBeenCalled();
+
+    await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Save")!.click());
+    expect(setMemberSince).toHaveBeenCalledTimes(2);
+    expect(setMemberSince).toHaveBeenLastCalledWith("ava", { year: 2014, month: 9, day: null });
+    expect(toast.success).toHaveBeenCalledWith("Member updated.");
+  });
+
+  it("shows no date fields while the dates are on their way, and asks again when they could not be read", async () => {
+    Object.assign(group, { role: "leader", permissions: ["members"] });
+    directory.groupDatesStatus = "loading";
+    let dialog = await openEdit("Ava Sampleton");
+    expect(dialog.textContent).toContain("Member since");
+    expect(dialog.querySelector("#edit-member-since-year")).toBeNull();
+    expect(directory.reloadGroupDates).not.toHaveBeenCalled();
+
+    directory.groupDatesStatus = "failed";
+    dialog = await openEdit("Ava Sampleton");
+    expect(dialog.textContent).toContain("Couldn't load Member since.");
     expect(directory.reloadGroupDates).toHaveBeenCalled();
   });
 

@@ -61,7 +61,7 @@ function setup() {
       { id: "m3", org_id: ORG, family_id: "f1", first_name: "Kid", claimed_profile_id: null },
     ],
     group_members: [
-      { org_id: ORG, profile_id: "ada", group_id: "g-grace", role: "leader", joined_at: "t", groups: { name: "Grace" }, group_member_since: { since_year: 2015, since_month: 9, since_day: null } },
+      { org_id: ORG, profile_id: "ada", group_id: "g-grace", role: "leader", joined_at: "t", groups: { name: "Grace" }, group_member_since: [{ since_year: 2015, since_month: 9, since_day: null }] },
       { org_id: ORG, profile_id: "ben", group_id: "g-bens", role: "member", joined_at: "t", groups: { name: "Bens" } },
     ],
     team_members: [
@@ -659,9 +659,9 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
   it("includes Member since for each group, and null where there is no date or it was cleared", async () => {
     const { tables } = setup();
     tables.group_members.push(
-      { org_id: ORG, profile_id: "ada", group_id: "g-day", role: "member", joined_at: "t", groups: { name: "Day" }, group_member_since: { since_year: 2020, since_month: 2, since_day: 29 } },
-      { org_id: ORG, profile_id: "ada", group_id: "g-cleared", role: "member", joined_at: "t", groups: { name: "Cleared" }, group_member_since: { since_year: null, since_month: null, since_day: null } },
-      { org_id: ORG, profile_id: "ada", group_id: "g-none", role: "member", joined_at: "t", groups: { name: "None" }, group_member_since: null },
+      { org_id: ORG, profile_id: "ada", group_id: "g-day", role: "member", joined_at: "t", groups: { name: "Day" }, group_member_since: [{ since_year: 2020, since_month: 2, since_day: 29 }] },
+      { org_id: ORG, profile_id: "ada", group_id: "g-cleared", role: "member", joined_at: "t", groups: { name: "Cleared" }, group_member_since: [{ since_year: null, since_month: null, since_day: null }] },
+      { org_id: ORG, profile_id: "ada", group_id: "g-none", role: "member", joined_at: "t", groups: { name: "None" }, group_member_since: [] },
     );
     const data = await buildAccountExport(ORG, "ada");
     expect(Object.fromEntries(data!.groups.map((g) => [g.group, g.member_since]))).toEqual({

@@ -408,7 +408,8 @@ export async function buildAccountExport(orgId: string, personId: string) {
     role: string;
     joined_at: string;
     groups: { name: string } | null;
-    group_member_since: { since_year: number | null; since_month: number | null; since_day: number | null } | null;
+    // An array: the key back to the membership is wider than what makes a row unique, so the embed reads as one-to-many.
+    group_member_since: { since_year: number | null; since_month: number | null; since_day: number | null }[] | null;
   }>(groups, "groups");
   // A person's entries outlive their membership, but a title or a name is the
   // group's content: once they leave, only their own words, answers and dates
@@ -458,20 +459,19 @@ export async function buildAccountExport(orgId: string, personId: string) {
     notification_choices: rowsOf<Record<string, boolean>>(notices, "notification choices")[0] ?? null,
     household: rowsOf<Record<string, unknown>>(households, "household")[0] ?? null,
     household_entries: rowsOf<Record<string, unknown>>(entries, "household entries"),
-    groups: memberships.map((g) => ({
-      group: named(g.groups),
-      role: g.role,
-      joined_at: g.joined_at,
-      // Null for no date, which is also what a cleared one is.
-      member_since:
-        g.group_member_since && g.group_member_since.since_year !== null
-          ? {
-              year: g.group_member_since.since_year,
-              month: g.group_member_since.since_month,
-              day: g.group_member_since.since_day,
-            }
-          : null,
-    })),
+    groups: memberships.map((g) => {
+      const since = g.group_member_since?.[0];
+      return {
+        group: named(g.groups),
+        role: g.role,
+        joined_at: g.joined_at,
+        // Null for no date, which is also what a cleared one is.
+        member_since:
+          since && since.since_year !== null && since.since_month !== null
+            ? { year: since.since_year, month: since.since_month, day: since.since_day }
+            : null,
+      };
+    }),
     teams: rowsOf<{ is_leader: boolean; assigned_at: string; teams: { group_id: string; name: string } | null }>(
       teams,
       "teams",

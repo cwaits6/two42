@@ -271,6 +271,12 @@ describe("saveMemberSince", () => {
     expect(statements[0]).toMatchObject({ op: "rpc", table: "member_since_save" });
   });
 
+  it("sends the day when one was given", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(saveMemberSince(client, "g1", "p1", { year: 2014, month: 2, day: 28 })).resolves.toEqual({ ok: true });
+    expect(statements[0].values).toEqual({ _group_id: "g1", _profile_id: "p1", _year: 2014, _month: 2, _day: 28 });
+  });
+
   it.each([
     ["MS002", { month: "Choose a month and enter a year." }],
     ["MS003", { day: "Enter a day that is in that month." }],

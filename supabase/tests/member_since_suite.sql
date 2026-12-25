@@ -3,7 +3,8 @@
 -- fills the date in and a copied membership does not, that nobody edits
 -- Joined two42, and that profiles.created_at tells nobody anything.
 --
--- Church A, in a time zone a day ahead of UTC for most of the day. Group one:
+-- Church A, in a time zone whose calendar day is never the database's (a day
+-- ahead of UTC late in the UTC day, a day behind it early on). Group one:
 -- lead and lena (leaders), penn (a leader moved back to pending), mel, ben,
 -- mgr (holds Manage members), ida (hidden), pia (pending), noa and nia (no
 -- account). Group two: otto (leader), ben, nia. Group three: acct, nia. Kin is
@@ -40,7 +41,10 @@ begin
   org_a := public.provision_organization('Member Since Org A', 'owner-a@since.example.test');
   org_b := public.provision_organization('Member Since Org B', 'owner-b@since.example.test');
   org_c := public.provision_organization('Member Since Org C', 'owner-c@since.example.test');
-  update public.organizations set timezone = 'Pacific/Kiritimati', group_discovery = true where id = org_a;
+  -- UTC+14 from 11:00 UTC, UTC-11 before it: the church's day always differs from UTC's.
+  perform set_config('ms.zone',
+    case when extract(hour from now() at time zone 'UTC') >= 11 then 'Pacific/Kiritimati' else 'Pacific/Pago_Pago' end, true);
+  update public.organizations set timezone = current_setting('ms.zone'), group_discovery = true where id = org_a;
   insert into public.groups (org_id, name) values (org_a, 'group one') returning id into grp;
   insert into public.groups (org_id, name) values (org_a, 'group two') returning id into grp_2;
   insert into public.groups (org_id, name) values (org_a, 'group three') returning id into grp_3;
@@ -106,10 +110,11 @@ create function pg_temp.id(_name text) returns uuid language sql stable as $$
   select current_setting('ms.' || _name)::uuid;
 $$;
 
--- The church's calendar day, which is not the database's for most of the day.
+-- The church's calendar day, which is never the database's.
 create function pg_temp.today() returns date language sql stable as $$
-  select (now() at time zone 'Pacific/Kiritimati')::date;
+  select (now() at time zone current_setting('ms.zone'))::date;
 $$;
+select isnt(pg_temp.today(), (now() at time zone 'UTC')::date, 'the church''s day is not the database''s day');
 
 -- One value a signed-in person reads, as text, or the SQLSTATE.
 create function pg_temp.read_as(_who text, _sql text) returns text language plpgsql as $$
@@ -266,6 +271,9 @@ select is(pg_temp.save('ben', 'two', 'ben', 2024, 2, 29), 'ok', 'a leap day is a
 select is(pg_temp.save('ben', 'two', 'ben',
     extract(year from pg_temp.today())::int, extract(month from pg_temp.today())::int,
     extract(day from pg_temp.today())::int), 'ok', 'the church''s today is accepted, also while the database''s day is behind it');
+select is(pg_temp.save('ben', 'two', 'ben',
+    extract(year from pg_temp.today())::int, extract(month from pg_temp.today())::int), 'ok',
+  'this month with no day is accepted');
 select is(pg_temp.save('ben', 'two', 'ben', 2019, 6, 2), 'ok', 'and the date goes back');
 
 -- ── Who cannot change or clear one ──────────────────────────────────────────
@@ -304,7 +312,10 @@ select is(pg_temp.save('lead', 'one', 'lena', null, null), 'ok', 'a leader saves
 select is(pg_temp.stored('lena', 'one'), null, 'and nothing is written');
 
 -- ── What a member reads, and what a leader reads ────────────────────────────
-update public.account_dates set account_created_at = '2021-03-31 12:00+00'
+-- A moment in April in the church's zone and in another month in UTC.
+update public.account_dates
+  set account_created_at = case current_setting('ms.zone')
+    when 'Pacific/Kiritimati' then '2021-03-31 12:00+00'::timestamptz else '2021-05-01 05:00+00'::timestamptz end
   where profile_id = pg_temp.id('mel');
 select is(pg_temp.dates('ben', 'one', 'mel'), '(2015,9,,,f,,)',
   'a member reads the date, and not who set it or when the account was made');

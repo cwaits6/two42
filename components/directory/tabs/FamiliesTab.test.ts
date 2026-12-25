@@ -76,14 +76,20 @@ const directory = {
   loading: false,
   error: false,
   reload: () => {},
-  groupDates: {},
+  groupDates: {} as Record<string, unknown>,
 };
 vi.mock("@/components/directory/DirectoryContext", () => ({ useDirectory: () => directory }));
 vi.mock("@/components/directory/FamilyCard", () => ({
   FamilyCard: ({ onOpenPerson }: { onOpenPerson: (profile: DirectoryProfile) => void }) =>
     createElement("button", { type: "button", onClick: () => onOpenPerson(inMiller) }, "Open Ben"),
 }));
-vi.mock("@/components/directory/PersonCard", () => ({ PersonCard: () => null }));
+const shown = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
+vi.mock("@/components/directory/PersonCard", () => ({
+  PersonCard: (props: Record<string, unknown>) => {
+    shown.props = props;
+    return null;
+  },
+}));
 
 const { FamiliesTab } = await import("./FamiliesTab");
 
@@ -246,5 +252,25 @@ describe("FamiliesTab and hidden people", () => {
     } finally {
       Object.assign(directory, before);
     }
+  });
+});
+
+describe("FamiliesTab and a person's dates", () => {
+  afterEach(() => {
+    directory.groupDates = {};
+  });
+
+  it("passes the person's dates in the scope's group to their entry", async () => {
+    const dates = { since: { year: 2015, month: 9, day: null }, origin: null, changedBy: null, joined: null };
+    directory.groupDates = { solo: dates };
+    await open("person=solo");
+    expect(shown.props?.dates).toBe(dates);
+  });
+
+  it("passes none for a person the scope's group holds no dates for", async () => {
+    directory.groupDates = { someone: {} };
+    await open("person=solo");
+    expect(shown.props).not.toBeNull();
+    expect(shown.props?.dates).toBeUndefined();
   });
 });

@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
-import { EditMemberDialog, type EditMemberChanges } from "./EditMemberDialog";
+import { EditMemberDialog, type EditMemberChanges, type EditMemberErrors } from "./EditMemberDialog";
 import type { WithoutAccountDraft } from "./MemberWithoutAccountFields";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,7 +24,7 @@ afterEach(async () => {
 const NORA: WithoutAccountDraft = { firstName: "Nora", lastName: "Nolan", email: "", phone: "" };
 
 async function render(
-  onSave: (changes: EditMemberChanges) => Promise<null>,
+  onSave: (changes: EditMemberChanges) => Promise<EditMemberErrors | null>,
   withoutAccount?: WithoutAccountDraft,
   onOpenChange: (open: boolean) => void = () => {},
   extra: Record<string, unknown> = {},
@@ -133,8 +133,12 @@ describe("EditMemberDialog", () => {
 
   describe("Member since", () => {
     const TODAY = "2026-12-25";
-    const since = (value: { year: number; month: number; day: number | null } | null, status: string | null = null) => ({
-      memberSince: { value, status, today: TODAY },
+    const since = (
+      value: { year: number; month: number; day: number | null } | null,
+      status: string | null = null,
+      load: "loading" | "ready" | "failed" = "ready",
+    ) => ({
+      memberSince: { value, status, today: TODAY, load },
     });
 
     it("is left out unless the caller passes it, as for anyone who does not lead the group", async () => {
@@ -212,6 +216,62 @@ describe("EditMemberDialog", () => {
       expect(document.activeElement).toBe(input("Year"));
       await save();
       expect(onSave.mock.calls[1][0].memberSince).toEqual({ year: 2016, month: 9, day: null });
+    });
+
+    it("keeps the date as a change still to save when the save failed for no field", async () => {
+      const onSave = vi.fn().mockResolvedValueOnce({ memberSinceUnsaved: true }).mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      await type("Year", "2014");
+      await save();
+      await save();
+      expect(onSave.mock.calls[1][0].memberSince).toEqual({ year: 2014, month: 9, day: null });
+    });
+
+    it("keeps Invite waiting after a failed date save, and counts the details as saved", async () => {
+      const onSave = vi.fn().mockResolvedValueOnce({ memberSinceUnsaved: true }).mockResolvedValue(null);
+      await render(onSave, NORA, undefined, { ...since({ year: 2015, month: 9, day: null }), onInvite: () => {} });
+      await type("Email", "nora@example.test");
+      await type("Year", "2014");
+      await save();
+      const invite = [...document.querySelectorAll("button")].find((b) => b.textContent === "Invite to two42")!;
+      expect(invite.disabled).toBe(true);
+      await save();
+      expect(onSave.mock.calls[1][0].details).toBeUndefined();
+      expect(onSave.mock.calls[1][0].memberSince).toEqual({ year: 2014, month: 9, day: null });
+    });
+
+    it("shows no fields while the date is being read, then the date once it has been", async () => {
+      const onSave = vi.fn().mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since(null, null, "loading"));
+      expect(document.querySelector("legend")?.textContent).toBe("Member since");
+      expect(input("Year")).toBeNull();
+      expect(document.body.textContent).not.toContain("No date");
+      await save();
+      expect(onSave.mock.calls[0][0].memberSince).toBeUndefined();
+
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }, "Set by Zoe Sampleton"));
+      expect(input("Year")?.value).toBe("2015");
+      await save();
+      expect(onSave.mock.calls[1][0].memberSince).toBeUndefined();
+    });
+
+    it("keeps what was typed when the dates are read again", async () => {
+      const onSave = vi.fn().mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      await type("Year", "2014");
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }, null, "loading"));
+      expect(input("Year")?.value).toBe("2014");
+      await render(onSave, undefined, undefined, since({ year: 2015, month: 9, day: null }));
+      expect(input("Year")?.value).toBe("2014");
+    });
+
+    it("says the date could not be read, shows no fields, and a save leaves the date alone", async () => {
+      const onSave = vi.fn().mockResolvedValue(null);
+      await render(onSave, undefined, undefined, since(null, null, "failed"));
+      expect(input("Year")).toBeNull();
+      expect(document.querySelector('[role="alert"]')?.textContent).toBe("Couldn't load Member since. Close this and try again.");
+      await save();
+      expect(onSave.mock.calls[0][0].memberSince).toBeUndefined();
     });
   });
 

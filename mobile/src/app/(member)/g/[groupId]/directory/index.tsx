@@ -24,7 +24,7 @@ import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { SAVE_EVERYONE, useSaveEveryone } from "@/screens/saveEveryone";
-import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
+import { directoryOpenPath, paneDates, scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useGroupDates } from "@/screens/useGroupDates";
 import { useGroupRoster } from "@/screens/useGroupRoster";
@@ -104,23 +104,11 @@ export default function Directory() {
   const churchWide = choice.scope.kind === "org";
   // A contact saved church-wide names only the church.
   const contactGroupId = scopedGroupId ?? (churchWide ? null : group.groupId);
-  // A person opened from Members carries the group shown, for the member actions that group allows.
-  // A person opened from a group's roster carries that group as a third key part, to name it in a saved contact.
-  const selection = useSelection<Open>((key) => {
-    const [kind, id, rosterGroupId] = key.split(":");
-    const path = `/g/${group.groupId}/directory/${kind}/${id}`;
-    if (kind === "roster") return path as Href;
-    // A household screen passes the scope on to the people it opens, for a saved contact.
-    if (kind === "household") {
-      if (scopedGroupId) return `${path}?from=${scopedGroupId}&scope=${scopedGroupId}` as Href;
-      return (churchWide ? `${path}?churchWide=1` : path) as Href;
-    }
-    if (rosterGroupId) return `${path}?from=${rosterGroupId}` as Href;
-    // `scope` shows the person's dates in that one group; a person opened from a roster on Groups carries none.
-    if (view === "members" && scopedGroupId) return `${path}?group=${scopedGroupId}&scope=${scopedGroupId}` as Href;
-    if (scopedGroupId) return `${path}?from=${scopedGroupId}&scope=${scopedGroupId}` as Href;
-    return (churchWide ? `${path}?churchWide=1` : path) as Href;
-  });
+  // A person opened from a group's roster carries that group as a third key part.
+  const selection = useSelection<Open>(
+    (key) =>
+      directoryOpenPath(key, { pageGroupId: group.groupId, membersView: view === "members", scopedGroupId, churchWide }) as Href,
+  );
   const addsMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
   const roster = useGroupRoster(view === "members" ? scopedGroupId : null);
   const groupDates = useGroupDates(scopedGroupId);
@@ -378,7 +366,7 @@ export default function Directory() {
                     household={householdOf(directory, openPerson)}
                     viewerId={viewer.userId}
                     controls={controls}
-                    dates={openFrom ? undefined : groupDates.dates[openPerson.id]}
+                    dates={paneDates(groupDates.dates, openPerson.id, openFrom)}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
                       group: groups.find((g) => g.groupId === (openFrom ?? contactGroupId)) ?? null,

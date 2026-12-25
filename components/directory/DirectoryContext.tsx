@@ -12,7 +12,7 @@ import {
   type ScopeOption,
 } from "@/components/directory/scope";
 import { useDirectoryData } from "@/components/directory/useDirectoryData";
-import { useGroupDates } from "@/components/directory/useGroupDates";
+import { useGroupDates, type GroupDatesStatus } from "@/components/directory/useGroupDates";
 import { LiveDetailsProvider, useLiveDirectory } from "@/components/directory/LiveDetailsContext";
 import { mergeDirectory } from "@/components/directory/mergeDirectory";
 import { calendarDate } from "@/components/directory/utils";
@@ -41,6 +41,8 @@ export interface DirectoryContextValue {
   groupsByProfile: Record<string, string[]>;
   /** Member since and Joined two42 by person, only while the scope is one group; empty otherwise. */
   groupDates: Record<string, MemberDates>;
+  /** Whether `groupDates` is the scope's group as last read: a form that edits a date waits for "ready". */
+  groupDatesStatus: GroupDatesStatus;
   reloadGroupDates: () => void;
   memberships: ActiveGroup[];
   activeGroupId: string | null;
@@ -154,6 +156,7 @@ export function DirectoryProvider({
     groupRosters: data.groupRosters,
     groupsByProfile: data.groupsByProfile,
     groupDates: groupDates.dates,
+    groupDatesStatus: groupDates.status,
     reloadGroupDates: groupDates.reload,
     memberships,
     activeGroupId,
