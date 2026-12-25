@@ -56,12 +56,11 @@ export function eventNoticeIdempotencyKey(
 
 /**
  * The key under which Resend deduplicates one person's invitation to one event.
- * It holds the day of the send, because an email that waited for the daily
- * limit is built again and may differ: under the first day's key Resend would
- * refuse it as a changed repeat.
+ * A retry is built again from the event and may differ; if the first try went
+ * out, Resend refuses the changed repeat, which counts as sent.
  */
-export function eventInvitationIdempotencyKey(r: { eventId: string; profileId: string; sendDay: string }): string {
-  return `event-invitation/${r.eventId}/${r.profileId}/${r.sendDay}`;
+export function eventInvitationIdempotencyKey(r: { eventId: string; profileId: string }): string {
+  return `event-invitation/${r.eventId}/${r.profileId}`;
 }
 
 /** The key under which Resend deduplicates one person's reminder for one supper on one date. */

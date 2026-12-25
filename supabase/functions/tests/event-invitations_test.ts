@@ -272,15 +272,48 @@ Deno.test("when the push service refuses a whole request, a member who takes ema
   assertEquals([db.states(), sender.to()], [{ ann: "emailed", bob: "pushed", cal: "due" }, ["ann"]]);
 });
 
-Deno.test("an email that fails after a push the service was never asked for leaves the push to try again", async () => {
-  const db = database({ ann: {} });
-  const sender = senderOf({ ann: "retry" });
-  await firing(db, pusherOf({ ann: "unsent" }), sender);
-  assertEquals(db.states(), { ann: "due" });
-  db.later();
+Deno.test("an email that may have gone is never followed by a push, and is retried under the same key after midnight", async () => {
+  const db = database({ ann: {}, bob: {} });
+  const sender = senderOf({ ann: "retry", bob: "retry" });
+  await firing(db, pusherOf({ ann: "unsent", bob: "no_phone" }), sender);
+  assertEquals(db.states(), { ann: "no_push", bob: "no_push" });
+  db.later(10 * 60 * 60_000);
   const second = pusherOf();
-  await firing(db, second, sender);
-  assertEquals([second.pushes.length, db.states(), sender.to()], [1, { ann: "pushed" }, ["ann"]]);
+  const next = senderOf();
+  await firing(db, second, next);
+  assertEquals([second.pushes, next.to(), db.states()], [[], ["ann", "bob"], { ann: "emailed", bob: "emailed" }]);
+  assertEquals(next.sent.map((s) => s.idempotencyKey), sender.sent.map((s) => s.idempotencyKey));
+});
+
+Deno.test("nothing more goes once the event has started, even part way through a page", async () => {
+  const db = database({ ann: { push_on: false }, bob: { push_on: false } });
+  const sender = senderOf();
+  let at = NOW.getTime();
+  await firing(db, pusherOf(), sender, {
+    clock: () => at,
+    send: (email) => {
+      at = Date.parse(EVENT.starts_at);
+      return sender.send(email);
+    },
+  });
+  assertEquals([sender.to(), db.states()], [["ann"], { ann: "emailed", bob: "lapsed" }]);
+
+  const late = database({ cal: {} });
+  const pusher = pusherOf();
+  await firing(late, pusher, sender, { clock: () => at });
+  assertEquals([pusher.pushes, sender.to(), late.states()], [[], ["ann"], { cal: "lapsed" }]);
+});
+
+Deno.test("a firing that crosses the limit's reset does not claim the waiting people again", async () => {
+  const db = database({ ann: { push_on: false } });
+  db.now = Date.parse("2031-05-02T00:00:10Z");
+  let left = 100_000;
+  await firing(db, pusherOf(), senderOf({ ann: "quota" }), {
+    now: new Date("2031-05-01T23:59:30Z"),
+    remainingMs: () => (left -= 1_000),
+  });
+  assertEquals(db.calls.filter((c) => c.fn === "event_invitation_claim").length, 2);
+  assertEquals(db.states(), { ann: "waiting" });
 });
 
 Deno.test("phones that cannot be read fail the event; the email goes to whoever takes it, and the rest wait for a later firing", async () => {
@@ -324,7 +357,7 @@ Deno.test("a waiting email is built again when it goes, so it shows the event as
   assert(html(email).includes("Sunday, May 11 at 6:30 PM"), "the new time");
   assert(html(email).includes("The barn"), "the new location");
   assert(!html(email).includes("?reply="), "and no answer buttons now that RSVPs are off");
-  assertEquals(email.idempotencyKey, "event-invitation/e1/ann/2031-05-02", "under the key of the day it goes");
+  assertEquals(email.idempotencyKey, "event-invitation/e1/ann");
 });
 
 Deno.test("a waiting email whose send fails keeps waiting", async () => {
@@ -343,12 +376,12 @@ Deno.test("an email Resend refuses, rate limits or that throws is tried by a lat
   const sender = senderOf({ ann: new Error("network"), bob: "rate_limited" });
   await logged(() => firing(db, pusherOf(), sender));
   assertEquals(sender.to(), ["ann", "bob"], "a rate limit stops the emails of the firing");
-  assertEquals(db.states(), { ann: "due", bob: "due", cal: "due" });
+  assertEquals(db.states(), { ann: "no_push", bob: "due", cal: "due" });
   db.later();
   const next = senderOf();
   await firing(db, pusherOf(), next);
   assertEquals(next.to(), ["ann", "bob", "cal"]);
-  assertEquals(next.sent[0].idempotencyKey, "event-invitation/e1/ann/2031-05-01", "under the same key, so Resend sends it once");
+  assertEquals(next.sent[0].idempotencyKey, "event-invitation/e1/ann", "under the same key, so Resend sends it once");
 });
 
 Deno.test("no email is started when the firing has too little time left for one", async () => {

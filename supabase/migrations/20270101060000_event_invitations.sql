@@ -107,7 +107,7 @@ create index event_invitation_people_profile_idx on public.event_invitation_peop
 comment on table public.event_invitation_people is
   'One person an invitation goes to, and what became of it. No client role reads or writes it, and no function tells a host or a church admin who is in it. Kept until the event or the person is deleted, and gone with either.';
 comment on column public.event_invitation_people.state is
-  'due: nothing tried yet. pushing: written just before a push goes, so a firing that stops there never pushes again. pushed and emailed: it went. no_push: a push reached nobody or its result is unknown, so only the email is left. waiting: the email waits for the daily limit, until email_after. none: the person''s switches and address leave nothing to send. lapsed: the event started, its first date was cancelled or deleted, the person left the group or became pending, or the one day of tries ran out.';
+  'due: nothing tried yet. pushing: written just before a push goes, so a firing that stops there never pushes again. pushed and emailed: it went. no_push: a push reached nobody or its result is unknown, or an email may have gone, so only the email is left. waiting: the email waits for the daily limit, until email_after. none: the person''s switches and address leave nothing to send. lapsed: the event started, its first date was cancelled or deleted, the person left the group or became pending, or the one day of tries ran out.';
 comment on column public.event_invitation_people.claimed_at is
   'Set while a firing is working on the row; a claim older than 10 minutes is taken again.';
 
@@ -176,11 +176,7 @@ create function public.event_invitation_claim(_org_id uuid, _event_id uuid, _lim
 as $$
 declare
   _held public.event_invitations;
-  _event public.events;
-  _zone text;
-  _day date;
   _facts record;
-  _location text;
   _asking boolean;
   _people jsonb;
 begin
@@ -197,11 +193,19 @@ begin
     return null;
   end if;
 
-  select e.* into _event from public.events e where e.id = _event_id and e.org_id = _org_id;
-  select o.timezone into _zone from public.organizations o where o.id = _org_id;
-  -- The first date, which may have a row of its own with its own time.
-  _day := (_event.start_time at time zone _zone)::date;
-  select f.* into _facts from public.event_date_facts(_event_id, _day) f;
+  -- The first date, which may have a row of its own with its own time. One
+  -- statement, so an edit committing meanwhile cannot pair the old day with the
+  -- new event and read as a date that is not held.
+  select e.group_id, e.recurrence_frequency, e.recurrence_interval, y.day,
+      f.org_id, f.title, f.starts_at, f.is_held, f.rsvps_on, f.reply_by, f.edited_id,
+      case when f.edited_id is not null then d.location else e.location end as location
+    into _facts
+  from public.events e
+  join public.organizations o on o.id = e.org_id
+  cross join lateral (select (e.start_time at time zone o.timezone)::date as day) y
+  cross join lateral public.event_date_facts(e.id, y.day) f
+  left join public.events d on d.id = f.edited_id and d.org_id = _org_id
+  where e.id = _event_id and e.org_id = _org_id;
 
   if _facts.org_id is distinct from _org_id
      or not coalesce(_facts.is_held, false) or _facts.starts_at <= pg_catalog.now()
@@ -221,7 +225,7 @@ begin
     select _org_id, _event_id, p.id
     from public.group_members gm
     join public.profiles p on p.id = gm.profile_id and p.org_id = _org_id
-    where gm.org_id = _org_id and gm.group_id = _event.group_id
+    where gm.org_id = _org_id and gm.group_id = _facts.group_id
       and p.has_login and p.role <> 'pending'
       and p.id is distinct from _held.added_by
     on conflict do nothing;
@@ -239,7 +243,7 @@ begin
        select 1
        from public.group_members gm
        join public.profiles p on p.id = gm.profile_id and p.org_id = _org_id
-       where gm.org_id = _org_id and gm.group_id = _event.group_id
+       where gm.org_id = _org_id and gm.group_id = _facts.group_id
          and gm.profile_id = x.profile_id and p.has_login and p.role <> 'pending');
 
   -- One day of tries; an email that waits for the daily limit is not a try.
@@ -252,14 +256,6 @@ begin
 
   _asking := coalesce(_facts.rsvps_on, false)
     and (_facts.reply_by is null or _facts.reply_by > pg_catalog.now());
-  if _facts.edited_id is not null then
-    select d.location into _location
-    from public.events d
-    where d.id = _facts.edited_id and d.org_id = _org_id;
-  else
-    _location := _event.location;
-  end if;
-
   with page as (
     select x.profile_id, x.state as was
     from public.event_invitation_people x
@@ -299,13 +295,13 @@ begin
             coalesce(nullif(pg_catalog.btrim(k.preferred_name), ''), nullif(pg_catalog.btrim(k.first_name), '')) as name
           from public.profiles k
           join public.group_members gm
-            on gm.org_id = _org_id and gm.group_id = _event.group_id and gm.profile_id = k.id
+            on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = k.id
           where k.org_id = _org_id and k.family_id = p.family_id
             and not k.has_login and k.role <> 'pending'
             and not exists (
               select 1 from public.rsvps r
               where r.org_id = _org_id and r.event_id = _event_id
-                and r.occurrence_date = _day and r.user_id = k.id)
+                and r.occurrence_date = _facts.day and r.user_id = k.id)
             and not exists (
               select 1 from public.event_series_answers a
               where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = k.id)
@@ -332,16 +328,16 @@ begin
   return pg_catalog.jsonb_build_object(
     'event', pg_catalog.jsonb_build_object(
       'id', _event_id,
-      'group_id', _event.group_id,
-      'group_name', (select g.name from public.groups g where g.id = _event.group_id and g.org_id = _org_id),
+      'group_id', _facts.group_id,
+      'group_name', (select g.name from public.groups g where g.id = _facts.group_id and g.org_id = _org_id),
       'title', _facts.title,
-      'location', nullif(pg_catalog.btrim(_location), ''),
+      'location', nullif(pg_catalog.btrim(_facts.location), ''),
       'starts_at', _facts.starts_at,
       'date_event_id', _facts.edited_id,
       'asks', _asking,
       'reply_by', case when _asking then _facts.reply_by end,
-      'recurrence_frequency', _event.recurrence_frequency,
-      'recurrence_interval', _event.recurrence_interval),
+      'recurrence_frequency', _facts.recurrence_frequency,
+      'recurrence_interval', _facts.recurrence_interval),
     'people', _people);
 end;
 $$;

@@ -9,7 +9,8 @@
 // marked pushing before the push goes, so one whose result is unknown is never
 // pushed again and gets the email, if they want email. So does one whose push
 // the push service was never asked for or refused outright; without email, that
-// push is tried again by a later firing. An email the daily limit
+// push is tried again by a later firing. Once an email has been tried and not
+// confirmed it may have gone, so no push follows it. An email the daily limit
 // holds back is not stored: the person waits, and the email is built again from
 // the event as it is when it goes.
 //
@@ -99,6 +100,8 @@ export interface EventInvitationsDeps {
   siteUrl: string;
   email: (org: Org) => InvitationEmailBuilder;
   send: (email: InvitationSend) => Promise<SendOutcome>;
+  /** The time now, read before each send: a firing can run past an event's start. */
+  clock?: () => number;
 }
 
 export interface EventInvitationsSummary {
@@ -145,7 +148,7 @@ export function invitationPush(event: InvitationEvent, person: InvitationPerson,
   };
 }
 
-type State = "due" | "pushing" | "pushed" | "no_push" | "waiting" | "emailed" | "none";
+type State = "due" | "pushing" | "pushed" | "no_push" | "waiting" | "emailed" | "none" | "lapsed";
 
 /** What the email rule made of one person. */
 interface Settled {
@@ -166,7 +169,8 @@ export async function runEventInvitations(
   let quotaReached = false;
   let rateLimited = false;
   const pushed = new Map<PushNotice, { org: Org; event: InvitationEvent; person: InvitationPerson }>();
-  const sendDay = deps.now.toISOString().slice(0, 10);
+  const clock = deps.clock ?? Date.now;
+  const started = (event: InvitationEvent) => Date.parse(event.starts_at) <= clock();
 
   const callFor = (org: Org) => async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
     const { data, error } = await supabase.rpc(fn, { ...args, _org_id: org.id });
@@ -179,16 +183,18 @@ export async function runEventInvitations(
 
   /** Emails the person if they want it and have an address. `pushTried`: a push went, or may have. */
   async function emailRule(org: Org, event: InvitationEvent, person: InvitationPerson, pushTried: boolean): Promise<Settled> {
+    if (started(event)) return { state: "lapsed" };
     const email = addressOf(person);
     if (!email) return { state: "none" };
     const waitForReset = (): Settled => {
       emailsWaiting++;
-      return { state: "waiting", emailAfter: nextQuotaReset(deps.now) };
+      // Later: a firing that crosses the reset must not claim them again.
+      return { state: "waiting", emailAfter: nextQuotaReset(deps.now), later: true };
     };
-    const handBack = (): Settled =>
+    const handBack = (mayHaveGone = false): Settled =>
       person.waited
         ? { state: "waiting", emailAfter: deps.now, later: true }
-        : { state: pushTried || !person.can_push ? "no_push" : "due", later: true };
+        : { state: mayHaveGone || pushTried || !person.can_push ? "no_push" : "due", later: true };
     if (quotaReached) return waitForReset();
     if (rateLimited || deps.remainingMs() <= EMAIL_MARGIN_MS) return handBack();
     let outcome: SendOutcome;
@@ -196,7 +202,7 @@ export async function runEventInvitations(
       outcome = await deps.send({
         payload: deps.email(org)(event, { ...person, email }, `${deps.siteUrl}${invitationTarget(event).path}`),
         refId: person.profile_id,
-        idempotencyKey: eventInvitationIdempotencyKey({ eventId: event.id, profileId: person.profile_id, sendDay }),
+        idempotencyKey: eventInvitationIdempotencyKey({ eventId: event.id, profileId: person.profile_id }),
       });
     } catch (err) {
       logError("event invitation email failed", err, { ids: { org: org.id, event: event.id, profile: person.profile_id } });
@@ -210,8 +216,11 @@ export async function runEventInvitations(
       quotaReached = true;
       return waitForReset();
     }
-    if (outcome === "rate_limited") rateLimited = true;
-    return handBack();
+    if (outcome === "rate_limited") {
+      rateLimited = true;
+      return handBack();
+    }
+    return handBack(true);
   }
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
@@ -251,7 +260,7 @@ export async function runEventInvitations(
           if (!claim || claim.people.length === 0) break;
           const { event, people } = claim;
 
-          const toPush = people.filter((p) => p.can_push && p.push_on);
+          const toPush = started(event) ? [] : people.filter((p) => p.can_push && p.push_on);
           const outcomeOf = new Map<InvitationPerson, PushOutcome>();
           const noticeOf = new Map<InvitationPerson, PushNotice>();
           if (toPush.length > 0) {
@@ -298,7 +307,7 @@ export async function runEventInvitations(
           }
           // A mark that fails leaves the row claimed or pushing. A later firing
           // takes it once it is stale and never pushes it again; the idempotency
-          // key keeps Resend from sending its email twice in a day.
+          // key keeps Resend from sending its email twice within its 24 hours.
           for (const { state, emailAfter, ids } of byState.values()) await mark(eventId, ids, state, emailAfter);
         }
       } catch (err) {
