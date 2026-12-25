@@ -13,6 +13,8 @@
     "check:links": "node scripts/check-links.mjs",
     "check:sources": "node scripts/check-sources.mjs",
     "check:env": "node scripts/check-env.mjs",
+    "check:out": "node scripts/check-out.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
     "test": "node --test scripts/"
   },
   "dependencies": {
@@ -31,6 +33,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "next-validate-link": "^1.6.7",
+    "playwright": "^1.66.1",
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
