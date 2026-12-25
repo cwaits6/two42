@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, Linking } from "react-native";
 
 import type { EventDetail as EventDetailRead } from "@/data/backend";
 import type { Event, GroupMembership, ReplySummary, RsvpStatus, Viewer } from "@/data/types";
@@ -14,7 +14,7 @@ import type { EventQuestion } from "@/shared/questions";
 import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn(), locationMap: jest.fn() } }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
@@ -71,6 +71,7 @@ beforeEach(() => {
   eventChat.mockResolvedValue(null);
   eventMessages.mockResolvedValue({ view: "received", rows: [] });
   hostNotes.mockResolvedValue([]);
+  jest.mocked(backend.locationMap).mockResolvedValue(null);
   jest.mocked(backend.checkTell).mockResolvedValue("ask");
 });
 
@@ -1198,5 +1199,72 @@ describe("a cancelled event's page", () => {
     await fireEvent.press(screen.getByTestId("event-reply-maybe"));
     expect(alert).toHaveBeenCalledWith("Not saved", CANCELLED_ANSWER);
     expect(await screen.findByText("This event is cancelled.")).toBeTruthy();
+  });
+});
+
+describe("the Where card", () => {
+  const ADDRESS = "200 Oak St, Springfield, IL 62701, USA";
+  const locationMap = jest.mocked(backend.locationMap);
+  /** The map is hidden from VoiceOver, so a query has to ask for hidden elements to find it. */
+  const map = () => screen.queryByTestId("event-map", { includeHiddenElements: true });
+  const at = (over: Partial<Event> = {}, location = ADDRESS): EventDetailRead => ({ ...detail(null), event: { ...event, location, ...over } as Event });
+  async function open(read: EventDetailRead) {
+    readEvent.mockResolvedValue(read);
+    await show();
+    await fireEvent(screen.getByTestId("event-map-measure"), "layout", { nativeEvent: { layout: { width: 320, height: 0 } } });
+    await act(async () => {});
+  }
+  afterEach(() => jest.restoreAllMocks());
+
+  it("shows the map between the location and Directions, to a member who is not a host", async () => {
+    locationMap.mockResolvedValue("AQID");
+    await open(at());
+    expect(locationMap).toHaveBeenCalledWith(ADDRESS, expect.objectContaining({ width: 320, height: 140 }));
+    const order = JSON.stringify(screen.toJSON());
+    const [text, picture, button] = [order.indexOf(ADDRESS), order.indexOf('"testID":"event-map"'), order.indexOf("Directions")];
+    expect(text).toBeGreaterThan(-1);
+    expect(picture).toBeGreaterThan(text);
+    expect(button).toBeGreaterThan(picture);
+  });
+
+  it("opens Apple Maps at the same address from the map as from Directions", async () => {
+    locationMap.mockResolvedValue("AQID");
+    const opened = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    await open(at());
+    await fireEvent.press(map()!);
+    await fireEvent.press(screen.getByLabelText("Directions"));
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(opened.mock.calls[0][0]).toBe(`https://maps.apple.com/?q=${encodeURIComponent(ADDRESS)}`);
+    expect(opened.mock.calls[1][0]).toBe(opened.mock.calls[0][0]);
+  });
+
+  it.each([
+    ["text that is not an address", () => Promise.resolve(null)],
+    ["no network", () => Promise.reject(new Error("offline"))],
+  ])("keeps the location and Directions, with no map and no error, for %s", async (_name, answer) => {
+    locationMap.mockImplementation(answer);
+    await open(at({}, "Room 242"));
+    expect(screen.getByText("Room 242")).toBeTruthy();
+    expect(screen.getByLabelText("Directions")).toBeTruthy();
+    expect(map()).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["a cancelled event", { event_cancelled_at: "2026-11-01T00:00:00Z" }],
+    ["a cancelled date", { recurrence_frequency: "weekly", is_cancelled: true, date_cancelled_at: "2026-11-01T00:00:00Z" }],
+    ["a past date", { start_time: "2026-01-06T23:00:00Z" }],
+  ] as [string, Partial<Event>][])("shows the map on %s", async (_name, over) => {
+    locationMap.mockResolvedValue("AQID");
+    await open(at(over));
+    expect(map()).toBeTruthy();
+  });
+
+  it("reads to VoiceOver as the location and the Directions button", async () => {
+    locationMap.mockResolvedValue("AQID");
+    await open(at());
+    expect(screen.queryByTestId("event-map")).toBeNull();
+    expect(screen.getByText(ADDRESS)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Directions" })).toBeTruthy();
   });
 });

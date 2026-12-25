@@ -1,0 +1,162 @@
+import { randomUUID } from "expo-crypto";
+import { useEffect, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
+
+import type { LocationSuggestion } from "@/data/eventLocations";
+import { backend } from "@/services";
+import { colors, radius, space } from "@/theme/tokens";
+import { Field } from "@/ui/Field";
+import { Text } from "@/ui/Text";
+
+const MIN_QUERY_LENGTH = 3;
+const DEBOUNCE_MS = 250;
+
+/**
+ * The Location field of an event, with address suggestions under it on an
+ * iPhone. The typed text is always the value, so "Room 242" saves as written
+ * and the field works the same when the suggestions can't be had; they only
+ * ever add to it.
+ */
+export function LocationField({
+  value,
+  onChangeText,
+  editable = true,
+  onOpen,
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  editable?: boolean;
+  /** The list opened: `top` is the field's place in its parent, for the form to scroll the list clear of the keyboard. */
+  onOpen?: (top: number) => void;
+}) {
+  const suggests = Platform.OS === "ios";
+  const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
+  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestEdit = useRef(0);
+  const latestRequest = useRef(0);
+  // One id groups a host's typing and their choice into one billed session.
+  const session = useRef<string | null>(null);
+
+  useEffect(
+    () => () => {
+      if (debounce.current) clearTimeout(debounce.current);
+      latestEdit.current += 1;
+      latestRequest.current += 1;
+    },
+    [],
+  );
+
+  // Also drops any request still on its way, so a late answer can't reopen the list.
+  const close = () => {
+    if (debounce.current) clearTimeout(debounce.current);
+    latestRequest.current += 1;
+    setSuggestions([]);
+  };
+
+  const fetchSuggestions = async (input: string, request: number) => {
+    let found: LocationSuggestion[] = [];
+    try {
+      session.current ??= randomUUID();
+      found = await backend.suggestLocations(input, session.current);
+    } catch {
+      // The field is a plain text field without them.
+    }
+    if (request === latestRequest.current) setSuggestions(found);
+  };
+
+  const handleType = (next: string) => {
+    onChangeText(next);
+    latestEdit.current += 1;
+    if (debounce.current) clearTimeout(debounce.current);
+    const request = ++latestRequest.current;
+    if (next.trim().length < MIN_QUERY_LENGTH) {
+      close();
+      return;
+    }
+    debounce.current = setTimeout(() => void fetchSuggestions(next, request), DEBOUNCE_MS);
+  };
+
+  const pick = async (suggestion: LocationSuggestion) => {
+    const edit = ++latestEdit.current;
+    const asked = session.current ?? randomUUID();
+    session.current = null;
+    close();
+    onChangeText(suggestion.text);
+    try {
+      const address = await backend.locationAddress(suggestion.id, asked);
+      if (address && edit === latestEdit.current) onChangeText(address);
+    } catch {
+      // The suggestion's own text is already in the field, and it is a usable address.
+    }
+  };
+
+  const open = suggests && editable && suggestions.length > 0;
+  const top = useRef(0);
+  const opened = useRef(onOpen);
+  useEffect(() => {
+    opened.current = onOpen;
+  });
+  useEffect(() => {
+    if (open) opened.current?.(top.current);
+  }, [open]);
+
+  // One tree with and without the list: a field that moved in the tree would be mounted again and lose the keyboard.
+  return (
+    <View style={styles.wrap} onLayout={(event) => (top.current = event.nativeEvent.layout.y)}>
+      <Field
+        label="Location"
+        value={value}
+        onChangeText={suggests ? handleType : onChangeText}
+        onBlur={suggests ? close : undefined}
+        editable={editable}
+        textContentType="fullStreetAddress"
+        testID="event-location"
+      />
+      {open ? (
+        <View style={styles.list} accessibilityLabel="Suggested addresses" testID="location-suggestions">
+          {suggestions.map((suggestion, index) => (
+            <Pressable
+              key={`${suggestion.id}-${index}`}
+              accessibilityRole="button"
+              onPress={() => void pick(suggestion)}
+              style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}
+              testID="location-suggestion"
+            >
+              <Text variant="body">{suggestion.main}</Text>
+              {suggestion.secondary ? (
+                <Text variant="caption" color={colors.muted}>
+                  {suggestion.secondary}
+                </Text>
+              ) : null}
+            </Pressable>
+          ))}
+          {/* Google's terms require this wherever its suggestions appear without its map. */}
+          <Text variant="caption" color={colors.muted} style={styles.credit} testID="location-credit">
+            Google Maps
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { gap: space.xs },
+  list: {
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.hairline,
+    overflow: "hidden",
+  },
+  row: { minHeight: 48, justifyContent: "center", paddingHorizontal: space.md, paddingVertical: space.sm },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  pressed: { backgroundColor: colors.panel },
+  credit: {
+    textAlign: "right",
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
+});

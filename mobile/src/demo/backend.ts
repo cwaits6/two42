@@ -92,6 +92,7 @@ import { createDemoHostMessages } from "./hostMessages";
 import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
 import { createDemoEveryDate } from "./everyDate";
+import { createDemoEventLocations } from "./eventLocations";
 import { createDemoEventTell } from "./eventTell";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
@@ -1594,6 +1595,7 @@ export function createDemoBackend(): Backend {
     ...eventHosts,
     ...answerNotices,
     ...hostMessages,
+    ...createDemoEventLocations(),
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({
       me: () => me().id,
