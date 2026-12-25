@@ -1,9 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
 import { usePathname } from 'next/navigation';
-import { useDocsSearch } from 'fumadocs-core/search/client';
-import { staticClient } from 'fumadocs-core/search/client/orama-static';
+import { useStaticSearch } from 'fumadocs-core/search/client';
 import { useI18n } from 'fumadocs-ui/contexts/i18n';
 import {
   SearchDialog,
@@ -30,8 +28,7 @@ export function VersionedSearchDialog(props: SharedProps) {
 
 function VersionSearch({ from, ...props }: SharedProps & { from: string }) {
   const { locale } = useI18n();
-  const client = useMemo(() => staticClient({ from, locale }), [from, locale]);
-  const search = useDocsSearch({ client });
+  const search = useStaticSearch({ from, locale });
   return (
     <SearchDialog {...search} {...props}>
       <SearchDialogOverlay />

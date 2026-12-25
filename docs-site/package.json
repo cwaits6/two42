@@ -13,12 +13,14 @@
     "check:links": "node scripts/check-links.mjs",
     "check:sources": "node scripts/check-sources.mjs",
     "check:env": "node scripts/check-env.mjs",
+    "check:out": "node scripts/check-out.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
     "test": "node --test scripts/"
   },
   "dependencies": {
-    "fumadocs-core": "16.20.6",
-    "fumadocs-mdx": "16.1.4",
-    "fumadocs-ui": "16.20.6",
+    "fumadocs-core": "17.0.6",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-ui": "17.0.6",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -31,6 +33,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "next-validate-link": "^1.6.7",
+    "playwright": "^1.66.1",
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
