@@ -156,9 +156,9 @@ Optional, and separate from the steps above. The browser key works only from you
 1. In the same Google Cloud project, enable the **Maps Static API**. Keep **Places API (New)** and **Geocoding API** enabled. Suggestions and the full address of a chosen one use Places. Geocoding decides whether a location is a real address, by the same rule as the web event page. Maps Static draws the picture of the map.
 2. Create a second API key under **Credentials**. Under **API restrictions**, limit it to **Places API (New)**, **Geocoding API** and **Maps Static API**. Leave **Application restrictions** at **None**: Vercel has no fixed addresses to limit it to. Leave the browser key as it is.
 3. Set the key as `GOOGLE_MAPS_SERVER_API_KEY` in the app's environment in Vercel, then deploy again. It is a secret: never give it the `NEXT_PUBLIC_` prefix, and don't put it in the phone app's build settings.
-4. If you like, set a daily quota for this key on each of the three APIs in the Google Cloud Console, to cap what it can cost.
+4. If you like, set a daily quota on each of the three APIs in the Google Cloud Console, to cap what they can cost. A quota belongs to the project, not to one key, so the web app's requests count against it too.
 
-Only a signed-in person can use these lookups, and each person can ask only so often in a minute: 60 times for suggestions, 20 for a full address and 60 for a map. Google receives the text typed in **Location**, or an event's location, and nothing about the person, the event, the group or the church. The server keeps neither, and its logs hold no typed text and no location.
+Only a signed-in person can use these lookups, and each person can ask only so often in a minute: 60 times for suggestions, 20 for a full address and 60 for a map. Each server instance counts these limits separately, so they don't cap the total use of Google. Google receives the text typed in **Location**, or an event's location, and nothing about the person, the event, the group or the church. The server keeps neither, and its logs hold no typed text and no location.
 
 ## Link the phone app from Messages
 

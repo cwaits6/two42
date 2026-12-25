@@ -118,7 +118,6 @@ describe("POST /api/locations/address", () => {
   it.each([
     { id: "", session: SESSION },
     { id: "abc/../def", session: SESSION },
-    { id: "x".repeat(301), session: SESSION },
     { id: "abc_123", session: "nope" },
   ])("refuses %j", async (body) => {
     const { POST } = await ROUTES.address.load();
@@ -130,6 +129,19 @@ describe("POST /api/locations/address", () => {
     fetchMock.mockResolvedValue(google({ formattedAddress: "200 Oak St, Springfield, IL 62701, USA" }));
     const { POST } = await ROUTES.address.load();
     expect(await (await POST(post(ROUTES.address.body))).json()).toEqual({ address: "200 Oak St, Springfield, IL 62701, USA" });
+  });
+
+  it("reads the address of a suggestion with a long ID", async () => {
+    const id = "x".repeat(400);
+    fetchMock
+      .mockResolvedValueOnce(google({ suggestions: [{ placePrediction: { placeId: id, text: { text: TYPED } } }] }))
+      .mockResolvedValueOnce(google({ formattedAddress: "200 Oak St" }));
+    const suggest = await ROUTES.suggest.load();
+    const { suggestions } = await (await suggest.POST(post(ROUTES.suggest.body))).json();
+    const { POST } = await ROUTES.address.load();
+    const response = await POST(post({ id: suggestions[0].id, session: SESSION }));
+    expect(await response.json()).toEqual({ address: "200 Oak St" });
+    expect(fetchMock.mock.calls[1][0]).toContain(id);
   });
 
   it("answers 429 past 20 in a minute", async () => {

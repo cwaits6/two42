@@ -4,7 +4,8 @@ import { isUuid } from "@/lib/groups/active";
 import { answer, isRecord, lookupRequest } from "../caller";
 
 const limiter = createAttemptLimiter({ limit: 20, windowMs: 60_000 });
-const PLACE_ID = /^[A-Za-z0-9_-]{1,300}$/;
+// No length cap: Google sets no maximum for a place ID.
+const PLACE_ID = /^[A-Za-z0-9_-]+$/;
 
 function parse(body: unknown): { id: string; session: string } | null {
   if (!isRecord(body)) return null;

@@ -348,7 +348,8 @@ the server, and the server asks Google with a second key. Without it, the app's
 3. Set it as `GOOGLE_MAPS_SERVER_API_KEY` in the app's environment in Vercel
    and deploy again. It is a secret: it never gets the `NEXT_PUBLIC_` prefix
    and never goes in the phone app's build settings.
-4. If you like, set a daily quota for this key on each of the three APIs.
+4. If you like, set a daily quota on each of the three APIs. A quota belongs to the
+   Google Cloud project, not to one key, so the web app's requests count against it too.
 
 ## Where things live
 
