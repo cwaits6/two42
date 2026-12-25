@@ -126,9 +126,9 @@ nothing else fails. Each entry is matched against the whole npm package name
 or pod name.
 
 `scripts/check-native-patches.js` fails the build when a patch is missed. It
-reads which files each patch changes and whether the generated
-`ios/Pods/Pods.xcodeproj` compiles them, so it needs the iOS project and runs
-after `pod install`:
+reads which files each patch changes and whether a target of the package's
+own pod in the generated `ios/Pods/Pods.xcodeproj` compiles them, so it needs
+the iOS project and runs after `pod install`:
 
 - on EAS, in `eas-build-post-install`, for an iPhone build;
 - in the workflow's simulator job, after "Generate the iOS project";
@@ -253,7 +253,8 @@ full|prayer-church-admin|prayer.yaml|admin
 A flow can leave something on the simulator outside the app, where Maestro
 cannot read it. Give it a script, `.maestro/checks/<flow>.sh`: `run-flow.sh`
 runs it with the simulator's UDID after the flow passes, and a failing script
-fails the flow.
+fails the flow. The script has the flow's name, and
+`.maestro/run-flow.test.sh` fails when it has no flow of that name.
 
 Check it with `.maestro/run-devices.sh --groups <group> --dry-run` and
 `.maestro/run-devices.test.sh`, then run it: `npm run ios:check -- <group>`.

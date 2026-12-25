@@ -34,5 +34,5 @@ fail() {
 ! grep -q '^none|' <<<"$rows" || fail "a saved contact has no birthday"
 grep -q '^1604-04-04|' <<<"$rows" || fail "no saved contact has the birthday April 4 without a year"
 grep -q '^1980-04-04|' <<<"$rows" || fail "no saved contact has the birthday April 4, 1980"
-! grep -qv '|0$' <<<"$rows" || fail "a saved contact has a note"
+[ -z "$rows" ] || ! grep -qv '|0$' <<<"$rows" || fail "a saved contact has a note"
 exit "$failed"

@@ -35,12 +35,39 @@ function patchedNativeFiles(patchText) {
 }
 
 /**
- * The entries the Pods project does not compile. `pods` gives each package's pod names, which
- * settle a patch that changes only headers: those reach the app unless the pod is a framework.
+ * The build files each target of a Pods project compiles, by target name: the text of the file
+ * lists of its Sources phases.
+ */
+function targetSources(pbxprojText) {
+  const phases = new Map();
+  const phase = /^\s*(\w+) \/\* Sources \*\/ = \{\s*isa = PBXSourcesBuildPhase;[\s\S]*?files = \(([\s\S]*?)\);/gm;
+  for (const [, id, files] of pbxprojText.matchAll(phase)) phases.set(id, files);
+  const targets = new Map();
+  const target = /\/\* (\S+) \*\/ = \{\s*isa = PBXNativeTarget;[\s\S]*?buildPhases = \(([\s\S]*?)\);/g;
+  for (const [, name, list] of pbxprojText.matchAll(target)) {
+    const ids = [...list.matchAll(/(\w+) \/\* Sources \*\//g)].map((match) => match[1]);
+    targets.set(name, (targets.get(name) ?? "") + ids.map((id) => phases.get(id) ?? "").join(""));
+  }
+  return targets;
+}
+
+/**
+ * The entries the Pods project does not compile. `pods` gives each package's pod names. A source
+ * file counts only when a target of the package's own pod compiles it, since two packages can
+ * each hold a file of the same name; a package with no known pod is matched against every target.
+ * A patch that changes only headers reaches the app unless the pod is a framework.
  */
 function uncompiled(entries, pbxprojText, pods = {}) {
+  const targets = targetSources(pbxprojText);
+  const compiledBy = (name) => {
+    const own = pods[name] ?? [];
+    return [...targets]
+      .filter(([target]) => own.length === 0 || own.some((pod) => target === pod || target.startsWith(`${pod}-`)))
+      .map(([, files]) => files)
+      .join("");
+  };
   const compiles = (entry) =>
-    new RegExp(`/\\* ${escape(path.basename(entry.path))} in Sources \\*/`).test(pbxprojText);
+    new RegExp(`/\\* ${escape(path.basename(entry.path))} in Sources \\*/`).test(compiledBy(entry.package));
   const framework = (name) =>
     (pods[name] ?? []).some((pod) => pbxprojText.includes(`/* ${pod}.xcframework */`));
   const sources = entries.filter((entry) => entry.kind === "source");

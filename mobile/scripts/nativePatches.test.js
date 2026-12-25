@@ -26,8 +26,22 @@ const contactsPatch = patch("expo-contacts", [MAPPER]);
 /** The lines of a Pods project that say how a pod reaches the app. */
 const FRAMEWORK =
   '\t\t46EB2E00014790 /* ExpoContacts.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; path = ExpoContacts.xcframework; sourceTree = "<group>"; };\n';
-const fromSource = (file) =>
-  `\t\t46EB2E00017000 /* ${file} in Sources */ = {isa = PBXBuildFile; fileRef = 46EB2E00001100 /* ${file} */; };\n`;
+/** A Pods project whose targets compile the files given for each: `{ Pod: [file, ...] }`. */
+const project = (targets) =>
+  Object.entries(targets)
+    .map(([pod, files], at) => {
+      const build = (file, n) => `46EB2E0001${at}${n}00 /* ${file} in Sources */`;
+      return (
+        files.map((file, n) => `\t\t${build(file, n)} = {isa = PBXBuildFile; fileRef = 46EB2E0000${at}${n}00 /* ${file} */; };\n`).join("") +
+        `\t\t46EB2E0002${at}000 /* ${pod} */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildPhases = (\n` +
+        `\t\t\t\t46EB2E0003${at}000 /* Headers */,\n\t\t\t\t46EB2E0004${at}000 /* Sources */,\n\t\t\t);\n\t\t\tname = ${pod};\n\t\t};\n` +
+        `\t\t46EB2E0004${at}000 /* Sources */ = {\n\t\t\tisa = PBXSourcesBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n` +
+        files.map((file, n) => `\t\t\t\t${build(file, n)},\n`).join("") +
+        "\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t};\n"
+      );
+    })
+    .join("");
+const fromSource = (file, pod = "ExpoContacts") => project({ [pod]: [file] });
 
 describe("patchedNativeFiles", () => {
   it("finds the iPhone source the repository's own patch changes", () => {
@@ -60,7 +74,17 @@ describe("uncompiled", () => {
   const pods = { "expo-contacts": ["ExpoContacts"] };
 
   it("reports a patched file of a package the build links as a framework", () => {
-    expect(uncompiled(entries, FRAMEWORK + fromSource("CryptoModule.swift"), pods)).toEqual(entries);
+    expect(uncompiled(entries, FRAMEWORK + fromSource("CryptoModule.swift", "ExpoCrypto"), pods)).toEqual(entries);
+  });
+
+  it("reports a patched file when only another package's pod compiles a file of that name", () => {
+    const shared = patchedNativeFiles(patch("expo-document-picker", ["ios/Exceptions.swift"]));
+    const names = { "expo-document-picker": ["ExpoDocumentPicker"] };
+    const framework = FRAMEWORK.replaceAll("ExpoContacts", "ExpoDocumentPicker");
+    expect(uncompiled(shared, framework + project({ ExpoCrypto: ["Exceptions.swift"] }), names)).toEqual(shared);
+    expect(
+      uncompiled(shared, project({ ExpoCrypto: ["Exceptions.swift"], ExpoDocumentPicker: ["Exceptions.swift"] }), names),
+    ).toEqual([]);
   });
 
   it("passes a patched file the Pods project compiles", () => {
@@ -81,6 +105,12 @@ describe("uncompiled", () => {
     const header = patchedNativeFiles(patch("expo-contacts", ["ios/Contacts.h"]));
     expect(uncompiled(header, FRAMEWORK, pods)).toEqual(header);
     expect(uncompiled(header, fromSource("ContactsModule.swift"), pods)).toEqual([]);
+  });
+
+  it("matches a package with no known pod against every target", () => {
+    const unknown = patchedNativeFiles(patch("thing", ["ios/Thing.m"]));
+    expect(uncompiled(unknown, fromSource("Thing.m", "Anything"))).toEqual([]);
+    expect(uncompiled(unknown, fromSource("Other.m", "Anything"))).toEqual(unknown);
   });
 });
 
@@ -104,6 +134,52 @@ describe("the repository's patches", () => {
       (name) => !builtFromSource(name, podNames(path.join(MOBILE, "node_modules", name)), patterns),
     );
     expect(missing).toEqual([]);
+  });
+});
+
+describe("where the check runs", () => {
+  const read = (file) => fs.readFileSync(path.join(MOBILE, file), "utf8");
+  const CHECK = "node scripts/check-native-patches.js";
+  const PREBUILD = "npx expo prebuild --platform ios --clean";
+  /** Whether the check comes after the last command that generates the iOS project. */
+  const afterPrebuild = (text) => text.lastIndexOf(PREBUILD) >= 0 && text.indexOf(CHECK) > text.lastIndexOf(PREBUILD);
+
+  it("on EAS, after the pods are installed, for an iPhone build", () => {
+    const hook = JSON.parse(read("package.json")).scripts["eas-build-post-install"];
+    expect(hook.split("&&").map((part) => part.trim())).toContain(`${CHECK} --eas`);
+  });
+
+  it("in ios:check and ios:device, after they generate the iOS project", () => {
+    expect(afterPrebuild(read("scripts/ios-local-check.sh"))).toBe(true);
+    expect(afterPrebuild(read("scripts/ios-device.sh"))).toBe(true);
+  });
+
+  it("in the workflow's simulator job, as a step that can fail it, after the project is generated", () => {
+    const workflow = read("../.github/workflows/mobile.yml");
+    expect(afterPrebuild(workflow)).toBe(true);
+    const step = workflow.slice(workflow.lastIndexOf("- name:", workflow.indexOf(`run: ${CHECK}`)), workflow.indexOf(`run: ${CHECK}`));
+    expect(step).toContain("if: steps.choose.outputs.native == 'build'");
+    expect(step).not.toContain("continue-on-error");
+  });
+});
+
+describe("the contacts patch", () => {
+  // The system's new-contact form shows a birthday that has a year only when the date names its
+  // calendar; without one the row is empty, though the saved contact still holds the date.
+  it("names the calendar on a birthday that has a year, and sets no empty note", () => {
+    const file = fs.readdirSync(path.join(MOBILE, "patches")).find((name) => name.startsWith("expo-contacts+"));
+    const added = fs
+      .readFileSync(path.join(MOBILE, "patches", file), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .map((line) => line.slice(1).trim())
+      .filter((line) => line && !line.startsWith("//"))
+      .join("\n");
+    expect(added).toContain("contact.birthday = components");
+    expect(added).toMatch(
+      /if components\.year != nil \{\s*components\.calendar = Calendar\(identifier: \.gregorian\)\s*\}\s*contact\.birthday = components/,
+    );
+    expect(added).toMatch(/if let note = record\.note \{\s*contact\.note = note\s*\}/);
   });
 });
 

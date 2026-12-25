@@ -109,6 +109,10 @@ jobs:
       - name: Simulator flow selection
         run: .maestro/run-devices.test.sh
 
+      # A flow's check of what it left on the simulator; needs no Mac.
+      - name: Simulator flow check step
+        run: .maestro/run-flow.test.sh
+
       # The check that stops a simulator run whose JavaScript was not replaced.
       - name: Simulator bundle swap check
         run: scripts/ios-swap-bundle.test.sh
