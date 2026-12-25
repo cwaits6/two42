@@ -90,8 +90,9 @@ const writeJson = (file, value) => writeFileSync(file, `${JSON.stringify(value, 
  * in for npm, Expo's tool and patch-package. `wants` is what Expo's tool
  * moves each package to; `breaks` is the versions the patch does not apply to.
  * `expoFirst` makes the tool move `expo` in a pass of its own, `neverDone`
- * makes its check never pass, and `installPrints(n)` adds output to the nth
- * install.
+ * makes its check never pass, `installPrints(n)` adds output to the nth
+ * install, and `installFails` is the install that fails before any patch is
+ * applied. `offersPlugin` may be the tool's own message instead of `true`.
  */
 function project({
   wants = {},
@@ -107,6 +108,7 @@ function project({
   expoFirst = false,
   neverDone = false,
   installPrints = () => "",
+  installFails = 0,
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "expo-versions-"));
   dirs.push(root);
@@ -173,6 +175,7 @@ function project({
         writeJson(join(mobile, path, "package.json"), { version: entry.version });
       }
       installs += 1;
+      if (installs === installFails) return { status: 1, stdout: "", stderr: "npm error code EINTEGRITY\n" };
       const applied = patchRun();
       return { ...applied, stdout: applied.stdout + installPrints(installs) };
     }
@@ -196,7 +199,7 @@ function project({
       writeJson(join(mobile, "package-lock.json"), lock);
       fix?.(root);
       if (offersPlugin && pending().length === 0) {
-        return { status: 1, stdout: PLUGIN_OFFER, stderr: "Error: npx expo install --fix exited with non-zero code: 1" };
+        return { status: 1, stdout: offersPlugin === true ? PLUGIN_OFFER : offersPlugin, stderr: "Error: npx expo install --fix exited with non-zero code: 1" };
       }
       return { status: 0, stdout: "", stderr: "" };
     }
@@ -460,6 +463,19 @@ describe("the run", () => {
     expect(existsSync(p.outDir)).toBe(false);
   });
 
+  for (const [which, installFails, options] of [
+    ["first install, of main,", 1, { wants: { react: "19.3.0" } }],
+    ["install of main after a hold-back", 2, { wants: { "expo-contacts": "~58.0.14" }, breaks: ["58.0.14"] }],
+    ["last install, of the updated files,", 2, { wants: { react: "19.3.0" } }],
+  ]) {
+    it(`stops and hands over nothing when the ${which} fails`, async () => {
+      const p = project({ ...options, installFails });
+      await expect(p.start()).rejects.toThrow(Stop);
+      expect(p.calls.filter((c) => c.startsWith("npm ci"))).toHaveLength(installFails);
+      expect(existsSync(p.outDir)).toBe(false);
+    });
+  }
+
   it("goes on when the tool installs and then cannot add a config plugin to app.config.ts", async () => {
     const p = project({ wants: { react: "19.3.0" }, offersPlugin: true });
     const { changed, summary, report } = await p.start();
@@ -468,6 +484,19 @@ describe("the run", () => {
     expect(summary.join("\n")).toContain("offered to add these config plugins to `mobile/app.config.ts`, which this job never changes: `expo-status-bar`.");
     expect(report.plugins).toEqual(["expo-status-bar"]);
   });
+
+  for (const [what, offer] of [
+    ["no name", "Cannot automatically write to dynamic config at: app.config.ts\n"],
+    ["a name that is not a package name", PLUGIN_OFFER.replace("expo-status-bar", "expo status bar")],
+  ]) {
+    it(`hands over no plugin name, and still says a plugin was offered, when the tool's message has ${what}`, async () => {
+      const p = project({ wants: { react: "19.3.0" }, offersPlugin: offer });
+      const { report, summary } = await p.start();
+      expect(report.plugins).toEqual([]);
+      expect(readJson(join(p.outDir, "report.json")).plugins).toEqual([]);
+      expect(summary.join("\n")).toContain("offered to add these config plugins to `mobile/app.config.ts`");
+    });
+  }
 
   it("hands over no plugin name when the tool offered none", async () => {
     const { report } = await project({ wants: { react: "19.3.0" } }).start();

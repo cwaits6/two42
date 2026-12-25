@@ -69,6 +69,7 @@ describe("the weekly Expo versions workflow", () => {
     expect(step.env.BOT_LOGIN).toBe("cwaits6-release-bot[bot]");
     expect(step.env.BRANCH).toBe("chore/expo-supported-versions");
     expect(step.env.BASE_SHA).toBe("${{ github.sha }}");
+    expect(step.env.RUN_ATTEMPT).toBe("${{ github.run_attempt }}");
     expect(text).not.toMatch(/gh pr merge|--auto|enablePullRequestAutoMerge|automerge/i);
   });
 });

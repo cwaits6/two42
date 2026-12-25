@@ -988,6 +988,8 @@ update tool instead (`.github/workflows/mobile-expo-versions.yml`).
   passes. Nothing merges it by itself.
 - The run fails when Renovate's list of these packages (`renovate.json5`) and
   Expo's list differ. Correct `renovate.json5` by hand.
+- After a failed run, start a new one with Run workflow. A re-run keeps the
+  commit of `main` it started from, and stops once `main` has moved.
 
 ## Upgrading the Expo SDK
 

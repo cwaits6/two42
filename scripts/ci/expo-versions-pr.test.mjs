@@ -62,9 +62,10 @@ function files({ edit, lock, patches = { [OLD_PATCH]: PATCH }, report = {}, extr
 /**
  * GitHub, as far as the script uses it. `pull` is the open pull request,
  * `head` the branch's commit, `ahead` its commits that main does not have,
- * `mainInstalls` versions in main's lock file that differ from its package list.
+ * `mainInstalls` versions in main's lock file that differ from its package list,
+ * `main` the commit main is at when the script asks.
  */
-function github({ pull = null, head = null, ahead = [], behaviors = { "expo-contacts": "saving a contact with a birthday" }, headCommit, headMoves = false, mainInstalls = {}, aheadBy } = {}) {
+function github({ pull = null, head = null, ahead = [], behaviors = { "expo-contacts": "saving a contact with a birthday" }, headCommit, headMoves = false, mainInstalls = {}, aheadBy, main = BASE_SHA } = {}) {
   const requests = [];
   const basePkgText = json(basePkg());
   const baseLock = lockFor(basePkg());
@@ -98,6 +99,7 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
       if (path === `/contents/mobile/package.json?ref=${BASE_SHA}`) return reply(200, basePkgText);
       if (path === `/contents/mobile/package-lock.json?ref=${BASE_SHA}`) return reply(200, baseLockText);
       if (path === `/contents/mobile/patches/behaviors.json?ref=${BASE_SHA}`) return reply(200, json(behaviors));
+      if (path === "/git/ref/heads/main") return reply(200, { object: { sha: main } });
       if (path.startsWith("/pulls?")) return reply(200, [pull].flat().filter(Boolean));
       if (path === `/git/ref/heads/${BRANCH}`) {
         refReads += 1;
@@ -130,8 +132,10 @@ const signed = { verification: { verified: true } };
 const botCommit = { author: { login: BOT }, committer: { login: BOT }, commit: signed };
 const personCommit = { author: { login: "someone" }, committer: { login: "someone" }, commit: signed };
 const personPull = { number: 52, user: { login: "someone" }, head: { repo: { full_name: REPO } } };
-const start = (dir, gh) =>
-  run({ GH_TOKEN: "t", GITHUB_REPOSITORY: REPO, BASE_SHA, FILES_DIR: dir, BOT_LOGIN: BOT, BRANCH }, gh.fetchImpl);
+// An edit on GitHub's website: GitHub commits and signs it for the person.
+const webEdit = { author: { login: "someone" }, committer: { login: "web-flow" }, commit: signed };
+const start = (dir, gh, more = {}) =>
+  run({ GH_TOKEN: "t", GITHUB_REPOSITORY: REPO, BASE_SHA, FILES_DIR: dir, BOT_LOGIN: BOT, BRANCH, ...more }, gh.fetchImpl);
 const moveTwo = (pkg) => {
   pkg.dependencies.react = "19.3.0";
   pkg.devDependencies["jest-expo"] = "~58.0.18";
@@ -271,6 +275,19 @@ describe("a change", () => {
     });
   }
 
+  for (const [what, ahead] of [
+    ["edited a file on GitHub's website after the bot's commit", [botCommit, webEdit]],
+    ["replaced the bot's commit with an edit on GitHub's website", [webEdit]],
+    ["left two commits that both look like the bot's", [botCommit, botCommit]],
+  ]) {
+    it(`leaves the branch alone when a person ${what}`, async () => {
+      const gh = github({ pull: botPull, head: OLD_HEAD, ahead });
+      const { summary } = await start(files({ edit: moveTwo }), gh);
+      expect(gh.writes()).toEqual([]);
+      expect(summary.join("\n")).toContain("a person pushed a commit");
+    });
+  }
+
   it("leaves the branch alone when GitHub does not list every commit on it", async () => {
     const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], aheadBy: 300 });
     await start(files({ edit: moveTwo }), gh);
@@ -331,6 +348,40 @@ describe("a change", () => {
     const { status } = await start(files({ edit: moveTwo }), gh);
     expect(status).toBe(1);
     expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`)).toBeUndefined();
+  });
+});
+
+describe("a re-run", () => {
+  const moved = "c".repeat(40);
+
+  it("stops with nothing committed when main has moved, and says to start a new run", async () => {
+    const gh = github({ main: moved });
+    const { status, summary } = await start(files({ edit: moveTwo }), gh, { RUN_ATTEMPT: "2" });
+    expect(status).toBe(1);
+    expect(gh.writes()).toEqual([]);
+    expect(summary.join("\n")).toContain("Start a new run instead");
+  });
+
+  it("does not close the open pull request when main has moved", async () => {
+    const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], main: moved });
+    const { status } = await start(files(), gh, { RUN_ATTEMPT: "3" });
+    expect(status).toBe(1);
+    expect(gh.writes()).toEqual([]);
+  });
+
+  it("goes on when main is still at the run's commit", async () => {
+    const gh = github();
+    const { status } = await start(files({ edit: moveTwo }), gh, { RUN_ATTEMPT: "2" });
+    expect(status).toBe(0);
+    expect(gh.sent("POST", "/pulls")).toBeTruthy();
+  });
+
+  it("does not ask where main is on a first attempt", async () => {
+    const gh = github({ main: moved });
+    const { status } = await start(files({ edit: moveTwo }), gh, { RUN_ATTEMPT: "1" });
+    expect(status).toBe(0);
+    expect(gh.sent("GET", "/git/ref/heads/main")).toBeUndefined();
+    expect(gh.sent("POST", "/pulls")).toBeTruthy();
   });
 });
 

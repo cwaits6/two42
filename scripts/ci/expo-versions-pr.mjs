@@ -6,7 +6,7 @@
 // job that ran package code. Every file is checked against `main` first.
 //
 // Usage: GH_TOKEN, GITHUB_REPOSITORY, BASE_SHA, FILES_DIR, BOT_LOGIN and
-// BRANCH set; node scripts/ci/expo-versions-pr.mjs
+// BRANCH set, and RUN_ATTEMPT on a re-run; node scripts/ci/expo-versions-pr.mjs
 
 import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, readFileSync, readdirSync } from "node:fs";
@@ -326,6 +326,21 @@ export async function run(env, fetchImpl = fetch) {
   const api = client(env, fetchImpl);
   const owner = env.GITHUB_REPOSITORY.split("/")[0];
   const ref = `heads/${branch}`;
+
+  // A re-run keeps the first attempt's commit and files. Once main has moved
+  // they are stale: a corrected renovate.json5 is not in them, and a merged
+  // pull request's versions would be offered again.
+  if (Number(env.RUN_ATTEMPT) > 1) {
+    const main = (await api("GET", "/git/ref/heads/main"))?.object?.sha;
+    if (main !== baseSha) {
+      return {
+        status: 1,
+        summary: [
+          `\`main\` has moved since this run started at \`${baseSha}\`, and a re-run still works from that commit. Nothing was committed. Start a new run instead: Actions, "Phone app versions Expo supports", Run workflow.`,
+        ],
+      };
+    }
+  }
 
   const mobileDir = await api("GET", `/contents/mobile?ref=${baseSha}`);
   const shaOf = (name) => mobileDir.find((e) => e.name === name && e.type === "file")?.sha;
