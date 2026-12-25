@@ -12,8 +12,6 @@ const SOURCE = /\.(swift|m|mm|c|cc|cpp)$/;
 const HEADER = /\.(h|hpp)$/;
 const OTHER_PLATFORMS = new Set(["android", "windows", "web"]);
 
-const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /**
  * The Apple source files a patch-package patch changes: `{ package, path, kind }`, where kind is
  * "source" for a file the compiler takes by itself and "header" for one it reads through others.
@@ -67,7 +65,7 @@ function uncompiled(entries, pbxprojText, pods = {}) {
       .join("");
   };
   const compiles = (entry) =>
-    new RegExp(`/\\* ${escape(path.basename(entry.path))} in Sources \\*/`).test(compiledBy(entry.package));
+    compiledBy(entry.package).includes(`/* ${path.basename(entry.path)} in Sources */`);
   const framework = (name) =>
     (pods[name] ?? []).some((pod) => pbxprojText.includes(`/* ${pod}.xcframework */`));
   const sources = entries.filter((entry) => entry.kind === "source");
@@ -96,6 +94,9 @@ function podNames(packageDir) {
 /** Whether buildFromSource names the package, read the way Expo's autolinking reads it. */
 function builtFromSource(name, pods, patterns) {
   return patterns.some((pattern) => {
+    // Expo reads each buildFromSource entry as a regular expression, and the entries come from
+    // this repo's package.json.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     const whole = new RegExp(`^${pattern}$`);
     return whole.test(name) || pods.some((pod) => whole.test(pod));
   });
