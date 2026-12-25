@@ -2869,14 +2869,14 @@ isOneToOne: false
                   ]
                 },"notification_choices": {
                   Row: {
-                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean
+                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean,"push_serving": boolean,"push_supper_club": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean
                   }
                   Update: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean
                   }
                   Relationships: [
                     {
@@ -4025,14 +4025,14 @@ isOneToOne: false
                   ]
                 },"serving_broadcasts": {
                   Row: {
-                    "created_at": string,"id": string,"open_dates": (string)[],"org_id": string,"recipient_count": number,"sent_by": string | null,"subject": string,"team_id": string
+                    "created_at": string,"id": string,"note": string | null,"open_dates": (string)[],"org_id": string,"recipient_count": number,"sent_by": string | null,"subject": string,"team_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"open_dates"?: (string)[],"org_id"?: string,"recipient_count"?: number,"sent_by"?: string | null,"subject": string,"team_id": string
+                    "created_at"?: string,"id"?: string,"note"?: string | null,"open_dates"?: (string)[],"org_id"?: string,"recipient_count"?: number,"sent_by"?: string | null,"subject": string,"team_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"open_dates"?: (string)[],"org_id"?: string,"recipient_count"?: number,"sent_by"?: string | null,"subject"?: string,"team_id"?: string
+                    "created_at"?: string,"id"?: string,"note"?: string | null,"open_dates"?: (string)[],"org_id"?: string,"recipient_count"?: number,"sent_by"?: string | null,"subject"?: string,"team_id"?: string
                   }
                   Relationships: [
                     {
@@ -4089,14 +4089,14 @@ isOneToOne: false
                   ]
                 },"serving_reminder_sends": {
                   Row: {
-                    "claimed_at": string | null,"org_id": string,"profile_id": string,"send_date": string,"sent_at": string | null,"team_id": string
+                    "claimed_at": string | null,"org_id": string,"profile_id": string,"pushed_at": string | null,"send_date": string,"sent_at": string | null,"team_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "claimed_at"?: string | null,"org_id"?: string,"profile_id": string,"send_date": string,"sent_at"?: string | null,"team_id": string
+                    "claimed_at"?: string | null,"org_id"?: string,"profile_id": string,"pushed_at"?: string | null,"send_date": string,"sent_at"?: string | null,"team_id": string
                   }
                   Update: {
-                    "claimed_at"?: string | null,"org_id"?: string,"profile_id"?: string,"send_date"?: string,"sent_at"?: string | null,"team_id"?: string
+                    "claimed_at"?: string | null,"org_id"?: string,"profile_id"?: string,"pushed_at"?: string | null,"send_date"?: string,"sent_at"?: string | null,"team_id"?: string
                   }
                   Relationships: [
                     {
@@ -4605,14 +4605,14 @@ isOneToOne: false
                   ]
                 },"supper_reminder_sends": {
                   Row: {
-                    "claimed_at": string | null,"org_id": string,"profile_id": string,"sent_at": string | null,"supper_date": string,"supper_id": string
+                    "claimed_at": string | null,"org_id": string,"profile_id": string,"pushed_at": string | null,"sent_at": string | null,"supper_date": string,"supper_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "claimed_at"?: string | null,"org_id"?: string,"profile_id": string,"sent_at"?: string | null,"supper_date": string,"supper_id": string
+                    "claimed_at"?: string | null,"org_id"?: string,"profile_id": string,"pushed_at"?: string | null,"sent_at"?: string | null,"supper_date": string,"supper_id": string
                   }
                   Update: {
-                    "claimed_at"?: string | null,"org_id"?: string,"profile_id"?: string,"sent_at"?: string | null,"supper_date"?: string,"supper_id"?: string
+                    "claimed_at"?: string | null,"org_id"?: string,"profile_id"?: string,"pushed_at"?: string | null,"sent_at"?: string | null,"supper_date"?: string,"supper_id"?: string
                   }
                   Relationships: [
                     {
@@ -6152,7 +6152,7 @@ isOneToOne: false
                            },
 "serving_reminder_claim":
 { Args: { "_org_id": string,"_send_date": string,"_service_date": string,"_team_ids": (string)[] }; Returns: {
-              "email": string,"first_name": string,"preferred_name": string,"profile_id": string,"team_id": string
+              "email": string,"email_on": boolean,"first_name": string,"has_login": boolean,"preferred_name": string,"profile_id": string,"push_on": boolean,"team_id": string,"was_pushed": boolean
             }[]
                            },
 "serving_reminder_passes_prune":
@@ -6185,6 +6185,11 @@ isOneToOne: false
                            },
 "serving_team_email_count":
 { Args: { "_team_id": string }; Returns: number
+                           },
+"serving_team_note":
+{ Args: { "_team_id": string }; Returns: {
+              "note": string,"sender_first_name": string,"sender_last_name": string,"sender_preferred_name": string,"sender_suffix": string,"sent_at": string
+            }[]
                            },
 "shares_group_with":
 { Args: { "_profile_id": string }; Returns: boolean
@@ -6224,7 +6229,7 @@ isOneToOne: false
                            },
 "supper_reminder_claim":
 { Args: { "_host_party_id": string,"_org_id": string,"_starts_at": string,"_supper_date": string,"_supper_id": string }; Returns: {
-              "email": string,"first_name": string,"preferred_name": string,"profile_id": string
+              "email": string,"email_on": boolean,"first_name": string,"preferred_name": string,"profile_id": string,"push_on": boolean,"was_pushed": boolean
             }[]
                            },
 "supper_reminder_passes_prune":

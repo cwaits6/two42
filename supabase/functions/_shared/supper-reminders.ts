@@ -4,6 +4,12 @@
 // supper_reminder_claim() before anything is mailed. The sent record keeps it
 // to one reminder per person per supper date.
 //
+// Push first: a person a push reaches on any phone gets no email. Everyone
+// else gets the email when their Supper club Email choice is on. pushed_at is
+// written before a push goes out, so one whose result is unknown is never
+// pushed again. Resend's rate limit and quota stop the emails of a firing;
+// its pushes go on.
+//
 // The email carries the host's address, so its recipients come only from the
 // claim, which reads the seats at that supper's table in that church, and
 // every other read here is a chain on the org_id the listActiveOrgs() read
@@ -16,6 +22,9 @@ import { greetingName } from "./email-html.ts";
 import { forEachOrg, type ItemFailure, type Org, type OrgRunCounts, summarize } from "./orgs.ts";
 import type { SendOutcome } from "./serving-hourly.ts";
 import { logError } from "./log.ts";
+import { formatReminderDate } from "./event-time.ts";
+import type { ExpoPusher, PushNotice, PushOutcome } from "./expo-push.ts";
+import { supperPushNotice, supperReminderPush } from "./supper-push.ts";
 
 type QueryError = { message: string } | null;
 type Result<T> = PromiseLike<{ data: T[] | null; error: QueryError }>;
@@ -40,9 +49,15 @@ interface SettleChain extends PromiseLike<{ error: QueryError }> {
 
 export interface SupperClaimRow {
   profile_id: string;
-  email: string;
+  email: string | null;
   first_name: string | null;
   preferred_name: string | null;
+  /** An address on file, and the Supper club Email choice on. */
+  email_on: boolean;
+  /** An account, and the Supper club Push choice on. */
+  push_on: boolean;
+  /** An earlier firing may have pushed to them. */
+  was_pushed: boolean;
 }
 
 interface AddressRow {
@@ -107,12 +122,16 @@ export interface SupperRemindersDeps {
   elapsed(): number;
   /** No new supper or send is started once this much of the firing has gone. */
   budgetMs: number;
+  /** The emails that follow a push its receipt says nobody got stop once this much has gone. */
+  receiptBudgetMs: number;
   sender(org: Org): (reminder: SupperReminder) => Promise<SendOutcome>;
+  pusher: Pick<ExpoPusher, "pushEach" | "finish">;
 }
 
 export interface SupperRemindersSummary extends ReturnType<typeof summarize> {
   due: number;
   budgetExhausted: boolean;
+  /** Emails stopped for the rest of the firing; pushes went on. */
   rateLimited: boolean;
 }
 
@@ -254,6 +273,14 @@ async function readDetails(
   return { details, bringing };
 }
 
+/** A push Expo took, to come back to if its receipt says nobody got it. */
+interface Pushed {
+  org: Org;
+  supper: DueSupper;
+  row: SupperClaimRow;
+  reminder: SupperReminder;
+}
+
 export async function runSupperReminders(
   supabase: SupperRemindersClient,
   orgs: Org[],
@@ -261,11 +288,38 @@ export async function runSupperReminders(
 ): Promise<SupperRemindersSummary> {
   let due = 0;
   let budgetExhausted = false;
+  // Stops the emails alone: pushes go through Expo, which this says nothing about.
   let rateLimited = false;
   const outOfTime = () => deps.elapsed() >= deps.budgetMs;
+  const pushedNotices = new Map<PushNotice, Pushed>();
+
+  /** Updates these people's rows for one supper; reports each error. */
+  async function update(
+    orgId: string,
+    supper: DueSupper,
+    values: Record<string, unknown>,
+    ids: string[],
+    fail: (error: string) => void,
+  ): Promise<boolean> {
+    let stored = true;
+    for (const part of chunk(ids, SETTLE_CHUNK)) {
+      const { error } = await supabase
+        .from("supper_reminder_sends")
+        .update(values)
+        .eq("org_id", orgId)
+        .eq("supper_id", supper.supperId)
+        .eq("supper_date", supper.supperDate)
+        .in("profile_id", part);
+      if (error) {
+        stored = false;
+        fail(`supper_reminder_sends update failed: ${error.message}`);
+      }
+    }
+    return stored;
+  }
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
-    if (budgetExhausted || rateLimited) return { sent: 0, sendFailures: 0 };
+    if (budgetExhausted) return { sent: 0, sendFailures: 0 };
 
     const { rows, rotations } = await readSuppers(supabase, org.id, deps.now);
     const suppers = dueSuppers(rows, org.timezone, deps.now);
@@ -277,11 +331,12 @@ export async function runSupperReminders(
     const send = deps.sender(org);
 
     for (const supper of suppers) {
-      if (budgetExhausted || rateLimited) break;
+      if (budgetExhausted) break;
       if (outOfTime()) {
         budgetExhausted = true;
         break;
       }
+      const fail = (error: string) => itemFailures.push({ item: supper.supperId, error });
 
       const { data: claimed, error: claimError } = await supabase.rpc("supper_reminder_claim", {
         _org_id: org.id,
@@ -291,7 +346,7 @@ export async function runSupperReminders(
         _host_party_id: supper.hostPartyId,
       });
       if (claimError) {
-        itemFailures.push({ item: supper.supperId, error: `supper_reminder_claim failed: ${claimError.message}` });
+        fail(`supper_reminder_claim failed: ${claimError.message}`);
         continue;
       }
       const queue = claimed ?? [];
@@ -303,37 +358,85 @@ export async function runSupperReminders(
       try {
         read = await readDetails(supabase, org.id, supper, rotations.get(supper.rotationId) ?? { title: "", bringList: false });
       } catch (err) {
-        itemFailures.push({ item: supper.supperId, error: err instanceof Error ? err.message : String(err) });
+        fail(err instanceof Error ? err.message : String(err));
         releasedIds.push(...queue.map((row) => row.profile_id));
+      }
+
+      const reminderOf = (row: SupperClaimRow): SupperReminder => ({
+        orgId: org.id,
+        supper,
+        details: read!.details,
+        profileId: row.profile_id,
+        email: row.email ?? "",
+        firstName: row.first_name,
+        preferredName: row.preferred_name,
+        bringing: read!.bringing.get(row.profile_id) ?? null,
+      });
+
+      const reached = new Set<SupperClaimRow>();
+      // Every phone was refused, so a later firing may try again.
+      const refused = new Set<SupperClaimRow>();
+      const held = new Set<SupperClaimRow>();
+
+      const toPush = read ? queue.filter((row) => row.push_on && !row.was_pushed) : [];
+      if (toPush.length > 0) {
+        // Before the push, so a firing cut off during it leaves "may have reached them".
+        const marked = await update(org.id, supper, { pushed_at: deps.now.toISOString() }, toPush.map((row) => row.profile_id), fail);
+        if (!marked) {
+          for (const row of toPush) held.add(row);
+        } else {
+          const text = supperReminderPush(formatReminderDate(supper.startIso, org.timezone), read!.details.hostNames);
+          const notices = toPush.map((row) => supperPushNotice(row.profile_id, supper.groupId, text));
+          let outcomes: PushOutcome[];
+          try {
+            outcomes = await deps.pusher.pushEach(org.id, null, notices);
+          } catch (err) {
+            // Thrown before anything was sent: the phones could not be read.
+            fail(`push failed: ${err instanceof Error ? err.message : String(err)}`);
+            outcomes = toPush.map(() => "refused");
+          }
+          const clear: string[] = [];
+          toPush.forEach((row, i) => {
+            if (outcomes[i] === "reached") {
+              reached.add(row);
+              sentIds.push(row.profile_id);
+              pushedNotices.set(notices[i], { org, supper, row, reminder: reminderOf(row) });
+            } else if (outcomes[i] !== "unknown") {
+              if (outcomes[i] === "refused" || outcomes[i] === "unsent") refused.add(row);
+              clear.push(row.profile_id);
+            }
+          });
+          await update(org.id, supper, { pushed_at: null }, clear, fail);
+        }
       }
 
       let sendFailed = false;
       for (const row of read ? queue : []) {
-        if (!rateLimited && outOfTime()) budgetExhausted = true;
+        if (reached.has(row)) continue;
+        if (held.has(row)) {
+          releasedIds.push(row.profile_id);
+          continue;
+        }
+        if (!row.email_on) {
+          // A refused push can be tried again. Nothing else can reach them,
+          // which is their choice of switches.
+          if (refused.has(row)) releasedIds.push(row.profile_id);
+          else sentIds.push(row.profile_id);
+          continue;
+        }
+        if (!rateLimited && !budgetExhausted && outOfTime()) budgetExhausted = true;
         if (budgetExhausted || rateLimited) {
           releasedIds.push(row.profile_id);
           continue;
         }
         let outcome: SendOutcome;
         try {
-          outcome = await send({
-            orgId: org.id,
-            supper,
-            details: read!.details,
-            profileId: row.profile_id,
-            email: row.email,
-            firstName: row.first_name,
-            preferredName: row.preferred_name,
-            bringing: read!.bringing.get(row.profile_id) ?? null,
-          });
+          outcome = await send(reminderOf(row));
         } catch (err) {
           outcome = "retry";
           if (!sendFailed) {
             sendFailed = true;
-            itemFailures.push({
-              item: supper.supperId,
-              error: `send failed: ${err instanceof Error ? err.message : String(err)}`,
-            });
+            fail(`send failed: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
         if (outcome === "sent") {
@@ -347,28 +450,47 @@ export async function runSupperReminders(
       }
 
       // A settle that fails leaves the row claimed; a later firing claims it
-      // again once it is stale, and the idempotency key keeps Resend from
-      // sending it twice.
-      const settle = async (values: Record<string, unknown>, ids: string[]) => {
-        for (const part of chunk(ids, SETTLE_CHUNK)) {
-          const { error: settleError } = await supabase
-            .from("supper_reminder_sends")
-            .update(values)
-            .eq("org_id", org.id)
-            .eq("supper_id", supper.supperId)
-            .eq("supper_date", supper.supperDate)
-            .in("profile_id", part);
-          if (settleError) {
-            itemFailures.push({ item: supper.supperId, error: `supper_reminder_sends update failed: ${settleError.message}` });
-          }
-        }
-      };
-      await settle({ sent_at: deps.now.toISOString() }, sentIds);
-      await settle({ claimed_at: null }, releasedIds);
+      // again once it is stale. pushed_at keeps it from being pushed again,
+      // and the idempotency key keeps Resend from sending it twice.
+      await update(org.id, supper, { sent_at: deps.now.toISOString() }, sentIds, fail);
+      await update(org.id, supper, { claimed_at: null }, releasedIds, fail);
     }
 
     return { sent, sendFailures, itemFailures };
   });
 
-  return { ...summarize(results), due, budgetExhausted, rateLimited };
+  const summary = summarize(results);
+
+  // Expo's receipts can say that a push it took reached no phone after all.
+  // Those people get the email they would have had, or another try later.
+  for (const { notice, outcome } of await deps.pusher.finish()) {
+    const pushed = pushedNotices.get(notice);
+    if (!pushed) continue;
+    const { org, supper, row, reminder } = pushed;
+    const fail = (error: string) => summary.failedItems.push({ org: org.id, item: supper.supperId, error });
+    if (row.email_on && !rateLimited && deps.elapsed() < deps.receiptBudgetMs) {
+      let answer: SendOutcome;
+      try {
+        answer = await deps.sender(org)(reminder);
+      } catch (err) {
+        fail(`send failed: ${err instanceof Error ? err.message : String(err)}`);
+        answer = "retry";
+      }
+      if (answer === "sent") {
+        summary.emailsSent++;
+        continue;
+      }
+      if (answer === "rate_limited" || answer === "quota") rateLimited = true;
+      else summary.emailsFailed++;
+    } else if (outcome !== "refused" && !row.email_on) {
+      continue;
+    }
+    await update(
+      org.id, supper,
+      { sent_at: null, claimed_at: null, ...(outcome === "unknown" ? {} : { pushed_at: null }) },
+      [row.profile_id], fail,
+    );
+  }
+
+  return { ...summary, due, budgetExhausted, rateLimited };
 }

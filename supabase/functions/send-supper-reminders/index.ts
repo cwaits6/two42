@@ -1,8 +1,9 @@
 // Supabase Edge Function: send-supper-reminders
 //
-// The day before each Supper club supper, emails the people at its table
-// who have not said Not going: the time, the host, the address and who is
-// coming. Scheduled as "send-supper-reminders-daily" at 15:00, 16:00 and
+// The day before each Supper club supper, reminds the people at its table
+// who have not said Not going. A push gives the time and the host; the email,
+// for whoever no push reached, adds the address and who is coming
+// (_shared/expo-push.ts). Scheduled as "send-supper-reminders-daily" at 15:00, 16:00 and
 // 17:00 UTC by supabase/migrations/20261205000000_supper_club.sql; the
 // first firing sends and the other two finish what a failed or cut-off
 // firing left, through the sent record in supper_reminder_passes /
@@ -22,6 +23,7 @@ import {
   runSupperReminders,
 } from "../_shared/supper-reminders.ts";
 import { formatReminderDate } from "../_shared/event-time.ts";
+import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { supperReminderEmail, greetingName } from "../_shared/email-html.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { supperReminderIdempotencyKey } from "../_shared/resend.ts";
@@ -30,6 +32,9 @@ import { listActiveOrgs, type OrgListClient } from "../_shared/orgs.ts";
 import { logError, logInfo } from "../_shared/log.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
+// Optional: Expo accepts unauthenticated sends unless the project requires
+// an access token.
+const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") || undefined;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SECRET_KEY = resolveServiceKey();
 // The app's one canonical host: the origin of every link in this mail.
@@ -47,6 +52,12 @@ const BRANDING_DEFAULTS = {
 // Inside the edge runtime's 150 s request limit and the job's 120 s pg_net
 // timeout; what is left waits for the next firing of the cycle.
 const BUDGET_MS = 90_000;
+// The emails that follow a push nobody got stop here.
+const RECEIPT_BUDGET_MS = 97_000;
+// Pushes and their receipts stop here, so the caller is still answered in time.
+const PUSH_DEADLINE_MS = 105_000;
+// Expo writes most receipts within seconds of the push.
+const RECEIPT_WAIT_MS = 15_000;
 // Resend allows 10 requests a second per team.
 const SEND_SPACING_MS = 110;
 
@@ -59,11 +70,25 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     const startedAt = Date.now();
     let lastSendAt = 0;
     const gate: QuotaGate = { reached: false };
+    const elapsed = () => Date.now() - startedAt;
+    const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+      accessToken: EXPO_ACCESS_TOKEN,
+      remainingMs: () => PUSH_DEADLINE_MS - elapsed(),
+    });
 
     const run = await runSupperReminders(supabase as unknown as SupperRemindersClient, orgs, {
       now: new Date(startedAt),
-      elapsed: () => Date.now() - startedAt,
+      elapsed,
       budgetMs: BUDGET_MS,
+      receiptBudgetMs: RECEIPT_BUDGET_MS,
+      pusher: {
+        pushEach: pusher.pushEach,
+        finish: async () => {
+          const wait = Math.min(RECEIPT_WAIT_MS, BUDGET_MS - elapsed());
+          if (pusher.totals.sent > 0 && wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+          return await pusher.finish();
+        },
+      },
       sender: (org) => {
         const branding = resolveEmailBranding(org.branding, BRANDING_DEFAULTS, org.id, org.org_email_domains[0] ?? null);
         return async (r: SupperReminder) => {
@@ -107,13 +132,20 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       },
     });
 
-    if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0) {
+    // A receipt error is only known after finish(), so it is not in failedItems.
+    const pushes = pusher.totals;
+    const pushesFailed = pushes.failed > 0 || pushes.unknown > 0;
+    if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
       logInfo("supper reminder run", {
         route: "send-supper-reminders",
         ids: {
           due: run.due,
           sent: run.emailsSent,
           rejected: run.emailsFailed,
+          pushed: pushes.sent,
+          pushesFailed: pushes.failed,
+          pushesUnconfirmed: pushes.unknown,
+          phonesForgotten: pushes.forgotten,
           orgsFailed: run.failed.length,
           suppersFailed: run.failedItems.length,
           stoppedAtTimeBudget: Number(run.budgetExhausted),
@@ -121,8 +153,8 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify(run), {
-      status: run.failed.length > 0 || run.failedItems.length > 0 ? 500 : 200,
+    return new Response(JSON.stringify({ ...run, pushes }), {
+      status: run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {
