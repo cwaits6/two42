@@ -2,13 +2,13 @@
 // again, and the rule that decides whether to open another.
 //
 // A watcher counts an issue only when the workflow's own account opened it
-// and its body ends with the watcher's marker. Anyone can open a public issue
+// and its body holds the watcher's marker. Anyone can open a public issue
 // that looks like a watcher's, so the title and the text prove nothing.
 
 import { compareVersions, parseVersion } from "./versions.mjs";
 
 const BOT_LOGIN = "github-actions[bot]";
-const MARKER = /<!-- hold-watch (.*) -->\s*$/;
+const MARKER = /<!-- hold-watch (.*?) -->/g;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const API = "https://api.github.com";
 
@@ -22,11 +22,12 @@ export function markerFor(hold, verdict) {
 }
 
 /**
- * The marker at the end of an issue body. Null when the body has none.
- * Throws when it has one that cannot be read.
+ * The marker in an issue body: the last one, since issueBody() writes it at
+ * the end and a person may add text below it. Null when the body has none.
+ * Throws when that marker cannot be read.
  */
 export function readMarker(body) {
-  const match = MARKER.exec(String(body ?? ""));
+  const match = [...String(body ?? "").matchAll(MARKER)].at(-1);
   if (!match) return null;
   let data;
   try {
@@ -48,7 +49,7 @@ export function readMarker(body) {
 
 /**
  * The watcher issues among a page of the repository's issues: opened by the
- * workflow's account, not a pull request, and ending with a marker.
+ * workflow's account, not a pull request, and holding a marker.
  */
 export function watcherIssues(items) {
   const issues = [];

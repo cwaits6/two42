@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HOLDS, OTEL_PACKAGES } from "./holds.mjs";
 import { decide, issueBody, issueTitle, markerFor, readMarker, watcherIssues } from "./issues.mjs";
 import { parseRenovateConfig, presentHolds } from "./renovate-config.mjs";
-import { runWatchers } from "./run.mjs";
+import { main, runWatchers } from "./run.mjs";
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const root = new URL("../../../", import.meta.url);
@@ -98,6 +98,15 @@ describe("what each issue says", () => {
     expect(body).toContain("Deploy a preview with `OTEL_EXPORTER_OTLP_ENDPOINT` set");
   });
 
+  it("every issue that offers a higher range also names the watcher list, where the same range goes", () => {
+    const raises = HOLDS.filter((hold) => hold.issue.move.some((item) => /\braise/i.test(item)));
+    expect(raises.map((hold) => hold.id)).toEqual(HOLDS.filter((hold) => hold.id !== "npm-12-guard").map((hold) => hold.id));
+    for (const hold of raises) {
+      const move = bodyFor(hold.id).split("## To move the hold")[1].split("## Check before the hold moves")[0];
+      expect(move, hold.id).toContain("set the same range in this hold's entry in `scripts/ci/hold-watch/holds.mjs`");
+    }
+  });
+
   it("the review-date issue names the date and the place to set a new one", () => {
     const hold = holdOf("node-runtime-guard");
     const body = bodyFor("node-runtime-guard", REVIEW);
@@ -126,10 +135,16 @@ describe("the marker", () => {
     expect(readMarker(null)).toBeNull();
   });
 
-  it("must end the body", () => {
-    const marker = markerFor(holdOf("eslint-10-guard"), VERDICTS["eslint-10-guard"]);
-    expect(readMarker(`${marker}\n`)).not.toBeNull();
-    expect(readMarker(`${marker}\n\nA later paragraph.`)).toBeNull();
+  it("is still read when someone adds text below it", () => {
+    const body = bodyFor("eslint-10-guard");
+    const expected = { hold: "eslint-10-guard", kind: "version", versions: VERDICTS["eslint-10-guard"].versions };
+    expect(readMarker(`${body}\n`)).toEqual(expected);
+    expect(readMarker(`${body}\n\nA note from the maintainer.`)).toEqual(expected);
+  });
+
+  it("reads the last one when a body has two", () => {
+    const first = markerFor(holdOf("rusqlite-guard"), VERDICTS["rusqlite-guard"]);
+    expect(readMarker(`${first}\n\n${bodyFor("eslint-10-guard")}\n\nA note.`).hold).toBe("eslint-10-guard");
   });
 
   it("throws when it is there and cannot be read", () => {
@@ -287,8 +302,13 @@ describe("a run of the watchers", () => {
       calls.push({ method, url, init });
       const reply = (status, text) => ({ ok: status < 400, status, text: async () => text, json: async () => JSON.parse(text) });
       if (url.startsWith(`${ISSUES_URL}?`)) {
-        const page = Number(new URL(url).searchParams.get("page"));
-        return reply(200, JSON.stringify(issues.slice((page - 1) * 100, page * 100)));
+        // GitHub's defaults: open issues only, 30 to a page.
+        const query = new URL(url).searchParams;
+        const state = query.get("state") ?? "open";
+        const size = Number(query.get("per_page") ?? 30);
+        const page = Number(query.get("page") ?? 1);
+        const listed = issues.filter((issue) => state === "all" || issue.state === state);
+        return reply(200, JSON.stringify(listed.slice((page - 1) * size, page * size)));
       }
       if (url === ISSUES_URL && method === "POST") return reply(201, JSON.stringify({ number: 1600 }));
       return url in replies ? reply(200, replies[url]) : reply(404, "not found");
@@ -349,6 +369,15 @@ describe("a run of the watchers", () => {
     expect(posts).toEqual([]);
     expect(calls.every((call) => call.method === "GET")).toBe(true);
     expect(log).toContain("rusqlite-guard: no issue opened: issue #1600 is open.");
+  });
+
+  it("still counts an issue after someone added text below its marker", async () => {
+    const noted = (state) => {
+      const issue = botIssue(1600, state, "rusqlite-guard");
+      return { ...issue, body: `${issue.body}\n\nWaiting on the next OpenMLS release.` };
+    };
+    expect((await run({ issues: [noted("open")] })).posts).toEqual([]);
+    expect((await run({ issues: [noted("closed")] })).posts).toEqual([]);
   });
 
   it("opens none after the maintainer closed the issue for the same upstream version", async () => {
@@ -453,5 +482,57 @@ describe("a run of the watchers", () => {
     expect(opened.map((issue) => issue.hold)).toEqual(["rusqlite-guard"]);
     expect(log).toContain("rusqlite-guard: would open an issue");
     expect(log).toContain("npm-12-guard: skipped: NPM_PROBE is not set.");
+  });
+
+  describe("the command's exit code", () => {
+    const files = { "renovate.json5": configText, "package.json": JSON.stringify(packageJson) };
+    const command = async ({ replies, readText = (path) => files[path], args = [] } = {}) => {
+      const { fetch, calls } = standIn({ replies });
+      const out = [];
+      const err = [];
+      const code = await main({
+        args,
+        env,
+        readText,
+        fetch,
+        today: "2026-12-28",
+        out: (text) => out.push(text),
+        err: (text) => err.push(text),
+      });
+      return { code, out: out.join(""), err: err.join(""), posts: calls.filter((call) => call.method === "POST") };
+    };
+
+    it("is 0 when every watcher read its source", async () => {
+      const { code, out, err, posts } = await command();
+      expect(code).toBe(0);
+      expect(err).toBe("");
+      expect(out).toContain("rusqlite-guard: opened issue #1600");
+      expect(posts).toHaveLength(1);
+    });
+
+    it("is 1 when a watcher cannot read its source, and names it", async () => {
+      const replies = { ...REPLIES };
+      delete replies["https://registry.npmjs.org/eslint-plugin-react"];
+      const { code, err } = await command({ replies });
+      expect(code).toBe(1);
+      expect(err).toBe("Failed: eslint-10-guard\n");
+    });
+
+    it("is 1 when the run cannot start", async () => {
+      const unreadable = await command({ readText: (path) => (path === "renovate.json5" ? "{ packageRules: [] }" : files[path]) });
+      expect(unreadable.code).toBe(1);
+      expect(unreadable.err).toContain("renovate.json5 does not parse");
+      const unknown = await command({ args: ["--hold=no-such-guard"] });
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toContain("No hold is named");
+    });
+
+    it("opens nothing with --dry-run, or without a token", async () => {
+      expect((await command({ args: ["--dry-run"] })).posts).toEqual([]);
+      const { fetch, calls } = standIn();
+      const code = await main({ args: [], env: { ...env, GH_TOKEN: "" }, readText: (path) => files[path], fetch, today: "2026-12-28", out: () => {}, err: () => {} });
+      expect(code).toBe(0);
+      expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+    });
   });
 });

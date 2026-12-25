@@ -242,9 +242,10 @@ const stepText = (job) => JSON.stringify(job ?? {});
 /**
  * What is wrong with the watcher workflow, parsed from YAML: a missing
  * trigger or job, a hold that cannot be run by hand, or a job with more
- * access than its work needs. The jobs that install or build a version newer
- * than the project uses get read access and no secret; one job opens issues,
- * and it runs only the watcher script.
+ * access than its work needs, or a probe result that never reaches the job
+ * that reads it. The jobs that install or build a version newer than the
+ * project uses get read access, no secret and no cache to save; one job
+ * opens issues, and it runs only the watcher script.
  */
 export function checkWorkflow(workflow, holds) {
   const problems = [];
@@ -282,8 +283,25 @@ export function checkWorkflow(workflow, holds) {
     if (!checkouts.length || checkouts.some((step) => step.with?.["persist-credentials"] !== false)) {
       fail(`the ${probe.job} job must check out with persist-credentials: false.`);
     }
-    if (!steps(job).some((step) => String(step.run ?? "").trim() === `node ${probe.script}`)) {
+    const probeStep = steps(job).find((step) => String(step.run ?? "").trim() === `node ${probe.script}`);
+    if (!probeStep) {
       fail(`the ${probe.job} job does not run ${probe.script}.`);
+    } else if (probeStep.id !== "probe" || job.outputs?.result !== "${{ steps.probe.outputs.result }}") {
+      fail(`the ${probe.job} job must give the result of its probe step as outputs.result.`);
+    }
+    const select = steps(job).find((step) => step.id === "select");
+    if (
+      String(select?.run ?? "").trim() !== `node ${probe.script} --selected >> "$GITHUB_OUTPUT"` ||
+      String(probeStep?.if ?? "").trim() !== "steps.select.outputs.watch == 'true'"
+    ) {
+      fail(`the ${probe.job} job must run its probe only when its select step says the hold is watched.`);
+    }
+    // A saved cache is restored by other jobs, so read access alone does not contain what this job installs.
+    for (const step of steps(job)) {
+      const uses = String(step.uses ?? "");
+      if (step.with?.cache !== undefined || (/^actions\/cache\b/.test(uses) && !uses.startsWith("actions/cache/restore@"))) {
+        fail(`the ${probe.job} job must not save a cache.`);
+      }
     }
   }
 
@@ -306,6 +324,9 @@ export function checkWorkflow(workflow, holds) {
     const needs = [].concat(opener.needs ?? []);
     for (const probe of probes) {
       if (!needs.includes(probe.job)) fail(`the open-issues job must need ${probe.job}.`);
+      if (runs[0]?.env?.[probe.env] !== `\${{ needs.${probe.job}.outputs.result }}`) {
+        fail(`the open-issues job must pass ${probe.env} from the ${probe.job} job's outputs.result.`);
+      }
     }
   }
 

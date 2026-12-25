@@ -69,28 +69,39 @@ function install(version) {
   return { status: result.status ?? 1, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
+/**
+ * The command. Returns the exit code: 1 when the probe could not give a
+ * result. `output(line)` writes a line to the step's outputs.
+ */
+export async function main({ args, env, configText, fetch, install, output, log, err }) {
+  try {
+    if (args.includes("--selected")) {
+      log(`watch=${isWatched(HOLD_ID, env.HOLD, configText)}`);
+      return 0;
+    }
+    const hold = HOLDS.find((entry) => entry.id === HOLD_ID);
+    const result = await probeNpm({ fetch, heldRange: hold.rules[0].allowedVersions, install, log });
+    output(`result=${JSON.stringify(result)}`);
+    log(`result=${JSON.stringify(result)}`);
+    return 0;
+  } catch (error) {
+    err(`${error.message}\n`);
+    return 1;
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = new URL("../../../", import.meta.url);
-  const configText = readFileSync(new URL("renovate.json5", root), "utf8");
-  const log = (line) => process.stdout.write(`${line}\n`);
-  try {
-    if (process.argv.includes("--selected")) {
-      log(`watch=${isWatched(HOLD_ID, process.env.HOLD, configText)}`);
-    } else {
-      const hold = HOLDS.find((entry) => entry.id === HOLD_ID);
-      const result = await probeNpm({
-        fetch: globalThis.fetch,
-        heldRange: hold.rules[0].allowedVersions,
-        install,
-        log,
-      });
-      if (process.env.GITHUB_OUTPUT) {
-        appendFileSync(process.env.GITHUB_OUTPUT, `result=${JSON.stringify(result)}\n`);
-      }
-      log(`result=${JSON.stringify(result)}`);
-    }
-  } catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = 1;
-  }
+  process.exitCode = await main({
+    args: process.argv.slice(2),
+    env: process.env,
+    configText: readFileSync(new URL("renovate.json5", root), "utf8"),
+    fetch: globalThis.fetch,
+    install,
+    output: (line) => {
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
+    },
+    log: (line) => process.stdout.write(`${line}\n`),
+    err: (text) => process.stderr.write(text),
+  });
 }

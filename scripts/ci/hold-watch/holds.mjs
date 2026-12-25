@@ -26,6 +26,11 @@ export const OTEL_PACKAGES = [
 
 const MLS_README = "mobile/modules/two42-mls/README.md";
 
+// checkHolds() fails the unit tests while the config and this file name different ranges.
+const SAME_RANGE =
+  "If the pull request raises a range and keeps the rule, set the same range in this hold's entry in " +
+  "`scripts/ci/hold-watch/holds.mjs`. The `Unit tests` check fails while the two differ.";
+
 export const HOLDS = [
   {
     id: "npm-12-guard",
@@ -57,6 +62,7 @@ export const HOLDS = [
       move: [
         'Change the rule\'s `allowedVersions` from `"<7.0.0"` to `"<8.0.0"`, or delete the rule. Renovate then opens one grouped pull request that moves every `@fullcalendar` package in `package.json` and the lockfile.',
         "`components/events/EventCalendarView.impl.tsx` is the only code that uses FullCalendar; it moves in that pull request if version 7 changes what it calls.",
+        SAME_RANGE,
       ],
       check: [
         "The build passes and the calendar still works, checked against the [FullCalendar v7 upgrade guide](https://fullcalendar.io/docs/upgrading-from-v6).",
@@ -77,6 +83,7 @@ export const HOLDS = [
       move: [
         "Raise the rule's `allowedVersions`.",
         "In the same pull request, set `engines.node` in `package.json` to the new major, move `@types/node` to it, and set every `setup-node` `node-version` in `.github/workflows/` to it. Renovate reads its config from `main`, so it cannot make those bumps inside that pull request.",
+        SAME_RANGE,
       ],
       check: ["CI is green on the new major before the merge, so Vercel never deploys a runtime CI has not tested."],
     },
@@ -106,6 +113,7 @@ export const HOLDS = [
         `and eslint ${candidate} is inside that range.`,
       move: [
         "Delete the rule, or raise its `allowedVersions`. Renovate then opens the pull request that moves `eslint` in `package.json` and the lockfile.",
+        SAME_RANGE,
       ],
       check: [
         "The other plugins `eslint-config-next` brings in accept ESLint 10.",
@@ -126,6 +134,7 @@ export const HOLDS = [
         `and typescript ${candidate} is inside that range.`,
       move: [
         "Delete the rule, or raise its `allowedVersions`. Renovate then opens the pull request that moves `typescript` in `package.json` and the lockfile.",
+        SAME_RANGE,
       ],
       check: [
         "`eslint-config-next` has its own `typescript` peer range; it must accept TypeScript 7 too.",
@@ -156,6 +165,7 @@ export const HOLDS = [
       move: [
         "Delete all four rules, or raise each `allowedVersions`, in one pull request.",
         "`package.json` and `package-lock.json` move with them: the five packages go up together, because each release pins the others.",
+        SAME_RANGE,
       ],
       check: [
         "Deploy a preview with `OTEL_EXPORTER_OTLP_ENDPOINT` set and confirm that it serves requests. The failure this hold guards against shows only in the deployed function.",
@@ -176,6 +186,7 @@ export const HOLDS = [
       move: [
         `Move the OpenMLS crates and \`rusqlite\` together, in one pull request, as "Moving to a newer OpenMLS" in \`${MLS_README}\` says. Raise or delete the rule in that pull request.`,
         "`mobile/modules/two42-mls/rust/Cargo.toml` and `Cargo.lock` change, the library is rebuilt, and `rust/licenses.json` is regenerated.",
+        SAME_RANGE,
       ],
       check: [
         "A store written by the old version still opens: copy one from a simulator before the move.",

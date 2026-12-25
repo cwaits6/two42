@@ -8,6 +8,13 @@ const json = (name) => JSON.parse(fixture(name));
 const root = new URL("../../../", import.meta.url);
 const packageJson = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
 
+/** A copy of a registry reply that also lists the given versions. */
+function withVersions(packument, ...versions) {
+  const copy = structuredClone(packument);
+  for (const version of versions) copy.versions[version] = {};
+  return copy;
+}
+
 /** A copy of a registry reply with the latest version's peer range for `peer` replaced. */
 function withPeer(packument, peer, range) {
   const copy = structuredClone(packument);
@@ -38,6 +45,25 @@ describe("the ESLint watcher", () => {
     const verdict = peerAccepts({ ...base, readsPackument: withPeer(base.readsPackument, "eslint", range) });
     expect(verdict.status).toBe("gone");
     expect(verdict.candidate).toBe("10.17.0");
+  });
+
+  it("is gone when eslint-plugin-react accepts ESLint 10 and not the newer ESLint 11", () => {
+    const range = "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7 || ^10";
+    const verdict = peerAccepts({
+      ...base,
+      readsPackument: withPeer(base.readsPackument, "eslint", range),
+      peerPackument: withVersions(base.peerPackument, "11.0.0"),
+    });
+    expect(verdict.status).toBe("gone");
+    expect(verdict.candidate).toBe("10.17.0");
+    expect(verdict.log).toContain("eslint 10.17.0 is inside that range");
+  });
+
+  it("does not take a version inside the held range for one outside it", () => {
+    const verdict = peerAccepts({ ...base, peerPackument: withVersions(base.peerPackument, "11.0.0") });
+    expect(verdict.status).toBe("stands");
+    expect(verdict.candidate).toBeUndefined();
+    expect(verdict.log).toContain("eslint 11.0.0");
   });
 
   it("fails when the package has no such peer range, or the reply names no latest", () => {
@@ -73,6 +99,19 @@ describe("the TypeScript watcher", () => {
   it("is gone once the newest typescript-eslint accepts TypeScript 7", () => {
     const accepts = withPeer(base.readsPackument, "typescript", ">=4.8.4 <8.0.0");
     expect(peerAccepts({ ...base, readsPackument: accepts }).status).toBe("gone");
+  });
+
+  it("is gone when typescript-eslint accepts TypeScript 7.0 and not the newest, 7.1", () => {
+    const peerPackument = withVersions(base.peerPackument, "7.0.4");
+    expect(Object.keys(peerPackument.versions)).toContain("7.1.2");
+    const verdict = peerAccepts({
+      ...base,
+      readsPackument: withPeer(base.readsPackument, "typescript", ">=4.8.4 <7.1.0"),
+      peerPackument,
+    });
+    expect(verdict.status).toBe("gone");
+    expect(verdict.candidate).toBe("7.0.4");
+    expect(verdict.log).toContain("typescript 7.0.4 is inside that range");
   });
 });
 

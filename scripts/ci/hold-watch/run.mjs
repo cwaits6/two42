@@ -98,7 +98,7 @@ async function verdictFor(hold, { fetch, env, packageJson, today }) {
 
 /**
  * Runs the selected watchers. One that fails is logged and the rest still
- * run; the caller exits 1 when `failed` is not empty. Returns the ids that
+ * run; main() exits 1 when `failed` is not empty. Returns the ids that
  * failed and the issues opened (or, in a dry run, that would be).
  */
 export async function runWatchers({
@@ -178,28 +178,41 @@ export async function runWatchers({
   return { failed, opened };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const root = new URL("../../../", import.meta.url);
+/**
+ * The command. Returns the exit code: 1 when a watcher failed or the run
+ * could not start, so a source that cannot be read never ends a run green.
+ */
+export async function main({ args, env, readText, fetch, today, out, err }) {
   const holdArg = args.find((arg) => arg.startsWith("--hold="))?.slice("--hold=".length);
-  const dryRun = args.includes("--dry-run") || !process.env.GH_TOKEN;
+  const dryRun = args.includes("--dry-run") || !env.GH_TOKEN;
   try {
     const { failed } = await runWatchers({
-      select: holdArg ?? process.env.HOLD,
-      configText: readFileSync(new URL("renovate.json5", root), "utf8"),
-      packageJson: JSON.parse(readFileSync(new URL("package.json", root), "utf8")),
-      env: process.env,
-      fetch: globalThis.fetch,
-      today: new Date().toISOString().slice(0, 10),
+      select: holdArg ?? env.HOLD,
+      configText: readText("renovate.json5"),
+      packageJson: JSON.parse(readText("package.json")),
+      env,
+      fetch,
+      today,
       dryRun,
-      log: (line) => process.stdout.write(`${line}\n`),
+      log: (line) => out(`${line}\n`),
     });
-    if (failed.length) {
-      process.stderr.write(`Failed: ${failed.join(", ")}\n`);
-      process.exitCode = 1;
-    }
+    if (failed.length === 0) return 0;
+    err(`Failed: ${failed.join(", ")}\n`);
   } catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = 1;
+    err(`${error.message}\n`);
   }
+  return 1;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const root = new URL("../../../", import.meta.url);
+  process.exitCode = await main({
+    args: process.argv.slice(2),
+    env: process.env,
+    readText: (path) => readFileSync(new URL(path, root), "utf8"),
+    fetch: globalThis.fetch,
+    today: new Date().toISOString().slice(0, 10),
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+  });
 }

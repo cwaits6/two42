@@ -396,7 +396,8 @@ A caller with no `permissions` at job or file level runs with the repository def
 - Only some rules of a hold with several are left.
 - The comment above a hold does not say `<id>: watched by .github/workflows/hold-watch.yml`.
 - The workflow loses its Monday schedule, its run by hand, a job or the watcher step.
-- A job that installs or builds a newer version (`probe-npm`, `probe-otel`) has more than `contents: read`, or reads a secret or a token.
+- A job that installs or builds a newer version (`probe-npm`, `probe-otel`) has more than `contents: read`, reads a secret or a token, or can save a cache.
+- A probe job stops giving its result as a job output, or the job that opens issues stops reading it.
 - The job that opens issues runs or uses anything but `ci/hold-watch/run.mjs`, checkout and setup-node, or the files it runs import anything outside Node and that folder.
 
 An entry in `holds.mjs` whose hold has left `renovate.json5` is not a failure, so lifting a hold and removing its entry can be two pull requests. A rule with `enabled: false` is not a hold.

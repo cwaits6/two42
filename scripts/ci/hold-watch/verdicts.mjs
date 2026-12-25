@@ -20,8 +20,9 @@ function latestOf(packument, name) {
 
 /**
  * A hold that waits for another package to accept the held one. Gone when
- * the newest release of `reads` accepts, in its peer range, the newest stable
- * version of the held package outside the held range.
+ * the newest release of `reads` accepts, in its peer range, any stable
+ * version of the held package outside the held range. A peer range can stop
+ * below the newest release, so the candidate is the newest version accepted.
  */
 export function peerAccepts({ reads, peer, heldRange, readsPackument, peerPackument }) {
   const latest = latestOf(readsPackument, reads);
@@ -34,20 +35,22 @@ export function peerAccepts({ reads, peer, heldRange, readsPackument, peerPackum
     (version) => parseVersion(version) && !satisfies(version, heldRange),
   );
   if (!peerPackument?.versions) throw new Error(`The registry reply for ${peer} lists no versions.`);
-  const candidate = newestStable(outside);
+  const newest = newestStable(outside);
   const versions = { [reads]: latest };
   const read = `read ${reads} ${latest}, which accepts ${peer} "${range}"`;
-  if (!candidate) {
+  if (!newest) {
     return { status: "stands", versions, range, log: `${read}; no stable ${peer} is outside "${heldRange}"` };
   }
-  const accepted = satisfies(candidate, range);
-  return {
-    status: accepted ? "gone" : "stands",
-    versions,
-    range,
-    candidate,
-    log: `${read}; ${peer} ${candidate} is ${accepted ? "inside" : "outside"} that range`,
-  };
+  const candidate = newestStable(outside.filter((version) => satisfies(version, range)));
+  if (!candidate) {
+    return {
+      status: "stands",
+      versions,
+      range,
+      log: `${read}; no ${peer} outside "${heldRange}" is inside that range, up to the newest, ${peer} ${newest}`,
+    };
+  }
+  return { status: "gone", versions, range, candidate, log: `${read}; ${peer} ${candidate} is inside that range` };
 }
 
 /**

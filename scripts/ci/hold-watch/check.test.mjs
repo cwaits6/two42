@@ -201,17 +201,65 @@ describe("the watcher workflow", () => {
     expect(workflow().permissions).toEqual({});
   });
 
+  it("gives the jobs that run newer code no cache to save", () => {
+    for (const id of ["probe-npm", "probe-otel"]) {
+      for (const step of jobs()[id].steps) {
+        expect(step.with?.cache, id).toBeUndefined();
+        expect(String(step.uses ?? ""), id).not.toMatch(/^actions\/cache/);
+      }
+    }
+  });
+
   it("fails when a job that runs newer code gets more", () => {
     const cases = {
       "contents: read and nothing else": (job) => (job.permissions = { contents: "read", issues: "write" }),
       "must not read a secret or a token": (job) => (job.steps[2].env.GH_TOKEN = "${{ secrets.GITHUB_TOKEN }}"),
       "persist-credentials: false": (job) => delete job.steps[0].with,
+      "must not save a cache": (job) => (job.steps[1].with.cache = "npm"),
+      "must not save a cache ": (job) => job.steps.splice(2, 0, { uses: "actions/cache@v5", with: { path: "~/.npm", key: "npm" } }),
+      "must not save a cache  ": (job) => job.steps.push({ uses: "actions/cache/save@v5", with: { path: "~/.npm", key: "npm" } }),
     };
     for (const id of ["probe-npm", "probe-otel"]) {
       for (const [message, change] of Object.entries(cases)) {
         const changed = workflow();
         change(changed.jobs[id]);
-        expect(checkWorkflow(changed, HOLDS).join("\n"), `${id}: ${message}`).toContain(message);
+        expect(checkWorkflow(changed, HOLDS).join("\n"), `${id}: ${message}`).toContain(message.trim());
+      }
+    }
+    const restoreOnly = workflow();
+    restoreOnly.jobs["probe-otel"].steps.splice(2, 0, { uses: "actions/cache/restore@v5", with: { path: "~/.npm", key: "npm" } });
+    expect(checkWorkflow(restoreOnly, HOLDS)).toEqual([]);
+  });
+
+  it("hands each probe's result to the job that opens issues", () => {
+    const env = jobs()["open-issues"].steps.at(-1).env;
+    expect(env.NPM_PROBE).toBe("${{ needs.probe-npm.outputs.result }}");
+    expect(env.OTEL_PROBE).toBe("${{ needs.probe-otel.outputs.result }}");
+    for (const id of ["probe-npm", "probe-otel"]) {
+      expect(jobs()[id].outputs, id).toEqual({ result: "${{ steps.probe.outputs.result }}" });
+    }
+  });
+
+  it("fails when a probe's result no longer reaches the job that opens issues", () => {
+    const probeStep = (job) => job.steps.find((step) => step.id === "probe");
+    const selectStep = (job) => job.steps.find((step) => step.id === "select");
+    for (const [id, name] of [["probe-npm", "NPM_PROBE"], ["probe-otel", "OTEL_PROBE"]]) {
+      const cases = {
+        [`the open-issues job must pass ${name} from the ${id} job's outputs.result`]: (w) => delete w.jobs["open-issues"].steps.at(-1).env[name],
+        [`the open-issues job must pass ${name} from the ${id} job's outputs.result `]: (w) =>
+          (w.jobs["open-issues"].steps.at(-1).env[name] = "${{ needs.probe-npm.result }}"),
+        [`the ${id} job must give the result of its probe step as outputs.result`]: (w) => delete w.jobs[id].outputs,
+        [`the ${id} job must give the result of its probe step as outputs.result `]: (w) => delete probeStep(w.jobs[id]).id,
+        [`the ${id} job must give the result of its probe step as outputs.result  `]: (w) =>
+          (w.jobs[id].outputs.result = "${{ steps.select.outputs.watch }}"),
+        [`the ${id} job must run its probe only when its select step says the hold is watched`]: (w) => delete probeStep(w.jobs[id]).if,
+        [`the ${id} job must run its probe only when its select step says the hold is watched `]: (w) =>
+          (selectStep(w.jobs[id]).run = selectStep(w.jobs[id]).run.replace(' >> "$GITHUB_OUTPUT"', "")),
+      };
+      for (const [message, change] of Object.entries(cases)) {
+        const changed = workflow();
+        change(changed);
+        expect(checkWorkflow(changed, HOLDS), message).toEqual([`${WORKFLOW_PATH}: ${message.trim()}.`]);
       }
     }
   });

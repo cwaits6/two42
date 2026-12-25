@@ -105,36 +105,51 @@ export async function probeOtel({ fetch, run, readJson, clean, summary = () => {
   return { status: "gone", versions, missing: [], reason: "traced" };
 }
 
+/**
+ * The command. Returns the exit code: 1 when the probe could not give a
+ * result. `output(line)` writes a line to the step's outputs; the rest is
+ * what probeOtel() takes.
+ */
+export async function main({ args, env, configText, output, log, err, ...probe }) {
+  try {
+    if (args.includes("--selected")) {
+      log(`watch=${isWatched(HOLD_ID, env.HOLD, configText)}`);
+      return 0;
+    }
+    const result = await probeOtel({ ...probe, log });
+    output(`result=${JSON.stringify(result)}`);
+    log(`result=${JSON.stringify(result)}`);
+    return 0;
+  } catch (error) {
+    err(`${error.message}\n`);
+    return 1;
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL("../../../", import.meta.url));
   const log = (line) => process.stdout.write(`${line}\n`);
   const at = (path) => `${root}${path}`;
-  try {
-    if (process.argv.includes("--selected")) {
-      log(`watch=${isWatched(HOLD_ID, process.env.HOLD, readFileSync(at("renovate.json5"), "utf8"))}`);
-    } else {
-      const result = await probeOtel({
-        fetch: globalThis.fetch,
-        run: (command, args) => {
-          log(`$ ${command} ${args.join(" ")}`);
-          const done = spawnSync(command, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-          if (done.error) throw done.error;
-          return { status: done.status ?? 1, output: `${done.stdout ?? ""}${done.stderr ?? ""}` };
-        },
-        readJson: (path) => (existsSync(at(path)) ? JSON.parse(readFileSync(at(path), "utf8")) : null),
-        clean: () => rmSync(at(".next"), { recursive: true, force: true }),
-        summary: (text) => {
-          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
-        },
-        log,
-      });
-      if (process.env.GITHUB_OUTPUT) {
-        appendFileSync(process.env.GITHUB_OUTPUT, `result=${JSON.stringify(result)}\n`);
-      }
-      log(`result=${JSON.stringify(result)}`);
-    }
-  } catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = 1;
-  }
+  process.exitCode = await main({
+    args: process.argv.slice(2),
+    env: process.env,
+    configText: readFileSync(at("renovate.json5"), "utf8"),
+    fetch: globalThis.fetch,
+    run: (command, args) => {
+      log(`$ ${command} ${args.join(" ")}`);
+      const done = spawnSync(command, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+      if (done.error) throw done.error;
+      return { status: done.status ?? 1, output: `${done.stdout ?? ""}${done.stderr ?? ""}` };
+    },
+    readJson: (path) => (existsSync(at(path)) ? JSON.parse(readFileSync(at(path), "utf8")) : null),
+    clean: () => rmSync(at(".next"), { recursive: true, force: true }),
+    summary: (text) => {
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+    },
+    output: (line) => {
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
+    },
+    log,
+    err: (text) => process.stderr.write(text),
+  });
 }

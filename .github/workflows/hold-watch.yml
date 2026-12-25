@@ -7,8 +7,9 @@ name: Watch held-back versions
 #
 # The two probe jobs install or build versions newer than the project uses,
 # which Renovate's minimum release age has not yet passed. They get read
-# access and no secret. Only open-issues can write an issue, and it runs
-# nothing but scripts/ci/hold-watch/run.mjs.
+# access, no secret and no cache: a job that saves a cache hands what it
+# installed to every job that restores it. Only open-issues can write an
+# issue, and it runs nothing but scripts/ci/hold-watch/run.mjs.
 
 on:
   schedule:
@@ -81,7 +82,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: npm
 
       - name: Is the OpenTelemetry hold in this run?
         id: select

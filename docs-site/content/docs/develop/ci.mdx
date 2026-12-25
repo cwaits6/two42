@@ -81,18 +81,18 @@ Every hold has a watcher. The "Watch held-back versions" workflow (`hold-watch.y
 | `npm-12-guard`: npm below 12 | npm 12 fails a lockfile-only install | A probe install with the newest npm 12 or later passes |
 | `fullcalendar-v7-guard`: FullCalendar below 7 | A stable version 7 of every FullCalendar package | The latest release of every `@fullcalendar` package in `package.json` is a stable version 7 |
 | `node-runtime-guard`: Node and its types below 27 | Vercel to run a newer Node | Vercel's list of Node versions has a newer major. A second issue opens when the review date passes with nothing newer |
-| `eslint-10-guard`: ESLint below 10 | `eslint-plugin-react` to accept ESLint 10 | The newest `eslint-plugin-react` accepts the newest ESLint 10 or later in its peer range |
-| `typescript-7-guard`: TypeScript below 7 | `typescript-eslint` to accept TypeScript 7 | The newest `typescript-eslint` accepts the newest TypeScript 7 or later in its peer range |
+| `eslint-10-guard`: ESLint below 10 | `eslint-plugin-react` to accept ESLint 10 | The newest `eslint-plugin-react` accepts a stable ESLint 10 or later in its peer range |
+| `typescript-7-guard`: TypeScript below 7 | `typescript-eslint` to accept TypeScript 7 | The newest `typescript-eslint` accepts a stable TypeScript 7 or later in its peer range |
 | `otel-3-guard`: the five OpenTelemetry packages | A build that keeps the family's packages in the deployed function | A test build with the newest family lists the packages in its trace file |
 | `rusqlite-guard`: `rusqlite` below 0.38 | The `rusqlite` release that `openmls_sqlite_storage` uses | The newest stable `openmls_sqlite_storage` needs a `rusqlite` that no release in the held range meets |
 
 ### What a watcher does and does not do
 
-- An issue names the hold, the versions found, the lines to change in `renovate.json5` and the files that move with them, and what a person must still check.
+- An issue names the hold, the versions found, the lines to change in `renovate.json5` and the files that move with them, and what a person must still check. The ESLint and TypeScript issues name the newest version the plugin accepts, which can be older than the newest release. An issue that offers a higher range also says to set the same range in `scripts/ci/hold-watch/holds.mjs`.
 - While an issue for a hold is open, the watcher opens no second one, and it does not edit the open one.
 - After the issue is closed with the hold still in place, the watcher opens no issue for the version that issue named. It opens a new one when a newer version also meets the condition. For a hold with several packages, a newer version of any one counts. For the ESLint, TypeScript and `rusqlite` holds, the version is that of the package the watcher reads: `eslint-plugin-react`, `typescript-eslint` or `openmls_sqlite_storage`.
 - The Node review-date issue has no version. Once closed, it comes back only after a later `reviewBy` date in `scripts/ci/hold-watch/holds.mjs` has passed. An open review-date issue does not stop the issue for a newer Node.
-- A watcher counts only issues that the workflow opened: the author is `github-actions[bot]` and the body ends with the watcher's marker, an HTML comment. An issue from any other account stops nothing. Editing the marker out of a watcher's issue makes the watcher forget that issue; a marker that cannot be read fails the run.
+- A watcher counts only issues that the workflow opened: the author is `github-actions[bot]` and the body holds the watcher's marker, an HTML comment at the end. Text added below the marker changes nothing. An issue from any other account stops nothing. Editing the marker out of a watcher's issue makes the watcher forget that issue; a marker that cannot be read fails the run.
 - A watcher never closes or edits an issue, and never changes a file, a version or a pull request.
 - When the hold is gone from `renovate.json5`, its watcher does nothing. When a watcher cannot read its source, the run fails; the other watchers still run.
 
@@ -104,7 +104,7 @@ If the install or the build fails with the newest family, the hold stays and the
 
 ### Jobs that run newer code
 
-The npm probe and the OpenTelemetry build run versions that Renovate's minimum release age has not yet passed. Each runs in a job of its own with read access to the repository and no secret. The job that opens issues is the only one with `issues: write`. It installs nothing and runs only `scripts/ci/hold-watch/run.mjs`, which uses Node's own modules; it takes each probe's result as a job output and refuses one that is not in the exact shape it expects. "Unit tests" fails a change that breaks any of this.
+The npm probe and the OpenTelemetry build run versions that Renovate's minimum release age has not yet passed. Each runs in a job of its own with read access to the repository and no secret. Neither job saves a cache, because other jobs would restore what it installed. The job that opens issues is the only one with `issues: write`. It installs nothing and runs only `scripts/ci/hold-watch/run.mjs`, which uses Node's own modules; it takes each probe's result as a job output and refuses one that is not in the exact shape it expects. "Unit tests" fails a change that breaks any of this.
 
 ### Add a hold
 

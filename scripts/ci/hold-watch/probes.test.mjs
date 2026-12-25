@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { HOLDS, OTEL_PACKAGES } from "./holds.mjs";
-import { isWatched, probeNpm } from "./probe-npm.mjs";
-import { probeOtel, traceVerdict } from "./probe-otel.mjs";
+import { isWatched, main as npmMain, probeNpm } from "./probe-npm.mjs";
+import { main as otelMain, probeOtel, traceVerdict } from "./probe-otel.mjs";
 import { otelTrace, npmProbe } from "./verdicts.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -91,13 +91,14 @@ describe("the OpenTelemetry probe", () => {
 
   /**
    * A stand-in for the commands and files. `results` gives the exit status
-   * of each command in order; `traces` the trace file after each build.
+   * of each command in order; `traces` the trace file each passing build
+   * writes, or null when it writes none. A file stays until `clean()`.
    */
   function standIn({ results = [0, 0, 0], traces = [trace, trace], fetch = registry } = {}) {
     const steps = [];
     const summaries = [];
     let built = -1;
-    let cleaned = true;
+    let onDisk = null;
     const options = {
       fetch: async (url, init) => {
         steps.push(`fetch ${url}`);
@@ -109,18 +110,18 @@ describe("the OpenTelemetry probe", () => {
         const status = results.shift();
         if (line === "npx next build" && status === 0) {
           built++;
-          cleaned = false;
+          if (traces[built]) onDisk = traces[built];
         }
         return { status, output: status === 0 ? "ok" : `first line\nError: ${line} broke` };
       },
       readJson: (path) => {
         steps.push(`read ${path}`);
         if (path.endsWith("package.json")) return autoInstrumentations;
-        return cleaned ? null : traces[built];
+        return onDisk;
       },
       clean: () => {
         steps.push("clean");
-        cleaned = true;
+        onDisk = null;
       },
       summary: (text) => summaries.push(text),
     };
@@ -186,21 +187,61 @@ describe("the OpenTelemetry probe", () => {
     await expect(probeOtel(standIn({ fetch: prerelease }).options)).rejects.toThrow(/names no stable latest/);
   });
 
-  it("fails when the build passes and the trace file is not there", async () => {
-    await expect(probeOtel(standIn({ traces: [trace, null] }).options)).rejects.toThrow(/test build passed and wrote no/);
+  it("fails when the control build passes and the trace file is not there", async () => {
     await expect(probeOtel(standIn({ traces: [null, trace] }).options)).rejects.toThrow(/control build passed and wrote no/);
   });
 
   it("does not read the control build's trace as the test build's", async () => {
-    const { options } = standIn({ results: [0, 0, 1] });
-    const result = await probeOtel(options);
-    expect(result.status).toBe("stands");
+    // The test build writes no trace, so the only file it could read is the control build's.
+    await expect(probeOtel(standIn({ traces: [trace, null] }).options)).rejects.toThrow(/test build passed and wrote no/);
   });
 
   it("fails when the build of the committed versions fails or already leaves a package out", async () => {
     await expect(probeOtel(standIn({ results: [1] }).options)).rejects.toThrow(/committed versions failed/);
     const broken = standIn({ traces: [without("forwarded-parse"), trace] });
     await expect(probeOtel(broken.options)).rejects.toThrow(/already leaves out forwarded-parse/);
+  });
+
+  describe("the command's exit code", () => {
+    const command = async (given = {}, args = [], env = {}) => {
+      const { options } = standIn(given);
+      const outputs = [];
+      const lines = [];
+      const errors = [];
+      const code = await otelMain({
+        ...options,
+        args,
+        env,
+        configText,
+        output: (line) => outputs.push(line),
+        log: (line) => lines.push(line),
+        err: (text) => errors.push(text),
+      });
+      return { code, outputs, lines, err: errors.join("") };
+    };
+
+    it("is 0 with the result as the step's output, whether the hold stays or goes", async () => {
+      const gone = await command();
+      expect(gone.code).toBe(0);
+      expect(gone.outputs).toHaveLength(1);
+      expect(otelTrace(gone.outputs[0].replace(/^result=/, "")).status).toBe("gone");
+      const stays = await command({ results: [0, 0, 1] });
+      expect(stays.code).toBe(0);
+      expect(otelTrace(stays.outputs[0].replace(/^result=/, "")).status).toBe("stands");
+    });
+
+    it("is 1 with no output when the probe cannot give a result", async () => {
+      const { code, outputs, err } = await command({ results: [1] });
+      expect(code).toBe(1);
+      expect(outputs).toEqual([]);
+      expect(err).toContain("committed versions failed");
+    });
+
+    it("--selected prints whether the run covers the hold, and is 1 for a hold that does not exist", async () => {
+      expect(await command({}, ["--selected"], { HOLD: "otel-3-guard" })).toMatchObject({ code: 0, lines: ["watch=true"], outputs: [] });
+      expect(await command({}, ["--selected"], { HOLD: "npm-12-guard" })).toMatchObject({ code: 0, lines: ["watch=false"] });
+      expect((await command({}, ["--selected"], { HOLD: "no-such-guard" })).code).toBe(1);
+    });
   });
 });
 
@@ -242,5 +283,44 @@ describe("the npm probe", () => {
     const { install } = installer(0);
     await expect(probeNpm({ fetch: async () => reply({}, false), heldRange, install })).rejects.toThrow(/answered 503/);
     await expect(probeNpm({ fetch: async () => reply({}), heldRange, install })).rejects.toThrow(/lists no stable version/);
+  });
+
+  describe("the command's exit code", () => {
+    const command = async ({ fetch = registry("11.21.3", "12.2.3"), status = 0, output = "", args = [], env = {} } = {}) => {
+      const outputs = [];
+      const lines = [];
+      const errors = [];
+      const code = await npmMain({
+        args,
+        env,
+        configText,
+        fetch,
+        install: installer(status, output).install,
+        output: (line) => outputs.push(line),
+        log: (line) => lines.push(line),
+        err: (text) => errors.push(text),
+      });
+      return { code, outputs, lines, err: errors.join("") };
+    };
+
+    it("is 0 with the result as the step's output, whether the hold stays or goes", async () => {
+      expect(await command()).toMatchObject({ code: 0, outputs: ['result={"status":"gone","version":"12.2.3"}'] });
+      const stays = await command({ status: 1, output: "npm error code EALLOWREMOTE" });
+      expect(stays).toMatchObject({ code: 0, outputs: ['result={"status":"stands","version":"12.2.3"}'] });
+    });
+
+    it("is 1 with no output when the probe cannot give a result", async () => {
+      const down = await command({ fetch: async () => reply({}, false) });
+      expect(down).toMatchObject({ code: 1, outputs: [] });
+      expect(down.err).toContain("answered 503");
+      const other = await command({ status: 1, output: "npm error code ENOTFOUND" });
+      expect(other).toMatchObject({ code: 1, outputs: [] });
+    });
+
+    it("--selected prints whether the run covers the hold, and is 1 for a hold that does not exist", async () => {
+      expect(await command({ args: ["--selected"], env: { HOLD: "all" } })).toMatchObject({ code: 0, lines: ["watch=true"], outputs: [] });
+      expect(await command({ args: ["--selected"], env: { HOLD: "otel-3-guard" } })).toMatchObject({ code: 0, lines: ["watch=false"] });
+      expect((await command({ args: ["--selected"], env: { HOLD: "no-such-guard" } })).code).toBe(1);
+    });
   });
 });
