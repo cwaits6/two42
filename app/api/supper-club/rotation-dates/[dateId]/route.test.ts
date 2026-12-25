@@ -42,6 +42,8 @@ describe("DELETE /api/supper-club/rotation-dates/[dateId]", () => {
     order.length = 0;
     deleted = { data: [{ id: DATE }], error: null };
     prepare.mockReset();
+    after.mockReset();
+    followUp.mockClear();
   });
 
   it("reads who to tell before the delete, sends after it, and says everyone heard", async () => {
@@ -57,6 +59,15 @@ describe("DELETE /api/supper-club/rotation-dates/[dateId]", () => {
     expect(prepare).toHaveBeenCalledWith("org-a", DATE, "leader");
     expect(order).toEqual(["prepare", "delete", "send"]);
     expect(await res.json()).toEqual({ sent: 3, unsent: false });
+  });
+
+  it("reads the pushes' receipts once it has answered", async () => {
+    prepare.mockResolvedValue(() => Promise.resolve(notified({ sent: 3, failed: 0 })));
+    await remove();
+    expect(followUp).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(followUp).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing when the delete is refused because a supper has happened", async () => {

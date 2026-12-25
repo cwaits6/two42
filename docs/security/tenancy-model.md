@@ -658,7 +658,7 @@ every chain carrying the church's id. The nightly `clean-up-expired-data` job
 deletes a church's passes with a `send_date` older than 35 days through
 `serving_reminder_passes_prune()`, at most 500 per call, and the sends go
 with them. Nothing else holds a person's reminder
-history. `pushed_at` on a send (`20270101060000_serving_supper_pushes.sql`) is
+history. `pushed_at` on a send (`20270101070000_serving_supper_pushes.sql`) is
 set before a push goes out and cleared when the push service refuses it, so a
 push whose result is unknown is never sent again. The claim hands out each
 person with `email_on` and `push_on`, read from `profiles` and
@@ -670,7 +670,7 @@ pins the grants, the claim and the cascade.
 
 ### The note to a team
 
-`serving_broadcasts.note` (`20270101060000_serving_supper_pushes.sql`) holds
+`serving_broadcasts.note` (`20270101070000_serving_supper_pushes.sql`) holds
 the note a person wrote when they sent a team's open dates, as written, or
 null when the send had none or failed for everyone. The table's policies are
 unchanged: only the team's lead and a person with the group's `teams`
@@ -727,7 +727,7 @@ grants, the claim, the cascades and the cut-over.
 
 `notification_choices` (`20261231210000_requests_to_answer.sql`) holds one row
 for each profile: which event notices and announcements the person wants by
-push and by email, and, since `20270101060000_serving_supper_pushes.sql`,
+push and by email, and, since `20270101070000_serving_supper_pushes.sql`,
 serving notices (`push_serving`) and Supper club notices (`push_supper_club`)
 by push. Both start on, and the update grant names them with the others. Their
 Email choices stay on `profiles` (`email_announcements`, `email_supper_club`),

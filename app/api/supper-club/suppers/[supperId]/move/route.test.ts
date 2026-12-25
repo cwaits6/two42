@@ -48,6 +48,8 @@ const move = (startsAt = "2031-02-08T18:00:00.000Z") =>
 describe("POST /api/supper-club/suppers/[supperId]/move", () => {
   beforeEach(() => {
     notifySuppersMoved.mockReset();
+    after.mockReset();
+    followUp.mockClear();
     updates.length = 0;
     refusal.code = "";
   });
@@ -90,6 +92,15 @@ describe("POST /api/supper-club/suppers/[supperId]/move", () => {
       "host",
     );
     expect(await res.json()).toEqual({ sent: 3, unsent: false });
+  });
+
+  it("reads the pushes' receipts once it has answered", async () => {
+    notifySuppersMoved.mockResolvedValue(notified({ sent: 3, failed: 0 }));
+    await move();
+    expect(followUp).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(followUp).toHaveBeenCalledTimes(1);
   });
 
   it("says the table wasn't told when sending fails", async () => {

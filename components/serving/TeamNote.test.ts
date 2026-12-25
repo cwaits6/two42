@@ -19,7 +19,7 @@ describe("TeamNote", () => {
 
   it("says the note couldn't be loaded rather than showing none", () => {
     const html = renderToStaticMarkup(createElement(TeamNote, { note: null, today: "2026-11-03" }));
-    expect(html).toContain(TEAM_NOTE_FAILED.replace("'", "&#x27;"));
+    expect(html).toContain(TEAM_NOTE_FAILED.replaceAll("'", "&#x27;"));
     expect(html).toContain('role="status"');
     expect(html).not.toContain("<h2");
   });

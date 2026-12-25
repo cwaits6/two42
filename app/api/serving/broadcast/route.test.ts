@@ -129,13 +129,19 @@ function makeCookieClient(
 }
 
 /** `pushOff` are the people who turned serving Push off; `closes` records what the send's row was closed with. */
-function makeServiceClient(members: unknown[], calls: Call[] = [], pushOff: string[] = [], closes: Call[] = []) {
+function makeServiceClient(
+  members: unknown[],
+  calls: Call[] = [],
+  pushOff: string[] = [],
+  closes: Call[] = [],
+  closeErrors: Array<{ message: string }> = [],
+) {
   return {
     from(table: string) {
       if (table === "notification_choices") {
         return chain({ data: pushOff.map((profile_id) => ({ profile_id })), error: null }, calls);
       }
-      if (table === "serving_broadcasts") return chain({ data: null, error: null }, closes);
+      if (table === "serving_broadcasts") return chain({ data: null, error: closeErrors.shift() ?? null }, closes);
       return chain(
         {
           data: members.map((profiles) => ({ profiles })),
@@ -393,7 +399,14 @@ describe("POST /api/serving/broadcast — push first", () => {
 
   async function send(
     members: unknown[],
-    options: { pushOff?: string[]; message?: string; insert?: ReturnType<typeof recorded>; closes?: Call[]; sender?: unknown } = {},
+    options: {
+      pushOff?: string[];
+      message?: string;
+      insert?: ReturnType<typeof recorded>;
+      closes?: Call[];
+      closeErrors?: Array<{ message: string }>;
+      sender?: unknown;
+    } = {},
   ) {
     const insert = options.insert ?? recorded();
     const cookie = makeCookieClient(insert);
@@ -402,7 +415,7 @@ describe("POST /api/serving/broadcast — push first", () => {
       cookie.from = (table: string) => (table === "profiles" ? chain({ data: options.sender, error: null }) : from(table));
     }
     createClient.mockResolvedValue(cookie);
-    createServiceClient.mockResolvedValue(makeServiceClient(members, [], options.pushOff, options.closes));
+    createServiceClient.mockResolvedValue(makeServiceClient(members, [], options.pushOff, options.closes, options.closeErrors));
     const res = await POST(broadcastRequest("group-1", options.message));
     return { res, insert };
   }
@@ -546,6 +559,30 @@ describe("POST /api/serving/broadcast — push first", () => {
 
     expect(res.status).toBe(502);
     expect(closes.find(([method]) => method === "update")).toEqual(["update", { recipient_count: 0, note: null }]);
+  });
+
+  it("takes the note back on a second try when the first write fails", async () => {
+    h.outcomes = { "member-1": "refused" };
+    const closes: Call[] = [];
+    const { res } = await send([{ ...base, id: "member-1", first_name: "Sam", email: null }], {
+      message: "Please help",
+      closes,
+      closeErrors: [{ message: "timeout" }],
+    });
+
+    expect(res.status).toBe(502);
+    expect(closes.filter(([method]) => method === "update")).toEqual([
+      ["update", { recipient_count: 0, note: null }],
+      ["update", { recipient_count: 0, note: null }],
+    ]);
+  });
+
+  it("closes the send's row once when the write lands", async () => {
+    h.outcomes = { "member-1": "reached" };
+    const closes: Call[] = [];
+    await send([{ ...base, id: "member-1", first_name: "Sam", email: null }], { closes });
+
+    expect(closes.filter(([method]) => method === "update")).toEqual([["update", { recipient_count: 1 }]]);
   });
 
   it("says it could not confirm when nobody was told and a push may have gone, and keeps the note", async () => {

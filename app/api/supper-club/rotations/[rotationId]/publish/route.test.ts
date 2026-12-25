@@ -34,6 +34,8 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
   beforeEach(() => {
     rpc.mockReset();
     notifyTablesPublished.mockReset();
+    after.mockReset();
+    followUp.mockClear();
   });
 
   it("answers someone who does not lead the group with a 404 and tells nobody", async () => {
@@ -61,6 +63,16 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION });
     expect(notifyTablesPublished).toHaveBeenCalledWith("org-a", ROTATION, ["a", "b"]);
     expect(await res.json()).toEqual({ changed: 2, sent: 1, queued: 1, unsent: false });
+  });
+
+  it("reads the pushes' receipts once it has answered", async () => {
+    rpc.mockResolvedValue({ data: [{ profile_id: "a" }], error: null });
+    notifyTablesPublished.mockResolvedValue(notified({ sent: 1, failed: 0 }));
+    await publish();
+    expect(followUp).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(followUp).toHaveBeenCalledTimes(1);
   });
 
   it("still answers that the tables are published when nobody could be told, and says they were not", async () => {

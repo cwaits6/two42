@@ -330,13 +330,19 @@ export async function POST(request: Request) {
   const failed = told === 0 && queued === 0 && unconfirmed === 0;
 
   // On the service client: the people who can send a note cannot change one.
-  const { error: closeError } = await service
-    .from("serving_broadcasts")
-    .update({ recipient_count: told, ...(failed ? { note: null } : {}) })
-    .eq("org_id", group.org_id)
-    .eq("id", record.id);
-  if (closeError) {
-    logError("Failed to close the serving broadcast", closeError, { route: "/api/serving/broadcast", ids: { group: groupId } });
+  // Tried twice: while this write is missing, the team's page shows the note of a send that failed.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const { error: closeError } = await service
+      .from("serving_broadcasts")
+      .update({ recipient_count: told, ...(failed ? { note: null } : {}) })
+      .eq("org_id", group.org_id)
+      .eq("id", record.id);
+    if (!closeError) break;
+    logError("Failed to close the serving broadcast", closeError, {
+      route: "/api/serving/broadcast",
+      step: attempt === 1 ? "first try" : "second try",
+      ids: { group: groupId },
+    });
   }
 
   after(async () => {

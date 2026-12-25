@@ -50,6 +50,8 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     reads.length = 0;
     update = { data: [{ id: DATE }], error: null };
     notifySuppersMoved.mockReset();
+    runAfter.mockReset();
+    followUp.mockClear();
   });
 
   it("tells only the tables whose supper moved with the date, and says everyone heard", async () => {
@@ -62,6 +64,16 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
       "leader",
     );
     expect(await res.json()).toEqual({ sent: 2, unsent: false });
+  });
+
+  it("reads the pushes' receipts once it has answered", async () => {
+    reads.push({ data: before, error: null }, { data: after, error: null });
+    notifySuppersMoved.mockResolvedValue(notified({ sent: 2, failed: 0 }));
+    await move();
+    expect(followUp).not.toHaveBeenCalled();
+    expect(runAfter).toHaveBeenCalledTimes(1);
+    await runAfter.mock.calls[0][0]();
+    expect(followUp).toHaveBeenCalledTimes(1);
   });
 
   it("says the table wasn't told when the moved suppers can't be read back", async () => {

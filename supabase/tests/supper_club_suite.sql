@@ -761,6 +761,16 @@ update public.profiles set has_login = true where id in (pg_temp.id('g1'), pg_te
 alter table public.profiles enable trigger profiles_keep_has_login;
 update public.profiles set email_supper_club = false where id = pg_temp.id('h');
 update public.notification_choices set push_supper_club = false where profile_id = pg_temp.id('h');
+-- Someone moved back to pending keeps their seat and has lost the group.
+select is(pg_temp.reach('2031-02-05'), 'g1:110', 'a seated member with an account and both choices on is claimed');
+update public.supper_reminder_sends set claimed_at = null where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-05';
+select set_config('sc.g1_role', (select role from public.profiles where id = pg_temp.id('g1')), true);
+update public.profiles set role = 'pending' where id = pg_temp.id('g1');
+select is(pg_temp.reach('2031-02-05'), '-', 'a retried reminder leaves out someone made pending after the pass');
+select is(pg_temp.reach('2031-02-06'), '-', 'a new pass claims no pending person, account and choices or not');
+select is((select count(*)::int from public.supper_reminder_sends where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-06'), 0,
+  'and writes no row for them');
+update public.profiles set role = current_setting('sc.g1_role') where id = pg_temp.id('g1');
 delete from public.supper_reminder_passes where supper_id = pg_temp.id('t1d1') and supper_date >= '2031-02-01';
 
 update public.group_settings set supper_club_enabled = false where group_id = pg_temp.id('grp');

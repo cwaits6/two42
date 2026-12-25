@@ -57,15 +57,16 @@ import {
 } from "../_shared/serving-unsubscribe.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { endOfLocalDay, type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
+import { isServingReminderRecipient } from "../_shared/serving-recipients.ts";
+import { createExpoPusher, type ExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import {
-  isOpenDatesRecipient,
-  isServingReminderRecipient,
-  takesOpenDatesEmail,
-  takesOpenDatesPush,
-} from "../_shared/serving-recipients.ts";
-import { createExpoPusher, type ExpoPusher, type PushDevicesClient, type UndeliveredPush } from "../_shared/expo-push.ts";
-import { type PushFirstPerson, sendPushFirst } from "../_shared/push-first.ts";
-import { openDatesPushBody, servingPushNotice } from "../_shared/serving-push.ts";
+  MONTHLY_OPEN_DATES,
+  sendTeamOpenDates,
+  settleOpenDates,
+  type MonthlyClient,
+  type OpenDatesMember,
+  type Settle,
+} from "../_shared/serving-monthly.ts";
 import {
   forEachOrg,
   listActiveOrgs,
@@ -105,8 +106,6 @@ const PUSH_DEADLINE_MS = 105_000;
 const RECEIPT_WAIT_MS = 15_000;
 // Resend allows 10 requests a second per team.
 const SEND_SPACING_MS = 110;
-// The monthly email names this many open dates and links to the rest.
-const MONTHLY_OPEN_DATES = 8;
 // The monthly run's pushes and their receipts stop here, inside the edge
 // runtime's 150 s request limit.
 const MONTHLY_PUSH_DEADLINE_MS = 120_000;
@@ -421,7 +420,7 @@ async function runMonthly(
   baseUrl: string,
   gate: QuotaGate,
   pusher: Pick<ExpoPusher, "pushEach">,
-  settles: Array<(undelivered: readonly UndeliveredPush[]) => Promise<void>>,
+  settles: Settle[],
 ): Promise<OrgRunCounts> {
   const orgId = org.id;
   // Before any send: a zone Intl rejects fails this org, not its emails.
@@ -499,9 +498,6 @@ async function runMonthly(
       const openDates = serviceDates.filter((d) => !covered.has(d));
 
       if (!openDates.length) continue; // all covered — nothing to broadcast
-      // The email names the first few and links to the schedule for the rest.
-      const listedDates = openDates.slice(0, MONTHLY_OPEN_DATES);
-
       // Get all team members. The profiles embed is org-safe by FK traversal
       // from the org-filtered team_members parent — see _shared/orgs.ts.
       const { data: members, error: membersError } = await supabase
@@ -514,48 +510,18 @@ async function runMonthly(
         throw new Error(`team_members query failed: ${membersError.message}`);
       }
 
-      const recipients = (members ?? [])
-        .map(
-          (row) =>
-            row.profiles as unknown as {
-              id: string;
-              first_name: string | null;
-              preferred_name: string | null;
-              email: string | null;
-              email_announcements: boolean;
-              role: string;
-              has_login: boolean | null;
-            } | null,
-        )
-        .filter(isOpenDatesRecipient);
-
-      // Read here, not embedded: the choices hang off the profile, not the team.
-      const { data: choices, error: choicesError } = recipients.length
-        ? await supabase
-          .from("notification_choices")
-          .select("profile_id, push_serving")
-          .eq("org_id", orgId)
-          .in("profile_id", recipients.map((m) => m.id))
-        : { data: [], error: null };
-      if (choicesError) {
-        logError("notification_choices query failed", choicesError, { route: "send-serving-reminders", ids: { org: orgId, team: team_id } });
-        throw new Error(`notification_choices query failed: ${choicesError.message}`);
-      }
-      const pushServing = new Map((choices ?? []).map((c) => [c.profile_id as string, c.push_serving as boolean]));
-
       // A date that has passed needs no one, so a kept email lapses after the last one listed.
-      const expiresAt = endOfLocalDay([...listedDates].sort()[listedDates.length - 1], org.timezone);
+      const lastListed = [...openDates.slice(0, MONTHLY_OPEN_DATES)].sort().at(-1)!;
+      const expiresAt = endOfLocalDay(lastListed, org.timezone);
       const scheduleUrl = `${baseUrl}/g/${group_id}/serving/${team_id}`;
-      // The push counts every open date, also the ones the email leaves out of its list.
-      const pushBody = openDatesPushBody(openDates);
 
-      const people = recipients.map((m): PushFirstPerson => ({
-        profileId: m.id,
-        push: takesOpenDatesPush(m, pushServing.get(m.id))
-          ? servingPushNotice({ profileId: m.id, groupId: group_id, teamId: team_id, teamName }, pushBody)
-          : null,
-        email: takesOpenDatesEmail(m)
-          ? async () => {
+      const { told, settle } = await sendTeamOpenDates(
+        supabase as unknown as MonthlyClient,
+        { orgId, groupId: group_id, teamId: team_id, teamName, openDates },
+        (members ?? []).map((row) => row.profiles as unknown as OpenDatesMember | null),
+        {
+          pusher,
+          email: async (m, listedDates) => {
             const dates = await Promise.all(
               listedDates.map(async (date) => ({
                 dateLabel: formatServiceDateWithYear(date),
@@ -588,18 +554,11 @@ async function runMonthly(
             if (outcome === "sent") sent++;
             else sendFailures++;
             return outcome === "sent" ? "sent" : "failed";
-          }
-          : null,
-      }));
-
-      const { result, settle } = await sendPushFirst(orgId, people, {
-        pusher,
-        onPushError: (err) => {
-          logError("open dates pushes were not sent", err, { route: "send-serving-reminders", ids: { org: orgId, team: team_id } });
+          },
         },
-      });
+      );
       settles.push(settle);
-      teamSent = result.told;
+      teamSent = told;
 
       // Log broadcast (service key bypasses RLS; sent_by = null marks automated;
       // org_id comes from the row context being processed, not a constant).
@@ -783,7 +742,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
       accessToken: EXPO_ACCESS_TOKEN,
       remainingMs: () => MONTHLY_PUSH_DEADLINE_MS - (Date.now() - startedAt),
     });
-    const settles: Array<(undelivered: readonly UndeliveredPush[]) => Promise<void>> = [];
+    const settles: Settle[] = [];
     const summary = summarize(
       await forEachOrg(orgs, async (org) => {
         // Per-group link modes, resolved lazily inside the team loop and
@@ -803,13 +762,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
       }),
     );
 
-    // Expo's receipts can say that a push it took reached no phone after all.
-    // Those people get the email they would have had.
-    if (mode === "monthly") {
-      if (pusher.totals.sent > 0) await sleep(RECEIPT_WAIT_MS);
-      const undelivered = await pusher.finish();
-      for (const settle of settles) await settle(undelivered);
-    }
+    if (mode === "monthly") await settleOpenDates(pusher, settles, () => sleep(RECEIPT_WAIT_MS));
 
     if (summary.failed.length > 0 || summary.failedItems.length > 0 || summary.emailsFailed > 0) {
       logError("run completed with failures", undefined, {

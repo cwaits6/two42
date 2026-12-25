@@ -8,6 +8,7 @@ import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 
 import { sheetOutcome, sheetRequest } from "./sheet";
+import { teamPageNotice } from "./teamNotices";
 import { TeamSchedule } from "./TeamSchedule";
 
 const mockPush = jest.fn();
@@ -96,6 +97,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   sheetOutcome.set(null);
   sheetRequest.set(null);
+  teamPageNotice.take();
   readTeam.mockResolvedValue(read());
   readTeams.mockResolvedValue({
     today: TODAY,
@@ -155,6 +157,23 @@ describe("the note to the team", () => {
     teamNote.mockResolvedValue({ heading: "Note to the team", sentOn: "2026-11-02", note: "Thanks" });
     await fireEvent.press(screen.getByText("Try again"));
     expect(await screen.findByText("Note to the team")).toBeTruthy();
+  });
+
+  it("reads the note again when Ask the team leaves its answer, and shows the new one", async () => {
+    teamNote.mockResolvedValueOnce(null);
+    teamNote.mockResolvedValue({ heading: "Note from Zoe Mockingham", sentOn: "2026-11-02", note: "Two more, please" });
+    teamPageNotice.leave({ ok: true, message: "Sent to 4 team members." });
+    await renderTeam();
+    expect(await screen.findByText("Sent to 4 team members.")).toBeTruthy();
+    expect(await screen.findByText("Two more, please")).toBeTruthy();
+    expect(teamNote).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the note it has when a form leaves a failure", async () => {
+    teamPageNotice.leave({ ok: false, message: "Couldn’t ask the team. Try again." });
+    await renderTeam();
+    expect(await screen.findByText("Couldn’t ask the team. Try again.")).toBeTruthy();
+    expect(teamNote).toHaveBeenCalledTimes(1);
   });
 
   it("shows no note while sign-ups are off", async () => {
