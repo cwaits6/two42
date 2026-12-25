@@ -44,6 +44,13 @@ describe("the privacy policy", () => {
     expect(privacyText).toContain(name);
   });
 
+  it("says what the phone app sends to Google Maps, and what it leaves out", () => {
+    const line = PROCESSORS.find((processor) => processor.name === "Google Maps")!.does;
+    expect(line).toContain("In the phone app, what you type in an event's Location and the location of an event you open go through two42's server to Google");
+    expect(line).toContain("without your name, your account, the event, the group or the church");
+    expect(privacyText).toContain(line);
+  });
+
   it("names every processor in its processors list", () => {
     for (const processor of PROCESSORS) expect(privacyText).toContain(`${processor.name}:`);
   });

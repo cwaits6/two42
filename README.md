@@ -149,6 +149,7 @@ described in [`scripts/README.md`](./scripts/README.md).
 | `RESEND_API_KEY` | in production | Sends invite, setup, approval and serving emails. The app starts without it; every send fails |
 | `NEXT_PUBLIC_EMAIL_FROM` | in production | The `From:` address, `Name <address>`. Defaults to two42.io's, which Resend will refuse for any other account; use an address on a domain you have verified in Resend |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | no | Address suggestions and event maps ([setup](#event-locations)). Empty or unset leaves them out; any other value loads Google Maps with it |
+| `GOOGLE_MAPS_SERVER_API_KEY` | no | Address suggestions and event maps in the iPhone app ([setup](#event-locations)). A secret, read only on the server. Empty or unset leaves them out |
 | `SERVING_LINK_MODE` | no | `signed` (default) lets serving email links act without signing in; `login` sends people through sign-in. A group's own setting overrides it |
 | `NEXT_PUBLIC_TIME_ZONE` | no | Zone used when a church's own time zone cannot be read. Default `America/New_York` |
 | `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_DESCRIPTION`, `NEXT_PUBLIC_COLOR_PRIMARY`, `NEXT_PUBLIC_COLOR_PRIMARY_LIGHT`, `NEXT_PUBLIC_COLOR_ACCENT`, `NEXT_PUBLIC_COLOR_WARM`, `NEXT_PUBLIC_COLOR_BG_LIGHT`, `NEXT_PUBLIC_COLOR_BG_MUTED` | no | Fallbacks used when a church's branding row is empty. A church's name and accent color are set per church by an operator |
@@ -334,6 +335,21 @@ addresses, and the event page draws a map when Google can find the location.
    domain, plus `http://localhost:*/*` if you use the same key locally.
 
 A person can always keep what they typed instead of picking a suggestion.
+
+The iPhone app can't use that key, which works only from your domain. It asks
+the server, and the server asks Google with a second key. Without it, the app's
+**Location** is a plain text field and an event's page shows no map.
+
+1. In the same project, enable the **Maps Static API**, and keep **Places API
+   (New)** and **Geocoding API** enabled.
+2. Create a second API key. Under **API restrictions**, limit it to **Places
+   API (New)**, **Geocoding API** and **Maps Static API**. Leave **Application
+   restrictions** at **None**, because Vercel has no fixed addresses.
+3. Set it as `GOOGLE_MAPS_SERVER_API_KEY` in the app's environment in Vercel
+   and deploy again. It is a secret: it never gets the `NEXT_PUBLIC_` prefix
+   and never goes in the phone app's build settings.
+4. If you like, set a daily quota on each of the three APIs. A quota belongs to the
+   Google Cloud project, not to one key, so the web app's requests count against it too.
 
 ## Where things live
 

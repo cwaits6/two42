@@ -33,6 +33,7 @@ import { useEventChanges } from "./calendar/eventChanges";
 import { isSeries } from "./calendar/eventFormRows";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
+import { EventMap } from "./calendar/EventMap";
 import { HostedBy } from "./calendar/HostedBy";
 import { HostMessages } from "./calendar/HostMessages";
 import { HostNotes } from "./calendar/HostNotes";
@@ -159,6 +160,7 @@ function EventDate({
 
   const detail = state.data;
   const { event } = detail;
+  const openDirections = () => void Linking.openURL(directionsUrl(event.location ?? ""));
   const chatId = chat.state.status === "ready" ? chat.state.data : null;
   const replies = detail.replies === "unavailable" ? null : detail.replies;
   const zone = viewer.timeZone;
@@ -414,10 +416,14 @@ function EventDate({
           <Text variant="eyebrow" color={colors.marigoldText}>
             WHERE
           </Text>
-          <Text variant="body" selectable>
-            {event.location}
-          </Text>
-          <Button kind="secondary" label="Directions" onPress={() => Linking.openURL(directionsUrl(event.location!))} />
+          {/* One child of the card, so a map that hasn't arrived adds no gap. */}
+          <View>
+            <Text variant="body" selectable>
+              {event.location}
+            </Text>
+            <EventMap location={event.location} onPress={openDirections} />
+          </View>
+          <Button kind="secondary" label="Directions" onPress={openDirections} />
         </Card>
       ) : null}
 

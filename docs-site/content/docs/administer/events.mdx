@@ -58,6 +58,7 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/calendar/new.tsx"
   - "mobile/src/app/(member)/g/[groupId]/calendar/edit/**"
   - "mobile/src/screens/calendar/EventForm.tsx"
+  - "mobile/src/screens/calendar/LocationField.tsx"
   - "mobile/src/screens/calendar/HeadCountFields.tsx"
   - "mobile/src/screens/calendar/SpotFields.tsx"
   - "mobile/src/screens/calendar/WaitingList.tsx"
@@ -452,6 +453,7 @@ Deleting a date saved for **This date only** deletes just that date. Deleting an
 The two42 iPhone app is in testing with a closed group through TestFlight. Leaders and members with **Manage calendar** add, edit, cancel, restore and delete events there too, and hosts work on their own events:
 
 - **+** at the top of **Calendar** opens **Add event**, with the same fields as here, **Let the group see who's coming**, **Limit spots**, **Reply by**, **Questions**, **Ask about food needs**, **Chat for this event** and **Tell the group** included, and **Save** at the top. With **All groups** chosen, it first asks **Add to** which group.
+- **Location** suggests addresses as you type, as on the web. Tap a suggestion to fill in its full address, which you can then change. What is in the field is what saves, so you can type "Room 242" and ignore the list. If suggestions aren't available, the field still takes what you type, and saving doesn't wait for them. Saving the event itself needs a network connection.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.

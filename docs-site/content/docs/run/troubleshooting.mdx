@@ -76,6 +76,12 @@ If the key is set and Resend still refuses the send, check `NEXT_PUBLIC_EMAIL_FR
 
 `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` holds a placeholder, such as the one in `.env.example`. Any non-empty value loads Google Maps with it. Clear it to leave maps out, or set a real key as in [Set up event locations](/docs/run/deploy#set-up-event-locations).
 
+## The iPhone app suggests no addresses and shows no map
+
+`GOOGLE_MAPS_SERVER_API_KEY` is not set on the server, or Google refuses the key. Unset, **Location** in the iPhone app is a plain text field and an event's page shows no map, with no error. The browser key does not cover the app. Set the server key, and enable the **Maps Static API**, as in [Event locations in the iPhone app](/docs/run/deploy#event-locations-in-the-iphone-app). When Google refuses the key, the server's log has a line such as "Location geocode refused" or "Location map refused".
+
+An event whose location is not a full address, such as "Room 242" or a town alone, never shows a map. The Android app has neither suggestions nor a map.
+
 ## The Messages page has no store link
 
 **Get the app** links the App Store only when `NEXT_PUBLIC_APP_STORE_URL` is set to an `https://apps.apple.com/` address. Any other value is ignored, and the page says "The two42 iPhone app is coming soon." It is built into the app, so a change takes a new build. There is no Google Play link: the page says the Android app is coming soon. If the page itself can't be opened, **Messages** is off in the church's settings.

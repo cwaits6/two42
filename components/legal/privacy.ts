@@ -34,7 +34,10 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
     name: "Expo",
     does: "Delivers the phone app's notifications to Apple or Google, which pass them to your phone, so it receives each notification and the phone's notification address.",
   },
-  { name: "Google Maps", does: "Shows event maps and suggests addresses. The map loads in your browser." },
+  {
+    name: "Google Maps",
+    does: "Shows event maps and suggests addresses. On the web, the map loads in your browser. In the phone app, what you type in an event's Location and the location of an event you open go through two42's server to Google, without your name, your account, the event, the group or the church.",
+  },
   { name: "YouTube", does: "Shows the thumbnail for a lesson's video. It loads in your browser." },
 ];
 

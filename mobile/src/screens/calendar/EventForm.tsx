@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
-import { useEffect, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -25,7 +25,7 @@ import { TELL_GROUP_LABEL, tellGroupHelp, tellGroupShown, tellGroupStartsOn } fr
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -66,6 +66,7 @@ import {
   withStart,
 } from "./eventFormRows";
 import { HeadCountFields } from "./HeadCountFields";
+import { LocationField } from "./LocationField";
 import { QuestionsSection } from "./QuestionsSection";
 import { SpotFields } from "./SpotFields";
 import { useTellSheet } from "./TellSheet";
@@ -121,6 +122,8 @@ const ERROR_KEYS: Partial<Record<keyof EventFormValues, keyof EventFormErrors>> 
   meetingUrl: "meeting_url",
 };
 
+/** The header, which the page scrolls under. */
+const HEADER_ROOM = MIN_TARGET + space.xxl * 2;
 const REMINDER_LABELS = Object.fromEntries(REMINDER_DAYS.map((days) => [String(days), reminderLabel(days)])) as Record<string, string>;
 
 /** Add event, or Edit event when `eventId` is given; `groupId` is the group the event belongs to. */
@@ -263,6 +266,8 @@ function EventFormBody({
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
+  const scroller = useRef<ScrollViewInstance>(null);
+  const detailsTop = useRef(0);
   const [failure, setFailure] = useState<string | null>(null);
   // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
   const [sent, setSent] = useState<SentFacts>([]);
@@ -520,7 +525,7 @@ function EventFormBody({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       {tellSheet.sheet}
-      <Screen>
+      <Screen scrollRef={scroller}>
         {editing ? null : (
           <Text variant="callout" color={colors.muted}>
             {`Posting to ${group.name}`}
@@ -531,7 +536,7 @@ function EventFormBody({
             {failure}
           </Text>
         ) : null}
-        <Card>
+        <Card onLayout={(event) => (detailsTop.current = event.nativeEvent.layout.y)}>
           <Field
             label="Title"
             value={values.title}
@@ -548,13 +553,13 @@ function EventFormBody({
             multiline
             testID="event-description"
           />
-          <Field
-            label="Location"
+          <LocationField
             value={values.location}
             onChangeText={(text) => set("location", text)}
             editable={!saving}
-            textContentType="fullStreetAddress"
-            testID="event-location"
+            page={scroller}
+            // Puts the field at the top of the page, so the list under it is above the keyboard.
+            onOpen={(top) => scroller.current?.scrollTo({ y: Math.max(0, detailsTop.current + top - HEADER_ROOM), animated: true })}
           />
         </Card>
 

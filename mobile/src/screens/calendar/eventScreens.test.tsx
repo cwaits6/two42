@@ -70,6 +70,8 @@ jest.mock("@/services", () => ({
     messagesEnabled: jest.fn(),
     checkTell: jest.fn(),
     actAndTell: jest.fn(),
+    suggestLocations: jest.fn(),
+    locationAddress: jest.fn(),
   },
 }));
 
@@ -186,6 +188,8 @@ beforeEach(() => {
   jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: true });
   jest.mocked(backend.checkTell).mockResolvedValue("ask");
   jest.mocked(backend.actAndTell).mockResolvedValue({ ok: true, missed: false });
+  jest.mocked(backend.suggestLocations).mockResolvedValue([]);
+  jest.mocked(backend.locationAddress).mockResolvedValue(null);
 });
 
 describe("Add event", () => {
@@ -1342,5 +1346,90 @@ describe("Show me as a host", () => {
     expect(sheet.mock.calls[1][0].message).toMatch(
       / Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
     );
+  });
+});
+
+describe("The Location field's suggestions", () => {
+  const OAK = { id: "p1", text: "200 Oak Street, Springfield, IL, USA", main: "200 Oak Street", secondary: "Springfield, IL, USA" };
+  const FULL = "200 Oak St, Springfield, IL 62701, USA";
+  const suggest = jest.mocked(backend.suggestLocations);
+  /** Types, then waits past the pause after the last keystroke. */
+  async function typeLocation(text: string) {
+    await fireEvent.changeText(screen.getByTestId("event-location"), text);
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
+  }
+  const save = async () => {
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await act(async () => {});
+  };
+  beforeEach(() => {
+    suggest.mockResolvedValue([OAK]);
+    jest.mocked(backend.locationAddress).mockResolvedValue(FULL);
+    jest.mocked(backend.checkTell).mockResolvedValue("nobody");
+  });
+
+  it("show on Add event from 3 characters, with the Google Maps credit", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await typeLocation("20");
+    expect(suggest).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("location-suggestions")).toBeNull();
+    await typeLocation("200");
+    expect(screen.getByText("200 Oak Street")).toBeTruthy();
+    expect(screen.getByText("Springfield, IL, USA")).toBeTruthy();
+    expect(screen.getByText("Google Maps")).toBeTruthy();
+  });
+
+  it("save what was typed when nothing is chosen", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await typeLocation("Room 242");
+    expect(screen.getByTestId("location-suggestions")).toBeTruthy();
+    await save();
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ location: "Room 242" }), [], expect.any(Boolean));
+  });
+
+  it("save the chosen address on Add event", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await typeLocation("200 Oak");
+    await fireEvent.press(screen.getByText("200 Oak Street"));
+    expect(screen.queryByTestId("location-suggestions")).toBeNull();
+    expect(screen.getByTestId("event-location").props.value).toBe(FULL);
+    await save();
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ location: FULL }), [], expect.any(Boolean));
+  });
+
+  it("show on Edit event, and the chosen address is what saves", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    await open(leader, { groupId: "g1", eventId: "e1", occurrence: null });
+    await typeLocation("200 Oak");
+    await fireEvent.press(screen.getByText("200 Oak Street"));
+    await save();
+    expect(backend.saveEvent).toHaveBeenCalledWith(viewer, "g1", "e1", expect.objectContaining({ location: FULL }));
+  });
+
+  it("show on This date only, and the chosen address saves for that date", async () => {
+    chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await typeLocation("200 Oak");
+    await fireEvent.press(screen.getByText("200 Oak Street"));
+    await save();
+    expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, "s1", "2027-03-17", expect.objectContaining({ location: FULL }));
+  });
+
+  it.each([
+    ["is down", () => Promise.reject(new Error("offline"))],
+    ["never answers", () => new Promise<never>(() => {})],
+  ])("leave a plain field that still saves when the service %s", async (_name, answer) => {
+    suggest.mockImplementation(answer);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await typeLocation("12 Elm Street");
+    expect(screen.queryByTestId("location-suggestions")).toBeNull();
+    await save();
+    expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ location: "12 Elm Street" }), [], expect.any(Boolean));
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("event-save-failure")).toBeNull();
   });
 });

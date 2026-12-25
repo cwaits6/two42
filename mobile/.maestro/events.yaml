@@ -1,7 +1,8 @@
 # Signs in to the demo build as EMAIL and takes a screenshot of Calendar and an
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
 # button and no event actions. A leader and the church admin lead the group
-# the app opens on, so they add an event, with Tell the group on as it starts, edit its title from the event's
+# the app opens on, so they add an event, with Tell the group on as it starts,
+# choose its location from the suggested addresses, edit its title from the event's
 # menu, add a co-host there and remove them, turn Show me as a host off, so the
 # event's page has no Hosted by, keep who's coming from the group,
 # which a host still sees in full, choose when to be told about its answers, and
@@ -53,6 +54,23 @@ appId: app.two42.mobile
           visible: "Posting to .*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-add-event
+      # The demo suggests addresses for "200 Oak" and for nothing else.
+      - tapOn:
+          id: "event-location"
+      - inputText: "200 Oak"
+      - extendedWaitUntil:
+          visible: "Google Maps"
+          timeout: 15000
+      # VoiceOver reads a suggestion's two lines as one, and so does the flow.
+      - assertVisible: "200 Oak Street.*Springfield, IL, USA"
+      - takeScreenshot: ${SHOT}-2-add-event-suggestions
+      - tapOn: "200 Oak Street.*Springfield, IL, USA"
+      - extendedWaitUntil:
+          visible: "200 Oak St, Springfield, IL 62701, USA"
+          timeout: 15000
+      - assertNotVisible: "Google Maps"
+      - takeScreenshot: ${SHOT}-2-add-event-location
+      - hideKeyboard
       - scrollUntilVisible:
           element:
             id: "event-ask-head-counts"
