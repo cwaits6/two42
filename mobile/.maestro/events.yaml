@@ -2,7 +2,8 @@
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
 # button and no event actions. A leader and the church admin lead the group
 # the app opens on, so they add an event, with Tell the group on as it starts, edit its title from the event's
-# menu, add a co-host there and remove them, keep who's coming from the group,
+# menu, add a co-host there and remove them, turn Show me as a host off, so the
+# event's page has no Hosted by, keep who's coming from the group,
 # which a host still sees in full, choose when to be told about its answers, and
 # delete the event again, with a screenshot of the form, the menu, the co-hosts,
 # the choice and the delete confirmation. A member has no such choice.
@@ -129,7 +130,6 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
-          centerElement: true
       - tapOn:
           id: "add-co-host"
       - scrollUntilVisible:
@@ -155,6 +155,17 @@ appId: app.two42.mobile
           timeout: 10000
       - scrollUntilVisible:
           element:
+            id: "event-show-as-host"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Show me as a host"
+      - takeScreenshot: ${SHOT}-5c-show-as-host
+      - tapOn:
+          id: "event-show-as-host"
+      - scrollUntilVisible:
+          element:
             id: "event-show-attendees"
           direction: UP
           timeout: 60000
@@ -176,6 +187,7 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - assertVisible: "Tell me about answers"
+      - assertNotVisible: "Hosted by"
       - assertVisible:
           text: "Once a day"
           selected: true

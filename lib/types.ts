@@ -185,6 +185,8 @@ export interface Event {
   /** Past it, nobody but a host gives a new Going or Maybe; null for none, and on a repeating event. */
   reply_by: string | null;
   created_by: string | null;
+  /** Whether "Hosted by" names the person who made the event. A moved date follows its series: its own value is never read. */
+  show_maker_as_host: boolean;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)
   recurrence_frequency: "daily" | "weekly" | "monthly" | "yearly" | null;

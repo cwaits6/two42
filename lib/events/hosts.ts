@@ -44,7 +44,7 @@ export async function getEventHosts(
   const read = supabase
     .from("events")
     .select(
-      `created_by, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
+      `created_by, show_maker_as_host, maker:profiles!events_created_by_fkey(${HOST_COLUMNS}), event_hosts(profile_id, person:profiles!event_hosts_profile_fkey(${HOST_COLUMNS}))`,
     )
     .eq("id", eventRootId(event))
     .eq("group_id", group.id)
@@ -60,6 +60,7 @@ export async function getEventHosts(
   // The to-one embeds read as arrays in the inferred type.
   const row = data as unknown as {
     created_by: string | null;
+    show_maker_as_host: boolean;
     maker: HostPerson | null;
     event_hosts: { profile_id: string; person: HostPerson | null }[];
   };
@@ -70,5 +71,8 @@ export async function getEventHosts(
   ];
   const photos = await mintSignedUrls(hosts.map((h) => h.person?.avatar_url));
   const signed = hosts.map((h, i) => ({ ...h, person: h.person && { ...h.person, avatar_url: photos[i] } }));
-  return row.created_by ? { maker: signed[0], coHosts: signed.slice(1) } : { maker: null, coHosts: signed };
+  const makerShown = row.show_maker_as_host;
+  return row.created_by
+    ? { maker: signed[0], makerShown, coHosts: signed.slice(1) }
+    : { maker: null, makerShown, coHosts: signed };
 }

@@ -40,6 +40,8 @@ export type EventFormValues = {
   rsvp: boolean;
   /** The group sees who's coming, not only how many. */
   showAttendees: boolean;
+  /** "Hosted by" names the person who made the event; only theirs to change. */
+  showAsHost: boolean;
   repeats: boolean;
   frequency: RecurrenceFrequency;
   endMode: RecurrenceEndMode;
@@ -84,6 +86,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     end: addHour(start),
     rsvp: true,
     showAttendees: true,
+    showAsHost: true,
     repeats: false,
     frequency: "weekly",
     endMode: "never",
@@ -143,6 +146,7 @@ export function editEventValues(
     end: isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start),
     rsvp: event.is_rsvp_enabled ?? true,
     showAttendees: event.show_attendee_list,
+    showAsHost: event.show_maker_as_host ?? true,
     repeats: !!event.recurrence_frequency,
     frequency: event.recurrence_frequency ?? "weekly",
     endMode: event.recurrence_end_mode ?? "never",
@@ -256,6 +260,7 @@ export type EventInsert = {
   calendar_id: string;
   is_rsvp_enabled: boolean;
   show_attendee_list: boolean;
+  show_maker_as_host?: boolean;
   created_by: string;
   recurrence_frequency: RecurrenceFrequency | null;
   recurrence_interval: 1;
@@ -297,6 +302,7 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
     group_id: groupId,
     is_rsvp_enabled: values.rsvp,
     show_attendee_list: values.showAttendees,
+    show_maker_as_host: values.showAsHost,
     recurrence_frequency: repeats ? values.frequency : null,
     recurrence_interval: 1,
     recurrence_end_mode: repeats ? values.endMode : null,
@@ -334,7 +340,9 @@ const locationChange = (event: Pick<Event, "location">, values: EventFormValues)
  * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
  * its first date and its length. What calendar apps get is saved only once the leader changed it,
  * and a moved date follows its series for that, who sees who's coming, the reminder, the online
- * meeting, the head counts, the spot limit and food needs.
+ * meeting, the head counts, the spot limit and food needs. Whether the maker shows as a host is
+ * saved only by the maker, whose loaded choice is `shownAsHost`, and only once they changed it or,
+ * with `hostSent`, once a failed save sent it: that save may have landed.
  */
 export function eventUpdate(
   event: EditedFrom["event"],
@@ -344,6 +352,8 @@ export function eventUpdate(
   sharingTouched: boolean,
   seriesStart: string | null = null,
   messagesOn = false,
+  shownAsHost: boolean | null = null,
+  hostSent = false,
 ): EventUpdate {
   const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
   // An event with no end shows a suggested one, which counts once the start or the end is changed.
@@ -370,6 +380,7 @@ export function eventUpdate(
           ...chatColumn(values.chat, chatForm(values, { messagesOn, repeats: isSeries(event), oneDate: false })),
           ...spotColumns(values.spots, editSpotForm(values, { event, loaded, zone, seriesStart })),
           ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
+          ...(shownAsHost !== null && (hostSent || values.showAsHost !== shownAsHost) ? { show_maker_as_host: values.showAsHost } : {}),
         }),
   };
 }
@@ -461,9 +472,9 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
   !!event.recurrence_frequency && !event.series_id;
 
 /**
- * What changes for this date only would leave behind: who sees who's coming, online meeting,
- * reminder, calendar subscriptions, head counts, spot limit, questions and food needs are saved
- * only for every date.
+ * What changes for this date only would leave behind: who sees who's coming, whether the maker shows
+ * as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions and
+ * food needs are saved only for every date.
  */
 export function everyDateOnlyChanges(
   event: EditableEvent,
@@ -479,6 +490,7 @@ export function everyDateOnlyChanges(
     values.leadMinutes !== initial.leadMinutes ||
     values.reminderDays !== initial.reminderDays ||
     values.showAttendees !== initial.showAttendees ||
+    values.showAsHost !== initial.showAsHost ||
     JSON.stringify(values.headCounts) !== JSON.stringify(initial.headCounts) ||
     values.foodNeeds !== initial.foodNeeds ||
     values.spots.limit !== initial.spots.limit ||
@@ -486,3 +498,7 @@ export function everyDateOnlyChanges(
     sharingTouched
   );
 }
+
+/** What the "Repeating event" choice says is left behind; `hasSwitch` is the person who made the event. */
+export const everyDateOnlyLine = (hasSwitch: boolean) =>
+  `Changes to who can see who’s coming, ${hasSwitch ? "whether you show as a host, " : ""}online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.`;

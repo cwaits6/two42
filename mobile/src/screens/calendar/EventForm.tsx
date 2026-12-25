@@ -11,7 +11,7 @@ import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
-import { WHOLE_EVENT_LINE } from "@/shared/coHosts";
+import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
 import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
@@ -50,6 +50,7 @@ import {
   END_MODE_LABELS,
   eventUpdate,
   everyDateOnlyChanges,
+  everyDateOnlyLine,
   hasErrors,
   isSeries,
   loadedTimes,
@@ -265,6 +266,8 @@ function EventFormBody({
   const [failure, setFailure] = useState<string | null>(null);
   // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
   const [sent, setSent] = useState<SentFacts>([]);
+  // The same for the maker's choice of whether they show as a host.
+  const [hostSent, setHostSent] = useState(false);
   const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
@@ -279,6 +282,8 @@ function EventFormBody({
   const series = !!event && isSeries(event);
   const moved = !!event?.series_id;
   const repeating = editing ? series : values.repeats;
+  // Only the person who made the event chooses whether they show as a host, and on the whole event.
+  const hasHostSwitch = event ? !moved && !!event.created_by && event.created_by === viewer.userId : true;
   const chatOffered = chatShown(chatForm(values, { messagesOn, repeats: repeating, oneDate: moved }));
   const chatOn = values.chat && values.showAttendees;
   const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => {
@@ -400,6 +405,12 @@ function EventFormBody({
     );
   }
 
+  /** Keeps what a failed save sent, so the next save sends it again. */
+  function holdSent(ok: boolean, change: EventUpdate) {
+    setSent((held) => (ok ? [] : sentFacts(held, change)));
+    setHostSent((held) => !ok && (held || "show_maker_as_host" in change));
+  }
+
   /** Saves a checked form, first asking whether to tell people when it moves the event or its place and there is someone to tell. */
   async function submit(plan: Plan) {
     if (!event) return;
@@ -410,7 +421,7 @@ function EventFormBody({
     if (!(sent.length > 0 || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
       const refusal = plan.asksQuestions ? await saveQuestions() : null;
       const result = refusal ?? (await plan.silently(change));
-      if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
+      if (!refusal) holdSent(result.ok, change);
       await finish(result);
       return;
     }
@@ -427,7 +438,7 @@ function EventFormBody({
         const failed = failureMessage(plan.failed);
         const refusal = plan.asksQuestions ? await saveQuestions() : null;
         const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
-        if (!refusal) setSent((held) => (result.ok ? [] : sentFacts(held, change)));
+        if (!refusal) holdSent(result.ok, change);
         // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
         if (!result.ok) return result.message === failed && !(refusal && refusal.stale) ? { failure: failed } : { after: () => setFailure(result.message) };
         if (!("missed" in result && result.missed)) return { after: close };
@@ -443,7 +454,8 @@ function EventFormBody({
     setErrors(found);
     const emptyFields = checkQuestions();
     if (hasErrors(found) || emptyFields) return;
-    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn);
+    const shownAsHost = hasHostSwitch ? initial.showAsHost : null;
+    const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn, shownAsHost, hostSent);
     await submit({
       date: null,
       before: event,
@@ -474,9 +486,7 @@ function EventFormBody({
     const found = editEventErrors(values, null);
     setErrors(found);
     if (hasErrors(found)) return;
-    const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
-      ? " Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date."
-      : "";
+    const left = everyDateOnlyChanges(event, values, initial, sharingTouched) ? ` ${everyDateOnlyLine(hasHostSwitch)}` : "";
     showActionSheet(
       {
         title: "Repeating event",
@@ -665,6 +675,20 @@ function EventFormBody({
           )
         ) : null}
 
+        {hasHostSwitch ? (
+          <Card>
+            <View style={styles.showAttendees}>
+              <SwitchRow
+                label={SHOW_AS_HOST_LABEL}
+                detail={SHOW_AS_HOST_HELP}
+                value={values.showAsHost}
+                onChange={(on) => set("showAsHost", on)}
+                disabled={saving}
+                testID="event-show-as-host"
+              />
+            </View>
+          </Card>
+        ) : null}
         {/* Kept on the series, so the form for a moved date only says where to find them. */}
         {event && !moved ? (
           <CoHosts

@@ -50,7 +50,7 @@ function read({ on = plain, mine, theirs, questions = [] }: Options = {}): Event
     household: [person("chloe", "Chloe", theirs), person("me", "Henry", mine)],
     details: { asks: { questions, foodNeeds: false }, own: NO_DETAILS, prefill: null, host: null, writers: [] },
   };
-  return { event: on, groupName: "Group A", replies, hosts: { maker: null, coHosts: [] }, access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false };
+  return { event: on, groupName: "Group A", replies, hosts: { maker: null, makerShown: true, coHosts: [] }, access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false };
 }
 
 /** A link as the screen holds it: `take` answers true once. */

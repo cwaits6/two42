@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -8,7 +8,7 @@ sources:
   - "components/events/NewEventForm.tsx"
   - "components/events/TellGroupField.tsx"
   - "lib/events/tellGroup.ts"
-  - "supabase/migrations/20270101050000_event_invitations.sql"
+  - "supabase/migrations/20270101060000_event_invitations.sql"
   - "components/events/CancelActionDialog.tsx"
   - "components/events/CancelledEventsDialog.tsx"
   - "components/events/TellPeople.tsx"
@@ -28,6 +28,7 @@ sources:
   - "components/events/EventTimeFields.tsx"
   - "components/events/ReminderField.tsx"
   - "components/events/ShowAttendeesField.tsx"
+  - "components/events/ShowAsHostField.tsx"
   - "components/events/EventChatField.tsx"
   - "components/events/MeetingFieldsSection.tsx"
   - "components/events/CalendarSharingFields.tsx"
@@ -97,10 +98,11 @@ Every event time is entered and shown in the church's time zone, set by a church
 2. Enter a **Title**, and if you like a **Description** and a **Location**.
 3. Set the **Start time** and, if you like, the **End time**.
 4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts). To ask about meals, supplies or allergies, see [Ask questions](#ask-questions). To take only so many people, or to stop replies before the event, see [Limit spots](#limit-spots) and [Set a date to reply by](#set-a-date-to-reply-by). To let the people coming talk to each other, see [Give an event a chat](#give-an-event-a-chat).
-5. Choose when to **Send a reminder**. See [Set a reminder](#set-a-reminder).
-6. Fill in the optional sections below if you need them.
-7. Choose whether to **Tell the group**. See [Tell the group about a new event](#tell-the-group-about-a-new-event).
-8. Choose **Save event**.
+5. Leave **Show me as a host** on to be named under **Hosted by** on the event's page, or turn it off. It is on for a new event, and shows whether **Ask for RSVPs** is on or off. See [Show me as a host](#show-me-as-a-host).
+6. Choose when to **Send a reminder**. See [Set a reminder](#set-a-reminder).
+7. Fill in the optional sections below if you need them.
+8. Choose whether to **Tell the group**. See [Tell the group about a new event](#tell-the-group-about-a-new-event).
+9. Choose **Save event**.
 
 Fields marked \* are required: **Title** and **Start time**. Editing an event asks for the same two.
 
@@ -235,7 +237,9 @@ Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-funct
 2. For a repeating event opened from one of its dates, choose whether to save the changes for **This date only** or **Every date**.
 3. Choose **Save changes**. If you changed the start, the end or the location, two42 asks "Tell people about this change?". See [Tell people about a change](#tell-people-about-a-change).
 
-A time changed for **Every date** applies to every date, so the event keeps its first date. A new day or time for **This date only** applies to that date alone: the other dates keep theirs, and the answers people gave for the date stay with it. A date saved for **This date only** has no **Let the group see who's coming**, head count settings, **Limit spots**, **Questions**, **Ask about food needs**, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of **Let the group see who's coming**, the head count settings, the spot limit and the questions, the form says "Co-hosts and other event settings are set on the whole event."
+A time changed for **Every date** applies to every date, so the event keeps its first date. A new day or time for **This date only** applies to that date alone: the other dates keep theirs, and the answers people gave for the date stay with it. A date saved for **This date only** has no **Let the group see who's coming**, head count settings, **Limit spots**, **Questions**, **Ask about food needs**, **Online meeting**, **Send a reminder** or **Calendar subscriptions** fields of its own: it uses the repeating event's. In place of **Let the group see who's coming**, the head count settings, the spot limit, the questions and **Show me as a host**, the form says "Co-hosts and other event settings are set on the whole event."
+
+The person who made the event also has **Show me as a host** on this form, directly above **Co-hosts**. It saves with **Save changes**, for **Every date** only. See [Show me as a host](#show-me-as-a-host).
 
 ### Move an event to another day
 
@@ -369,7 +373,7 @@ The people a message was sent to read it on the event's page under **Messages fr
 
 ## Co-hosts
 
-A co-host is a member of the group who shares the work of one event. The event's page names its hosts under **Hosted by**. Someone who hides their details from the directory can be chosen, and is named there like anyone else.
+A co-host is a member of the group who shares the work of one event. The event's page names its hosts under **Hosted by**: the person who made the event first, unless they [chose not to show](#show-me-as-a-host), then each co-host. Someone who hides their details from the directory can be chosen, and is named there like anyone else.
 
 To add a co-host:
 
@@ -386,6 +390,19 @@ To remove a co-host, tap the **x** next to their name. They can't edit the event
 - A co-host sees the list of co-hosts but can't change it.
 - A co-host who leaves the group stops being a co-host, and isn't one again if they come back.
 - A co-host without an account who is [linked to an account](/docs/administer/groups#turn-a-member-without-an-account-into-an-account) stays a co-host through that account, in the same place under **Hosted by**. If the account was already a co-host, it keeps its own place. No email or notification is sent about it.
+
+### Show me as a host
+
+**Hosted by** names the person who made the event first. That person can leave their own name out with **Show me as a host**, on the form for a new event and on **Edit event**. Under it the form says "Turn this off to leave your name out of Hosted by. You can still edit the event and see every answer."
+
+- It is on for a new event. An event made before the switch existed keeps naming the person who made it.
+- Only the person who made the event sees the switch and can change it. Leaders, members with **Manage calendar** and co-hosts see no switch, and a save of theirs leaves it as it was.
+- With it off, **Hosted by** names only the co-hosts, in the same order as before. If the event has no co-host, **Hosted by** doesn't show. Example: the person who entered a weekly class turns it off and adds the teacher as a co-host, and **Hosted by** names only the teacher.
+- Turn it on again and you are named first.
+- It changes only **Hosted by**. You can still edit, cancel, restore and delete the event, see every answer, choose co-hosts and use every host tool. Your own answer still shows under **Who's coming**, and your name still shows on a message or a note you send. Your name also stays out of the **Add co-host** list.
+- It saves with the rest of the form, at any time you can use **Edit event**, and nobody is told.
+- A repeating event has one setting for all its dates, a date saved for **This date only** included. The form shows the switch for **Every date**, and not for **This date only** or for a date already saved on its own.
+- If you leave the group, the setting stays as you left it.
 
 ## Cancel an event
 
@@ -439,5 +456,6 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
+- **Show me as a host** is on **Add event** and, for the person who made the event, on the edit form directly above **Co-hosts**, with the same words under it. The form opened from a date of a repeating event shows it. Choose **Every date** to save a change to it; **This date only** leaves it as it was, and the **Repeating event** question says so. A date already saved on its own doesn't show it. See [Show me as a host](#show-me-as-a-host).
 
 Members get the same reminders whichever one the change was made in. A leader also sets the group's **Event reminders** and **Calendar subscriptions** in the app, in **Group settings** › **Details**. See [iPhone app](/docs/run/iphone-app#add-edit-and-delete-events).

@@ -38,6 +38,7 @@ import { chatColumn, chatShown } from "@/lib/events/chat";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import { TellGroupField } from "@/components/events/TellGroupField";
 import { tellGroupHelp, tellGroupShown, tellGroupStartsOn } from "@/lib/events/tellGroup";
+import { ShowAsHostField } from "@/components/events/ShowAsHostField";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
 import { nextWholeHour } from "@/components/events/eventTimes";
@@ -122,6 +123,7 @@ export function NewEventForm({
   const [loading, setLoading] = useState(false);
   const [isRsvpEnabled, setIsRsvpEnabled] = useState(true);
   const [showAttendees, setShowAttendees] = useState(true);
+  const [showAsHost, setShowAsHost] = useState(true);
   const [chatOn, setChatOn] = useState(false);
   const [headCounts, setHeadCounts] = useState(NO_HEAD_COUNT_SETTINGS);
   const [spots, setSpots] = useState(NO_SPOT_DRAFT);
@@ -262,6 +264,8 @@ export function NewEventForm({
       ...spotColumns(spots, spotForm),
       ask_food_needs: asksFoodNeeds,
       created_by: user?.id,
+      // Sent on or off, so adding again after a lost reply stores the latest choice.
+      ...(user?.id ? { show_maker_as_host: showAsHost } : {}),
       recurrence_frequency: isRecurring ? recurrenceFrequency : null,
       recurrence_interval: 1,
       recurrence_end_mode: isRecurring ? recurrenceEndMode : null,
@@ -390,6 +394,7 @@ export function NewEventForm({
                 errors={emptyQuestions}
               />
             )}
+            <ShowAsHostField checked={showAsHost} onChange={setShowAsHost} />
 
             <ReminderField
               value={reminderDays}

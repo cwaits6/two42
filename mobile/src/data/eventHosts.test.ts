@@ -14,12 +14,14 @@ beforeEach(() => {
 describe("an event's hosts", () => {
   it("are read inside the church and the group, keeping someone whose profile can't be read", async () => {
     const { client, queries } = recordingClient({
-      events: ok({ created_by: "u1", maker: null, event_hosts: [{ profile_id: "u2", person: person("u2", "Seedly") }] }),
+      events: ok({ created_by: "u1", show_maker_as_host: true, maker: null, event_hosts: [{ profile_id: "u2", person: person("u2", "Seedly") }] }),
     });
     expect(await createSupabaseEventHosts(client).eventHosts(viewer, "g1", "s1")).toEqual({
       maker: { id: "u1", person: null },
+      makerShown: true,
       coHosts: [{ id: "u2", person: person("u2", "Seedly") }],
     });
+    expect(queries.events[0][0][1]).toMatch(/^created_by, show_maker_as_host, maker:/);
     expect(queries.events[0]).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "group_id", "g1"], ["eq", "id", "s1"]]));
   });
 
@@ -31,6 +33,15 @@ describe("an event's hosts", () => {
     expect(await createSupabaseEventHosts(client).eventHosts(viewer, "g1", "s1")).toMatchObject({
       maker: { id: "h1", person: { first_name: "Ruth", avatar_url: "stored/h1.jpg" } },
       coHosts: [{ id: "h2", person: { first_name: "Rita" } }],
+    });
+  });
+
+  it("say when the maker chose not to show, and keep who the maker is", async () => {
+    const { client } = recordingClient({ events: ok({ created_by: "u1", show_maker_as_host: false, maker: person("u1", "Seedly"), event_hosts: [] }) });
+    expect(await createSupabaseEventHosts(client).eventHosts(viewer, "g1", "s1")).toEqual({
+      maker: { id: "u1", person: person("u1", "Seedly") },
+      makerShown: false,
+      coHosts: [],
     });
   });
 

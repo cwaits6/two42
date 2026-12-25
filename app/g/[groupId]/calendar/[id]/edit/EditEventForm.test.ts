@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHOW_ATTENDEES_LABEL } from "@/lib/events/attendees";
-import { WHOLE_EVENT_LINE } from "@/lib/events/coHosts";
+import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE } from "@/lib/events/coHosts";
 import type { EventQuestion } from "@/lib/events/questions";
 import type { Event } from "@/lib/types";
 
@@ -30,6 +30,8 @@ let order: string[] = [];
 let search = new URLSearchParams();
 type SectionProps = { coHosts: { id: string }[] | null; canChange: boolean; onChange: (change: (held: { id: string }[]) => { id: string }[]) => void };
 let section: SectionProps | null = null;
+/** The viewer's own setting when they made the event; null for anyone else. */
+let showAsHost: boolean | null = null;
 
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
@@ -145,6 +147,7 @@ beforeEach(() => {
   stored = null;
   landed = [{ id: "e1" }];
   search = new URLSearchParams();
+  showAsHost = null;
 });
 
 afterEach(() => {
@@ -173,6 +176,7 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
           groupSharing: { joinDetails: false, notes: true, location: true },
           groupRemindersOff: false,
           coHosts,
+          showAsHost,
           questions,
           canDelete,
           cancelChoices: { eventId: shown.series_id ?? shown.id, date: "2026-11-05", dateLabel: "Thursday, November 5", targets },
@@ -190,6 +194,18 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
 
 const pickScope = (container: HTMLElement, scope: "This date only" | "Every date") =>
   act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === scope)!.click());
+
+describe("EditEventForm show me as a host", () => {
+  it("leaves a choice made elsewhere alone when a refresh brings it in", async () => {
+    showAsHost = true;
+    const { submit, render } = await mount();
+    showAsHost = false;
+    await render([]);
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
+  });
+});
 
 describe("EditEventForm chat", () => {
   const ASKS = { ...event, is_rsvp_enabled: true, show_attendee_list: true, chat_enabled: true } as Event;
@@ -1060,5 +1076,107 @@ describe("EditEventForm on an event that is or can be cancelled", () => {
     stored = null;
     await submit();
     expect(said).toHaveBeenLastCalledWith("Couldn't save the event. Try again.");
+  });
+});
+
+describe("EditEventForm Show me as a host", () => {
+  const field = (container: HTMLElement) => container.querySelector<HTMLElement>('[aria-describedby="show_maker_as_host-help"]');
+  const repeating = { ...event, recurrence_frequency: "weekly", recurrence_interval: 1, recurrence_end_mode: "never" } as Event;
+
+  it("shows the maker their choice with its help text, directly above Co-hosts, with RSVPs on or off", async () => {
+    showAsHost = true;
+    const { container } = await mount();
+    expect(field(container)!.getAttribute("role")).toBe("switch");
+    expect(field(container)!.getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain(SHOW_AS_HOST_LABEL);
+    expect(container.textContent).toContain(SHOW_AS_HOST_HELP);
+    const coHosts = [...container.querySelectorAll("h2")].find((h) => h.textContent === "Co-hosts")!;
+    expect(coHosts.previousElementSibling!.contains(field(container))).toBe(true);
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    expect(field(container)).not.toBeNull();
+  });
+
+  it("starts off for a maker who chose not to show", async () => {
+    showAsHost = false;
+    const { container } = await mount();
+    expect(field(container)!.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shows no switch and no line about it to anyone else, and their save leaves the setting out", async () => {
+    const { container, submit } = await mount();
+    expect(field(container)).toBeNull();
+    expect(container.textContent).not.toContain(SHOW_AS_HOST_LABEL);
+    expect(container.textContent).not.toContain("Hosted by");
+    await submit();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
+  });
+
+  it("saves the choice only when the maker changed it", async () => {
+    showAsHost = true;
+    const { container, submit } = await mount();
+    await submit();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
+    await act(async () => field(container)!.click());
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[1][0]).not.toHaveProperty("show_maker_as_host");
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[2][0]).toMatchObject({ show_maker_as_host: false });
+  });
+
+  it("sends the switch as it stands on every save after one that carried it failed, since that one may have landed", async () => {
+    showAsHost = true;
+    const { container, submit } = await mount();
+    await act(async () => field(container)!.click());
+    writeError = { code: "XX000" };
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ show_maker_as_host: false });
+    writeError = null;
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[1][0]).toMatchObject({ show_maker_as_host: true });
+  });
+
+  it("turns it on again for a maker who had it off", async () => {
+    showAsHost = false;
+    const { container, submit } = await mount();
+    await act(async () => field(container)!.click());
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({ show_maker_as_host: true });
+  });
+
+  it("saves it with a change people are told about", async () => {
+    showAsHost = true;
+    checkTell.mockResolvedValue("ask");
+    const { container, submit } = await mount();
+    await act(async () => field(container)!.click());
+    await act(async () => type(container.querySelector<HTMLInputElement>("#start_time")!, "2026-11-06T12:00"));
+    await submit();
+    expect(checkTell.mock.calls[0][1].change).toMatchObject({ show_maker_as_host: false });
+  });
+
+  it("shows for Every date, and gives way to the whole-event line for This date only, which saves none", async () => {
+    showAsHost = true;
+    search = new URLSearchParams({ occurrence: "2026-11-12T18:00:00.000Z" });
+    const { container, submit } = await mount(repeating);
+    expect(field(container)).not.toBeNull();
+    expect(container.textContent).not.toContain(WHOLE_EVENT_LINE);
+    await act(async () => field(container)!.click());
+    await pickScope(container, "This date only");
+    expect(field(container)).toBeNull();
+    expect(container.textContent).toContain(WHOLE_EVENT_LINE);
+    await submit();
+    expect(update).not.toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledOnce();
+    expect(insert.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
+  });
+
+  it("gives way to the whole-event line on a moved date, which saves none", async () => {
+    const { container, submit } = await mount(moved);
+    expect(field(container)).toBeNull();
+    expect(container.textContent).toContain(WHOLE_EVENT_LINE);
+    await submit();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
   });
 });

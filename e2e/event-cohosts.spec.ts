@@ -8,6 +8,7 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 // own, and a one-off with no maker on record. Zoe leads the group; Isaac
 // becomes the weekly event's co-host and stops being one. Nora Newell, a member
 // without an account, then co-hosts it until she is linked to Isaac's account.
+// Leo then chooses not to show as a host, and Zoe adds an event with that off.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
@@ -16,12 +17,15 @@ const HOSTED = "e5420000-0000-0000-0000-000000000001";
 const UNHOSTED = "e5420000-0000-0000-0000-000000000002";
 const NORA_ID = "b0000000-0000-0000-0000-0000000000f7";
 const NORA = "Nora Newell";
+const ADDED_TITLE = "Trail walk";
+const SHOW_AS_HOST = "Show me as a host";
 const TOKEN = "e3".repeat(32);
 const PHONE = { width: 390, height: 844 };
 const { householdPrimary, leadsB, oneGroup, twoGroups } = PERSONAS;
 
 const CLEAR_SQL = `
-  delete from public.events where id in ('${HOSTED}', '${UNHOSTED}') or series_id = '${HOSTED}';
+  delete from public.events where id in ('${HOSTED}', '${UNHOSTED}') or series_id = '${HOSTED}'
+    or (group_id = '${GROUP_B}' and title = '${ADDED_TITLE}');
   delete from public.member_without_account_adds where id = '${NORA_ID}';
   delete from auth.users where id = '${NORA_ID}';
 `;
@@ -304,5 +308,136 @@ test.describe("an account a co-host without an account is linked to", () => {
     await page.getByLabel("Title").fill("Porch dinner");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("heading", { name: "Porch dinner" })).toBeVisible();
+  });
+});
+
+const hostSwitch = (page: Page) => page.getByRole("switch", { name: SHOW_AS_HOST });
+/** The Going list under "Who's coming". */
+const going = (page: Page) => page.getByRole("list", { name: /^Going/ });
+const hostedBy = (page: Page) => page.getByRole("heading", { name: "Hosted by" });
+/** The date the co-host saved on its own. */
+const dateSavedAlone = () => sql(`select id from public.events where series_id = '${HOSTED}' and title = 'Porch breakfast'`);
+const makerShown = () => sql(`select show_maker_as_host from public.events where id = '${HOSTED}'`);
+
+test.describe("the member who made the event and Show me as a host", () => {
+  test.use({ persona: "twoGroups" });
+
+  test("turns it off, and every date names only the co-host", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await expect(hostSwitch(page)).toBeChecked();
+    await expect(
+      page.getByText("Turn this off to leave your name out of Hosted by. You can still edit the event and see every answer."),
+    ).toBeVisible();
+    await hostSwitch(page).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("heading", { name: "Porch dinner" })).toBeVisible();
+    expect(makerShown()).toBe("f");
+
+    const third = `${eventUrl(HOSTED)}?occurrence=${encodeURIComponent(thirdDate())}`;
+    for (const url of [eventUrl(HOSTED), third, eventUrl(dateSavedAlone())]) {
+      await page.goto(url);
+      await expect(hostedBy(page)).toBeVisible();
+      expect(await hostNames(page)).toEqual([oneGroup.name]);
+    }
+  });
+
+  test("still edits and deletes the event and changes its co-hosts, and their own answer still shows", async ({ page }) => {
+    await page.goto(eventUrl(HOSTED));
+    await expect(editButton(page)).toBeVisible();
+    await page.getByRole("button", { name: "Going", exact: true }).click();
+    await expect(going(page).getByText(twoGroups.name)).toBeVisible();
+    expect(await hostNames(page)).toEqual([oneGroup.name]);
+
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await expect(hostSwitch(page)).not.toBeChecked();
+    await expect(page.getByRole("button", { name: "Delete event" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add co-host" })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Remove ${oneGroup.name}` })).toBeVisible();
+  });
+
+  test("has the switch for Every date and the whole-event line for This date only, which leaves it as it was", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit?occurrence=${encodeURIComponent(thirdDate())}`);
+    await expect(hostSwitch(page)).not.toBeChecked();
+    await hostSwitch(page).click();
+    await page.getByRole("combobox", { name: "Save changes for" }).click();
+    await page.getByRole("option", { name: "This date only" }).click();
+    await expect(hostSwitch(page)).toHaveCount(0);
+    await expect(page.getByText("Co-hosts and other event settings are set on the whole event.")).toBeVisible();
+    await page.getByLabel("Title").fill("Porch brunch");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForURL((url) => url.pathname === `/g/${GROUP_B}/calendar`);
+    expect(makerShown()).toBe("f");
+
+    await page.goto(`${eventUrl(dateSavedAlone())}/edit`);
+    await expect(page.getByText("Co-hosts and other event settings are set on the whole event.")).toBeVisible();
+    await expect(hostSwitch(page)).toHaveCount(0);
+  });
+});
+
+test.describe("the group's leader and the co-host, who did not make the event", () => {
+  for (const persona of ["leadsB", "oneGroup"] as const) {
+    test.describe(persona, () => {
+      test.use({ persona, viewport: PHONE });
+
+      test("has no switch, and a save of theirs leaves the maker out of Hosted by", async ({ page }) => {
+        await page.goto(`${eventUrl(HOSTED)}/edit`);
+        await expect(page.getByRole("heading", { name: "Co-hosts" })).toBeVisible();
+        await expect(hostSwitch(page)).toHaveCount(0);
+        await expect(page.getByText(SHOW_AS_HOST)).toHaveCount(0);
+        const title = persona === "leadsB" ? "Porch lunch" : "Porch tea";
+        await page.getByLabel("Title").fill(title);
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await expect(page.getByRole("heading", { name: title })).toBeVisible();
+        expect(await hostNames(page)).toEqual([oneGroup.name]);
+        expect(makerShown()).toBe("f");
+      });
+    });
+  }
+});
+
+test.describe("the member who made the event, at a phone's width", () => {
+  test.use({ persona: "twoGroups", viewport: PHONE });
+
+  test("turns it on again and is named first", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await hostSwitch(page).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(hostedBy(page)).toBeVisible();
+    expect(await hostNames(page)).toEqual([twoGroups.name, oneGroup.name]);
+  });
+
+  test("turns it off with no co-host left, and the event has no Hosted by", async ({ page }) => {
+    await page.goto(`${eventUrl(HOSTED)}/edit`);
+    await page.getByRole("button", { name: `Remove ${oneGroup.name}` }).click();
+    await expect(page.getByRole("button", { name: `Remove ${oneGroup.name}` })).toHaveCount(0);
+    await hostSwitch(page).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("heading", { name: "Porch tea" })).toBeVisible();
+    await expect(hostedBy(page)).toHaveCount(0);
+    await expect(going(page).getByText(twoGroups.name)).toBeVisible();
+    await expect(editButton(page)).toBeVisible();
+  });
+});
+
+test.describe("the group's leader adding an event", () => {
+  test.use({ persona: "leadsB" });
+
+  test("has the switch on, and an event added with it off has no Hosted by", async ({ page }) => {
+    await page.goto(`/g/${GROUP_B}/calendar/new`);
+    await expect(hostSwitch(page)).toBeChecked();
+    await page.getByLabel("Title").fill(ADDED_TITLE);
+    await hostSwitch(page).click();
+    await page.getByRole("button", { name: "Save event" }).click();
+    await expect(page.getByRole("heading", { name: ADDED_TITLE })).toBeVisible();
+    await expect(hostedBy(page)).toHaveCount(0);
+    await expect(editButton(page)).toBeVisible();
+  });
+
+  test("is named on one added with it on", async ({ page }) => {
+    await page.goto(`/g/${GROUP_B}/calendar/new`);
+    await page.getByLabel("Title").fill(ADDED_TITLE);
+    await page.getByRole("button", { name: "Save event" }).click();
+    await expect(page.getByRole("heading", { name: ADDED_TITLE })).toBeVisible();
+    expect(await hostNames(page)).toEqual([leadsB.name]);
   });
 });

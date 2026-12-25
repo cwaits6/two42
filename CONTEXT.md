@@ -147,7 +147,7 @@ One date of one table.
 _Avoid_: dinner, event, meeting, night (in copy)
 
 **Host**:
-For an event, anyone who can manage it: the group's leaders, members with Manage calendar, the person who made it and its co-hosts. They edit, cancel and restore it and see every answer. A co-host can't delete it. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
+For an event, anyone who can manage it: the group's leaders, members with Manage calendar, the person who made it and its co-hosts. They edit, cancel and restore it and see every answer. A co-host can't delete it. The person who made an event can choose not to show under "Hosted by", and is still its host. For a supper, the member whose home a table meets at. Hosting gives no rights beyond that event or supper; a host is not a leader.
 
 **Party**:
 One or two members who sign up together and are always seated together. Each person replies to each supper on their own.
