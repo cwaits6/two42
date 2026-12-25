@@ -437,7 +437,7 @@ describe("demo calendar", () => {
   it("gives a reply from the List back on the event's page and in the member's replies, and clears it", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
     const [group] = await backend.memberships(viewer);
-    const [first] = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.is_rsvp_enabled && !e.event_cancelled_at);
+    const [first] = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.title === "Weekly Group Meeting");
     expect(await backend.ownReplies(viewer)).toEqual([]);
 
     await backend.setReply(viewer, first, "maybe");
@@ -455,7 +455,7 @@ describe("demo calendar", () => {
   it("keeps one member's reply out of the next member's on the same phone", async () => {
     const { backend, viewer } = await signIn("henry.mockingham@example.test");
     const [group] = await backend.memberships(viewer);
-    const [first] = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.is_rsvp_enabled && !e.event_cancelled_at);
+    const [first] = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.title === "Weekly Group Meeting");
     await backend.setReply(viewer, first, "yes");
 
     await backend.auth.signInWithPassword({ email: "chloe.mockingham@example.test", password: SEED_PASSWORD });
