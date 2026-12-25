@@ -110,6 +110,36 @@ only web files. A push to such a pull request starts none until the label is
 added again; one that changes the app needs no label. It is not a required
 check.
 
+### Patches to native source
+
+`patch-package` applies the files in `patches/` after every `npm ci`. A patch
+that changes a package's iPhone source (Swift, Objective-C or C++) needs that
+package in `expo.autolinking.ios.buildFromSource` in `package.json`:
+
+```json
+"expo": { "autolinking": { "ios": { "buildFromSource": ["expo-contacts"] } } }
+```
+
+Without it the build links the ready-made framework the package ships, which
+was compiled without the patch, so the app carries none of the change and
+nothing else fails. Each entry is matched against the whole npm package name
+or pod name.
+
+`scripts/check-native-patches.js` fails the build when a patch is missed. It
+reads which files each patch changes and whether a target of the package's
+own pod in the generated `ios/Pods/Pods.xcodeproj` compiles them, so it needs
+the iOS project and runs after `pod install`:
+
+- on EAS, in `eas-build-post-install`, for an iPhone build;
+- in the workflow's simulator job, after "Generate the iOS project";
+- in `npm run ios:check` and `npm run ios:device`, after they generate the
+  project;
+- by hand, after `npx expo prebuild --platform ios`: `npm run patches:check`.
+
+A bare `npx expo run:ios` does not run it. `scripts/nativePatches.test.js`
+covers that on every pull request with no Mac: it fails when a patch changes a
+package's iPhone source and `buildFromSource` does not name the package.
+
 ### Which build a pull request gets
 
 The simulator job computes Expo's native fingerprint first: one hash of the
@@ -220,6 +250,12 @@ pr|prayer-leader|prayer.yaml|leader
 full|prayer-church-admin|prayer.yaml|admin
 ```
 
+A flow can leave something on the simulator outside the app, where Maestro
+cannot read it. Give it a script, `.maestro/checks/<flow>.sh`: `run-flow.sh`
+runs it with the simulator's UDID after the flow passes, and a failing script
+fails the flow. The script has the flow's name, and
+`.maestro/run-flow.test.sh` fails when it has no flow of that name.
+
 Check it with `.maestro/run-devices.sh --groups <group> --dry-run` and
 `.maestro/run-devices.test.sh`, then run it: `npm run ios:check -- <group>`.
 
@@ -275,6 +311,12 @@ nightly run too:
   read it: web pages, components, `lib/`, database files, tests and docs. The
   exceptions are `LICENSE` and `LICENSE-EXCEPTION.md`, which the app shows on
   its Open source licenses page and which add licenses.
+- The files that build a saved contact, `src/screens/contactFromPerson.ts` and
+  `src/screens/saveContact.ts`, add directory and contact-form. The
+  contact-form group saves a contact through the system's new-contact form,
+  and `.maestro/checks/contact-form.sh` then reads the birthday and the note
+  from the simulator's address book. A patch under `patches/` and
+  `package.json` run every group, so it runs for those too.
 - Tests, Markdown files and `scripts/` under `mobile/` add nothing.
 
 The `ios-screenshots` label on a pull request that changes only web files
@@ -497,8 +539,8 @@ npm run ios:device
 This builds with `EXPO_PUBLIC_APP_VARIANT=development` and installs "two42 Dev"
 on the iPhone plugged into the Mac. It has its own bundle ID, so it sits next
 to the TestFlight app instead of replacing it. Xcode signs it with your Apple
-developer team the first time. When the `ios` folder is missing or was
-generated for the other variant (by `npm run ios:check`, say), the
+developer team the first time. When the `ios` folder is missing, has no pods
+or was generated for the other variant (by `npm run ios:check`, say), the
 script regenerates it first, which adds a minute or two. Extra arguments go to
 `expo run:ios`, for example `npm run ios:device -- --configuration Release`.
 
@@ -946,6 +988,11 @@ npx expo-doctor
 Then read that SDK's changelog for breaking changes, rebuild the native
 modules under `modules/` and run their checks, and run
 `npm run ios:check -- all`.
+
+A bump of a patched package makes `patch-package` name its patch for the new
+version. Apply the patch to the new version and commit it under the new name;
+the check in "Patches to native source" reads what the patch changes, not its
+name, so it needs no change.
 
 The `ios` and `android` folders are generated for the SDK they were made with,
 so regenerate any that exist before the next local build:

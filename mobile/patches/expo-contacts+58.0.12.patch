@@ -1,8 +1,8 @@
 diff --git a/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift b/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
-index a9b5678..46e286a 100644
+index a9b5678..88770c0 100644
 --- a/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
 +++ b/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
-@@ -24,7 +24,15 @@ class CreateContactMapper {
+@@ -24,7 +24,20 @@ class CreateContactMapper {
      contact.jobTitle = record.jobTitle ?? ""
      contact.departmentName = record.department ?? ""
      contact.phoneticOrganizationName = record.phoneticCompanyName ?? ""
@@ -14,7 +14,12 @@ index a9b5678..46e286a 100644
 +    }
 +
 +    if let birthday = record.birthday {
-+      contact.birthday = try birthday.toDateComponent()
++      var components = try birthday.toDateComponent()
++      // The form shows a birthday that has a year only when the date names its calendar.
++      if components.year != nil {
++        components.calendar = Calendar(identifier: .gregorian)
++      }
++      contact.birthday = components
 +    }
  
      if let imageUri = record.image {

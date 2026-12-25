@@ -1,0 +1,54 @@
+# From My profile, opens the member's own entry, taps Save to my phone
+# contacts, takes the screenshot SHOT of the new-contact form's birthday and
+# saves the contact. Ends on the entry. Maestro can press the form's Done but
+# cannot read its rows, so the screenshot is the record of what the form shows.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element:
+      id: "preview-entry"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "preview-entry"
+- extendedWaitUntil:
+    visible: "Henry Mockingham"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "save-contact"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "save-contact"
+- extendedWaitUntil:
+    visible: "New Contact"
+    timeout: 30000
+# The form's rows cannot be read, so the birthday is reached from the form's
+# end, where a swipe too many changes nothing. A swipe that starts above the
+# keyboard closes it, which the first one may spend itself on.
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 50%
+          end: 50%, 15%
+          duration: 600
+# Back up past the notes, the social profiles and the related names.
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 30%
+          end: 50%, 55%
+          duration: 600
+- takeScreenshot: ${SHOT}
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "save-contact"
+    timeout: 30000

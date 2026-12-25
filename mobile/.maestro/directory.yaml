@@ -282,8 +282,8 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-10-preview
 # Save to my phone contacts opens the system's new-contact form, which asks for no Contacts access.
-# Its fields are drawn outside the app, where Maestro can't read or close them, so this comes last
-# and the screenshot shows what it was filled in with.
+# Its fields are drawn outside the app, where Maestro can't read them, so this comes last and the
+# screenshot shows the top of it; contact-form.yaml saves the contact and checks what the form got.
 - scrollUntilVisible:
     element:
       id: "save-contact"

@@ -109,6 +109,10 @@ jobs:
       - name: Simulator flow selection
         run: .maestro/run-devices.test.sh
 
+      # A flow's check of what it left on the simulator; needs no Mac.
+      - name: Simulator flow check step
+        run: .maestro/run-flow.test.sh
+
       # The check that stops a simulator run whose JavaScript was not replaced.
       - name: Simulator bundle swap check
         run: scripts/ios-swap-bundle.test.sh
@@ -436,6 +440,12 @@ jobs:
         env:
           USE_CCACHE: "1"
         run: npx expo prebuild --platform ios --clean
+
+      # A patch to a package's iPhone source that the build would leave out
+      # fails here, before the build.
+      - name: Check that the build compiles the patched iPhone source
+        if: steps.choose.outputs.native == 'build'
+        run: node scripts/check-native-patches.js
 
       - name: Restore the Xcode build cache
         id: derived
