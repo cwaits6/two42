@@ -108,8 +108,23 @@ appId: app.two42.mobile
     visible:
       id: "reply-for-other"
     timeout: 10000
+# Clear of the tab bar, which would take the tap.
+- scrollUntilVisible:
+    element:
+      id: "reply-for-other"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "reply-for-other"
+- scrollUntilVisible:
+    element:
+      id: "event-reply-yes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "event-reply-yes"
 - scrollUntilVisible:
@@ -204,6 +219,14 @@ appId: app.two42.mobile
     element:
       id: "question-2-prompt"
     direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+# Scrolling down can carry the field under the header, which would take the tap.
+- scrollUntilVisible:
+    element:
+      id: "question-2-prompt"
+    direction: UP
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
