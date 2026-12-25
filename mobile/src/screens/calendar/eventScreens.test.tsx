@@ -363,6 +363,7 @@ describe("Every on Add event", () => {
   it.each(["", "0", "13", "1.5"])("shows the error for %j, hides the line and adds nothing", async (typed) => {
     await openRepeating();
     await fireEvent.changeText(screen.getByTestId("event-every"), typed);
+    expect(line()).toBeNull();
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(screen.getByTestId("event-every-error")).toHaveTextContent(ERROR);
     expect(line()).toBeNull();

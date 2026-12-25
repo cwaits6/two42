@@ -154,7 +154,8 @@ export function NewEventForm({
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const clearError = (key: keyof FieldErrors) =>
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
-  const repeatsWords = repeatsLine(recurrenceFrequency, everyNumber(recurrenceEvery));
+  const everyTyped = everyNumber(recurrenceEvery);
+  const repeatsWords = everyTyped === null ? null : repeatsLine(recurrenceFrequency, everyTyped);
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = createClient();

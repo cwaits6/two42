@@ -468,6 +468,7 @@ describe("NewEventForm repeat every", () => {
     await type("title", "Supper");
     await act(async () => input("is_recurring").click());
     await type("recurrence_interval", typed);
+    expect(line()).toBeNull();
     await submit();
     expect(insert).not.toHaveBeenCalled();
     const every = input("recurrence_interval");

@@ -552,7 +552,8 @@ function EventFormBody({
 
   const asDate = (local: string) => new Date(localToUTCISO(local, zone));
   const fromDate = (picked: Date) => isoToLocalInput(picked.toISOString(), zone);
-  const repeatsWords = repeatsLine(values.frequency, everyNumber(values.every));
+  const everyTyped = everyNumber(values.every);
+  const repeatsWords = everyTyped === null ? null : repeatsLine(values.frequency, everyTyped);
   const hasMeetingText = !!(values.meetingUrl.trim() || values.meetingId.trim());
 
   return (
