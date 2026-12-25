@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { logError } from "@/lib/log";
 import { createServiceClient } from "@/lib/supabase/server";
 import { createExpoPusher, type ExpoPusher, type PushDevicesClient } from "@/supabase/functions/_shared/expo-push";
 import {
@@ -38,7 +39,10 @@ export async function pushChoiceOff(
       .eq("org_id", orgId)
       .eq(column, false)
       .in("profile_id", profileIds.slice(from, from + CHOICE_CHUNK));
-    if (error) throw new Error("Failed to load the Push choices");
+    if (error) {
+      logError("Failed to load the Push choices", error, { ids: { org: orgId } });
+      throw new Error("Failed to load the Push choices");
+    }
     for (const row of data ?? []) off.add(row.profile_id);
   }
   return off;

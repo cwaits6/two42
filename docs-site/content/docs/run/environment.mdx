@@ -69,7 +69,7 @@ Set them in `.env.local` locally and in the host's environment in production. Th
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `EXPO_ACCESS_TOKEN` | secret | no | Sent with the pushes the app itself sends to Expo: a [message from an event's host](/docs/administer/events#send-a-message), the notices about a changed or cancelled event, a team's open dates sent with [Ask the team](/docs/administer/teams#ask-the-team), and the Supper club notices for published tables, a moved supper or date, and a deleted date. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. When the project requires one and it is missing, those pushes are refused and people get the email instead. Use the same value in the [edge function secrets](#edge-function-secrets). |
+| `EXPO_ACCESS_TOKEN` | secret | no | Sent with the pushes the app itself sends to Expo: a [message from an event's host](/docs/administer/events#send-a-message), the notices about a changed or cancelled event, a team's open dates sent with [Ask the team](/docs/administer/teams#ask-the-team), and the Supper club notices for published tables, a moved supper or date, and a deleted date. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. When the project requires one and it is missing, those pushes are refused, and people who have **Email** on for that notice get the email instead. Use the same value in the [edge function secrets](#edge-function-secrets). |
 
 ### Prayer requests
 

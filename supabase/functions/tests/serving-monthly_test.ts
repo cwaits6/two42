@@ -221,3 +221,11 @@ Deno.test("every team's late emails go out, and a run that pushed nothing does n
   assertEquals(waited, false);
   assertEquals(settled, ["t1", "t2"]);
 });
+
+Deno.test("a large team's Push choices are read in batches, and every batch counts", async () => {
+  const ids = Array.from({ length: 450 }, (_, i) => `p${i}`);
+  const t = setup({ choices: { p449: false }, outcomes: { p449: "reached" } });
+  await sendTeamOpenDates(t.client, TEAM, ids.map((id) => member(id)), t.deps);
+  assertEquals(t.reads.map((read) => read.ids.length), [200, 200, 50]);
+  assertEquals(t.pushedIds().includes("p449"), false);
+});

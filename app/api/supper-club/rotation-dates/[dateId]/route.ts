@@ -48,7 +48,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (!deliver) return NextResponse.json(emailOutcome(null));
   try {
     return NextResponse.json(emailOutcome(answerThenFollowUp(await deliver(), (err) =>
-      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotation-dates/[dateId]", step: "follow-up" }),
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotation-dates/[dateId]", step: "follow_up" }),
     )));
   } catch (err) {
     logError("Failed to tell the tables about a deleted date", err, { route: "/api/supper-club/rotation-dates/[dateId]" });

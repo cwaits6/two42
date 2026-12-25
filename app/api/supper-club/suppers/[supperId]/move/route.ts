@@ -65,7 +65,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sup
     return NextResponse.json(
       emailOutcome(
         answerThenFollowUp(await notifySuppersMoved(orgId, [{ supperId, oldStartsAt: before.starts_at }], user.id), (err) =>
-      logError("Supper club follow-up failed", err, { route: "/api/supper-club/suppers/[supperId]/move", step: "follow-up" }),
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/suppers/[supperId]/move", step: "follow_up" }),
     ),
       ),
     );

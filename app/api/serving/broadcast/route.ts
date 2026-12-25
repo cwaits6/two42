@@ -340,7 +340,7 @@ export async function POST(request: Request) {
     if (!closeError) break;
     logError("Failed to close the serving broadcast", closeError, {
       route: "/api/serving/broadcast",
-      step: attempt === 1 ? "first try" : "second try",
+      step: attempt === 1 ? "first_try" : "second_try",
       ids: { group: groupId },
     });
   }
@@ -349,7 +349,7 @@ export async function POST(request: Request) {
     try {
       await followUp();
     } catch (err) {
-      logError("Serving broadcast follow-up failed", err, { route: "/api/serving/broadcast", step: "follow-up", ids: { group: groupId } });
+      logError("Serving broadcast follow-up failed", err, { route: "/api/serving/broadcast", step: "follow_up", ids: { group: groupId } });
     }
   });
 

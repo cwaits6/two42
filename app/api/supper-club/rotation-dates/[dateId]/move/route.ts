@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ dat
     .map((d) => ({ supperId: d.id, oldStartsAt: was.get(d.id) as string }));
   try {
     return NextResponse.json(emailOutcome(answerThenFollowUp(await notifySuppersMoved(orgId, moves, user.id), (err) =>
-      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotation-dates/[dateId]/move", step: "follow-up" }),
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotation-dates/[dateId]/move", step: "follow_up" }),
     )));
   } catch (err) {
     logError("Failed to tell the tables about moved suppers", err, { route: "/api/supper-club/rotation-dates/[dateId]/move" });

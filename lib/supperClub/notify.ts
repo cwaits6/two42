@@ -154,7 +154,7 @@ async function send(orgId: string, messages: Message[]): Promise<Notified> {
   });
   if (people.length === 0) return NOTHING;
   const { result, followUp } = await sendPushFirst(orgId, people, {
-    onPushError: (err) => logError("Pushes were not sent", err, { route: "/api/supper-club", step: "push", ids: { org: orgId } }),
+    onPushError: (err) => logError("Pushes were not sent", err, { step: "push", ids: { org: orgId } }),
   });
   return {
     result: { sent: result.told, failed: result.missed, ...(result.queued ? { queued: result.queued } : {}) },

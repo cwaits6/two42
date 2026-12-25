@@ -312,6 +312,7 @@ export async function runSupperReminders(
         .in("profile_id", part);
       if (error) {
         stored = false;
+        logError("supper_reminder_sends update failed", error, { ids: { org: orgId, supper: supper.supperId } });
         fail(`supper_reminder_sends update failed: ${error.message}`);
       }
     }

@@ -5,11 +5,15 @@
 // supabase-js import so it can be unit tested offline against the structural
 // types.
 
+import { chunk } from "./chunk.ts";
 import type { ExpoPusher, UndeliveredPush } from "./expo-push.ts";
 import { logError } from "./log.ts";
 import { type EmailState, type PushFirstPerson, sendPushFirst } from "./push-first.ts";
 import { openDatesPushBody, servingPushNotice } from "./serving-push.ts";
 import { isOpenDatesRecipient, takesOpenDatesEmail, takesOpenDatesPush } from "./serving-recipients.ts";
+
+// Keeps the IDs in one request within the URL length the API gateway takes.
+const CHOICE_CHUNK = 200;
 
 /** The email names this many open dates and links to the rest. */
 export const MONTHLY_OPEN_DATES = 8;
@@ -76,18 +80,19 @@ export async function sendTeamOpenDates(
   const listedDates = openDates.slice(0, MONTHLY_OPEN_DATES);
 
   // Read here, not embedded: the choices hang off the profile, not the team.
-  const { data: choices, error: choicesError } = recipients.length
-    ? await client
+  const pushServing = new Map<string, boolean>();
+  for (const ids of chunk(recipients.map((m) => m.id), CHOICE_CHUNK)) {
+    const { data, error } = await client
       .from("notification_choices")
       .select("profile_id, push_serving")
       .eq("org_id", orgId)
-      .in("profile_id", recipients.map((m) => m.id))
-    : { data: [], error: null };
-  if (choicesError) {
-    logError("notification_choices query failed", choicesError, { route: "send-serving-reminders", ids: { org: orgId, team: teamId } });
-    throw new Error(`notification_choices query failed: ${choicesError.message}`);
+      .in("profile_id", ids);
+    if (error) {
+      logError("notification_choices query failed", error, { route: "send-serving-reminders", ids: { org: orgId, team: teamId } });
+      throw new Error(`notification_choices query failed: ${error.message}`);
+    }
+    for (const c of data ?? []) pushServing.set(c.profile_id, c.push_serving);
   }
-  const pushServing = new Map((choices ?? []).map((c) => [c.profile_id, c.push_serving]));
 
   // The push counts every open date, also the ones the email leaves out of its list.
   const pushBody = openDatesPushBody(openDates);

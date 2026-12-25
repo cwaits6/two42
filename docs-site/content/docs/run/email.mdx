@@ -25,7 +25,7 @@ sources:
 
 Two senders are involved.
 
-- **Resend**, from the app and the edge functions: invites, setup links, approvals, announcements, serving emails, Supper club emails, event and serving reminders, invitations to a new event, answers to an event for its hosts, messages from an event's hosts, notices of a changed, cancelled, restored or deleted event, and the email to church admins when a message is reported. Serving reminders, open dates and Supper club notices go as a push first, to someone with the two42 iPhone app, and by email only when no push reached them; see [Phone notifications](/docs/run/edge-functions#phone-notifications).
+- **Resend**, from the app and the edge functions: invites, setup links, approvals, announcements, serving emails, Supper club emails, event and serving reminders, invitations to a new event, answers to an event for its hosts, messages from an event's hosts, notices of a changed, cancelled, restored or deleted event, and the email to church admins when a message is reported. Serving reminders, open dates and Supper club notices go as a push first, to someone with the two42 iPhone app, and by email only when two42 doesn't know that a push reached them. When it can't tell whether a push went through, a person can get both; see [Phone notifications](/docs/run/edge-functions#phone-notifications).
 
   A host's message goes from the same address as the rest, with the host's own email address as its reply address.
 - **Supabase Auth**, through the SMTP sender configured in the Supabase dashboard: password-reset and email-change emails, in the templates from `supabase/templates/`. See [Configure Supabase Auth](/docs/run/deploy#configure-supabase-auth).

@@ -181,7 +181,9 @@ export async function runHourly(
       .eq("team_id", teamId)
       .eq("send_date", sendDate)
       .in("profile_id", ids);
-    return error ? `serving_reminder_sends update failed: ${error.message}` : null;
+    if (!error) return null;
+    logError("serving_reminder_sends update failed", error, { ids: { org: orgId, team: teamId } });
+    return `serving_reminder_sends update failed: ${error.message}`;
   }
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
@@ -378,6 +380,7 @@ export async function runHourly(
         .eq("send_date", clock.date)
         .in("profile_id", ids);
       if (dropError) {
+        logError("serving_reminder_sends delete failed", dropError, { ids: { org: org.id, team: teamId } });
         itemFailures.push({ item: teamId, error: `serving_reminder_sends delete failed: ${dropError.message}` });
       }
     }

@@ -60,7 +60,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rot
   const changed = ((data ?? []) as { profile_id: string }[]).map((row) => row.profile_id);
   try {
     const result = answerThenFollowUp(await notifyTablesPublished(orgId, rotationId, changed), (err) =>
-      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotations/[rotationId]/publish", step: "follow-up" }),
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotations/[rotationId]/publish", step: "follow_up" }),
     );
     return NextResponse.json({ changed: changed.length, ...emailOutcome(result) });
   } catch (err) {
