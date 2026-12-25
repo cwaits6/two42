@@ -2056,6 +2056,27 @@ COMMENT ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb")
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_add_and_tell"("_event" "jsonb", "_questions" "jsonb", "_tell_group" boolean) RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if _tell_group then
+    perform pg_catalog.set_config('app.event_tell_group', ((_event ->> 'id')::uuid)::text, true);
+  end if;
+  perform public.event_add(_event, _questions);
+  perform pg_catalog.set_config('app.event_tell_group', '', true);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_add_and_tell"("_event" "jsonb", "_questions" "jsonb", "_tell_group" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_add_and_tell"("_event" "jsonb", "_questions" "jsonb", "_tell_group" boolean) IS 'event_add(), and with _tell_group the event''s group is told about it once. SECURITY INVOKER: the events policies decide who may add. A second call for the same event tells nobody again. Tenant anchor: the caller''s own row security.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_answer_changes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) RETURNS integer
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -4392,6 +4413,231 @@ ALTER FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) OWNER TO
 
 
 COMMENT ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) IS 'The events of these groups whose Going needs the answer form: a required question, or food needs. Root rows only, so compare with the event a reply names. Runs as the caller.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_invitation_claim"("_org_id" "uuid", "_event_id" "uuid", "_limit" integer, "_skip_profiles" "uuid"[] DEFAULT '{}'::"uuid"[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _held public.event_invitations;
+  _facts record;
+  _asking boolean;
+  _people jsonb;
+begin
+  -- Locked, so two firings at once take turns.
+  select i.* into _held
+  from public.event_invitations i
+  where i.event_id = _event_id and i.org_id = _org_id
+  for update;
+  if not found then
+    raise exception 'event invitation claim rejected: event % has no invitation in org %', _event_id, _org_id
+      using errcode = 'ER001';
+  end if;
+  if _held.finished_at is not null then
+    return null;
+  end if;
+
+  -- The first date, which may have a row of its own with its own time. One
+  -- statement, so an edit committing meanwhile cannot pair the old day with the
+  -- new event and read as a date that is not held.
+  select e.group_id, e.recurrence_frequency, e.recurrence_interval, y.day,
+      f.org_id, f.title, f.starts_at, f.is_held, f.rsvps_on, f.reply_by, f.edited_id,
+      case when f.edited_id is not null then d.location else e.location end as location
+    into _facts
+  from public.events e
+  join public.organizations o on o.id = e.org_id
+  cross join lateral (select (e.start_time at time zone o.timezone)::date as day) y
+  cross join lateral public.event_date_facts(e.id, y.day) f
+  left join public.events d on d.id = f.edited_id and d.org_id = _org_id
+  where e.id = _event_id and e.org_id = _org_id;
+
+  if _facts.org_id is distinct from _org_id
+     or not coalesce(_facts.is_held, false) or _facts.starts_at <= pg_catalog.now()
+     or (_held.listed_at is null and _held.created_at + interval '1 day' < pg_catalog.now()) then
+    update public.event_invitation_people x
+       set state = 'lapsed', claimed_at = null
+     where x.org_id = _org_id and x.event_id = _event_id
+       and x.state in ('due', 'pushing', 'no_push', 'waiting');
+    update public.event_invitations i
+       set finished_at = pg_catalog.now()
+     where i.event_id = _event_id and i.org_id = _org_id;
+    return null;
+  end if;
+
+  if _held.listed_at is null then
+    insert into public.event_invitation_people (org_id, event_id, profile_id)
+    select _org_id, _event_id, p.id
+    from public.group_members gm
+    join public.profiles p on p.id = gm.profile_id and p.org_id = _org_id
+    where gm.org_id = _org_id and gm.group_id = _facts.group_id
+      and p.has_login and p.role <> 'pending'
+      and p.id is distinct from _held.added_by
+    on conflict do nothing;
+    update public.event_invitations i
+       set listed_at = pg_catalog.now()
+     where i.event_id = _event_id and i.org_id = _org_id;
+  end if;
+
+  -- Whoever left the group or became pending since the list was made.
+  update public.event_invitation_people x
+     set state = 'lapsed', claimed_at = null
+   where x.org_id = _org_id and x.event_id = _event_id
+     and x.state in ('due', 'pushing', 'no_push', 'waiting')
+     and not exists (
+       select 1
+       from public.group_members gm
+       join public.profiles p on p.id = gm.profile_id and p.org_id = _org_id
+       where gm.org_id = _org_id and gm.group_id = _facts.group_id
+         and gm.profile_id = x.profile_id and p.has_login and p.role <> 'pending');
+
+  -- One day of tries; an email that waits for the daily limit is not a try.
+  if _held.created_at + interval '1 day' < pg_catalog.now() then
+    update public.event_invitation_people x
+       set state = 'lapsed', claimed_at = null
+     where x.org_id = _org_id and x.event_id = _event_id
+       and x.state in ('due', 'pushing', 'no_push');
+  end if;
+
+  _asking := coalesce(_facts.rsvps_on, false)
+    and (_facts.reply_by is null or _facts.reply_by > pg_catalog.now());
+  with page as (
+    select x.profile_id, x.state as was
+    from public.event_invitation_people x
+    where x.org_id = _org_id and x.event_id = _event_id
+      and x.profile_id <> all (_skip_profiles)
+      and (
+        (x.state in ('due', 'no_push')
+          and (x.claimed_at is null or x.claimed_at < pg_catalog.now() - interval '10 minutes'))
+        or (x.state = 'waiting' and x.email_after <= pg_catalog.now()
+          and (x.claimed_at is null or x.claimed_at < pg_catalog.now() - interval '10 minutes'))
+        -- A firing stopped with the push under way: it may have gone.
+        or (x.state = 'pushing' and x.claimed_at < pg_catalog.now() - interval '10 minutes'))
+    order by x.profile_id
+    limit _limit
+  ),
+  claimed as (
+    update public.event_invitation_people x
+       set claimed_at = pg_catalog.now(),
+           state = case when x.state = 'pushing' then 'no_push' else x.state end
+      from page g
+     where x.org_id = _org_id and x.event_id = _event_id and x.profile_id = g.profile_id
+    returning x.profile_id, g.was
+  )
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'profile_id', p.id,
+      'email', p.email,
+      'first_name', p.first_name,
+      'preferred_name', p.preferred_name,
+      'push_on', coalesce(h.push_new_events, true),
+      'email_on', coalesce(h.email_new_events, true),
+      'can_push', c.was = 'due',
+      'waited', c.was = 'waiting',
+      'about', case when _asking then coalesce((
+        select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id', s.id, 'name', s.name) order by s.name, s.id)
+        from (
+          select k.id,
+            coalesce(nullif(pg_catalog.btrim(k.preferred_name), ''), nullif(pg_catalog.btrim(k.first_name), '')) as name
+          from public.profiles k
+          join public.group_members gm
+            on gm.org_id = _org_id and gm.group_id = _facts.group_id and gm.profile_id = k.id
+          where k.org_id = _org_id and k.family_id = p.family_id
+            and not k.has_login and k.role <> 'pending'
+            and not exists (
+              select 1 from public.rsvps r
+              where r.org_id = _org_id and r.event_id = _event_id
+                and r.occurrence_date = _facts.day and r.user_id = k.id)
+            and not exists (
+              select 1 from public.event_series_answers a
+              where a.org_id = _org_id and a.event_id = _event_id and a.profile_id = k.id)
+        ) s), '[]'::jsonb) else '[]'::jsonb end
+    ) order by p.id)
+    into _people
+  from claimed c
+  join public.profiles p on p.id = c.profile_id and p.org_id = _org_id
+  left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id;
+
+  if _people is null then
+    if not exists (
+      select 1 from public.event_invitation_people x
+      where x.org_id = _org_id and x.event_id = _event_id
+        and x.state in ('due', 'pushing', 'no_push', 'waiting')
+    ) then
+      update public.event_invitations i
+         set finished_at = pg_catalog.now()
+       where i.event_id = _event_id and i.org_id = _org_id;
+    end if;
+    return null;
+  end if;
+
+  return pg_catalog.jsonb_build_object(
+    'event', pg_catalog.jsonb_build_object(
+      'id', _event_id,
+      'group_id', _facts.group_id,
+      'group_name', (select g.name from public.groups g where g.id = _facts.group_id and g.org_id = _org_id),
+      'title', _facts.title,
+      'location', nullif(pg_catalog.btrim(_facts.location), ''),
+      'starts_at', _facts.starts_at,
+      'date_event_id', _facts.edited_id,
+      'asks', _asking,
+      'reply_by', case when _asking then _facts.reply_by end,
+      'recurrence_frequency', _facts.recurrence_frequency,
+      'recurrence_interval', _facts.recurrence_interval),
+    'people', _people);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_invitation_claim"("_org_id" "uuid", "_event_id" "uuid", "_limit" integer, "_skip_profiles" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_invitation_claim"("_org_id" "uuid", "_event_id" "uuid", "_limit" integer, "_skip_profiles" "uuid"[]) IS 'Hands a firing the next people to invite, with their choices as they are now, the household members without an account each is told about, and the event''s first date as it is now. Fixes the list of people on its first call. Closes the invitation when the first date has started, was cancelled or was deleted. Null when nobody is due. Tenant anchor: the invitation row must carry _org_id, which every row read and written then matches; raises ER001 otherwise. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_invitation_mark"("_org_id" "uuid", "_event_id" "uuid", "_profile_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  update public.event_invitation_people x
+     set state = _state,
+         email_after = _email_after,
+         claimed_at = case when _state = 'pushing' then pg_catalog.now() end
+   where x.org_id = _org_id and x.event_id = _event_id and x.profile_id = any (_profile_ids);
+  -- A push whose receipt came back bad reopens a person after the last claim.
+  if found and _state in ('due', 'pushing', 'no_push', 'waiting') then
+    update public.event_invitations i
+       set finished_at = null
+     where i.event_id = _event_id and i.org_id = _org_id and i.finished_at is not null;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_invitation_mark"("_org_id" "uuid", "_event_id" "uuid", "_profile_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_invitation_mark"("_org_id" "uuid", "_event_id" "uuid", "_profile_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) IS 'Writes down what became of an invitation for these people. Tenant anchor: the _org_id predicate. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_invitations_open"("_org_id" "uuid") RETURNS SETOF "uuid"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select i.event_id
+  from public.event_invitations i
+  where i.org_id = _org_id and i.finished_at is null
+  order by i.created_at, i.event_id;
+$$;
+
+
+ALTER FUNCTION "public"."event_invitations_open"("_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_invitations_open"("_org_id" "uuid") IS 'The events with an invitation still to send. Tenant anchor: the _org_id predicate. service_role only.';
 
 
 
@@ -8417,6 +8663,32 @@ ALTER FUNCTION "public"."events_refuse_series_place"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_refuse_series_place"() IS 'Trigger on events: refuses a client''s own write of what events_move_dates() keeps.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_start_invitation"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if nullif(pg_catalog.current_setting('app.event_tell_group', true), '') is distinct from new.id::text
+     or auth.uid() is null
+     or new.start_time <= pg_catalog.now()
+     or new.is_cancelled or new.event_cancelled_at is not null then
+    return null;
+  end if;
+  insert into public.event_invitations (event_id, org_id, added_by)
+  values (new.id, new.org_id, auth.uid())
+  on conflict (event_id) do nothing;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_start_invitation"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_start_invitation"() IS 'Trigger: starts the one invitation of a new event, when event_add_and_tell() named this event in app.event_tell_group, the start is still to come and someone is signed in. It fires only on an insert the events policies already allowed, so only a person who can add the event causes one. SECURITY DEFINER because no client role may write event_invitations. Tenant anchor: the inserted events row''s own org_id, and auth.uid() for who added it.';
 
 
 
@@ -20228,6 +20500,61 @@ COMMENT ON TABLE "public"."event_hosts" IS 'The co-hosts of an event, on its roo
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_invitation_people" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "state" "text" DEFAULT 'due'::"text" NOT NULL,
+    "claimed_at" timestamp with time zone,
+    "email_after" timestamp with time zone,
+    CONSTRAINT "event_invitation_people_state_check" CHECK (("state" = ANY (ARRAY['due'::"text", 'pushing'::"text", 'pushed'::"text", 'no_push'::"text", 'waiting'::"text", 'emailed'::"text", 'none'::"text", 'lapsed'::"text"])))
+);
+
+
+ALTER TABLE "public"."event_invitation_people" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_invitation_people" IS 'One person an invitation goes to, and what became of it. No client role reads or writes it, and no function tells a host or a church admin who is in it. Kept until the event or the person is deleted, and gone with either.';
+
+
+
+COMMENT ON COLUMN "public"."event_invitation_people"."state" IS 'due: nothing tried yet. pushing: written just before a push goes, so a firing that stops there never pushes again. pushed and emailed: it went. no_push: a push reached nobody or its result is unknown, or an email may have gone, so only the email is left. waiting: the email waits for the daily limit, until email_after. none: the person''s switches and address leave nothing to send. lapsed: the event started, its first date was cancelled or deleted, the person left the group or became pending, or the one day of tries ran out.';
+
+
+
+COMMENT ON COLUMN "public"."event_invitation_people"."claimed_at" IS 'Set while a firing is working on the row; a claim older than 10 minutes is taken again.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_invitations" (
+    "event_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "added_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "listed_at" timestamp with time zone,
+    "finished_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."event_invitations" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_invitations" IS 'An event whose group is told about it once. Written only by events_start_invitation() when the event is added, and kept for as long as the event, so an event never gets a second. No client role reads or writes it.';
+
+
+
+COMMENT ON COLUMN "public"."event_invitations"."added_by" IS 'Who added the event, and so gets no invitation. Null once that person is deleted.';
+
+
+
+COMMENT ON COLUMN "public"."event_invitations"."listed_at" IS 'When the people were fixed, on the job''s first pass. Someone who joins the group later gets none.';
+
+
+
+COMMENT ON COLUMN "public"."event_invitations"."finished_at" IS 'Set once nobody is left to send to.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_message_readers" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "message_id" "uuid" NOT NULL,
@@ -21611,7 +21938,9 @@ CREATE TABLE IF NOT EXISTS "public"."notification_choices" (
     "email_host_messages" boolean DEFAULT true NOT NULL,
     "push_answers" boolean DEFAULT true NOT NULL,
     "email_answers" boolean DEFAULT false NOT NULL,
-    "push_announcements" boolean DEFAULT true NOT NULL
+    "push_announcements" boolean DEFAULT true NOT NULL,
+    "push_new_events" boolean DEFAULT true NOT NULL,
+    "email_new_events" boolean DEFAULT true NOT NULL
 );
 
 
@@ -21619,6 +21948,14 @@ ALTER TABLE "public"."notification_choices" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."notification_choices" IS 'One person''s Push and Email choice for each kind of notice, for every phone of theirs. Made with the profile and gone with it. Only the person reads and changes it. The email choices for announcements, serving and Supper club are columns on profiles.';
+
+
+
+COMMENT ON COLUMN "public"."notification_choices"."push_new_events" IS 'Push for the invitation to a new event, on every phone of the person. Nothing mirrors it, and register_push_device() never writes it.';
+
+
+
+COMMENT ON COLUMN "public"."notification_choices"."email_new_events" IS 'Email for the invitation to a new event, sent only when no push reached the person.';
 
 
 
@@ -23266,6 +23603,21 @@ ALTER TABLE ONLY "public"."event_hosts"
 
 
 
+ALTER TABLE ONLY "public"."event_invitation_people"
+    ADD CONSTRAINT "event_invitation_people_pkey" PRIMARY KEY ("event_id", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."event_invitations"
+    ADD CONSTRAINT "event_invitations_org_key" UNIQUE ("event_id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_invitations"
+    ADD CONSTRAINT "event_invitations_pkey" PRIMARY KEY ("event_id");
+
+
+
 ALTER TABLE ONLY "public"."event_message_readers"
     ADD CONSTRAINT "event_message_readers_pkey" PRIMARY KEY ("message_id", "reader_id");
 
@@ -24487,6 +24839,30 @@ CREATE INDEX "event_hosts_profile_idx" ON "public"."event_hosts" USING "btree" (
 
 
 
+CREATE INDEX "event_invitation_people_event_idx" ON "public"."event_invitation_people" USING "btree" ("event_id", "org_id");
+
+
+
+CREATE INDEX "event_invitation_people_org_id_idx" ON "public"."event_invitation_people" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_invitation_people_profile_idx" ON "public"."event_invitation_people" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "event_invitations_added_by_idx" ON "public"."event_invitations" USING "btree" ("added_by", "org_id");
+
+
+
+CREATE INDEX "event_invitations_open_idx" ON "public"."event_invitations" USING "btree" ("org_id", "created_at") WHERE ("finished_at" IS NULL);
+
+
+
+CREATE INDEX "event_invitations_org_id_idx" ON "public"."event_invitations" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "event_message_readers_message_idx" ON "public"."event_message_readers" USING "btree" ("message_id", "org_id");
 
 
@@ -25688,6 +26064,10 @@ CREATE OR REPLACE TRIGGER "events_pause_answer_tells" AFTER UPDATE OF "is_rsvp_e
 
 
 
+CREATE OR REPLACE TRIGGER "events_start_invitation" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN (("new"."series_id" IS NULL)) EXECUTE FUNCTION "public"."events_start_invitation"();
+
+
+
 CREATE OR REPLACE TRIGGER "events_z_fill_every_date_on_delete" AFTER DELETE ON "public"."events" FOR EACH ROW WHEN (("old"."series_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_fill_every_date"();
 
 
@@ -26614,6 +26994,36 @@ ALTER TABLE ONLY "public"."event_hosts"
 
 ALTER TABLE ONLY "public"."event_hosts"
     ADD CONSTRAINT "event_hosts_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_invitation_people"
+    ADD CONSTRAINT "event_invitation_people_invitation_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."event_invitations"("event_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_invitation_people"
+    ADD CONSTRAINT "event_invitation_people_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_invitation_people"
+    ADD CONSTRAINT "event_invitation_people_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_invitations"
+    ADD CONSTRAINT "event_invitations_added_by_fkey" FOREIGN KEY ("added_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("added_by");
+
+
+
+ALTER TABLE ONLY "public"."event_invitations"
+    ADD CONSTRAINT "event_invitations_event_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_invitations"
+    ADD CONSTRAINT "event_invitations_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -29308,6 +29718,12 @@ ALTER TABLE "public"."event_choice_answers" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_hosts" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_invitation_people" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_invitations" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_message_readers" ENABLE ROW LEVEL SECURITY;
 
 
@@ -29552,6 +29968,14 @@ CREATE POLICY "org isolation" ON "public"."event_choice_answers" AS RESTRICTIVE 
 
 
 CREATE POLICY "org isolation" ON "public"."event_hosts" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_invitation_people" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_invitations" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -30443,6 +30867,12 @@ GRANT ALL ON FUNCTION "public"."event_add"("_event" "jsonb", "_questions" "jsonb
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_add_and_tell"("_event" "jsonb", "_questions" "jsonb", "_tell_group" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_add_and_tell"("_event" "jsonb", "_questions" "jsonb", "_tell_group" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_add_and_tell"("_event" "jsonb", "_questions" "jsonb", "_tell_group" boolean) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_answer_changes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_answer_changes_prune"("_org_id" "uuid", "_before" "date", "_limit" integer) TO "service_role";
 
@@ -30778,6 +31208,21 @@ GRANT ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_o
 REVOKE ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_ids_opening_form"("_group_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_invitation_claim"("_org_id" "uuid", "_event_id" "uuid", "_limit" integer, "_skip_profiles" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_invitation_claim"("_org_id" "uuid", "_event_id" "uuid", "_limit" integer, "_skip_profiles" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_invitation_mark"("_org_id" "uuid", "_event_id" "uuid", "_profile_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_invitation_mark"("_org_id" "uuid", "_event_id" "uuid", "_profile_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_invitations_open"("_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_invitations_open"("_org_id" "uuid") TO "service_role";
 
 
 
@@ -31192,6 +31637,11 @@ GRANT ALL ON FUNCTION "public"."events_refuse_cancelled"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."events_refuse_series_place"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_start_invitation"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_start_invitation"() TO "service_role";
 
 
 
@@ -32750,6 +33200,14 @@ GRANT ALL ON TABLE "public"."event_hosts" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."event_invitation_people" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_invitations" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."event_message_readers" TO "service_role";
 
 
@@ -33344,6 +33802,14 @@ GRANT UPDATE("email_answers") ON TABLE "public"."notification_choices" TO "authe
 
 
 GRANT UPDATE("push_announcements") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("push_new_events") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("email_new_events") ON TABLE "public"."notification_choices" TO "authenticated";
 
 
 
