@@ -101,6 +101,8 @@ function project({
   fix,
   toolFails = false,
   offersPlugin = false,
+  offerStatus = 1,
+  patchFails = false,
   morePatches = [],
   moreDeps = {},
   related = {},
@@ -199,7 +201,7 @@ function project({
       writeJson(join(mobile, "package-lock.json"), lock);
       fix?.(root);
       if (offersPlugin && pending().length === 0) {
-        return { status: 1, stdout: offersPlugin === true ? PLUGIN_OFFER : offersPlugin, stderr: "Error: npx expo install --fix exited with non-zero code: 1" };
+        return { status: offerStatus, stdout: offersPlugin === true ? PLUGIN_OFFER : offersPlugin, stderr: "Error: npx expo install --fix exited with non-zero code: 1" };
       }
       return { status: 0, stdout: "", stderr: "" };
     }
@@ -207,7 +209,9 @@ function project({
       const upToDate = !neverDone && pending().length === 0;
       return { status: upToDate ? 0 : 1, stdout: JSON.stringify({ dependencies: [], upToDate }), stderr: "" };
     }
-    if (line === "npx patch-package --error-on-fail") return patchRun();
+    if (line === "npx patch-package --error-on-fail") {
+      return patchFails ? { status: 1, stdout: "", stderr: "Error: ENOSPC\n" } : patchRun();
+    }
     throw new Error(`unexpected command: ${line}`);
   };
   const fetchImpl = async (url) => ({
@@ -485,6 +489,18 @@ describe("the run", () => {
       expect(existsSync(p.outDir)).toBe(false);
     });
   }
+
+  it("stops when the patch command fails without naming a package", async () => {
+    const p = project({ wants: { "expo-contacts": "~58.0.14" }, patchFails: true });
+    await expect(p.start()).rejects.toThrow(/without naming a package/);
+    expect(existsSync(p.outDir)).toBe(false);
+  });
+
+  it("stops when the tool offers a config plugin and exits with another status than 1", async () => {
+    const p = project({ wants: { react: "19.3.0" }, offersPlugin: true, offerStatus: 2 });
+    await expect(p.start()).rejects.toThrow(/update tool failed/);
+    expect(existsSync(p.outDir)).toBe(false);
+  });
 
   it("goes on when the tool installs and then cannot add a config plugin to app.config.ts", async () => {
     const p = project({ wants: { react: "19.3.0" }, offersPlugin: true });

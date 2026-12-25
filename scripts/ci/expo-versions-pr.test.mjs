@@ -65,13 +65,14 @@ function files({ edit, lock, patches = { [OLD_PATCH]: PATCH }, report = {}, extr
  * `mainInstalls` versions in main's lock file that differ from its package list,
  * `main` the commit main is at when the script asks.
  */
-function github({ pull = null, head = null, ahead = [], behaviors = { "expo-contacts": "saving a contact with a birthday" }, headCommit, headMoves = false, mainInstalls = {}, aheadBy, main = BASE_SHA } = {}) {
+function github({ pull = null, head = null, ahead = [], behaviors = { "expo-contacts": "saving a contact with a birthday" }, headCommit, headMoves = false, pushedAtWrite = false, mainInstalls = {}, aheadBy, main = BASE_SHA } = {}) {
   const requests = [];
   const basePkgText = json(basePkg());
   const baseLock = lockFor(basePkg());
   for (const [name, version] of Object.entries(mainInstalls)) baseLock.packages[`node_modules/${name}`].version = version;
   const baseLockText = json(baseLock);
   let refReads = 0;
+  let pushed = false;
   const reply = (status, body) => ({
     ok: status < 400,
     status,
@@ -83,6 +84,7 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
     const sent = body ? JSON.parse(body) : undefined;
     requests.push({ method, path, body: sent });
     if (method === "GET") {
+      if (path === "") return reply(200, { node_id: "repo-id" });
       if (path === `/contents/mobile?ref=${BASE_SHA}`) {
         return reply(200, [
           { name: "package.json", type: "file", sha: blobId(Buffer.from(basePkgText)) },
@@ -104,7 +106,7 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
       if (path === `/git/ref/heads/${BRANCH}`) {
         refReads += 1;
         if (!head) return reply(404, {});
-        return reply(200, { object: { sha: headMoves && refReads > 1 ? "f".repeat(40) : head } });
+        return reply(200, { object: { sha: pushed || (headMoves && refReads > 1) ? "f".repeat(40) : head } });
       }
       if (path.startsWith(`/compare/${BASE_SHA}...`)) return reply(200, { ahead_by: aheadBy ?? ahead.length, commits: ahead });
       if (path === `/git/commits/${BASE_SHA}`) return reply(200, { tree: { sha: "base-tree" } });
@@ -115,8 +117,11 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
     if (method === "POST" && path === "/git/trees") return reply(201, { sha: "new-tree" });
     if (method === "POST" && path === "/git/commits") return reply(201, { sha: "9".repeat(40) });
     if (method === "POST" && path === "/git/refs") return reply(201, {});
-    if (method === "PATCH" && path === `/git/refs/heads/${BRANCH}`) return reply(200, {});
-    if (method === "DELETE" && path === `/git/refs/heads/${BRANCH}`) return reply(204, null);
+    if (method === "POST" && path === "/graphql") {
+      // A person pushes between the last read and the write.
+      pushed = headMoves || pushedAtWrite;
+      return reply(200, pushed ? { errors: [{ message: "stale" }] } : { data: {} });
+    }
     if (method === "POST" && path === "/pulls") return reply(201, { number: 77 });
     if (method === "PATCH" && path.startsWith("/pulls/")) return reply(200, {});
     if (method === "POST" && /^\/issues\/\d+\/comments$/.test(path)) return reply(201, {});
@@ -124,7 +129,8 @@ function github({ pull = null, head = null, ahead = [], behaviors = { "expo-cont
   };
   const writes = () => requests.filter((r) => r.method !== "GET");
   const sent = (method, path) => requests.find((r) => r.method === method && r.path === path);
-  return { fetchImpl, requests, writes, sent };
+  const refWrite = () => sent("POST", "/graphql")?.body.variables.input.refUpdates[0];
+  return { fetchImpl, requests, writes, sent, refWrite };
 }
 
 const botPull = { number: 41, user: { login: BOT }, head: { repo: { full_name: REPO } } };
@@ -171,7 +177,7 @@ describe("no change", () => {
     expect(gh.sent("POST", "/issues/41/comments").body).toEqual({ body: "main already has these versions." });
     expect(CLOSE_COMMENT).toBe("main already has these versions.");
     expect(gh.sent("PATCH", "/pulls/41").body).toEqual({ state: "closed" });
-    expect(gh.sent("DELETE", `/git/refs/heads/${BRANCH}`)).toBeTruthy();
+    expect(gh.refWrite()).toEqual({ name: `refs/heads/${BRANCH}`, beforeOid: OLD_HEAD, afterOid: "0".repeat(40), force: true });
   });
 
   it("leaves the pull request and its branch when the branch changed during the run", async () => {
@@ -180,6 +186,12 @@ describe("no change", () => {
     expect(status).toBe(1);
     expect(gh.writes()).toEqual([]);
     expect(summary.join("\n")).toContain("changed during the run");
+  });
+
+  it("says the branch was not deleted when a push lands after the last read", async () => {
+    const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], pushedAtWrite: true });
+    const { summary } = await start(files(), gh);
+    expect(summary.join("\n")).toContain("so it was not deleted");
   });
 
   it("leaves the pull request open when a person pushed to the branch", async () => {
@@ -228,7 +240,7 @@ describe("a change", () => {
   it("never asks GitHub to merge or to turn on automatic merge", async () => {
     const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit] });
     await start(files({ edit: moveTwo }), gh);
-    expect(gh.requests.filter((r) => /merge|graphql/i.test(r.path))).toEqual([]);
+    expect(gh.requests.filter((r) => /merge/i.test(`${r.path} ${r.body?.query ?? ""}`))).toEqual([]);
   });
 
   it("updates the open pull request and remakes its branch from main", async () => {
@@ -237,7 +249,7 @@ describe("a change", () => {
     expect(status).toBe(0);
     expect(gh.sent("POST", "/pulls")).toBeUndefined();
     expect(gh.sent("POST", "/git/commits").body.parents).toEqual([BASE_SHA]);
-    expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`).body).toEqual({ sha: "9".repeat(40), force: true });
+    expect(gh.refWrite()).toEqual({ name: `refs/heads/${BRANCH}`, beforeOid: OLD_HEAD, afterOid: "9".repeat(40), force: true });
     const update = gh.sent("PATCH", "/pulls/41").body;
     expect(update.title).toBe(TITLE);
     expect(update.body).toContain("| `react` | `19.3.1` | `19.3.0` |");
@@ -252,7 +264,7 @@ describe("a change", () => {
     });
     await start(files({ edit: moveTwo }), gh);
     expect(gh.sent("POST", "/git/commits")).toBeUndefined();
-    expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`)).toBeUndefined();
+    expect(gh.refWrite()).toBeUndefined();
     expect(gh.sent("PATCH", "/pulls/41")).toBeTruthy();
   });
 
@@ -320,7 +332,7 @@ describe("a change", () => {
     });
     await start(files({ edit: moveTwo }), gh);
     expect(gh.sent("POST", "/git/commits").body.parents).toEqual([BASE_SHA]);
-    expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`).body.force).toBe(true);
+    expect(gh.refWrite()).toMatchObject({ beforeOid: OLD_HEAD, force: true });
   });
 
   it("names each config plugin Expo's tool offered", async () => {
@@ -340,15 +352,16 @@ describe("a change", () => {
   it("opens a new pull request on a branch left by one the maintainer closed", async () => {
     const gh = github({ head: OLD_HEAD, ahead: [botCommit] });
     await start(files({ edit: moveTwo }), gh);
-    expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`).body.force).toBe(true);
+    expect(gh.refWrite()).toMatchObject({ beforeOid: OLD_HEAD, force: true });
     expect(gh.sent("POST", "/pulls")).toBeTruthy();
   });
 
-  it("stops before moving a branch that changed during the run", async () => {
-    const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], headMoves: true });
-    const { status } = await start(files({ edit: moveTwo }), gh);
+  it("does not overwrite a branch that changed during the run", async () => {
+    const gh = github({ pull: botPull, head: OLD_HEAD, ahead: [botCommit], pushedAtWrite: true });
+    const { status, summary } = await start(files({ edit: moveTwo }), gh);
     expect(status).toBe(1);
-    expect(gh.sent("PATCH", `/git/refs/heads/${BRANCH}`)).toBeUndefined();
+    expect(summary.join("\n")).toContain("changed during the run");
+    expect(gh.sent("PATCH", "/pulls/41")).toBeUndefined();
   });
 });
 
@@ -482,6 +495,12 @@ describe("files this job refuses", () => {
 
   it("refuses another Expo SDK", async () => {
     await refused(files({ edit: (pkg) => { pkg.dependencies.expo = "~59.0.0"; } }));
+  });
+
+  it("refuses a lock file that installs another Expo SDK than the package list", async () => {
+    const lock = lockFor(basePkg());
+    lock.packages["node_modules/expo"].version = "59.0.0";
+    await refused(files({ lock }));
   });
 
   it("refuses a lock file entry from outside the npm registry", async () => {

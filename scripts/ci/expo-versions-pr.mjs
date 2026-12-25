@@ -24,6 +24,8 @@ const NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 const SPECIFIER = /^[~^]?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 const SHA = /^[0-9a-f]{40}$/;
+// The commit id that deletes a branch.
+const NO_COMMIT = "0".repeat(40);
 const PATCH_FILE = /^((?:@[a-z0-9][a-z0-9._-]*\+)?[a-z0-9][a-z0-9._-]*)\+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\.patch$/;
 const LIST_KINDS = ["not-on-renovate-list", "not-pinned-by-expo"];
 
@@ -123,6 +125,9 @@ export function validate({ filesDir, base, baseSha }) {
 
   if (!lock.packages || typeof lock.packages !== "object") {
     throw new Refused(`${LOCK} has no package list.`);
+  }
+  if (majorOf(lock.packages["node_modules/expo"]?.version) !== sdk) {
+    throw new Refused("The Expo SDK in the lock file is not the one main uses.");
   }
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (entry?.resolved === undefined) continue;
@@ -401,6 +406,29 @@ export async function run(env, fetchImpl = fetch) {
   }
   const headUnchanged = async () =>
     ((await api("GET", `/git/ref/${ref}`, null, { missing: true }))?.object?.sha ?? null) === head;
+  // Moves or deletes the branch only while it is still at `head`. The REST ref
+  // endpoints take no expected commit, so a person's push could be overwritten.
+  // Returns false when the branch changed.
+  const writeHead = async (sha) => {
+    const { node_id: repositoryId } = await api("GET", "");
+    const response = await api(
+      "POST",
+      "/graphql",
+      {
+        query: "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }",
+        variables: {
+          input: {
+            repositoryId,
+            refUpdates: [{ name: `refs/${ref}`, beforeOid: head, afterOid: sha, force: true }],
+          },
+        },
+      },
+      { top: true },
+    );
+    if (!response.errors) return true;
+    if (!(await headUnchanged())) return false;
+    throw new Error(`GitHub refused to write ${branch}.`);
+  };
   const heldLines = change.held.map(
     (h) => `- \`${h.name}\` is held back at ${h.from}: its patch does not apply to ${h.to}.`,
   );
@@ -417,8 +445,9 @@ export async function run(env, fetchImpl = fetch) {
       }
       await api("POST", `/issues/${pull.number}/comments`, { body: CLOSE_COMMENT });
       await api("PATCH", `/pulls/${pull.number}`, { state: "closed" });
-      if (await headUnchanged()) await api("DELETE", `/git/refs/${ref}`);
+      const deleted = head === null || (await writeHead(NO_COMMIT));
       summary.push(`\`main\` already has these versions. Closed pull request #${pull.number}.`);
+      if (!deleted) summary.push(`\`${branch}\` changed during the run, so it was not deleted.`);
     } else if (change.held.length) {
       summary.push("No pull request: the only packages Expo's update tool would move are held back.");
     } else {
@@ -471,12 +500,12 @@ export async function run(env, fetchImpl = fetch) {
       tree: newTree.sha,
       parents: [baseSha],
     });
-    if (!(await headUnchanged())) {
+    // Creating fails by itself when the branch has appeared since it was read.
+    if (!head) await api("POST", "/git/refs", { ref: `refs/${ref}`, sha: commit.sha });
+    else if (!(await writeHead(commit.sha))) {
       summary.push(`\`${branch}\` changed during the run, so this run left it alone.`);
       return { status: 1, summary };
     }
-    if (head) await api("PATCH", `/git/refs/${ref}`, { sha: commit.sha, force: true });
-    else await api("POST", "/git/refs", { ref: `refs/${ref}`, sha: commit.sha });
   }
 
   const body = buildBody({ baseSha, change, behaviors });

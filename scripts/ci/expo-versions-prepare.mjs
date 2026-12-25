@@ -280,7 +280,7 @@ export async function run({ root, outDir, baseSha, exec = realExec, fetch: fetch
       // with the versions installed; the check below is what proves them.
       const offered = configPluginsOffered(fixed.stdout + fixed.stderr);
       for (const name of offered) plugins.add(name);
-      if (fixed.status !== 0 && offered.length === 0) throw new Stop("Expo's update tool failed.");
+      if (fixed.status !== 0 && (fixed.status !== 1 || offered.length === 0)) throw new Stop("Expo's update tool failed.");
       const check = exec("npx", ["expo", "install", "--check", "--json"], {
         cwd: mobile,
         env: { CI: "1" },
@@ -312,7 +312,7 @@ export async function run({ root, outDir, baseSha, exec = realExec, fetch: fetch
       if (!failed && (applied.status !== 0 || problems.some((p) => p.name === null))) {
         const other = problems.find((p) => p.kind === "error" && p.name !== null);
         if (other) throw new Stop(`The patch for ${other.name} does not apply, and this run did not move it.`);
-        failed = carried[0];
+        throw new Stop("patch-package failed without naming a package.");
       }
     }
     if (!failed) break;
