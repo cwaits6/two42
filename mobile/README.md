@@ -961,6 +961,31 @@ The demo build asks no server. Its test-only screen, `two42://update-check`,
 makes the check answer "too old" so `.maestro/update.yaml` can see the screen;
 relaunch the app to clear it.
 
+## Versions Expo supports
+
+Expo pins the versions of React Native and of its own packages for each SDK.
+Renovate leaves those packages alone; a weekly job takes them from Expo's
+update tool instead (`.github/workflows/mobile-expo-versions.yml`).
+
+- Each week, or when the maintainer starts it by hand, the job runs
+  `npx expo install --fix` on `main`. When the tool changes something, the
+  release bot opens one pull request, `chore(mobile): update the phone app to
+  the versions Expo supports`, and later runs update that same pull request.
+- It changes `package.json`, `package-lock.json` and, for a patched package
+  that moved, the name of its file in `patches/`. It never changes the content
+  of a patch, and it stays on the Expo SDK that `main` uses.
+- If a patch does not apply to the version Expo's tool picks, the job holds
+  that package back and moves the rest. The pull request says so, and every
+  later run tries the package again.
+- `patches/behaviors.json` says, for each patched package, what its patch does
+  in the app. The pull request names it as the thing to check on the iPhone.
+  Add a line there with every new patch: the run fails when a patched package
+  moves and has none.
+- The maintainer merges the pull request after `npm run ios:check -- all`
+  passes. Nothing merges it by itself.
+- The run fails when Renovate's list of these packages (`renovate.json5`) and
+  Expo's list differ. Correct `renovate.json5` by hand.
+
 ## Upgrading the Expo SDK
 
 The app stays on the newest stable Expo SDK. Expo ships a new SDK every two to

@@ -150,6 +150,8 @@
     // Expo pins these for each SDK (node_modules/expo/bundledNativeModules.json).
     // Take them with `npx expo install --fix` in mobile/, never from here: a
     // newer react-native than the SDK expects breaks the iPhone and Android builds.
+    // The weekly job in .github/workflows/mobile-expo-versions.yml takes them, and
+    // fails when this rule and the next name other packages than Expo's list does.
     {
       "description": "Phone app: Expo picks the versions of React Native and the native packages it pins",
       "matchFileNames": ["mobile/package.json"],
@@ -169,6 +171,8 @@
     },
     // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
     // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    //
+    // The weekly job takes the new minors, and compares this list with Expo's too.
     {
       "description": "Phone app: Expo's own packages take patch releases here; a new minor or SDK comes from Expo's tool",
       "matchFileNames": ["mobile/package.json"],

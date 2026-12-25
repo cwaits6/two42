@@ -1,0 +1,74 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const text = readFileSync(
+  new URL("../../.github/workflows/mobile-expo-versions.yml", import.meta.url),
+  "utf8",
+);
+const workflow = parse(text);
+const { prepare, "pull-request": pullRequest } = workflow.jobs;
+const usesOf = (job) => job.steps.map((s) => s.uses).filter(Boolean);
+const runsOf = (job) => job.steps.map((s) => s.run).filter(Boolean);
+
+describe("the weekly Expo versions workflow", () => {
+  it("runs each week and by hand, and for nothing else", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on.schedule).toHaveLength(1);
+    expect(workflow.on.schedule[0].cron.split(" ").slice(2, 4)).toEqual(["*", "*"]);
+    expect(workflow.on.schedule[0].cron.split(" ")[4]).toMatch(/^[0-6]$/);
+  });
+
+  it("has two jobs, both only on main, with no permission by default", () => {
+    expect(Object.keys(workflow.jobs)).toEqual(["prepare", "pull-request"]);
+    expect(workflow.permissions).toEqual({});
+    for (const job of [prepare, pullRequest]) {
+      expect(job.if).toBe("github.ref == 'refs/heads/main'");
+    }
+  });
+
+  it("pins every action to a commit", () => {
+    for (const uses of [...usesOf(prepare), ...usesOf(pullRequest)]) {
+      expect(uses).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+    }
+  });
+
+  it("gives the job that runs package code no secret and no write access", () => {
+    expect(prepare.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(prepare)).not.toMatch(/secrets\./);
+    expect(runsOf(prepare)).toEqual(["node scripts/ci/expo-versions-prepare.mjs"]);
+  });
+
+  it("runs no package code in the job that has the bot's token", () => {
+    expect(pullRequest.permissions).toEqual({});
+    expect(runsOf(pullRequest)).toEqual(["node scripts/ci/expo-versions-pr.mjs"]);
+    expect(usesOf(pullRequest).map((u) => u.split("@")[0])).toEqual([
+      "actions/download-artifact",
+      "actions/checkout",
+      "actions/create-github-app-token",
+    ]);
+    const checkout = pullRequest.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(checkout.with).toEqual({
+      ref: "${{ github.sha }}",
+      "persist-credentials": false,
+      "sparse-checkout": "scripts/ci",
+    });
+    const imports = [...readFileSync(new URL("./expo-versions-pr.mjs", import.meta.url), "utf8").matchAll(/from "([^"]+)"/g)];
+    expect(imports.length).toBeGreaterThan(0);
+    for (const [, source] of imports) expect(source).toMatch(/^node:/);
+  });
+
+  it("skips the token job when the first job fails, so nothing is committed", () => {
+    expect(pullRequest.needs).toBe("prepare");
+    expect(pullRequest.if).not.toMatch(/always\(\)|cancelled\(\)|failure\(\)/);
+    for (const step of prepare.steps) expect(step["continue-on-error"]).toBeUndefined();
+  });
+
+  it("commits for the release bot on the one branch, and never merges", () => {
+    const step = pullRequest.steps.at(-1);
+    expect(step.env.BOT_LOGIN).toBe("cwaits6-release-bot[bot]");
+    expect(step.env.BRANCH).toBe("chore/expo-supported-versions");
+    expect(step.env.BASE_SHA).toBe("${{ github.sha }}");
+    expect(text).not.toMatch(/gh pr merge|--auto|enablePullRequestAutoMerge|automerge/i);
+  });
+});
