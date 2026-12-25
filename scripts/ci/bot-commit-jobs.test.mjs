@@ -116,6 +116,24 @@ describe("the jobs that make the files", () => {
     expect(j.environment).toBeUndefined();
   });
 
+  it.each([
+    ["mobile-mls-binaries.yml", "ios"],
+    ["mobile-mls-binaries.yml", "android"],
+    ["supabase.yml", "deno-test"],
+  ])("%s:%s checks out the head on a Renovate pull request, the default elsewhere", (file, id) => {
+    const { steps } = job(file, id).job;
+    expect(steps.find((s) => s.uses?.startsWith("actions/checkout@")).with.ref).toBe(
+      "${{ (github.event.pull_request.user.login == 'renovate[bot]'" +
+        " && github.event.pull_request.head.repo.full_name == github.repository" +
+        " && github.event.pull_request.head.sha) || '' }}",
+    );
+  });
+
+  it("writes the license list from the head the bot commits it to", () => {
+    const { steps } = job("mobile-mls-binaries.yml", "notices").job;
+    expect(steps[0].with.ref).toBe("${{ github.event.pull_request.head.sha }}");
+  });
+
   it("keeps the required checks' names", () => {
     expect(job("mobile-mls-binaries.yml", "test").job.name).toBe("MLS crate tests");
     expect(job("mobile-mls-binaries.yml", "android").job.name).toBe("MLS library for Android");

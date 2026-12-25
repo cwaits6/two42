@@ -254,6 +254,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The head, not the merge commit: the bot commits this list onto it.
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Write the license list from the pull request's dependencies
@@ -335,6 +337,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A Renovate pull request: the head itself, not the merge commit, since
+          # the bot commits this build onto the head.
+          ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
 
       - name: Keep the committed checksums
@@ -366,6 +371,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A Renovate pull request: the head itself, not the merge commit, since
+          # the bot commits this build onto the head.
+          ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
 
       - name: Keep the committed checksums
