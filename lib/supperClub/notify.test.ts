@@ -1,6 +1,6 @@
-// Supper club emails go out on the service client, which bypasses row
+// Supper club notices go out on the service client, which bypasses row
 // security, so the recipient filters in notify.ts are the only thing between
-// a home address's table and someone who left it or asked for no email. The
+// a home address's table and someone who left it or asked for no notice. The
 // fake client applies every `.eq()` / `.in()` / `.is()` predicate to the rows
 // it holds, so a dropped filter changes who is mailed.
 
@@ -44,6 +44,28 @@ vi.mock("@/lib/time/orgZone", () => ({ orgTimeZoneById: async () => "America/Chi
 
 vi.mock("@/lib/log", () => ({ logError: () => {}, logWarn: () => {}, logInfo: () => {} }));
 
+interface Pushed {
+  profileId: string;
+  title: string;
+  body: string;
+  data: unknown;
+}
+const h = vi.hoisted(() => ({
+  /** What the push service answers for each person; anyone not named has no phone. */
+  outcomes: {} as Record<string, string>,
+  pushed: [] as Array<{ orgId: string; notice: Pushed }>,
+  finish: vi.fn(async () => [] as unknown[]),
+}));
+vi.mock("@/supabase/functions/_shared/expo-push", () => ({
+  createExpoPusher: () => ({
+    pushEach: async (orgId: string, _toggle: null, notices: Pushed[]) => {
+      for (const notice of notices) h.pushed.push({ orgId, notice });
+      return notices.map((notice) => h.outcomes[notice.profileId] ?? "no_phone");
+    },
+    finish: h.finish,
+  }),
+}));
+
 const { notifySuppersMoved, notifyTablesPublished, prepareDateDeletedEmails } = await import("@/lib/supperClub/notify");
 
 const ORG = "org-a";
@@ -61,8 +83,24 @@ const person = (id: string, extra: Row = {}): Row => ({
   preferred_name: null,
   role: "member",
   email_supper_club: true,
+  // Without an account unless a test says otherwise, so no push may go to them.
+  has_login: false,
   ...extra,
 });
+
+/** The seeded rows, with these people given an account. */
+function withAccounts(ids: string[], pushOff: string[] = []): Record<string, Row[]> {
+  const rows = seed();
+  rows.profiles = rows.profiles.map((p) => (ids.includes(p.id as string) ? { ...p, has_login: true } : p));
+  rows.notification_choices = [
+    ...pushOff.map((profile_id) => ({ org_id: ORG, profile_id, push_supper_club: false })),
+    { org_id: OTHER_ORG, profile_id: "gina", push_supper_club: false },
+  ];
+  return rows;
+}
+
+const pushedTo = () => h.pushed.map(({ notice }) => notice.profileId).sort();
+
 
 function seed(): Record<string, Row[]> {
   return {
@@ -163,6 +201,12 @@ function ended(): Record<string, Row[]> {
 
 const sentTo = () => send.mock.calls.map(([msg]) => (msg as { to: string }).to).sort();
 
+beforeEach(() => {
+  h.outcomes = {};
+  h.pushed = [];
+  h.finish.mockReset().mockResolvedValue([]);
+});
+
 describe("notifySuppersMoved", () => {
   beforeEach(() => {
     send.mockReset().mockResolvedValue({ data: { id: "x" }, error: null });
@@ -175,7 +219,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
     expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
-    expect(result).toEqual({ sent: 2, failed: 0 });
+    expect(result.result).toEqual({ sent: 2, failed: 0 });
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
 
@@ -185,7 +229,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: NEW }], "mover");
 
     expect(send).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: 0, failed: 0 });
+    expect(result.result).toEqual({ sent: 0, failed: 0 });
   });
 
   it("sends nothing for a supper of an ended rotation", async () => {
@@ -194,7 +238,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
     expect(send).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: 0, failed: 0 });
+    expect(result.result).toEqual({ sent: 0, failed: 0 });
   });
 
   it("counts a send the email provider rejects as failed and keeps going", async () => {
@@ -208,7 +252,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
     expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
-    expect(result).toEqual({ sent: 1, failed: 1 });
+    expect(result.result).toEqual({ sent: 1, failed: 1 });
   });
   it("queues the rest for after the reset once the provider answers with its daily quota", async () => {
     send.mockResolvedValue({ data: null, error: { name: "daily_quota_exceeded", message: "quota" } });
@@ -217,7 +261,7 @@ describe("notifySuppersMoved", () => {
 
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
-    expect(result).toEqual({ sent: 0, failed: 0, queued: 2 });
+    expect(result.result).toEqual({ sent: 0, failed: 0, queued: 2 });
     const kept = queueForNextReset.mock.calls.map(([payload, target]) => [
       (payload as { to: string }).to,
       target,
@@ -250,20 +294,20 @@ describe("notifyTablesPublished", () => {
     ]);
 
     expect(sentTo()).toEqual(["gina@hillside.church", "mover@hillside.church", "partner@hillside.church"]);
-    expect(result).toEqual({ sent: 3, failed: 0 });
+    expect(result.result).toEqual({ sent: 3, failed: 0 });
     expect(chains.length).toBeGreaterThan(0);
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
 
   it("sends nothing for an ended rotation", async () => {
     createServiceClient.mockResolvedValue(fakeClient(ended()).client);
-    expect(await notifyTablesPublished(ORG, "s1", ["mover", "partner", "gina"])).toEqual({ sent: 0, failed: 0 });
+    expect((await notifyTablesPublished(ORG, "s1", ["mover", "partner", "gina"])).result).toEqual({ sent: 0, failed: 0 });
     expect(send).not.toHaveBeenCalled();
   });
 
   it("sends nothing when nobody is named", async () => {
     createServiceClient.mockResolvedValue(fakeClient(seed()).client);
-    expect(await notifyTablesPublished(ORG, "s1", [])).toEqual({ sent: 0, failed: 0 });
+    expect((await notifyTablesPublished(ORG, "s1", [])).result).toEqual({ sent: 0, failed: 0 });
     expect(send).not.toHaveBeenCalled();
   });
 });
@@ -283,7 +327,7 @@ describe("prepareDateDeletedEmails", () => {
 
     expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
     expect(send.mock.calls[0][0]).toMatchObject({ subject: expect.stringContaining("is off") });
-    expect(result).toEqual({ sent: 2, failed: 0 });
+    expect(result.result).toEqual({ sent: 2, failed: 0 });
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
 
@@ -300,9 +344,153 @@ describe("prepareDateDeletedEmails", () => {
 
   it("sends nothing for an ended rotation or a date with no suppers", async () => {
     createServiceClient.mockResolvedValue(fakeClient(ended()).client);
-    expect(await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))()).toEqual({ sent: 0, failed: 0 });
+    expect((await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))()).result).toEqual({ sent: 0, failed: 0 });
     createServiceClient.mockResolvedValue(fakeClient(seed()).client);
-    expect(await (await prepareDateDeletedEmails(ORG, "rd-none", "mover"))()).toEqual({ sent: 0, failed: 0 });
+    expect((await (await prepareDateDeletedEmails(ORG, "rd-none", "mover"))()).result).toEqual({ sent: 0, failed: 0 });
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("push first", () => {
+  beforeEach(() => {
+    send.mockReset().mockResolvedValue({ data: { id: "x" }, error: null });
+  });
+
+  it("pushes a moved supper to whoever's phone takes it and emails the rest, counting each person once", async () => {
+    h.outcomes = { gina: "reached" };
+    const { client, chains } = fakeClient(withAccounts(["gina", "partner", "mover"]));
+    createServiceClient.mockResolvedValue(client);
+
+    const { result } = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+
+    // The person who moved it gets neither.
+    expect(pushedTo()).toEqual(["gina", "partner"]);
+    expect(sentTo()).toEqual(["partner@hillside.church"]);
+    expect(result).toEqual({ sent: 2, failed: 0 });
+    expect(h.pushed[0]).toMatchObject({
+      orgId: ORG,
+      notice: { title: "Your supper moved", data: { kind: "supper_club", groupId: "g1" } },
+    });
+    expect(h.pushed[0].notice.body).toMatch(/^Now .+ \(was .+\)\. Please say again whether you're going\.$/);
+    for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
+  });
+
+  it("sends no push to a person who turned Supper club push off, is pending or has no account", async () => {
+    h.outcomes = { gina: "reached", partner: "reached", pat: "reached", oscar: "reached" };
+    createServiceClient.mockResolvedValue(fakeClient(withAccounts(["gina", "pat"], ["gina"])).client);
+
+    const { result } = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+
+    expect(h.pushed).toEqual([]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
+    expect(result).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it("pushes to a person with Supper club email off or no address, and counts a refused one as not told", async () => {
+    h.outcomes = { oscar: "reached", gina: "refused" };
+    const rows = withAccounts(["oscar", "gina"]);
+    rows.profiles = rows.profiles.map((p) => (p.id === "gina" ? { ...p, email: null } : p));
+    createServiceClient.mockResolvedValue(fakeClient(rows).client);
+
+    const { result } = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+
+    expect(pushedTo()).toEqual(["gina", "oscar"]);
+    expect(sentTo()).toEqual(["partner@hillside.church"]);
+    expect(result).toEqual({ sent: 2, failed: 1 });
+  });
+
+  it.each(["refused", "gone", "unknown", "no_phone"])("emails a person whose push answered %s, and never pushes again", async (outcome) => {
+    h.outcomes = { gina: outcome };
+    createServiceClient.mockResolvedValue(fakeClient(withAccounts(["gina"])).client);
+
+    const { result } = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+
+    expect(pushedTo()).toEqual(["gina"]);
+    expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
+    expect(result).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it("emails a person whose phone refused late, once the receipts are read", async () => {
+    h.outcomes = { gina: "reached" };
+    createServiceClient.mockResolvedValue(fakeClient(withAccounts(["gina"])).client);
+
+    const { result, followUp } = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+    expect(sentTo()).toEqual(["partner@hillside.church"]);
+
+    h.finish.mockResolvedValue([{ notice: h.pushed[0].notice, outcome: "gone" }]);
+    vi.useFakeTimers();
+    try {
+      const done = followUp();
+      await vi.runAllTimersAsync();
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(sentTo()).toEqual(["gina@hillside.church", "partner@hillside.church"]);
+    expect(result).toEqual({ sent: 2, failed: 0 });
+    expect(pushedTo()).toEqual(["gina"]);
+  });
+
+  it("tells a person their next supper and its host when their table is published", async () => {
+    h.outcomes = { gina: "reached" };
+    createServiceClient.mockResolvedValue(fakeClient(withAccounts(["gina"])).client);
+
+    const { result } = await notifyTablesPublished(ORG, "s1", ["gina"], new Date("2031-01-01T00:00:00.000Z"));
+
+    expect(result).toEqual({ sent: 1, failed: 0 });
+    expect(send).not.toHaveBeenCalled();
+    expect(h.pushed[0].notice.title).toBe("Supper Club: your table");
+    expect(h.pushed[0].notice.body).toMatch(/^Your next supper is .+, hosted by mover and partner\.$/);
+  });
+
+  it("says only that the table changed when the person has no supper still to come", async () => {
+    h.outcomes = { gina: "reached", wendy: "reached" };
+    const rows = withAccounts(["gina", "wendy"]);
+    createServiceClient.mockResolvedValue(fakeClient(rows).client);
+
+    // Gina's only supper has started; Wendy left the table and has no supper at all.
+    const { result } = await notifyTablesPublished(ORG, "s1", ["gina", "wendy"], new Date("2031-02-01T00:00:00.000Z"));
+
+    expect(h.pushed.map(({ notice }) => [notice.profileId, notice.body]).sort()).toEqual([
+      ["gina", "Your table changed."],
+      ["wendy", "Your table changed."],
+    ]);
+    expect(result).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it("sends no email to a person with no supper at all whose push did not go", async () => {
+    createServiceClient.mockResolvedValue(fakeClient(withAccounts(["wendy"])).client);
+
+    const { result } = await notifyTablesPublished(ORG, "s1", ["wendy"]);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: 0, failed: 0 });
+  });
+
+  it("tells the people at a deleted date's suppers that it is off, and not the person deleting it", async () => {
+    h.outcomes = { gina: "reached", mover: "reached" };
+    createServiceClient.mockResolvedValue(fakeClient(withAccounts(["gina", "mover"])).client);
+
+    const { result } = await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))();
+
+    expect(pushedTo()).toEqual(["gina"]);
+    expect(h.pushed[0].notice.title).toBe("Your supper is off");
+    expect(h.pushed[0].notice.body).toMatch(/^Supper Club: your supper on .+ is off\.$/);
+    expect(sentTo()).toEqual(["partner@hillside.church"]);
+    expect(result).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it("pushes nothing for an ended rotation", async () => {
+    h.outcomes = { gina: "reached" };
+    const rows = withAccounts(["gina"]);
+    rows.supper_rotations = rows.supper_rotations.map((r) => ({ ...r, status: "ended" }));
+    createServiceClient.mockResolvedValue(fakeClient(rows).client);
+
+    await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+    await notifyTablesPublished(ORG, "s1", ["gina"]);
+    await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))();
+
+    expect(h.pushed).toEqual([]);
     expect(send).not.toHaveBeenCalled();
   });
 });

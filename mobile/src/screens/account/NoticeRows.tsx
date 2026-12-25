@@ -2,9 +2,11 @@ import { StyleSheet, Switch, View } from "react-native";
 
 import { curly } from "@/screens/calendar/curly";
 import {
+  ANNOUNCEMENT_NOTICES,
   EVENT_NOTICES,
   EVENT_NOTICES_HELP,
-  OTHER_NOTICES,
+  SERVING_NOTICES,
+  SERVING_NOTICES_HEADING,
   switchName,
   type NoticeChoice,
   type NoticeChoices,
@@ -13,7 +15,9 @@ import {
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Text } from "@/ui/Text";
 
-const DETAILS: Record<string, string> = { Announcements: "When one of your groups posts an announcement" };
+const DETAILS: Record<string, string> = {
+  Announcements: "When one of your groups posts an announcement",
+};
 
 /** The web Settings page's rows, each with a Push and an Email switch where the notice goes that way. */
 export function NoticeRows({
@@ -26,7 +30,11 @@ export function NoticeRows({
   disabled: boolean;
   onChange: (choice: NoticeChoice, value: boolean) => void;
 }) {
-  const control = (row: NoticeRow, channel: "Push" | "Email", choice: NoticeChoice | undefined) => (
+  const control = (
+    row: NoticeRow,
+    channel: "Push" | "Email",
+    choice: NoticeChoice | undefined,
+  ) => (
     <View style={styles.column}>
       {choice ? (
         <Switch
@@ -58,33 +66,59 @@ export function NoticeRows({
         </View>
       );
     });
+  const heading = (title: string) => (
+    <View style={styles.row}>
+      <View style={styles.text}>
+        <Text variant="heading">{title}</Text>
+      </View>
+      {["Push", "Email"].map((column) => (
+        // Each switch's own name says its column.
+        <View
+          key={column}
+          style={styles.column}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Text variant="bodyStrong">{column}</Text>
+        </View>
+      ))}
+    </View>
+  );
   return (
     <View style={styles.table}>
-      <View style={styles.row}>
-        <View style={styles.text}>
-          <Text variant="heading">Events</Text>
-        </View>
-        {["Push", "Email"].map((heading) => (
-          // Each switch's own name says its column.
-          <View key={heading} style={styles.column} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Text variant="bodyStrong">{heading}</Text>
-          </View>
-        ))}
-      </View>
       <Text variant="callout" color={colors.subtle}>
         {curly(EVENT_NOTICES_HELP)}
       </Text>
+      {heading("Events")}
       {rows(EVENT_NOTICES)}
+      <View style={styles.gap} />
+      {heading(SERVING_NOTICES_HEADING)}
+      {rows(SERVING_NOTICES)}
       <View style={styles.rule} />
-      {rows(OTHER_NOTICES)}
+      {rows(ANNOUNCEMENT_NOTICES)}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   table: { gap: space.sm },
-  row: { flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: MIN_TARGET },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.xs,
+    minHeight: MIN_TARGET,
+  },
   text: { flex: 1, gap: 2 },
-  column: { minWidth: 68, alignItems: "center", justifyContent: "center", minHeight: MIN_TARGET },
-  rule: { height: 1, marginVertical: space.md, backgroundColor: colors.hairline },
+  column: {
+    minWidth: 68,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: MIN_TARGET,
+  },
+  gap: { height: space.sm },
+  rule: {
+    height: 1,
+    marginVertical: space.md,
+    backgroundColor: colors.hairline,
+  },
 });

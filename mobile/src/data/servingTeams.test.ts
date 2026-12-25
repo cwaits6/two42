@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
 import type { HiddenPerson } from "./hiddenPeople";
-import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
+import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { HIDDEN_RPC, hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
@@ -208,7 +208,7 @@ describe("readTeamsAdmin", () => {
 });
 
 describe("readEmailReach", () => {
-  it("asks the server how many the email reaches, and says nothing when it can't", async () => {
+  it("asks the server how many the open dates reach, and says nothing when it can't", async () => {
     const reached = stubClient({}, ok(3));
     expect(await readEmailReach(reached.client, "t1")).toBe(3);
     expect(reached.client.rpc).toHaveBeenCalledWith("serving_team_email_count", { _team_id: "t1" });
@@ -379,6 +379,33 @@ describe("Team chat", () => {
   });
 });
 
+describe("readTeamNote", () => {
+  const row = {
+    note: "Thanks\nall",
+    sent_at: "2026-11-03T04:30:00Z",
+    sender_first_name: "Zoe",
+    sender_last_name: "Mockingham",
+    sender_preferred_name: null,
+    sender_suffix: null,
+  };
+
+  it("asks the server for the team's note and dates it in the church's time zone", async () => {
+    const { client } = stubClient({}, ok([row]));
+    expect(await readTeamNote(client, viewer, "t1")).toEqual({ heading: "Note from Zoe Mockingham", sentOn: "2026-11-02", note: "Thanks\nall" });
+    expect(client.rpc).toHaveBeenCalledWith("serving_team_note", { _team_id: "t1" });
+  });
+
+  it("heads a note whose sender's account is gone as a note to the team", async () => {
+    const gone = { ...row, sender_first_name: null, sender_last_name: null };
+    expect((await readTeamNote(stubClient({}, ok([gone])).client, viewer, "t1"))?.heading).toBe("Note to the team");
+  });
+
+  it("answers no note when the server gives no row, and fails when the read does", async () => {
+    expect(await readTeamNote(stubClient({}, ok([])).client, viewer, "t1")).toBeNull();
+    await expect(readTeamNote(stubClient({}, failed).client, viewer, "t1")).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
 describe("emailTeam", () => {
   function respond(status: number, body: unknown) {
     const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
@@ -388,7 +415,7 @@ describe("emailTeam", () => {
 
   it("asks the web app to send it, as the member, and says how many it reached", async () => {
     const fetchMock = respond(200, { sent: 3, openDates: [] });
-    expect(await emailTeam(stubClient({}).client, "t1", "  Thanks!  ")).toEqual({ ok: true, message: "Email sent to 3 team members." });
+    expect(await emailTeam(stubClient({}).client, "t1", "  Thanks!  ")).toEqual({ ok: true, message: "Sent to 3 team members." });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/api\/serving\/broadcast$/);
     expect(init?.method).toBe("POST");
@@ -398,7 +425,7 @@ describe("emailTeam", () => {
 
   it("sends no note when none was written, and names one member in the singular", async () => {
     const fetchMock = respond(200, { sent: 1 });
-    expect(await emailTeam(stubClient({}).client, "t1", "  ")).toEqual({ ok: true, message: "Email sent to 1 team member." });
+    expect(await emailTeam(stubClient({}).client, "t1", "  ")).toEqual({ ok: true, message: "Sent to 1 team member." });
     expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ groupId: "t1" });
   });
 
@@ -406,7 +433,7 @@ describe("emailTeam", () => {
     respond(200, { sent: 80, queued: 20 });
     expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({
       ok: true,
-      message: "Email sent to 80 team members. 20 more go out when the daily email limit resets.",
+      message: "Sent to 80 team members. 20 more go out when the daily email limit resets.",
     });
   });
 
@@ -414,14 +441,27 @@ describe("emailTeam", () => {
     respond(200, { sent: 80, queued: 0, unsent: 20 });
     expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({
       ok: true,
-      message: "Email sent to 80 team members. 20 didn't get it. Let them know the open dates.",
+      message: "Sent to 80 team members. 20 didn't get it. Let them know the open dates.",
     });
   });
 
+  it("says only that nobody could be confirmed when the web app could confirm no one", async () => {
+    respond(200, { sent: 0, queued: 0, unsent: 2, unconfirmed: true });
+    expect(await emailTeam(stubClient({}).client, "t1", "Thanks")).toEqual({
+      ok: true,
+      message: "We couldn't confirm that anyone got it. Let them know the open dates.",
+    });
+  });
+
+  it("takes a send that failed for everyone as a failure", async () => {
+    respond(502, { error: "x" });
+    expect(await emailTeam(stubClient({}).client, "t1", "Thanks")).toEqual({ ok: false, message: "Couldn't ask the team. Try again." });
+  });
+
   it.each([
-    [403, "Couldn't email the team. You don't have permission to do that."],
-    [429, "Couldn't email the team. Wait a minute, then try again."],
-    [404, "Couldn't email the team. Try again."],
+    [403, "Couldn't ask the team. You don't have permission to do that."],
+    [429, "Couldn't ask the team. Wait a minute, then try again."],
+    [404, "Couldn't ask the team. Try again."],
   ])("gives the web's words for %s", async (status, message) => {
     respond(status, { error: "x" });
     expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({ ok: false, message });
@@ -429,7 +469,7 @@ describe("emailTeam", () => {
 
   it("takes a page that is not the route's answer as a failure", async () => {
     respond(200, { html: true });
-    expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({ ok: false, message: "Couldn't email the team. Try again." });
+    expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({ ok: false, message: "Couldn't ask the team. Try again." });
   });
 });
 

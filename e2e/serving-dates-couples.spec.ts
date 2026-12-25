@@ -88,7 +88,7 @@ test.describe("the team lead", () => {
     await expect(dialog(page)).toContainText(`${SUNDAYS} Sundays`);
     await expect(dialog(page).getByRole("button", { name: "Set dates", pressed: true })).toBeVisible();
     await expect(dialog(page).getByRole("button", { name: "1 more", pressed: true })).toBeVisible();
-    await expect(dialog(page)).toContainText("Reminder email time");
+    await expect(dialog(page)).toContainText("Reminder time");
     await expect(dialog(page)).toContainText("9:00 AM");
   });
 });

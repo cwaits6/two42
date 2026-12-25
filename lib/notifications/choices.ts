@@ -13,6 +13,8 @@ export interface NoticeChoices {
   push_answers: boolean;
   email_answers: boolean;
   push_announcements: boolean;
+  push_serving: boolean;
+  push_supper_club: boolean;
   email_group_announcements: boolean;
   email_announcements: boolean;
   email_supper_club: boolean;
@@ -22,7 +24,7 @@ export type NoticeChoice = keyof NoticeChoices;
 
 export interface NoticeRow {
   label: string;
-  /** What the row is for, where its label does not say. */
+  /** A line under the row: what it is for, or what its switches leave out. */
   help?: string;
   /** Absent where nothing goes to a phone. */
   push?: NoticeChoice;
@@ -43,12 +45,24 @@ export const EVENT_NOTICES: readonly NoticeRow[] = [
   { label: "Answers to events you host", push: "push_answers", email: "email_answers" },
 ];
 
-export const OTHER_NOTICES: readonly NoticeRow[] = [
-  { label: "Announcements", push: "push_announcements", email: "email_group_announcements" },
-  { label: "Serving reminders and open dates", email: "email_announcements" },
-  { label: "Supper club", email: "email_supper_club" },
+export const SERVING_NOTICES_HEADING = "Serving and Supper club";
+
+export const SERVING_NOTICES: readonly NoticeRow[] = [
+  {
+    label: "Serving reminders and open dates",
+    push: "push_serving",
+    email: "email_announcements",
+    help: '"You\'re serving" goes only by email, with a calendar file.',
+  },
+  { label: "Supper club", push: "push_supper_club", email: "email_supper_club" },
 ];
 
+/** Last, and apart: an announcement goes by both, so the line about push does not cover it. */
+export const ANNOUNCEMENT_NOTICES: readonly NoticeRow[] = [
+  { label: "Announcements", push: "push_announcements", email: "email_group_announcements" },
+];
+
+/** Shown once, above the event, serving and Supper club rows. */
 export const EVENT_NOTICES_HELP =
   "Push needs the two42 iPhone app with notifications on. We email you only when we can't reach your phone.";
 
@@ -57,7 +71,7 @@ export const switchName = (row: NoticeRow, channel: "Push" | "Email") => `${row.
 
 /** The columns to read from each table. */
 export const NOTICE_COLUMNS =
-  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_announcements";
+  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_announcements, push_serving, push_supper_club";
 export const PROFILE_NOTICE_COLUMNS = "email_group_announcements, email_announcements, email_supper_club";
 
 /** Whether a choice is saved on the person's profile rather than with their other choices. */

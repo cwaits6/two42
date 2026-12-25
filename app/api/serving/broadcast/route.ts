@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetchAll";
-import { displayName } from "@/lib/names";
+import { displayName, hasName } from "@/lib/names";
+import { pushChoiceOff, sendPushFirst } from "@/lib/notifications/pushFirst";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { getServingLinkMode } from "@/lib/serving/config";
 import { createServingToken } from "@/lib/serving/links";
@@ -14,10 +15,18 @@ import { greetingName } from "@/supabase/functions/_shared/email-html";
 import type { Profile } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
+import type { PushFirstPerson } from "@/supabase/functions/_shared/push-first";
+import { openDatesPushBody, servingPushNotice } from "@/supabase/functions/_shared/serving-push";
+import { takesOpenDatesEmail, takesOpenDatesPush } from "@/supabase/functions/_shared/serving-recipients";
+
+export const maxDuration = 60;
 
 /**
- * Leader "Email the team" broadcast: emails every team member the dates
- * that still need someone, each with its own one-tap action link.
+ * "Ask the team": sends every team member the dates that still need someone.
+ * A push first, and the email, each date with its own one-tap action link, to
+ * whoever no push is known to have reached. The note is kept on the send's
+ * row, written before anything goes out so the team's page has it when a push
+ * is tapped, and taken off again when the send failed for everyone.
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -32,7 +41,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const groupId: string | undefined = body?.groupId;
   const message: string | undefined =
-    typeof body?.message === "string" ? body.message.trim().slice(0, 1000) : undefined;
+    (typeof body?.message === "string" && body.message.trim().slice(0, 1000)) || undefined;
 
   if (!groupId) {
     return NextResponse.json({ error: "Missing groupId" }, { status: 400 });
@@ -175,8 +184,8 @@ export async function POST(request: Request) {
   const branding = await resolveEmailBranding(group.org_id);
   const baseUrl = siteConfig.url;
 
-  // org_id filter is required: the recipient list is the email fan-out
-  // surface, so an unscoped service-role read here mails another org's members.
+  // org_id filter is required: the recipient list is the fan-out surface,
+  // so an unscoped service-role read here tells another org's members.
   const { data: memberRows, error: memberRowsError } = await fetchAll((from, to) =>
     service
       .from("team_members")
@@ -189,8 +198,8 @@ export async function POST(request: Request) {
       .range(from, to)
   );
 
-  // A failed read here would silently report the team as having no emails on
-  // file — fail the send instead of blaming the team's data.
+  // A failed read here would silently report the team as having nobody to
+  // reach — fail the send instead of blaming the team's data.
   if (memberRowsError) {
     logError("Serving broadcast recipient lookup failed for group", memberRowsError, {
       route: "/api/serving/broadcast",
@@ -210,71 +219,150 @@ export async function POST(request: Request) {
           "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "email" | "role" | "email_announcements"
         > & { has_login: boolean | null }) | null
     )
-    .filter(
-      (p): p is NonNullable<typeof p> =>
-        !!p?.email && p.role !== "pending" && p.email_announcements !== false
-    );
+    .filter((p): p is NonNullable<typeof p> => !!p && p.role !== "pending");
 
-  if (members.length === 0) {
+  let pushOff: Set<string>;
+  try {
+    pushOff = await pushChoiceOff(service, group.org_id, members.map((m) => m.id), "push_serving");
+  } catch (err) {
+    logError("Serving broadcast push choices lookup failed for group", err, {
+      route: "/api/serving/broadcast",
+      ids: { group: groupId, org: group.org_id },
+    });
     return NextResponse.json(
-      { error: "No team members with email addresses to send to" },
-      { status: 400 }
+      { error: "Something went wrong — please try again" },
+      { status: 500 }
     );
   }
 
-  const fromName = displayName(profile);
   const scheduleUrl = `${baseUrl}/g/${group.group_id}/serving/${groupId}`;
   // A date that has passed needs no one, so an email kept for after the
   // quota resets lapses at the end of the last one, church time.
   const lastDate = [...openDates].sort()[openDates.length - 1];
   const expiresAt = zoned(lastDate, zone).endOf("day").toJSDate();
-  let sent = 0;
-  let queued = 0;
-  let unsent = 0;
-  for (const member of members) {
-    const dates = openDates.map((date) => ({
-      date,
-      url:
-        linkMode === "signed"
-          ? `${baseUrl}/serving/go?token=${createServingToken({
-              a: "signup",
-              g: groupId,
-              d: date,
-              p: member.id,
-            })}`
-          : scheduleUrl,
-    }));
+  const fromName = displayName(profile);
+  // With no name saved the push uses the words of the monthly one.
+  const pushBody = openDatesPushBody(openDates, hasName(profile) ? fromName : null, message);
 
-    const email: ServingBroadcastEmail = {
-      to: member.email!,
-      name: greetingName(member.preferred_name, member.first_name),
-      teamName: group.name,
-      fromName,
-      message,
-      openDates: dates,
-      scheduleUrl,
-      branding,
-    };
-    try {
-      email.unsubscribe = await servingUnsubscribe(member, group.org_id);
-      if (await sendServingBroadcastEmail(email, { profileId: member.id, expiresAt })) queued++;
-      else sent++;
-    } catch (err) {
-      unsent++;
-      logError("Serving broadcast failed for member", err, { route: "/api/serving/broadcast", ids: { member: member.id } });
-    }
-  }
-
-  const { error: recordError } = await supabase.from("serving_broadcasts").insert({
-    team_id: groupId,
-    sent_by: user.id,
-    subject: `${group.name}: dates that still need someone`,
-    open_dates: openDates,
-    recipient_count: sent,
+  const people = members.flatMap((member): PushFirstPerson[] => {
+    const push = takesOpenDatesPush(member, !pushOff.has(member.id));
+    const email = takesOpenDatesEmail(member);
+    if (!push && !email) return [];
+    return [
+      {
+        profileId: member.id,
+        push: push
+          ? servingPushNotice(
+              { profileId: member.id, groupId: group.group_id, teamId: groupId, teamName: group.name },
+              pushBody,
+            )
+          : null,
+        email: email
+          ? async () => {
+              const dates = openDates.map((date) => ({
+                date,
+                url:
+                  linkMode === "signed"
+                    ? `${baseUrl}/serving/go?token=${createServingToken({
+                        a: "signup",
+                        g: groupId,
+                        d: date,
+                        p: member.id,
+                      })}`
+                    : scheduleUrl,
+              }));
+              const body: ServingBroadcastEmail = {
+                to: member.email!,
+                name: greetingName(member.preferred_name, member.first_name),
+                teamName: group.name,
+                fromName,
+                message,
+                openDates: dates,
+                scheduleUrl,
+                branding,
+              };
+              try {
+                body.unsubscribe = await servingUnsubscribe(member, group.org_id);
+                return (await sendServingBroadcastEmail(body, { profileId: member.id, expiresAt })) ? "queued" : "sent";
+              } catch (err) {
+                logError("Serving broadcast failed for member", err, { route: "/api/serving/broadcast", ids: { member: member.id } });
+                return "failed";
+              }
+            }
+          : null,
+      },
+    ];
   });
-  if (recordError) {
-    logError("Failed to log serving broadcast", recordError, { route: "/api/serving/broadcast" });
+
+  const nobody = NextResponse.json(
+    { error: "No one on this team can be reached by phone or email yet" },
+    { status: 400 }
+  );
+  if (people.length === 0) return nobody;
+
+  // Before the send: a person can open the team's page seconds after the push.
+  const { data: record, error: recordError } = await supabase
+    .from("serving_broadcasts")
+    .insert({
+      team_id: groupId,
+      sent_by: user.id,
+      subject: `${group.name}: dates that still need someone`,
+      open_dates: openDates,
+      recipient_count: 0,
+      note: message || null,
+    })
+    .select("id")
+    .single();
+  if (recordError || !record) {
+    logError("Failed to record the serving broadcast", recordError, { route: "/api/serving/broadcast", ids: { group: groupId } });
+    return NextResponse.json(
+      { error: "Something went wrong — please try again" },
+      { status: 500 }
+    );
   }
 
-  return NextResponse.json({ sent, queued, ...(unsent > 0 ? { unsent } : {}), openDates });
+  const { result, followUp } = await sendPushFirst(group.org_id, people, {
+    onPushError: (err) =>
+      logError("Pushes were not sent", err, { route: "/api/serving/broadcast", step: "push", ids: { org: group.org_id } }),
+  });
+  const { told, queued, missed, unconfirmed } = result;
+  // Nobody was told, no email waits and no push may have gone: the send failed for everyone.
+  const failed = told === 0 && queued === 0 && unconfirmed === 0;
+
+  // On the service client: the people who can send a note cannot change one.
+  // Tried twice: while this write is missing, the team's page shows the note of a send that failed.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const { error: closeError } = await service
+      .from("serving_broadcasts")
+      .update({ recipient_count: told, ...(failed ? { note: null } : {}) })
+      .eq("org_id", group.org_id)
+      .eq("id", record.id);
+    if (!closeError) break;
+    logError("Failed to close the serving broadcast", closeError, {
+      route: "/api/serving/broadcast",
+      step: attempt === 1 ? "first_try" : "second_try",
+      ids: { group: groupId },
+    });
+  }
+
+  after(async () => {
+    try {
+      await followUp();
+    } catch (err) {
+      logError("Serving broadcast follow-up failed", err, { route: "/api/serving/broadcast", step: "follow_up", ids: { group: groupId } });
+    }
+  });
+
+  // Everyone had Push on with no phone to take it, and no email to fall back on.
+  if (told + queued + missed === 0) return nobody;
+  if (failed) {
+    return NextResponse.json({ error: "Couldn't ask the team" }, { status: 502 });
+  }
+  return NextResponse.json({
+    sent: told,
+    queued,
+    ...(missed > 0 ? { unsent: missed } : {}),
+    ...(told === 0 && queued === 0 ? { unconfirmed: true } : {}),
+    openDates,
+  });
 }

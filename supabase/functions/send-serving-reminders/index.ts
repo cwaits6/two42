@@ -10,6 +10,9 @@
 //     sends twice — see _shared/serving-hourly.ts
 //   - "send-serving-monthly-broadcast" ({"mode":"monthly"}): broadcast open
 //     service dates on the 1st
+//
+//     Both go by push, or by email when no push reached the person
+//     (_shared/expo-push.ts, _shared/push-first.ts).
 //   - daily (no body, or any other body): the mode the retired
 //     "send-serving-reminders-daily" job used, with no sent record. Kept so
 //     a function deployed ahead of the migration that retires that job
@@ -54,7 +57,16 @@ import {
 } from "../_shared/serving-unsubscribe.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { endOfLocalDay, type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
-import { isOpenDatesRecipient, isServingReminderRecipient } from "../_shared/serving-recipients.ts";
+import { isServingReminderRecipient } from "../_shared/serving-recipients.ts";
+import { createExpoPusher, type ExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
+import {
+  MONTHLY_OPEN_DATES,
+  sendTeamOpenDates,
+  settleOpenDates,
+  type MonthlyClient,
+  type OpenDatesMember,
+  type Settle,
+} from "../_shared/serving-monthly.ts";
 import {
   forEachOrg,
   listActiveOrgs,
@@ -68,6 +80,9 @@ import {
 import { logError, logInfo } from "../_shared/log.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
+// Optional: Expo accepts unauthenticated sends unless the project requires
+// an access token.
+const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") || undefined;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SECRET_KEY = resolveServiceKey();
 // The app's one canonical host — the origin of every link in this mail. The
@@ -83,10 +98,17 @@ const SERVING_LINK_MODE = Deno.env.get("SERVING_LINK_MODE") || "signed";
 // 150 s request limit and the 120 s pg_net timeout the job's migration sets,
 // so the caller records the response. What is left waits for the next firing.
 const HOURLY_BUDGET_MS = 90_000;
+// The emails that follow a push nobody got stop here.
+const RECEIPT_BUDGET_MS = 97_000;
+// Pushes and their receipts stop here, so the caller is still answered in time.
+const PUSH_DEADLINE_MS = 105_000;
+// Expo writes most receipts within seconds of the push.
+const RECEIPT_WAIT_MS = 15_000;
 // Resend allows 10 requests a second per team.
 const SEND_SPACING_MS = 110;
-// The monthly email names this many open dates and links to the rest.
-const MONTHLY_OPEN_DATES = 8;
+// The monthly run's pushes and their receipts stop here, inside the edge
+// runtime's 150 s request limit.
+const MONTHLY_PUSH_DEADLINE_MS = 120_000;
 // A signed link in a reminder works this long after its send date.
 const LINK_TTL_DAYS = 60;
 
@@ -178,6 +200,8 @@ async function unsubscribeFor(
 }
 
 // ── Email ─────────────────────────────────────────────────────────────────────
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let lastSendAt = 0;
 
@@ -395,6 +419,8 @@ async function runMonthly(
   branding: EmailBranding,
   baseUrl: string,
   gate: QuotaGate,
+  pusher: Pick<ExpoPusher, "pushEach">,
+  settles: Settle[],
 ): Promise<OrgRunCounts> {
   const orgId = org.id;
   // Before any send: a zone Intl rejects fails this org, not its emails.
@@ -472,9 +498,6 @@ async function runMonthly(
       const openDates = serviceDates.filter((d) => !covered.has(d));
 
       if (!openDates.length) continue; // all covered — nothing to broadcast
-      // The email names the first few and links to the schedule for the rest.
-      const listedDates = openDates.slice(0, MONTHLY_OPEN_DATES);
-
       // Get all team members. The profiles embed is org-safe by FK traversal
       // from the org-filtered team_members parent — see _shared/orgs.ts.
       const { data: members, error: membersError } = await supabase
@@ -487,62 +510,60 @@ async function runMonthly(
         throw new Error(`team_members query failed: ${membersError.message}`);
       }
 
-      const recipients = (members ?? [])
-        .map(
-          (row) =>
-            row.profiles as unknown as {
-              id: string;
-              first_name: string | null;
-              preferred_name: string | null;
-              email: string | null;
-              email_announcements: boolean;
-              role: string;
-              has_login: boolean | null;
-            } | null,
-        )
-        .filter(isOpenDatesRecipient);
-
       // A date that has passed needs no one, so a kept email lapses after the last one listed.
-      const expiresAt = endOfLocalDay([...listedDates].sort()[listedDates.length - 1], org.timezone);
+      const lastListed = [...openDates.slice(0, MONTHLY_OPEN_DATES)].sort().at(-1)!;
+      const expiresAt = endOfLocalDay(lastListed, org.timezone);
+      const scheduleUrl = `${baseUrl}/g/${group_id}/serving/${team_id}`;
 
-      for (const m of recipients) {
-        const scheduleUrl = `${baseUrl}/g/${group_id}/serving/${team_id}`;
-        const dates = await Promise.all(
-          listedDates.map(async (date) => ({
-            dateLabel: formatServiceDateWithYear(date),
-            url: canSign
-              ? `${baseUrl}/serving/go?token=${await createToken(
-                { a: "signup", g: team_id, d: date, p: m.id },
-                SERVING_LINK_SECRET!
-              )}`
-              : scheduleUrl,
-          }))
-        );
+      const { told, settle } = await sendTeamOpenDates(
+        supabase as unknown as MonthlyClient,
+        { orgId, groupId: group_id, teamId: team_id, teamName, openDates },
+        (members ?? []).map((row) => row.profiles as unknown as OpenDatesMember | null),
+        {
+          pusher,
+          email: async (m, listedDates) => {
+            const dates = await Promise.all(
+              listedDates.map(async (date) => ({
+                dateLabel: formatServiceDateWithYear(date),
+                url: canSign
+                  ? `${baseUrl}/serving/go?token=${await createToken(
+                    { a: "signup", g: team_id, d: date, p: m.id },
+                    SERVING_LINK_SECRET!
+                  )}`
+                  : scheduleUrl,
+              }))
+            );
 
-        const unsubscribe = await unsubscribeFor(m, orgId);
-        const outcome = await sendEmail({
-          to: m.email,
-          refId: m.id,
-          keep: { orgId, profileId: m.id, expiresAt, gate },
-          branding,
-          headers: unsubscribe?.headers,
-          ...openDatesEmail({
-            orgName: branding.orgName,
-            accent: branding.accent,
-            name: greetingName(m.preferred_name, m.first_name),
-            teamName,
-            dates,
-            scheduleUrl,
-            unsubscribeUrl: unsubscribe?.url,
-          }),
-        }, supabase);
-        if (outcome === "sent") { sent++; teamSent++; }
-        else sendFailures++;
-      }
+            const unsubscribe = await unsubscribeFor(m, orgId);
+            const outcome = await sendEmail({
+              to: m.email,
+              refId: m.id,
+              keep: { orgId, profileId: m.id, expiresAt, gate },
+              branding,
+              headers: unsubscribe?.headers,
+              ...openDatesEmail({
+                orgName: branding.orgName,
+                accent: branding.accent,
+                name: greetingName(m.preferred_name, m.first_name),
+                teamName,
+                dates,
+                scheduleUrl,
+                unsubscribeUrl: unsubscribe?.url,
+              }),
+            }, supabase);
+            if (outcome === "sent") sent++;
+            else sendFailures++;
+            return outcome === "sent" ? "sent" : "failed";
+          },
+        },
+      );
+      settles.push(settle);
+      teamSent = told;
 
       // Log broadcast (service key bypasses RLS; sent_by = null marks automated;
       // org_id comes from the row context being processed, not a constant).
-      // Recorded, not thrown, on failure — the emails have already gone out,
+      // It carries no note, so the note on the team's page stays as it is.
+      // Recorded, not thrown, on failure — the notices have already gone out,
       // so this must not read as a failed team send. It is pushed onto this
       // org's itemFailures[], which summarize() flattens into the run
       // summary's failedItems[] (the old "log line is the only record" caveat
@@ -587,10 +608,24 @@ async function runMonthly(
 async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
   const gate: QuotaGate = { reached: false };
-  return await runHourly(supabase as unknown as HourlyClient, orgs, {
+  const elapsed = () => Date.now() - startedAt;
+  const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+    accessToken: EXPO_ACCESS_TOKEN,
+    remainingMs: () => PUSH_DEADLINE_MS - elapsed(),
+  });
+  const run = await runHourly(supabase as unknown as HourlyClient, orgs, {
     now: new Date(startedAt),
-    elapsed: () => Date.now() - startedAt,
+    elapsed,
     budgetMs: HOURLY_BUDGET_MS,
+    receiptBudgetMs: RECEIPT_BUDGET_MS,
+    pusher: {
+      pushEach: pusher.pushEach,
+      finish: async () => {
+        const wait = Math.min(RECEIPT_WAIT_MS, HOURLY_BUDGET_MS - elapsed());
+        if (pusher.totals.sent > 0 && wait > 0) await sleep(wait);
+        return await pusher.finish();
+      },
+    },
     sender: (org) => {
       const linkModes = new Map<string, boolean>();
       const branding = resolveEmailBranding(
@@ -639,6 +674,7 @@ async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
       };
     },
   });
+  return { ...run, pushes: pusher.totals };
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
@@ -672,13 +708,19 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
     if (mode === "hourly") {
       const hourly = await runHourlyMode(supabase, orgs);
       // One line at most, and none for a firing that did nothing.
-      if (hourly.due > 0 || hourly.failed.length > 0 || hourly.failedItems.length > 0) {
+      // A receipt error is only known after finish(), so it is not in failedItems.
+      const pushesFailed = hourly.pushes.failed > 0 || hourly.pushes.unknown > 0;
+      if (hourly.due > 0 || hourly.failed.length > 0 || hourly.failedItems.length > 0 || pushesFailed) {
         logInfo("hourly run", {
           route: "send-serving-reminders",
           ids: {
             due: hourly.due,
             sent: hourly.emailsSent,
             rejected: hourly.emailsFailed,
+            pushed: hourly.pushes.sent,
+            pushesFailed: hourly.pushes.failed,
+            pushesUnconfirmed: hourly.pushes.unknown,
+            phonesForgotten: hourly.pushes.forgotten,
             orgsFailed: hourly.failed.length,
             teamsFailed: hourly.failedItems.length,
             stoppedAtTimeBudget: Number(hourly.budgetExhausted),
@@ -689,12 +731,18 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
       // Running out of time or being rate limited is not a failure: the next
       // firing picks up what is left through the sent record.
       return new Response(JSON.stringify({ mode, ...hourly }), {
-        status: hourly.failed.length > 0 || hourly.failedItems.length > 0 ? 500 : 200,
+        status: hourly.failed.length > 0 || hourly.failedItems.length > 0 || pushesFailed ? 500 : 200,
         headers: { "Content-Type": "application/json" },
       });
     }
 
     const gate: QuotaGate = { reached: false };
+    const startedAt = Date.now();
+    const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+      accessToken: EXPO_ACCESS_TOKEN,
+      remainingMs: () => MONTHLY_PUSH_DEADLINE_MS - (Date.now() - startedAt),
+    });
+    const settles: Settle[] = [];
     const summary = summarize(
       await forEachOrg(orgs, async (org) => {
         // Per-group link modes, resolved lazily inside the team loop and
@@ -709,10 +757,12 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
           org.org_email_domains[0] ?? null,
         );
         return mode === "monthly"
-          ? await runMonthly(supabase, org, linkModes, branding, SITE_URL, gate)
+          ? await runMonthly(supabase, org, linkModes, branding, SITE_URL, gate, pusher, settles)
           : await runDaily(supabase, org, linkModes, branding, SITE_URL);
       }),
     );
+
+    if (mode === "monthly") await settleOpenDates(pusher, settles, () => sleep(RECEIPT_WAIT_MS));
 
     if (summary.failed.length > 0 || summary.failedItems.length > 0 || summary.emailsFailed > 0) {
       logError("run completed with failures", undefined, {
@@ -731,7 +781,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
     // OR any team failed (pg_net records it in net._http_response; nothing
     // retries a 5xx, so no duplicate sends), 200 only for a clean run.
     return new Response(
-      JSON.stringify({ mode, message: `Sent ${summary.emailsSent} emails`, ...summary }),
+      JSON.stringify({ mode, message: `Sent ${summary.emailsSent} emails`, ...summary, pushes: pusher.totals }),
       {
         status: summary.failed.length > 0 || summary.failedItems.length > 0 ? 500 : 200,
         headers: { "Content-Type": "application/json" },

@@ -228,18 +228,18 @@ export function moveChoices(tables: DraftTable[], from: DraftTable, names: Recor
 export const BLOCKED = "Every supper needs a host, and every date needs tables, before you can publish.";
 export const NO_DRAFT = "Shuffle to make a draft of the tables. Only leaders see it until you publish.";
 export const WAITING_HELP =
-  "Seat each party at a table with room. Nobody else moves, and only that table gets an email when you publish.";
+  "Seat each party at a table with room. Nobody else moves, and only that table is told when you publish.";
 
 export function publishCopy(published: boolean) {
   return published
     ? {
         label: "Publish changes",
         title: "Publish these changes?",
-        description: "Each person whose table or host changed gets one email. Nobody else does.",
+        description: "Each person whose table or host changed is told once. Nobody else is.",
       }
     : {
         label: "Publish tables",
         title: "Publish tables?",
-        description: "Each person sees their own table and gets one email with their suppers, dates and host.",
+        description: "Each person sees their own table and is told their suppers, dates and host, once.",
       };
 }

@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
-import { emailOutcome, type NotifyResult } from "@/lib/supperClub/emailOutcome";
-import { prepareDateDeletedEmails } from "@/lib/supperClub/notify";
+import { emailOutcome } from "@/lib/supperClub/emailOutcome";
+import { answerThenFollowUp } from "@/lib/supperClub/followUp";
+import { type Notified, prepareDateDeletedEmails } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
 import { DATE_HAPPENED, supperClubRefusal, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
+
+export const maxDuration = 60;
 
 /**
  * Deletes one of the rotation's dates and, with it, each table's supper on
@@ -25,11 +28,11 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (!orgId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   // The recipients are read first: the delete takes the suppers and seats they come from.
-  let deliver: (() => Promise<NotifyResult>) | null = null;
+  let deliver: (() => Promise<Notified>) | null = null;
   try {
     deliver = await prepareDateDeletedEmails(orgId, dateId, user.id);
   } catch (err) {
-    logError("Failed to read who to email about a deleted date", err, { route: "/api/supper-club/rotation-dates/[dateId]" });
+    logError("Failed to read who to tell about a deleted date", err, { route: "/api/supper-club/rotation-dates/[dateId]" });
   }
 
   const { data: deleted, error } = await supabase.from("supper_rotation_dates").delete().eq("id", dateId).select("id");
@@ -44,9 +47,11 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   if (!deliver) return NextResponse.json(emailOutcome(null));
   try {
-    return NextResponse.json(emailOutcome(await deliver()));
+    return NextResponse.json(emailOutcome(answerThenFollowUp(await deliver(), (err) =>
+      logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotation-dates/[dateId]", step: "follow_up" }),
+    )));
   } catch (err) {
-    logError("Failed to email a deleted date's suppers", err, { route: "/api/supper-club/rotation-dates/[dateId]" });
+    logError("Failed to tell the tables about a deleted date", err, { route: "/api/supper-club/rotation-dates/[dateId]" });
     return NextResponse.json(emailOutcome(null));
   }
 }

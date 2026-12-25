@@ -658,8 +658,50 @@ every chain carrying the church's id. The nightly `clean-up-expired-data` job
 deletes a church's passes with a `send_date` older than 35 days through
 `serving_reminder_passes_prune()`, at most 500 per call, and the sends go
 with them. Nothing else holds a person's reminder
-history. `serving_reminder_record_suite.sql` pins the grants, the claim and
-the cascade.
+history. `pushed_at` on a send (`20270101070000_serving_supper_pushes.sql`) is
+set before a push goes out and cleared when the push service refuses it, so a
+push whose result is unknown is never sent again. The claim hands out each
+person with `email_on` and `push_on`, read from `profiles` and
+`notification_choices` under the same `_org_id`, and the job reads phones from
+`push_devices` by that church's id, so another church's people and phones
+never enter a send. `supper_reminder_sends` has the same column and
+`supper_reminder_claim()` the same shape. `serving_reminder_record_suite.sql`
+pins the grants, the claim and the cascade.
+
+### The note to a team
+
+`serving_broadcasts.note` (`20270101070000_serving_supper_pushes.sql`) holds
+the note a person wrote when they sent a team's open dates, as written, or
+null when the send had none or failed for everyone. The table's policies are
+unchanged: only the team's lead and a person with the group's `teams`
+permission, which every leader holds, select or insert its rows, so they alone
+read a send's counts and an older note. Nobody has an update or delete policy;
+the route writes the count, and clears the note of a send that failed for
+everyone, on
+the service client with the church's id from the `teams` row it read under the
+caller's own session.
+
+The team's members read the newest note through `serving_team_note(_team_id)`,
+a `SECURITY DEFINER` function that is a boundary of its own:
+
+- The church comes from the `teams` row, read with
+  `org_id = app_request_org_id()`; no parameter names a church.
+- The caller must be a `team_members` row of that team whose profile is not
+  pending, or pass `is_team_lead()`, or `has_group_permission(group_id,
+  'teams')`. Anyone else gets no row, which is also what a team with no note
+  answers, so nobody learns that there is one.
+- It returns the note, when it was sent and the sender's name parts, and
+  nothing else of the row. The name is null once the sender's account is
+  deleted (`sent_by` is `on delete set null (sent_by)`).
+- It returns the newest row that has a note, only while
+  `serving_team_settings.enabled` is true and through the last of that row's
+  `open_dates` on the church's own calendar day (`organizations.timezone`).
+- `execute` is revoked from `public` and `anon` and granted to
+  `authenticated`.
+
+`serving_team_note_suite.sql` pins who gets a row, when it stops, and that a
+team member cannot select `serving_broadcasts`. `e2e/serving-team-note.spec.ts`
+asserts the rendered consequence.
 
 ### Event reminder record
 
@@ -685,7 +727,11 @@ grants, the claim, the cascades and the cut-over.
 
 `notification_choices` (`20261231210000_requests_to_answer.sql`) holds one row
 for each profile: which event notices and announcements the person wants by
-push and by email. `org_id` has the fail-closed default, the isolation floor is
+push and by email, and, since `20270101070000_serving_supper_pushes.sql`,
+serving notices (`push_serving`) and Supper club notices (`push_supper_club`)
+by push. Both start on, and the update grant names them with the others. Their
+Email choices stay on `profiles` (`email_announcements`, `email_supper_club`),
+where installed app versions read and write them. `org_id` has the fail-closed default, the isolation floor is
 restrictive, and the composite foreign key to `profiles` cascades. Its only
 permissive policies are select and update of the person's own row, and the
 update grant names the choices alone, so **no leader or church admin reads or

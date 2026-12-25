@@ -21,6 +21,11 @@ vi.mock("@/lib/supperClub/notify", () => ({
   notifySuppersMoved: (...args: unknown[]) => notifySuppersMoved(...args),
 }));
 vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
+const runAfter = vi.hoisted(() => vi.fn());
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: runAfter }));
+/** What notify answers: how the send went, and the work the route runs once it has answered. */
+const followUp = vi.fn(async () => {});
+const notified = (result: { sent: number; failed: number; queued?: number }) => ({ result, followUp });
 
 const { POST } = await import("@/app/api/supper-club/rotation-dates/[dateId]/move/route");
 
@@ -45,11 +50,13 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     reads.length = 0;
     update = { data: [{ id: DATE }], error: null };
     notifySuppersMoved.mockReset();
+    runAfter.mockReset();
+    followUp.mockClear();
   });
 
-  it("emails only the tables whose supper moved with the date, and says everyone heard", async () => {
+  it("tells only the tables whose supper moved with the date, and says everyone heard", async () => {
     reads.push({ data: before, error: null }, { data: after, error: null });
-    notifySuppersMoved.mockResolvedValue({ sent: 2, failed: 0 });
+    notifySuppersMoved.mockResolvedValue(notified({ sent: 2, failed: 0 }));
     const res = await move();
     expect(notifySuppersMoved).toHaveBeenCalledWith(
       "org-a",
@@ -59,7 +66,17 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     expect(await res.json()).toEqual({ sent: 2, unsent: false });
   });
 
-  it("says the table wasn't emailed when the moved suppers can't be read back", async () => {
+  it("reads the pushes' receipts once it has answered", async () => {
+    reads.push({ data: before, error: null }, { data: after, error: null });
+    notifySuppersMoved.mockResolvedValue(notified({ sent: 2, failed: 0 }));
+    await move();
+    expect(followUp).not.toHaveBeenCalled();
+    expect(runAfter).toHaveBeenCalledTimes(1);
+    await runAfter.mock.calls[0][0]();
+    expect(followUp).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the table wasn't told when the moved suppers can't be read back", async () => {
     reads.push({ data: before, error: null }, { data: null, error: { message: "down" } });
     const res = await move();
     expect(res.status).toBe(200);
@@ -67,7 +84,7 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     expect(await res.json()).toEqual({ sent: 0, unsent: true });
   });
 
-  it("says the date stays when one of its suppers has happened, and emails nobody", async () => {
+  it("says the date stays when one of its suppers has happened, and tells nobody", async () => {
     reads.push({ data: before, error: null });
     update = { data: null, error: { code: "SC005", message: "keeps its date" } };
     const res = await move();
@@ -76,7 +93,7 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     expect(notifySuppersMoved).not.toHaveBeenCalled();
   });
 
-  it("says the table wasn't emailed when sending fails", async () => {
+  it("says the table wasn't told when sending fails", async () => {
     reads.push({ data: before, error: null }, { data: after, error: null });
     notifySuppersMoved.mockRejectedValue(new Error("down"));
     const res = await move();

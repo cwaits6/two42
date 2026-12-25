@@ -301,7 +301,7 @@ function Waitlist({ read }: { read: SupperClubRead }) {
       <Stack.Screen options={{ title: "Join the waiting list" }} />
       <FormToolbar action="Join" busy={busy} onAction={() => void join()} />
       <Screen>
-        <Text>The tables are set. The leader seats you when there&apos;s room, and you get an email.</Text>
+        <Text>The tables are set. The leader seats you when there&apos;s room, and we let you know.</Text>
         <View style={styles.group}>
           <Text variant="label" color={colors.subtle}>
             Who&apos;s coming

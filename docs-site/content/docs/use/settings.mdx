@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Change your text size, choose light or dark, change your password and email, choose which emails you get, unblock people, send feedback, and download your data.
+description: Change your text size, choose light or dark, change your password and email, choose which notices you get, unblock people, send feedback, and download your data.
 sources:
   - "app/settings/**"
   - "lib/appearance.ts"
@@ -8,6 +8,7 @@ sources:
   - "lib/account/export.ts"
   - "app/api/feedback/**"
   - "lib/supperClub/notify.ts"
+  - "lib/notifications/pushFirst.ts"
   - "app/api/serving/unsubscribe/**"
   - "app/serving/go/unsubscribe.tsx"
   - "mobile/src/app/(member)/profile/settings.tsx"
@@ -88,6 +89,8 @@ two42 sends **New events**, **Reminders**, **Requests to answer**, **Messages fr
 
 Under **New events** the page says "When someone adds an event to one of your groups. If you get the notification, you don't get the email." If two42 can't tell whether your phone got it, you can get both. See [Hear about a new event](/docs/use/calendar#hear-about-a-new-event).
 
+Above the rows the page says "Push needs the two42 iPhone app with notifications on. We email you only when we can't reach your phone." That covers the rows under **Events** and under **Serving and Supper club**. It doesn't cover **Announcements**, which comes last, because an announcement goes by both.
+
 An event notice goes by push first. If it reaches at least one of your phones, you get no email for it. If it can't, you get the email when that row's **Email** is on. To get an email in place of a push, turn **Push** off and **Email** on. With no phone that can get a push and **Email** off, you get nothing. See [Reminders and requests to answer](/docs/use/calendar#get-event-reminders).
 
 **Answers to events you host** covers every event you host. On each event's page, **Tell me about answers** sets whether you hear of each answer, once a day or not at all; a switch that is off here wins over it. See [Hear about answers to an event you host](/docs/use/calendar#hear-about-answers-to-an-event-you-host).
@@ -98,11 +101,20 @@ You're told when you moved in from an event's [waiting list](/docs/use/calendar#
 
 If you had turned off **Email me event reminders** before these switches came, the **Email** switches start off. If you had turned off **Event reminders** in the app, the **Push** switches start off. **New events** came after the other five rows: its **Email** switch also starts off if all five of the other **Email** switches were off when it came, and its **Push** switch if all five of the other **Push** switches were. After that, **New events** and the other rows don't change each other.
 
-### Other notices
+### Serving and Supper club
+
+Both rows have a **Push** and an **Email** switch. Push starts on for everyone, also for a member who gets an account later. Email keeps the choice you had saved.
+
+- **Serving reminders and open dates**: the reminder before a date you're serving on, and the open dates your serving teams still need someone for, both the ones a team lead or leader sends with **Ask the team** and the monthly ones. Turning a switch off stops them for every team. Under the row the page says "\"You're serving\" goes only by email, with a calendar file." That email, for a date someone else put you on, follows the **Email** switch. You still get the email confirming a date you sign up for, and a team lead still gets the email that a date is open again. See [Serving notices](/docs/use/serving#serving-notices).
+- **Supper club**: your table once the tables are published, a supper's new date when it moves, word that your supper is off when a leader deletes its date, and the reminder the day before each supper. Turning a switch off stops all four on that channel. See [Supper club notices](/docs/use/supper-club#supper-club-notices).
+
+These go by push first, the same as an event notice: a push that reaches one of your phones means no email, and you get the email when no push reaches you and **Email** is on.
+
+Only you can read or change your Push choices. A leader or a church admin can't, and the church's member export doesn't include them.
+
+### Announcements
 
 - **Announcements**: each new announcement in your groups, once it's published. With both switches on, it comes by push and by email. **Push** also covers new comments on announcements you added, which never go by email. Turning a switch off stops them for every group. See [Announcements](/docs/use/announcements#get-announcements-by-email).
-- **Serving reminders and open dates**, by email only: the reminder before a date you're serving on, and the emails asking your serving teams to fill open dates, both the ones a team lead or leader sends with **Email the team** and the monthly email listing dates that still need someone. Turning this off stops them for every team. You still get the email confirming a date you sign up for, and a team lead still gets the email that a date is open again. See [Serving emails](/docs/use/serving#serving-emails).
-- **Supper club**, by email only: your table once the tables are published, a supper's new date when it moves, word that your supper is off when a leader deletes its date, and the reminder the day before each supper. Turning this off stops all four.
 
 A member without an account can't open Settings. Their serving emails end with **Stop these emails**, which turns off Email for **Serving reminders and open dates** for them. See [Stop serving emails without an account](/docs/use/serving#stop-serving-emails-without-an-account).
 
@@ -130,6 +142,8 @@ For a group you've left, the file keeps what you wrote and answered, with its da
 
 Your profile in the file includes your title, suffix and gender, and your work email, website, social profiles and how to say your name. A child's grade is saved there as the year they finish 12th grade, which is how two42 works out the grade each year.
 
+Your notification choices include the Push choices for serving and Supper club. The file doesn't include the notes you sent with a team's open dates.
+
 It doesn't include your photo, prayers you responded to, funds you're second on, events you co-host, requests to join a group, your teacher listing, your calendar links, anything you added for a group, such as events and announcements, or what was said in Messages.
 
 ## Delete your account
@@ -144,7 +158,7 @@ The links at the bottom of Settings open **Help**, which starts an email to the 
 
 The two42 iPhone app is in testing with a closed group through TestFlight. **Settings** and **Notifications** are in its profile menu.
 
-- **Notifications** has the same rows and switches as [here](#choose-your-notifications), and changing one in the app changes it on the web too. You can change them while this phone's notifications are off. Once they're on, there is also a **Messages** switch, for each new message sent to you on this phone only.
+- **Notifications** has the same rows and switches as [here](#choose-your-notifications), with **Serving and Supper club** under its own heading, and changing one in the app changes it on the web too. An app version from before the serving and Supper club pushes shows only **Email** on those two rows; update the app, or change **Push** on the web. You can change them while this phone's notifications are off. Once they're on, there is also a **Messages** switch, for each new message sent to you on this phone only.
 - **Settings** has **Change password** and **Change email**, with the same steps.
 - **Blocked people** lists the people you've blocked, each with **Unblock**, the same as on the web.
 - **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.

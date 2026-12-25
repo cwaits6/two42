@@ -8,11 +8,13 @@ import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { logError } from "@/lib/log";
 import {
+  ANNOUNCEMENT_NOTICES,
   EVENT_NOTICES,
   EVENT_NOTICES_HELP,
   isOnProfile,
   NOTICE_SAVE_ACTION,
-  OTHER_NOTICES,
+  SERVING_NOTICES,
+  SERVING_NOTICES_HEADING,
   switchName,
   type NoticeChoice,
   type NoticeChoices,
@@ -65,37 +67,45 @@ export function NotificationsCard({ userId, initial }: NotificationsCardProps) {
 
   const rows = (notices: readonly NoticeRow[]) =>
     notices.map((row) => (
-      <li key={row.label} className={`${COLUMNS} py-2`}>
-        <span>
-          <span className="block text-base font-semibold text-foreground">{row.label}</span>
-          {row.help && <span className="block max-w-prose text-base text-muted-foreground">{row.help}</span>}
-        </span>
-        {control(row, "Push", row.push)}
-        {control(row, "Email", row.email)}
+      <li key={row.label} className="py-2">
+        <div className={COLUMNS}>
+          <span className="text-base font-semibold text-foreground">{row.label}</span>
+          {control(row, "Push", row.push)}
+          {control(row, "Email", row.email)}
+        </div>
+        {row.help && <p className="max-w-prose pb-1 text-base text-muted-foreground">{row.help}</p>}
       </li>
     ));
+
+  // Each heading carries the column heads, so they stay in view down a long list on a phone.
+  const section = (id: string, heading: string, notices: readonly NoticeRow[]) => (
+    <>
+      <div className={`${COLUMNS} mt-6`}>
+        <h3 id={id} className="text-xl">
+          {heading}
+        </h3>
+        <span aria-hidden="true" className="text-center text-base font-semibold text-foreground">
+          Push
+        </span>
+        <span aria-hidden="true" className="text-center text-base font-semibold text-foreground">
+          Email
+        </span>
+      </div>
+      <ul aria-labelledby={id} className="divide-y divide-border">
+        {rows(notices)}
+      </ul>
+    </>
+  );
 
   return (
     <Card>
       <CardContent className="pt-6">
         <h2 className="mb-2 text-2xl">Notifications</h2>
         <p className="mb-4 text-base text-muted-foreground">Saved as soon as you change it.</p>
-        <div className={COLUMNS}>
-          <h3 id="event-notices" className="text-xl">
-            Events
-          </h3>
-          <span aria-hidden="true" className="text-center text-base font-semibold text-foreground">
-            Push
-          </span>
-          <span aria-hidden="true" className="text-center text-base font-semibold text-foreground">
-            Email
-          </span>
-        </div>
-        <p className="mt-1 mb-2 max-w-prose text-base text-muted-foreground">{EVENT_NOTICES_HELP}</p>
-        <ul aria-labelledby="event-notices" className="divide-y divide-border">
-          {rows(EVENT_NOTICES)}
-        </ul>
-        <ul className="mt-4 divide-y divide-border border-t-2 border-border pt-2">{rows(OTHER_NOTICES)}</ul>
+        <p className="max-w-prose text-base text-muted-foreground">{EVENT_NOTICES_HELP}</p>
+        {section("event-notices", "Events", EVENT_NOTICES)}
+        {section("serving-notices", SERVING_NOTICES_HEADING, SERVING_NOTICES)}
+        <ul className="mt-6 divide-y divide-border border-t-2 border-border pt-2">{rows(ANNOUNCEMENT_NOTICES)}</ul>
       </CardContent>
     </Card>
   );

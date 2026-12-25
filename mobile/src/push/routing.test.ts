@@ -4,6 +4,8 @@ const GROUP = "c0000000-0000-0000-0000-00000000000b";
 const EVENT = "e0000000-0000-0000-0000-000000000001";
 const ANNOUNCEMENT = "a0000000-0000-0000-0000-000000000001";
 const CONVERSATION = "d0000000-0000-0000-0000-000000000001";
+const TEAM = "b0000000-0000-0000-0000-000000000001";
+const OTHER_GROUP = "c0000000-0000-0000-0000-00000000000c";
 
 describe("pushTarget", () => {
   it("opens the event for an event reminder", () => {
@@ -40,6 +42,19 @@ describe("pushTarget", () => {
     );
   });
 
+  it("opens the team's Serving page for a serving notice", () => {
+    expect(pushTarget({ kind: "serving", groupId: GROUP, teamId: TEAM })).toBe(`/g/${GROUP}/group/serving/${TEAM}`);
+  });
+
+  it("opens the group's Supper club page for a Supper club notice", () => {
+    expect(pushTarget({ kind: "supper_club", groupId: GROUP })).toBe(`/g/${GROUP}/group/supper-club`);
+  });
+
+  it("opens a serving or Supper club notice in its own group when another group is open", () => {
+    expect(pushTarget({ kind: "serving", groupId: GROUP, teamId: TEAM }, OTHER_GROUP)).toBe(`/g/${GROUP}/group/serving/${TEAM}`);
+    expect(pushTarget({ kind: "supper_club", groupId: GROUP }, OTHER_GROUP)).toBe(`/g/${GROUP}/group/supper-club`);
+  });
+
   it("opens screens that sit outside the profile menu and the Group tab", () => {
     const targets = [
       pushTarget({ kind: "event_reminder", groupId: GROUP, eventId: EVENT }),
@@ -55,6 +70,9 @@ describe("pushTarget", () => {
     ["no announcement", { kind: "announcement", groupId: GROUP }],
     ["an id that is a path", { kind: "announcement", groupId: GROUP, announcementId: "../../more" }],
     ["a number for an id", { kind: "event_reminder", groupId: GROUP, eventId: 7 }],
+    ["no team", { kind: "serving", groupId: GROUP }],
+    ["a team id that is a path", { kind: "serving", groupId: GROUP, teamId: "../../more" }],
+    ["no group on a Supper club notice", { kind: "supper_club" }],
   ])("opens nothing with %s", (_, data) => {
     expect(pushTarget(data)).toBeNull();
   });

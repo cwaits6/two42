@@ -1,6 +1,6 @@
 // The hourly run against a recording fake: what each firing costs a church
-// in queries, and how the sent record, the time budget and Resend's answers
-// decide what goes out.
+// in queries, and how the sent record, the time budget, the push service's
+// answers and Resend's decide what goes out.
 
 import { assertEquals } from "jsr:@std/assert@1";
 import { logged } from "./logged.ts";
@@ -13,6 +13,7 @@ import {
   type SendOutcome,
 } from "../_shared/serving-hourly.ts";
 import type { Org } from "../_shared/orgs.ts";
+import type { PushNotice, PushOutcome, UndeliveredPush } from "../_shared/expo-push.ts";
 
 const church = (id: string, timezone: string): Org => ({
   id,
@@ -39,13 +40,8 @@ interface FakeOptions {
   claims?: Record<string, ClaimRow[]>;
   failSettings?: boolean;
   failSettle?: boolean;
-  /** Per church, the people whose serving email switch is off. */
-  switchedOff?: Record<string, string[]>;
-  /** Per church, the members without an account. */
-  noAccount?: Record<string, string[]>;
-  /** Per church, people the switch read returns no row for. */
-  unread?: Record<string, string[]>;
-  failSwitchRead?: boolean;
+  /** Fails the write that marks a push before it goes out, and no other. */
+  failPushMark?: boolean;
   failDelete?: boolean;
 }
 
@@ -83,19 +79,8 @@ function fakeClient(options: FakeOptions = {}) {
           const org = recorded.filters.find((f) => f.startsWith("org_id="))!.slice("org_id=".length);
           return resolve({ data: options.rows?.[org] ?? [], error: null });
         }
-        if (table === "profiles") {
-          if (options.failSwitchRead) return resolve({ data: null, error: { message: "profiles refused", code: "57014" } });
-          const org = recorded.filters.find((f) => f.startsWith("org_id="))!.slice("org_id=".length);
-          const asked = JSON.parse(recorded.filters.find((f) => f.startsWith("id in "))!.slice("id in ".length));
-          const off = options.switchedOff?.[org] ?? [];
-          const noAccount = options.noAccount?.[org] ?? [];
-          const unread = options.unread?.[org] ?? [];
-          return resolve({
-            data: (asked as string[])
-              .filter((id) => !unread.includes(id))
-              .map((id) => ({ id, email_announcements: !off.includes(id), has_login: !noAccount.includes(id) })),
-            error: null,
-          });
+        if (options.failPushMark && typeof recorded.values?.pushed_at === "string") {
+          return resolve({ error: { message: "mark refused" } });
         }
         if (recorded.deleted) return resolve({ error: options.failDelete ? { message: "delete refused" } : null });
         return resolve({ error: options.failSettle ? { message: "settle refused" } : null });
@@ -129,25 +114,58 @@ const team = (team_id: string, send_hour: number | null, passes: Passes = [], da
   teams: { name: `Team ${team_id}`, group_id: "g1", serving_reminder_passes: passes },
 });
 
-const claim = (team_id: string, profile_id: string): ClaimRow => ({
+const claim = (team_id: string, profile_id: string, extra: Partial<ClaimRow> = {}): ClaimRow => ({
   team_id,
   profile_id,
   email: `${profile_id}@example.test`,
   first_name: profile_id,
   preferred_name: null,
+  has_login: true,
+  email_on: true,
+  // Off unless a test turns it on, so the tests of the email path send no push.
+  push_on: false,
+  was_pushed: false,
+  ...extra,
 });
+
+interface PushFake {
+  /** What the push service answers for each person; anyone not named has no phone. */
+  outcomes?: Record<string, PushOutcome>;
+  /** The people whose receipt says no phone got the push after all. */
+  late?: Record<string, UndeliveredPush["outcome"]>;
+  /** The phones cannot be read, so nothing goes out. */
+  throws?: boolean;
+}
 
 function deps(
   outcomes: SendOutcome[] | ((r: Recipient) => SendOutcome) = [],
-  budget: { budgetMs: number; elapsed: () => number } = { budgetMs: 90_000, elapsed: () => 0 },
+  budget: { budgetMs: number; elapsed: () => number; receiptBudgetMs?: number } = { budgetMs: 90_000, elapsed: () => 0 },
+  push: PushFake = {},
 ) {
   const sent: Recipient[] = [];
+  const pushed: Array<{ orgId: string; notice: PushNotice }> = [];
   const answers = Array.isArray(outcomes) ? [...outcomes] : null;
   return {
     sent,
+    pushed,
     deps: {
       now: NOW,
+      receiptBudgetMs: 97_000,
       ...budget,
+      pusher: {
+        pushEach: (orgId: string, _toggle: null, notices: PushNotice[]) => {
+          if (push.throws) return Promise.reject(new Error("push_devices query failed"));
+          for (const notice of notices) pushed.push({ orgId, notice });
+          return Promise.resolve(notices.map((notice): PushOutcome => push.outcomes?.[notice.profileId] ?? "no_phone"));
+        },
+        finish: () =>
+          Promise.resolve(
+            pushed.flatMap(({ notice }): UndeliveredPush[] => {
+              const outcome = push.late?.[notice.profileId];
+              return outcome ? [{ notice, outcome }] : [];
+            }),
+          ),
+      },
       sender: () => (recipient: Recipient) => {
         sent.push(recipient);
         return Promise.resolve(
@@ -248,7 +266,7 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
     ["t2", "cat@example.test", "2026-11-05", "2026-11-08"],
   ]);
 
-  const [settings, rpc, switches, ...rest] = queries;
+  const [settings, rpc, ...rest] = queries;
   const [settleT1, settleT2] = rest.filter((q) => q.table === "serving_reminder_sends");
   assertEquals(settings.table, "serving_team_settings");
   assertEquals(rpc.rpc, "serving_reminder_claim");
@@ -258,10 +276,8 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
     _service_date: "2026-11-08",
     _team_ids: ["t1", "t2"],
   });
-  // One read of the Settings switch for everyone the claim returned.
-  assertEquals(switches.table, "profiles");
-  assertEquals(switches.filters, ["org_id=ny", 'id in ["ann","bob","cat"]']);
-  assertEquals(queries.length, 5);
+  // The claim says who takes what, so nothing else is read.
+  assertEquals(queries.length, 4);
   assertEquals(settleT1.table, "serving_reminder_sends");
   assertEquals(settleT1.values, { sent_at: NOW.toISOString() });
   assertEquals(settleT1.filters, ["org_id=ny", "team_id=t1", "send_date=2026-11-05", 'profile_id in ["ann","bob"]']);
@@ -280,7 +296,6 @@ Deno.test("a pass left unfinished by an earlier firing is picked up", async () =
   assertEquals(queries.map((q) => q.table ?? q.rpc), [
     "serving_team_settings",
     "serving_reminder_claim",
-    "profiles",
     "serving_reminder_sends",
   ]);
 });
@@ -330,7 +345,7 @@ Deno.test("a send Resend refuses releases its claim and counts as a failed email
   ]);
 });
 
-Deno.test("a rate limit releases every remaining claim and stops the firing", async () => {
+Deno.test("a rate limit releases every remaining email of the firing, in every church", async () => {
   const { client, queries } = fakeClient({
     rows: { ny: [team("t1", 9), team("t2", 9)], chicago: [team("t3", 8)] },
     claims: { ny: [claim("t1", "ann"), claim("t1", "bob"), claim("t2", "cat")], chicago: [claim("t3", "dan")] },
@@ -350,9 +365,34 @@ Deno.test("a rate limit releases every remaining claim and stops the firing", as
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
     [{ claimed_at: null }, 'profile_id in ["bob"]'],
     [{ claimed_at: null }, 'profile_id in ["cat"]'],
+    [{ claimed_at: null }, 'profile_id in ["dan"]'],
   ]);
-  // The second church is never read.
-  assertEquals(queriesFor(queries, "chicago").length, 0);
+});
+
+Deno.test("a rate limit stops the emails and not the pushes, in this church and the next", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)], chicago: [team("t3", 8)] },
+    claims: {
+      ny: [claim("t1", "ann"), claim("t1", "bob", { push_on: true })],
+      chicago: [claim("t3", "dan", { push_on: true }), claim("t3", "eve")],
+    },
+  });
+  const { deps: d, sent, pushed } = deps(["rate_limited"], undefined, { outcomes: { bob: "reached", dan: "reached" } });
+  const summary = await runHourly(
+    client,
+    [church("ny", "America/New_York"), church("chicago", "America/Chicago")],
+    d,
+  );
+  assertEquals(summary.rateLimited, true);
+  assertEquals(pushed.map((p) => [p.orgId, p.notice.profileId]), [["ny", "bob"], ["chicago", "dan"]]);
+  assertEquals(sent.map((r) => r.profileId), ["ann"]);
+  const settles = queries.filter((q) => q.table === "serving_reminder_sends" && !("pushed_at" in (q.values ?? {})));
+  assertEquals(settles.map((q) => [q.values, q.filters.at(-1)]), [
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["bob"]'],
+    [{ claimed_at: null }, 'profile_id in ["ann"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["dan"]'],
+    [{ claimed_at: null }, 'profile_id in ["eve"]'],
+  ]);
 });
 
 Deno.test("a firing out of budget stops starting teams, releases what it claimed, and is not a failure", async () => {
@@ -412,8 +452,7 @@ Deno.test("a settle that fails is recorded against the team after the mail went 
 Deno.test("a person with the serving email switch off is not mailed, and their reminder leaves the record", async () => {
   const { client, queries } = fakeClient({
     rows: { ny: [team("t1", 9), team("t2", 9)] },
-    claims: { ny: [claim("t1", "ann"), claim("t1", "bob"), claim("t2", "cat")] },
-    switchedOff: { ny: ["bob"] },
+    claims: { ny: [claim("t1", "ann"), claim("t1", "bob", { email_on: false }), claim("t2", "cat")] },
   });
   const { deps: d, sent } = deps();
   const summary = await runHourly(client, [church("ny", "America/New_York")], d);
@@ -431,23 +470,20 @@ Deno.test("a person with the serving email switch off is not mailed, and their r
   ]);
 });
 
-Deno.test("the sender is told who has no account, and never guesses it for someone the read left out", async () => {
+Deno.test("the sender is told who has no account", async () => {
   const { client } = fakeClient({
     rows: { ny: [team("t1", 9)] },
-    claims: { ny: [claim("t1", "ann"), claim("t1", "bob"), claim("t1", "cat")] },
-    noAccount: { ny: ["bob"] },
-    unread: { ny: ["cat"] },
+    claims: { ny: [claim("t1", "ann"), claim("t1", "bob", { has_login: false })] },
   });
   const { deps: d, sent } = deps();
   await runHourly(client, [church("ny", "America/New_York")], d);
-  assertEquals(sent.map((r) => [r.profileId, r.hasLogin]), [["ann", true], ["bob", false], ["cat", null]]);
+  assertEquals(sent.map((r) => [r.profileId, r.hasLogin]), [["ann", true], ["bob", false]]);
 });
 
 Deno.test("a team whose every reminder is switched off mails nobody and settles nothing", async () => {
   const { client, queries } = fakeClient({
     rows: { ny: [team("t1", 9)] },
-    claims: { ny: [claim("t1", "ann")] },
-    switchedOff: { ny: ["ann"] },
+    claims: { ny: [claim("t1", "ann", { email_on: false })] },
   });
   const { deps: d, sent } = deps();
   const summary = await runHourly(client, [church("ny", "America/New_York")], d);
@@ -456,46 +492,15 @@ Deno.test("a team whose every reminder is switched off mails nobody and settles 
   assertEquals(queries.map((q) => q.table ?? q.rpc), [
     "serving_team_settings",
     "serving_reminder_claim",
-    "profiles",
     "serving_reminder_sends",
   ]);
-  assertEquals(queries[3].deleted, true);
-});
-
-Deno.test("a switch read that fails mails nobody, releases every claim, and is that church's failure", async () => {
-  const { client, queries } = fakeClient({
-    rows: { ny: [team("t1", 9), team("t2", 9)], chicago: [team("t3", 8)] },
-    claims: { ny: [claim("t1", "ann"), claim("t2", "bob")], chicago: [claim("t3", "dan")] },
-    failSwitchRead: true,
-  });
-  const { deps: d, sent } = deps();
-  let summary: Awaited<ReturnType<typeof runHourly>> | undefined;
-  const lines = await logged(async () => {
-    summary = await runHourly(
-      client,
-      [church("ny", "America/New_York"), church("chicago", "America/Chicago")],
-      d,
-    );
-  });
-  assertEquals(summary?.failed.map((f) => f.org), ["ny", "chicago"]);
-  assertEquals(summary?.emailsSent, 0);
-  assertEquals(sent, []);
-  const sends = queriesFor(queries, "ny").filter((q) => q.table === "serving_reminder_sends");
-  assertEquals(sends.map((q) => [q.deleted ?? false, q.values, q.filters.at(-1)]), [
-    [false, { claimed_at: null }, 'profile_id in ["ann"]'],
-    [false, { claimed_at: null }, 'profile_id in ["bob"]'],
-  ]);
-  assertEquals(
-    lines.filter((line) => line.code === "57014").map((line) => line.what),
-    ["serving reminder switch read failed", "serving reminder switch read failed"],
-  );
+  assertEquals(queries[2].deleted, true);
 });
 
 Deno.test("a dropped reminder whose delete fails is recorded against the team, and the rest still go out", async () => {
   const { client } = fakeClient({
     rows: { ny: [team("t1", 9)] },
-    claims: { ny: [claim("t1", "ann"), claim("t1", "bob")] },
-    switchedOff: { ny: ["bob"] },
+    claims: { ny: [claim("t1", "ann"), claim("t1", "bob", { email_on: false })] },
     failDelete: true,
   });
   const { deps: d, sent } = deps();
@@ -505,12 +510,11 @@ Deno.test("a dropped reminder whose delete fails is recorded against the team, a
   assertEquals(summary.failedItems.map((f) => f.item), ["t1"]);
 });
 
-Deno.test("the switch read and the delete stay inside the church being processed", async () => {
+Deno.test("the delete stays inside the church being processed", async () => {
   // The same person id is switched off in Chicago only; New York's reminder still goes.
   const { client, queries } = fakeClient({
     rows: { ny: [team("t1", 9)], chicago: [team("t2", 8)] },
-    claims: { ny: [claim("t1", "ann")], chicago: [claim("t2", "ann"), claim("t2", "dan")] },
-    switchedOff: { chicago: ["ann"] },
+    claims: { ny: [claim("t1", "ann")], chicago: [claim("t2", "ann", { email_on: false }), claim("t2", "dan")] },
   });
   const { deps: d, sent } = deps();
   await runHourly(client, [church("ny", "America/New_York"), church("chicago", "America/Chicago")], d);
@@ -518,10 +522,208 @@ Deno.test("the switch read and the delete stay inside the church being processed
     ["ny", "ann@example.test"],
     ["chicago", "dan@example.test"],
   ]);
-  const added = queries.filter((q) => q.table === "profiles" || q.deleted);
-  assertEquals(added.map((q) => [q.table, q.filters[0]]), [
-    ["profiles", "org_id=ny"],
-    ["profiles", "org_id=chicago"],
+  assertEquals(queries.filter((q) => q.deleted).map((q) => [q.table, q.filters[0]]), [
     ["serving_reminder_sends", "org_id=chicago"],
+  ]);
+});
+
+// ── Push first ───────────────────────────────────────────────────────────────
+
+const pushOn = (team_id: string, profile_id: string, extra: Partial<ClaimRow> = {}) =>
+  claim(team_id, profile_id, { push_on: true, ...extra });
+
+/** The writes to the sent record, in order: what was set, or "delete", and for whom. */
+const writes = (queries: Recorded[]) =>
+  queries
+    .filter((q) => q.table === "serving_reminder_sends")
+    .map((q) => [q.deleted ? "delete" : q.values, q.filters.at(-1)]);
+
+Deno.test("a person a push reaches gets no email, and the push opens the team's Serving page", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [pushOn("t1", "ann"), claim("t1", "bob")] },
+  });
+  const { deps: d, sent, pushed } = deps([], undefined, { outcomes: { ann: "reached" } });
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+
+  assertEquals(sent.map((r) => r.profileId), ["bob"]);
+  assertEquals(summary.emailsSent, 1);
+  assertEquals(pushed, [{
+    orgId: "ny",
+    notice: {
+      profileId: "ann",
+      title: "Team t1",
+      body: "You're serving on Sunday, November 8, 2026.",
+      data: { kind: "serving", groupId: "g1", teamId: "t1" },
+    },
+  }]);
+  // Marked before the push, then both settled as told.
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann","bob"]'],
+  ]);
+});
+
+for (const outcome of ["no_phone", "gone", "refused", "unsent"] as const) {
+  Deno.test(`a push that answers ${outcome} clears its mark and the email goes`, async () => {
+    const { client, queries } = fakeClient({ rows: { ny: [team("t1", 9)] }, claims: { ny: [pushOn("t1", "ann")] } });
+    const { deps: d, sent } = deps([], undefined, { outcomes: { ann: outcome } });
+    await runHourly(client, [church("ny", "America/New_York")], d);
+
+    assertEquals(sent.map((r) => r.profileId), ["ann"]);
+    assertEquals(writes(queries), [
+      [{ pushed_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+      [{ pushed_at: null }, 'profile_id in ["ann"]'],
+      [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    ]);
+  });
+}
+
+Deno.test("a push nobody can confirm keeps its mark, and the email goes", async () => {
+  const { client, queries } = fakeClient({ rows: { ny: [team("t1", 9)] }, claims: { ny: [pushOn("t1", "ann")] } });
+  const { deps: d, sent } = deps([], undefined, { outcomes: { ann: "unknown" } });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+
+  assertEquals(sent.map((r) => r.profileId), ["ann"]);
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+  ]);
+});
+
+Deno.test("a later firing never pushes again to a person an earlier one may have pushed to", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [pushOn("t1", "ann", { was_pushed: true }), pushOn("t1", "bob", { was_pushed: true, email_on: false })] },
+  });
+  const { deps: d, sent, pushed } = deps([], undefined, { outcomes: { ann: "reached", bob: "reached" } });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+
+  assertEquals(pushed, []);
+  // Ann gets the email; Bob, with Email off, has had all he can get.
+  assertEquals(sent.map((r) => r.profileId), ["ann"]);
+  assertEquals(writes(queries), [[{ sent_at: NOW.toISOString() }, 'profile_id in ["ann","bob"]']]);
+});
+
+Deno.test("with Push on and Email off the push goes; refused, it is left for a later firing", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: {
+      ny: [
+        pushOn("t1", "ann", { email_on: false, email: null }),
+        pushOn("t1", "bob", { email_on: false }),
+        pushOn("t1", "cat", { email_on: false }),
+      ],
+    },
+  });
+  const { deps: d, sent, pushed } = deps([], undefined, { outcomes: { ann: "reached", bob: "refused" } });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+
+  assertEquals(pushed.map((p) => p.notice.profileId), ["ann", "bob", "cat"]);
+  assertEquals(sent, []);
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["ann","bob","cat"]'],
+    [{ pushed_at: null }, 'profile_id in ["bob","cat"]'],
+    // Cat has no phone and no email: nothing can reach her, so her row goes.
+    ["delete", 'profile_id in ["cat"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    [{ claimed_at: null }, 'profile_id in ["bob"]'],
+  ]);
+});
+
+Deno.test("with both switches off nothing goes and the reminder leaves the record", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [claim("t1", "ann", { email_on: false, push_on: false })] },
+  });
+  const { deps: d, sent, pushed } = deps([], undefined, { outcomes: { ann: "reached" } });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals([sent, pushed], [[], []]);
+  assertEquals(writes(queries), [["delete", 'profile_id in ["ann"]']]);
+});
+
+Deno.test("a member without an account gets the email and never a push", async () => {
+  const { client } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [claim("t1", "ann", { has_login: false, push_on: false })] },
+  });
+  const { deps: d, sent, pushed } = deps([], undefined, { outcomes: { ann: "reached" } });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(pushed, []);
+  assertEquals(sent.map((r) => [r.profileId, r.hasLogin]), [["ann", false]]);
+});
+
+Deno.test("a push whose mark cannot be written is not sent, and its person waits for a later firing", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [pushOn("t1", "ann")] },
+    failPushMark: true,
+  });
+  const { deps: d, sent, pushed } = deps([], undefined, { outcomes: { ann: "reached" } });
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals([sent, pushed], [[], []]);
+  assertEquals(summary.failedItems.map((f) => f.item), ["t1"]);
+  assertEquals(writes(queries).at(-1), [{ claimed_at: null }, 'profile_id in ["ann"]']);
+});
+
+Deno.test("phones that cannot be read send no push, and the emails still go", async () => {
+  const { client } = fakeClient({ rows: { ny: [team("t1", 9)] }, claims: { ny: [pushOn("t1", "ann")] } });
+  const { deps: d, sent } = deps([], undefined, { throws: true });
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent.map((r) => r.profileId), ["ann"]);
+  assertEquals(summary.failedItems.map((f) => f.error), ["push failed: push_devices query failed"]);
+});
+
+Deno.test("a push its receipt says nobody got is followed by the email", async () => {
+  const { client, queries } = fakeClient({ rows: { ny: [team("t1", 9)] }, claims: { ny: [pushOn("t1", "ann")] } });
+  const { deps: d, sent } = deps([], undefined, { outcomes: { ann: "reached" }, late: { ann: "refused" } });
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent.map((r) => r.profileId), ["ann"]);
+  assertEquals(summary.emailsSent, 1);
+  // Settled when the push was taken, and it stays settled.
+  assertEquals(writes(queries), [
+    [{ pushed_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+  ]);
+});
+
+Deno.test("a late refusal with no email to send opens the reminder again; one that may have arrived stays settled", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [pushOn("t1", "ann", { email_on: false }), pushOn("t1", "bob", { email_on: false })] },
+  });
+  const { deps: d, sent } = deps([], undefined, {
+    outcomes: { ann: "reached", bob: "reached" },
+    late: { ann: "refused", bob: "unknown" },
+  });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent, []);
+  assertEquals(writes(queries).slice(2), [
+    [{ sent_at: null, claimed_at: null, pushed_at: null }, 'profile_id in ["ann"]'],
+  ]);
+});
+
+Deno.test("a late refusal past the receipt budget, or at the rate limit, leaves the email to a later firing", async () => {
+  const { client, queries } = fakeClient({ rows: { ny: [team("t1", 9)] }, claims: { ny: [pushOn("t1", "ann")] } });
+  const { deps: d, sent } = deps([], { budgetMs: 90_000, receiptBudgetMs: 0, elapsed: () => 0 }, {
+    outcomes: { ann: "reached" },
+    late: { ann: "unknown" },
+  });
+  await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent, []);
+  // The mark stays: the push may have arrived, so only the email is owed.
+  assertEquals(writes(queries).at(-1), [{ sent_at: null, claimed_at: null }, 'profile_id in ["ann"]']);
+});
+
+Deno.test("a push stays inside the church being processed", async () => {
+  const { client } = fakeClient({
+    rows: { ny: [team("t1", 9)], chicago: [team("t2", 8)] },
+    claims: { ny: [pushOn("t1", "ann")], chicago: [pushOn("t2", "ann")] },
+  });
+  const { deps: d, pushed } = deps([], undefined, { outcomes: { ann: "reached" } });
+  await runHourly(client, [church("ny", "America/New_York"), church("chicago", "America/Chicago")], d);
+  assertEquals(pushed.map((p) => [p.orgId, p.notice.data]), [
+    ["ny", { kind: "serving", groupId: "g1", teamId: "t1" }],
+    ["chicago", { kind: "serving", groupId: "g1", teamId: "t2" }],
   ]);
 });

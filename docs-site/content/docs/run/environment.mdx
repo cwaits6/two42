@@ -17,6 +17,7 @@ sources:
   - "lib/serving/config.ts"
   - "lib/email/domainCap.ts"
   - "lib/events/sendMessage.ts"
+  - "lib/notifications/pushFirst.ts"
   - "components/GoogleMapsScript.tsx"
   - "instrumentation.ts"
   - "instrumentation.node.ts"
@@ -68,7 +69,7 @@ Set them in `.env.local` locally and in the host's environment in production. Th
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `EXPO_ACCESS_TOKEN` | secret | no | Sent with the pushes the app itself sends to Expo: a [message from an event's host](/docs/administer/events#send-a-message), and the notices about a changed or cancelled event. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. When the project requires one and it is missing, those pushes are refused and people get the email instead. Use the same value in the [edge function secrets](#edge-function-secrets). |
+| `EXPO_ACCESS_TOKEN` | secret | no | Sent with the pushes the app itself sends to Expo: a [message from an event's host](/docs/administer/events#send-a-message), the notices about a changed or cancelled event, a team's open dates sent with [Ask the team](/docs/administer/teams#ask-the-team), and the Supper club notices for published tables, a moved supper or date, and a deleted date. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. When the project requires one and it is missing, those pushes are refused, and people who have **Email** on for that notice get the email instead. Use the same value in the [edge function secrets](#edge-function-secrets). |
 
 ### Prayer requests
 
@@ -170,7 +171,7 @@ Set once per Supabase project with `npx supabase secrets set NAME=value`, or und
 | `SERVING_LINK_MODE` | no | Same meaning as the app's. |
 | `APP_NAME`, `BRAND_COLOR` | no | Fallbacks for the email branding when a church's branding is empty. |
 | `RECORDS_KEY_SECRET` | no | The same value as the app's. `refresh-church-records` opens each church's key with it; unset, that function does nothing. |
-| `EXPO_ACCESS_TOKEN` | no | The same value as the app's. Sent with every push to Expo by `send-event-reminders`, `send-announcement-pushes` and `send-message-pushes`. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. |
+| `EXPO_ACCESS_TOKEN` | no | The same value as the app's. Sent with every push to Expo by `send-event-reminders`, `send-serving-reminders`, `send-supper-reminders`, `send-announcement-pushes` and `send-message-pushes`. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. |
 | `RECORDS_KEY_SECRET_PREVIOUS` | no | The same value as the app's, set only while rotating the records secret. Set but not a 32-byte base64 key, `refresh-church-records` answers 500 and refreshes nothing. |
 
 Supabase injects `SUPABASE_URL` and the service key (`SUPABASE_SECRET_KEYS` on hosted projects, `SUPABASE_SERVICE_ROLE_KEY` on the local stack). Do not set them.

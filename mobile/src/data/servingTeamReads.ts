@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logError, logWarn } from "@/log";
 import { fetchAll } from "@/shared/fetchAll";
 import { personName } from "@/shared/servingDisplay";
+import { teamNote, type TeamNote, type TeamNoteRow } from "@/shared/teamNote";
 
 import { ReadError } from "./backend";
 import { fetchHiddenPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
@@ -177,7 +178,15 @@ function settingsOf(row: ServingTeamSettings): ServingTeamSettings {
   };
 }
 
-/** How many people an email to the team reaches. Only the server knows who has an address. */
+/** The server decides who may read the note and when it stops showing, and answers no row otherwise. */
+export async function readTeamNote(client: SupabaseClient, viewer: Viewer, teamId: string): Promise<TeamNote | null> {
+  const { data, error } = await client.rpc("serving_team_note", { _team_id: teamId });
+  if (error) fail("Team note read failed", error, TEAM_ROUTE, "serving_team_note");
+  const row = (data as TeamNoteRow[] | null)?.[0];
+  return row ? teamNote(row, viewer.timeZone) : null;
+}
+
+/** How many people the open dates reach. Only the server knows who has an address or a phone registered. */
 export async function readEmailReach(client: SupabaseClient, teamId: string): Promise<number | null> {
   const { data, error } = await client.rpc("serving_team_email_count", { _team_id: teamId });
   if (error) {

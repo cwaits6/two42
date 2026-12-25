@@ -41,7 +41,7 @@ export function WaitlistForm({ rotationId, meId, partners }: { rotationId: strin
         <CardTitle className="text-2xl font-bold">Join the waiting list</CardTitle>
       </CardHeader>
       <CardContent className="space-y-5">
-        <p className="text-lg">The tables are set. The leader seats you when there&apos;s room, and you get an email.</p>
+        <p className="text-lg">The tables are set. The leader seats you when there&apos;s room, and we let you know.</p>
         <div className="space-y-2">
           <Label htmlFor={id} className="text-lg">
             Who&apos;s coming

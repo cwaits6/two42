@@ -14,6 +14,11 @@ vi.mock("@/lib/supperClub/notify", () => ({
   notifyTablesPublished: (...args: unknown[]) => notifyTablesPublished(...args),
 }));
 vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
+const after = vi.hoisted(() => vi.fn());
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after }));
+/** What notify answers: how the send went, and the work the route runs once it has answered. */
+const followUp = vi.fn(async () => {});
+const notified = (result: { sent: number; failed: number; queued?: number }) => ({ result, followUp });
 
 const { POST } = await import("@/app/api/supper-club/rotations/[rotationId]/publish/route");
 
@@ -29,9 +34,11 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
   beforeEach(() => {
     rpc.mockReset();
     notifyTablesPublished.mockReset();
+    after.mockReset();
+    followUp.mockClear();
   });
 
-  it("answers someone who does not lead the group with a 404 and emails nobody", async () => {
+  it("answers someone who does not lead the group with a 404 and tells nobody", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SC001", message: "no rotation" } });
     const res = await publish();
     expect(res.status).toBe(404);
@@ -43,22 +50,32 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     expect((await publish()).status).toBe(400);
   });
 
-  it("emails nobody when the rotation has ended", async () => {
+  it("tells nobody when the rotation has ended", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SC003", message: "not ready" } });
     expect((await publish()).status).toBe(409);
     expect(notifyTablesPublished).not.toHaveBeenCalled();
   });
 
-  it("emails the people whose tables changed, in the caller's church, and reports those kept for the reset", async () => {
+  it("tells the people whose tables changed, in the caller's church, and reports those kept for the reset", async () => {
     rpc.mockResolvedValue({ data: [{ profile_id: "a" }, { profile_id: "b" }], error: null });
-    notifyTablesPublished.mockResolvedValue({ sent: 1, failed: 0, queued: 1 });
+    notifyTablesPublished.mockResolvedValue(notified({ sent: 1, failed: 0, queued: 1 }));
     const res = await publish();
     expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION });
     expect(notifyTablesPublished).toHaveBeenCalledWith("org-a", ROTATION, ["a", "b"]);
     expect(await res.json()).toEqual({ changed: 2, sent: 1, queued: 1, unsent: false });
   });
 
-  it("still answers that the tables are published when the emails could not be sent, and says they were not", async () => {
+  it("reads the pushes' receipts once it has answered", async () => {
+    rpc.mockResolvedValue({ data: [{ profile_id: "a" }], error: null });
+    notifyTablesPublished.mockResolvedValue(notified({ sent: 1, failed: 0 }));
+    await publish();
+    expect(followUp).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(followUp).toHaveBeenCalledTimes(1);
+  });
+
+  it("still answers that the tables are published when nobody could be told, and says they were not", async () => {
     rpc.mockResolvedValue({ data: [{ profile_id: "a" }], error: null });
     notifyTablesPublished.mockRejectedValue(new Error("down"));
     const res = await publish();
@@ -68,12 +85,12 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
 
   it("names the confirmed draft to the database when the body carries one", async () => {
     rpc.mockResolvedValue({ data: [], error: null });
-    notifyTablesPublished.mockResolvedValue({ sent: 0, failed: 0, queued: 0 });
+    notifyTablesPublished.mockResolvedValue(notified({ sent: 0, failed: 0, queued: 0 }));
     expect((await publish(ROTATION, { draft: DRAFT })).status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION, _draft: DRAFT });
   });
 
-  it("publishes nothing and emails nobody when the tables changed after they were confirmed", async () => {
+  it("publishes nothing and tells nobody when the tables changed after they were confirmed", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SC006", message: "changed" } });
     const res = await publish(ROTATION, { draft: DRAFT });
     expect(res.status).toBe(409);
@@ -108,7 +125,7 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
 
   it("publishes the saved draft unchecked when the request has no body", async () => {
     rpc.mockResolvedValue({ data: [], error: null });
-    notifyTablesPublished.mockResolvedValue({ sent: 0, failed: 0, queued: 0 });
+    notifyTablesPublished.mockResolvedValue(notified({ sent: 0, failed: 0, queued: 0 }));
     expect((await publish()).status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION });
   });

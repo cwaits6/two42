@@ -1,6 +1,6 @@
 ---
 title: Serving
-description: Take a Sunday on your team, change or cancel it, and know which serving emails you'll get.
+description: Take a Sunday on your team, change or cancel it, read a note to the team, and know which serving notices you'll get.
 sources:
   - "app/g/[groupId]/serving/**"
   - "components/serving/**"
@@ -10,6 +10,7 @@ sources:
   - "app/serving/go/**"
   - "supabase/functions/send-serving-reminders/**"
   - "supabase/functions/_shared/serving-*.ts"
+  - "supabase/functions/_shared/push-first.ts"
   - "supabase/functions/_shared/email-html.ts"
   - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
   - "mobile/src/screens/serving/**"
@@ -38,6 +39,16 @@ Select a team to open its dates. Under the dates, **Team members** lists everyon
 ## Team chat
 
 When your church has Messages on and the team's chat is on, a team's page shows **Team chat** with **Open in the app** to the people on the team. You read and send its messages in the phone app. For now **Open in the app** opens the Messages page, which links to the iPhone app in the App Store. When signing up is off for a team you're on, its page doesn't open for you, so its **Team chat** shows on the group's [Home](/docs/use/group-home#group-chat). See [Messages](/docs/use/messages#group-chats-and-team-chats). Signing up to serve doesn't put you in an [event's chat](/docs/use/messages#event-chats); your answer to the event does.
+
+## Read a note to the team
+
+When someone sends the team its open dates with a note, the team's page shows the note above the open dates: **Note from** and the sender's name, **Sent** and the date, then the whole note with its line breaks. After the sender deletes their account, the heading is **Note to the team**.
+
+- The team's members see it, also someone who joined after it was sent, and so do the team's lead, the group's leaders and members with **Manage teams**. Nobody else sees it or learns that there is one. Someone taken off the team loses it at once.
+- You see it whatever your notification switches say, and whether the open dates came to your phone or by email.
+- Only the newest note shows. It shows through the last of the open dates it was sent with, in the church's time zone, and is gone the next day. A newer note replaces it at once. Open dates sent without a note, and the monthly open dates, leave it in place.
+- It doesn't show while signing up is off for the team.
+- If it can't be read, the page says "Couldn't load the note to the team. Try again."
 
 ## Take a date
 
@@ -69,26 +80,42 @@ Cancelling opens the date for someone else, and the team's leads get an email th
 
 Below the schedule, the team page lists past Sundays from the team's first sign-up on, with who served or **No one signed up**.
 
-## Serving emails
+## Serving notices
+
+Three serving notices come to your phone when you have the two42 iPhone app, and by email when they can't reach it. Tap one and the app opens that team's Serving page.
+
+| Notice | When | Who gets it | On your phone |
+|---|---|---|---|
+| Serving reminder | On the days and at the time the team chose, before the next Sunday | Everyone signed up for that Sunday | The team's name, then "You're serving on" and the date |
+| Open dates, monthly | On the 1st of each month, when the team has open dates | The team's members | The team's name, then the date that still needs someone, or how many dates do and the next one |
+| Open dates from a leader | Whenever a team lead, leader or member with **Manage teams** uses **Ask the team** | The team's members, the sender included when they are on the team | The team's name, then who is looking for someone to serve, the open dates, and the start of their note when they wrote one |
+
+Each goes by push first. If it reaches at least one of your phones, you get no email for it. If it can't, you get the email when Email for **Serving reminders and open dates** is on: with no phone signed in with notifications on, with Push off, or when every phone refused it. If two42 can't tell whether your phone got it, you get the email too, and the push isn't sent again. With Push on and Email off you get only the push; with both off you get neither. A member with an account and no email address can get the push. The day's email limit doesn't stop or delay a push. On two teams, you get one notice for each.
+
+The push shows only the start of a long note, ending with "…". The whole note is on the team's page; see [Read a note to the team](#read-a-note-to-the-team).
+
+### Serving emails
 
 | Email | When | Who gets it | Switch in Settings |
 |---|---|---|---|
 | **You're signed up** | Right after a date is taken, by you or by someone who signs you up | Each person on the date who has an email address. A calendar file is attached so you can add the date to your calendar. | None |
 | **You're serving:** the team and the date | Right after a team lead, leader or member with **Manage teams** puts you on a date | Each person put on the date, when they have an email address and the switch on. A couple put on a date together get one each. It names who added you, and a calendar file is attached. A member without an account gets **Cancel my turn** only when the link works without signing in; otherwise the email says who to tell. | Email for **Serving reminders and open dates** |
-| **Reminder: you're serving with** the team **on** the date | On the days and at the time the team chose, before the next Sunday | Everyone signed up for that Sunday who has an email address and the switch on | Email for **Serving reminders and open dates** |
-| The team's name, then **dates that still need someone** | On the 1st of each month, when the team has open dates | Team members who have an email address and the switch on | Email for **Serving reminders and open dates** |
-| The team's name, then **dates that still need someone** | Whenever a team lead, leader or member with **Manage teams** uses **Email the team** | Team members who have an email address and the switch on | Email for **Serving reminders and open dates** |
+| **Reminder: you're serving with** the team **on** the date | On the days and at the time the team chose, before the next Sunday | Everyone signed up for that Sunday who has an email address and the switch on, and whom no push reached | Email for **Serving reminders and open dates** |
+| The team's name, then **dates that still need someone** | On the 1st of each month, when the team has open dates | Team members who have an email address and the switch on, and whom no push reached | Email for **Serving reminders and open dates** |
+| The team's name, then **dates that still need someone** | Whenever a team lead, leader or member with **Manage teams** uses **Ask the team** | Team members who have an email address and the switch on, and whom no push reached. It carries the sender's note. | Email for **Serving reminders and open dates** |
 | The team's name, the date, then **is open again** | When someone cancels, or their account is deleted with a date still ahead | The team's leads who have an email address, other than the person who cancelled | None |
 
-Nobody waiting for a church admin's approval gets any of these.
+**You're signed up**, **You're serving** and **is open again** go only by email, also to someone with the app.
 
-When the day's email limit has been reached, the rest of an **Email the team** email goes out once the limit resets, and the page says how many, for example "Email sent to 80 team members. 20 more go out when the daily email limit resets." See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
+Nobody waiting for a church admin's approval gets any of these, by push or by email, also when a phone of theirs is still signed in.
 
-The Email switch for **Serving reminders and open dates** is in [Settings](/docs/use/settings#choose-your-notifications). Turning it off stops your reminders, the open-dates emails and the email that someone put you on a date, for every team. It doesn't stop the email confirming a date you sign up for, or a team lead's email that a date is open again. Emails about events, such as an invitation to a new event or those about answers to an event you host, have switches of their own.
+When the day's email limit has been reached, the rest of the **Ask the team** emails go out once the limit resets, and the page says how many, for example "Sent to 80 team members. 20 more go out when the daily email limit resets." See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
+
+The Push and Email switches for **Serving reminders and open dates** are in [Settings](/docs/use/settings#choose-your-notifications). Turning Push off stops the three serving pushes, for every team. Turning Email off stops your reminder emails, the open-dates emails and the email that someone put you on a date, for every team. It doesn't stop the email confirming a date you sign up for, or a team lead's email that a date is open again. Emails about events, such as an invitation to a new event or those about answers to an event you host, have switches of their own.
 
 ### Stop serving emails without an account
 
-A member without an account can't sign in to reach Settings, so their **You're serving**, reminder and open-dates emails end with **Stop these emails**.
+A member without an account gets no push and can't sign in to reach Settings. They get the serving emails, and their **You're serving**, reminder and open-dates emails end with **Stop these emails**.
 
 1. Select **Stop these emails** in the email. The **Stop serving emails** page opens and says what will stop. Opening the page changes nothing.
 2. Select **Stop serving emails**. The page then says **Serving emails are off.**
@@ -110,14 +137,15 @@ When they work without signing in, the button opens a page that asks you to conf
 
 If the email service asks two42 to slow down, a serving email waits a moment and is sent again, so nobody gets it twice. It can still fail to go out.
 
-Supper club emails and messages from an event's host are separate from serving emails. See [Supper club](/docs/use/supper-club) and [Messages from hosts](/docs/use/calendar#messages-from-hosts).
+Supper club notices and messages from an event's host are separate from serving notices. See [Supper club](/docs/use/supper-club) and [Messages from hosts](/docs/use/calendar#messages-from-hosts).
 
 ## Run a team
 
 Team leads, leaders and members with **Manage teams** see more on a team's page:
 
-- **Team settings**: turn **People can sign up** on or off, choose the **Serving dates** (**Rolling**, the next number of weeks, required in **Next**, or **Set dates**, required in **From** and **To**), choose **Ask for more weeks?**, and choose the **Reminder email days** and **Reminder email time**. The time is in the church's time zone. When the church has Messages on, **Team chat** turns the team's chat on or off.
-- **Email the team**: send the team the dates that are still open. **Add a personal note** can be left empty.
+- **Team settings**: turn **People can sign up** on or off, choose the **Serving dates** (**Rolling**, the next number of weeks, required in **Next**, or **Set dates**, required in **From** and **To**), choose **Ask for more weeks?**, and choose the **Reminder days** and **Reminder time**. The time is in the church's time zone. When the church has Messages on, **Team chat** turns the team's chat on or off.
+- **Ask the team**: send the team the dates that are still open, on their phone or by email. **Add a personal note** can be left empty. See [Ask the team](/docs/administer/teams#ask-the-team).
+- The newest note to the team, above the open dates, as the team's members see it.
 - **Add someone** on an open date, and **Change** on a date a leader filled: put a person on the team on a date, or a couple who are both on the team. Someone in the group who isn't on the team can be chosen there too, which adds them to the team. Leaders, members with **Manage members** and church admins also see **Add someone new** there, to add someone who isn't in the group yet and put them on the date in one step. See [Put someone on a date](/docs/administer/teams#put-someone-on-a-date) and [Add someone new](/docs/administer/teams#add-someone-new).
 - The team roster, under **Team members**: add and remove members. On the prayer team, only a leader or the team's lead changes it. Everyone else sees **Team members** as a list to read.
 
@@ -135,13 +163,14 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Ser
 - **Sign up** takes an open date, asking **Who's serving?** and **Also serve** first when they apply.
 - On your own date, **Cancel** asks before it cancels. With a spouse on the team the button is **Change**, with **Cancel this date**.
 - When someone who isn't your spouse is on the date with you, **Cancel** takes only you off it and says who stays, as on the web.
+- The newest note to the team shows above the open dates, in full, as on the web.
 - **Past dates** shows who served.
 - Coming back to **Serving** or a team's page shows dates taken or freed since you left it.
 - Team leads, leaders and members with **Manage teams** can remove anyone from a date, and run the team from its page as under [Run a team](#run-a-team):
-  - **Email the team** opens the open dates the email lists, with **Add a personal note**, and a send button that names how many members it reaches. The email goes out from two42 the same as on the web. When every date is covered, the page says **Every date is covered.**
+  - **Ask the team** opens the open dates it sends, with **Add a personal note**, and a send button that names how many members it reaches. The open dates go out from two42 the same as on the web. If nobody could be told, the form stays open with your note and says "Couldn't ask the team. Try again." When every date is covered, the page says **Every date is covered.**
   - **Team settings** opens the same settings as on the web, with **Cancel** and **Save**. While the church has Messages on it also has a **Team chat** switch, as on the web, saved with **Save**: "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined." If only the chat change fails, the app says "The other settings were saved. Couldn’t change Team chat. Try again." and the switch shows as it was. A team lead can remove anyone's message in the team's chat; see [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).
   - **Team members** lists who is on the team. **Add person** opens the rest of the group with a search bar and **Add** on each person; when someone's spouse is in the group too, the app asks **Also add** them. **…** beside someone who isn't a team lead has **Remove from team**, which asks first.
   - **Put someone on a date** opens the team on the web, where **Add someone** and **Add someone new** are.
   - On a team that gives permissions, only a leader changes **Team members** and has **Put someone on a date**. A team lead or a member with **Manage teams** sees "Only a leader changes who is on a team that gives permissions." there and **Team members** as a list to read, and a leader's **Team members** carries the same line. Giving a team permissions is on the web only.
 
-A serving email's button opens the team in the app for someone signed in. See [iPhone app](/docs/run/iphone-app#serving).
+A tap on a serving push opens the team's page in the app, also when the app was closed or another group is open. If the team is gone or you've left it, the app shows that page's usual message. An app version from before these pushes opens with no page; update the app. A serving email's button opens the team in the app for someone signed in. See [iPhone app](/docs/run/iphone-app#serving).

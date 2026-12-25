@@ -155,7 +155,7 @@ export function SupperClubScreen() {
               <Text>You&apos;re not at a table for this rotation.</Text>
               <Card style={styles.card}>
                 <Text variant="heading">Join the waiting list</Text>
-                <Text>The tables are set. The leader seats you when there&apos;s room, and you get an email.</Text>
+                <Text>The tables are set. The leader seats you when there&apos;s room, and we let you know.</Text>
                 <Button
                   label="Join the waiting list"
                   onPress={() => router.push(`${base}/sign-up?mode=waitlist` as Href)}

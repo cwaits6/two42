@@ -116,9 +116,26 @@ describe("SettingsPage", () => {
 
   it("hands the switches the member's own choices", async () => {
     profileResult.mockResolvedValue({ data: { role: "member", email_supper_club: false }, error: null });
+    choicesResult = {
+      data: {
+        push_reminders: true,
+        email_reminders: false,
+        push_new_events: false,
+        email_new_events: true,
+        push_serving: false,
+        push_supper_club: true,
+      },
+      error: null,
+    };
     const [card] = elementsOf(await SettingsPage(), NotificationsCard);
     expect(choicesFor).toEqual(["notification_choices", "profile_id", "user-1"]);
-    expect(card.props.initial).toMatchObject({ push_reminders: true, email_reminders: false, email_supper_club: false });
+    expect(card.props.initial).toMatchObject({
+      push_reminders: true,
+      email_reminders: false,
+      email_supper_club: false,
+      push_serving: false,
+      push_supper_club: true,
+    });
     expect(card.props.initial).toMatchObject({ push_new_events: false, email_new_events: true });
     expect(choicesColumns.split(", ")).toEqual(expect.arrayContaining(["push_new_events", "email_new_events"]));
   });

@@ -164,7 +164,7 @@ function SettingsFields({
 
   function chooseHour() {
     showActionSheet(
-      { title: "Reminder email time", options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"], cancelButtonIndex: SEND_HOUR_OPTIONS.length },
+      { title: "Reminder time", options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"], cancelButtonIndex: SEND_HOUR_OPTIONS.length },
       (chosen) => {
         const option = SEND_HOUR_OPTIONS[chosen];
         if (option) setDraft((held) => ({ ...held, sendHour: Number(option.value), sendHourChosen: true }));
@@ -282,7 +282,7 @@ function SettingsFields({
         </Card>
 
         <Card style={styles.group}>
-          <Text variant="bodyStrong">Reminder email days</Text>
+          <Text variant="bodyStrong">Reminder days</Text>
           <View style={styles.days}>
             {DAY_OPTIONS.map((day) => {
               const on = draft.reminderDays.includes(day.value);
@@ -307,7 +307,7 @@ function SettingsFields({
 
         <RowGroup>
           <Row
-            label="Reminder email time"
+            label="Reminder time"
             detail={formatSendHour(draft.sendHour)}
             disabled={busy}
             onPress={chooseHour}

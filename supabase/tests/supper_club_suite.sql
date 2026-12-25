@@ -647,11 +647,13 @@ insert into public.group_settings (org_id, group_id, supper_club_enabled) values
 select is(pg_temp.wrote('g1', format(
     'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''not_going'')', pg_temp.id('t1d1'), pg_temp.id('g2'))), '1',
   'after the move the partner says not going again');
+-- The host turns both Supper club choices off, so nothing may reach them.
 update public.profiles set email_supper_club = false where id = pg_temp.id('h');
+update public.notification_choices set push_supper_club = false where profile_id = pg_temp.id('h');
 select is(
   (select string_agg(c::text, ',') from pg_temp.claim(pg_temp.id('org_a'), pg_temp.id('t1d1'), '2031-01-05') c),
   current_setting('sc.g1'),
-  'the reminder goes to the table, leaving out who said not going and who turned supper emails off');
+  'the reminder goes to the table, leaving out who said not going and who turned the supper email and push off');
 select is(
   (select count(*)::int from pg_temp.claim(pg_temp.id('org_a'), pg_temp.id('t1d1'), '2031-01-05')), 0,
   'a second claim sends nothing: a supper is reminded once');
@@ -705,6 +707,72 @@ select is(public.supper_reminder_passes_prune(pg_temp.id('org_a'), '2031-01-06',
   'pruning deletes a pass before the cutoff');
 select is((select count(*)::int from public.supper_reminder_sends where supper_id = pg_temp.id('t1d1')), 1,
   'its sends go with it and the later pass keeps its own');
+
+-- What may reach each person: who, then email, push, and whether an earlier
+-- firing may have pushed, as the worker reads them. Each case is a pass of its own.
+create function pg_temp.reach(_date date) returns text language sql as $$
+  select coalesce(string_agg(
+      case c.profile_id when pg_temp.id('h') then 'h' when pg_temp.id('g1') then 'g1' when pg_temp.id('g2') then 'g2' else 'other' end
+        || ':' || c.email_on::int || c.push_on::int || c.was_pushed::int,
+      ',' order by c.profile_id = pg_temp.id('h')), '-')
+  from public.suppers d,
+       public.supper_reminder_claim(pg_temp.id('org_a'), d.id, _date, d.starts_at, d.host_party_id) c
+  where d.id = pg_temp.id('t1d1');
+$$;
+update public.notification_choices set push_supper_club = true where profile_id = pg_temp.id('h');
+select is(pg_temp.reach('2031-02-01'), 'g1:110,h:010',
+  'someone with the supper email off and an account is claimed for the push alone, beside someone with both on');
+select is((select email from public.supper_reminder_claim(pg_temp.id('org_a'), pg_temp.id('t1d1'), '2031-02-02',
+    (select starts_at from public.suppers where id = pg_temp.id('t1d1')), pg_temp.id('ph')) where profile_id = pg_temp.id('h')),
+  'h@supper-club.example.test', 'the claim still returns their address, which the worker does not use');
+
+-- A push went out for the host and its result never came back; the guest's was refused and cleared.
+update public.supper_reminder_sends set pushed_at = now(), claimed_at = now() - interval '11 minutes'
+ where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-01' and profile_id = pg_temp.id('h');
+update public.supper_reminder_sends set claimed_at = null
+ where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-01' and profile_id = pg_temp.id('g1');
+select is(pg_temp.reach('2031-02-01'), 'g1:110,h:011',
+  'a stale claim taken again says a push may have gone, and only for the person it was marked on');
+select is((select count(*)::int from public.supper_reminder_sends
+    where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-01' and pushed_at is not null), 1,
+  'and taking it again keeps the mark');
+
+-- A choice changed between two firings of one pass.
+update public.supper_reminder_sends set claimed_at = null where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-01';
+update public.notification_choices set push_supper_club = false where profile_id = pg_temp.id('g1');
+update public.notification_choices set push_supper_club = false where profile_id = pg_temp.id('h');
+select is(pg_temp.reach('2031-02-01'), 'g1:100',
+  'a retried reminder reads the choices as they stand: Push turned off leaves the email, and both off leaves nothing');
+update public.profiles set email_supper_club = false where id = pg_temp.id('g1');
+select is(pg_temp.reach('2031-02-03'), '-', 'with both choices off for everyone at the table, a new pass claims nobody');
+select is((select count(*)::int from public.supper_reminder_sends where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-03'), 0,
+  'and writes no row for them');
+
+-- Members without an account: one with an address, one with none.
+alter table public.profiles disable trigger profiles_keep_has_login;
+update public.profiles set has_login = false, email_supper_club = true where id = pg_temp.id('g1');
+update public.profiles set has_login = false where id = pg_temp.id('h');
+alter table public.profiles enable trigger profiles_keep_has_login;
+update public.notification_choices set push_supper_club = true where profile_id in (pg_temp.id('g1'), pg_temp.id('h'));
+select is(pg_temp.reach('2031-02-04'), 'g1:100',
+  'a member without an account is claimed for the email only, and one with the email off is not claimed');
+alter table public.profiles disable trigger profiles_keep_has_login;
+update public.profiles set has_login = true where id in (pg_temp.id('g1'), pg_temp.id('h'));
+alter table public.profiles enable trigger profiles_keep_has_login;
+update public.profiles set email_supper_club = false where id = pg_temp.id('h');
+update public.notification_choices set push_supper_club = false where profile_id = pg_temp.id('h');
+-- Someone moved back to pending keeps their seat and has lost the group.
+select is(pg_temp.reach('2031-02-05'), 'g1:110', 'a seated member with an account and both choices on is claimed');
+update public.supper_reminder_sends set claimed_at = null where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-05';
+select set_config('sc.g1_role', (select role from public.profiles where id = pg_temp.id('g1')), true);
+update public.profiles set role = 'pending' where id = pg_temp.id('g1');
+select is(pg_temp.reach('2031-02-05'), '-', 'a retried reminder leaves out someone made pending after the pass');
+select is(pg_temp.reach('2031-02-06'), '-', 'a new pass claims no pending person, account and choices or not');
+select is((select count(*)::int from public.supper_reminder_sends where supper_id = pg_temp.id('t1d1') and supper_date = '2031-02-06'), 0,
+  'and writes no row for them');
+update public.profiles set role = current_setting('sc.g1_role') where id = pg_temp.id('g1');
+delete from public.supper_reminder_passes where supper_id = pg_temp.id('t1d1') and supper_date >= '2031-02-01';
+
 update public.group_settings set supper_club_enabled = false where group_id = pg_temp.id('grp');
 select is(
   (select count(*)::int

@@ -179,7 +179,7 @@ describe("running the demo church's teams", () => {
     expect((await store.backend.servingSetTeamChat("no-such-team", true)).ok).toBe(false);
   });
 
-  it("saves Team settings, emails the team without sending, and keeps each backend's changes its own", async () => {
+  it("saves Team settings, asks the team without sending, and keeps each backend's changes its own", async () => {
     const serving = createDemoServing(() => HENRY);
     const settings = (await serving.servingTeamSettings(viewer(HENRY), DEMO_SERVING_TEAM))!;
     await serving.servingSaveSettings(viewer(HENRY), DEMO_SERVING_TEAM, { ...settings, extra_weeks: 0, send_hour: 18 });
@@ -188,8 +188,25 @@ describe("running the demo church's teams", () => {
     const reach = await serving.servingEmailReach(DEMO_SERVING_TEAM);
     await expect(serving.servingEmailTeam(DEMO_SERVING_TEAM, "")).resolves.toEqual({
       ok: true,
-      message: `Email sent to ${reach} team members.`,
+      message: `Sent to ${reach} team members.`,
     });
+  });
+
+  it("shows the team its newest note, and nobody else", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const seeded = await serving.servingTeamNote(viewer(HENRY), group(), DEMO_SERVING_TEAM);
+    expect(seeded).toMatchObject({ heading: "Note from Ava Sampleton" });
+    expect(seeded!.note).toContain("\n");
+    await serving.servingEmailTeam(DEMO_SERVING_TEAM, "");
+    expect(await serving.servingTeamNote(viewer(HENRY), group(), DEMO_SERVING_TEAM)).toEqual(seeded);
+    await serving.servingEmailTeam(DEMO_SERVING_TEAM, "  Two Sundays left.  ");
+    expect(await serving.servingTeamNote(viewer(HENRY), group(), DEMO_SERVING_TEAM)).toMatchObject({
+      heading: "Note from Henry Mockingham",
+      note: "Two Sundays left.",
+    });
+    const grace = createDemoServing(() => GRACE);
+    await expect(grace.servingTeamNote(viewer(GRACE), group(), DEMO_SERVING_TEAM)).resolves.toBeNull();
+    expect(await grace.servingTeamNote(viewer(GRACE), group(true), DEMO_SERVING_TEAM)).not.toBeNull();
   });
 
   it("adds, edits, moves and deletes a team, its roster and dates going with it", async () => {

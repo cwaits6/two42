@@ -1,3 +1,4 @@
+import type { TeamNote } from "@/shared/teamNote";
 import type { ServingCard } from "@/shared/servingCards";
 import type { TeamDatesSettings } from "@/shared/servingDates";
 
@@ -169,9 +170,14 @@ export type ServingBackend = {
   servingTeamChat(viewer: Viewer, teamId: string): Promise<boolean>;
   /** Turns the team's chat on or off: for its team lead, anyone who manages the group's teams, or a church admin. */
   servingSetTeamChat(teamId: string, on: boolean): Promise<ServingWriteResult>;
-  /** How many people an email to the team reaches; null when that couldn't be read. */
+  /** How many people the open dates reach, by push or email; null when that couldn't be read. */
   servingEmailReach(teamId: string): Promise<number | null>;
-  /** Emails the team its open dates through the web app, which sends it. */
+  /**
+   * The newest note sent with the team's open dates, while it shows; null when there is none or the
+   * viewer may not see it. Throws when it can't be read.
+   */
+  servingTeamNote(viewer: Viewer, group: GroupMembership, teamId: string): Promise<TeamNote | null>;
+  /** Sends the team its open dates through the web app, on their phones or by email. */
   servingEmailTeam(teamId: string, message: string): Promise<ServingWriteResult>;
   servingTeamsAdmin(viewer: Viewer, group: GroupMembership): Promise<ServingTeamsAdminRead>;
   /** Adds a team when `teamId` is null, at `nextOrder`; else saves it. */

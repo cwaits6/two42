@@ -1,7 +1,7 @@
 # Signs in to the demo build as EMAIL and runs a serving team from the app. A leader
 # and the church admin open Group settings › Teams, add a team that lets people sign
 # up, put someone on it and make them its team lead, turn on signing up in Team
-# settings, where the Team chat switch shows, then open the team's page from Serving and email the team; the demo
+# settings, where the Team chat switch shows, then open the team's page from Serving and ask the team; the demo
 # answers for the web app and sends nothing. Each ends on Who has served. A member
 # gets no Group settings and no team tools on the Serving Team's page, which the flow
 # checks. ROLE is "member", "leader" or "admin"; SHOT names the screenshots.
@@ -213,8 +213,10 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-9-email-the-team
       - tapOn: "Send.*"
       - extendedWaitUntil:
-          visible: "Email sent to .*"
+          visible: "Sent to .*"
           timeout: 30000
+      - assertVisible:
+          id: "team-note"
       - takeScreenshot: ${SHOT}-10-email-sent
       - tapOn:
           id: "BackButton"

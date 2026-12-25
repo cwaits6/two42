@@ -19,6 +19,7 @@ vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => null }));
 vi.mock("@/lib/serving/server", () => ({ findSpouse: async () => null }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => ZONE }));
 vi.mock("@/lib/storage/read", () => ({ mintSignedUrls: async (urls: unknown[]) => urls }));
+vi.mock("@/lib/log", () => ({ logError: vi.fn(), logWarn: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn() }));
 vi.mock("@/components/serving/ServingSchedule", () => ({ ServingSchedule: () => null }));
 vi.mock("@/components/serving/ServingHistory", () => ({ ServingHistory: () => null }));
@@ -31,6 +32,9 @@ const { ServingSchedule } = await import("@/components/serving/ServingSchedule")
 const { ServingHistory } = await import("@/components/serving/ServingHistory");
 const { TeamRoster } = await import("@/components/serving/TeamRoster");
 const { TeamMemberList } = await import("@/components/serving/TeamMemberList");
+const { TeamNote } = await import("@/components/serving/TeamNote");
+const { EmailTeamButton } = await import("@/components/serving/EmailTeamButton");
+const { logError } = await import("@/lib/log");
 
 type Element = { type?: unknown; props?: Record<string, unknown> };
 
@@ -73,11 +77,15 @@ const ROSTER = [
   { is_leader: false, profiles: null },
 ];
 
-async function render(tables: Record<string, PagedTable>) {
-  const fake = pagedTestClient({ singles: SINGLES, rpcs: { serving_team_email_count: 3 }, tables });
+async function render(tables: Record<string, PagedTable>, singles: Record<string, unknown> = SINGLES) {
+  const fake = pagedTestClient({ singles, rpcs: { serving_team_email_count: 3 }, tables });
   supabase.current = fake.client;
   const elements = elementsIn(await ServingSchedulePage({ params: Promise.resolve({ groupId: "group", teamId: "team" }) }));
-  return { fake, propsOf: (component: unknown) => elements.find((element) => element.type === component)?.props };
+  return {
+    fake,
+    elements,
+    propsOf: (component: unknown) => elements.find((element) => element.type === component)?.props,
+  };
 }
 
 describe("ServingSchedulePage for someone who fills the team's dates", () => {
@@ -179,5 +187,71 @@ describe("ServingSchedulePage", () => {
     expect(orderOf(fake.readsOf("team_members").find((read) => orderOf(read).length > 0)!)).toEqual(["profile_id"]);
     expect(orderOf(fake.readsOf("group_members")[0])).toEqual(["profile_id"]);
     for (const read of fake.readsOf("serving_signups")) expect(orderOf(read)).toEqual(["service_date"]);
+  });
+});
+
+describe("ServingSchedulePage and the note sent with the open dates", () => {
+  afterEach(() => Object.assign(viewer, { role: "leader", permissions: ["teams"] }));
+
+  const NOTE_ROW = {
+    note: "Nursery is short this month.",
+    // Late on the 1st in the church's zone, already the 2nd in UTC.
+    sent_at: "2026-11-02T03:30:00Z",
+    sender_first_name: "Ava",
+    sender_last_name: "Sampleton",
+    sender_preferred_name: null,
+    sender_suffix: null,
+  };
+  const tables = (note: PagedTable) => ({ team_members: ROSTER, serving_signups: [], serving_team_note: note });
+  /** The components the page shows, in reading order. */
+  const orderOfParts = (elements: Element[]) =>
+    elements.map((element) => element.type).filter((type) => [EmailTeamButton, TeamNote, ServingSchedule].includes(type as never));
+
+  it("shows a team member the note directly above the dates, dated by the church's day", async () => {
+    Object.assign(viewer, { role: "member", permissions: [] });
+    const { fake, elements, propsOf } = await render(tables([NOTE_ROW]));
+    expect(propsOf(TeamNote)).toMatchObject({
+      note: { heading: "Note from Ava Sampleton", sentOn: "2026-11-01", note: "Nursery is short this month." },
+      today: todayIn(ZONE),
+    });
+    expect(orderOfParts(elements)).toEqual([TeamNote, ServingSchedule]);
+    expect(fake.readsOf("serving_team_note")[0].calls).toEqual([]);
+  });
+
+  it("puts the note between the button that sends one and the dates, for someone who can send it", async () => {
+    const { elements } = await render(tables([NOTE_ROW]));
+    expect(orderOfParts(elements)).toEqual([EmailTeamButton, TeamNote, ServingSchedule]);
+  });
+
+  it("shows nothing where the team has no note to show", async () => {
+    const { fake, propsOf } = await render(tables([]));
+    expect(fake.readsOf("serving_team_note")).toHaveLength(1);
+    expect(propsOf(TeamNote)).toBeUndefined();
+  });
+
+  it("says the note couldn't be loaded when the read fails, and keeps the dates", async () => {
+    const { propsOf } = await render(tables({ error: { code: "57014", message: "timeout" } }));
+    expect(propsOf(TeamNote)).toMatchObject({ note: null });
+    expect(propsOf(ServingSchedule)).toBeDefined();
+    expect(logError).toHaveBeenCalledWith("team note read failed", expect.anything(), {
+      route: "/g/[groupId]/serving/[teamId]",
+    });
+  });
+
+  it("never asks for the note for a group member who is not on the team", async () => {
+    Object.assign(viewer, { role: "member", permissions: [] });
+    const { fake, propsOf } = await render(tables([NOTE_ROW]), { ...SINGLES, team_members: null });
+    expect(fake.readsOf("serving_team_note")).toHaveLength(0);
+    expect(propsOf(TeamNote)).toBeUndefined();
+    expect((propsOf(ServingSchedule) as { canSignUp: boolean }).canSignUp).toBe(false);
+  });
+
+  it("never asks for the note while signing up is off for the team", async () => {
+    const { fake, propsOf } = await render(tables([NOTE_ROW]), {
+      ...SINGLES,
+      serving_team_settings: { ...SINGLES.serving_team_settings, enabled: false },
+    });
+    expect(fake.readsOf("serving_team_note")).toHaveLength(0);
+    expect(propsOf(TeamNote)).toBeUndefined();
   });
 });

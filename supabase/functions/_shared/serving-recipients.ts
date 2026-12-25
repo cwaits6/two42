@@ -1,7 +1,8 @@
-// Recipient filters for the serving reminder emails. Someone moved back to
-// pending keeps their serving_signup_attendees and team_members rows but has
-// lost the team, so the filter drops them. Both emails answer to the one
-// Settings switch, profiles.email_announcements.
+// Recipient filters for the serving notices. Someone moved back to pending
+// keeps their serving_signup_attendees and team_members rows but has lost the
+// team, so the filters drop them. The emails answer to the one Settings
+// switch, profiles.email_announcements; the pushes to
+// notification_choices.push_serving.
 
 export interface ServingProfile {
   email: string | null;
@@ -16,5 +17,26 @@ export function isServingReminderRecipient<P extends ServingProfile>(
   return !!p?.email && p.role !== "pending" && p.email_announcements !== false;
 }
 
-/** Open-dates broadcast: a team member under the same rule. */
-export const isOpenDatesRecipient = isServingReminderRecipient;
+/** Whether the open dates may go to their address. */
+export function takesOpenDatesEmail<P extends ServingProfile>(p: P): p is P & { email: string } {
+  return isServingReminderRecipient(p);
+}
+
+/**
+ * Whether the open dates may go to their phones: an account, and the serving
+ * Push choice on. `pushServing` is undefined for a person with no saved
+ * choices, who has the starting value, on.
+ */
+export function takesOpenDatesPush(
+  p: Pick<ServingProfile, "role"> & { has_login: boolean | null },
+  pushServing: boolean | undefined,
+): boolean {
+  return p.role !== "pending" && p.has_login === true && pushServing !== false;
+}
+
+/** Open dates: a team member who is not pending and has an address or an account. */
+export function isOpenDatesRecipient<P extends ServingProfile & { has_login: boolean | null }>(
+  p: P | null | undefined,
+): p is P {
+  return !!p && p.role !== "pending" && (!!p.email || p.has_login === true);
+}

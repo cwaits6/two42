@@ -8,8 +8,11 @@ import { useGroup } from "@/member/GroupContext";
 import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
-import { openDatesAfter } from "@/shared/servingDates";
+import { ASK_TEAM } from "@/shared/emailTeam";
+import { formatServingDate, openDatesAfter } from "@/shared/servingDates";
+import { TEAM_NOTE_FAILED } from "@/shared/teamNote";
 import { useLoad } from "@/shared/useLoad";
+import { curly } from "@/screens/calendar/curly";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -121,6 +124,17 @@ export function TeamSchedule({
   // The id of the team's chat; a failed read shows no row, as an answer of none does.
   const chat = useLoad(() => backend.teamChat(viewer, teamId).catch(() => null), [teamId], ROUTE);
   const refreshChat = chat.refresh;
+  // Read for everyone who can open the team: the server answers no note to those who may not see it.
+  const note = useLoad(
+    () =>
+      backend.servingTeamNote(viewer, group, teamId).then(
+        (sent) => ({ failed: false as const, sent }),
+        () => ({ failed: true as const, sent: null }),
+      ),
+    [group.groupId, teamId],
+    ROUTE,
+  );
+  const refreshNote = note.refresh;
   const prayerPulled = useRef(reread);
   const refreshPrayer = prayer.refresh;
   const refreshPermissionTeams = permissionTeams.refresh;
@@ -130,9 +144,10 @@ export function TeamSchedule({
     refreshPrayer();
     refreshPermissionTeams();
     refreshChat();
+    refreshNote();
   });
 
-  // Team settings, Email the team and Add person leave their answer here as they close.
+  // Team settings, Ask the team and Add person leave their answer here as they close.
   useFocusEffect(
     useCallback(() => {
       const left = teamPageNotice.take();
@@ -141,7 +156,8 @@ export function TeamSchedule({
       if (!left.ok) return;
       refresh();
       refreshChat();
-    }, [refresh, refreshChat]),
+      refreshNote();
+    }, [refresh, refreshChat, refreshNote]),
   );
 
   function landed(result: ServingWriteResult) {
@@ -201,6 +217,7 @@ export function TeamSchedule({
     router.push({ pathname: `/g/${group.groupId}/group/serving/team-settings`, params: { teamId } } as Href);
   const emailTeam = () => router.push({ pathname: `/g/${group.groupId}/group/serving/email`, params: { teamId } } as Href);
   const chatId = chat.state.status === "ready" ? chat.state.data : null;
+  const teamNote = note.state.status === "ready" ? note.state.data : null;
   const common = { teamId, today: read.today, userId: viewer.userId };
 
   function signUp(row: ScheduleRow) {
@@ -331,7 +348,7 @@ export function TeamSchedule({
           <AdaptiveRow style={styles.toolButtons}>
             <Button
               kind="secondary"
-              label="Email the team"
+              label={ASK_TEAM}
               disabled={openDates.length === 0}
               accessibilityHint={openDates.length === 0 ? "Every date is covered." : undefined}
               onPress={emailTeam}
@@ -354,6 +371,21 @@ export function TeamSchedule({
         <Text variant="callout" color={colors.muted}>
           {NOT_ON_TEAM}
         </Text>
+      ) : null}
+      {page.signUpsOn && teamNote?.failed ? (
+        <Card accessibilityRole="alert" testID="team-note-failed">
+          <Text variant="callout" color={colors.muted}>
+            {curly(TEAM_NOTE_FAILED)}
+          </Text>
+          <Button kind="secondary" label="Try again" onPress={note.reload} />
+        </Card>
+      ) : null}
+      {page.signUpsOn && teamNote?.sent ? (
+        <Card testID="team-note">
+          <Text variant="heading">{teamNote.sent.heading}</Text>
+          <Text variant="callout" color={colors.muted}>{`Sent ${formatServingDate(teamNote.sent.sentOn, read.today)}`}</Text>
+          <Text variant="body">{teamNote.sent.note}</Text>
+        </Card>
       ) : null}
       {page.signUpsOn && page.months.length === 0 ? <Empty message="No dates to sign up for." /> : null}
       {page.signUpsOn

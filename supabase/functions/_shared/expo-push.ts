@@ -35,7 +35,11 @@ export type PushData =
   | { kind: "event_reminder"; groupId: string; eventId: string; occurrence?: string; messageId?: string }
   | { kind: "announcement"; groupId: string; announcementId: string }
   /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
-  | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };
+  | { kind: "message"; conversationId: string; seq: number; ciphertext?: string }
+  /** The team's Serving page. */
+  | { kind: "serving"; groupId: string; teamId: string }
+  /** The group's Supper club page. */
+  | { kind: "supper_club"; groupId: string };
 
 /** The phone switch a kind of notification honours. The two event and announcement ones mirror the person's own choices. */
 export type PushSwitch = "event_reminders" | "announcements" | "messages";

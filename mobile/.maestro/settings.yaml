@@ -26,16 +26,23 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1-notifications-new-events
 - scrollUntilVisible:
     element:
-      text: "Supper club"
+      id: "notice-email_requests"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
 - assertVisible: "Requests to answer"
-- assertVisible: "Serving reminders and open dates"
 - assertVisible:
     id: "notice-push_requests"
+- scrollUntilVisible:
+    element:
+      id: "notice-push_supper_club"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Serving and Supper club"
+- assertVisible: "Serving reminders and open dates"
 - assertVisible:
-    id: "notice-email_requests"
+    id: "notice-push_serving"
 - takeScreenshot: ${SHOT}-1-notifications
 - tapOn:
     id: "BackButton"

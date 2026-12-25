@@ -151,6 +151,7 @@ export function deletionCopy(summary: DeletionSummary, subject: DeletionSubject)
     "Announcements, events and lessons, without the author's name",
     "Messages sent about events, without the sender's name",
     "Notes sent when an event was changed, cancelled or restored, without a name",
+    "Notes sent with a team's open dates, without the sender's name",
     "Serving dates shared with someone else, which stay with that person",
     "Supper club sign-ups shared with someone else, with their address and food notes, which stay with that person",
     "Feedback already sent, without a name",

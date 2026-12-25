@@ -162,7 +162,7 @@ function BringListForm({
         onAction={() => void save()}
       />
       <Screen>
-        <Text>{`${list.supper.label}. Each guest sees what their party brings, and the reminder email says it.`}</Text>
+        <Text>{`${list.supper.label}. Each guest sees what their party brings on the Supper club page.`}</Text>
         {guests.length === 0 ? (
           <Empty message="No guests at this supper yet." />
         ) : (
@@ -245,7 +245,7 @@ function MoveForm({ card }: { card: SupperTarget }) {
     <>
       <FormToolbar action="Save date" disabled={saving} onAction={() => void save()} />
       <Screen>
-        <Text>Everyone else at the table gets an email with the new date, and is asked to reply again.</Text>
+        <Text>Everyone else at the table is told the new date, and is asked to reply again.</Text>
         <Text variant="label" color={colors.subtle}>
           New date and time
         </Text>

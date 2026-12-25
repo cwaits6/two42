@@ -312,7 +312,7 @@ function RotationMenu({
             onPress={() =>
               confirm(
                 "End this rotation?",
-                "Members keep seeing their tables. Replies and moves stop, and no new supper emails go out. An email already on its way when you end the rotation can still arrive. This can't be undone.",
+                "Members keep seeing their tables. Replies and moves stop, and nobody is told about suppers any more. An email already on its way when you end the rotation can still arrive. This can't be undone.",
                 "End rotation",
                 false,
                 () => run(() => backend.supperRotationEnd(viewer, rotationId), "Rotation ended."),

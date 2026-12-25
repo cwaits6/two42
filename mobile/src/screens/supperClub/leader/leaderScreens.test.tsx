@@ -112,7 +112,7 @@ describe("Rotation page", () => {
     await fireEvent.press(menus[2]);
     expect(alert).toHaveBeenCalledWith(
       "Delete this date?",
-      "Each table's supper on this date is deleted too. The people at those tables get an email saying it's off.",
+      "Each table's supper on this date is deleted too. The people at those tables are told it's off.",
       expect.anything(),
     );
     expect(await screen.findByText("Date deleted.")).toBeTruthy();
@@ -146,7 +146,7 @@ describe("Move date and Add date", () => {
     await render(<DateScreen rotationId={DEMO_SUPPER.rotationA} dateId={date.id} />);
     expect(
       await screen.findByText(
-        "Each table's supper on this date moves too, unless its host already moved it. The people at those tables get an email.",
+        "Each table's supper on this date moves too, unless its host already moved it. The people at those tables are told.",
       ),
     ).toBeTruthy();
     await act(async () => {

@@ -28,6 +28,8 @@ import {
 } from "@/components/serving/ServingSchedule";
 import { ServingHistory, type HistoryEntry } from "@/components/serving/ServingHistory";
 import { EmailTeamButton } from "@/components/serving/EmailTeamButton";
+import { TeamNote } from "@/components/serving/TeamNote";
+import { teamNote, type TeamNote as TeamNoteView, type TeamNoteRow } from "@/lib/serving/teamNote";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { getMessagesOn } from "@/lib/messages/web";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
@@ -183,9 +185,9 @@ export default async function ServingSchedulePage({
   if (memberError) logError("team roster read failed", memberError, { route: "/g/[groupId]/serving/[teamId]" });
   if (groupError) logError("team roster group read failed", groupError, { route: "/g/[groupId]/serving/[teamId]" });
 
-  // How many people an email to the team reaches. Only the server knows who
-  // has an address; null when it could not say, and the dialog then names no
-  // number rather than a guess from the roster.
+  // How many people the open dates reach, by push or by email. Only the
+  // server knows who has a phone or an address; null when it could not say,
+  // and the dialog then names no number rather than a guess from the roster.
   let emailReach: number | null = null;
   if (canManageServing) {
     const { data: reach, error: reachError } = await supabase.rpc("serving_team_email_count", {
@@ -279,7 +281,18 @@ export default async function ServingSchedulePage({
     toAssignable(m, rosterMembers.find((other) => other.id === spouseOf.get(m.id)))
   );
 
-  const today = todayIn(await getOrgTimeZone());
+  const zone = await getOrgTimeZone();
+  const today = todayIn(zone);
+
+  // The newest note sent with the open dates. The function gives it only to the
+  // team's members and the people who can send one, while its dates last.
+  let note: TeamNoteView | null | undefined;
+  if (settings?.enabled && canSignUp) {
+    const { data: noteRows, error: noteError } = await supabase.rpc("serving_team_note", { _team_id: teamId });
+    if (noteError) logError("team note read failed", noteError, { route: "/g/[groupId]/serving/[teamId]" });
+    const row = (noteRows as TeamNoteRow[] | null)?.[0];
+    note = noteError ? null : row ? teamNote(row, zone) : undefined;
+  }
   const teamDates = settings
     ? {
         schedule: settings.schedule === "set" ? ("set" as const) : ("rolling" as const),
@@ -381,8 +394,12 @@ export default async function ServingSchedulePage({
     />
   );
 
+  const chat = messagesOn && team.chat_enabled && isMember;
+  const signingUpOff = !settings?.enabled && canManageServing;
+  const hasNotice = signingUpOff || !canSignUp;
+
   return (
-    <PageContainer size="reading">
+    <PageContainer size="wide" className="@container">
       <PageHeader
         backHref={servingHref}
         backLabel="Back to Serving"
@@ -399,117 +416,135 @@ export default async function ServingSchedulePage({
         }
       />
 
-      {!settings?.enabled && canManageServing && (
-        <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-base text-foreground">
-            Signing up is off for this team. Turn it on in Team settings.
-          </p>
-          {teamSettings}
-        </div>
-      )}
-
-      {!canSignUp && (
-        <p className="text-base text-muted-foreground mb-6">
-          Only people on this team can sign up. Ask a leader or the team lead to add you.
-        </p>
-      )}
-
-      {/* The team's chat is its members' only, the same people the server delivers it to. */}
-      {messagesOn && team.chat_enabled && isMember && <ChatEntry kind="team" id={teamId} className="mb-6" />}
-
-      {scheduleUnavailable ? (
-        <ErrorState thing="the schedule" />
-      ) : (
-        <>
-          {settings?.enabled && canManageServing && (
-            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
-              <EmailTeamButton
-                teamId={teamId}
-                teamName={team.name}
-                openDates={dates.filter((d) => !entries[d])}
-                today={today}
-                emailReach={emailReach}
-              />
+      {/* One column in reading order where the page area is narrow. Where it is wide, the note and
+          the dates are on the left and the chat, the team's people and its past dates on the right. */}
+      <div className="max-w-2xl @4xl:grid @4xl:max-w-none @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl:grid-rows-[auto_1fr] @4xl:items-start @4xl:gap-x-10">
+        <div className="@4xl:col-start-1 @4xl:row-start-1">
+          {signingUpOff && (
+            <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-base text-foreground">
+                Signing up is off for this team. Turn it on in Team settings.
+              </p>
               {teamSettings}
             </div>
           )}
 
-          <ServingSchedule
-            teamId={teamId}
-            teamName={team.name}
-            dates={dates}
-            today={today}
-            entries={entries}
-            userId={user.id}
-            spouse={spouse}
-            extraWeeks={settings?.extra_weeks ?? 0}
-            canSignUp={canSignUp}
-            canManage={canManageServing}
-            canAssign={canAssign}
-            // The people the add-without-account insert policy admits: Manage members or a church
-            // admin. A team lead with neither doesn't get it.
-            canAddNew={canAssign && (can(group, "members") || profile.role === "admin")}
-            groupId={group.id}
-            groupName={group.name}
-            teamMembers={canAssign ? assignable : undefined}
-            groupMembers={canAssign ? rosterCandidates.map((p) => toAssignable(p)) : undefined}
-          />
-        </>
-      )}
-
-      {given !== undefined && given.length > 0 && (
-        <p className="mt-10 text-base text-muted-foreground">
-          Members get: {given.map((permission) => PERMISSION_COPY[permission].name).join(", ")}
-        </p>
-      )}
-
-      {canManageServing && !canManageRoster && givesPermissions !== false && (
-        <p className="mt-4 text-base text-muted-foreground">
-          {givesPermissions === undefined
-            ? "Couldn't check whether this team gives permissions. Reload the page to change who is on this team."
-            : "Only a leader changes who is on a team that gives permissions."}
-        </p>
-      )}
-
-      {managesTeams && !canManageRoster && givesPermissions === false && (
-        <p className="mt-10 text-base text-muted-foreground">
-          {prayerTeam === undefined
-            ? "Couldn't check which team is the prayer team. Reload the page to change who is on this team."
-            : "Only a leader or the team's lead changes who is on the prayer team."}
-        </p>
-      )}
-
-      {(canManageRoster ? rosterUnavailable : !!memberError || !hiddenPeople) && (
-        <ErrorState thing="the team roster" className="mt-10" />
-      )}
-
-      {canManageRoster && !rosterUnavailable && (
-        <div className="mt-10">
-          <TeamRoster
-            teamId={teamId}
-            teamName={team.name}
-            groupName={group.name}
-            members={rosterMembers}
-            candidates={rosterCandidates}
-            isPrayerTeam={prayerTeam?.id === teamId}
-            givesPermissions={givesPermissions === true}
-            hiddenCount={rosterHiddenCount}
-          />
+          {!canSignUp && (
+            <p className="text-base text-muted-foreground mb-6">
+              Only people on this team can sign up. Ask a leader or the team lead to add you.
+            </p>
+          )}
         </div>
-      )}
 
-      {readOnlyMembers.length > 0 && (
-        <section aria-labelledby="team-members-heading" className="mt-10">
-          <h2 id="team-members-heading" className="mb-2 text-2xl font-bold text-brand-primary-text">
-            Team members
-          </h2>
-          <TeamMemberList members={readOnlyMembers} />
-        </section>
-      )}
+        {/* The team's chat is its members' only, the same people the server delivers it to. */}
+        {chat && (
+          <div className="@4xl:col-start-2 @4xl:row-start-1">
+            <ChatEntry kind="team" id={teamId} className="mb-6" />
+          </div>
+        )}
 
-      {historyEntries.length > 0 && (
-        <ServingHistory entries={historyEntries} today={today} />
-      )}
+        {/* With nothing above it the dates start level with the chat, not below it. The second row
+            takes the height they add, so the team's people stay at the top of their column. */}
+        <div className={hasNotice ? "@4xl:col-start-1 @4xl:row-start-2" : "@4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1"}>
+          {scheduleUnavailable ? (
+            <ErrorState thing="the schedule" />
+          ) : (
+            <>
+              {settings?.enabled && canManageServing && (
+                <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+                  <EmailTeamButton
+                    teamId={teamId}
+                    teamName={team.name}
+                    openDates={dates.filter((d) => !entries[d])}
+                    today={today}
+                    emailReach={emailReach}
+                  />
+                  {teamSettings}
+                </div>
+              )}
+
+              {note !== undefined && <TeamNote note={note} today={today} />}
+
+              <ServingSchedule
+                teamId={teamId}
+                teamName={team.name}
+                dates={dates}
+                today={today}
+                entries={entries}
+                userId={user.id}
+                spouse={spouse}
+                extraWeeks={settings?.extra_weeks ?? 0}
+                canSignUp={canSignUp}
+                canManage={canManageServing}
+                canAssign={canAssign}
+                // The people the add-without-account insert policy admits: Manage members or a church
+                // admin. A team lead with neither doesn't get it.
+                canAddNew={canAssign && (can(group, "members") || profile.role === "admin")}
+                groupId={group.id}
+                groupName={group.name}
+                teamMembers={canAssign ? assignable : undefined}
+                groupMembers={canAssign ? rosterCandidates.map((p) => toAssignable(p)) : undefined}
+              />
+            </>
+          )}
+        </div>
+
+        <div className="mt-10 @4xl:col-start-2 @4xl:row-start-2 @4xl:mt-0">
+          {given !== undefined && given.length > 0 && (
+            <p className="text-base text-muted-foreground">
+              Members get: {given.map((permission) => PERMISSION_COPY[permission].name).join(", ")}
+            </p>
+          )}
+
+          {canManageServing && !canManageRoster && givesPermissions !== false && (
+            <p className="mt-4 text-base text-muted-foreground">
+              {givesPermissions === undefined
+                ? "Couldn't check whether this team gives permissions. Reload the page to change who is on this team."
+                : "Only a leader changes who is on a team that gives permissions."}
+            </p>
+          )}
+
+          {managesTeams && !canManageRoster && givesPermissions === false && (
+            <p className="text-base text-muted-foreground">
+              {prayerTeam === undefined
+                ? "Couldn't check which team is the prayer team. Reload the page to change who is on this team."
+                : "Only a leader or the team's lead changes who is on the prayer team."}
+            </p>
+          )}
+
+          {(canManageRoster ? rosterUnavailable : !!memberError || !hiddenPeople) && (
+            <ErrorState thing="the team roster" className="mt-10 @4xl:mt-0" />
+          )}
+
+          {canManageRoster && !rosterUnavailable && (
+            <div className="mt-10 @4xl:mt-0">
+              <TeamRoster
+                teamId={teamId}
+                teamName={team.name}
+                groupName={group.name}
+                members={rosterMembers}
+                candidates={rosterCandidates}
+                isPrayerTeam={prayerTeam?.id === teamId}
+                givesPermissions={givesPermissions === true}
+                hiddenCount={rosterHiddenCount}
+              />
+            </div>
+          )}
+
+          {readOnlyMembers.length > 0 && (
+            <section aria-labelledby="team-members-heading" className="mt-10 @4xl:mt-0">
+              <h2 id="team-members-heading" className="mb-2 text-2xl font-bold text-brand-primary-text">
+                Team members
+              </h2>
+              <TeamMemberList members={readOnlyMembers} />
+            </section>
+          )}
+
+          {historyEntries.length > 0 && (
+            <ServingHistory entries={historyEntries} today={today} />
+          )}
+        </div>
+      </div>
     </PageContainer>
   );
 }

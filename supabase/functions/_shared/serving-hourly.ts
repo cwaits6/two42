@@ -6,11 +6,12 @@
 // or runs out of time leaves the rest to the next one, until the retry
 // window closes for the day.
 //
-// The claim fixes its recipients in SQL without reading the Settings switch
-// or whether each can sign in, so each firing reads both: it drops the
-// reminders of whoever has the switch off before any send, and tells the
-// sender who has no account. The read can move into serving_reminder_claim()
-// when that function is next replaced.
+// Push first: a person a push reaches on any phone gets no email. Everyone
+// else gets the email when their serving Email choice is on. pushed_at is
+// written before a push goes out, so one whose result is unknown is never
+// pushed again. Resend's rate limit and quota stop the emails of a firing;
+// its pushes go on. The claim reads each person's choices as it hands them
+// out, so a switch turned off before the send stops that channel.
 //
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
@@ -27,6 +28,8 @@ import {
   type OrgRunCounts,
 } from "./orgs.ts";
 import { logError } from "./log.ts";
+import type { ExpoPusher, PushNotice, PushOutcome } from "./expo-push.ts";
+import { servingPushNotice, servingReminderPushBody } from "./serving-push.ts";
 
 type QueryError = { message: string } | null;
 
@@ -53,9 +56,16 @@ export interface DueRow {
 export interface ClaimRow {
   team_id: string;
   profile_id: string;
-  email: string;
+  email: string | null;
   first_name: string | null;
   preferred_name: string | null;
+  has_login: boolean;
+  /** An address on file, and the serving Email choice on. */
+  email_on: boolean;
+  /** An account, and the serving Push choice on. */
+  push_on: boolean;
+  /** An earlier firing may have pushed to them. */
+  was_pushed: boolean;
 }
 
 interface SettingsChain extends PromiseLike<{ data: DueRow[] | null; error: QueryError }> {
@@ -68,21 +78,9 @@ interface SettleChain extends PromiseLike<{ error: QueryError }> {
   in(column: string, values: readonly unknown[]): SettleChain;
 }
 
-interface SwitchRow {
-  id: string;
-  email_announcements: boolean | null;
-  has_login: boolean | null;
-}
-
-interface OptOutChain extends PromiseLike<{ data: SwitchRow[] | null; error: QueryError }> {
-  eq(column: string, value: unknown): OptOutChain;
-  in(column: string, values: readonly unknown[]): OptOutChain;
-}
-
 /** The narrow slice of the Supabase client this module needs. */
 export interface HourlyClient {
   from(table: "serving_team_settings"): { select(columns: string): SettingsChain };
-  from(table: "profiles"): { select(columns: string): OptOutChain };
   from(table: "serving_reminder_sends"): {
     update(values: Record<string, unknown>): SettleChain;
     delete(): SettleChain;
@@ -102,8 +100,8 @@ export interface Recipient {
   email: string;
   firstName: string | null;
   preferredName: string | null;
-  /** False for a member without an account; null when the read did not name them. */
-  hasLogin: boolean | null;
+  /** False for a member without an account. */
+  hasLogin: boolean;
   /** The local date of the send, part of the record's key. */
   sendDate: string;
   serviceDate: string;
@@ -125,14 +123,18 @@ export interface HourlyDeps {
   elapsed(): number;
   /** No new team is started once this much of the firing has gone. */
   budgetMs: number;
+  /** The emails that follow a push its receipt says nobody got stop once this much has gone. */
+  receiptBudgetMs: number;
   /** Per church, the function that mails one reminder. */
   sender(org: Org): (recipient: Recipient) => Promise<SendOutcome>;
+  pusher: Pick<ExpoPusher, "pushEach" | "finish">;
 }
 
 export interface HourlySummary extends ReturnType<typeof summarize> {
   /** Teams due at this firing with a reminder still to send. */
   due: number;
   budgetExhausted: boolean;
+  /** Emails stopped for the rest of the firing; pushes went on. */
   rateLimited: boolean;
 }
 
@@ -144,6 +146,13 @@ function passFinished(row: DueRow, sendDate: string): boolean {
   return !!pass && pass.serving_reminder_sends.every((s) => s.sent_at !== null);
 }
 
+/** A push Expo took, to come back to if its receipt says nobody got it. */
+interface Pushed {
+  org: Org;
+  row: ClaimRow;
+  recipient: Recipient;
+}
+
 export async function runHourly(
   supabase: HourlyClient,
   orgs: Org[],
@@ -151,12 +160,35 @@ export async function runHourly(
 ): Promise<HourlySummary> {
   let due = 0;
   let budgetExhausted = false;
+  // Stops the emails alone: pushes go through Expo, which this says nothing about.
   let rateLimited = false;
   const outOfTime = () => deps.elapsed() >= deps.budgetMs;
+  const pushedNotices = new Map<PushNotice, Pushed>();
+
+  /** Updates these people's rows for one team and day; answers with the error, if any. */
+  async function update(
+    orgId: string,
+    teamId: string,
+    sendDate: string,
+    values: Record<string, unknown>,
+    ids: string[],
+  ): Promise<string | null> {
+    if (ids.length === 0) return null;
+    const { error } = await supabase
+      .from("serving_reminder_sends")
+      .update(values)
+      .eq("org_id", orgId)
+      .eq("team_id", teamId)
+      .eq("send_date", sendDate)
+      .in("profile_id", ids);
+    if (!error) return null;
+    logError("serving_reminder_sends update failed", error, { ids: { org: orgId, team: teamId } });
+    return `serving_reminder_sends update failed: ${error.message}`;
+  }
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
     const none = { sent: 0, sendFailures: 0 };
-    if (budgetExhausted || rateLimited) return none;
+    if (budgetExhausted) return none;
 
     // Before any query: a church whose clock is outside the window costs
     // nothing, and a zone Intl rejects fails this church, not its emails.
@@ -202,100 +234,120 @@ export async function runHourly(
     if (claimError) throw new OrgRunError(`serving_reminder_claim failed: ${claimError.message}`, none);
 
     const teams = new Map(pending.map((row) => [row.team_id, row.teams!]));
-    const sentIds = new Map<string, string[]>();
-    const releasedIds = new Map<string, string[]>();
+    const byTeam = () => new Map<string, string[]>();
+    const sentIds = byTeam();
+    const releasedIds = byTeam();
+    const droppedIds = byTeam();
     const record = (map: Map<string, string[]>, row: ClaimRow) =>
       map.set(row.team_id, [...(map.get(row.team_id) ?? []), row.profile_id]);
     const itemFailures: ItemFailure[] = [];
     const failedTeams = new Set<string>();
 
     // A settle that fails leaves the row claimed; the next firing claims it
-    // again once it is stale, and the idempotency key keeps Resend from
-    // sending it twice.
+    // again once it is stale. pushed_at keeps it from being pushed again, and
+    // the idempotency key keeps Resend from sending it twice.
     const settle = async (teamId: string, values: Record<string, unknown>, ids: string[]) => {
-      const { error: settleError } = await supabase
-        .from("serving_reminder_sends")
-        .update(values)
-        .eq("org_id", org.id)
-        .eq("team_id", teamId)
-        .eq("send_date", clock.date)
-        .in("profile_id", ids);
-      if (settleError) {
-        itemFailures.push({ item: teamId, error: `serving_reminder_sends update failed: ${settleError.message}` });
-      }
+      const failed = await update(org.id, teamId, clock.date, values, ids);
+      if (failed) itemFailures.push({ item: teamId, error: failed });
+    };
+
+    const recipientOf = (row: ClaimRow): Recipient => {
+      const team = teams.get(row.team_id)!;
+      return {
+        orgId: org.id,
+        teamId: row.team_id,
+        teamName: team.name,
+        groupId: team.group_id,
+        profileId: row.profile_id,
+        email: row.email ?? "",
+        firstName: row.first_name,
+        preferredName: row.preferred_name,
+        hasLogin: row.has_login,
+        sendDate: clock.date,
+        serviceDate,
+      };
     };
 
     let sent = 0;
     let sendFailures = 0;
-    let queue = [...(claimed ?? [])];
-    const hasLogin = new Map<string, boolean | null>();
+    const queue = [...(claimed ?? [])];
 
-    if (queue.length > 0) {
-      const { data: switches, error: optOutError } = await supabase
-        .from("profiles")
-        .select("id, email_announcements, has_login")
-        .eq("org_id", org.id)
-        .in("id", [...new Set(queue.map((row) => row.profile_id))]);
-      if (optOutError) {
-        // Without the answer nobody is mailed: the claims go back and the
-        // next firing asks again.
-        logError("serving reminder switch read failed", optOutError, { ids: { org: org.id } });
-        for (const row of queue) record(releasedIds, row);
-        for (const [teamId, ids] of releasedIds) await settle(teamId, { claimed_at: null }, ids);
-        throw new OrgRunError(`profiles query failed: ${optOutError.message}`, { ...none, itemFailures });
-      }
+    // No push may go out any more: one did, or may have.
+    const reached = new Set<ClaimRow>();
+    // Every phone was refused, so a later firing may try again.
+    const refused = new Set<ClaimRow>();
+    const unsure = new Set<ClaimRow>(queue.filter((row) => row.was_pushed));
+    const held = new Set<ClaimRow>();
 
-      // Their rows are deleted, not marked sent: the record stays true, the
-      // pass still stands so the claim never adds them back, and it counts
-      // as finished once everyone else is mailed. A delete that fails
-      // leaves the row to be claimed and dropped again by a later firing.
-      const off = new Set((switches ?? []).filter((p) => p.email_announcements === false).map((p) => p.id));
-      for (const p of switches ?? []) hasLogin.set(p.id, p.has_login);
-      const droppedIds = new Map<string, string[]>();
-      for (const row of queue) if (off.has(row.profile_id)) record(droppedIds, row);
-      queue = queue.filter((row) => !off.has(row.profile_id));
-      for (const [teamId, ids] of droppedIds) {
-        const { error: dropError } = await supabase
-          .from("serving_reminder_sends")
-          .delete()
-          .eq("org_id", org.id)
-          .eq("team_id", teamId)
-          .eq("send_date", clock.date)
-          .in("profile_id", ids);
-        if (dropError) {
-          itemFailures.push({ item: teamId, error: `serving_reminder_sends delete failed: ${dropError.message}` });
+    const toPush = queue.filter((row) => row.push_on && !row.was_pushed);
+    if (toPush.length > 0) {
+      // Before the push, so a firing cut off during it leaves "may have reached them".
+      const marked: ClaimRow[] = [];
+      for (const teamId of new Set(toPush.map((row) => row.team_id))) {
+        const people = toPush.filter((row) => row.team_id === teamId);
+        const failed = await update(org.id, teamId, clock.date, { pushed_at: deps.now.toISOString() }, people.map((row) => row.profile_id));
+        if (failed) {
+          itemFailures.push({ item: teamId, error: failed });
+          for (const row of people) held.add(row);
+        } else {
+          marked.push(...people);
         }
+      }
+      if (marked.length > 0) {
+        const notices = marked.map((row) => {
+          const to = recipientOf(row);
+          return servingPushNotice(to, servingReminderPushBody(serviceDate));
+        });
+        let outcomes: PushOutcome[];
+        try {
+          outcomes = await deps.pusher.pushEach(org.id, null, notices);
+        } catch (err) {
+          // Thrown before anything was sent: the phones could not be read.
+          itemFailures.push({ item: org.id, error: `push failed: ${err instanceof Error ? err.message : String(err)}` });
+          outcomes = marked.map(() => "refused");
+        }
+        const clear = byTeam();
+        marked.forEach((row, i) => {
+          if (outcomes[i] === "reached") {
+            reached.add(row);
+            record(sentIds, row);
+            pushedNotices.set(notices[i], { org, row, recipient: recipientOf(row) });
+          } else if (outcomes[i] === "unknown") {
+            unsure.add(row);
+          } else {
+            if (outcomes[i] === "refused" || outcomes[i] === "unsent") refused.add(row);
+            record(clear, row);
+          }
+        });
+        for (const [teamId, ids] of clear) await settle(teamId, { pushed_at: null }, ids);
       }
     }
 
     const send = deps.sender(org);
-    while (queue.length > 0) {
-      const row = queue.shift()!;
+    for (const row of queue) {
+      if (reached.has(row)) continue;
+      if (held.has(row)) {
+        record(releasedIds, row);
+        continue;
+      }
+      if (!row.email_on) {
+        // A refused push can be tried again; a push that may have gone settles
+        // the reminder. Anyone else can't be reached, which is their choice of
+        // switches: their row is deleted, not marked sent, so the record stays
+        // true and the pass counts as finished once everyone else is told.
+        if (refused.has(row)) record(releasedIds, row);
+        else if (unsure.has(row)) record(sentIds, row);
+        else record(droppedIds, row);
+        continue;
+      }
+      if (!rateLimited && !budgetExhausted && outOfTime()) budgetExhausted = true;
       if (budgetExhausted || rateLimited) {
         record(releasedIds, row);
         continue;
       }
-      if (outOfTime()) {
-        budgetExhausted = true;
-        record(releasedIds, row);
-        continue;
-      }
-      const team = teams.get(row.team_id)!;
       let outcome: SendOutcome;
       try {
-        outcome = await send({
-          orgId: org.id,
-          teamId: row.team_id,
-          teamName: team.name,
-          groupId: team.group_id,
-          profileId: row.profile_id,
-          email: row.email,
-          firstName: row.first_name,
-          preferredName: row.preferred_name,
-          hasLogin: hasLogin.get(row.profile_id) ?? null,
-          sendDate: clock.date,
-          serviceDate,
-        });
+        outcome = await send(recipientOf(row));
       } catch (err) {
         // A sender that throws (a link-mode read, say) fails this one
         // reminder: it is released, the team is recorded, the rest go on.
@@ -318,11 +370,59 @@ export async function runHourly(
       }
     }
 
+    // A delete that fails leaves the row to be claimed and dropped again by a later firing.
+    for (const [teamId, ids] of droppedIds) {
+      const { error: dropError } = await supabase
+        .from("serving_reminder_sends")
+        .delete()
+        .eq("org_id", org.id)
+        .eq("team_id", teamId)
+        .eq("send_date", clock.date)
+        .in("profile_id", ids);
+      if (dropError) {
+        logError("serving_reminder_sends delete failed", dropError, { ids: { org: org.id, team: teamId } });
+        itemFailures.push({ item: teamId, error: `serving_reminder_sends delete failed: ${dropError.message}` });
+      }
+    }
     for (const [teamId, ids] of sentIds) await settle(teamId, { sent_at: deps.now.toISOString() }, ids);
     for (const [teamId, ids] of releasedIds) await settle(teamId, { claimed_at: null }, ids);
 
     return { sent, sendFailures, itemFailures };
   });
 
-  return { ...summarize(results), due, budgetExhausted, rateLimited };
+  const summary = summarize(results);
+
+  // Expo's receipts can say that a push it took reached no phone after all.
+  // Those people get the email they would have had, or another try later.
+  for (const { notice, outcome } of await deps.pusher.finish()) {
+    const pushed = pushedNotices.get(notice);
+    if (!pushed) continue;
+    const { org, row, recipient } = pushed;
+    const fail = (error: string) => summary.failedItems.push({ org: org.id, item: row.team_id, error });
+    if (row.email_on && !rateLimited && deps.elapsed() < deps.receiptBudgetMs) {
+      let answer: SendOutcome;
+      try {
+        answer = await deps.sender(org)(recipient);
+      } catch (err) {
+        fail(`send failed: ${err instanceof Error ? err.message : String(err)}`);
+        answer = "retry";
+      }
+      if (answer === "sent") {
+        summary.emailsSent++;
+        continue;
+      }
+      if (answer === "rate_limited" || answer === "quota") rateLimited = true;
+      else summary.emailsFailed++;
+    } else if (outcome !== "refused" && !row.email_on) {
+      continue;
+    }
+    const failed = await update(
+      org.id, row.team_id, recipient.sendDate,
+      { sent_at: null, claimed_at: null, ...(outcome === "unknown" ? {} : { pushed_at: null }) },
+      [row.profile_id],
+    );
+    if (failed) fail(failed);
+  }
+
+  return { ...summary, due, budgetExhausted, rateLimited };
 }

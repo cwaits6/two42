@@ -713,8 +713,42 @@ select is((select body->'message_photo_keys' from result where who = 'spouse_a')
 select is((select count(*) from public.storage_cleanup_pending where org_id = pg_temp.fx('org')), 0::bigint,
   'and nothing waits in storage_cleanup_pending, since avatars are not recorded there');
 
+-- ── A note the person sent with a team's open dates ─────────────────────────
+insert into public.serving_team_settings (org_id, team_id, enabled)
+  values (pg_temp.fx('org'), pg_temp.fx('team'), true)
+  on conflict (team_id) do update set enabled = true;
+insert into public.serving_broadcasts (org_id, team_id, sent_by, subject, open_dates, note)
+  values (pg_temp.fx('org'), pg_temp.fx('team'), pg_temp.fx('solo'), 'Open dates', array[current_date + 30], 'Two more needed.');
+insert into public.group_members (org_id, group_id, profile_id, role)
+  values (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('spouse_b'), 'member')
+  on conflict (group_id, profile_id) do nothing;
+insert into public.team_members (org_id, team_id, profile_id)
+  values (pg_temp.fx('org'), pg_temp.fx('team'), pg_temp.fx('spouse_b'))
+  on conflict do nothing;
+create function pg_temp.team_note() returns text language plpgsql as $$
+declare out text; _team uuid := pg_temp.fx('team');
+begin
+  perform pg_temp.enter(pg_temp.fx('spouse_b'));
+  select string_agg(concat_ws('/', n.note, coalesce(n.sender_first_name, '~'), coalesce(n.sender_last_name, '~'),
+      coalesce(n.sender_preferred_name, '~'), coalesce(n.sender_suffix, '~')), '|')
+    into out from public.serving_team_note(_team) n;
+  set local role none;
+  return out;
+end $$;
+update public.profiles set first_name = 'Solo', last_name = 'Sender' where id = pg_temp.fx('solo');
+select is(pg_temp.team_note(), 'Two more needed./Solo/Sender/~/~', 'before the sender is deleted the team reads the note with their name');
+select is((select count(*) from public.notification_choices where profile_id = pg_temp.fx('solo')), 1::bigint,
+  'and the sender has a row of notice choices');
+
 -- ── The last person in a household ──────────────────────────────────────────
 select is(pg_temp.delete_person('solo', pg_temp.fx('org')), 'deleted', 'the last person in a household is deleted');
+select is(
+  (select row(count(*), min(note), count(sent_by))::text from public.serving_broadcasts
+    where team_id = pg_temp.fx('team') and note is not null),
+  '(1,"Two more needed.",0)', 'a note they sent with a team''s open dates stays, with no sender on it');
+select is(pg_temp.team_note(), 'Two more needed./~/~/~/~', 'and the team still reads it, without their name');
+select is((select count(*) from public.notification_choices where profile_id = pg_temp.fx('solo')), 0::bigint,
+  'their notice choices go with them');
 select is((select count(*) from public.family_units where id = pg_temp.fx('solo_family')), 0::bigint, 'the household goes');
 select is((select count(*) from public.family_members where id in (pg_temp.e(3), pg_temp.e(4))), 0::bigint, 'with its entries');
 select is((select array_agg(k order by k) from result, jsonb_array_elements_text(body->'photo_keys') k where who = 'solo'),
