@@ -74,7 +74,7 @@
   },
   "private": true,
   "overrides": {
-    "plist": "^5.0.1"
+    "plist": "^5.2.2"
   },
   "jest": {
     "preset": "jest-expo",
