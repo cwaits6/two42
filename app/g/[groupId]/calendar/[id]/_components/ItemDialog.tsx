@@ -81,7 +81,7 @@ export function ItemDialog({ list, subject, item, onClose, onSettled }: ItemDial
         name: cleanName,
         needed: cleanNeeded,
         everyDate: false,
-        forHousehold: who === "household",
+        forHousehold: householdOption !== null && who === "household",
         note: cleanNote,
       });
     }
@@ -188,16 +188,17 @@ export function ItemDialog({ list, subject, item, onClose, onSettled }: ItemDial
 /** What a delete still has to ask: which dates, or whether to take the sign-ups with it. */
 export type DeleteQuestion = { ask: "which" } | { ask: "confirm"; count: number; everyDate: boolean };
 
-/** Deletes an item nobody is signed up on straight away; otherwise hands back the question to ask first. */
+/** Deletes an item unless it has more sign-ups than the `seen` already confirmed; then hands back the question to ask. */
 export async function deleteOrAsk(
   item: EventItem,
   date: string,
   everyDate: boolean,
+  seen = 0,
 ): Promise<ItemResult | Extract<DeleteQuestion, { ask: "confirm" }>> {
   const count = await countItemSignUps(item.id, date, everyDate);
   if (count === null) return { failure: ITEMS_COPY.saveFailed };
-  if (count > 0) return { ask: "confirm", count, everyDate };
-  return deleteItem(item.id, date, everyDate);
+  if (count > seen) return { ask: "confirm", count, everyDate };
+  return deleteItem(item.id, date, everyDate, seen);
 }
 
 interface DeleteItemDialogProps {
@@ -255,7 +256,7 @@ export function DeleteItemDialog({ item, date, dateLabel, start, onClose, onSett
           ) : (
             <Button
               variant="destructive"
-              onClick={() => run(() => deleteItem(item.id, date, question.everyDate))}
+              onClick={() => run(() => deleteOrAsk(item, date, question.everyDate, question.count))}
               disabled={pending}
             >
               {ITEMS_COPY.deleteItem}

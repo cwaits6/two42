@@ -374,10 +374,11 @@ export function createDemoEventItems({
       return DONE;
     },
 
-    async deleteEventItem(itemId, date, everyDate) {
+    async deleteEventItem(itemId, date, everyDate, seen) {
       const change = await held(itemId, date);
       if (change.refusal) return change.refusal;
       const { item, root } = change;
+      if ((await backend.itemSignUpCount(itemId, date, everyDate)) > seen) return refuse({ code: "IT004" });
       const drop = (gone: (s: SignUp) => boolean) => signUps.splice(0, signUps.length, ...signUps.filter((s) => !gone(s)));
       if (item.date !== null) {
         items.splice(items.indexOf(item), 1);
@@ -422,7 +423,9 @@ export function createDemoEventItems({
       // Gone already: the same to the caller.
       if (!change) return DONE;
       if (change.refusal) return change.refusal;
-      signUps.splice(signUps.indexOf(change.signUp), 1);
+      // A second removal can arrive while the first is still on its way.
+      const at = signUps.indexOf(change.signUp);
+      if (at >= 0) signUps.splice(at, 1);
       return DONE;
     },
 

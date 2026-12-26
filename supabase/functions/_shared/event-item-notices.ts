@@ -315,7 +315,7 @@ export async function runEventItemNotices(
             pushed.set(pushOf.get(notice)!, { org, notice });
             settle(notice, { state: "pushed" });
             sent++;
-          } else if (outcome === "unsent" && !addressOf(notice)) {
+          } else if ((outcome === "unsent" || outcome === "refused") && !addressOf(notice)) {
             // No push left and no email can stand in for it, so the push is tried again.
             settle(notice, { state: "due", later: true });
           } else {

@@ -197,7 +197,7 @@ describe("WhatsNeeded", () => {
       await click("Delete item", named("Main dish"));
       expect(stub.calls).toEqual([
         { fn: "event_item_signup_count", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false } },
-        { fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false } },
+        { fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false, _seen: 0 } },
       ]);
       expect(dialog()).toBeNull();
       expect(refresh).toHaveBeenCalledOnce();
@@ -210,8 +210,9 @@ describe("WhatsNeeded", () => {
       expect(dialog()?.textContent).toContain("Delete this item?");
       expect(dialog()?.textContent).toContain("It has 1 sign-up. Nobody will be told.");
       expect(stub.calls.map((c) => c.fn)).toEqual(["event_item_signup_count"]);
+      stub.answer("event_item_signup_count", saved(1));
       await click("Delete item", dialog());
-      expect(stub.calls[1]).toEqual({ fn: "event_item_delete", args: { _item_id: "i2", _date: "2031-11-02", _every_date: false } });
+      expect(stub.calls.at(-1)).toEqual({ fn: "event_item_delete", args: { _item_id: "i2", _date: "2031-11-02", _every_date: false, _seen: 1 } });
       expect(dialog()).toBeNull();
     });
 
@@ -260,6 +261,28 @@ describe("WhatsNeeded", () => {
       expect(toggle()!.getAttribute("aria-checked")).toBe("true");
       await view.rerender(element(HOSTED));
       expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("shows a later read that brings the setting back to what it was", async () => {
+      const view = await show(HOSTED);
+      await act(async () => toggle()!.click());
+      await view.rerender(element({ ...HOSTED }));
+      expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("takes no second tap while the switch is saving", async () => {
+      let finish = () => {};
+      stub.client.rpc = async (fn, args) => {
+        stub.calls.push({ fn, args });
+        await new Promise<void>((resolve) => (finish = resolve));
+        return saved();
+      };
+      await show(HOSTED);
+      await act(async () => toggle()!.click());
+      await act(async () => toggle()!.click());
+      expect(stub.calls).toHaveLength(1);
+      expect(toggle()!.getAttribute("aria-checked")).toBe("true");
+      await act(async () => finish());
     });
 
     it("says what an empty list is for", async () => {

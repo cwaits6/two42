@@ -268,6 +268,17 @@ as $$
   ), false);
 $$;
 
+-- Holds the event's row for share until the transaction ends, as an answer
+-- does, so a cancel and a change to the list take turns. Taken before any lock
+-- on an item or a sign-up: the writers of an event lock its row first.
+create function public.event_item_event_hold(_event_id uuid) returns void
+  language plpgsql set search_path = ''
+as $$
+begin
+  perform 1 from public.events e where e.id = _event_id for share;
+end;
+$$;
+
 create function public.event_item_date_ended(_event_id uuid, _date date) returns boolean
   language sql stable set search_path = ''
 as $$
@@ -405,7 +416,7 @@ as $$
     'signer', (
       select coalesce(nullif(pg_catalog.btrim(p.preferred_name), ''), nullif(pg_catalog.btrim(p.first_name), ''))
       from public.profiles p
-      where p.id = _signer and p.org_id = _org_id and not p.is_unlisted))
+      where p.id = _signer and p.org_id = _org_id and p.role <> 'pending' and not p.is_unlisted))
   from public.family_units f
   where f.id = _family_id and f.org_id = _org_id;
 $$;
@@ -573,6 +584,7 @@ begin
   if not found or not public.is_group_member(_item.group_id) then
     raise exception 'event item sign-up rejected: not allowed' using errcode = '42501';
   end if;
+  perform public.event_item_event_hold(_item.event_id);
   if not public.event_item_date_open(_item.event_id, _date) then
     raise exception 'event item sign-up rejected: the list cannot change now' using errcode = 'IT003';
   end if;
@@ -614,6 +626,9 @@ declare
   _signup public.event_item_signups;
   _clean text := public.event_item_text(_note, false);
 begin
+  perform public.event_item_event_hold(s.event_id)
+  from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = public.app_request_org_id();
   select s.* into _signup
   from public.event_item_signups s
   where s.id = _signup_id and s.org_id = public.app_request_org_id()
@@ -638,6 +653,9 @@ as $$
 declare
   _signup public.event_item_signups;
 begin
+  perform public.event_item_event_hold(s.event_id)
+  from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = public.app_request_org_id();
   select s.* into _signup
   from public.event_item_signups s
   where s.id = _signup_id and s.org_id = public.app_request_org_id()
@@ -684,6 +702,7 @@ begin
   if _needed is null or _needed not between 1 and 99 or (not _is_host and _needed <> 1) then
     raise exception 'event item rejected: the number needed is out of range' using errcode = '22023';
   end if;
+  perform public.event_item_event_hold(_place.event_id);
   if not public.event_item_date_open(_place.event_id, _date) then
     raise exception 'event item rejected: the list cannot change now' using errcode = 'IT003';
   end if;
@@ -719,6 +738,9 @@ declare
   _is_host boolean;
   _here record;
 begin
+  perform public.event_item_event_hold(i.event_id)
+  from public.event_items i
+  where i.id = _item_id and i.org_id = public.app_request_org_id();
   select i.* into _item
   from public.event_items i
   where i.id = _item_id and i.org_id = public.app_request_org_id()
@@ -860,7 +882,8 @@ begin
 end;
 $$;
 
-create function public.event_item_delete(_item_id uuid, _date date, _every_date boolean default false)
+create function public.event_item_delete(
+  _item_id uuid, _date date, _every_date boolean default false, _seen integer default 0)
   returns void
   language plpgsql security definer set search_path = ''
 as $$
@@ -870,6 +893,10 @@ declare
 begin
   select * into _held from public.event_item_held(_item_id, _date);
   _item := _held.item;
+  -- The item is held, so nobody signs up between this count and the delete.
+  if public.event_item_signup_count(_item_id, _date, _every_date) > coalesce(_seen, 0) then
+    raise exception 'event item delete rejected: more sign-ups than were confirmed' using errcode = 'IT004';
+  end if;
 
   if _item.occurrence_date is not null then
     delete from public.event_items i where i.id = _item_id and i.org_id = _item.org_id;
@@ -935,6 +962,7 @@ begin
   if not found or not public.can_manage_event(_item.event_id) then
     raise exception 'event item assignment rejected: not allowed' using errcode = '42501';
   end if;
+  perform public.event_item_event_hold(_item.event_id);
   if not public.event_item_date_open(_item.event_id, _date) then
     raise exception 'event item assignment rejected: the list cannot change now' using errcode = 'IT003';
   end if;
@@ -1258,6 +1286,7 @@ $$;
 
 -- ── Grants ──────────────────────────────────────────────────────────────────
 revoke execute on function public.event_item_date_open(uuid, date) from public, anon, authenticated;
+revoke execute on function public.event_item_event_hold(uuid) from public, anon, authenticated;
 revoke execute on function public.event_item_date_ended(uuid, date) from public, anon, authenticated;
 revoke execute on function public.event_items_on(uuid, uuid, date) from public, anon, authenticated;
 revoke execute on function public.event_item_place(uuid) from public, anon, authenticated;
@@ -1288,7 +1317,7 @@ revoke execute on function public.event_item_note_set(uuid, text) from public, a
 revoke execute on function public.event_item_signup_remove(uuid) from public, anon;
 revoke execute on function public.event_item_add(uuid, date, text, integer, boolean, boolean, text) from public, anon;
 revoke execute on function public.event_item_change(uuid, date, text, integer, boolean) from public, anon;
-revoke execute on function public.event_item_delete(uuid, date, boolean) from public, anon;
+revoke execute on function public.event_item_delete(uuid, date, boolean, integer) from public, anon;
 revoke execute on function public.event_item_signup_count(uuid, date, boolean) from public, anon;
 revoke execute on function public.event_item_assign(uuid, date, uuid) from public, anon;
 revoke execute on function public.event_members_add_items_set(uuid, boolean) from public, anon;
@@ -1299,7 +1328,7 @@ grant execute on function public.event_item_note_set(uuid, text) to authenticate
 grant execute on function public.event_item_signup_remove(uuid) to authenticated;
 grant execute on function public.event_item_add(uuid, date, text, integer, boolean, boolean, text) to authenticated;
 grant execute on function public.event_item_change(uuid, date, text, integer, boolean) to authenticated;
-grant execute on function public.event_item_delete(uuid, date, boolean) to authenticated;
+grant execute on function public.event_item_delete(uuid, date, boolean, integer) to authenticated;
 grant execute on function public.event_item_signup_count(uuid, date, boolean) to authenticated;
 grant execute on function public.event_item_assign(uuid, date, uuid) to authenticated;
 grant execute on function public.event_members_add_items_set(uuid, boolean) to authenticated;
@@ -1308,6 +1337,8 @@ comment on function public.event_dated_tables() is
   'Internal: the tables keyed by event_id and occurrence_date that events_move_dates() carries along. A new table with that key belongs here.';
 comment on function public.event_item_date_open(uuid, date) is
   'Internal: whether one date''s list can change: the date is on and has not ended. Granted to nobody.';
+comment on function public.event_item_event_hold(uuid) is
+  'Internal: holds an event''s row for share until the transaction ends, so event_cancel() and a change to the list take turns. Reads one row by the id its caller took from an org-scoped row. Granted to nobody.';
 comment on function public.event_item_date_ended(uuid, date) is
   'Internal: whether one date has ended, by its own times when edited on its own. True for an event that is gone. Granted to nobody.';
 comment on function public.event_items_on(uuid, uuid, date) is
@@ -1344,8 +1375,8 @@ comment on function public.event_item_keep_ended(public.event_items) is
   'Internal: moves what the ended dates hold of an every-date item to a closed copy, so a change for every date leaves them as they were. Writes only rows of the item''s own org_id. Granted to nobody.';
 comment on function public.event_item_change(uuid, date, text, integer, boolean) is
   'Changes an item''s name and number needed: for one date, or with _every_date for each date of an every-date item that has not ended and is not on its own, cancelled dates included. Dates that have ended keep the item as it was. For someone can_manage_event() allows; the member who added an item can rename it while nobody else is on it. Raises 42501, IT003, 22023, or IT002 when a date would have more sign-ups than needed, with DETAIL {"count", "date"}: the first such date, or null for one date. Tenant anchor: the event_items row found under app_request_org_id().';
-comment on function public.event_item_delete(uuid, date, boolean) is
-  'Deletes an item with its sign-ups: from one date, or with _every_date from each date of an every-date item that has not ended, a date where it is on its own included. Dates that have ended keep it. Deleted from one date, it does not come back to that date. Same callers as event_item_change(). Raises 42501, IT003 or 22023. Tenant anchor: the event_items row found under app_request_org_id().';
+comment on function public.event_item_delete(uuid, date, boolean, integer) is
+  'Deletes an item with its sign-ups: from one date, or with _every_date from each date of an every-date item that has not ended, a date where it is on its own included. Dates that have ended keep it. Deleted from one date, it does not come back to that date. _seen is how many sign-ups the caller was told it would remove. Same callers as event_item_change(). Raises 42501, IT003, 22023, or IT004 when it would remove more than _seen. Tenant anchor: the event_items row found under app_request_org_id().';
 comment on function public.event_item_signup_count(uuid, date, boolean) is
   'How many sign-ups a delete would remove: on one date, or with _every_date on every date that has not ended. For someone can_manage_event() allows and the member who added the item. Raises 42501. Tenant anchor: the event_items row found under app_request_org_id().';
 comment on function public.event_item_assign(uuid, date, uuid) is

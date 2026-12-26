@@ -209,7 +209,7 @@ describe("DeleteItemDialog", () => {
     await click("This date only");
     expect(stub.calls).toEqual([
       { fn: "event_item_signup_count", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false } },
-      { fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false } },
+      { fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false, _seen: 0 } },
     ]);
     expect(onSettled).toHaveBeenCalledExactlyOnceWith(true);
   });
@@ -222,10 +222,12 @@ describe("DeleteItemDialog", () => {
     expect(text()).toContain("It has 3 sign-ups on dates still to come. Nobody will be told.");
     expect(labels(dialog())).toEqual(["Cancel", "Delete item"]);
     expect(onSettled).not.toHaveBeenCalled();
+    stub.answer("event_item_signup_count", saved(3));
     await click("Delete item");
     expect(stub.calls).toEqual([
       { fn: "event_item_signup_count", args: { _item_id: "i1", _date: "2031-11-02", _every_date: true } },
-      { fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: true } },
+      { fn: "event_item_signup_count", args: { _item_id: "i1", _date: "2031-11-02", _every_date: true } },
+      { fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: true, _seen: 3 } },
     ]);
     expect(onSettled).toHaveBeenCalledExactlyOnceWith(true);
   });
@@ -233,8 +235,17 @@ describe("DeleteItemDialog", () => {
   it("asks before one date loses its one sign-up", async () => {
     await asking({ ask: "confirm", count: 1, everyDate: false }, item());
     expect(text()).toContain("It has 1 sign-up. Nobody will be told.");
+    stub.answer("event_item_signup_count", saved(1));
     await click("Delete item");
-    expect(stub.calls).toEqual([{ fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false } }]);
+    expect(stub.calls.at(-1)).toEqual({ fn: "event_item_delete", args: { _item_id: "i1", _date: "2031-11-02", _every_date: false, _seen: 1 } });
+  });
+
+  it("asks again, deleting nothing, when someone signed up after the question", async () => {
+    await asking({ ask: "confirm", count: 1, everyDate: false }, item());
+    stub.answer("event_item_signup_count", saved(2));
+    await click("Delete item");
+    expect(text()).toContain("It has 2 sign-ups. Nobody will be told.");
+    expect(stub.calls.map((c) => c.fn)).toEqual(["event_item_signup_count"]);
   });
 
   it("says so and stays open when the delete is refused or the count can't be read", async () => {

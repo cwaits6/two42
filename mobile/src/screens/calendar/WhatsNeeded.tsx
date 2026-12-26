@@ -45,11 +45,11 @@ const about = (label: string, ...what: string[]) => [label, ...what].join(", ");
 export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; date: string; /** The date as the page names it. */ dateLabel: string }) {
   const router = useRouter();
   const wide = useWide();
-  const { state, reload, refresh } = useLoad(() => backend.eventItems(eventId, date), [eventId, date], "/g/[groupId]/calendar/[id]");
+  const { state, reload, refresh, updateData } = useLoad(() => backend.eventItems(eventId, date), [eventId, date], "/g/[groupId]/calendar/[id]");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // The switch as tapped, until the list is read again with the saved setting.
-  const [tapped, setTapped] = useState<{ from: boolean; to: boolean } | null>(null);
+  // The switch as tapped, while its save is on the way.
+  const [tapped, setTapped] = useState<boolean | null>(null);
   useItemChanges(eventId, date, refresh);
   // A Can't go takes the person's sign-ups off the date.
   useReplyChanges((change) => {
@@ -61,7 +61,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
   const list = state.data;
   const canChange = list.can_change;
   const openLine = openLabel(list.items);
-  const membersAdd = tapped && tapped.from === list.members_add_items ? tapped.to : list.members_add_items;
+  const membersAdd = tapped ?? list.members_add_items;
 
   // Read again after a refusal too: it means the list here is out of date.
   async function run(save: () => Promise<WriteResult>) {
@@ -79,7 +79,8 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
     router.push({ pathname, params: { eventId, date, ...params } } as Href);
   }
 
-  async function confirmDelete(item: EventItem, everyDate: boolean) {
+  /** Deletes unless the item has more sign-ups than the `seen` already confirmed; then asks. */
+  async function confirmDelete(item: EventItem, everyDate: boolean, seen = 0) {
     if (busy) return;
     setFailure(null);
     const count = await backend.itemSignUpCount(item.id, date, everyDate).catch(() => null);
@@ -88,12 +89,11 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
       refresh();
       return;
     }
-    const remove = () => void run(() => backend.deleteEventItem(item.id, date, everyDate));
-    const text = deleteConfirmText(count, everyDate);
-    if (!text) return remove();
+    const text = count > seen ? deleteConfirmText(count, everyDate) : null;
+    if (!text) return void run(() => backend.deleteEventItem(item.id, date, everyDate, seen));
     Alert.alert(curly(ITEMS_COPY.deleteTitle), curly(text), [
       { text: ITEMS_COPY.cancel, style: "cancel" },
-      { text: ITEMS_COPY.deleteItem, style: "destructive", onPress: remove },
+      { text: ITEMS_COPY.deleteItem, style: "destructive", onPress: () => void confirmDelete(item, everyDate, count) },
     ]);
   }
 
@@ -113,13 +113,12 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
   }
 
   async function setSwitch(on: boolean) {
-    setTapped({ from: list.members_add_items, to: on });
+    setTapped(on);
     setFailure(null);
     const result = await backend.setMembersAddItems(eventId, on).catch((): WriteResult => ({ ok: false, message: ITEMS_COPY.saveFailed }));
-    if (!result.ok) {
-      setTapped(null);
-      setFailure(result.message);
-    }
+    if (result.ok) updateData((data) => data && { ...data, members_add_items: on });
+    else setFailure(result.message);
+    setTapped(null);
     refresh();
   }
 
@@ -246,6 +245,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
             detail={curly(ITEMS_COPY.membersAddHelp)}
             value={membersAdd}
             onChange={(on) => void setSwitch(on)}
+            disabled={tapped !== null}
             testID="items-members-add"
           />
         </View>

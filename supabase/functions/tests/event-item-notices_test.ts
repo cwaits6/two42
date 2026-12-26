@@ -256,6 +256,19 @@ Deno.test("when the push service is never asked, a person who takes email gets i
   assertEquals(db.states(), { ann: "emailed", bob: "pushed" });
 });
 
+Deno.test("a refused push with no email to stand in for it is tried by a later firing", async () => {
+  const db = database({ ann: { email_on: false } });
+  const sender = senderOf();
+  await firing(db, pusherOf({ ann: "refused" }), sender);
+  assertEquals(db.states(), { ann: "due" });
+  db.later();
+  const pusher = pusherOf();
+  await firing(db, pusher, sender);
+  assertEquals(pusher.pushes.length, 1);
+  assertEquals(sender.sent, []);
+  assertEquals(db.states(), { ann: "pushed" });
+});
+
 Deno.test("phones that cannot be read fail the church once; the email goes to whoever takes it", async () => {
   const db = database({ ann: {}, bob: { email_on: false } });
   const sender = senderOf();

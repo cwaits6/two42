@@ -5757,7 +5757,10 @@ isOneToOne: false
 { Args: { "_date": string,"_event_id": string }; Returns: boolean
                            },
 "event_item_delete":
-{ Args: { "_date": string,"_every_date"?: boolean,"_item_id": string }; Returns: undefined
+{ Args: { "_date": string,"_every_date"?: boolean,"_item_id": string,"_seen"?: number }; Returns: undefined
+                           },
+"event_item_event_hold":
+{ Args: { "_event_id": string }; Returns: undefined
                            },
 "event_item_has_ended_date":
 { Args: { "_item": Omit<Database["public"]['Tables']["event_items"]['Row'], Database["public"]['Tables']["event_items"]['ComputedFields']> }; Returns: boolean

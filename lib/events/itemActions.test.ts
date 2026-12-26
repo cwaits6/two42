@@ -31,7 +31,7 @@ describe("item actions", () => {
     await actions.addItem(DATE, { name: "Dessert", needed: 2, everyDate: true });
     await actions.addItem(DATE, { name: "Chips", needed: 1, everyDate: false, forHousehold: true, note: "Salsa too" });
     await actions.changeItem("i1", DATE.date, { name: "Cake", needed: 3, everyDate: false });
-    await actions.deleteItem("i1", DATE.date, true);
+    await actions.deleteItem("i1", DATE.date, true, 0);
     await actions.signUpForItem("i1", DATE.date, true, "Lasagna");
     await actions.setSignUpNote("u1", "");
     await actions.removeSignUp("u1");
@@ -41,7 +41,7 @@ describe("item actions", () => {
       ["event_item_add", { _event_id: "s1", _date: "2031-11-02", _name: "Dessert", _needed: 2, _every_date: true, _for_household: false, _note: "" }],
       ["event_item_add", { _event_id: "s1", _date: "2031-11-02", _name: "Chips", _needed: 1, _every_date: false, _for_household: true, _note: "Salsa too" }],
       ["event_item_change", { _item_id: "i1", _date: "2031-11-02", _name: "Cake", _needed: 3, _every_date: false }],
-      ["event_item_delete", { _item_id: "i1", _date: "2031-11-02", _every_date: true }],
+      ["event_item_delete", { _item_id: "i1", _date: "2031-11-02", _every_date: true, _seen: 0 }],
       ["event_item_sign_up", { _item_id: "i1", _date: "2031-11-02", _for_household: true, _note: "Lasagna" }],
       ["event_item_note_set", { _signup_id: "u1", _note: "" }],
       ["event_item_signup_remove", { _signup_id: "u1" }],
@@ -76,7 +76,7 @@ describe("item actions", () => {
     expect((await actions.assignItem("i1", DATE.date, "p1")).failure).toBe("Couldn't save. Try again.");
     expect(logError.mock.calls[0][2]).toEqual({ step: "event_item_assign", ids: { item: "i1", profile: "p1" } });
     answer = "throws";
-    expect((await actions.deleteItem("i1", DATE.date, false)).failure).toBe("Couldn't save. Try again.");
+    expect((await actions.deleteItem("i1", DATE.date, false, 0)).failure).toBe("Couldn't save. Try again.");
     expect(logError).toHaveBeenCalledTimes(2);
   });
 

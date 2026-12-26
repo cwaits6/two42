@@ -53,11 +53,12 @@ export function WhatsNeeded({ list, eventId, date, dateLabel }: WhatsNeededProps
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // The switch as tapped, until the page is read again.
-  const [tapped, setTapped] = useState<{ from: boolean; to: boolean } | null>(null);
+  // The switch as tapped, over the list it was tapped on, until the page is read again.
+  const [tapped, setTapped] = useState<{ on: EventItemList | "failed"; to: boolean } | null>(null);
+  const [savingSwitch, setSavingSwitch] = useState(false);
 
-  // A setting read since the tap is the saved one, whatever it is.
-  if (tapped && (list === "failed" || tapped.from !== list.members_add_items)) setTapped(null);
+  // A list read since the tap holds the saved setting, whatever it is.
+  if (tapped && !savingSwitch && tapped.on !== list) setTapped(null);
 
   if (list === "failed") {
     return (
@@ -112,9 +113,11 @@ export function WhatsNeeded({ list, eventId, date, dateLabel }: WhatsNeededProps
   };
 
   const setSwitch = async (on: boolean) => {
-    setTapped({ from: list.members_add_items, to: on });
+    setTapped({ on: list, to: on });
+    setSavingSwitch(true);
     setFailure(null);
     const result = await setMembersAddItems(eventId, on);
+    setSavingSwitch(false);
     if (result.failure) {
       setTapped(null);
       setFailure(result.failure);
@@ -242,6 +245,7 @@ export function WhatsNeeded({ list, eventId, date, dateLabel }: WhatsNeededProps
           <Switch
             checked={membersAdd}
             onCheckedChange={setSwitch}
+            disabled={savingSwitch}
             aria-labelledby={`${id}-members-add`}
             aria-describedby={`${id}-members-add-help`}
           />

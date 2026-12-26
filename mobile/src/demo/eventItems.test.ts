@@ -89,7 +89,7 @@ describe("the demo's two dinners", () => {
     expect(await henry.backend.removeItemSignUp(theirs.id)).toEqual(FAILED);
     expect(await henry.backend.addEventItem(id, date, { name: "Chips", needed: 1, everyDate: false })).toEqual(FAILED);
     expect(await henry.backend.changeEventItem(dish, date, { name: "Mains", needed: 2, everyDate: false })).toEqual(FAILED);
-    expect(await henry.backend.deleteEventItem(dish, date, false)).toEqual(FAILED);
+    expect(await henry.backend.deleteEventItem(dish, date, false, 9)).toEqual(FAILED);
     expect(await henry.backend.assignItem(dish, date, henry.viewer.userId)).toEqual(FAILED);
     expect(await henry.backend.setMembersAddItems(id, true)).toEqual(FAILED);
     expect(await henry.backend.assignChoices(id, dish, date)).toEqual([]);
@@ -113,9 +113,24 @@ describe("the demo's two dinners", () => {
     expect(assigned).toEqual([expect.objectContaining({ first_name: "Ruth", is_assigned: true, is_mine: false })]);
     expect(await zoe.backend.setItemNote(assigned[0].id, "Two bags")).toEqual(FAILED);
     expect(await zoe.backend.itemSignUpCount(ice.id, date, false)).toBe(1);
-    expect(await zoe.backend.deleteEventItem(ice.id, date, false)).toEqual(DONE);
+    // Nobody confirmed the one sign-up it has.
+    expect(await zoe.backend.deleteEventItem(ice.id, date, false, 0)).toEqual(FAILED);
+    expect(await zoe.backend.deleteEventItem(ice.id, date, false, 1)).toEqual(DONE);
     expect((await read()).items.map((item) => item.name)).toEqual(["Main dish", "Dessert", "Setup crew"]);
     expect(await zoe.backend.removeItemSignUp(assigned[0].id)).toEqual(DONE);
+  });
+
+  it("removes only its own sign-up when the same removal arrives twice", async () => {
+    const zoe = await signedIn("zoe.dummyfield@example.test");
+    const { id, date, read } = await dinner(zoe, GROUP_B, "Harvest Dinner");
+    expect(await zoe.backend.addEventItem(id, date, { name: "Ice", needed: 2, everyDate: false })).toEqual(DONE);
+    const ice = named(await read(), "Ice");
+    expect(await zoe.backend.signUpForItem(ice.id, date, { forHousehold: false, note: "" })).toEqual(DONE);
+    const [first] = signUpsOf(await read(), ice.id);
+    const ruth = (await zoe.backend.assignChoices(id, ice.id, date)).find((p) => p.first_name === "Ruth")!;
+    expect(await zoe.backend.assignItem(ice.id, date, ruth.id)).toEqual(DONE);
+    expect(await Promise.all([zoe.backend.removeItemSignUp(first.id), zoe.backend.removeItemSignUp(first.id)])).toEqual([DONE, DONE]);
+    expect(signUpsOf(await read(), ice.id)).toEqual([expect.objectContaining({ first_name: "Ruth" })]);
   });
 
   it("takes a deleted account's own sign-ups, and their household's when nobody else is in it", async () => {
@@ -235,7 +250,7 @@ describe("the list's rules", () => {
     expect(await items.removeItemSignUp("u1")).toEqual(CLOSED);
     expect(await items.addEventItem("s1", day(9), { name: "Cake", needed: 1, everyDate: false })).toEqual(CLOSED);
     expect(await items.changeEventItem("coffee", day(9), { name: "Tea", needed: 2, everyDate: false })).toEqual(CLOSED);
-    expect(await items.deleteEventItem("coffee", day(9), false)).toEqual(CLOSED);
+    expect(await items.deleteEventItem("coffee", day(9), false, 9)).toEqual(CLOSED);
     expect(await items.assignItem("coffee", day(9), "cat")).toEqual(CLOSED);
     cancelled.clear();
     expect((await read(9)).can_change).toBe(true);
@@ -289,13 +304,13 @@ describe("the list's rules", () => {
     who.now = Date.parse(`${day(5)}T00:00:00Z`);
     expect(await items.itemSignUpCount("coffee", day(9), false)).toBe(1);
     expect(await items.itemSignUpCount("coffee", day(9), true)).toBe(2);
-    expect(await items.deleteEventItem("coffee", day(9), false)).toEqual(DONE);
+    expect(await items.deleteEventItem("coffee", day(9), false, 9)).toEqual(DONE);
     expect((await read(9)).items).toEqual([]);
     expect((await read(16)).items[0]).toMatchObject({ name: "Coffee", taken: 1 });
     expect(await items.changeEventItem("coffee", day(16), { name: "Tea", needed: 2, everyDate: true })).toEqual(DONE);
     expect((await read(9)).items).toEqual([]);
 
-    expect(await items.deleteEventItem("coffee", day(16), true)).toEqual(DONE);
+    expect(await items.deleteEventItem("coffee", day(16), true, 9)).toEqual(DONE);
     expect((await read(16)).items).toEqual([]);
     expect((await read(23)).items).toEqual([]);
     expect(await read(2)).toMatchObject({ items: [expect.objectContaining({ name: "Coffee", taken: 1 })] });
@@ -328,10 +343,10 @@ describe("the list's rules", () => {
     expect(await as("ann").assignItem(id, day(9), "gus")).toEqual(DONE);
     expect((await as("ann").assignChoices("s1", id, day(9))).map((p) => [p.id, p.has_login])).not.toContainEqual(["gus", false]);
     expect((await as("bob").eventItems("s1", day(9)))!.items[0].can_edit).toBe(false);
-    expect(await as("bob").deleteEventItem(id, day(9), false)).toEqual(FAILED);
+    expect(await as("bob").deleteEventItem(id, day(9), false, 9)).toEqual(FAILED);
     expect(await as("ann").setMembersAddItems("s1", false)).toEqual(DONE);
     expect((await read(9)).items).toHaveLength(1);
-    expect(await as("ann").deleteEventItem(id, day(9), false)).toEqual(DONE);
+    expect(await as("ann").deleteEventItem(id, day(9), false, 9)).toEqual(DONE);
   });
 
   it("forgets a deleted account's sign-ups, their household's when they were its last person, and keeps what they added", async () => {

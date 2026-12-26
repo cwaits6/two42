@@ -57,7 +57,7 @@ describe("writing", () => {
     expect(await items.addEventItem("e1", DATE, { name: "Dessert", needed: 2, everyDate: true })).toEqual(done);
     expect(await items.addEventItem("e1", DATE, { name: "Chips", needed: 1, everyDate: false, forHousehold: true, note: "Salsa too" })).toEqual(done);
     expect(await items.changeEventItem(ITEM, DATE, { name: "Desserts", needed: 3, everyDate: false })).toEqual(done);
-    expect(await items.deleteEventItem(ITEM, DATE, true)).toEqual(done);
+    expect(await items.deleteEventItem(ITEM, DATE, true, 0)).toEqual(done);
     expect(await items.signUpForItem(ITEM, DATE, { forHousehold: true, note: "Lasagna" })).toEqual(done);
     expect(await items.setItemNote(SIGN_UP, "")).toEqual(done);
     expect(await items.removeItemSignUp(SIGN_UP)).toEqual(done);
@@ -67,7 +67,7 @@ describe("writing", () => {
       ["event_item_add", { _event_id: "e1", _date: DATE, _name: "Dessert", _needed: 2, _every_date: true, _for_household: false, _note: "" }],
       ["event_item_add", { _event_id: "e1", _date: DATE, _name: "Chips", _needed: 1, _every_date: false, _for_household: true, _note: "Salsa too" }],
       ["event_item_change", { _item_id: ITEM, _date: DATE, _name: "Desserts", _needed: 3, _every_date: false }],
-      ["event_item_delete", { _item_id: ITEM, _date: DATE, _every_date: true }],
+      ["event_item_delete", { _item_id: ITEM, _date: DATE, _every_date: true, _seen: 0 }],
       ["event_item_sign_up", { _item_id: ITEM, _date: DATE, _for_household: true, _note: "Lasagna" }],
       ["event_item_note_set", { _signup_id: SIGN_UP, _note: "" }],
       ["event_item_signup_remove", { _signup_id: SIGN_UP }],

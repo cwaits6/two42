@@ -22,7 +22,7 @@ export interface ItemDate {
 
 type Ids = Record<string, string>;
 
-const REFUSALS = new Set(["IT001", "IT002", "IT003"]);
+const REFUSALS = new Set(["IT001", "IT002", "IT003", "IT004"]);
 
 async function call(fn: string, args: Record<string, unknown>, ids: Ids) {
   const { data, error } = await createClient()
@@ -73,8 +73,9 @@ export const changeItem = (
     { item: itemId },
   );
 
-export const deleteItem = (itemId: string, date: string, everyDate: boolean): Promise<ItemResult> =>
-  write("event_item_delete", { _item_id: itemId, _date: date, _every_date: everyDate }, { item: itemId });
+/** `seen` is how many sign-ups the person was told the delete takes; more than that and nothing is deleted. */
+export const deleteItem = (itemId: string, date: string, everyDate: boolean, seen: number): Promise<ItemResult> =>
+  write("event_item_delete", { _item_id: itemId, _date: date, _every_date: everyDate, _seen: seen }, { item: itemId });
 
 /** How many sign-ups a delete would take with it. Null when that couldn't be read. */
 export async function countItemSignUps(itemId: string, date: string, everyDate: boolean): Promise<number | null> {

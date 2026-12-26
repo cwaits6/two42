@@ -192,7 +192,8 @@ $$;
 
 create function pg_temp.remove(_who text, _event text, _item text, _every boolean default false, _n int default 0)
   returns text language sql as $$
-  select pg_temp.wrote(_who, format('select public.event_item_delete(%L, %L, %L)',
+  -- As confirmed by someone who was shown every sign-up.
+  select pg_temp.wrote(_who, format('select public.event_item_delete(%L, %L, %L, 99)',
     pg_temp.item(_event, _item), pg_temp.day(_event, _n), _every));
 $$;
 
@@ -286,6 +287,22 @@ select ok(not pg_temp.holds('once', 'Cups'), 'an item nobody signed up for is no
 select is(pg_temp.take('sol', 'once', 'Cups'), '1', 'a sign-up for the last one needed');
 select ok(pg_temp.holds('once', 'Cups'), 'holds the item, so a second at the same time waits and is then refused');
 
+-- The same, for the event's row, which a cancel takes for update.
+select pg_temp.event('held');
+insert into public.event_items (org_id, group_id, event_id, occurrence_date, name)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('held'), pg_temp.day('held'), 'Ice');
+create function pg_temp.shares(_event text) returns boolean language sql as $$
+  select exists (
+    select 1
+    from public.events e
+    join extensions.pgrowlocks('public.events') l on l.locked_row = e.ctid
+    where e.id = pg_temp.id(_event)
+      and ('For Share' = any(l.modes) or 'Share' = any(l.modes)));
+$$;
+select ok(not pg_temp.shares('held'), 'an event nobody signed up on is not held');
+select is(pg_temp.take('sol', 'held', 'Ice'), '1', 'a sign-up on it');
+select ok(pg_temp.shares('held'), 'holds the event, so a cancel waits for it, or it waits and is then refused');
+
 select is(pg_temp.note('sol', 'once', 'Dessert', 'sol', 'Lasagna'), '1', 'a member adds a note to their sign-up');
 select is(pg_temp.shows('henry', 'once'), 'Dessert 2/2: sol (Lasagna), isa; Cups 1/1: sol; Setup crew 0/3', 'the list shows it');
 select is(pg_temp.note('sol', 'once', 'Dessert', 'sol', repeat('x', 61)), '22023', 'a note has 60 characters at most');
@@ -303,7 +320,11 @@ select is(pg_temp.shows('henry', 'once'), 'Pie 1/1: sol; Cups 0/1; Setup crew 0/
 select is(pg_temp.change('sol', 'once', 'Pie', 'Cake', 1), '42501', 'a member changes no item a host added');
 select is(pg_temp.remove('sol', 'once', 'Pie'), '42501', 'and deletes none');
 select is(pg_temp.read_as('maker', format('select public.event_item_signup_count(%L, %L)', pg_temp.item('once', 'Pie'), pg_temp.day('once'))), '1', 'a host reads how many sign-ups a delete removes');
-select is(pg_temp.remove('maker', 'once', 'Pie'), '1', 'a host deletes an item');
+select is(pg_temp.wrote('maker', format('select public.event_item_delete(%L, %L)', pg_temp.item('once', 'Pie'), pg_temp.day('once'))),
+  'IT004', 'a delete that would take a sign-up nobody confirmed is refused');
+select is(pg_temp.shows('henry', 'once'), 'Pie 1/1: sol; Cups 0/1; Setup crew 0/3', 'and removes nothing');
+select is(pg_temp.wrote('maker', format('select public.event_item_delete(%L, %L, false, 1)', pg_temp.item('once', 'Pie'), pg_temp.day('once'))),
+  '1', 'a host deletes an item');
 select is(pg_temp.shows('henry', 'once'), 'Cups 0/1; Setup crew 0/3', 'with its sign-ups');
 
 -- ── A household ─────────────────────────────────────────────────────────────
@@ -338,6 +359,8 @@ select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'is_shared_name', 
 select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'adults', '["henry", "chloe"]', 'adults in the group only: no child, nobody of another group');
 update public.profiles set role = 'pending' where id = pg_temp.id('chloe');
 select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'adults', '["henry"]', 'and nobody who is pending');
+select is(public.event_item_household(pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('house'), pg_temp.id('chloe')) ->> 'signer',
+  null, 'not as the person who signed the household up either');
 update public.profiles set role = 'member' where id = pg_temp.id('chloe');
 update public.profiles set is_unlisted = true where id = pg_temp.id('ramon');
 select is(pg_temp.shows('sol', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 3/3: Smith Family[dana], Smith Family[sam+sue], House',

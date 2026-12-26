@@ -8,7 +8,7 @@ import { ReadError, type WriteResult } from "./backend";
 
 const ROUTE = "/g/[groupId]/calendar/[id]";
 /** The database's own answers to a change, each with a line of its own to show. */
-const REFUSALS = new Set(["IT001", "IT002", "IT003"]);
+const REFUSALS = new Set(["IT001", "IT002", "IT003", "IT004"]);
 
 /** A day key such as "2031-11-02" as the event page names a date. */
 export const itemDayLabel = (day: string): string => formatEventDate(`${day}T12:00:00Z`, "UTC");
@@ -27,7 +27,8 @@ export type EventItemsBackend = {
   eventItems(eventId: string, date: string): Promise<EventItemList | null>;
   addEventItem(eventId: string, date: string, item: NewEventItem): Promise<WriteResult>;
   changeEventItem(itemId: string, date: string, change: EventItemChange): Promise<WriteResult>;
-  deleteEventItem(itemId: string, date: string, everyDate: boolean): Promise<WriteResult>;
+  /** `seen` is how many sign-ups the person was told the delete takes; more than that and nothing is deleted. */
+  deleteEventItem(itemId: string, date: string, everyDate: boolean, seen: number): Promise<WriteResult>;
   /** How many sign-ups a delete would take with it. */
   itemSignUpCount(itemId: string, date: string, everyDate: boolean): Promise<number>;
   signUpForItem(itemId: string, date: string, signUp: { forHousehold: boolean; note: string }): Promise<WriteResult>;
@@ -85,8 +86,8 @@ export function createSupabaseEventItems(client: SupabaseClient): EventItemsBack
         { item: itemId },
       ),
 
-    deleteEventItem: (itemId, date, everyDate) =>
-      write("event_item_delete", { _item_id: itemId, _date: date, _every_date: everyDate }, { item: itemId }),
+    deleteEventItem: (itemId, date, everyDate, seen) =>
+      write("event_item_delete", { _item_id: itemId, _date: date, _every_date: everyDate, _seen: seen }, { item: itemId }),
 
     async itemSignUpCount(itemId, date, everyDate) {
       const step = "event_item_signup_count";

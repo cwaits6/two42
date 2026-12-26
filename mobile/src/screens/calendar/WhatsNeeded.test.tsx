@@ -209,6 +209,14 @@ it("turns the switch at once, and back when it wasn't saved", async () => {
   expect(value()).toBe(true);
 });
 
+it("shows a setting another host changed after this one saved", async () => {
+  await show(asHost());
+  b.eventItems.mockResolvedValue(asHost({ members_add_items: false }));
+  await fireEvent(screen.getByTestId("items-members-add"), "valueChange", true);
+  await waitFor(() => expect(b.eventItems).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByTestId("items-members-add").props.value).toBe(false));
+});
+
 it("only reads a list that can't change now", async () => {
   await show(asHost({ can_change: false, items: list().items, signups: [signUp("s2", "i2", { is_mine: true })] }));
   expect(screen.getByText("Ruth Fixtureton")).toBeTruthy();
@@ -225,7 +233,7 @@ describe("deleting an item", () => {
     b.itemSignUpCount.mockResolvedValue(0);
     await show(asHost());
     await fireEvent.press(screen.getByLabelText("Delete item, Setup crew"));
-    await waitFor(() => expect(b.deleteEventItem).toHaveBeenCalledWith("i3", DATE, false));
+    await waitFor(() => expect(b.deleteEventItem).toHaveBeenCalledWith("i3", DATE, false, 0));
     expect(b.itemSignUpCount).toHaveBeenCalledWith("i3", DATE, false);
     expect(spy).not.toHaveBeenCalled();
   });
@@ -242,7 +250,7 @@ describe("deleting an item", () => {
     expect(spy.mock.calls[0][2]!.map((button) => button.text)).toEqual(["Cancel", "Delete item"]);
     expect(b.deleteEventItem).not.toHaveBeenCalled();
     await press(spy, "Delete item");
-    expect(b.deleteEventItem).toHaveBeenCalledWith("i1", DATE, false);
+    expect(b.deleteEventItem).toHaveBeenCalledWith("i1", DATE, false, count);
   });
 
   it("asks which dates for an item on every date, then about the sign-ups still to come", async () => {
@@ -266,7 +274,7 @@ describe("deleting an item", () => {
     expect(b.itemSignUpCount).toHaveBeenCalledWith("i1", DATE, true);
     expect(spy).toHaveBeenCalledWith("Delete this item?", "It has 2 sign-ups on dates still to come. Nobody will be told.", expect.any(Array));
     await press(spy, "Delete item");
-    expect(b.deleteEventItem).toHaveBeenCalledWith("i1", DATE, true);
+    expect(b.deleteEventItem).toHaveBeenCalledWith("i1", DATE, true, 2);
     await act(async () => choose(1));
     expect(b.itemSignUpCount).toHaveBeenLastCalledWith("i1", DATE, false);
   });
