@@ -119,15 +119,16 @@ describe("the form's values as columns", () => {
   });
 
   it("moves an untouched field to a new read and keeps a changed one", () => {
-    const was = { parking: "Lot A", entrance: null, accessibility: null, contact_profile_id: "u1" };
-    const now = { parking: "Lot C", entrance: "Front door", accessibility: null, contact_profile_id: null };
+    const was = { parking: "Lot A", entrance: null, accessibility: "Ramp at the side", contact_profile_id: "u1" };
+    const now = { parking: "Lot C", entrance: "Front door", accessibility: "Lift at the front", contact_profile_id: null };
     expect(draftAfterRead({ ...draftOf(was), parking: "Lot B" }, was, now)).toEqual({
       parking: "Lot B",
       entrance: "Front door",
-      accessibility: "",
+      accessibility: "Lift at the front",
       contactId: null,
     });
     expect(draftAfterRead({ ...draftOf(was), contactId: "u2" }, was, now).contactId).toBe("u2");
+    expect(draftAfterRead({ ...draftOf(was), accessibility: "Step-free" }, was, now).accessibility).toBe("Step-free");
     expect(draftAfterRead(NO_GETTING_THERE_DRAFT, null, now)).toEqual(draftOf(now));
   });
 });

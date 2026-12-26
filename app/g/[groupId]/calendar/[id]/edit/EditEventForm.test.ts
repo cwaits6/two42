@@ -1325,15 +1325,18 @@ describe("EditEventForm getting there", () => {
   });
 
   it("takes a new read's values into the fields the host left alone, and writes none of them", async () => {
-    there = { ...NO_THERE, parking: "Lot A", contact_profile_id: "u1" };
+    there = { ...NO_THERE, parking: "Lot A", accessibility: "Ramp at the side", contact_profile_id: "u1" };
     const { container, submit, render } = await mount();
-    there = { ...NO_THERE, parking: "Lot C" };
+    there = { ...NO_THERE, parking: "Lot C", accessibility: "Lift at the front" };
     await render([]);
     expect(container.querySelector<HTMLTextAreaElement>("#parking")!.value).toBe("Lot C");
+    expect(container.querySelector<HTMLTextAreaElement>("#accessibility")!.value).toBe("Lift at the front");
     expect(pressed(container)).toContain("No contact");
     await submit();
     expect(update).toHaveBeenCalledOnce();
-    expect(Object.keys(update.mock.calls[0][0])).not.toEqual(expect.arrayContaining(["parking", "contact_profile_id"]));
+    for (const key of ["parking", "entrance", "accessibility", "contact_profile_id"]) {
+      expect(update.mock.calls[0][0]).not.toHaveProperty(key);
+    }
   });
 
   it("keeps what the host changed when a new read arrives, and writes only that", async () => {
