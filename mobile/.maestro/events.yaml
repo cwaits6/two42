@@ -68,6 +68,14 @@ appId: app.two42.mobile
       - assertVisible:
           id: "event-frequency"
       - assertVisible: "Repeats weekly"
+      # Scrolling down can carry the field under the header, which would take the tap.
+      - scrollUntilVisible:
+          element:
+            id: "event-every"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
       - tapOn:
           id: "event-every"
       - eraseText: 3

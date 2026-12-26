@@ -258,8 +258,8 @@ jobs:
   # new pull request starts from.
   # A Release build with nothing restored has taken 22 to 43 minutes, each
   # new simulator spends about ten minutes on its first boot (the first one
-  # overlaps the build), and each flow may run ten minutes twice. The limits
-  # fit that worst case for one shape (about 80 minutes) and for the largest
+  # overlaps the build), and each flow may run 15 minutes twice. The limits
+  # fit that worst case for one shape (about 90 minutes) and for the largest
   # full-run part, about 14 flow runs of three to five minutes and up to two
   # first boots. A busy macOS runner can take twice as long to build, so one
   # shape gets 120 and a part 150. Time spent waiting for a runner does not
@@ -548,7 +548,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
-      # run-flow.sh stops a flow after ten minutes; run-devices.sh tries a
+      # run-flow.sh stops a flow after 15 minutes; run-devices.sh tries a
       # failed flow once more and names it in the log and devices.txt.
       - name: Run the simulator flows
         if: github.event_name != 'push'

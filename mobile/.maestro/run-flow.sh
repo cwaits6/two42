@@ -16,9 +16,9 @@ if [ $# -gt 5 ]; then
 fi
 # A whole flow takes about three minutes once the driver is up, plus about two
 # for its opening clearState launch, which reinstalls the app, and a sign-in
-# retry. When the driver stops answering, the CLI can report the error and
-# never exit.
-limit=600
+# retry. The leader's events flow takes over ten on a slow GitHub Mac. When the
+# driver stops answering, the CLI can report the error and never exit.
+limit=900
 
 mkdir -p "$out/screenshots"
 xcrun simctl ui "$udid" content_size "$size"

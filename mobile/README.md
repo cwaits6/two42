@@ -103,7 +103,7 @@ for, on a standard iPhone (iPhone 17, or the closest the runner has).
 - **Screenshots.** One job uploads the `mobile-screenshots` artifact, and each
   of three its own `mobile-screenshots-K`.
 
-Each flow is stopped after ten minutes and counted as failed. A newer push
+Each flow is stopped after 15 minutes and counted as failed. A newer push
 cancels the run still going for the push before it. Adding the
 `ios-screenshots` label starts a run too, even when the pull request changes
 only web files. A push to such a pull request starts none until the label is
