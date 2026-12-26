@@ -105,7 +105,9 @@ describe("the form's values as columns", () => {
   });
 
   it("drops a contact who is no longer a choice, and keeps the stored one when the choices couldn't be read", () => {
-    expect(valuesOf({ ...NO_GETTING_THERE_DRAFT, contactId: "gone" }, HOSTS, "gone").contact_profile_id).toBeNull();
+    expect(valuesOf({ ...NO_GETTING_THERE_DRAFT, contactId: "gone" }, HOSTS, null).contact_profile_id).toBeNull();
+    // Untouched, so it is not cleared by choices that no longer list them.
+    expect(valuesOf({ ...NO_GETTING_THERE_DRAFT, contactId: "gone" }, HOSTS, "gone").contact_profile_id).toBe("gone");
     expect(valuesOf({ ...NO_GETTING_THERE_DRAFT, contactId: null }, null, "u9").contact_profile_id).toBe("u9");
   });
 
@@ -130,5 +132,6 @@ describe("the form's values as columns", () => {
     expect(draftAfterRead({ ...draftOf(was), contactId: "u2" }, was, now).contactId).toBe("u2");
     expect(draftAfterRead({ ...draftOf(was), accessibility: "Step-free" }, was, now).accessibility).toBe("Step-free");
     expect(draftAfterRead(NO_GETTING_THERE_DRAFT, null, now)).toEqual(draftOf(now));
+    expect(draftAfterRead(draftOf(was), was, now, true).contactId).toBe(draftOf(was).contactId);
   });
 });

@@ -22,11 +22,13 @@ export function draftOf(values: GettingThereValues): GettingThereDraft {
 /**
  * The draft after a new read of the stored values: a field still as the last read left it takes the new
  * value, and one the host changed stays, so a save never writes an untouched field over someone else's change.
+ * A contact the host chose stays even once a read has stored the same person.
  */
 export function draftAfterRead(
   draft: GettingThereDraft,
   was: GettingThereValues | null,
   now: GettingThereValues,
+  contactChosen = false,
 ): GettingThereDraft {
   const before = was ? draftOf(was) : NO_GETTING_THERE_DRAFT;
   const after = draftOf(now);
@@ -35,15 +37,15 @@ export function draftAfterRead(
     parking: held("parking"),
     entrance: held("entrance"),
     accessibility: held("accessibility"),
-    contactId: held("contactId"),
+    contactId: contactChosen ? draft.contactId : held("contactId"),
   };
 }
 
 const filled = (text: string) => text.trim() || null;
 
 /**
- * The form's values as columns. Without the choices the contact can't be told
- * from one who is no longer a host, so it stays as `kept`.
+ * The form's values as columns. An untouched contact stays as `kept`, so choices read apart from it
+ * never clear it; without the choices a changed one can't be checked, so it stays as `kept` too.
  */
 export function valuesOf(
   draft: GettingThereDraft,
@@ -54,6 +56,6 @@ export function valuesOf(
     parking: filled(draft.parking),
     entrance: filled(draft.entrance),
     accessibility: filled(draft.accessibility),
-    contact_profile_id: choices ? chosenContact(draft.contactId, choices) : kept,
+    contact_profile_id: choices && draft.contactId !== kept ? chosenContact(draft.contactId, choices) : kept,
   };
 }

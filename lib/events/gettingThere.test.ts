@@ -48,6 +48,11 @@ describe("gettingThereChange", () => {
 
   it("is empty when nothing changed, whatever the spacing", () => {
     expect(gettingThereChange(loaded, loaded)).toEqual({});
+    // What a failed save sent goes again, changed back or not.
+    expect(gettingThereChange(loaded, loaded, ["parking", "contact_profile_id"])).toEqual({
+      parking: loaded.parking,
+      contact_profile_id: loaded.contact_profile_id,
+    });
     expect(gettingThereChange({ ...loaded, parking: " Lot B ", entrance: "  " }, loaded)).toEqual({});
   });
 

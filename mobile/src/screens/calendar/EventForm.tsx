@@ -330,6 +330,10 @@ function EventFormBody({
   // What is stored, which a save that went on to fail has already changed.
   const [storedThere, setStoredThere] = useState(there);
   const [contactChoices, setContactChoices] = useState(loadedChoices);
+  // The columns a failed save sent, which may be stored all the same.
+  const [unsureThere, setUnsureThere] = useState<(keyof GettingThereValues)[]>([]);
+  // Whether the host chose a contact that isn't stored yet. A ref: a reread finishes after later choices.
+  const contactChosen = useRef(false);
   const [sharingTouched, setSharingTouched] = useState(false);
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
@@ -368,6 +372,10 @@ function EventFormBody({
     setValues((held) => ({ ...held, [key]: value }));
     const errorKey = ERROR_KEYS[key];
     if (errorKey) setErrors((held) => (held[errorKey] ? { ...held, [errorKey]: undefined } : held));
+  };
+  const changeThere = (change: Partial<EventFormValues>) => {
+    if (change.contactId !== undefined) contactChosen.current = change.contactId !== storedThere.contact_profile_id;
+    setValues((held) => ({ ...held, ...change }));
   };
   const setStart = (start: string) => setValues((held) => withStart(held, start, editing));
   const setSharing = (own: CalendarSharing | null) => {
@@ -445,10 +453,9 @@ function EventFormBody({
     ]);
     if (choices) setContactChoices(choices);
     if (!found) return;
-    // A contact the host didn't change follows the new read, so a save doesn't write it over someone else's choice.
-    const was = storedThere.contact_profile_id;
-    const follow = (held: EventFormValues) => (held.contactId === was ? { ...held, contactId: found.contactId } : held);
-    setValues(follow);
+    // A contact the host didn't choose follows the new read, so a save doesn't write it over someone else's choice.
+    const follow = (held: EventFormValues) => ({ ...held, contactId: found.contactId });
+    if (!contactChosen.current) setValues(follow);
     setInitial(follow);
     setStoredThere((held) => ({ ...held, contact_profile_id: found.contactId }));
   }
@@ -456,15 +463,22 @@ function EventFormBody({
   /** Stores changed "Getting there" on the whole event; null once done, or the refusal, and then nothing else saves. */
   async function saveThere(): Promise<{ ok: false; message: string } | null> {
     if (!event) return null;
-    const change = gettingThereChange(gettingThereOf(values, contactChoices, storedThere.contact_profile_id), storedThere);
+    const change = gettingThereChange(
+      gettingThereOf(values, contactChoices, storedThere.contact_profile_id),
+      storedThere,
+      unsureThere,
+    );
     if (Object.keys(change).length === 0) return null;
     const result = await backend.saveGettingThere(viewer, group.groupId, event.series_id ?? event.id, change);
     if (!result.ok) {
+      setUnsureThere(Object.keys(change) as (keyof GettingThereValues)[]);
       // The contact may have stopped being a host since the form was read.
       if ("contact_profile_id" in change) await rereadContact();
       return result;
     }
     setStoredThere((held) => ({ ...held, ...change }));
+    setUnsureThere([]);
+    contactChosen.current = false;
     return null;
   }
 
@@ -670,7 +684,7 @@ function EventFormBody({
             // Puts the field at the top of the page, so the list under it is above the keyboard.
             onOpen={(top) => scroller.current?.scrollTo({ y: Math.max(0, detailsTop.current + top - HEADER_ROOM), animated: true })}
           />
-          <GettingThereFields value={values} onChange={(change) => setValues((held) => ({ ...held, ...change }))} choices={contactChoices} repeats={repeating || moved} disabled={saving} />
+          <GettingThereFields value={values} onChange={changeThere} choices={contactChoices} repeats={repeating || moved} disabled={saving} />
         </Card>
 
         <Card>

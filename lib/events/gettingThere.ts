@@ -62,15 +62,22 @@ export function shownFields(there: GettingThere | null): ShownGettingThere | nul
 
 /**
  * The columns a save writes: only the ones that differ from what was loaded,
- * trimmed, with a blank as null. Empty when nothing changed.
+ * trimmed, with a blank as null. Empty when nothing changed. A column in
+ * `unsure` was sent by a failed save that may still have landed, so it is sent again.
  */
-export function gettingThereChange(values: GettingThereValues, loaded: GettingThereValues): Partial<GettingThereValues> {
+export function gettingThereChange(
+  values: GettingThereValues,
+  loaded: GettingThereValues,
+  unsure: readonly (keyof GettingThereValues)[] = [],
+): Partial<GettingThereValues> {
   const change: Partial<GettingThereValues> = {};
   for (const key of ["parking", "entrance", "accessibility"] as const) {
     const next = filled(values[key]);
-    if (next !== filled(loaded[key])) change[key] = next;
+    if (unsure.includes(key) || next !== filled(loaded[key])) change[key] = next;
   }
-  if (values.contact_profile_id !== loaded.contact_profile_id) change.contact_profile_id = values.contact_profile_id;
+  if (unsure.includes("contact_profile_id") || values.contact_profile_id !== loaded.contact_profile_id) {
+    change.contact_profile_id = values.contact_profile_id;
+  }
   return change;
 }
 

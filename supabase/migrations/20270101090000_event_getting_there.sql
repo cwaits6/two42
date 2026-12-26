@@ -44,6 +44,8 @@ create function public.events_contact_must_host() returns trigger
   language plpgsql security definer set search_path = ''
 as $$
 begin
+  -- Waits out any change to who hosts that is still open, so the check below sees it.
+  perform pg_advisory_xact_lock(hashtextextended('event_contact:' || new.org_id::text, 0));
   if not public.event_contact_is_host(new.id, new.contact_profile_id) then
     raise exception 'the contact on the day must be one of the event''s hosts' using errcode = '23514';
   end if;
@@ -69,6 +71,9 @@ declare
   _row jsonb := to_jsonb(case when tg_op = 'DELETE' or tg_table_name <> 'events' then old else new end);
   _org uuid := (_row ->> 'org_id')::uuid;
 begin
+  -- Shared, so these changes don't wait on each other, only on a contact being set: once that
+  -- commits, the updates below see it and can clear it.
+  perform pg_advisory_xact_lock_shared(hashtextextended('event_contact:' || _org::text, 0));
   case tg_table_name
     when 'events' then
       update public.events e set contact_profile_id = null

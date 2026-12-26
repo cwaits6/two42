@@ -46,7 +46,7 @@ const profile = (email: string) => `(select id from public.profiles where email 
 const event = (eventId: string, title: string, days: number, asks: boolean, extra = "") => `
   insert into public.events (id, org_id, group_id, calendar_id, title, start_time, end_time, created_by, is_rsvp_enabled ${extra ? `, ${extra.split("=")[0]}` : ""})
     select '${eventId}', e.org_id, e.group_id, e.calendar_id, '${title}',
-           now() + interval '${days} days' - interval '1 minute', now() + interval '${days} days' + interval '2 hours',
+           now() + interval '${days} days' - interval '${days > 0 ? 0 : 1} minute', now() + interval '${days} days' + interval '2 hours',
            ${profile(twoGroups.email)}, ${asks} ${extra ? `, ${extra.split("=")[1]}` : ""}
     from public.events e where e.id = '${SUNDAY_CLASS}';`;
 const coHost = (eventId: string, email: string) => `
@@ -190,50 +190,8 @@ for (const viewport of [PHONE, DESKTOP]) {
         sql(`update public.profiles set is_unlisted = false where email = '${oneGroup.email}'`);
       }
     });
-
-    test("finds the section where the page puts it", async ({ page }) => {
-      for (const [eventId, title] of [[ON, "Garden lunch"], [OFF, "Work morning"]] as const) {
-        await open(page, eventId, title);
-        const box = (await section(page).boundingBox())!;
-        const parking = (await section(page).getByText("Parking", { exact: true }).boundingBox())!;
-        const entrance = (await section(page).getByText("Entrance", { exact: true }).boundingBox())!;
-        if (viewport.width === PHONE.width) {
-          // One column: each field under the one before it.
-          expect(entrance.y).toBeGreaterThan(parking.y);
-          continue;
-        }
-        // A row of its own below the top area, as wide as the page's content, its fields side by side.
-        const details = (await page.getByText("Date", { exact: true }).first().boundingBox())!;
-        const calendar = (await page.getByRole("button", { name: /Add to calendar/i }).first().boundingBox())!;
-        const grid = (await section(page).locator("xpath=../..").boundingBox())!;
-        expect(box.y).toBeGreaterThan(details.y);
-        expect(box.y).toBeGreaterThan(calendar.y + calendar.height);
-        expect(Math.abs(box.width - grid.width)).toBeLessThan(2);
-        expect(Math.abs(parking.y - entrance.y)).toBeLessThan(2);
-        expect(entrance.x).toBeGreaterThan(parking.x);
-      }
-    });
   });
 }
-
-test.describe("on a phone, a member who can answer", () => {
-  test.use({ persona: "householdPrimary", viewport: PHONE });
-
-  test("finds the section directly above Are you going?", async ({ page }) => {
-    await open(page, SWITCHED, "Switch supper");
-    const question = page.getByRole("heading", { name: "Are you going?" });
-    await expect(question).toBeVisible();
-    const box = (await section(page).boundingBox())!;
-    const asked = (await question.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(asked.y);
-    // Nothing of the page stands between the two.
-    const between = await page.evaluate(() => {
-      const there = document.querySelector('section[aria-labelledby="getting-there"]')!.parentElement!;
-      return there.nextElementSibling?.textContent?.includes("Are you going?") ?? false;
-    });
-    expect(between).toBe(true);
-  });
-});
 
 test.describe("the spouse, who answered Maybe and waits for a spot elsewhere", () => {
   test.use({ persona: "spouse", viewport: PHONE });

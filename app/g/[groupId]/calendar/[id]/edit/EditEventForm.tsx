@@ -188,10 +188,13 @@ export function EditEventForm({
   const [gettingThere, setGettingThere] = useState(() =>
     loadedGettingThere ? draftOf(loadedGettingThere) : NO_GETTING_THERE_DRAFT,
   );
+  // The columns a failed save sent, which may be stored all the same.
+  const [unsureThere, setUnsureThere] = useState<(keyof GettingThereValues)[]>([]);
+  const [contactChosen, setContactChosen] = useState(false);
   if (storedGettingThere && storedGettingThere !== readGettingThere) {
     setReadGettingThere(storedGettingThere);
     setLoadedGettingThere(storedGettingThere);
-    setGettingThere(draftAfterRead(gettingThere, loadedGettingThere, storedGettingThere));
+    setGettingThere(draftAfterRead(gettingThere, loadedGettingThere, storedGettingThere, contactChosen));
   }
   const [startTime, setStartTime] = useState(loaded.start);
   const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
@@ -307,6 +310,7 @@ export function EditEventForm({
     const change = gettingThereChange(
       valuesOf(gettingThere, contactChoices, loadedGettingThere.contact_profile_id),
       loadedGettingThere,
+      unsureThere,
     );
     if (Object.keys(change).length === 0) return null;
     const { data, error } = await supabase
@@ -316,10 +320,14 @@ export function EditEventForm({
       .eq("group_id", groupId)
       .select("id");
     if (!error && data.length > 0) {
-      setLoadedGettingThere({ ...loadedGettingThere, ...change });
+      // A read may have arrived while this was saving.
+      setLoadedGettingThere((current) => (current ? { ...current, ...change } : current));
+      setUnsureThere([]);
+      setContactChosen(false);
       return null;
     }
     logError("Failed to save how to get to the event", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
+    setUnsureThere(Object.keys(change) as (keyof GettingThereValues)[]);
     // The contact stopped being a host since the form was read; a new read drops them from the choices.
     if (error?.code === CHECK_VIOLATION) router.refresh();
     return { code: error?.code };
@@ -610,7 +618,12 @@ export function EditEventForm({
             {loadedGettingThere ? (
               <GettingThereFields
                 value={gettingThere}
-                onChange={setGettingThere}
+                onChange={(next) => {
+                  if (next.contactId !== gettingThere.contactId) {
+                    setContactChosen(next.contactId !== loadedGettingThere?.contact_profile_id);
+                  }
+                  setGettingThere(next);
+                }}
                 choices={contactChoices}
                 repeats={isRecurringSeries || !!event.series_id}
               />

@@ -272,8 +272,8 @@ export const hasErrors = (errors: EventFormErrors) => Object.values(errors).some
 const orNull = (text: string) => text.trim() || null;
 
 /**
- * "Getting there" as the form holds it, in the columns' names. Without the choices the contact
- * can't be told from one who is no longer a host, so it stays as `kept`.
+ * "Getting there" as the form holds it, in the columns' names. An untouched contact stays as `kept`, so choices
+ * read apart from it never clear it; without the choices a changed one can't be checked, so it stays as `kept` too.
  */
 export const gettingThereOf = (
   values: Pick<EventFormValues, "parking" | "entrance" | "accessibility" | "contactId">,
@@ -283,7 +283,7 @@ export const gettingThereOf = (
   parking: orNull(values.parking),
   entrance: orNull(values.entrance),
   accessibility: orNull(values.accessibility),
-  contact_profile_id: choices ? chosenContact(values.contactId, choices) : kept,
+  contact_profile_id: choices && values.contactId !== kept ? chosenContact(values.contactId, choices) : kept,
 });
 
 /** The events row Add event inserts, field for field as the web's. */

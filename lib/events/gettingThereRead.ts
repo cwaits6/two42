@@ -31,12 +31,12 @@ export async function getGettingThere(
     readHiddenPeople(),
   ]);
   if (error || !data) {
-    logError("Failed to load how to get to the event", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]", ids: { event: event.id } });
+    logError("Failed to load how to get to the event", error ?? { code: "no_rows" }, { ids: { event: event.id } });
     return null;
   }
   // A number that couldn't be read is a number not shown; the rest still shows.
   if (phoneRead.error) {
-    logError("Failed to load the contact's number", phoneRead.error, { route: "/g/[groupId]/calendar/[id]", step: "event_contact_phone", ids: { event: event.id } });
+    logError("Failed to load the contact's number", phoneRead.error, { step: "event_contact_phone", ids: { event: event.id } });
   }
   // The to-one embed reads as an array in the inferred type.
   const row = data as unknown as GettingThereValues & { contact: ContactPerson | null };
@@ -65,7 +65,7 @@ export async function getGettingThereValues(
     .eq("group_id", group.id)
     .maybeSingle();
   if (error || !data) {
-    logError("Failed to load the event's getting there details", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: event.id } });
+    logError("Failed to load the event's getting there details", error ?? { code: "no_rows" }, { ids: { event: event.id } });
     return null;
   }
   return data;
