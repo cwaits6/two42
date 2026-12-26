@@ -26,12 +26,12 @@ export function AskToJoin({
     return (
       <Card testID="team-request-sent">
         <View style={styles.text}>
-            <Text variant="heading" accessibilityRole="header">
-              {TEAM_REQUEST_COPY.sent}
-            </Text>
-            <Text variant="callout" color={colors.muted}>
-              {TEAM_REQUEST_COPY.waiting}
-            </Text>
+          <Text variant="heading" accessibilityRole="header">
+            {TEAM_REQUEST_COPY.sent}
+          </Text>
+          <Text variant="callout" color={colors.muted}>
+            {TEAM_REQUEST_COPY.waiting}
+          </Text>
         </View>
         <Button kind="secondary" label={TEAM_REQUEST_COPY.cancel} disabled={busy} onPress={onCancel} testID="team-request-cancel" />
       </Card>

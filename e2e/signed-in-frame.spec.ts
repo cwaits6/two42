@@ -35,7 +35,8 @@ const CASES: { persona: PersonaKey; path: string; nav: string; pages?: string[];
     persona: "leadsB",
     path: `/g/${GROUP_B}/dashboard`,
     nav: "Main navigation",
-    pages: [...GROUP_PAGES, "Group settings", "Find a group"],
+    // Leading the group is what puts Serving here: Zoe is on no team.
+    pages: [...GROUP_PAGES.toSpliced(5, 0, "Serving"), "Group settings", "Find a group"],
     rows: [...OWN, ...INFO],
   },
   {
