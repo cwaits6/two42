@@ -218,6 +218,15 @@ begin
 
   insert into public.team_members (org_id, profile_id, team_id)
     values (_org, _owner, _serving_group);
+  -- A request to join a team that waits, with the notice it owes. The owner
+  -- is already on the team; the fixture writes the rows as postgres.
+  with asked as (
+    insert into public.team_join_requests (org_id, team_id, profile_id)
+    values (_org, _serving_group, _owner)
+    returning id
+  )
+  insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
+  select _org, a.id, 'asked', _owner from asked a;
   insert into public.serving_team_settings (org_id, team_id, enabled)
     values (_org, _serving_group, true);
   insert into public.serving_signups (org_id, team_id, service_date, family_id, created_by)
@@ -608,7 +617,7 @@ begin
                          'event_invitations', 'event_invitation_people',
                          'group_member_since', 'account_dates',
                          'event_items', 'event_item_dates', 'event_item_signups',
-                         'event_item_notices') then
+                         'event_item_notices', 'team_join_notices') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -628,7 +637,8 @@ begin
       -- event_message_readers / event_invitations /
       -- event_invitation_people / group_member_since /
       -- account_dates / event_items / event_item_dates /
-      -- event_item_signups / event_item_notices): a privilege denial is the intended,
+      -- event_item_signups / event_item_notices /
+      -- team_join_notices): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.

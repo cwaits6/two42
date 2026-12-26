@@ -50,7 +50,6 @@ function render(
         SidebarProvider,
         {
           account,
-          hasServingAccess: false,
           orgName: "Test Church",
           waitingRequests,
           groupWaitingRequests: groups.groupWaitingRequests,

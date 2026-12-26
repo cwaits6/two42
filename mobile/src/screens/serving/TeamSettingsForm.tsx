@@ -9,6 +9,7 @@ import { backend } from "@/services";
 import { blockError, sundaysLabel, todayIn } from "@/shared/servingDates";
 import { formatSendHour, SEND_HOUR_OPTIONS } from "@/shared/servingReminders";
 import { DAY_OPTIONS, EXTRA_WEEKS_OPTIONS, SCHEDULE_OPTIONS } from "@/shared/servingSettingsForm";
+import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
@@ -26,11 +27,13 @@ import { Text } from "@/ui/Text";
 import {
   dateKey,
   keyDate,
+  requestsChange,
   settingsDraft,
   settingsErrors,
   settingsInput,
   TEAM_CHAT_HELP,
   TEAM_CHAT_NOT_CHANGED,
+  TEAM_REQUESTS_NOT_CHANGED,
   teamChatChange,
   toggleDay,
   withSchedule,
@@ -43,24 +46,42 @@ const ROUTE = "/g/[groupId]/group/serving/team-settings";
 /** Team settings, a modal opened from a team's page or the Teams page. */
 export function TeamSettingsForm() {
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
-  const { viewer } = useGroup();
+  const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload } = useLoad(
     async () => {
-      const [settings, teamChat] = await Promise.all([
+      const [settings, teamChat, requests] = await Promise.all([
         backend.servingTeamSettings(viewer, teamId),
         // Null while the church has Messages off. Only the Team chat switch waits on these, so a failed read hides it and nothing else.
         backend
           .messagesEnabled(viewer)
           .then((on) => (on ? backend.servingTeamChat(viewer, teamId) : null))
           .catch(() => null),
+        // A failed read hides the switch and nothing else. Who can approve words its help: unread,
+        // the team is described by the stricter rule, as its roster is.
+        Promise.all([
+          backend.servingTeamRequestsOpen(viewer, teamId),
+          backend.servingPrayerTeam(viewer, group).catch(() => undefined),
+          backend.servingPermissionTeams(viewer, group).catch(() => undefined),
+        ]).then(
+          ([open, prayerTeamId, permissionTeamIds]) => ({
+            open,
+            help: requestSettingHelp({
+              isPrayerTeam: prayerTeamId === undefined || prayerTeamId === teamId,
+              givesPermissions: permissionTeamIds === undefined || permissionTeamIds.includes(teamId),
+            }),
+          }),
+          () => null,
+        ),
       ]);
-      return { settings, teamChat };
+      return { settings, teamChat, requests };
     },
     [teamId],
     ROUTE,
   );
-  if (state.status === "ready") return <SettingsFields teamId={teamId} settings={state.data.settings} teamChat={state.data.teamChat} />;
+  if (state.status === "ready") {
+    return <SettingsFields teamId={teamId} settings={state.data.settings} teamChat={state.data.teamChat} requests={state.data.requests} />;
+  }
   return (
     <>
       <Stack.Screen options={{ title: "Team settings" }} />
@@ -79,16 +100,19 @@ function SettingsFields({
   teamId,
   settings,
   teamChat,
+  requests,
 }: {
   teamId: string;
   settings: ServingTeamSettings | null;
   /** Null hides the switch. */
   teamChat: boolean | null;
+  /** Whether people can ask to join, and the help for this team; null hides the switch. */
+  requests: { open: boolean; help: string } | null;
 }) {
   const { viewer } = useGroup();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const router = useRouter();
-  const [initial, setInitial] = useState(() => settingsDraft(settings, teamChat ?? undefined));
+  const [initial, setInitial] = useState(() => settingsDraft(settings, teamChat ?? undefined, requests?.open));
   const [draft, setDraft] = useState<SettingsDraft>(initial);
   const [errors, setErrors] = useState<{ weeks?: string; dates?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -142,6 +166,9 @@ function SettingsFields({
     } else if (chat !== null) {
       chatUnknown.current = false;
     }
+    // Written only by the server's function, which decides who may set it.
+    const asks = result.ok && requests ? requestsChange(initial, draft) : null;
+    const asksSaved = asks === null || (await backend.servingSetTeamRequests(teamId, asks).catch(() => ({ ok: false }))).ok;
     saving.current = false;
     setBusy(false);
     if (result.ok) stored.current = { window_weeks: input.window_weeks, send_hour: input.send_hour };
@@ -151,12 +178,16 @@ function SettingsFields({
     }
     (from === "teams" ? teamsPageNotice : teamPageNotice).leave(result);
     publishServingChange();
-    if (!chatSaved) {
-      // What did save is the new baseline, with the switch back where the server has it.
-      const landed = { ...draft, teamChat: has ?? initial.teamChat };
+    if (!chatSaved || !asksSaved) {
+      // What did save is the new baseline, with each switch that did not back where the server has it.
+      const landed = {
+        ...draft,
+        teamChat: chatSaved ? draft.teamChat : (has ?? initial.teamChat),
+        requests: asksSaved ? draft.requests : initial.requests,
+      };
       setInitial(landed);
       setDraft(landed);
-      setFailure(TEAM_CHAT_NOT_CHANGED);
+      setFailure(chatSaved ? TEAM_REQUESTS_NOT_CHANGED : TEAM_CHAT_NOT_CHANGED);
       return;
     }
     router.back();
@@ -324,6 +355,18 @@ function SettingsFields({
               onChange={(on) => set("teamChat", on)}
               disabled={busy}
               testID="team-settings-chat"
+            />
+          </Card>
+        ) : null}
+        {requests ? (
+          <Card>
+            <SwitchRow
+              label={TEAM_REQUEST_COPY.setting}
+              detail={requests.help}
+              value={draft.requests}
+              onChange={(on) => set("requests", on)}
+              disabled={busy}
+              testID="team-settings-requests"
             />
           </Card>
         ) : null}

@@ -11,6 +11,7 @@ import { openWeb } from "@/shared/openWeb";
 import { ASK_TEAM } from "@/shared/emailTeam";
 import { formatServingDate, openDatesAfter } from "@/shared/servingDates";
 import { TEAM_NOTE_FAILED } from "@/shared/teamNote";
+import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { curly } from "@/screens/calendar/curly";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
@@ -21,8 +22,10 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { AskToJoin } from "./AskToJoin";
 import { Notice } from "./Notice";
-import { cancelPrompt, NOT_ON_TEAM, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
+import { TeamRequests } from "./TeamRequests";
+import { cancelPrompt, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
 import { sheetOutcome, sheetRequest } from "./sheet";
 import { ownDateAction } from "./signupChoices";
 import { teamPageTools } from "./teamManage";
@@ -75,6 +78,8 @@ export function TeamSchedule({
   onChanged,
   reread = 0,
   onRefreshing,
+  closes = false,
+  onClosed,
 }: {
   teamId: string;
   onChanged?: () => void;
@@ -82,6 +87,10 @@ export function TeamSchedule({
   reread?: number;
   /** Told while that read is under way, for the page's own indicator. */
   onRefreshing?: (refreshing: boolean) => void;
+  /** Opened by something that may be out of date, such as a notification: a page that is not open leaves at once. */
+  closes?: boolean;
+  /** Told when the page is not open to the viewer and should leave: with `closes`, or once they cancel their own request. */
+  onClosed?: () => void;
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
@@ -105,6 +114,17 @@ export function TeamSchedule({
   }, [refreshing]);
   const [notice, setNotice] = useState<ServingWriteResult | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The request was this person's only way in when the team has since stopped taking them.
+  const cancelled = useRef(false);
+  const shut = state.status === "ready" && !state.data;
+  const leave = useRef(onClosed);
+  useEffect(() => {
+    leave.current = onClosed;
+  });
+  useEffect(() => {
+    if (shut && (closes || cancelled.current)) leave.current?.();
+  }, [shut, closes]);
 
   // Team settings and the roster are for a team lead or anyone with Manage teams; the prayer
   // team's id decides who changes its roster, and a failed read leaves that to a leader.
@@ -161,7 +181,8 @@ export function TeamSchedule({
   );
 
   function landed(result: ServingWriteResult) {
-    setNotice(result);
+    // An answer with no words is confirmed by what the page shows next.
+    setNotice(result.message ? result : null);
     refresh();
     publishServingChange();
     onChanged?.();
@@ -194,10 +215,12 @@ export function TeamSchedule({
 
   if (state.status === "loading") return <Loading label="Loading the schedule" />;
   if (state.status === "failed") return <Failed what="the schedule" reference={state.reference} onRetry={reload} />;
-  if (!state.data) return <Empty message="This team isn’t open to you." />;
+  if (!state.data) return closes && onClosed ? null : <Empty message="This team isn’t open to you." />;
 
   const read: ServingTeamRead = state.data;
   const page = teamPage(read, viewer.userId, manages);
+  // The dates, the note sent with them and the past dates, for the people who see them while sign-ups are on.
+  const showDates = page.signUpsOn && page.showDates;
   const sheet = `/g/${group.groupId}/group/serving/sign-up` as Href;
   const prayerTeamId = prayer.state.status === "ready" ? prayer.state.data : undefined;
   const permissionTeamIds = permissionTeams.state.status === "ready" ? permissionTeams.state.data : undefined;
@@ -219,6 +242,18 @@ export function TeamSchedule({
   const chatId = chat.state.status === "ready" ? chat.state.data : null;
   const teamNote = note.state.status === "ready" ? note.state.data : null;
   const common = { teamId, today: read.today, userId: viewer.userId };
+
+  async function ask() {
+    await run(backend.servingAskToJoin(teamId).catch(() => ({ ok: false, message: TEAM_REQUEST_COPY.askFailed })));
+  }
+
+  async function cancelRequest() {
+    setBusy(true);
+    const result = await backend.servingCancelRequest(teamId).catch(() => ({ ok: false, message: TEAM_REQUEST_COPY.cancelFailed }));
+    setBusy(false);
+    cancelled.current = result.ok;
+    onAnswer.current(result);
+  }
 
   function signUp(row: ScheduleRow) {
     const taken = new Set(read.signups.map((s) => s.service_date));
@@ -364,15 +399,14 @@ export function TeamSchedule({
         </View>
       ) : null}
       <Notice result={notice} />
-      {!page.signUpsOn ? (
-        <Empty message={SIGN_UPS_OFF} action={page.canManage ? { label: "Team settings", onPress: teamSettings } : undefined} />
+      {page.canAnswer ? <TeamRequests teamId={teamId} today={read.today} reread={reread} onAnswered={landed} /> : null}
+      {page.request ? (
+        <AskToJoin waiting={page.request === "sent"} busy={busy} onAsk={() => void ask()} onCancel={() => void cancelRequest()} />
       ) : null}
-      {page.signUpsOn && !page.canSignUp ? (
-        <Text variant="callout" color={colors.muted}>
-          {NOT_ON_TEAM}
-        </Text>
+      {!page.signUpsOn && page.canManage ? (
+        <Empty message={SIGN_UPS_OFF} action={{ label: "Team settings", onPress: teamSettings }} />
       ) : null}
-      {page.signUpsOn && teamNote?.failed ? (
+      {showDates && teamNote?.failed ? (
         <Card accessibilityRole="alert" testID="team-note-failed">
           <Text variant="callout" color={colors.muted}>
             {curly(TEAM_NOTE_FAILED)}
@@ -380,15 +414,15 @@ export function TeamSchedule({
           <Button kind="secondary" label="Try again" onPress={note.reload} />
         </Card>
       ) : null}
-      {page.signUpsOn && teamNote?.sent ? (
+      {showDates && teamNote?.sent ? (
         <Card testID="team-note">
           <Text variant="heading">{teamNote.sent.heading}</Text>
           <Text variant="callout" color={colors.muted}>{`Sent ${formatServingDate(teamNote.sent.sentOn, read.today)}`}</Text>
           <Text variant="body">{teamNote.sent.note}</Text>
         </Card>
       ) : null}
-      {page.signUpsOn && page.months.length === 0 ? <Empty message="No dates to sign up for." /> : null}
-      {page.signUpsOn
+      {showDates && page.months.length === 0 ? <Empty message="No dates to sign up for." /> : null}
+      {showDates
         ? page.months.map((month) => (
             <View key={month.title} style={styles.month} accessibilityLabel={month.title}>
               <Text variant="eyebrow" color={colors.marigoldText} style={styles.monthTitle}>
@@ -437,7 +471,7 @@ export function TeamSchedule({
       {!page.canManage || (rosterRead && !tools.canManageRoster) ? (
         <TeamPeopleSection teamId={teamId} reread={reread} />
       ) : null}
-      {page.signUpsOn ? <History history={page.history} /> : null}
+      {showDates ? <History history={page.history} /> : null}
     </>
   );
 }

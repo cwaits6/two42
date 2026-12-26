@@ -2,8 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
 import type { HiddenPerson } from "./hiddenPeople";
-import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
-import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
+import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRequests, readTeamRequestsOpen, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
+import { answerRequest, askToJoin, cancelRequest, setTeamRequests, deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { HIDDEN_RPC, hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
 
@@ -379,6 +379,119 @@ describe("Team chat", () => {
   });
 });
 
+describe("People can ask to join", () => {
+  it("reads the setting from the team's own row, inside the viewer's church", async () => {
+    const { client, calls } = stubClient({ teams: [ok({ join_requests_open: true })] });
+    await expect(readTeamRequestsOpen(client, viewer, "t1")).resolves.toBe(true);
+    expect(calls[0].select).toBe("join_requests_open");
+    expect(calls[0].filters).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["eq", "id", "t1"]]));
+  });
+
+  it("fails rather than answer off when the team can't be read", async () => {
+    await expect(readTeamRequestsOpen(stubClient({ teams: [failed] }).client, viewer, "t1")).rejects.toBeInstanceOf(ReadError);
+    await expect(readTeamRequestsOpen(stubClient({ teams: [ok(null)] }).client, viewer, "t1")).rejects.toBeInstanceOf(ReadError);
+  });
+
+  it("changes the switch through the server's function, never the teams table", async () => {
+    const { client, calls } = stubClient({});
+    expect(await setTeamRequests(client, "t1", true)).toEqual({ ok: true, message: "" });
+    expect(client.rpc).toHaveBeenCalledWith("team_requests_set", { _team_id: "t1", _on: true });
+    expect(calls).toEqual([]);
+  });
+
+  it("says so when the server refuses the change", async () => {
+    expect(await setTeamRequests(stubClient({}, failed).client, "t1", true)).toEqual({
+      ok: false,
+      message: "Couldn't change People can ask to join. Try again.",
+    });
+  });
+});
+
+describe("requests to join a team", () => {
+  const refusal = (code: string): Result => ({ data: null, error: { code, message: "refused" }, status: 400 });
+  const waiting = [
+    { request_id: "r0", team_id: "t9", profile_id: "p9", asked_at: "2026-11-01T15:00:00Z" },
+    { request_id: "r1", team_id: "t1", profile_id: "p1", asked_at: "2026-11-03T04:30:00Z" },
+    { request_id: "r2", team_id: "t1", profile_id: "h1", asked_at: "2026-11-03T15:00:00Z" },
+    { request_id: "r3", team_id: "t1", profile_id: "gone", asked_at: "2026-11-04T15:00:00Z" },
+  ];
+
+  it("lists the team's waiting requests in the server's order, each named, dated in the church's time zone", async () => {
+    const { client, calls } = stubClient(
+      { profiles: [ok([{ id: "p1", first_name: "Isaac", last_name: "Seedly", preferred_name: null, suffix: null, avatar_url: "stored/p1.jpg" }])] },
+      ok(waiting),
+      [hiddenPerson("h1", "Ruth", "Fixtureton")],
+    );
+    expect(await readTeamRequests(client, viewer, group, "t1")).toEqual([
+      { id: "r1", profileId: "p1", name: "Isaac Seedly", initials: "IS", avatar_url: "stored/p1.jpg", askedOn: "2026-11-02" },
+      { id: "r2", profileId: "h1", name: "Ruth Fixtureton", initials: "RF", avatar_url: "stored/h1.jpg", askedOn: "2026-11-03" },
+      { id: "r3", profileId: "gone", name: "Someone", initials: "?", avatar_url: null, askedOn: "2026-11-04" },
+    ]);
+    expect(client.rpc).toHaveBeenCalledWith("team_join_requests_waiting", { _group_id: "g1" });
+    expect(calls[0].select).not.toMatch(/email|\*/);
+    expect(calls[0].filters).toEqual(expect.arrayContaining([["eq", "org_id", "o1"], ["in", "id", ["p1", "h1", "gone"]]]));
+  });
+
+  it("reads no profile when nothing waits on the team", async () => {
+    const { client, calls } = stubClient({}, ok([waiting[0]]));
+    await expect(readTeamRequests(client, viewer, group, "t1")).resolves.toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("fails rather than show no requests when a read fails", async () => {
+    await expect(readTeamRequests(stubClient({}, failed).client, viewer, group, "t1")).rejects.toBeInstanceOf(ReadError);
+    await expect(readTeamRequests(stubClient({ profiles: [failed] }, ok(waiting)).client, viewer, group, "t1")).rejects.toBeInstanceOf(ReadError);
+    await expect(readTeamRequests(stubClient({ profiles: [ok([])] }, ok(waiting), failed).client, viewer, group, "t1")).rejects.toBeInstanceOf(ReadError);
+  });
+
+  it("asks through the server's function, and answers with no words for the page to show", async () => {
+    const { client, calls } = stubClient({});
+    expect(await askToJoin(client, "t1")).toEqual({ ok: true, message: "" });
+    expect(client.rpc).toHaveBeenCalledWith("team_join_request_ask", { _team_id: "t1" });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["TJ002", "This team isn't taking requests right now."],
+    ["TJ003", "You're already on this team."],
+    ["TJ001", "Couldn't send your request. Try again."],
+    ["XX000", "Couldn't send your request. Try again."],
+  ])("words a refused request by its code (%s)", async (code, message) => {
+    expect(await askToJoin(stubClient({}, refusal(code)).client, "t1")).toEqual({ ok: false, message });
+  });
+
+  it("cancels the viewer's own request through the server's function", async () => {
+    const { client } = stubClient({});
+    expect(await cancelRequest(client, "t1")).toEqual({ ok: true, message: "Request cancelled." });
+    expect(client.rpc).toHaveBeenCalledWith("team_join_request_cancel", { _team_id: "t1" });
+    expect(await cancelRequest(stubClient({}, refusal("TJ005")).client, "t1")).toEqual({ ok: false, message: "Your request was already answered." });
+    expect(await cancelRequest(stubClient({}, failed).client, "t1")).toEqual({ ok: false, message: "Couldn't cancel your request. Try again." });
+  });
+
+  it("approves and declines through the server's function, in the web's words", async () => {
+    const { client } = stubClient({}, ok("approved"));
+    expect(await answerRequest(client, { id: "r1", name: "Isaac Seedly" }, true)).toEqual({ ok: true, message: "Isaac Seedly is on the team." });
+    expect(client.rpc).toHaveBeenCalledWith("team_join_request_answer", { _request_id: "r1", _approve: true });
+    expect(await answerRequest(stubClient({}, ok("declined")).client, { id: "r1", name: "Isaac Seedly" }, false)).toEqual({
+      ok: true,
+      message: "Request declined.",
+    });
+  });
+
+  it("marks a request someone else answered first as gone, and any other failure as still there", async () => {
+    expect(await answerRequest(stubClient({}, refusal("TJ004")).client, { id: "r1", name: "Isaac Seedly" }, true)).toEqual({
+      ok: false,
+      message: "That request isn't waiting anymore.",
+      gone: true,
+    });
+    expect(await answerRequest(stubClient({}, failed).client, { id: "r1", name: "Isaac Seedly" }, false)).toEqual({
+      ok: false,
+      message: "Couldn't update the request. Try again.",
+      gone: false,
+    });
+  });
+});
+
 describe("readTeamNote", () => {
   const row = {
     note: "Thanks\nall",
@@ -508,7 +621,7 @@ describe("team writes", () => {
   });
 
   it("swaps two teams' places", async () => {
-    const a = { id: "a", name: "A", description: null, color: null, icon: null, is_serving_role: false, display_order: 0 };
+    const a = { id: "a", name: "A", description: null, color: null, icon: null, is_serving_role: false, join_requests_open: false, display_order: 0 };
     const b = { ...a, id: "b", name: "B", display_order: 1 };
     const { client, calls } = stubClient({ teams: [ok([{ id: "a" }]), ok([{ id: "b" }])] });
     expect(await moveTeam(client, "g1", a, b)).toEqual({ ok: true, message: "" });

@@ -82,6 +82,8 @@ const INITIAL: NoticeChoices = {
   push_announcements: true,
   push_serving: true,
   push_supper_club: true,
+  push_team_requests: true,
+  email_team_requests: true,
   email_group_announcements: true,
   email_announcements: true,
   email_supper_club: true,
@@ -107,6 +109,8 @@ describe("NotificationsCard", () => {
       "Items and jobs a host gives you, Email",
       "Serving reminders and open dates, Push",
       "Serving reminders and open dates, Email",
+      "Requests to join a team, Push",
+      "Requests to join a team, Email",
       "Supper club, Push",
       "Supper club, Email",
       "Announcements, Push",
@@ -130,11 +134,19 @@ describe("NotificationsCard", () => {
     const list = container.querySelector('ul[aria-labelledby="serving-notices"]')!;
     expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       'Serving reminders and open dates"You\'re serving" goes only by email, with a calendar file.',
+      "Requests to join a team" +
+        "When someone asks to join a team you can approve for, and when your own request is answered. The only email is the one that says you're approved.",
       "Supper club",
     ]);
   });
 
-  it.each(["push_serving", "push_supper_club"])("saves %s with the person's other choices", async (choice) => {
+  it("shows both switches for requests to join a team on, as they start", async () => {
+    const { isOn } = await mount();
+    expect(isOn("push_team_requests")).toBe(true);
+    expect(isOn("email_team_requests")).toBe(true);
+  });
+
+  it.each(["push_serving", "push_supper_club", "push_team_requests", "email_team_requests"])("saves %s with the person's other choices", async (choice) => {
     update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
     const { control, isOn } = await mount();
     await act(async () => control(choice).click());

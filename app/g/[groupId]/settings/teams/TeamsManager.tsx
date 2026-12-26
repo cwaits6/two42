@@ -33,6 +33,7 @@ import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamChatHelp } from "@/components/messages/TeamChatHelp";
+import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/lib/serving/teamRequests";
 import { TeamRosterDialog } from "./TeamRosterDialog";
 import { DeleteTeamDialog } from "./DeleteTeamDialog";
 import { PERMISSION_COPY, teamRosterAccess, type GroupPermission } from "@/lib/groups/permissions";
@@ -49,6 +50,7 @@ interface TeamFormState {
   icon: string;
   is_serving_role: boolean;
   chat_enabled: boolean;
+  join_requests_open: boolean;
 }
 
 const EMPTY_FORM: TeamFormState = {
@@ -58,6 +60,7 @@ const EMPTY_FORM: TeamFormState = {
   icon: "users",
   is_serving_role: false,
   chat_enabled: true,
+  join_requests_open: false,
 };
 
 function fromTeam(t: MemberGroup): TeamFormState {
@@ -68,6 +71,7 @@ function fromTeam(t: MemberGroup): TeamFormState {
     icon: t.icon || "users",
     is_serving_role: t.is_serving_role ?? false,
     chat_enabled: t.chat_enabled ?? true,
+    join_requests_open: t.join_requests_open ?? false,
   };
 }
 
@@ -284,6 +288,19 @@ export function TeamsManager({
           return;
         }
       }
+      // Written only by team_requests_set(), which decides who may set it.
+      if (form.join_requests_open !== (editing.join_requests_open ?? false)) {
+        const { error: requestsError } = await supabase.rpc("team_requests_set", {
+          _team_id: editing.id,
+          _on: form.join_requests_open,
+        });
+        if (requestsError) {
+          setSaving(false);
+          toast.error(failureMessage(`change ${TEAM_REQUEST_COPY.setting}`));
+          loadTeams();
+          return;
+        }
+      }
       setSaving(false);
       toast.success("Team updated.");
     } else {
@@ -478,6 +495,8 @@ export function TeamsManager({
                       settings={settingsByTeam[team.id] ?? null}
                       // The team's chat switch is in Edit team here, for every team.
                       chatEnabled={null}
+                      // So is "People can ask to join".
+                      requests={null}
                     />
                   )}
                   <Button
@@ -640,6 +659,27 @@ export function TeamsManager({
                   checked={form.chat_enabled}
                   aria-describedby="t_chat_help"
                   onCheckedChange={(v) => setForm({ ...form, chat_enabled: v })}
+                />
+              </div>
+            )}
+
+            {editing && (
+              <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                <div className="space-y-0.5">
+                  <Label htmlFor="t_requests">{TEAM_REQUEST_COPY.setting}</Label>
+                  <p id="t_requests_help" className="text-base text-muted-foreground">
+                    {requestSettingHelp({
+                      // Unread, the team is described by the stricter rule, as its roster is.
+                      isPrayerTeam: prayerTeamId === undefined || editing.id === prayerTeamId,
+                      givesPermissions: givesPermissions(editing) !== false,
+                    })}
+                  </p>
+                </div>
+                <Switch
+                  id="t_requests"
+                  checked={form.join_requests_open}
+                  aria-describedby="t_requests_help"
+                  onCheckedChange={(v) => setForm({ ...form, join_requests_open: v })}
                 />
               </div>
             )}

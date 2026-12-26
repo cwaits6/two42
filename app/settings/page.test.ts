@@ -126,6 +126,8 @@ describe("SettingsPage", () => {
         push_supper_club: true,
         push_item_assignments: false,
         email_item_assignments: true,
+        push_team_requests: true,
+        email_team_requests: false,
       },
       error: null,
     };
@@ -140,8 +142,16 @@ describe("SettingsPage", () => {
     });
     expect(card.props.initial).toMatchObject({ push_new_events: false, email_new_events: true });
     expect(card.props.initial).toMatchObject({ push_item_assignments: false, email_item_assignments: true });
+    expect(card.props.initial).toMatchObject({ push_team_requests: true, email_team_requests: false });
     expect(choicesColumns.split(", ")).toEqual(
-      expect.arrayContaining(["push_new_events", "email_new_events", "push_item_assignments", "email_item_assignments"]),
+      expect.arrayContaining([
+        "push_new_events",
+        "email_new_events",
+        "push_item_assignments",
+        "email_item_assignments",
+        "push_team_requests",
+        "email_team_requests",
+      ]),
     );
   });
 

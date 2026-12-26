@@ -25,5 +25,10 @@
   "supper_club": {
     "kind": "supper_club",
     "groupId": "c0000000-0000-0000-0000-00000000000b"
+  },
+  "team_request": {
+    "kind": "team_request",
+    "groupId": "c0000000-0000-0000-0000-00000000000b",
+    "teamId": "b0000000-0000-0000-0000-000000000001"
   }
 }

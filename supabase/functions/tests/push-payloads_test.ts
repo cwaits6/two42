@@ -13,6 +13,7 @@ import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
 import { servingPushNotice } from "../_shared/serving-push.ts";
 import { supperPushNotice } from "../_shared/supper-push.ts";
+import { type TeamRequestNotice, teamRequestPush } from "../_shared/team-request-notices.ts";
 import type { PushData } from "../_shared/expo-push.ts";
 // Resolves only while routing.ts imports nothing; if it gains an import, move PushPayload to a file of its own.
 import type { PushPayload } from "../../../mobile/src/push/routing.ts";
@@ -30,7 +31,8 @@ type Drifted =
   | { kind: "announcement"; groupId: string; announcementId: string }
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string }
   | { kind: "serving"; groupId: string; teamId: string }
-  | { kind: "supper_club"; groupId: number };
+  | { kind: "supper_club"; groupId: string }
+  | { kind: "team_request"; groupId: string; teamId: number };
 // @ts-expect-error Drifted is not the sender's format
 true satisfies Same<PushData, Drifted>;
 
@@ -185,4 +187,28 @@ Deno.test("a Supper club notice carries the example supper_club payload", () => 
   const example = payloads.supper_club;
   const notice = supperPushNotice("ann", example.groupId, { title: "Supper tomorrow", body: "Saturday, January 9." });
   assertEquals<unknown>(notice.data, example);
+});
+
+Deno.test("each notice about a request to join a team carries the example team_request payload", () => {
+  const example = payloads.team_request;
+  for (const kind of ["asked", "approved", "declined"] as const) {
+    const notice: TeamRequestNotice = {
+      id: "n",
+      kind,
+      recipient_id: "ann",
+      email: null,
+      push_on: true,
+      email_on: false,
+      can_push: true,
+      waited: false,
+      team_id: example.teamId,
+      team_name: "Greeters",
+      group_id: example.groupId,
+      group_name: "Young families",
+      asker_first_name: "Sam",
+      asker_last_name: "Lee",
+      asker_preferred_name: null,
+    };
+    assertEquals<unknown>(teamRequestPush(notice).data, example);
+  }
 });

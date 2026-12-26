@@ -1,6 +1,6 @@
 ---
 title: Serving
-description: Take a Sunday on your team, change or cancel it, read a note to the team, and know which serving notices you'll get.
+description: Find a team and ask to join it, take a Sunday on your team, change or cancel it, read a note to the team, and know which serving notices you'll get.
 sources:
   - "app/g/[groupId]/serving/**"
   - "components/serving/**"
@@ -12,6 +12,9 @@ sources:
   - "supabase/functions/_shared/serving-*.ts"
   - "supabase/functions/_shared/push-first.ts"
   - "supabase/functions/_shared/email-html.ts"
+  - "supabase/functions/_shared/team-request-notices.ts"
+  - "supabase/migrations/20270101140000_team_join_requests.sql"
+  - "lib/groups/nav.ts"
   - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
   - "mobile/src/screens/serving/**"
   - "mobile/src/app/serving-link.tsx"
@@ -23,22 +26,74 @@ sources:
 
 A **team** is a set of members in a group who take turns serving. Each team has a schedule of Sundays, and each Sunday takes one sign-up: you alone, or you and your spouse. Leaders, members with **Manage teams** and team leads set up teams as described in [Teams](/docs/administer/teams).
 
-**Serving** appears in the menu once you're on a team whose team lead, or a leader or member with **Manage teams**, has turned on **People can sign up**.
+**Serving** appears in a group's menu when at least one of these is true:
+
+- You're on a team in the group.
+- You're a leader of the group, or have **Manage teams**.
+- A team in the group has **People can ask to join** turned on.
+- You asked to join a team in the group and your request is still waiting.
 
 ## Open the Serving page
 
 Select **Serving** in the menu. The page has two lists:
 
-- **Sign up to serve**: teams taking sign-ups. Each shows how many dates are covered and the next open one, such as **3 of 8 dates covered · next open** and a date. **You're on this team** marks your own teams.
-- **Teams**: teams that list their members but don't take sign-ups.
+- **Sign up to serve**: teams taking sign-ups. **You're on this team** marks your own teams. If you see the team's serving dates, its card shows how many are covered and the next open one, such as **3 of 8 dates covered · next open** and a date.
+- **Teams**: teams that list their members but don't take sign-ups. A team that isn't a **Serving role** is listed here too when you're on it, can edit it, it takes requests to join, or your request to join it is waiting.
+
+A team you can ask to join says **You can ask to join** on its card. While your request waits, the card says **Request sent**.
 
 Each team shows who is on it in one short line: up to 5 photos, then the count, such as **12 people**, and under it the team lead by name, such as **Team lead: Ana Ruiz**. A team with more than one lead names the first and counts the rest, such as **Team leads: Ana Ruiz and 1 more**. A team with nobody on it says **No one is on this team yet.**
 
-Select a team to open its dates. Under the dates, **Team members** lists everyone on the team, one person per row, with **Team lead** beside a lead. A team under **Teams** that you can't open has **Show all** on its card instead, which lists everyone the same way, and **Show less** to close the list.
+Select a team to open its page. **Team members** lists everyone on the team, one person per row, with **Team lead** beside a lead. A team under **Teams** that you can't open has **Show all** on its card instead, which lists everyone the same way, and **Show less** to close the list.
+
+You can open a team's page when at least one of these is true:
+
+- **People can sign up** is on for the team.
+- **People can ask to join** is on for the team.
+- You're on the team.
+- You're one of its team leads, a leader of the group, or have **Manage teams**.
+- You asked to join it and your request is still waiting.
+
+## Who sees a team's serving dates
+
+You see a team's serving dates when you're on the team, you're a leader of the group, or you have **Manage teams**. Nobody else sees them, and a church admin with none of these doesn't either. When signing up is off for a team, only its team leads, leaders and members with **Manage teams** see the dates.
+
+This covers the list of dates with who serves on each, the count of open dates under the team's name, the line on the team's card on **Serving**, and **Past dates**.
+
+Without the dates, a team's page still shows its description, **Team members**, and **Ask to join** when you can ask.
+
+- Someone whose request to join is waiting sees the dates once they're approved.
+- Someone taken off a team stops seeing its dates at once, also a date of their own on the team's page. Their own dates stay on [Home](/docs/use/group-home) and in their calendar. They can come off a date with **Cancel my turn** in a serving email, when the group lets people respond without signing in, or by asking a team lead, a leader or a member with **Manage teams** to remove them.
+
+## Ask to join a team
+
+A team's lead, a leader or a member with **Manage teams** can turn on **People can ask to join** for a team. See [Let people ask to join a team](/docs/administer/teams#let-people-ask-to-join-a-team).
+
+1. Select **Serving** in the menu and open the team. Its page says **You can ask to join this team.**
+2. Select **Ask to join**.
+
+The page then says **Request sent** and "Your request is waiting for an answer." You can have one waiting request for each team, and you can ask several teams.
+
+- To take it back, select **Cancel request**. two42 says "Request cancelled." and nobody is told. If you can no longer open the team's page, you go back to **Serving**.
+- When someone approves it, you're on the team as a member. You see its dates and get what anyone on the team gets, such as its team chat.
+- When someone declines it, the page shows **Ask to join** again and you can ask again at once, while the team takes requests. You aren't told who declined.
+- If the team stops taking requests while yours waits, yours stays until someone answers it or you cancel it. You can still open the team's page until then.
+
+**Ask to join** doesn't show to someone already on the team, to the people who can approve requests for it, or to someone waiting for a church admin's approval. A request is for yourself only, with no message.
+
+If something went wrong, two42 says which:
+
+- "Couldn't send your request. Try again."
+- "Couldn't cancel your request. Try again."
+- "This team isn't taking requests right now."
+- "You're already on this team."
+- "Your request was already answered."
+
+Notices about requests come to your phone; see [Requests to join a team](#requests-to-join-a-team).
 
 ## Team chat
 
-When your church has Messages on and the team's chat is on, a team's page shows **Team chat** with **Open in the app** to the people on the team. You read and send its messages in the phone app. For now **Open in the app** opens the Messages page, which links to the iPhone app in the App Store. When signing up is off for a team you're on, its page doesn't open for you, so its **Team chat** shows on the group's [Home](/docs/use/group-home#group-chat). See [Messages](/docs/use/messages#group-chats-and-team-chats). Signing up to serve doesn't put you in an [event's chat](/docs/use/messages#event-chats); your answer to the event does.
+When your church has Messages on and the team's chat is on, a team's page shows **Team chat** with **Open in the app** to the people on the team. You read and send its messages in the phone app. For now **Open in the app** opens the Messages page, which links to the iPhone app in the App Store. A team you're on also has its **Team chat** on the group's [Home](/docs/use/group-home#group-chat) while signing up is off for it. See [Messages](/docs/use/messages#group-chats-and-team-chats). Signing up to serve doesn't put you in an [event's chat](/docs/use/messages#event-chats); your answer to the event does.
 
 ## Read a note to the team
 
@@ -64,7 +119,7 @@ The date then shows your name, including when you [hide your details from the di
 
 A team's lead, a leader or a member with **Manage teams** can also put you on a date, alone or together with your spouse when you are both on the team. On the prayer team, only a leader or the team's lead can. It shows your name like any other date, and you can cancel it the same way. See [Teams](/docs/administer/teams#put-someone-on-a-date).
 
-Only people on the team can sign up, along with the group's leaders and members with **Manage teams**. Anyone else in the group sees the dates as **Open** and the message **Only people on this team can sign up. Ask a leader or the team lead to add you.**
+Only people on the team can sign up, along with the group's leaders and members with **Manage teams**. Anyone else in the group doesn't see the team's dates; see [Who sees a team's serving dates](#who-sees-a-teams-serving-dates).
 
 ## Change or cancel a date
 
@@ -78,7 +133,7 @@ Cancelling opens the date for someone else, and the team's leads get an email th
 
 ## See past dates
 
-Below the schedule, the team page lists past Sundays from the team's first sign-up on, with who served or **No one signed up**.
+Below the schedule, the team page lists past Sundays from the team's first sign-up on, with who served or **No one signed up**, for the people who see the team's dates.
 
 ## Serving notices
 
@@ -95,6 +150,23 @@ Each goes by push first. If it reaches at least one of your phones, you get no e
 An item or a job a host gives you on an event's **What's needed** list isn't a serving notice. It has its own row in Settings, **Items and jobs a host gives you**; see [When a host gives you an item or a job](/docs/use/calendar#when-a-host-gives-you-an-item-or-a-job).
 
 The push shows only the start of a long note, ending with "…". The whole note is on the team's page; see [Read a note to the team](#read-a-note-to-the-team).
+
+### Requests to join a team
+
+Three notices about requests to join a team come to your phone, within about 5 minutes. The title is the team's name.
+
+| Notice | Who gets it | On your phone | Email | A tap opens |
+|---|---|---|---|---|
+| Someone asked to join | Everyone who can approve the request, except the person who asked | The person's name, then "asked to join the team." | Never | The team's page |
+| Approved | The person who asked | "You're on the team." | Only when no push reached you | The team's page |
+| Declined | The person who asked | "Your request to join was declined." | Never | The team's page, or **Serving** when you can't open the team's page |
+
+- A push needs the two42 iPhone app with notifications on, and Push for **Requests to join a team** on in [Settings](/docs/use/settings#choose-your-notifications).
+- The approved notice goes by push first. If no push reaches you, or two42 can't tell whether one did, you get the email when you have an email address and Email for that row is on. Its subject is **You're on** and the team's name, and its **Open the team** button opens the team's page.
+- Someone who can approve and gets no push sees the request under **To do** on [Home](/docs/use/group-home#to-do).
+- Someone declined who gets no push sees **Ask to join** again on the team's page.
+- A request that is cancelled or answered before its notice goes tells nobody. Nobody is told about a request they answered themselves, and someone waiting for a church admin's approval gets none of these.
+- The day's email limit doesn't stop or delay a push. An approved email that meets the limit goes once the limit resets, unless the person is off the team again by then.
 
 ### Serving emails
 
@@ -145,7 +217,8 @@ Supper club notices and messages from an event's host are separate from serving 
 
 Team leads, leaders and members with **Manage teams** see more on a team's page:
 
-- **Team settings**: turn **People can sign up** on or off, choose the **Serving dates** (**Rolling**, the next number of weeks, required in **Next**, or **Set dates**, required in **From** and **To**), choose **Ask for more weeks?**, and choose the **Reminder days** and **Reminder time**. The time is in the church's time zone. When the church has Messages on, **Team chat** turns the team's chat on or off.
+- **Asked to join**: the requests to join the team that are waiting, first on the page. See [Answer requests to join](#answer-requests-to-join).
+- **Team settings**: turn **People can sign up** and **People can ask to join** on or off, choose the **Serving dates** (**Rolling**, the next number of weeks, required in **Next**, or **Set dates**, required in **From** and **To**), choose **Ask for more weeks?**, and choose the **Reminder days** and **Reminder time**. The time is in the church's time zone. When the church has Messages on, **Team chat** turns the team's chat on or off.
 - **Ask the team**: send the team the dates that are still open, on their phone or by email. **Add a personal note** can be left empty. See [Ask the team](/docs/administer/teams#ask-the-team).
 - The newest note to the team, above the open dates, as the team's members see it.
 - **Add someone** on an open date, and **Change** on a date a leader filled: put a person on the team on a date, or a couple who are both on the team. Someone in the group who isn't on the team can be chosen there too, which adds them to the team. Leaders, members with **Manage members** and church admins also see **Add someone new** there, to add someone who isn't in the group yet and put them on the date in one step. See [Put someone on a date](/docs/administer/teams#put-someone-on-a-date) and [Add someone new](/docs/administer/teams#add-someone-new).
@@ -155,12 +228,34 @@ A leader can give a team permissions, which everyone on the team has while they'
 
 When signing up is off, the page says **Signing up is off for this team. Turn it on in Team settings.** Details are in [Teams](/docs/administer/teams).
 
+### Answer requests to join
+
+**Asked to join** shows at the top of a team's page while a request waits, to the people who can approve it. Each request shows the person's photo, name and **Asked** with the date, oldest first. It shows no email address or phone number.
+
+| Team | Who can approve and decline |
+|---|---|
+| A team that gives permissions, also when it is the prayer team | Leaders only |
+| The prayer team | Leaders and the team's leads |
+| Any other team | Leaders, the team's leads, and members with **Manage teams** |
+
+- **Approve** adds the person to the team as a member, never as a team lead, and says the person's name and "is on the team."
+- **Decline** closes the request and says "Request declined." The person isn't told who declined.
+- Both act at once, with no question to confirm. The first answer counts: if someone else answered first, two42 says "That request isn't waiting anymore." and the list updates.
+- Adding the person to the team another way, such as from **Teams** in Group settings, approves their request and sends them the approved notice. This holds for a church admin too.
+- A lead of another team and a church admin can't approve because of that role. Nobody else sees a team's waiting requests; the person who asked sees only their own.
+- A request is deleted when the person leaves the group or the team moves to another group. While the person waits for a church admin's approval, their request is hidden.
+- If the list can't be read, the page says "Couldn't load the requests. Try again." If an answer fails, it says "Couldn't update the request. Try again."
+
+Each person who can approve also has an item under **To do** on Home; see [Home](/docs/use/group-home#to-do).
+
 ## In the iPhone app
 
 The two42 iPhone app is in testing with a closed group through TestFlight. **Serving** is on its **Group** tab, with the same **Sign up to serve** and **Teams** lists.
 
 - Each team shows the same short line as on the web: up to 5 photos, the count, and the team lead by name. A team under **Teams** that you can't open has **Show all**, and **Show less** to close the list.
 - A team's page lists everyone on it under **Team members**, with **Team lead** beside a lead, for people who can't change the roster.
+- **Ask to join**, **Request sent** and **Cancel request** are on a team's page, and the cards say **You can ask to join** and **Request sent**, as on the web. A team's dates show to the same people as on the web.
+- **Asked to join**, with **Approve** and **Decline**, is at the top of a team's page for the people who can approve.
 - **Team chat**, under the team's name, opens the team's chat in **Messages**. It shows to the people on the team while the church has Messages on and the team's chat is on. See [Group chats and team chats](/docs/use/messages#group-chats-and-team-chats).
 - **Sign up** takes an open date, asking **Who's serving?** and **Also serve** first when they apply.
 - On your own date, **Cancel** asks before it cancels. With a spouse on the team the button is **Change**, with **Cancel this date**.
@@ -170,9 +265,9 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Ser
 - Coming back to **Serving** or a team's page shows dates taken or freed since you left it.
 - Team leads, leaders and members with **Manage teams** can remove anyone from a date, and run the team from its page as under [Run a team](#run-a-team):
   - **Ask the team** opens the open dates it sends, with **Add a personal note**, and a send button that names how many members it reaches. The open dates go out from two42 the same as on the web. If nobody could be told, the form stays open with your note and says "Couldn't ask the team. Try again." When every date is covered, the page says **Every date is covered.**
-  - **Team settings** opens the same settings as on the web, with **Cancel** and **Save**. While the church has Messages on it also has a **Team chat** switch, as on the web, saved with **Save**: "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined." If only the chat change fails, the app says "The other settings were saved. Couldn’t change Team chat. Try again." and the switch shows as it was. A team lead can remove anyone's message in the team's chat; see [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).
+  - **Team settings** opens the same settings as on the web, **People can ask to join** included, with **Cancel** and **Save**. While the church has Messages on it also has a **Team chat** switch, as on the web, saved with **Save**: "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined." If only the chat change fails, the app says "The other settings were saved. Couldn’t change Team chat. Try again." and the switch shows as it was. A team lead can remove anyone's message in the team's chat; see [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).
   - **Team members** lists who is on the team. **Add person** opens the rest of the group with a search bar and **Add** on each person; when someone's spouse is in the group too, the app asks **Also add** them. **…** beside someone who isn't a team lead has **Remove from team**, which asks first.
   - **Put someone on a date** opens the team on the web, where **Add someone** and **Add someone new** are.
   - On a team that gives permissions, only a leader changes **Team members** and has **Put someone on a date**. A team lead or a member with **Manage teams** sees "Only a leader changes who is on a team that gives permissions." there and **Team members** as a list to read, and a leader's **Team members** carries the same line. Giving a team permissions is on the web only.
 
-A tap on a serving push opens the team's page in the app, also when the app was closed or another group is open. If the team is gone or you've left it, the app shows that page's usual message. An app version from before these pushes opens with no page; update the app. A serving email's button opens the team in the app for someone signed in. See [iPhone app](/docs/run/iphone-app#serving).
+A tap on a serving push opens the team's page in the app, also when the app was closed or another group is open. If the team is gone or you've left it, the app shows that page's usual message. A tap on a push about a request to join opens the team's page too, or **Serving** when you can't open that page. An app version from before these pushes opens with no page; update the app. An app version from before requests to join shows none of those parts, and can show a team whose dates you may not see as one with signing up off, or say "This team isn't open to you." A serving email's button opens the team in the app for someone signed in. See [iPhone app](/docs/run/iphone-app#serving).

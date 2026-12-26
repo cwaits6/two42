@@ -1,6 +1,7 @@
 import type { ServingIndexRead, ServingRosterMember, ServingTeam } from "@/data/servingBackend";
 import { formatServingDate, teamServiceDates } from "@/shared/servingDates";
 import { personName } from "@/shared/servingDisplay";
+import { requestCardLine } from "@/shared/teamRequests";
 
 export type TeamCard = {
   id: string;
@@ -61,44 +62,53 @@ export function rosterSummary(card: Pick<TeamCard, "members" | "showEmptyRoster"
 const lines = (...all: (string | null | false | undefined)[]) => all.filter((line): line is string => !!line);
 
 /**
- * The Serving page's two lists: teams people sign up for, and teams that are
- * a roster only. A team lead also sees their own team with sign-ups off,
- * since its card is their way to it.
+ * The Serving page's two lists: teams people sign up for, and the rest. With
+ * sign-ups off a team is listed for the people on it, the people who can edit
+ * it, everyone while it takes requests, and a person whose request waits:
+ * the card is their way to the team's page.
  */
 export function servingList(read: ServingIndexRead, manages: boolean): ServingList {
-  const enabled = (team: ServingTeam) => read.settings[team.id]?.enabled === true;
+  const access = (team: ServingTeam) => read.access[team.id];
+  const enabled = (team: ServingTeam) => access(team)?.signups_on === true;
   const lead = (team: ServingTeam) => read.memberships[team.id] === true;
   const member = (team: ServingTeam) => team.id in read.memberships;
   const members = (team: ServingTeam) => sortRoster(read.rosters[team.id] ?? []);
+  const onTeam = (team: ServingTeam) => member(team) && !lead(team) && "You're on this team";
+  const request = (team: ServingTeam) => requestCardLine(team.join_requests_open, access(team));
 
   const signUp = read.teams.filter(enabled).map((team): TeamCard => {
-    const window = teamServiceDates(read.settings[team.id], read.today);
+    // Read only by someone who sees the team's dates.
+    const settings = access(team)?.sees_dates ? read.settings[team.id] : undefined;
     return {
       id: team.id,
       name: team.name,
       color: team.color,
       lead: lead(team),
       lines: lines(
-        coverageLine(window, new Set(read.covered[team.id] ?? []), read.today),
-        member(team) && !lead(team) && "You're on this team",
-        !member(team) && !manages && "Team members sign up",
+        settings && coverageLine(teamServiceDates(settings, read.today), new Set(read.covered[team.id] ?? []), read.today),
+        onTeam(team),
+        request(team),
       ),
-      opens: true,
+      opens: access(team)?.can_open === true,
       members: members(team),
       showEmptyRoster: false,
     };
   });
 
   const roster = read.teams
-    .filter((team) => !enabled(team) && (team.is_serving_role || lead(team)))
+    .filter(
+      (team) =>
+        !enabled(team) &&
+        (team.is_serving_role || manages || member(team) || team.join_requests_open || !!access(team)?.request_asked_at),
+    )
     .map(
       (team): TeamCard => ({
         id: team.id,
         name: team.name,
         color: team.color,
         lead: lead(team),
-        lines: lines(team.description, member(team) && !lead(team) && "You're on this team"),
-        opens: manages || lead(team),
+        lines: lines(team.description, onTeam(team), request(team)),
+        opens: access(team)?.can_open === true,
         members: members(team),
         showEmptyRoster: true,
       }),

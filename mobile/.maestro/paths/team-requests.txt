@@ -1,0 +1,5 @@
+# Asking to join a team. The serving screens, routes, data and demo files it
+# shares with the areas and teams flows have their rows with those groups.
+# Exact name: the words and rules the serving screens share, copied from the
+# web app.
+areas teams team-requests|mobile/src/shared/teamRequests.ts

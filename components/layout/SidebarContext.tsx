@@ -6,7 +6,8 @@ import type { Account } from "./account";
 interface SidebarContextValue {
   /** Null when signed out. */
   account: Account | null;
-  hasServingAccess: boolean;
+  /** The viewer's groups whose menu shows Serving. */
+  servingGroupIds: readonly string[];
   /** The viewer's groups with the Supper club on. */
   supperClubGroupIds: readonly string[];
   orgName: string;
@@ -29,7 +30,7 @@ const NO_GROUPS: readonly string[] = [];
 
 export function SidebarProvider({
   account,
-  hasServingAccess,
+  servingGroupIds = NO_GROUPS,
   orgName,
   waitingRequests = null,
   groupWaitingRequests = NO_GROUP_COUNTS,
@@ -37,8 +38,8 @@ export function SidebarProvider({
   messagesOn = false,
   unreadMessages = null,
   children,
-}: Pick<SidebarContextValue, "account" | "hasServingAccess" | "orgName"> &
-  Partial<Pick<SidebarContextValue, "waitingRequests" | "groupWaitingRequests" | "supperClubGroupIds" | "messagesOn" | "unreadMessages">> & {
+}: Pick<SidebarContextValue, "account" | "orgName"> &
+  Partial<Pick<SidebarContextValue, "waitingRequests" | "groupWaitingRequests" | "servingGroupIds" | "supperClubGroupIds" | "messagesOn" | "unreadMessages">> & {
     children: React.ReactNode;
   }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -46,7 +47,7 @@ export function SidebarProvider({
     <SidebarContext.Provider
       value={{
         account,
-        hasServingAccess,
+        servingGroupIds,
         supperClubGroupIds,
         orgName,
         waitingRequests,

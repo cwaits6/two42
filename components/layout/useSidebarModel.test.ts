@@ -20,7 +20,7 @@ function model(
   path: string,
   viewer: {
     memberships: ActiveGroup[];
-    hasServingAccess?: boolean;
+    servingGroupIds?: string[];
     discoveryOn?: boolean;
     groupWaitingRequests?: Record<string, number>;
   },
@@ -33,7 +33,7 @@ function model(
   };
   const frame = {
     account: null,
-    hasServingAccess: viewer.hasServingAccess ?? false,
+    servingGroupIds: viewer.servingGroupIds,
     orgName: "Sample Organization",
     groupWaitingRequests: viewer.groupWaitingRequests,
     children: createElement(Probe),
@@ -76,8 +76,9 @@ describe("useSidebarModel", () => {
   });
 
   it("offers Serving only to someone with Serving", () => {
-    expect(model("/dashboard", { memberships: [C], hasServingAccess: true }).labels).toContain("Serving");
+    expect(model("/dashboard", { memberships: [C], servingGroupIds: [C.id] }).labels).toContain("Serving");
     expect(model("/dashboard", { memberships: [C] }).labels).not.toContain("Serving");
+    expect(model("/dashboard", { memberships: [C], servingGroupIds: [B.id] }).labels).not.toContain("Serving");
   });
 
   it("offers Find a group only while the church lets members find groups", () => {

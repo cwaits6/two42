@@ -10,6 +10,8 @@ import { publishServingChange } from "@/member/servingChanges";
 import { DEFAULT_LABEL_COLOR, pickedColor } from "@/screens/groupSettings/labelColor";
 import { backend } from "@/services";
 import { membersText } from "@/shared/deleteTeamCopy";
+import { failureMessage } from "@/shared/errorCopy";
+import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -61,6 +63,15 @@ export function TeamForm() {
           members={team ? (state.data.counts[team.id] ?? 0) : 0}
           deletable={!!team && canDeleteTeam({ isLeader: group.isLeader, prayerTeamId: state.data.prayerTeamId, permissionTeamIds: state.data.permissionTeamIds }, team.id)}
           nextOrder={nextTeamOrder(state.data.teams)}
+          // Unread, the team is described by the stricter rule, as its roster is.
+          requestsHelp={
+            team
+              ? requestSettingHelp({
+                  isPrayerTeam: state.data.prayerTeamId === undefined || state.data.prayerTeamId === team.id,
+                  givesPermissions: state.data.permissionTeamIds === undefined || state.data.permissionTeamIds.includes(team.id),
+                })
+              : null
+          }
         />
       );
     }
@@ -86,23 +97,28 @@ function TeamFields({
   members,
   deletable,
   nextOrder,
+  requestsHelp,
 }: {
   title: string;
   team: ServingTeamRow | null;
   members: number;
   deletable: boolean;
   nextOrder: number;
+  /** The help under "People can ask to join"; null for a team not added yet, which has no such switch. */
+  requestsHelp: string | null;
 }) {
   const { group } = useGroup();
   const router = useRouter();
   const [initial] = useState(() => teamForm(team));
   const [form, setForm] = useState<TeamFormInput>(initial);
+  const [requestsWere, setRequestsWere] = useState(team?.join_requests_open ?? false);
+  const [requests, setRequests] = useState(requestsWere);
   const [nameError, setNameError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const nameInput = useRef<TextInputInstance>(null);
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial) || requests !== requestsWere;
   const icon = iconChoice(form.icon);
 
   const set = <K extends keyof TeamFormInput>(key: K, value: TeamFormInput[K]) => {
@@ -145,7 +161,14 @@ function TeamFields({
       return;
     }
     void finish(
-      () => backend.servingSaveTeam(group.groupId, team?.id ?? null, form, nextOrder),
+      async () => {
+        const saved = await backend.servingSaveTeam(group.groupId, team?.id ?? null, form, nextOrder);
+        if (!saved.ok || !team || requests === requestsWere) return saved;
+        // Written only by the server's function, which decides who may set it.
+        const set = await backend.servingSetTeamRequests(team.id, requests).catch(() => ({ ok: false, message: "" }));
+        if (set.ok) setRequestsWere(requests);
+        return set.ok ? saved : { ok: false, message: failureMessage(`change ${TEAM_REQUEST_COPY.setting}`) };
+      },
       team ? "Couldn't save the team. Try again." : "Couldn't add the team. Try again.",
     );
   }
@@ -256,6 +279,21 @@ function TeamFields({
             testID="team-serving-role"
           />
         </Card>
+        {requestsHelp ? (
+          <Card>
+            <SwitchRow
+              label={TEAM_REQUEST_COPY.setting}
+              detail={requestsHelp}
+              value={requests}
+              onChange={(on) => {
+                setRequests(on);
+                setFailure(null);
+              }}
+              disabled={busy}
+              testID="team-requests-open"
+            />
+          </Card>
+        ) : null}
         <Text variant="caption" color={colors.muted}>
           * Required
         </Text>

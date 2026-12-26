@@ -127,6 +127,12 @@ begin
   insert into public.teams (org_id, group_id, name, is_serving_role)
     values (org_b, grp_b, 'B serving team', true) returning id into v;
   perform set_config('fk.group_b', v::text, true);
+  insert into public.team_join_requests (org_id, team_id, profile_id) values (org_b, v, owner_b) returning id into v;
+  perform set_config('fk.ask_b', v::text, true);
+  insert into public.teams (org_id, group_id, name) values (org_a, current_setting('fk.grp_a')::uuid, 'A team') returning id into v;
+  perform set_config('fk.team_a', v::text, true);
+  insert into public.team_join_requests (org_id, team_id, profile_id) values (org_a, v, owner_a) returning id into v;
+  perform set_config('fk.ask_a', v::text, true);
   insert into public.event_notices (org_id, group_id, author_id, request_id, action, scope, opened_xid)
     values (org_a, current_setting('fk.grp_a')::uuid, owner_a, gen_random_uuid(), 'delete', 'event', 1) returning id into v;
   perform set_config('fk.notice_a', v::text, true);
@@ -171,6 +177,16 @@ from (values
     format('%L, %L', current_setting('fk.signup_b'), current_setting('fk.owner_a')), 'sign-up'),
   ('event_item_notices', 'signup_id, recipient_id',
     format('%L, %L', current_setting('fk.signup_a'), current_setting('fk.owner_b')), 'person'),
+  ('team_join_requests', 'team_id, profile_id',
+    format('%L, %L', current_setting('fk.group_b'), current_setting('fk.owner_a')), 'team'),
+  ('team_join_requests', 'team_id, profile_id',
+    format('%L, %L', current_setting('fk.team_a'), current_setting('fk.owner_b')), 'person'),
+  ('team_join_requests', 'team_id, profile_id, status, answered_at, answered_by',
+    format('%L, %L, ''declined'', now(), %L', current_setting('fk.team_a'), current_setting('fk.owner_a'), current_setting('fk.owner_b')), 'answerer'),
+  ('team_join_notices', 'request_id, kind, recipient_id',
+    format('%L, ''asked'', %L', current_setting('fk.ask_b'), current_setting('fk.owner_a')), 'request'),
+  ('team_join_notices', 'request_id, kind, recipient_id',
+    format('%L, ''asked'', %L', current_setting('fk.ask_a'), current_setting('fk.owner_b')), 'person'),
   ('event_invitation_people', 'event_id, profile_id',
     format('%L, %L', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'invitation'),
   ('event_invitation_people', 'event_id, profile_id',

@@ -32,6 +32,7 @@ import {
 } from "@/lib/groups/groupHome";
 import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { loadGroupHomeReads } from "@/lib/groups/groupHomeReads";
+import { getWaitingTeamRequests } from "@/lib/serving/teamRequestReads";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
@@ -101,7 +102,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   const homeReads = readHiddenPeople().then((hiddenPeople) =>
     loadGroupHomeReads(supabase, { ...context, orgId: viewer.org_id, hiddenPeople }),
   );
-  const [reads, spotsRead, formEventIds, removals, nextSupper, chatOn, teamChats] = await Promise.all([
+  const [reads, spotsRead, formEventIds, removals, teamRequests, nextSupper, chatOn, teamChats] = await Promise.all([
     homeReads,
     homeReads.then(({ events }) =>
       getSpotsRead(events ?? [], {
@@ -113,6 +114,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
     ),
     getFormEventIds([group.id]),
     getRemovals(),
+    getWaitingTeamRequests(group.id),
     readHiddenPeople().then((hiddenPeople) =>
       loadNextSupper(supabase, { orgId: viewer.org_id, groupId: group.id, userId: user.id, now, hiddenPeople }),
     ),
@@ -123,7 +125,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
       on && !can(group, "teams") ? getTeamChatsWithoutPage(supabase, viewer.org_id, group.id, user.id) : [],
     ),
   ]);
-  const home = buildGroupHome({ ...reads, formEventIds, removals, spotsRead }, context);
+  const home = buildGroupHome({ ...reads, formEventIds, removals, spotsRead, teamRequests }, context);
   const href = (path: string) => groupPath(group.id, path);
   const coverIds = new Set(home.weekRows?.map((row) => row.coverId));
   // The events read above holds the series of every date in it.
@@ -323,6 +325,7 @@ function NothingYet({ isLeader, href }: { isLeader: boolean; href: (path: string
 
 const TODO_ICONS: Record<TodoRow["kind"], LucideIcon> = {
   join: UserPlus,
+  "team-request": UserPlus,
   serving: HandHeart,
   announcement: Megaphone,
 };

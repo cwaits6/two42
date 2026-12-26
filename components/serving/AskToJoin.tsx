@@ -1,0 +1,82 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { createClient } from "@/lib/supabase/client";
+import { TEAM_REQUEST_COPY, askFailure, cancelFailure } from "@/lib/serving/teamRequests";
+
+interface AskToJoinProps {
+  teamId: string;
+  /** The person's own request waits for an answer. */
+  waiting: boolean;
+}
+
+/**
+ * Ask to join for a person who can ask, then Request sent with Cancel request
+ * until someone answers. The functions it calls decide who may ask.
+ */
+export function AskToJoin({ teamId, waiting }: AskToJoinProps) {
+  const [sent, setSent] = useState(waiting);
+  // A refresh can bring an answer; take it unless a call of this person's own is under way.
+  const [waitingProp, setWaitingProp] = useState(waiting);
+  const [busy, setBusy] = useState(false);
+  if (waiting !== waitingProp) {
+    setWaitingProp(waiting);
+    if (!busy) setSent(waiting);
+  }
+  const router = useRouter();
+  const supabase = createClient();
+
+  async function ask() {
+    setBusy(true);
+    const { error } = await supabase.rpc("team_join_request_ask", { _team_id: teamId });
+    setBusy(false);
+    if (error) toast.error(askFailure(error));
+    else setSent(true);
+    // Also after a refusal: the page may no longer offer the button.
+    router.refresh();
+  }
+
+  async function cancel() {
+    setBusy(true);
+    const { error } = await supabase.rpc("team_join_request_cancel", { _team_id: teamId });
+    setBusy(false);
+    if (error) {
+      toast.error(cancelFailure(error));
+    } else {
+      setSent(false);
+      toast.success(TEAM_REQUEST_COPY.cancelled);
+    }
+    router.refresh();
+  }
+
+  if (sent) {
+    return (
+      <section
+        aria-labelledby="team-request-heading"
+        className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div>
+          <h2 id="team-request-heading" className="text-xl font-bold text-foreground">
+            {TEAM_REQUEST_COPY.sent}
+          </h2>
+          <p className="mt-1 text-base text-muted-foreground">{TEAM_REQUEST_COPY.waiting}</p>
+        </div>
+        <Button variant="outline" size="lg" className="h-12 text-base" disabled={busy} onClick={cancel}>
+          {TEAM_REQUEST_COPY.cancel}
+        </Button>
+      </section>
+    );
+  }
+
+  return (
+    <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-base text-foreground">{TEAM_REQUEST_COPY.invite}</p>
+      <Button size="lg" className="h-12 text-base" disabled={busy} onClick={ask}>
+        {TEAM_REQUEST_COPY.ask}
+      </Button>
+    </div>
+  );
+}
