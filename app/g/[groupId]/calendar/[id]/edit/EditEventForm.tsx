@@ -181,8 +181,14 @@ export function EditEventForm({
   const [spots, setSpots] = useState(() => spotDraftOf(event, timeZone));
   const [loadedLocation] = useState(event.location ?? "");
   const [location, setLocation] = useState(loadedLocation);
-  // Held as loaded, so a save writes only what this form changed.
-  const [loadedGettingThere] = useState(storedGettingThere);
+  // What is stored, so a save writes only what differs from it. A write followed by a failed save of the event
+  // has already changed it, and so has a co-host removed on this form, which a new read then brings.
+  const [loadedGettingThere, setLoadedGettingThere] = useState(storedGettingThere);
+  const [readGettingThere, setReadGettingThere] = useState(storedGettingThere);
+  if (storedGettingThere && storedGettingThere !== readGettingThere) {
+    setReadGettingThere(storedGettingThere);
+    setLoadedGettingThere(storedGettingThere);
+  }
   const [gettingThere, setGettingThere] = useState(() =>
     loadedGettingThere ? draftOf(loadedGettingThere) : NO_GETTING_THERE_DRAFT,
   );
@@ -308,7 +314,10 @@ export function EditEventForm({
       .eq("id", eventRootId(event))
       .eq("group_id", groupId)
       .select("id");
-    if (!error && data.length > 0) return null;
+    if (!error && data.length > 0) {
+      setLoadedGettingThere({ ...loadedGettingThere, ...change });
+      return null;
+    }
     logError("Failed to save how to get to the event", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
     // The contact stopped being a host since the form was read; a new read drops them from the choices.
     if (error?.code === CHECK_VIOLATION) router.refresh();

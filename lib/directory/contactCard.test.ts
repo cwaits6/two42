@@ -51,5 +51,6 @@ describe("personCard", () => {
     expect(card).toContain("item1.X-ABRELATEDNAMES:Harriet Mockingham\r\nitem1.X-ABLabel:_$!<Wife>!$_");
     expect(card).toContain("X-ABRELATEDNAMES:Jack Mockingham");
     expect(card).toContain("NOTE:Added from two42 on Dec 17\\, 2026\\nYoung Couples at Grace Fellowship");
+    expect(card).not.toMatch(/member since/i);
   });
 });

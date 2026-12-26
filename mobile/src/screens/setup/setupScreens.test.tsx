@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
 
+import Gender from "@/app/(member)/setup/gender";
 import Household from "@/app/(member)/setup/household";
 import Work from "@/app/(member)/setup/work";
 import type { OwnProfile, Viewer } from "@/data/types";
@@ -73,6 +74,20 @@ const start = (familyId: string | null, householdName: string | null = null): Se
 const MATCH = { id: "h1", family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" }] };
 
 beforeEach(() => jest.clearAllMocks());
+
+describe("Gender step", () => {
+  it("says how gender shows in the directory, in the step's intro and the notice under it", async () => {
+    await render(
+      <SetupProvider start={start(null)}>
+        <Gender />
+      </SetupProvider>,
+    );
+    expect(
+      screen.getByText("Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter."),
+    ).toBeTruthy();
+    expect(screen.getByText(/Gender shows there only as Son or Daughter, for someone listed as a child in a household\./)).toBeTruthy();
+  });
+});
 
 describe("Household step", () => {
   it("won't continue until a household is found or added", async () => {

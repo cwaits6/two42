@@ -394,3 +394,44 @@ describe("a member without an account in the household", () => {
     expect(document.body.textContent).not.toContain(HELP);
   });
 });
+
+describe("the relationship on a person's row", () => {
+  const rowOf = (name: string) =>
+    [...document.querySelectorAll("p")].find((p) => p.textContent === name)!.nextElementSibling!.textContent;
+  const child = (first_name: string, gender: Profile["gender"], has_login = true) =>
+    ({ id: first_name, first_name, last_name: "Okafor", relationship: "child", gender, has_login }) as Profile & HasLogin;
+
+  it.each([
+    ["male", "Son · You"],
+    ["female", "Daughter · You"],
+    [null, "Child · You"],
+  ] as const)("reads the viewer's own row by their gender: %s gives %s", async (gender, label) => {
+    await mount(FAMILY, [], {}, { ...ME, relationship: "child", gender } as Profile);
+    expect(rowOf("Ada Okafor")).toBe(label);
+  });
+
+  it("keeps Spouse on the viewer's own row, whatever their gender", async () => {
+    await mount(FAMILY, [], {}, { ...ME, relationship: "spouse", gender: "female" } as Profile);
+    expect(rowOf("Ada Okafor")).toBe("Spouse · You");
+  });
+
+  it("names a child who has a profile by gender, with or without an account, and keeps a listed child as Child", async () => {
+    await mount(
+      FAMILY,
+      [child("Owen", "male"), child("Ivy", "female"), child("Robin", null), child("Eli", "male", false), child("Zoe", "female", false)],
+      {},
+      ME,
+      [
+        { id: "l1", first_name: "Nia", last_name: "Okafor", relationship: "child" } as FamilyMember,
+        { id: "l2", first_name: "Lily", last_name: "Okafor", relationship: "child", graduation_year: 2036 } as FamilyMember,
+      ],
+    );
+    expect(rowOf("Owen Okafor")).toBe("Son");
+    expect(rowOf("Ivy Okafor")).toBe("Daughter");
+    expect(rowOf("Robin Okafor")).toBe("Child");
+    expect(rowOf("Eli Okafor")).toBe("Son");
+    expect(rowOf("Zoe Okafor")).toBe("Daughter");
+    expect(rowOf("Nia Okafor")).toBe("Child");
+    expect(rowOf("Lily Okafor")).toBe("Child · 3rd grade");
+  });
+});

@@ -321,11 +321,24 @@ begin
   end if;
   perform 1 from auth.users u where u.id = _member for update;
 
-  insert into public.group_members (org_id, group_id, profile_id, role, joined_at, added_by)
-  select _org, gm.group_id, _account, gm.role, gm.joined_at, gm.added_by
-  from public.group_members gm
-  where gm.org_id = _org and gm.profile_id = _member
-  on conflict on constraint group_members_group_profile_key do nothing;
+  -- A copied membership is not a new join: it takes the member's date, or none.
+  perform pg_catalog.set_config('app.member_since_copy', 'on', true);
+  with added as (
+    insert into public.group_members (org_id, group_id, profile_id, role, joined_at, added_by)
+    select _org, gm.group_id, _account, gm.role, gm.joined_at, gm.added_by
+    from public.group_members gm
+    where gm.org_id = _org and gm.profile_id = _member
+    on conflict on constraint group_members_group_profile_key do nothing
+    returning id, group_id
+  )
+  insert into public.group_member_since
+    (group_member_id, group_id, org_id, since_year, since_month, since_day, origin, changed_by, changed_at)
+  select a.id, a.group_id, _org, s.since_year, s.since_month, s.since_day, s.origin, s.changed_by, s.changed_at
+  from added a
+  join public.group_members mine
+    on mine.org_id = _org and mine.profile_id = _member and mine.group_id = a.group_id
+  join public.group_member_since s on s.group_member_id = mine.id and s.org_id = _org;
+  perform pg_catalog.set_config('app.member_since_copy', '', true);
 
   insert into public.group_member_labels (org_id, group_id, group_member_id, label_id, applied_at, applied_by)
   select _org, l.group_id, theirs.id, l.label_id, l.applied_at, l.applied_by
@@ -482,7 +495,7 @@ end;
 $$;
 
 comment on function public.member_without_account_link_confirm(text, uuid) is
-  'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. An event whose contact on the day was the member keeps the account as its contact where the account is one of its hosts. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+  'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, with the member''s Member since in each group the account was not already in, and the member without an account is deleted. An event whose contact on the day was the member keeps the account as its contact where the account is one of its hosts. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 -- ── Who may call what ───────────────────────────────────────────────────────
 revoke execute on function public.event_contact_is_host(uuid, uuid) from public, anon, authenticated;

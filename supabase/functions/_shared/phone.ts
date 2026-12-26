@@ -1,5 +1,7 @@
-// normalizePhone() from lib/sanitize.ts for the edge functions, over the same
-// libphonenumber-js release as package-lock.json; bump both together.
+// normalizePhone() from lib/sanitize.ts for the edge functions, over the
+// libphonenumber-js release package-lock.json resolves: the version below
+// follows it, and the Edge function unit tests job fails while they differ.
+// On a Renovate pull request CI moves this line and deno.lock.
 // tests/phone_test.ts and lib/sanitize.phone-parity.test.ts hold both to
 // phone-fixtures.ts, so a copied number is the one a member's save would store.
 import { parsePhoneNumberFromString } from "npm:libphonenumber-js@1.13.19";

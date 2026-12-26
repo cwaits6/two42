@@ -401,6 +401,16 @@ describe("the Starting now panel", () => {
 });
 
 describe("This week", () => {
+  it("lists an event set to every 2 weeks in a week it has a date, and not in a week it skips", () => {
+    const fortnight = event({ ...SUNDAYS, start_time: "2026-10-25T13:30:00Z", recurrence_interval: 2 });
+    const rowsAt = (now: string) => buildGroupHome(reads({ events: [fortnight] }), ctx({ now: new Date(now) })).weekRows ?? [];
+    expect(rowsAt("2026-11-03T14:00:00Z")).toHaveLength(1);
+    expect(rowsAt("2026-11-10T14:00:00Z")).toHaveLength(0);
+    expect(rowsAt("2026-11-17T14:00:00Z")).toHaveLength(1);
+    const weekly = event({ ...SUNDAYS, start_time: "2026-10-25T13:30:00Z" });
+    expect(buildGroupHome(reads({ events: [weekly] }), ctx({ now: new Date("2026-11-10T14:00:00Z") })).weekRows ?? []).toHaveLength(1);
+  });
+
   it("keeps every daily and weekly event quiet, at any interval, with no place or replies", () => {
     for (const [frequency, interval] of [
       ["daily", 1],

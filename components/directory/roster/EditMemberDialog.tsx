@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -28,6 +28,18 @@ import {
   type WithoutAccountErrors,
 } from "@/components/directory/roster/MemberWithoutAccountFields";
 import type { RosterLabel } from "@/components/directory/useGroupRoster";
+import { MemberSinceFields } from "@/components/profile/MemberSinceFields";
+import {
+  leaderHelp,
+  MEMBER_SINCE_LABEL,
+  memberSinceErrors,
+  memberSinceParts,
+  memberSinceValue,
+  sameMemberSince,
+  type MemberSince,
+  type MemberSinceErrors,
+  type MemberSinceParts,
+} from "@/lib/directory/memberSince";
 import type { GroupRole } from "@/lib/groups/active";
 
 const ROLE_OPTIONS: { value: GroupRole; label: string }[] = [
@@ -41,7 +53,18 @@ export interface EditMemberChanges {
   removeLabelIds: string[];
   /** Set only for a member without an account, and only when a value changed. */
   details?: WithoutAccountDraft;
+  /** Set only when the date changed; null clears it. */
+  memberSince?: MemberSince | null;
 }
+
+/** What a save was refused for: the name, email and phone fields, and the Member since fields. */
+export type EditMemberErrors = WithoutAccountErrors & {
+  memberSince?: MemberSinceErrors;
+  /** The date was not written and no field is to blame; the form keeps it as a change still to save. */
+  memberSinceUnsaved?: true;
+};
+
+const SINCE_PREFIX = "edit-member-since-";
 
 interface EditMemberDialogProps {
   open: boolean;
@@ -72,8 +95,22 @@ interface EditMemberDialogProps {
   onLink?: () => void;
   /** Why the viewer cannot invite or link this member, shown in place of those actions. */
   accountActionsBlocked?: string;
-  /** Resolves to messages for the name, email and phone fields when those were refused. */
-  onSave: (changes: EditMemberChanges) => Promise<WithoutAccountErrors | null | void>;
+  /**
+   * The person's Member since in this group, for a leader of it. Absent for
+   * anyone else, and for a person who hides their details: the field is left
+   * out and a save does not touch the date.
+   */
+  memberSince?: {
+    value: MemberSince | null;
+    /** Who set or cleared it last, or that two42 filled it in; null for no line. */
+    status: string | null;
+    /** The church's calendar day, "YYYY-MM-DD". */
+    today: string;
+    /** Whether `value` is what the group holds now. The field waits for "ready", so a date not read yet is never shown as no date. */
+    load: "loading" | "ready" | "failed";
+  };
+  /** Resolves to messages for the fields a save was refused for. */
+  onSave: (changes: EditMemberChanges) => Promise<EditMemberErrors | null | void>;
 }
 
 export function EditMemberDialog({
@@ -92,6 +129,7 @@ export function EditMemberDialog({
   onInvite,
   onLink,
   accountActionsBlocked,
+  memberSince,
   onSave,
 }: EditMemberDialogProps) {
   // Mounted fresh per person (keyed by the caller), so the draft starts
@@ -103,6 +141,18 @@ export function EditMemberDialog({
   // on a label leaves this open, and a retry must compare against what it wrote.
   const [savedDetails, setSavedDetails] = useState<WithoutAccountDraft | undefined>(withoutAccount);
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
+  const [sinceParts, setSinceParts] = useState<MemberSinceParts>(() => memberSinceParts(memberSince?.value ?? null));
+  // What the database holds now, for the same reason as the details above.
+  const [savedSince, setSavedSince] = useState<MemberSince | null>(memberSince?.value ?? null);
+  // The draft starts from the date once it has been read, and only once: a later reload must not replace what was typed.
+  const [sinceSeeded, setSinceSeeded] = useState(memberSince?.load === "ready");
+  if (memberSince?.load === "ready" && !sinceSeeded) {
+    setSinceSeeded(true);
+    setSinceParts(memberSinceParts(memberSince.value));
+    setSavedSince(memberSince.value);
+  }
+  const sinceEditable = memberSince !== undefined && sinceSeeded;
+  const [sinceErrors, setSinceErrors] = useState<MemberSinceErrors>({});
   const [saving, setSaving] = useState(false);
   const focusFirstInvalid = useFocusFirstInvalid("edit-without-account");
 
@@ -115,6 +165,23 @@ export function EditMemberDialog({
     });
   }
 
+  // An object, so the same field refocuses on a second refusal. Focus waits for
+  // the render that enables the field again and ties the message to it.
+  const [sinceFocus, setSinceFocus] = useState<{ field: keyof MemberSinceParts } | null>(null);
+  useEffect(() => {
+    if (sinceFocus) document.getElementById(`${SINCE_PREFIX}${sinceFocus.field}`)?.focus();
+  }, [sinceFocus]);
+  function focusSince(found: MemberSinceErrors) {
+    const field = (Object.keys(found) as (keyof MemberSinceParts)[])[0];
+    if (field) setSinceFocus({ field });
+  }
+
+  const sinceTyped = memberSince !== undefined && sinceEditable && Object.keys(memberSinceErrors(sinceParts, memberSince.today)).length === 0
+    ? memberSinceValue(sinceParts)
+    : undefined;
+  const sinceUnsaved =
+    sinceEditable && (sinceTyped === undefined || !sameMemberSince(sinceTyped, savedSince));
+
   // Invite and Link start from what is saved, so they wait for any change here
   // to be saved or cancelled rather than drop it.
   const unsaved =
@@ -123,6 +190,7 @@ export function EditMemberDialog({
       (Object.keys(details) as (keyof WithoutAccountDraft)[]).some(
         (field) => details[field].trim() !== savedDetails[field].trim(),
       )) ||
+    sinceUnsaved ||
     draftLabels.size !== appliedLabelIds.size ||
     [...draftLabels].some((id) => !appliedLabelIds.has(id));
 
@@ -135,6 +203,17 @@ export function EditMemberDialog({
         return;
       }
     }
+    let sinceChange: MemberSince | null | undefined;
+    if (memberSince && sinceEditable) {
+      const found = memberSinceErrors(sinceParts, memberSince.today);
+      setSinceErrors(found);
+      if (Object.keys(found).length > 0) {
+        focusSince(found);
+        return;
+      }
+      const next = memberSinceValue(sinceParts);
+      if (!sameMemberSince(next, savedSince)) sinceChange = next;
+    }
     const detailsChanged =
       details !== undefined &&
       savedDetails !== undefined &&
@@ -142,23 +221,35 @@ export function EditMemberDialog({
         (field) => details[field].trim() !== savedDetails[field].trim(),
       );
     setSaving(true);
-    let refused: WithoutAccountErrors | null | void;
+    let refused: EditMemberErrors | null | void;
     try {
       refused = await onSave({
         role: draftRole,
         addLabelIds: [...draftLabels].filter((id) => !appliedLabelIds.has(id)),
         removeLabelIds: [...appliedLabelIds].filter((id) => !draftLabels.has(id)),
         details: detailsChanged ? details : undefined,
+        memberSince: sinceChange,
       });
     } finally {
       setSaving(false);
     }
     if (refused) {
-      setErrors(refused);
-      focusFirstInvalid(refused);
+      const { memberSince: sinceRefused, memberSinceUnsaved, ...fields } = refused;
+      setErrors(fields);
+      // The details are written before the date, so a date that was refused or failed means they were saved.
+      if (sinceRefused) {
+        if (detailsChanged) setSavedDetails(details);
+        setSinceErrors(sinceRefused);
+        focusSince(sinceRefused);
+      } else if (memberSinceUnsaved) {
+        if (detailsChanged) setSavedDetails(details);
+      } else {
+        focusFirstInvalid(fields);
+      }
       return;
     }
     if (detailsChanged) setSavedDetails(details);
+    if (sinceChange !== undefined) setSavedSince(sinceChange);
   }
 
   return (
@@ -249,6 +340,34 @@ export function EditMemberDialog({
                 </p>
               )}
             </div>
+          )}
+
+          {memberSince && (
+            <fieldset className="space-y-2">
+              <legend className="mb-2 text-base font-medium">{MEMBER_SINCE_LABEL}</legend>
+              {sinceEditable ? (
+                <>
+                  <MemberSinceFields
+                    idPrefix={SINCE_PREFIX}
+                    parts={sinceParts}
+                    errors={sinceErrors}
+                    disabled={saving}
+                    onChange={(next) => {
+                      setSinceParts(next);
+                      setSinceErrors({});
+                    }}
+                  />
+                  <p className="text-base text-muted-foreground">{leaderHelp(groupName)}</p>
+                  {memberSince.status && <p className="text-base text-muted-foreground">{memberSince.status}</p>}
+                </>
+              ) : memberSince.load === "failed" ? (
+                <p role="alert" className="text-base text-destructive">
+                  Couldn&apos;t load Member since. Close this and try again.
+                </p>
+              ) : (
+                <p className="text-base text-muted-foreground">Loading…</p>
+              )}
+            </fieldset>
           )}
 
           {labels.length > 0 && (

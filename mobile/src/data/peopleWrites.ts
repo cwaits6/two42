@@ -10,6 +10,7 @@ import { reviewErrorMessage } from "@/shared/joining";
 import { labelFormErrors } from "@/shared/labelForm";
 import { DUPLICATE_NAME, UNIQUE_VIOLATION } from "@/shared/labelsCopy";
 import { LAST_LEADER, LAST_LEADER_MESSAGE } from "@/shared/lastLeader";
+import { memberSinceRefusal, type MemberSince } from "@/shared/memberSince";
 import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
 import { normalizePhone } from "@/shared/sanitize";
 import type { AddMemberWithoutAccountResponse } from "@/shared/withoutAccountResponse";
@@ -23,6 +24,7 @@ import type {
   LabelSaved,
   LabelsSet,
   MemberRole,
+  MemberSinceSaved,
   NewPersonReviewed,
   ReviewResult,
   WithoutAccountAdded,
@@ -350,3 +352,28 @@ export async function removeGroupMember(client: SupabaseClient, viewer: Viewer, 
   return { ok: true };
 }
 
+
+const NOT_ALLOWED = "42501";
+
+/** Through member_since_save(), which decides who may set whose date and checks it again. */
+export async function saveMemberSince(
+  client: SupabaseClient,
+  groupId: string,
+  profileId: string,
+  date: MemberSince | null,
+): Promise<MemberSinceSaved> {
+  const { error } = await client.rpc("member_since_save", {
+    _group_id: groupId,
+    _profile_id: profileId,
+    _year: date?.year ?? null,
+    _month: date?.month ?? null,
+    _day: date?.day ?? null,
+  });
+  if (!error) return { ok: true };
+  const errors = memberSinceRefusal(error.code);
+  if (errors) return { ok: false, message: Object.values(errors)[0] ?? "", errors };
+  if (error.code !== NOT_ALLOWED) {
+    logError("Member since save failed", error, { route: "/g/[groupId]/directory", step: "member_since_save" });
+  }
+  return refused("Couldn't save Member since. Try again.");
+}

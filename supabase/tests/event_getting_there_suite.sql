@@ -315,6 +315,17 @@ select throws_ok(format(
     'insert into public.events (org_id, group_id, title, start_time, created_by, contact_profile_id) values (%L, %L, ''New'', now(), %L, %L)',
     pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('mia'), pg_temp.fx('ned')), '23514', null, 'and on a new event');
 
+-- A pending person is offered in no host place.
+update public.group_members set role = 'leader' where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('pend');
+insert into public.event_hosts (org_id, group_id, event_id, profile_id)
+  values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('on_tomorrow'), pg_temp.fx('pendhost'));
+select is(pg_temp.choices('cole', 'on_tomorrow'), 'cole,hidden,lead,lead2,manager,mia,nophone,samlead,teamer',
+  'a pending leader and a pending co-host are not offered');
+select is(pg_temp.try('cole', pg_temp.set_contact('on_tomorrow', who)), '23514', format('and %s, pending, is refused', who))
+from unnest(array['pend', 'pendhost']) who;
+update public.group_members set role = 'member' where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('pend');
+delete from public.event_hosts where event_id = pg_temp.fx('on_tomorrow') and profile_id = pg_temp.fx('pendhost');
+
 update public.events set show_maker_as_host = false where id = pg_temp.fx('no_end');
 select ok(pg_temp.choices('cole', 'no_end') like '%mia%', 'a maker who does not show as a host is still offered');
 select is(pg_temp.try('cole', pg_temp.set_contact('no_end', 'mia')), 'rows:1', 'and can be chosen');
@@ -401,6 +412,10 @@ select is(pg_temp.read('ned', format('select public.event_contact_phone(%L, %L)'
 update public.organizations set timezone = 'America/New_York' where id = pg_temp.fx('org');
 
 -- ── Repeating events ────────────────────────────────────────────────────────
+-- An answer counts for its own date only: Going last week says nothing of today.
+insert into public.rsvps (org_id, event_id, user_id, status, occurrence_date)
+select pg_temp.fx('org'), pg_temp.fx('weekly'), pg_temp.fx(p), 'yes', pg_temp.today() - 7
+from unnest(array['ned', 'cant']) p;
 select is(pg_temp.phone(who, 'weekly', days), want, format('weekly, %s, %s day(s) from today: %s', who, days, want))
 from (values
   ('going', 0, '555-0100'),
@@ -408,7 +423,9 @@ from (values
   ('every', 0, '555-0100'),
   -- The date's own answer counts before the one for every date.
   ('cant', 0, 'none'),
-  ('noans', 0, 'none'), ('ned', 0, 'none'),
+  ('noans', 0, 'none'),
+  -- Going on another date, and no answer or Can't go today.
+  ('ned', 0, 'none'),
   ('every', 7, 'none'), ('every', -7, 'none'), ('every', 1, 'none')
 ) v(who, days, want);
 select is(pg_temp.phone('every', 'weekly_limited'), 'none', 'with a limit, only the date''s own answer counts');
@@ -418,6 +435,12 @@ select is(pg_temp.read('ned', format('select public.event_contact_phone(%L, %L)'
   '555-0100', 'asked by the date''s own row, the whole event''s contact answers');
 select is(pg_temp.phone('ned', 'weekly_moved', days), want, format('a date moved to tomorrow, %s day(s) from its own day: %s', days, want))
 from (values (0, 'none')) v(days, want);
+-- Yesterday's date of an hour-long weekly event, saved on its own to run past midnight.
+select pg_temp.event('weekly_late', pg_temp.at(-8, '12:00'), pg_temp.at(-8, '13:00'), false, true);
+insert into public.events (org_id, group_id, title, start_time, end_time, created_by, series_id, series_occurrence_date, is_rsvp_enabled)
+  values (pg_temp.fx('org'), pg_temp.fx('g'), 'Late', pg_temp.at(-1, '22:00'), pg_temp.at(0, '01:00'), pg_temp.fx('mia'),
+          pg_temp.fx('weekly_late'), pg_temp.at(-1, '12:00'), false);
+select is(pg_temp.phone('ned', 'weekly_late', -1), '555-0100', 'a date saved on its own ends on the day its own end says');
 
 -- ── Cancelled ───────────────────────────────────────────────────────────────
 select is(pg_temp.phone('going', 'cancelled_on'), 'none', 'a cancelled event gives a Going answer no number');
@@ -457,6 +480,11 @@ update public.events set contact_profile_id = pg_temp.fx('manager') where id = p
 insert into public.event_hosts (org_id, group_id, event_id, profile_id)
   values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('off_tomorrow'), pg_temp.fx('manager'));
 update public.events set contact_profile_id = pg_temp.fx('manager') where id = pg_temp.fx('off_tomorrow');
+insert into public.event_hosts (org_id, group_id, event_id, profile_id)
+  values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('off_yesterday'), pg_temp.fx('manager'));
+update public.events set contact_profile_id = pg_temp.fx('manager') where id = pg_temp.fx('off_yesterday');
+delete from public.event_hosts where event_id = pg_temp.fx('off_yesterday') and profile_id = pg_temp.fx('manager');
+select is(pg_temp.contact('off_yesterday'), 'manager', 'a co-host who is removed stays the contact while they host another way');
 delete from public.group_member_permissions where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('manager');
 select is(pg_temp.contact('on'), 'none', 'someone whose Manage calendar is taken away is no longer the contact');
 select is(pg_temp.contact('off_tomorrow'), 'manager', 'unless they co-host the event');
@@ -491,6 +519,19 @@ update public.events set contact_profile_id = pg_temp.fx('lead') where id = pg_t
 select lives_ok(format('select public.delete_person(%L, %L)', pg_temp.fx('lead'), pg_temp.fx('org')), 'the contact deletes their account');
 select is(pg_temp.contact('on'), 'none', 'and the event has no contact');
 
+-- Leaving the group with no co-host place to lose: a leader, then the maker.
+update public.group_members set role = 'leader' where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('ned');
+update public.events set contact_profile_id = pg_temp.fx('ned') where id = pg_temp.fx('no_end');
+delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('ned');
+select is(pg_temp.contact('no_end'), 'none', 'a leader who leaves the group is no longer the contact');
+update public.events set contact_profile_id = pg_temp.fx('mia') where id = pg_temp.fx('no_end');
+delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('mia');
+select is(pg_temp.contact('no_end'), 'none', 'nor is the maker who leaves it');
+
+update public.events set contact_profile_id = pg_temp.fx('mia') where id = pg_temp.fx('away');
+update public.events set group_id = pg_temp.fx('g2') where id = pg_temp.fx('away');
+select is(pg_temp.contact('away'), 'none', 'an event moved to a group its contact hosts nothing in has no contact');
+update public.events set group_id = pg_temp.fx('g3') where id = pg_temp.fx('away');
 update public.events set contact_profile_id = pg_temp.fx('mia') where id = pg_temp.fx('away');
 select lives_ok(format('delete from public.groups where id = %L', pg_temp.fx('g3')), 'a group whose event has a contact is still deleted');
 

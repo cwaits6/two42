@@ -591,8 +591,8 @@ and kept up to date.
   `supabase/functions/_shared/`, and `lib/` re-exports it
   (`allowImportingTsExtensions` lets `lib/` import modules that import each
   other with `.ts`). The phone normalizer can't be shared as code, so
-  `_shared/phone.ts` uses the same libphonenumber-js release, and both are held
-  to `_shared/phone-fixtures.ts`. A key sealed by the app is opened in both
+  `_shared/phone.ts` uses the same libphonenumber-js release (CI fails while
+  the two differ), and both are held to `_shared/phone-fixtures.ts`. A key sealed by the app is opened in both
   runtimes' tests (`_shared/records-crypto-vector.ts`).
 
 ### What is read

@@ -299,6 +299,12 @@ select is(pg_temp.moves('clocks', '1 day') || pg_temp.on_days('clocks'), '110-26
 select is((select string_agg(to_char(f.starts_at at time zone 'America/New_York', 'HH24:MI'), ' ' order by d) from unnest(array['2031-10-26', '2031-11-02', '2031-11-09']::date[]) d cross join lateral public.event_date_facts(pg_temp.id('clocks'), d) f where f.is_held), '23:30 23:30 23:30', 'and each is a date of the event at its time');
 select pg_temp.answer('sol', 'yes', 'fortnight', '2031-11-03'::date), pg_temp.answer('sid', 'yes', 'fortnight', '2031-11-17'::date);
 select is(pg_temp.moves('fortnight', '7 days') || pg_temp.on_days('fortnight'), '111-10 sol, 11-24 sid', 'every other week moves to the weeks between');
+select is(pg_temp.moves('fortnight', '2 hours') || pg_temp.on_days('fortnight'), '111-10 sol, 11-24 sid', 'a new time for every date leaves each answer on its date');
+select is((select recurrence_interval from public.events where id = pg_temp.id('fortnight')), 2, 'and the event at every 2 weeks');
+select is((select string_agg(to_char(d, 'MM-DD'), ' ' order by d) from generate_series('2031-10-27'::timestamp, '2031-12-08', '1 day') d where public.event_falls_on(pg_temp.id('fortnight'), d::date)),
+  '10-27 11-10 11-24 12-08', 'on every other week from its new first date');
+select is((select string_agg(to_char(f.starts_at at time zone 'America/New_York', 'HH24:MI'), ' ' order by d) from unnest(array['2031-10-27', '2031-11-10']::date[]) d cross join lateral public.event_date_facts(pg_temp.id('fortnight'), d) f where f.is_held),
+  '12:00 12:00', 'at the new time on both sides of the clock change');
 select pg_temp.answer('sol', 'yes', 'yearly', '2033-02-28'::date);
 select is(pg_temp.moves('yearly', '1 day') || pg_temp.on_days('yearly'), '103-01 sol', 'a yearly event');
 

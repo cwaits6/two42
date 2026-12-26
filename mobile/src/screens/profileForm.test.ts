@@ -1,6 +1,6 @@
 import type { OwnProfile } from "@/data/types";
 
-import { profileForm, profileLocks, profileUpdate, withoutErrorsFor } from "./profileForm";
+import { memberSinceChanges, memberSinceDraft, profileForm, profileLocks, profileUpdate, withoutErrorsFor } from "./profileForm";
 
 const profile: OwnProfile = {
   id: "a0000000-0000-0000-0000-000000000111",
@@ -171,6 +171,47 @@ describe("withoutErrorsFor", () => {
     expect(withoutErrorsFor(errors, ["birth_month", "birth_day", "birth_year"])).toEqual({
       first_name: "Enter a first name.",
       phone_mobile: "Enter a valid phone number.",
+    });
+  });
+});
+
+describe("the member's own Member since", () => {
+  const groups = [
+    { groupId: "g1", name: "Group A" },
+    { groupId: "g2", name: "Group B" },
+  ];
+  const saved = { g1: { year: 2015, month: 9, day: null }, g2: null };
+  const today = "2026-12-25";
+  const draft = () => memberSinceDraft({ groups, saved, today });
+
+  it("starts each group from its saved date, blank where there is none", () => {
+    expect(draft()).toEqual({ g1: { month: "9", day: "", year: "2015" }, g2: { month: "", day: "", year: "" } });
+  });
+
+  it("changes nothing when nothing was edited", () => {
+    expect(memberSinceChanges(groups, draft(), saved, today)).toEqual({ changes: [] });
+  });
+
+  it("sends only the groups whose date differs: one cleared, one set with a day", () => {
+    const edited = { g1: { month: "", day: "", year: "" }, g2: { month: "2", day: "29", year: "2024" } };
+    expect(memberSinceChanges(groups, edited, saved, today)).toEqual({
+      changes: [
+        { groupId: "g1", date: null },
+        { groupId: "g2", date: { year: 2024, month: 2, day: 29 } },
+      ],
+    });
+  });
+
+  it("holds back every change while one group's date is wrong", () => {
+    const edited = { g1: { month: "", day: "", year: "" }, g2: { month: "1", day: "", year: "2027" } };
+    expect(memberSinceChanges(groups, edited, saved, today)).toEqual({
+      errors: { g2: { year: "Enter a date that isn't in the future." } },
+    });
+    expect(memberSinceChanges(groups, { ...edited, g2: { month: "", day: "3", year: "" } }, saved, today)).toEqual({
+      errors: { g2: { month: "Choose a month and enter a year." } },
+    });
+    expect(memberSinceChanges(groups, { ...edited, g2: { month: "2", day: "30", year: "2024" } }, saved, today)).toEqual({
+      errors: { g2: { day: "Enter a day that is in that month." } },
     });
   });
 });

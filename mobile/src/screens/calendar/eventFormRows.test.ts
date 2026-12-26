@@ -124,6 +124,19 @@ describe("Add event's checks", () => {
   it("leaves the repeat fields alone when the event doesn't repeat", () => {
     expect(newEventErrors(form({ endMode: "count", count: "1" }), ZONE)).toEqual({});
   });
+
+  it("starts Every at 1", () => {
+    expect(form().every).toBe("1");
+  });
+
+  it.each(["", "0", "13", "1.5"])("refuses %j in Every on an event that repeats, and not on one that doesn't", (every) => {
+    expect(newEventErrors(form({ repeats: true, every }), ZONE)).toEqual({ recurrence_interval: "Enter a number from 1 to 12." });
+    expect(newEventErrors(form({ repeats: false, every }), ZONE)).toEqual({});
+  });
+
+  it.each(["1", "2", "12"])("takes %j in Every", (every) => {
+    expect(newEventErrors(form({ repeats: true, every }), ZONE)).toEqual({});
+  });
 });
 
 describe("the row Add event inserts", () => {
@@ -173,6 +186,13 @@ describe("the row Add event inserts", () => {
     expect(count).toMatchObject({ recurrence_frequency: "weekly", recurrence_end_mode: "count", recurrence_count: 6, recurrence_until: null });
     const until = newEventRow(form({ repeats: true, endMode: "until", until: "2027-06-01T09:00" }), "g1", ZONE);
     expect(until).toMatchObject({ recurrence_end_mode: "until", recurrence_count: null, recurrence_until: "2027-06-01T14:00:00.000Z" });
+  });
+
+  it("carries the number in Every, and 1 for an event that doesn't repeat whatever the field holds", () => {
+    expect(newEventRow(form({ repeats: true, every: "2" }), "g1", ZONE).recurrence_interval).toBe(2);
+    expect(newEventRow(form({ repeats: true }), "g1", ZONE).recurrence_interval).toBe(1);
+    expect(newEventRow(form({ repeats: false, every: "2" }), "g1", ZONE).recurrence_interval).toBe(1);
+    expect(newEventRow(form({ repeats: false, every: "13" }), "g1", ZONE)).toMatchObject({ recurrence_frequency: null, recurrence_interval: 1 });
   });
 
   it("saves the event's own calendar choice", () => {
@@ -276,6 +296,28 @@ describe("Edit event", () => {
     expect("reminder_days_before" in update).toBe(false);
     expect("meeting_url" in update).toBe(false);
     expect("meeting_lead_minutes" in update).toBe(false);
+  });
+
+  it("fills Every from the stored row, and saves no number with every date or with one date", () => {
+    const everyOther = { ...series, recurrence_interval: 2 };
+    const loaded = loadedTimes(everyOther, null, ZONE);
+    const values = editEventValues(everyOther, loaded, null, ZONE);
+    expect(values.every).toBe("2");
+    const moved = eventUpdate(everyOther, { ...values, start: "2027-03-03T18:00" }, loaded, ZONE, false);
+    expect(moved.start_time).toBe("2027-03-04T00:00:00.000Z");
+    expect(moved).not.toHaveProperty("recurrence_interval");
+    expect(moved).not.toHaveProperty("recurrence_frequency");
+    const forDate = loadedTimes(everyOther, occurrence, ZONE);
+    const one = dateOnlyUpdate(everyOther, occurrence, { ...editEventValues(everyOther, forDate, null, ZONE), title: "Study at the park" }, ZONE);
+    expect(one).not.toHaveProperty("recurrence_interval");
+  });
+
+  it("doesn't check a stored number above 12 when the event is edited", () => {
+    const stored = { ...series, recurrence_interval: 26 };
+    const loaded = loadedTimes(stored, null, ZONE);
+    const values = editEventValues(stored, loaded, null, ZONE);
+    expect(values.every).toBe("26");
+    expect(editEventErrors(values, { event: stored, loaded, zone: ZONE, seriesStart: null })).toEqual({});
   });
 
   it("saves this date only with what the leader changed of its time and place", () => {

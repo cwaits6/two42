@@ -1,6 +1,6 @@
 import type { DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, GroupMembership } from "@/data/types";
 
-import { scopeChoice, scopedDirectory } from "./scopedDirectory";
+import { directoryOpenPath, paneDates, scopeChoice, scopedDirectory } from "./scopedDirectory";
 
 const group = (groupId: string, name: string): GroupMembership => ({ groupId, name, isLeader: false, permissions: [], color: "#B85C38" });
 const A = group("a", "Group A");
@@ -72,5 +72,51 @@ describe("scopedDirectory", () => {
     const { people, households } = scopedDirectory(directory, { kind: "org" }, ["a", "b"]);
     expect(ids(people)).toEqual(["in-a", "in-b", "elsewhere"]);
     expect(ids(households)).toEqual(["ha", "hb", "hx"]);
+  });
+});
+
+describe("directoryOpenPath", () => {
+  const oneGroup = { pageGroupId: "a", membersView: false, scopedGroupId: "b", churchWide: false };
+  const allMine = { pageGroupId: "a", membersView: false, scopedGroupId: null, churchWide: false };
+  const everyone = { ...allMine, churchWide: true };
+
+  it("carries the one group shown as the scope, so the person's dates in it show", () => {
+    expect(directoryOpenPath("person:p1", oneGroup)).toBe("/g/a/directory/person/p1?from=b&scope=b");
+    expect(directoryOpenPath("person:p1", { ...oneGroup, membersView: true })).toBe("/g/a/directory/person/p1?group=b&scope=b");
+    expect(directoryOpenPath("household:h1", oneGroup)).toBe("/g/a/directory/household/h1?from=b&scope=b");
+  });
+
+  it.each([
+    ["person:p1", allMine, "/g/a/directory/person/p1"],
+    ["person:p1", { ...allMine, membersView: true }, "/g/a/directory/person/p1"],
+    ["household:h1", allMine, "/g/a/directory/household/h1"],
+    ["person:p1", everyone, "/g/a/directory/person/p1?churchWide=1"],
+    ["household:h1", everyone, "/g/a/directory/household/h1?churchWide=1"],
+  ])("carries no scope for %s outside a one-group directory", (key, at, path) => {
+    expect(directoryOpenPath(key, at)).toBe(path);
+  });
+
+  it("carries the scope from a roster on Groups only when its group is the one shown", () => {
+    expect(directoryOpenPath("person:p1:c", oneGroup)).toBe("/g/a/directory/person/p1?from=c");
+    expect(directoryOpenPath("person:p1:b", { ...oneGroup, membersView: true })).toBe("/g/a/directory/person/p1?from=b&scope=b");
+    expect(directoryOpenPath("person:p1:b", allMine)).toBe("/g/a/directory/person/p1?from=b");
+  });
+
+  it("opens a roster by its own path", () => {
+    expect(directoryOpenPath("roster:c", oneGroup)).toBe("/g/a/directory/roster/c");
+  });
+});
+
+describe("paneDates", () => {
+  const dates = { p1: { since: { year: 2015, month: 9, day: null }, origin: null, changedBy: null, joined: null } };
+
+  it("shows the person's dates in the group the directory is on", () => {
+    expect(paneDates(dates, "p1", undefined, "b")).toBe(dates.p1);
+    expect(paneDates(dates, "p2", undefined, "b")).toBeUndefined();
+  });
+
+  it("shows them from a roster on Groups only when its group is the one shown", () => {
+    expect(paneDates(dates, "p1", "b", "b")).toBe(dates.p1);
+    expect(paneDates(dates, "p1", "c", "b")).toBeUndefined();
   });
 });

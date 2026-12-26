@@ -431,6 +431,17 @@ describe("EditEventForm on every date of a repeating event", () => {
     expect(section!.coHosts).toEqual([{ id: "u3" }]);
   });
 
+  it("leaves how the event repeats alone when the time is changed on an event set to every 2 weeks", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container, submit } = await mount({ ...series, recurrence_interval: 2 } as Event);
+    await act(async () => type(container.querySelector<HTMLInputElement>("#start_time")!, "2027-03-17T18:00"));
+    await submit();
+    const row = update.mock.calls[0][0] as Record<string, unknown>;
+    expect(row).toMatchObject({ start_time: "2027-03-04T00:00:00.000Z" });
+    expect(row).not.toHaveProperty("recurrence_interval");
+    expect(row).not.toHaveProperty("recurrence_frequency");
+  });
+
   it("writes no time when only the title is changed", async () => {
     search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
     const { submit } = await mount(series);
@@ -1293,6 +1304,34 @@ describe("EditEventForm getting there", () => {
     expect(update).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("writes a value put back after the event's own save failed", async () => {
+    there = { ...NO_THERE, parking: "Lot A" };
+    const { container, submit } = await mount();
+    await write(container, "parking", "Lot B");
+    update.mockImplementation((row: object) => {
+      landed = "parking" in row ? [{ id: "e1" }] : [];
+    });
+    await submit();
+    expect(update.mock.calls.map(([row]) => row)).toEqual([{ parking: "Lot B" }, expect.anything()]);
+    expect(replace).not.toHaveBeenCalled();
+    update.mockReset();
+    landed = [{ id: "e1" }];
+    await write(container, "parking", "Lot A");
+    await submit();
+    expect(update.mock.calls[0][0]).toEqual({ parking: "Lot A" });
+    expect(replace).toHaveBeenCalledOnce();
+  });
+
+  it("writes the contact the form shows when a new read finds the event lost it", async () => {
+    there = { ...NO_THERE, contact_profile_id: "u1" };
+    const { container, submit, render } = await mount();
+    there = { ...NO_THERE };
+    await render([]);
+    expect(pressed(container)).toContain("Ruth Bell");
+    await submit();
+    expect(update.mock.calls[0][0]).toEqual({ contact_profile_id: "u1" });
   });
 
   describe("on a repeating event", () => {

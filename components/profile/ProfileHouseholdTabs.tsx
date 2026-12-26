@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { MyProfileView } from "@/components/profile/MyProfileView";
+import type { OwnMemberSince } from "@/components/profile/ProfileForm";
 import { HouseholdClient } from "@/components/household/HouseholdClient";
 import { HOUSEHOLD_TAB } from "@/lib/profileTabs";
 import type { HasLogin, HouseholdSummary } from "@/lib/household";
@@ -25,6 +26,8 @@ interface ProfileHouseholdTabsProps {
   householdDetailRecords?: ProfileRecords | null;
   /** Children the church's records suggest to the household's primary and spouse. */
   suggestedChildren?: SuggestedChild[];
+  /** The member's own Member since in each of their groups, for the Me tab alone. */
+  memberSince?: OwnMemberSince;
 }
 
 function ProfileHouseholdTabsInner({
@@ -37,6 +40,7 @@ function ProfileHouseholdTabsInner({
   householdRecords = {},
   householdDetailRecords = null,
   suggestedChildren = [],
+  memberSince,
 }: ProfileHouseholdTabsProps) {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<string>(
@@ -68,7 +72,7 @@ function ProfileHouseholdTabsInner({
 
   // Without a family there is no household to manage — just the self-edit view.
   if (!family) {
-    return <MyProfileView profile={profile} family={null} records={records} />;
+    return <MyProfileView profile={profile} family={null} records={records} memberSince={memberSince} />;
   }
 
   return (
@@ -83,7 +87,7 @@ function ProfileHouseholdTabsInner({
       </TabsList>
 
       <TabsContent value="me">
-        <MyProfileView profile={profile} family={family} records={records} />
+        <MyProfileView profile={profile} family={family} records={records} memberSince={memberSince} />
       </TabsContent>
       <TabsContent value={HOUSEHOLD_TAB}>
         {/* Keyed so another household remounts the form instead of saving its old values there. */}

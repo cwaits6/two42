@@ -78,6 +78,37 @@ beforeEach(() => {
   jest.mocked(backend.checkTell).mockResolvedValue("ask");
 });
 
+describe("how an event repeats", () => {
+  const shown = (fields: Partial<Event>) => readEvent.mockResolvedValue({ ...detail(null), event: { ...event, ...fields } as Event });
+
+  it.each([
+    ["weekly", 1, "Repeats weekly"],
+    ["weekly", 2, "Repeats every 2 weeks"],
+    ["monthly", 3, "Repeats every 3 months"],
+    ["weekly", 26, "Repeats every 26 weeks"],
+    ["weekly", 0, "Repeats weekly"],
+  ] as const)("reads %s at %i as %j, under the time", async (recurrence_frequency, recurrence_interval, label) => {
+    shown({ recurrence_frequency, recurrence_interval });
+    await show();
+    const texts = screen.getAllByText(/./).map((node) => String(node.props.children));
+    const at = texts.indexOf(label);
+    expect(at).toBeGreaterThan(texts.indexOf("Potluck Dinner"));
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
+  it("says nothing on an event that doesn't repeat", async () => {
+    shown({ recurrence_frequency: null, recurrence_interval: 1 });
+    await show();
+    expect(screen.queryByText(/^Repeats/)).toBeNull();
+  });
+
+  it("keeps Repeats weekly on a date saved on its own", async () => {
+    shown({ recurrence_frequency: null, recurrence_interval: 1, series_id: "s1", series_occurrence_date: start });
+    await show();
+    expect(screen.getByText("Repeats weekly")).toBeTruthy();
+  });
+});
+
 describe("an event's chat", () => {
   it("has a row that opens it in the Messages tab", async () => {
     readEvent.mockResolvedValue(detail(null));

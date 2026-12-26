@@ -102,15 +102,12 @@ appId: app.two42.mobile
     visible: ".*my-two42-messages.*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-4-export-messages-share-sheet
+# The share sheet has no close button; a tap above it closes it.
 - tapOn:
-    text: "Close"
-    optional: true
-- runFlow:
-    when:
-      visible: ".*my-two42-messages.*"
-    commands:
-      - swipe:
-          direction: DOWN
+    point: "50%,25%"
+- extendedWaitUntil:
+    notVisible: ".*my-two42-messages.*"
+    timeout: 10000
 - tapOn:
     id: "BackButton"
 - extendedWaitUntil:

@@ -12,12 +12,16 @@ import { HouseholdChoice } from "@/screens/churchAdmin/HouseholdChoice";
 import { RelationshipChoice } from "@/screens/churchAdmin/RelationshipChoice";
 import { useSamePerson } from "@/screens/churchAdmin/useSamePerson";
 import { pickSquareJpeg } from "@/screens/pickPhoto";
+import { MemberSinceFields } from "@/screens/MemberSinceFields";
 import {
   householdHasAddress,
+  memberSinceChanges,
+  memberSinceDraft,
   profileForm,
   profileLocks,
   profileUpdate,
   withoutErrorsFor,
+  type OwnMemberSince,
   type ProfileForm,
   type ProfileFormErrors,
 } from "@/screens/profileForm";
@@ -26,6 +30,7 @@ import { changedDetails } from "@/screens/moreDetailsChanges";
 import { RecordsNote } from "@/screens/RecordsNote";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { backend } from "@/services";
+import { HIDDEN_OWN_HELP, MEMBER_SINCE_LABEL, ownHelp, type MemberSince, type MemberSinceErrors } from "@/shared/memberSince";
 import {
   moreDetailsFromProfile,
   moreDetailsUpdates,
@@ -223,7 +228,10 @@ export function ProfileEditForm({
   save: write,
   onDone,
   onChanged,
+  memberSince,
 }: {
+  /** Given only for the member's own profile: a Member since block for each of their groups. */
+  memberSince?: OwnMemberSince;
   profile: OwnProfile;
   email: string | null;
   household: Pick<OwnHousehold, "address_line1" | "city"> | null;
@@ -247,6 +255,10 @@ export function ProfileEditForm({
   const ownDetails = !editingOther && !admin;
   const [more, setMore] = useState<MoreDetailsState>(() => moreDetailsFromProfile(base.profile));
   const [moreErrors, setMoreErrors] = useState<MoreDetailsErrors>({});
+  const [since, setSince] = useState(() => (memberSince ? memberSinceDraft(memberSince) : {}));
+  // What is saved, which moves with each date that lands so a second try sends only the rest.
+  const [sinceSaved, setSinceSaved] = useState(() => memberSince?.saved ?? {});
+  const [sinceErrors, setSinceErrors] = useState<Record<string, MemberSinceErrors>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -317,6 +329,24 @@ export function ProfileEditForm({
     <RecordsNote records={records} field={field} onUseChurchValue={restoreChurchValue} busy={busy || restoring || (field === "photo" && photoBusy)} />
   );
 
+  /** Saves each changed date in turn; false once one is refused, with its message shown. */
+  async function saveMemberSince(changes: { groupId: string; date: MemberSince | null }[]) {
+    for (const { groupId, date } of changes) {
+      const saved = await backend.saveMemberSince(viewer, groupId, viewer.userId, date).catch(() => null);
+      if (!saved) {
+        setFailure(saveFailed);
+        return false;
+      }
+      if (!saved.ok) {
+        if (saved.errors) setSinceErrors({ [groupId]: saved.errors });
+        else setFailure(saved.message);
+        return false;
+      }
+      setSinceSaved((held) => ({ ...held, [groupId]: date }));
+    }
+    return true;
+  }
+
   async function save() {
     const result = profileUpdate(form, base.profile, base.household, locks);
     const emailPart = admin ? emailChange(emailDraft, base.email, admin.withoutAccount) : {};
@@ -333,6 +363,13 @@ export function ProfileEditForm({
     setErrors({});
     if (moreResult && Object.keys(moreResult.errors).length > 0) {
       focusFirstMore(moreResult.errors);
+      return;
+    }
+    const sinceResult =
+      memberSince && ownDetails ? memberSinceChanges(memberSince.groups, since, sinceSaved, memberSince.today) : { changes: [] };
+    setSinceErrors("errors" in sinceResult ? sinceResult.errors : {});
+    if ("errors" in sinceResult) {
+      AccessibilityInfo.announceForAccessibility(Object.values(Object.values(sinceResult.errors)[0])[0] ?? "");
       return;
     }
     const moreChanged = moreResult ? changedDetails(moreResult.columns, base.profile) : {};
@@ -352,7 +389,15 @@ export function ProfileEditForm({
       ? { ...result.update, ...emailPart, ...place }
       : { ...result.update, ...moreChanged };
     if (Object.keys(update).length === 0) {
-      onDone(false);
+      if (sinceResult.changes.length === 0) {
+        onDone(false);
+        return;
+      }
+      setBusy(true);
+      setFailure(null);
+      const landed = await saveMemberSince(sinceResult.changes);
+      setBusy(false);
+      if (landed) onDone(true);
       return;
     }
     setBusy(true);
@@ -399,6 +444,17 @@ export function ProfileEditForm({
       setFailure(saved.message);
       return;
     }
+    if (sinceResult.changes.length > 0) {
+      // The profile is written; a date that fails leaves the form open with it.
+      setBase((held) => ({ ...held, profile: { ...held.profile, ...result.update, ...moreChanged } as OwnProfile }));
+      setBusy(true);
+      const landed = await saveMemberSince(sinceResult.changes);
+      setBusy(false);
+      if (!landed) {
+        onChanged();
+        return;
+      }
+    }
     if (claimed?.ok && claimed.kept) Alert.alert(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
     if (same) onDone(true, samePersonSaved(named.first_name ?? ""));
     else onDone(true);
@@ -418,7 +474,8 @@ export function ProfileEditForm({
       )}
       <Text variant="callout" color={colors.muted}>
         Everything you add here shows in the directory, except a birth year, which can only go into a phone contact
-        someone saves. Title and gender aren’t shown there. Leave out anything you don’t want shown.
+        someone saves. Title isn’t shown there. Gender shows only as Son or Daughter, for someone listed as a child in a
+        household. Leave out anything you don’t want shown.
       </Text>
       <Card>
         <Text variant="heading">Name</Text>
@@ -554,7 +611,8 @@ export function ProfileEditForm({
           </>
         )}
         <Text variant="caption" color={colors.muted}>
-          Lets people filter the directory by Male or Female. It isn’t shown on the entry.
+          Lets people filter the directory by Male or Female. Someone listed as a child in a household shows as Son or
+          Daughter.
         </Text>
       </Card>
       <Card>
@@ -595,6 +653,28 @@ export function ProfileEditForm({
           inputRef={moreInputRef}
         />
       ) : null}
+      {memberSince && ownDetails
+        ? memberSince.groups.map((g) => (
+            <Card key={g.groupId} testID={`member-since-${g.groupId}`}>
+              <Text variant="heading">{MEMBER_SINCE_LABEL}</Text>
+              <Text variant="bodyStrong">{g.name}</Text>
+              <MemberSinceFields
+                parts={since[g.groupId] ?? { month: "", day: "", year: "" }}
+                errors={sinceErrors[g.groupId] ?? {}}
+                disabled={busy}
+                testID={`member-since-${g.groupId}`}
+                spokenFor={`${MEMBER_SINCE_LABEL}, ${g.name}`}
+                onChange={(parts) => {
+                  setSince((held) => ({ ...held, [g.groupId]: parts }));
+                  setSinceErrors((held) => ({ ...held, [g.groupId]: {} }));
+                }}
+              />
+              <Text variant="caption" color={colors.muted}>
+                {form.is_unlisted ? HIDDEN_OWN_HELP : ownHelp(g.name)}
+              </Text>
+            </Card>
+          ))
+        : null}
       <Card>
         <SwitchRow
           label={editingOther ? "Hide details from the directory" : "Hide my details from the directory"}

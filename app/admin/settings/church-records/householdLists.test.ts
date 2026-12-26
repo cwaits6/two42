@@ -50,6 +50,9 @@ describe("suggestion text", () => {
   it("says what changes for each person", () => {
     expect(personLine(isaac)).toBe("In the Seedly household · moves · as Other");
     expect(personLine(nobody)).toBe("No household · joins · as Spouse");
+    expect(personLine({ ...henry, relationship: "child", relationshipChanges: true })).toBe(
+      "In the Mockingham household · as Child",
+    );
     expect(personLine({ ...henry, relationship: "spouse", relationshipChanges: true })).toBe(
       "In the Mockingham household · as Spouse",
     );

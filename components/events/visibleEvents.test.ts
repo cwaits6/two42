@@ -49,6 +49,38 @@ describe("expandVisibleEvents", () => {
     expect(withException.some((e) => e.start_time.startsWith("2026-09-08"))).toBe(false);
   });
 
+  it("draws an event set to every 2 weeks on every other week, and nothing in a week it skips", () => {
+    const fortnight = event({
+      id: "s",
+      // 10:00 AM in New York, a week before the clocks go back.
+      start_time: "2026-10-25T14:00:00.000Z",
+      recurrence_frequency: "weekly",
+      recurrence_interval: 2,
+      recurrence_end_mode: "count",
+      recurrence_count: 4,
+    });
+    const drawn = expandVisibleEvents([fortnight], new Set(["g1"]), NY, []);
+    expect(drawn.map((e) => e.start_time)).toEqual([
+      "2026-10-25T14:00:00.000Z",
+      "2026-11-08T15:00:00.000Z",
+      "2026-11-22T15:00:00.000Z",
+      "2026-12-06T15:00:00.000Z",
+    ]);
+  });
+
+  it("draws an event set to every 3 months once in every third month", () => {
+    const quarterly = event({
+      id: "s",
+      start_time: "2026-10-25T14:00:00.000Z",
+      recurrence_frequency: "monthly",
+      recurrence_interval: 3,
+      recurrence_end_mode: "count",
+      recurrence_count: 4,
+    });
+    const months = expandVisibleEvents([quarterly], new Set(["g1"]), NY, []).map((e) => e.start_time.slice(0, 7));
+    expect(months).toEqual(["2026-10", "2027-01", "2027-04", "2027-07"]);
+  });
+
   it("removes a cancelled date from the calendar and draws nothing in its place", () => {
     const series = event({
       id: "s",

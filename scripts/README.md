@@ -26,6 +26,37 @@ keeps responses for 6 hours, so the schedule can't be stretched; set
 hours are copied from the cron schedules, so a schedule change needs a matching
 change in the function.
 
+## `ci/` — files GitHub redoes on a Renovate pull request
+
+Renovate changes a version but cannot run the project's tools. The docs
+site's "Checks on a pull request" page says which files GitHub makes again
+and when the release bot commits them.
+
+- `ci/phone-library-version.mjs` compares the `libphonenumber-js` release
+  `package-lock.json` resolves for the web app with the one the edge
+  functions name in `supabase/functions/_shared/phone.ts` and hold in
+  `deno.lock`. With no option it prints them and never fails; `--check` fails
+  on a difference, and is what a person runs; `--write` moves `phone.ts` to
+  the web app's release and drops other releases from `deno.lock`, after
+  which an unfrozen Deno run adds the new entries. It never writes
+  `package.json` or `package-lock.json`.
+
+  ```bash
+  node scripts/ci/phone-library-version.mjs --check
+  ```
+
+- `ci/commit-generated-files.mjs` commits one set of files to a Renovate
+  pull request's branch as the release bot, through the git database API. It
+  is the only code that runs beside the bot's token. It refuses any file that
+  is not one of its set's, a pull request Renovate did not open, and a fork;
+  it commits nothing when the head already holds the files or has moved. The
+  job runs **the base branch's copy**, so a change to this script is not
+  exercised by the pull request that makes it: it takes effect once it is on
+  `main`, on the next Renovate pull request.
+- `ci/bot-commit-jobs.test.mjs` reads the two workflows and `renovate.json5`
+  and fails when a job that holds the bot's key could start for a fork or run
+  the pull request's code, or when a job that makes the files gains a secret.
+
 ## `release/` — release the website when the iPhone version is live
 
 Four scripts the release workflows run. None takes a secret on the command
@@ -415,6 +446,19 @@ GH_REPO=cwaits6/two42 node scripts/ci/hold-watch/run.mjs --dry-run # also read t
 A dry run opens nothing. It skips the npm and OpenTelemetry holds, whose verdicts come from the probe jobs. `node scripts/ci/hold-watch/probe-npm.mjs` runs the npm probe in a temporary folder. `probe-otel.mjs` installs the newest OpenTelemetry family into the checkout and builds it, so leave it to the workflow.
 
 How to add a hold with its watcher: [Checks on a pull request](../docs-site/content/docs/develop/ci.mdx), "Held-back versions and their watchers".
+
+## `ci/expo-versions-*.mjs` — the weekly pull request with the versions Expo supports
+
+The two halves of `.github/workflows/mobile-expo-versions.yml`. What the job does for the maintainer is on the docs site, under "Checks on a pull request".
+
+- `ci/expo-versions-prepare.mjs` runs in the job with no secret and no write access. It installs the phone app, runs `npx expo install --fix`, takes Expo's own check (`npx expo install --check`) as the proof that the versions moved, because the tool exits non-zero after it installs when it cannot add a moved package's config plugin to `app.config.ts`, renames every moved patch and tests them together, holds a package back (with Expo's `expo.install.exclude`, in the runner's copy only) when its patch does not apply, installs the final files from nothing, stops if any file other than the package list, the lock file and a renamed patch changed, compares Renovate's list with Expo's, and writes the files and a `report.json` to `OUT_DIR`. The report names each config plugin the tool offered.
+- `ci/expo-versions-pr.mjs` runs beside the release bot's token and imports only Node's own modules. It treats everything in `FILES_DIR` as untrusted: `package.json` may differ from `main` only in dependency versions, every lock file entry must come from the npm registry, a patch may change its name and never its bytes, and the report's fields must match fixed patterns. It works out the moved packages itself, reads the patched behaviors from `mobile/patches/behaviors.json` on `main`, counts a commit on the branch as a person's unless the bot is its author and committer and GitHub signed it, makes one signed-off commit on the run's `main` commit through the git database API, and opens, updates or closes the pull request. On a re-run (`RUN_ATTEMPT` above 1) it first reads where `main` is, and stops with nothing committed when `main` has moved from the run's commit. It fails the run last, after the pull request work, for a difference between the two lists, a moved patched package with no written behavior, or a branch with a person's commit and no open pull request.
+
+Both are tested in the **Unit tests** job (`ci/expo-versions-*.test.mjs`), with a stand-in for the commands and for GitHub. To see what a run would do, without a token and without a commit, run the first half in a throwaway clone; it changes `mobile/package.json` and the lock file in place:
+
+```bash
+OUT_DIR=/tmp/expo-versions node scripts/ci/expo-versions-prepare.mjs
+```
 
 ## `start-supabase-stack.sh` — the CI jobs' stack start
 

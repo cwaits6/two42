@@ -41,6 +41,8 @@ env:
   # committed library; then set it to 1, so a library that does not come from
   # the committed source fails the job.
   MLS_CHECKSUMS_STRICT: "0"
+  # The release bot's commit address, as in renovate.json5's gitIgnoredAuthors.
+  BOT_EMAIL: "269082166+cwaits6-release-bot[bot]@users.noreply.github.com"
 
 defaults:
   run:
@@ -159,6 +161,7 @@ jobs:
       ios: ${{ steps.diff.outputs.ios }}
       android: ${{ steps.diff.outputs.android }}
       notices: ${{ steps.diff.outputs.notices }}
+      library: ${{ steps.library.outputs.stale }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -196,6 +199,135 @@ jobs:
             echo "notices=$(mobile/scripts/paths-changed.sh "$RUNNER_TEMP/changed-paths" $NOTICES_PATHS)"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # Whether commit-library commits a new build to a Renovate pull request
+      # (mobile/scripts/library-stale.sh). The checkout is the merge commit, so
+      # the head commit is named by its id.
+      - name: Decide whether the committed library is out of date
+        id: library
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RENOVATE_PR: >-
+            ${{ github.event.pull_request.user.login == 'renovate[bot]'
+              && github.event.pull_request.head.repo.full_name == github.repository }}
+          # The crate's source and dependencies. mobile/scripts/library-stale.test.sh reads this.
+          LIBRARY_PATHS: "mobile/modules/two42-mls/rust/*"
+        run: |
+          author=$(git log -1 --format=%ae "$HEAD_SHA" || true)
+          if ! git diff --name-only --no-renames "$HEAD_SHA^" "$HEAD_SHA" >"$RUNNER_TEMP/head-paths"; then
+            rm -f "$RUNNER_TEMP/head-paths"
+          fi
+          mobile/scripts/library-stale.sh "$RUNNER_TEMP/changed-paths" "$author" "$RUNNER_TEMP/head-paths" "$BOT_EMAIL" >"$RUNNER_TEMP/library-stale"
+          cat "$RUNNER_TEMP/library-stale"
+          echo "stale=$(sed -n 1p "$RUNNER_TEMP/library-stale")" >>"$GITHUB_OUTPUT"
+          if [ "$RENOVATE_PR" = true ]; then
+            {
+              echo "### Built encryption library"
+              if [ "$(sed -n 1p "$RUNNER_TEMP/library-stale")" = true ]; then
+                echo "Out of date: the bot commits the library once the iPhone and Android builds of this head succeed."
+              else
+                echo "No library commit is needed."
+              fi
+              sed -n 2p "$RUNNER_TEMP/library-stale"
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Renovate cannot run the notice generator, so on its pull requests this job
+  # does, and hands a stale list to commit-notices. It runs the pull request's
+  # dependencies, so it holds no secret. It passes either way: the crate tests
+  # are what fail on a stale list, which keeps that head from merging.
+  notices:
+    name: MLS notices for a Renovate pull request
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'renovate[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (needs.changes.outputs.ios == 'true' || needs.changes.outputs.android == 'true' || needs.changes.outputs.notices == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      stale: ${{ steps.notices.outputs.stale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The head, not the merge commit: the bot commits this list onto it.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Write the license list from the pull request's dependencies
+        id: notices
+        env:
+          FILE: mobile/modules/two42-mls/rust/licenses.json
+        run: |
+          node mobile/scripts/licenses/rust.js
+          if git diff --quiet -- "$FILE"; then
+            echo "stale=false" >>"$GITHUB_OUTPUT"
+            echo "The license list is current." >>"$GITHUB_STEP_SUMMARY"
+          else
+            mkdir -p "$RUNNER_TEMP/notices/$(dirname "$FILE")"
+            cp "$FILE" "$RUNNER_TEMP/notices/$FILE"
+            echo "stale=true" >>"$GITHUB_OUTPUT"
+            echo "The license list is out of date; the bot commits the current one." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.notices.outputs.stale == 'true'
+        with:
+          name: two42-mls-notices
+          path: ${{ runner.temp }}/notices
+          if-no-files-found: error
+          retention-days: 1
+
+  # Reads the App key, so it installs and runs nothing from the pull request:
+  # it checks out the base branch's scripts/ci and runs that copy.
+  commit-notices:
+    name: Commit the license list (Renovate only)
+    needs: notices
+    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'renovate[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.notices.outputs.stale == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: two42-mls-notices
+          path: ${{ runner.temp }}/files
+
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Commit the license list to the Renovate branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SET: licenses
+          FILES_DIR: ${{ runner.temp }}/files
+        run: node scripts/ci/commit-generated-files.mjs
+
   ios:
     name: MLS library for iOS
     needs: changes
@@ -205,6 +337,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A Renovate pull request: the head itself, not the merge commit, since
+          # the bot commits this build onto the head.
+          ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
 
       - name: Keep the committed checksums
@@ -236,6 +371,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A Renovate pull request: the head itself, not the merge commit, since
+          # the bot commits this build onto the head.
+          ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
 
       - name: Keep the committed checksums
@@ -257,3 +395,79 @@ jobs:
             mobile/modules/two42-mls/android/src/main/jniLibs
             mobile/modules/two42-mls/checksums.txt
           if-no-files-found: error
+
+  # Commits the libraries the two jobs above built from this head, with one
+  # checksums.txt for both, when the changes job says the committed ones are
+  # out of date. Reads the App key, so it installs and runs nothing from the
+  # pull request: it checks out the base branch's scripts/ci and runs that
+  # copy. A build that failed or did not run means no commit and no failure;
+  # the pull request then waits for the maintainer.
+  commit-library:
+    name: Commit the built library (Renovate only)
+    needs: [changes, ios, android]
+    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'renovate[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.changes.outputs.library == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Both builds succeeded
+        id: builds
+        env:
+          IOS: ${{ needs.ios.result }}
+          ANDROID: ${{ needs.android.result }}
+        run: |
+          if [ "$IOS" = success ] && [ "$ANDROID" = success ]; then
+            echo "built=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "built=false" >>"$GITHUB_OUTPUT"
+            {
+              echo "### Bot commit: library"
+              echo "No library commit: the iPhone build's result is $IOS, the Android build's is $ANDROID."
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.builds.outputs.built == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.builds.outputs.built == 'true'
+        with:
+          name: two42-mls-ios
+          path: ${{ runner.temp }}/files/two42-mls-ios
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.builds.outputs.built == 'true'
+        with:
+          name: two42-mls-android
+          path: ${{ runner.temp }}/files/two42-mls-android
+
+      - name: Generate app token
+        id: app-token
+        if: steps.builds.outputs.built == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Commit the built library to the Renovate branch
+        if: steps.builds.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SET: library
+          FILES_DIR: ${{ runner.temp }}/files
+        run: node scripts/ci/commit-generated-files.mjs

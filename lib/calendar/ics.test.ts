@@ -108,6 +108,26 @@ describe("calendarEntries", () => {
     ]);
   });
 
+  it("gives an event set to every 2 weeks an entry on each of its dates, none in a week it skips, and no repeat rule", () => {
+    const fortnight = { ...series, recurrence_interval: 2 } as Event;
+    const found = entries([fortnight]);
+    expect(found.map((e) => e.uid)).toEqual(["s1-2026-10-22", "s1-2026-11-05", "s1-2026-11-19"]);
+    expect(found.map((e) => e.event.start_time)).toEqual([
+      "2026-10-23T00:00:00.000Z",
+      "2026-11-06T01:00:00.000Z",
+      "2026-11-20T01:00:00.000Z",
+    ]);
+    const file = generateCombinedICS(found, []);
+    expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+    expect(file).not.toContain("RRULE");
+  });
+
+  it("gives an event set to every 3 months one entry in every third month", () => {
+    const quarterly = { ...series, recurrence_frequency: "monthly", recurrence_interval: 3 } as Event;
+    const found = calendarEntries([quarterly], "America/Chicago", window.start, new Date("2027-08-01T00:00:00Z"), []);
+    expect(found.map((e) => e.uid)).toEqual(["s1-2026-10-22", "s1-2027-01-22", "s1-2027-04-22", "s1-2027-07-22"]);
+  });
+
   it("keeps the local time across a daylight-saving change", () => {
     const starts = entries([series]).map((e) => e.event.start_time);
     expect(starts[1]).toBe("2026-10-30T00:00:00.000Z");

@@ -49,6 +49,11 @@ function setup() {
       { id: "ada", org_id: ORG, first_name: "Ada", email: "ada_o@example.test", family_id: "f1" },
       { id: "ben", org_id: ORG, first_name: "Ben", email: "ben@example.test", family_id: "f1" },
     ],
+    account_dates: [
+      { org_id: ORG, profile_id: "ada", profile_created_at: "2026-01-02T00:00:00Z" },
+      { org_id: ORG, profile_id: "ben", profile_created_at: "2025-05-05T00:00:00Z" },
+      { org_id: OTHER_ORG, profile_id: "ada", profile_created_at: "2024-04-04T00:00:00Z" },
+    ],
     family_units: [{ id: "f1", org_id: ORG, family_name: "Okafor" }],
     family_members: [
       { id: "m1", org_id: ORG, family_id: "f1", first_name: "Ada", claimed_profile_id: "ada", avatar_url: "x" },
@@ -56,7 +61,7 @@ function setup() {
       { id: "m3", org_id: ORG, family_id: "f1", first_name: "Kid", claimed_profile_id: null },
     ],
     group_members: [
-      { org_id: ORG, profile_id: "ada", group_id: "g-grace", role: "leader", joined_at: "t", groups: { name: "Grace" } },
+      { org_id: ORG, profile_id: "ada", group_id: "g-grace", role: "leader", joined_at: "t", groups: { name: "Grace" }, group_member_since: [{ since_year: 2015, since_month: 9, since_day: null }] },
       { org_id: ORG, profile_id: "ben", group_id: "g-bens", role: "member", joined_at: "t", groups: { name: "Bens" } },
     ],
     team_members: [
@@ -283,7 +288,10 @@ describe("buildAccountExport", () => {
     const data = await buildAccountExport(ORG, "ada");
     const text = JSON.stringify(data);
     expect(data?.profile.first_name).toBe("Ada");
-    expect(data?.groups).toEqual([{ group: "Grace", role: "leader", joined_at: "t" }]);
+    expect(data?.profile.created_at).toBe("2026-01-02T00:00:00Z");
+    expect(data?.groups).toEqual([
+      { group: "Grace", role: "leader", joined_at: "t", member_since: { year: 2015, month: 9, day: null } },
+    ]);
     expect(data?.rsvps.map((r) => [r.event, r.date, r.status])).toEqual([
       ["Picnic", "2026-11-08", "yes"],
       ["Picnic", "2026-11-15", "maybe"],
@@ -648,6 +656,22 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     expect(data?.teams[1]).toMatchObject({ team: "Late team" });
   });
 
+  it("includes Member since for each group, and null where there is no date or it was cleared", async () => {
+    const { tables } = setup();
+    tables.group_members.push(
+      { org_id: ORG, profile_id: "ada", group_id: "g-day", role: "member", joined_at: "t", groups: { name: "Day" }, group_member_since: [{ since_year: 2020, since_month: 2, since_day: 29 }] },
+      { org_id: ORG, profile_id: "ada", group_id: "g-cleared", role: "member", joined_at: "t", groups: { name: "Cleared" }, group_member_since: [{ since_year: null, since_month: null, since_day: null }] },
+      { org_id: ORG, profile_id: "ada", group_id: "g-none", role: "member", joined_at: "t", groups: { name: "None" }, group_member_since: [] },
+    );
+    const data = await buildAccountExport(ORG, "ada");
+    expect(Object.fromEntries(data!.groups.map((g) => [g.group, g.member_since]))).toEqual({
+      Grace: { year: 2015, month: 9, day: null },
+      Day: { year: 2020, month: 2, day: 29 },
+      Cleared: null,
+      None: null,
+    });
+  });
+
   it("lists the cancelled events they removed, with no name for a group they left", async () => {
     setup();
     const data = await buildAccountExport(ORG, "ada");
@@ -665,6 +689,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     // Distinct tables: a paged read asks for a table more than once.
     expect([...new Set(reads)].sort()).toEqual([
       "access_requests",
+      "account_dates",
       "announcement_comments",
       "announcement_reactions",
       "conversation_members",

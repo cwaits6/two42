@@ -8,12 +8,14 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function HouseholdScreen() {
-  const { householdId, from, churchWide } = useLocalSearchParams<{
+  const { householdId, from, churchWide, scope: scopeGroupId } = useLocalSearchParams<{
     householdId: string;
     from?: string;
     churchWide?: string;
+    scope?: string;
   }>();
-  const scope = from ? `?from=${from}` : churchWide ? "?churchWide=1" : "";
+  // `scope` carries the one group the directory showed, so a person opened from here shows their dates in it.
+  const scope = from ? `?from=${from}${scopeGroupId ? `&scope=${scopeGroupId}` : ""}` : churchWide ? "?churchWide=1" : "";
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/household/[id]");

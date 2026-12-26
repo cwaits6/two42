@@ -11,6 +11,7 @@ import {
 } from "@/shared/directoryDates";
 import { childGradeLabel } from "@/shared/grade";
 import { isChildWithoutAccount } from "@/shared/household";
+import { formatMonthYear, JOINED_LABEL, MEMBER_SINCE_LABEL, type MemberDates } from "@/shared/memberSince";
 import type { HideableField } from "@/shared/livePlan";
 import { displayName, formalName, initials } from "@/shared/names";
 import { isOwnEntry, isOwnHousehold } from "@/shared/ownEntry";
@@ -76,9 +77,12 @@ export function PersonDetail({
   onSaveContact,
   onMessage,
   blocked,
+  dates,
 }: {
   person: DirectoryPerson;
   household: DirectoryHouseholdFull | null;
+  /** The person's dates in the one group the directory shows; left out at every other scope. */
+  dates?: MemberDates;
   /** The signed-in member; left out where the entry previews their own. */
   viewerId?: string;
   controls: LiveControls | null;
@@ -142,7 +146,10 @@ export function PersonDetail({
     );
   }
 
+  const since = dates?.since ?? null;
+  const joined = dates?.joined ?? null;
   const nothing =
+    !since && !joined &&
     !mobile && !person.phone_home && !householdPhone && !person.phone_work && !person.email && !address && !addressUnavailable &&
     !birthdayRow && !person.occupation && !person.employer && !person.work_email && !website && socials.length === 0;
 
@@ -168,7 +175,7 @@ export function PersonDetail({
         {person.relationship && person.relationship !== "primary" ? (
           <View style={styles.chip}>
             <Text variant="label" color={colors.subtle}>
-              {relLabel(person.relationship)}
+              {relLabel(person.relationship, person.gender)}
             </Text>
           </View>
         ) : null}
@@ -247,6 +254,8 @@ export function PersonDetail({
         {person.occupation || person.employer ? (
           <Row label={person.occupation ?? person.employer ?? ""} detail={person.occupation ? person.employer : null} />
         ) : null}
+        {since ? <Row label={`${MEMBER_SINCE_LABEL} ${formatMonthYear(since.year, since.month)}`} testID="person-member-since" /> : null}
+        {joined ? <Row label={`${JOINED_LABEL} ${formatMonthYear(joined.year, joined.month)}`} testID="person-joined" /> : null}
         {nothing ? <Row label="No contact details shared." /> : null}
       </RowGroup>
 
@@ -315,7 +324,7 @@ export function HouseholdDetail({
           const detail = m.phone_mobile
             ? `${formatPhone(m.phone_mobile)} · mobile`
             : m.relationship !== "primary"
-              ? relLabel(m.relationship)
+              ? relLabel(m.relationship, entry?.gender)
               : null;
           return (
             <Row

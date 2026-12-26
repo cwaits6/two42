@@ -26,6 +26,8 @@ jest.mock("@/services", () => {
       ownProfileRecords: jest.fn(),
       ownHousehold: jest.fn(),
       saveProfile: jest.fn(),
+      ownMemberSince: jest.fn(),
+      saveMemberSince: jest.fn(),
       photoLinks: jest.fn(),
     },
   };
@@ -79,6 +81,7 @@ beforeEach(() => {
   mocked.ownProfile.mockResolvedValue({ profile, email: "henry.mockingham@example.test" });
   mocked.ownProfileRecords.mockResolvedValue({ settings: {}, values: {}, noticeDue: false } satisfies ProfileRecords);
   mocked.ownHousehold.mockResolvedValue(null);
+  mocked.ownMemberSince.mockResolvedValue({ g1: { year: 2015, month: 9, day: null } });
 });
 
 it("rereads the member after a profile save and goes back, and the greeting shows the new name", async () => {
@@ -142,4 +145,93 @@ it("stays on the form without a reread when the save fails", async () => {
   expect(await screen.findByText("Couldn't save your profile. Try again.")).toBeTruthy();
   expect(mockBack).not.toHaveBeenCalled();
   expect(mocked.viewer).toHaveBeenCalledTimes(1);
+});
+
+describe("Member since on the member's own profile", () => {
+  async function open(own: Partial<OwnProfile> = {}) {
+    mocked.viewer.mockResolvedValue(viewer(null));
+    mocked.ownProfile.mockResolvedValue({ profile: { ...profile, ...own }, email: "henry.mockingham@example.test" });
+    await render(
+      <MemberProvider>
+        <Greeting />
+      </MemberProvider>,
+    );
+    await screen.findByText("Member since");
+  }
+
+  it("shows a block for the group with its saved date and who can see it", async () => {
+    await open();
+    expect(screen.getByTestId("member-since-g1-year").props.value).toBe("2015");
+    expect(screen.getByText("September")).toBeTruthy();
+    expect(
+      screen.getByText("When you started coming to Group A, even if that was before two42. Everyone in the group can see it. Choose No date to hide it."),
+    ).toBeTruthy();
+  });
+
+  it("says the date doesn't show in the directory for someone who hides their details", async () => {
+    await open({ is_unlisted: true });
+    expect(screen.getByText("Your details are hidden from the directory, so this doesn't show there.")).toBeTruthy();
+    expect(screen.queryByText(/Everyone in the group can see it/)).toBeNull();
+  });
+
+  it("saves a changed date on its own, with no profile write, and counts it as a save", async () => {
+    mocked.saveMemberSince.mockResolvedValue({ ok: true });
+    await open();
+    await fireEvent.changeText(screen.getByTestId("member-since-g1-day"), "4");
+    await act(async () => {
+      await fireEvent.press(screen.getByText("Save profile"));
+    });
+    expect(mocked.saveMemberSince).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1", "u1", { year: 2015, month: 9, day: 4 });
+    expect(mocked.saveProfile).not.toHaveBeenCalled();
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("clears the date when No date is chosen", async () => {
+    mocked.saveMemberSince.mockResolvedValue({ ok: true });
+    await open();
+    await fireEvent.press(screen.getByTestId("member-since-g1-month"));
+    await fireEvent.press(screen.getByText("No date"));
+    await act(async () => {
+      await fireEvent.press(screen.getByText("Save profile"));
+    });
+    expect(mocked.saveMemberSince).toHaveBeenCalledWith(expect.anything(), "g1", "u1", null);
+  });
+
+  it("saves the profile first, then the date", async () => {
+    const order: string[] = [];
+    mocked.saveProfile.mockImplementation(async () => (order.push("profile"), { ok: true }));
+    mocked.saveMemberSince.mockImplementation(async () => (order.push("since"), { ok: true }));
+    await open();
+    await fireEvent.changeText(screen.getByLabelText("Preferred name"), "Hank");
+    await fireEvent.changeText(screen.getByTestId("member-since-g1-year"), "2014");
+    await act(async () => {
+      await fireEvent.press(screen.getByText("Save profile"));
+    });
+    expect(order).toEqual(["profile", "since"]);
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("shows the error for a date in the future and writes nothing", async () => {
+    await open();
+    await fireEvent.changeText(screen.getByLabelText("Preferred name"), "Hank");
+    await fireEvent.changeText(screen.getByTestId("member-since-g1-year"), "2099");
+    await act(async () => {
+      await fireEvent.press(screen.getByText("Save profile"));
+    });
+    expect(screen.getByText("Enter a date that isn't in the future.")).toBeTruthy();
+    expect(mocked.saveProfile).not.toHaveBeenCalled();
+    expect(mocked.saveMemberSince).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("stays on the form with the database's message when the date is refused", async () => {
+    mocked.saveMemberSince.mockResolvedValue({ ok: false, message: "Couldn't save Member since. Try again." });
+    await open();
+    await fireEvent.changeText(screen.getByTestId("member-since-g1-year"), "2014");
+    await act(async () => {
+      await fireEvent.press(screen.getByText("Save profile"));
+    });
+    expect(screen.getByText("Couldn't save Member since. Try again.")).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
 });

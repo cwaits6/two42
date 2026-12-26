@@ -91,3 +91,82 @@ describe("demo people pages", () => {
     await expect(backend.groupToDo(viewer, group)).resolves.toEqual([]);
   });
 });
+
+describe("demo Member since", () => {
+  const HENRY = "a0000000-0000-0000-0000-000000000111";
+  const HANNAH = "a0000000-0000-0000-0000-000000000122";
+  const RUTH = "a0000000-0000-0000-0000-000000000120";
+  const ZOE = "a0000000-0000-0000-0000-000000000116";
+  const GROUP_C = DEMO_GROUPS[2].id;
+
+  it("gives a member the dates alone, and nothing about someone hidden", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const dates = await backend.groupDates(viewer, GROUP_B);
+    expect(dates[HANNAH]).toEqual({ since: { year: 2019, month: 3, day: null }, origin: null, changedBy: null, joined: null });
+    expect(dates[RUTH]).toBeUndefined();
+    expect(await backend.groupDates(viewer, GROUP_C)).toEqual({});
+  });
+
+  it("gives the leader who set each date and when the account was made", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    const dates = await backend.groupDates(viewer, GROUP_B);
+    expect(dates[HANNAH]).toEqual({ since: { year: 2019, month: 3, day: null }, origin: "set", changedBy: ZOE, joined: { year: 2026, month: 10 } });
+    expect(dates[RUTH]).toBeUndefined();
+  });
+
+  it("lets a member set, change and clear their own date in each group, and nobody else's", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    expect(await backend.ownMemberSince(viewer)).toEqual({
+      [DEMO_GROUPS[0].id]: { year: 2015, month: 9, day: null },
+      [GROUP_B]: { year: 2021, month: 1, day: 12 },
+    });
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, { year: 2020, month: 2, day: null })).resolves.toEqual({ ok: true });
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, null)).resolves.toEqual({ ok: true });
+    expect((await backend.ownMemberSince(viewer))[GROUP_B]).toBeNull();
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HANNAH, null)).resolves.toMatchObject({ ok: false });
+    await expect(backend.saveMemberSince(viewer, GROUP_C, HENRY, null)).resolves.toMatchObject({ ok: false });
+  });
+
+  it("refuses a date in the future and a day that is not in the month", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, { year: 2099, month: 1, day: null })).resolves.toMatchObject({
+      ok: false,
+      errors: { year: "Enter a date that isn't in the future." },
+    });
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, { year: 2019, month: 2, day: 30 })).resolves.toMatchObject({
+      ok: false,
+      errors: { day: "Enter a day that is in that month." },
+    });
+  });
+
+  it("lets the leader set and clear anyone's but a hidden person's, and names the leader on it", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, { year: 2018, month: 5, day: null })).resolves.toEqual({ ok: true });
+    expect((await backend.groupDates(viewer, GROUP_B))[HENRY]).toMatchObject({ since: { year: 2018, month: 5, day: null }, origin: "set", changedBy: ZOE });
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, null)).resolves.toEqual({ ok: true });
+    expect((await backend.groupDates(viewer, GROUP_B))[HENRY]).toMatchObject({ since: null, origin: "cleared", changedBy: ZOE });
+    await expect(backend.saveMemberSince(viewer, GROUP_B, RUTH, { year: 2018, month: 5, day: null })).resolves.toMatchObject({ ok: false });
+  });
+
+  it("keeps who set a date when the same date is saved again", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    await expect(backend.saveMemberSince(viewer, GROUP_B, HENRY, { year: 2021, month: 1, day: 12 })).resolves.toEqual({ ok: true });
+    expect((await backend.groupDates(viewer, GROUP_B))[HENRY]).toMatchObject({ changedBy: HENRY });
+  });
+
+  it("fills in today for someone a leader adds, and drops the date when they are removed", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    await backend.addMemberWithoutAccount(GROUP_B, { firstName: "Ann", lastName: "Lee", email: "", phone: "" });
+    const admin = await backend.memberAdmin(viewer, GROUP_B);
+    const ann = admin.memberships.find((m) => admin.noAccount.includes(m.profileId))!;
+    const held = (await backend.groupDates(viewer, GROUP_B))[ann.profileId];
+    expect(held).toMatchObject({ origin: "filled", changedBy: null, joined: null });
+    const [year, month, day] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" })
+      .format(new Date())
+      .split("-")
+      .map(Number);
+    expect(held.since).toEqual({ year, month, day });
+    await backend.removeGroupMember(viewer, GROUP_B, ann.id);
+    expect((await backend.groupDates(viewer, GROUP_B))[ann.profileId]).toBeUndefined();
+  });
+});

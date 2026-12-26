@@ -12,6 +12,7 @@ import { NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/shared/headCou
 import { meetingFieldErrors } from "@/shared/meetingFields";
 import { questionsChanged, type EventQuestion } from "@/shared/questions";
 import { occurrenceEndTime } from "@/shared/recurrence";
+import { EVERY_ERROR, EVERY_START, everyNumber } from "@/shared/repeatEvery";
 import { NO_SPOT_DRAFT, spotColumns, spotDraftOf, spotErrors, type SpotDraft, type SpotSettings } from "@/shared/spots";
 import { isoToLocalInput, localToUTCISO, localToUTCISOAfter } from "@/shared/zone";
 
@@ -49,6 +50,8 @@ export type EventFormValues = {
   /** "Hosted by" names the person who made the event; only theirs to change. */
   showAsHost: boolean;
   repeats: boolean;
+  /** The number of days, weeks, months or years between two dates, as typed. */
+  every: string;
   frequency: RecurrenceFrequency;
   endMode: RecurrenceEndMode;
   count: string;
@@ -72,6 +75,7 @@ export type EventFormValues = {
 export type EventFormErrors = {
   title?: string;
   end_time?: string;
+  recurrence_interval?: string;
   recurrence_count?: string;
   recurrence_until?: string;
   meeting_url?: string;
@@ -98,6 +102,7 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     showAttendees: true,
     showAsHost: true,
     repeats: false,
+    every: EVERY_START,
     frequency: "weekly",
     endMode: "never",
     count: "4",
@@ -163,6 +168,7 @@ export function editEventValues(
     showAttendees: event.show_attendee_list,
     showAsHost: event.show_maker_as_host ?? true,
     repeats: !!event.recurrence_frequency,
+    every: String(event.recurrence_interval ?? 1),
     frequency: event.recurrence_frequency ?? "weekly",
     endMode: event.recurrence_end_mode ?? "never",
     count: String(event.recurrence_count ?? 4),
@@ -211,6 +217,7 @@ export function newEventErrors(values: EventFormValues, zone: string): EventForm
   const found: EventFormErrors = {};
   if (!values.title.trim()) found.title = "Enter a title.";
   if (!isValidEndTime(values.start, values.end)) found.end_time = "Enter an end time after the start time.";
+  if (values.repeats && everyNumber(values.every) === null) found.recurrence_interval = EVERY_ERROR;
   const count = Number(values.count);
   if (values.repeats && values.endMode === "count" && (!Number.isInteger(count) || count < 2 || count > 999)) {
     found.recurrence_count = "Enter a number from 2 to 999.";
@@ -293,7 +300,7 @@ export type EventInsert = {
   show_maker_as_host?: boolean;
   created_by: string;
   recurrence_frequency: RecurrenceFrequency | null;
-  recurrence_interval: 1;
+  recurrence_interval: number;
   recurrence_end_mode: RecurrenceEndMode | null;
   recurrence_count: number | null;
   recurrence_until: string | null;
@@ -342,7 +349,7 @@ export function newEventRow(
     show_attendee_list: values.showAttendees,
     show_maker_as_host: values.showAsHost,
     recurrence_frequency: repeats ? values.frequency : null,
-    recurrence_interval: 1,
+    recurrence_interval: repeats ? (everyNumber(values.every) ?? 1) : 1,
     recurrence_end_mode: repeats ? values.endMode : null,
     recurrence_count: repeats && values.endMode === "count" ? Number(values.count) : null,
     recurrence_until: repeats && values.endMode === "until" ? localToUTCISO(values.until, zone) : null,

@@ -69,6 +69,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"account_dates": {
+                  Row: {
+                    "account_created_at": string | null,"org_id": string,"profile_created_at": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_created_at"?: string | null,"org_id"?: string,"profile_created_at": string,"profile_id": string
+                  }
+                  Update: {
+                    "account_created_at"?: string | null,"org_id"?: string,"profile_created_at"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "account_dates_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "account_dates_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "account_dates_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"announcement_comment_push_sends": {
                   Row: {
                     "attempted_at": string | null,"claimed_at": string,"comment_id": string,"org_id": string
@@ -2365,6 +2397,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"group_member_since": {
+                  Row: {
+                    "changed_at": string,"changed_by": string | null,"group_id": string,"group_member_id": string,"org_id": string,"origin": string,"since_day": number | null,"since_month": number | null,"since_year": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "changed_at"?: string,"changed_by"?: string | null,"group_id": string,"group_member_id": string,"org_id"?: string,"origin": string,"since_day"?: number | null,"since_month"?: number | null,"since_year"?: number | null
+                  }
+                  Update: {
+                    "changed_at"?: string,"changed_by"?: string | null,"group_id"?: string,"group_member_id"?: string,"org_id"?: string,"origin"?: string,"since_day"?: number | null,"since_month"?: number | null,"since_year"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "group_member_since_changed_by_fkey"
+      columns: ["changed_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "group_member_since_changed_by_fkey"
+      columns: ["changed_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "group_member_since_member_fkey"
+      columns: ["group_member_id","group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "group_members"
+      referencedColumns: ["id","group_id","org_id"]
+    },{
+      foreignKeyName: "group_member_since_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"group_members": {
                   Row: {
                     "added_by": string | null,"group_id": string,"id": string,"joined_at": string,"org_id": string,"profile_id": string,"role": string
@@ -3179,14 +3249,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"approved_at": string | null,"approved_by": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"email_announcements": boolean,"email_event_reminders": boolean,"email_group_announcements": boolean,"email_supper_club": boolean,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"has_login": boolean,"hide_email": boolean,"id": string,"is_unlisted": boolean,"last_name": string | null,"occupation": string | null,"org_id": string,"phone": string | null,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"phonetic_first_name": string | null,"phonetic_last_name": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"setup_completed": boolean,"social_profiles": Json | null,"state": string | null,"suffix": string | null,"title": string | null,"updated_at": string,"website_kind": string | null,"website_url": string | null,"work_email": string | null
+                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"approved_at": string | null,"approved_by": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string | null,"email": string | null,"email_announcements": boolean,"email_event_reminders": boolean,"email_group_announcements": boolean,"email_supper_club": boolean,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"has_login": boolean,"hide_email": boolean,"id": string,"is_unlisted": boolean,"last_name": string | null,"occupation": string | null,"org_id": string,"phone": string | null,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"phonetic_first_name": string | null,"phonetic_last_name": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"setup_completed": boolean,"social_profiles": Json | null,"state": string | null,"suffix": string | null,"title": string | null,"updated_at": string,"website_kind": string | null,"website_url": string | null,"work_email": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_group_announcements"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"has_login"?: boolean,"hide_email"?: boolean,"id": string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"phonetic_first_name"?: string | null,"phonetic_last_name"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"social_profiles"?: Json | null,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string,"website_kind"?: string | null,"website_url"?: string | null,"work_email"?: string | null
+                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string | null,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_group_announcements"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"has_login"?: boolean,"hide_email"?: boolean,"id": string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"phonetic_first_name"?: string | null,"phonetic_last_name"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"social_profiles"?: Json | null,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string,"website_kind"?: string | null,"website_url"?: string | null,"work_email"?: string | null
                   }
                   Update: {
-                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_group_announcements"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"has_login"?: boolean,"hide_email"?: boolean,"id"?: string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"phonetic_first_name"?: string | null,"phonetic_last_name"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"social_profiles"?: Json | null,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string,"website_kind"?: string | null,"website_url"?: string | null,"work_email"?: string | null
+                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string | null,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_group_announcements"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"has_login"?: boolean,"hide_email"?: boolean,"id"?: string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"phonetic_first_name"?: string | null,"phonetic_last_name"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"social_profiles"?: Json | null,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string,"website_kind"?: string | null,"website_url"?: string | null,"work_email"?: string | null
                   }
                   Relationships: [
                     {
@@ -5080,7 +5150,7 @@ isOneToOne: false
                   ]
                 },"profiles_directory": {
                   Row: {
-                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"groups": NonNullable<Json>,"has_login": boolean,"id": string,"last_name": string | null,"occupation": string | null,"org_id": string,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"phonetic_first_name": string | null,"phonetic_last_name": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"social_profiles": Json | null,"state": string | null,"suffix": string | null,"website_kind": string | null,"website_url": string | null,"work_email": string | null
+                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string | null,"email": string | null,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"groups": NonNullable<Json>,"has_login": boolean,"id": string,"last_name": string | null,"occupation": string | null,"org_id": string,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"phonetic_first_name": string | null,"phonetic_last_name": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"social_profiles": Json | null,"state": string | null,"suffix": string | null,"website_kind": string | null,"website_url": string | null,"work_email": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5759,6 +5829,11 @@ isOneToOne: false
               "access_request_id": string,"group_id": string,"group_name": string,"org_id": string,"outcome": string
             }[]
                            },
+"group_member_dates":
+{ Args: { "_group_id": string }; Returns: {
+              "changed_by": string,"joined_month": number,"joined_year": number,"profile_id": string,"since_day": number,"since_month": number,"since_origin": string,"since_year": number
+            }[]
+                           },
 "group_member_without_account_rename":
 { Args: { "_first_name": string,"_group_id": string,"_last_name": string,"_profile_id": string }; Returns: undefined
                            },
@@ -5882,6 +5957,9 @@ isOneToOne: false
 "member_account_request_withdraw":
 { Args: { "_request_id": string }; Returns: undefined
                            },
+"member_since_save":
+{ Args: { "_day"?: number,"_group_id": string,"_month"?: number,"_profile_id": string,"_year"?: number }; Returns: undefined
+                           },
 "member_without_account_caller_holds_all_groups":
 { Args: { "_org_id": string,"_profile_id": string }; Returns: boolean
                            },
@@ -6001,6 +6079,11 @@ isOneToOne: false
       } },
 "org_group_creation_policy":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"own_member_since":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "group_id": string,"since_day": number,"since_month": number,"since_year": number
+            }[]
                            },
 "pending_group_access_requests":
 { Args: { "_group_id": string }; Returns: {

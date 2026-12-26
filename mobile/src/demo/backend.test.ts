@@ -25,6 +25,17 @@ describe("demo household phone owner", () => {
     expect((await backend.ownHousehold(viewer, profile))!.phoneOwner).toBeNull();
   });
 
+  it("carries the gender of a person who has a profile, and none for someone listed without an account", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "ava.sampleton@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const { profile } = (await backend.ownProfile(viewer))!;
+    const { people } = (await backend.ownHousehold(viewer, profile))!;
+    expect(people.find((p) => p.first_name === "Noah")!.gender).toBe("male");
+    expect(people.filter((p) => p.noAccount && !p.isMember).length).toBeGreaterThan(0);
+    expect(people.filter((p) => p.noAccount && !p.isMember).every((p) => p.gender === undefined)).toBe(true);
+  });
+
   it("reads a spouse's saved mobile when theirs is the household phone", async () => {
     const backend = createDemoBackend();
     await backend.auth.signInWithPassword({ email: "ava.sampleton@example.test", password: SEED_PASSWORD });

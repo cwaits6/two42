@@ -7,7 +7,7 @@ import { useViewer } from "@/member/MemberContext";
 import { SuggestedChildrenCard } from "@/screens/SuggestedChildrenCard";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
-import { formatAnniversary } from "@/shared/directoryDates";
+import { formatAnniversary, relLabel } from "@/shared/directoryDates";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
@@ -20,14 +20,8 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-const RELATIONSHIP: Record<string, string> = {
-  primary: "Primary",
-  spouse: "Spouse",
-  child: "Child",
-  parent: "Parent",
-  sibling: "Sibling",
-  other: "Other",
-};
+/** A gender reaches only a person who has a profile, so a listed child stays "Child". */
+const relationshipOf = (p: HouseholdPerson) => (p.relationship ? relLabel(p.relationship, p.gender) : null);
 
 export default function Household() {
   const viewer = useViewer();
@@ -116,7 +110,7 @@ export default function Household() {
                   key={p.id}
                   label={displayName(p)}
                   testID={`household-member-${p.first_name}`}
-                  detail={[RELATIONSHIP[p.relationship ?? ""], household.canEdit ? null : "They edit their own profile"]
+                  detail={[relationshipOf(p), household.canEdit ? null : "They edit their own profile"]
                     .filter(Boolean)
                     .join(" · ")}
                   leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
@@ -135,7 +129,7 @@ export default function Household() {
                   key={p.id}
                   label={displayName(p)}
                   detail={[
-                    RELATIONSHIP[p.relationship ?? ""],
+                    relationshipOf(p),
                     p.isMember ? "No account" : monthDay(p.birth_month, p.birth_day) ? `Birthday ${monthDay(p.birth_month, p.birth_day)}` : null,
                   ]
                     .filter(Boolean)

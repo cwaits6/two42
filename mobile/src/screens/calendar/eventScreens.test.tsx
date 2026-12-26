@@ -338,6 +338,71 @@ describe("Add event", () => {
   });
 });
 
+describe("Every on Add event", () => {
+  const ERROR = "Enter a number from 1 to 12.";
+  const line = () => screen.queryByTestId("event-repeats-line");
+
+  async function openRepeating() {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.queryByTestId("event-every")).toBeNull();
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Study");
+  }
+
+  it("shows once the event repeats, at 1, directly above How often", async () => {
+    await openRepeating();
+    expect(screen.getByTestId("event-every").props.value).toBe("1");
+    expect(screen.getByTestId("event-every").props.keyboardType).toBe("number-pad");
+    const labels = screen.getAllByText(/^(Every|How often|Ends)$/).map((node) => node.props.children);
+    expect(labels).toEqual(["Every", "How often", "Ends"]);
+  });
+
+  it("says the result in words, and follows the number and How often", async () => {
+    await openRepeating();
+    expect(line()).toHaveTextContent("Repeats weekly");
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(line()).toHaveTextContent("Repeats every 2 weeks");
+    chooseFromSheet("Monthly");
+    await fireEvent.press(screen.getByTestId("event-frequency"));
+    expect(line()).toHaveTextContent("Repeats every 2 months");
+  });
+
+  it.each(["", "0", "13", "1.5"])("shows the error for %j, hides the line and adds nothing", async (typed) => {
+    await openRepeating();
+    await fireEvent.changeText(screen.getByTestId("event-every"), typed);
+    expect(line()).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByTestId("event-every-error")).toHaveTextContent(ERROR);
+    expect(line()).toBeNull();
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.queryByTestId("event-every-error")).toBeNull();
+    expect(line()).toHaveTextContent("Repeats every 2 weeks");
+  });
+
+  it("adds the event with the number", async () => {
+    await openRepeating();
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ recurrence_frequency: "weekly", recurrence_interval: 2 });
+  });
+
+  it("adds a one-time event when Repeats is turned off over a number it would refuse", async () => {
+    await openRepeating();
+    await fireEvent.changeText(screen.getByTestId("event-every"), "13");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ recurrence_frequency: null, recurrence_interval: 1 });
+  });
+
+  it("is not on Edit event", async () => {
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    expect(screen.queryByTestId("event-every")).toBeNull();
+  });
+});
+
 describe("Edit event", () => {
   it("asks This date only or Every date for a date of a series, and saves the date as its own row", async () => {
     const sheet = chooseFromSheet("This date only");
@@ -1201,6 +1266,19 @@ describe("Tell the group", () => {
     expect(told()).toBe(true);
   });
 
+  it("follows Every until it is touched: on at every 2 weeks, off at every week", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "1");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent(screen.getByLabelText("Tell the group"), "valueChange", false);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+  });
+
   it("is off and can't be used for an event that has already started", async () => {
     await open(leader, { groupId: "g1", date: "2027-02-10" });
     const row = screen.getByTestId("tell-group-switch");
@@ -1546,6 +1624,91 @@ describe("Getting there on the form", () => {
     expect(screen.getByTestId("event-save-failure").props.children).toBe("Couldn’t save the event. Try again.");
     expect(backend.saveEvent).not.toHaveBeenCalled();
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  describe("with people to tell about a change of place", () => {
+    beforeEach(() => {
+      jest.mocked(backend.checkTell).mockResolvedValue("ask");
+      jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+      jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+    });
+    const saveBoth = async () => {
+      await open(leader, { groupId: "g1", eventId: "e1" });
+      await fireEvent.changeText(screen.getByTestId("event-location"), "Library");
+      await fireEvent.changeText(screen.getByTestId("event-parking"), "Street");
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await act(async () => {});
+      expect(backend.saveGettingThere).not.toHaveBeenCalled();
+      await pressSheet("tell-confirm");
+    };
+
+    it("saves them before the event once the question is answered", async () => {
+      await saveBoth();
+      expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "e1", { parking: "Street" });
+      expect(backend.actAndTell).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(backend.saveGettingThere).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(backend.actAndTell).mock.invocationCallOrder[0]);
+    });
+
+    it("tells nobody and saves nothing else when they can't be saved", async () => {
+      jest.mocked(backend.saveGettingThere).mockResolvedValue({ ok: false, message: "Couldn’t save the event. Try again." });
+      await saveBoth();
+      expect(backend.saveGettingThere).toHaveBeenCalledTimes(1);
+      expect(backend.actAndTell).not.toHaveBeenCalled();
+      expect(backend.saveEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the form changes the co-hosts", () => {
+    const person3 = { id: "p3", first_name: "Person3", last_name: "Last3", preferred_name: null, suffix: null };
+    const none = { ...stored, contact: null, contactId: null };
+
+    it("offers a co-host added on the form", async () => {
+      const sheet = chooseFromSheet("Person3 Last3");
+      await open(leader, { groupId: "g1", eventId: "s1" });
+      jest.mocked(backend.eventContactChoices).mockResolvedValue([ann, bo, person3]);
+      await fireEvent.press(screen.getByLabelText("Add co-host"));
+      await act(async () => {});
+      await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
+      await act(async () => {});
+      expect(backend.eventContactChoices).toHaveBeenCalledTimes(2);
+      await fireEvent.press(screen.getByTestId("event-contact"));
+      expect(sheet.mock.calls.at(-1)![0].options).toContain("Person3 Last3");
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", { contact_profile_id: "p3" });
+    });
+
+    it("saves the contact again when they were removed as a co-host and added back", async () => {
+      jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+      jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), makerShown: true, coHosts: [host(1)] });
+      await open(leader, { groupId: "g1", eventId: "s1" });
+      jest.mocked(backend.eventGettingThere).mockResolvedValue(none);
+      jest.mocked(backend.eventContactChoices).mockResolvedValue([bo]);
+      await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+      await act(async () => {});
+      expect(screen.getByLabelText("Contact on the day, No contact")).toBeTruthy();
+      jest.mocked(backend.eventContactChoices).mockResolvedValue([ann, bo]);
+      await fireEvent.press(screen.getByLabelText("Add co-host"));
+      await act(async () => {});
+      await fireEvent.press(screen.getByLabelText("Add Person1 Last1"));
+      await act(async () => {});
+      expect(screen.getByLabelText("Contact on the day, Ann Sampleton")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", { contact_profile_id: "p1" });
+    });
+
+    it("reads the hosts again when a chosen contact is refused", async () => {
+      chooseFromSheet("Bo Demoski");
+      jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+      jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+      jest.mocked(backend.saveGettingThere).mockResolvedValue({ ok: false, message: "Couldn’t save the event. Try again." });
+      await open(leader, { groupId: "g1", eventId: "e1" });
+      jest.mocked(backend.eventContactChoices).mockResolvedValue([ann]);
+      await fireEvent.press(screen.getByTestId("event-contact"));
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await act(async () => {});
+      expect(backend.eventContactChoices).toHaveBeenCalledTimes(2);
+      expect(screen.getByLabelText("Contact on the day, No contact")).toBeTruthy();
+    });
   });
 
   it("says so in place of the choice when the hosts can't be read, and leaves the contact out of the save", async () => {
