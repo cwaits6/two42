@@ -63,9 +63,18 @@ Deno.test("the link names one person with a name, and the household otherwise", 
   assertEquals(answerForLabel([unnamed]), "Answer for your household");
 });
 
-Deno.test("Repeats is one of the form's four values, and left out for an event that repeats every few", () => {
-  assertEquals(["daily", "weekly", "monthly", "yearly"].map((f) => repeatsLabel(f, 1)), ["Daily", "Weekly", "Monthly", "Yearly"]);
+Deno.test("Repeats is the form's word at the number 1, and names the number above it", () => {
+  const all = ["daily", "weekly", "monthly", "yearly"];
+  assertEquals(all.map((f) => repeatsLabel(f, 1)), ["Daily", "Weekly", "Monthly", "Yearly"]);
+  assertEquals(all.map((f) => repeatsLabel(f, null)), ["Daily", "Weekly", "Monthly", "Yearly"]);
+  assertEquals(all.map((f) => repeatsLabel(f, 2)), ["Every 2 days", "Every 2 weeks", "Every 2 months", "Every 2 years"]);
+  assertEquals(repeatsLabel("weekly", 26), "Every 26 weeks");
+});
+
+Deno.test("Repeats is left out for an event that does not repeat, an unknown rule and a number below 1", () => {
   assertEquals(repeatsLabel(null, 1), null);
-  assertEquals(repeatsLabel("weekly", 2), null);
+  assertEquals(repeatsLabel(null, 2), null);
   assertEquals(repeatsLabel("hourly", 1), null);
+  assertEquals(repeatsLabel("hourly", 2), null);
+  assertEquals(repeatsLabel("weekly", 0), null);
 });

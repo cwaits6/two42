@@ -59,9 +59,11 @@ export function invitationPushBody(invitation: {
 }
 
 const REPEATS: Record<string, string> = { daily: "Daily", weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" };
+const UNITS: Record<string, string> = { daily: "days", weekly: "weeks", monthly: "months", yearly: "years" };
 
-/** How the event repeats, as the form names it; null for one that does not, or repeats every few. */
+/** How the event repeats: the form's word at 1, "Every 2 weeks" above it; null for one that does not, or a number below 1. */
 export function repeatsLabel(frequency: string | null, interval: number | null): string | null {
-  if (!frequency || (interval ?? 1) !== 1) return null;
-  return REPEATS[frequency] ?? null;
+  const every = interval ?? 1;
+  if (!frequency || !(frequency in REPEATS) || every < 1) return null;
+  return every === 1 ? REPEATS[frequency] : `Every ${every} ${UNITS[frequency]}`;
 }

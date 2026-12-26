@@ -12,6 +12,7 @@ import { eventRootId } from "@/shared/coHosts";
 import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { refusedDateLine, type EveryDateStatus } from "@/shared/everyDate";
+import { repeatsLine } from "@/shared/repeatEvery";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { dateSpots, NO_SPOTS_READ } from "@/shared/spots";
 import { useLoad } from "@/shared/useLoad";
@@ -46,13 +47,6 @@ import { useCancelAction } from "./calendar/useCancelAction";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
 import { useMessageLink } from "./calendar/useMessageLink";
 import { WhosComing } from "./calendar/WhosComing";
-
-const REPEATS: Record<string, string> = {
-  daily: "Repeats daily",
-  weekly: "Repeats weekly",
-  monthly: "Repeats monthly",
-  yearly: "Repeats yearly",
-};
 
 function directionsUrl(location: string): string {
   const query = encodeURIComponent(location);
@@ -308,7 +302,7 @@ function EventDate({
         </Text>
         {event.recurrence_frequency || event.series_id ? (
           <Text variant="callout" color={colors.muted}>
-            {REPEATS[event.recurrence_frequency ?? "weekly"] ?? "Repeats"}
+            {repeatsLine(event.recurrence_frequency ?? "weekly", event.recurrence_frequency ? event.recurrence_interval : 1) ?? "Repeats"}
           </Text>
         ) : null}
       </View>

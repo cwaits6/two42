@@ -206,6 +206,28 @@ describe("GET /api/events/[id]/ics", () => {
     expect(predicates).toEqual(expect.arrayContaining([["series_id", "series"], ["group_id", GROUP]]));
   });
 
+  it("lists an event set to every 2 weeks on each of its dates, 14 days apart, with no repeat rule", async () => {
+    const fortnight = {
+      ...event("fortnight", "Every other week", false),
+      start_time: "2025-01-02T12:00:00.000Z",
+      recurrence_frequency: "weekly",
+      recurrence_interval: 2,
+      recurrence_end_mode: "never",
+      series_id: null,
+    };
+    const { client } = makeServiceClient([], [fortnight]);
+    createServiceClient.mockResolvedValue(client);
+
+    const body = await (await icsRequest("fortnight")).text();
+    const days = (body.match(/UID:fortnight-\d{4}-\d{2}-\d{2}/g) ?? []).map((uid) => Date.parse(uid.slice("UID:fortnight-".length)));
+
+    expect(days.length).toBeGreaterThanOrEqual(25);
+    expect(body.match(/BEGIN:VEVENT/g)).toHaveLength(days.length);
+    expect(new Set(days.slice(1).map((day, i) => (day - days[i]) / 86_400_000))).toEqual(new Set([14]));
+    expect(days.every((day) => ((day - Date.parse("2025-01-02")) / 86_400_000) % 14 === 0)).toBe(true);
+    expect(body).not.toContain("RRULE");
+  });
+
   it("leaves out a deleted date past the most rows one answer holds", async () => {
     const past = Array.from({ length: MAX_ROWS }, (_, i) => ({
       ...event(`past-${i}`, "Thursday study", true),

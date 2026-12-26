@@ -35,6 +35,7 @@ import { SpotFields } from "@/components/events/SpotFields";
 import { NO_SPOT_DRAFT, spotColumns, spotErrors } from "@/lib/events/spots";
 import { EventChatField } from "@/components/events/EventChatField";
 import { chatColumn, chatShown } from "@/lib/events/chat";
+import { EVERY_ERROR, EVERY_LABEL, EVERY_START, everyNumber, repeatsLine } from "@/lib/events/repeatEvery";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import { TellGroupField } from "@/components/events/TellGroupField";
 import { tellGroupHelp, tellGroupShown, tellGroupStartsOn } from "@/lib/events/tellGroup";
@@ -93,6 +94,7 @@ type FieldErrors = MeetingFieldErrors & {
   end_time?: string;
   spot_limit?: string;
   reply_by?: string;
+  recurrence_interval?: string;
   recurrence_count?: string;
   recurrence_until?: string;
 };
@@ -132,6 +134,7 @@ export function NewEventForm({
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<RecurrenceFrequency>("weekly");
+  const [recurrenceEvery, setRecurrenceEvery] = useState(EVERY_START);
   const [recurrenceEndMode, setRecurrenceEndMode] = useState<RecurrenceEndMode>("never");
   const [recurrenceCount, setRecurrenceCount] = useState("4");
   const [recurrenceUntil, setRecurrenceUntil] = useState("");
@@ -151,6 +154,8 @@ export function NewEventForm({
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const clearError = (key: keyof FieldErrors) =>
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  const everyTyped = everyNumber(recurrenceEvery);
+  const repeatsWords = everyTyped === null ? null : repeatsLine(recurrenceFrequency, everyTyped);
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = createClient();
@@ -175,7 +180,7 @@ export function NewEventForm({
 
   const tellGroup = tellGroupShown({
     choice: tellGroupChoice,
-    startsOn: tellGroupStartsOn({ repeats: isRecurring, frequency: recurrenceFrequency, interval: 1 }),
+    startsOn: tellGroupStartsOn({ repeats: isRecurring, frequency: recurrenceFrequency, interval: everyNumber(recurrenceEvery) }),
     startPassed: startHasPassed(startTime, timeZone, now),
   });
 
@@ -194,6 +199,9 @@ export function NewEventForm({
       stored: { spot_limit: null, reply_by: null },
     };
     Object.assign(found, spotErrors(spots, spotForm));
+
+    const every = everyNumber(recurrenceEvery);
+    if (isRecurring && every === null) found.recurrence_interval = EVERY_ERROR;
 
     const parsedRecurrenceCount = Number(recurrenceCount);
     if (
@@ -267,7 +275,7 @@ export function NewEventForm({
       // Sent on or off, so adding again after a lost reply stores the latest choice.
       ...(user?.id ? { show_maker_as_host: showAsHost } : {}),
       recurrence_frequency: isRecurring ? recurrenceFrequency : null,
-      recurrence_interval: 1,
+      recurrence_interval: isRecurring ? (every ?? 1) : 1,
       recurrence_end_mode: isRecurring ? recurrenceEndMode : null,
       recurrence_count: isRecurring && recurrenceEndMode === "count" ? parsedRecurrenceCount : null,
       recurrence_until:
@@ -420,7 +428,24 @@ export function NewEventForm({
 
               {isRecurring && (
                 <>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)]">
+                    <div className="space-y-2">
+                      <Label htmlFor="recurrence_interval" className="text-lg">{EVERY_LABEL}</Label>
+                      <Input
+                        id="recurrence_interval"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={recurrenceEvery}
+                        onChange={(e) => {
+                          setRecurrenceEvery(e.target.value);
+                          clearError("recurrence_interval");
+                        }}
+                        className="text-lg"
+                        {...invalidFieldProps("recurrence_interval", errors.recurrence_interval)}
+                      />
+                    </div>
+
                     <div className="space-y-2">
                       <Label htmlFor="recurrence_frequency" className="text-lg">How often</Label>
                       <Select
@@ -441,7 +466,8 @@ export function NewEventForm({
                       </Select>
                     </div>
 
-                    <div className="space-y-2">
+                    {/* On a narrow screen Ends wraps below the message, which stays under Every. */}
+                    <div className="order-last col-span-full space-y-2 sm:order-none sm:col-span-1">
                       <Label htmlFor="recurrence_end_mode" className="text-lg">Ends</Label>
                       <Select
                         items={END_MODE_ITEMS}
@@ -460,6 +486,16 @@ export function NewEventForm({
                         </SelectContent>
                       </Select>
                     </div>
+
+                    {errors.recurrence_interval ? (
+                      <div className="col-span-full sm:order-last">
+                        <FieldError fieldId="recurrence_interval" message={errors.recurrence_interval} />
+                      </div>
+                    ) : repeatsWords ? (
+                      <p className="col-span-full text-base text-muted-foreground sm:order-last" data-testid="repeats-line">
+                        {repeatsWords}
+                      </p>
+                    ) : null}
                   </div>
 
                   {recurrenceEndMode === "count" && (

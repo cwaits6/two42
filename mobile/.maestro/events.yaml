@@ -1,7 +1,8 @@
 # Signs in to the demo build as EMAIL and takes a screenshot of Calendar and an
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
 # button and no event actions. A leader and the church admin lead the group
-# the app opens on, so they add an event, with Tell the group on as it starts,
+# the app opens on, so they add an event, on whose form Repeats shows Every and
+# the line that says how the event repeats, with Tell the group on as it starts,
 # choose its location from the suggested addresses, edit its title from the event's
 # menu, add a co-host there and remove them, turn Show me as a host off, so the
 # event's page has no Hosted by, keep who's coming from the group,
@@ -54,6 +55,39 @@ appId: app.two42.mobile
           visible: "Posting to .*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-add-event
+      - scrollUntilVisible:
+          element:
+            id: "event-repeats"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "event-repeats"
+      # The switch is in the middle of the screen, so the rows it opens are below it and in view.
+      - assertVisible:
+          id: "event-frequency"
+      - assertVisible: "Repeats weekly"
+      - tapOn:
+          id: "event-every"
+      - eraseText: 3
+      - inputText: "2"
+      - assertVisible: "Repeats every 2 weeks"
+      - takeScreenshot: ${SHOT}-2-add-event-every
+      # Left without saving, so the event added below has one date. A number pad has no key that closes it.
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible: "Leave without saving."
+          timeout: 10000
+      - tapOn: "Leave without saving"
+      - extendedWaitUntil:
+          visible:
+            id: "calendar-subscribe"
+          timeout: 30000
+      - tapOn: "Add event"
+      - extendedWaitUntil:
+          visible: "Posting to .*"
+          timeout: 30000
       # The demo suggests addresses for "200 Oak" and for nothing else.
       - tapOn:
           id: "event-location"
@@ -540,6 +574,9 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Event actions"
           timeout: 30000
+      # Under the time, how the event repeats.
+      - assertVisible: "Repeats weekly"
+      - takeScreenshot: ${SHOT}-every-4b-repeats-label
       - scrollUntilVisible:
           element:
             id: "reply-for-other"

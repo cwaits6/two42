@@ -44,6 +44,7 @@ const COPIES: Record<string, string> = {
   "shared/prayer.ts": "lib/prayer/wallRow.ts",
   "shared/questions.ts": "lib/events/questions.ts",
   "shared/recurrence.ts": "lib/recurrence.ts",
+  "shared/repeatEvery.ts": "lib/events/repeatEvery.ts",
   "shared/replies.ts": "lib/events/replies.ts",
   "shared/sanitize.ts": "lib/sanitize.ts",
   "shared/signOutOtherSessions.ts": "lib/auth/signOutOtherSessions.ts",

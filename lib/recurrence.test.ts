@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addRecurrenceInterval,
@@ -401,7 +402,7 @@ describe("the reminder job's dates agree with the calendar's", () => {
     for (const zone of windowZones) {
       for (const start of windowStarts) {
         for (const [frequency] of STEPS) {
-          for (const interval of [1, 2]) {
+          for (const interval of [1, 2, 3, 12]) {
             for (const end of ends) {
               const anchor = series({
                 id: "a",
@@ -435,5 +436,107 @@ describe("the reminder job's dates agree with the calendar's", () => {
       }
     }
     expect(mismatches.slice(0, 5)).toEqual([]);
+  });
+});
+
+// event_every_date_suite.sql holds the database's date functions to the same table.
+describe("the first dates of each How often at each number, as the database gives them", () => {
+  const suite = readFileSync("supabase/tests/event_every_date_suite.sql", "utf8");
+  const table = suite.split("-- repeat cases: begin")[1]?.split("-- repeat cases: end")[0] ?? "";
+  const cases = [...table.matchAll(/\('([\d-]+) ([\d:]+)', '(\w+)', (\d+), '\{([\d,-]+)\}', '\{([\dTZ:,-]+)\}'\)/g)].map((m) => ({
+    first: `${m[1]} ${m[2]}`,
+    frequency: m[3] as NonNullable<Event["recurrence_frequency"]>,
+    every: Number(m[4]),
+    days: m[5].split(","),
+    starts: m[6].split(",").map((at) => new Date(at).toISOString()),
+  }));
+  const name = (c: (typeof cases)[number]) => `${c.first} ${c.frequency} ${c.every}`;
+
+  it("reads every case in the shared table", () => {
+    expect(cases).toHaveLength(table.trim().split("\n").length);
+    const firsts = [...new Set(cases.map((c) => c.first))];
+    expect(firsts).toHaveLength(2);
+    for (const first of firsts) {
+      for (const frequency of ["daily", "weekly", "monthly", "yearly"]) {
+        const numbers = cases.filter((c) => c.first === first && c.frequency === frequency).map((c) => c.every);
+        expect(numbers, `${first} ${frequency}`).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+      }
+    }
+    for (const c of cases) expect([c.days.length, c.starts.length], name(c)).toEqual([4, 4]);
+  });
+
+  it("gives the web's dates and the reminder job's, each on the table's day", () => {
+    const wrong: string[] = [];
+    for (const c of cases) {
+      const anchor = series({
+        start_time: c.starts[0],
+        end_time: null,
+        recurrence_frequency: c.frequency,
+        recurrence_interval: c.every,
+        recurrence_end_mode: "count",
+        recurrence_count: 4,
+      });
+      const far = new Date("2100-01-01T00:00:00.000Z");
+      const web = expandOccurrences(anchor, NY, undefined, far).map((o) => o.start_time);
+      const job = seriesDatesBetween(anchor, NY, new Date(Date.parse(c.starts[0]) - 1), far);
+      const same = (found: string[]) => JSON.stringify(found) === JSON.stringify(c.starts);
+      const onDays = JSON.stringify(web.map((at) => dayKey(at, NY))) === JSON.stringify(c.days)
+        && JSON.stringify(job.map((at) => localDay(at, NY))) === JSON.stringify(c.days);
+      if (!same(web) || !same(job) || !onDays) wrong.push(`${name(c)}: web ${web.join(" ")} job ${job.join(" ")}`);
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+
+  it("gives the reminder job no date between two of them", () => {
+    const wrong: string[] = [];
+    for (const c of cases) {
+      const anchor = series({ start_time: c.starts[0], end_time: null, recurrence_frequency: c.frequency, recurrence_interval: c.every, recurrence_end_mode: "never", recurrence_count: null });
+      const between = seriesDatesBetween(anchor, NY, new Date(c.starts[0]), new Date(Date.parse(c.starts[3]) - 1));
+      if (JSON.stringify(between) !== JSON.stringify(c.starts.slice(1, 3))) wrong.push(name(c));
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+});
+
+describe("an event set to a number above 1", () => {
+  const TEN_AM = "2026-10-25T14:00:00.000Z";
+  const dates = (over: Partial<Event>) =>
+    expandOccurrences(series({ start_time: TEN_AM, end_time: null, ...over }), NY, undefined, new Date("2030-01-01T00:00:00.000Z"));
+
+  it("has a date every other week at every 2 weeks, at the same hour across the clock change", () => {
+    const found = dates({ recurrence_interval: 2, recurrence_count: 4 });
+    expect(found.map((o) => dayKey(o.start_time, NY))).toEqual(["2026-10-25", "2026-11-08", "2026-11-22", "2026-12-06"]);
+    for (const o of found) expect(formatEventTime(o.start_time, NY)).toBe("10:00 AM");
+  });
+
+  it("ends 6 weeks after the first date at every 2 weeks, 4 times", () => {
+    const found = dates({ recurrence_interval: 2, recurrence_count: 4 });
+    expect(found).toHaveLength(4);
+    expect(dayKey(found[3].start_time, NY)).toBe("2026-12-06");
+    expect(countUpcomingOccurrences(series({ start_time: TEN_AM, recurrence_interval: 2, recurrence_count: 4 }), NY, new Date(TEN_AM))).toBe(4);
+  });
+
+  it("has one date in every third month at every 3 months", () => {
+    const found = dates({ recurrence_frequency: "monthly", recurrence_interval: 3, recurrence_count: 5 });
+    expect(found.map((o) => dayKey(o.start_time, NY).slice(0, 7))).toEqual(["2026-10", "2027-01", "2027-04", "2027-07", "2027-10"]);
+  });
+
+  it("keeps a date that starts at the On a date instant as the last, and none after it", () => {
+    const until = { recurrence_interval: 2, recurrence_end_mode: "until", recurrence_count: null } as const;
+    const onADate = dates({ ...until, recurrence_until: "2026-11-22T15:00:00.000Z" });
+    expect(onADate.map((o) => dayKey(o.start_time, NY))).toEqual(["2026-10-25", "2026-11-08", "2026-11-22"]);
+    const inASkippedWeek = dates({ ...until, recurrence_until: "2026-11-29T15:00:00.000Z" });
+    expect(inASkippedWeek.map((o) => dayKey(o.start_time, NY))).toEqual(["2026-10-25", "2026-11-08", "2026-11-22"]);
+  });
+
+  it("lists only its real dates as upcoming, which is what the List and Home read", () => {
+    const fortnight = series({ start_time: TEN_AM, end_time: null, recurrence_interval: 2, recurrence_end_mode: "never", recurrence_count: null });
+    const upcoming = expandUpcomingEvents([fortnight], NY, new Date("2026-10-26T00:00:00.000Z"), new Date("2026-12-10T00:00:00.000Z"));
+    expect(upcoming.map((o) => dayKey(o.start_time, NY))).toEqual(["2026-11-08", "2026-11-22", "2026-12-06"]);
+  });
+
+  it("follows a stored number above 12", () => {
+    const found = dates({ recurrence_interval: 26, recurrence_count: 3 });
+    expect(found.map((o) => dayKey(o.start_time, NY))).toEqual(["2026-10-25", "2027-04-25", "2027-10-24"]);
   });
 });

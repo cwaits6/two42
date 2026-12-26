@@ -331,6 +331,71 @@ describe("Add event", () => {
   });
 });
 
+describe("Every on Add event", () => {
+  const ERROR = "Enter a number from 1 to 12.";
+  const line = () => screen.queryByTestId("event-repeats-line");
+
+  async function openRepeating() {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.queryByTestId("event-every")).toBeNull();
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Study");
+  }
+
+  it("shows once the event repeats, at 1, directly above How often", async () => {
+    await openRepeating();
+    expect(screen.getByTestId("event-every").props.value).toBe("1");
+    expect(screen.getByTestId("event-every").props.keyboardType).toBe("number-pad");
+    const labels = screen.getAllByText(/^(Every|How often|Ends)$/).map((node) => node.props.children);
+    expect(labels).toEqual(["Every", "How often", "Ends"]);
+  });
+
+  it("says the result in words, and follows the number and How often", async () => {
+    await openRepeating();
+    expect(line()).toHaveTextContent("Repeats weekly");
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(line()).toHaveTextContent("Repeats every 2 weeks");
+    chooseFromSheet("Monthly");
+    await fireEvent.press(screen.getByTestId("event-frequency"));
+    expect(line()).toHaveTextContent("Repeats every 2 months");
+  });
+
+  it.each(["", "0", "13", "1.5"])("shows the error for %j, hides the line and adds nothing", async (typed) => {
+    await openRepeating();
+    await fireEvent.changeText(screen.getByTestId("event-every"), typed);
+    expect(line()).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByTestId("event-every-error")).toHaveTextContent(ERROR);
+    expect(line()).toBeNull();
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.queryByTestId("event-every-error")).toBeNull();
+    expect(line()).toHaveTextContent("Repeats every 2 weeks");
+  });
+
+  it("adds the event with the number", async () => {
+    await openRepeating();
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ recurrence_frequency: "weekly", recurrence_interval: 2 });
+  });
+
+  it("adds a one-time event when Repeats is turned off over a number it would refuse", async () => {
+    await openRepeating();
+    await fireEvent.changeText(screen.getByTestId("event-every"), "13");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(jest.mocked(backend.addEvent).mock.calls[0][2]).toMatchObject({ recurrence_frequency: null, recurrence_interval: 1 });
+  });
+
+  it("is not on Edit event", async () => {
+    await open(leader, { groupId: "g1", eventId: "s1" });
+    expect(screen.queryByTestId("event-every")).toBeNull();
+  });
+});
+
 describe("Edit event", () => {
   it("asks This date only or Every date for a date of a series, and saves the date as its own row", async () => {
     const sheet = chooseFromSheet("This date only");
@@ -1192,6 +1257,19 @@ describe("Tell the group", () => {
     await fireEvent(screen.getByLabelText("Tell the group"), "valueChange", true);
     await save();
     expect(told()).toBe(true);
+  });
+
+  it("follows Every until it is touched: on at every 2 weeks, off at every week", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "1");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await fireEvent(screen.getByLabelText("Tell the group"), "valueChange", false);
+    await fireEvent.changeText(screen.getByTestId("event-every"), "2");
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
   });
 
   it("is off and can't be used for an event that has already started", async () => {

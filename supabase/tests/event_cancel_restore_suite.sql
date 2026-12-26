@@ -522,6 +522,25 @@ select is(pg_temp.next_listed(e), current_setting('ec.next_' || e) || ' true', e
 select is(pg_temp.restores('lee', e), '1', e || ': a host restores it') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
 select is(pg_temp.next_state(e) || pg_temp.next_listed(e), 'on', e || ': its next date is on again, and it leaves the list') from unnest(array['monthly', 'quarterly', 'yearly', 'other_days']) e;
 
+-- ── An event set to every 2 weeks ───────────────────────────────────────────
+-- Its dates are day(0), day(2), day(4) and so on; day(1) is a week it skips.
+select pg_temp.event('fortnight', null, null);
+update public.events set recurrence_interval = 2 where id = pg_temp.id('fortnight');
+select pg_temp.answer('sol', 'yes', 'fortnight', 0), pg_temp.answer('sol', 'yes', 'fortnight', 2), pg_temp.answer('sid', 'yes', 'fortnight', 4);
+select is(pg_temp.are_now('fortnight', 0, 6), 'on none on none on none on', 'an event set to every 2 weeks is on every other week');
+select is(pg_temp.edits('fortnight', 2, 'Fortnight edited'), '1', 'one date is edited on its own');
+select is(pg_temp.cancels('lee', 'fortnight', 4), '1', 'one cancelled');
+select is(pg_temp.deletes_date('lee', 'fortnight', 6), '1', 'and one deleted');
+select is(pg_temp.are_now('fortnight', 0, 8), 'on none on none date_cancelled none deleted none on', 'and the other dates do not change');
+select is(pg_temp.cancels('lee', 'fortnight', 1), '22023', 'a week it skips cannot be cancelled');
+select is(pg_temp.restores('lee', 'fortnight', 1), '22023', 'nor restored');
+select is(pg_temp.restores('lee', 'fortnight', 4), '1', 'the cancelled date is restored');
+select is(pg_temp.states('fortnight', 0, 4), 'sol /  / sol /  / sid', 'and each date has the answer it had');
+select is(pg_temp.are_now('fortnight', 0, 8), 'on none on none on none deleted none on', 'with the deleted date still deleted');
+select is(pg_temp.sets_event('lee', 'fortnight', format('start_time = %L, end_time = %L', pg_temp.at(0) + interval '2 hours', pg_temp.at(0) + interval '3 hours')), '1', 'a new time for every date');
+select is((select recurrence_interval from public.events where id = pg_temp.id('fortnight')), 2, 'keeps it at every 2 weeks');
+select is(pg_temp.are_now('fortnight', 0, 8), 'on none on none on none deleted none on', 'on the same dates');
+
 -- ── Off one person's calendar ───────────────────────────────────────────────
 select pg_temp.event('hike', null, null);
 select pg_temp.answer('sol', 'yes', 'hike', 1);

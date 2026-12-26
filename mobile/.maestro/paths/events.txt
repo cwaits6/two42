@@ -14,6 +14,7 @@ events roles|mobile/src/shared/headCounts.ts
 events roles|mobile/src/shared/attendees.ts
 events roles|mobile/src/shared/meetings.ts
 events roles|mobile/src/shared/recurrence.ts
+events roles|mobile/src/shared/repeatEvery.ts
 events roles|mobile/src/shared/deleteEventCopy.ts
 events group-settings|mobile/src/data/eventColumns.ts
 events group-settings|mobile/src/shared/eventReminders.ts
