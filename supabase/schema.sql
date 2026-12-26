@@ -4148,7 +4148,8 @@ CREATE OR REPLACE FUNCTION "public"."event_dated_tables"() RETURNS "text"[]
     SET "search_path" TO ''
     AS $$
   select array['rsvps', 'event_answer_counts', 'event_answer_notes', 'event_short_answers', 'event_removals',
-    'event_spot_notices', 'event_reminder_passes', 'event_notices', 'event_notice_dates'];
+    'event_spot_notices', 'event_reminder_passes', 'event_notices', 'event_notice_dates',
+    'event_items', 'event_item_dates', 'event_item_signups'];
 $$;
 
 
@@ -4884,6 +4885,1194 @@ COMMENT ON FUNCTION "public"."event_is_root"("_event_id" "uuid") IS 'True when t
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_item_acts_for"("_group_id" "uuid", "_family_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select _family_id is not null
+    and auth.uid() = any (public.my_household_profile_ids(_group_id))
+    and exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.org_id = public.app_request_org_id() and p.family_id = _family_id);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_acts_for"("_group_id" "uuid", "_family_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_acts_for"("_group_id" "uuid", "_family_id" "uuid") IS 'Internal: whether the caller can act for a household on an event of a group: my_household_profile_ids() names them, and the household is their own profiles row''s. Org and household resolved from auth.uid() only (app_request_org_id()). Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_add"("_event_id" "uuid", "_date" "date", "_name" "text", "_needed" integer DEFAULT 1, "_every_date" boolean DEFAULT false, "_for_household" boolean DEFAULT false, "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _place record;
+  _is_host boolean;
+  _clean text := public.event_item_text(_name, true);
+  _id uuid;
+begin
+  select * into _place from public.event_item_place(_event_id);
+  if not found then
+    raise exception 'event item rejected: not allowed' using errcode = '42501';
+  end if;
+  _is_host := public.can_manage_event(_place.event_id);
+  if not _is_host and not _place.members_add_items then
+    raise exception 'event item rejected: not allowed' using errcode = '42501';
+  end if;
+  if _needed is null or _needed not between 1 and 99 or (not _is_host and _needed <> 1) then
+    raise exception 'event item rejected: the number needed is out of range' using errcode = '22023';
+  end if;
+  perform public.event_item_event_hold(_place.event_id);
+  if not public.event_item_date_open(_place.event_id, _date) then
+    raise exception 'event item rejected: the list cannot change now' using errcode = 'IT003';
+  end if;
+
+  insert into public.event_items (org_id, group_id, event_id, occurrence_date, name, needed, is_member_added, added_by)
+  values (_place.org_id, _place.group_id, _place.event_id,
+    case when _is_host and _every_date and _place.repeats then null else _date end,
+    _clean, _needed, not _is_host, auth.uid())
+  returning id into _id;
+
+  if not _is_host then
+    perform public.event_item_sign_up(_id, _date, _for_household, _note);
+  end if;
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_add"("_event_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean, "_for_household" boolean, "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_add"("_event_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean, "_for_household" boolean, "_note" "text") IS 'Adds an item to one date, or with _every_date to every date of a repeating event. A host adds any item. A member adds one only while the event lets members add items: for this date, needing 1, with the member or their household signed up on it. Returns the item''s id. Raises 42501, IT003 or 22023. Tenant anchor: the events row found under app_request_org_id(); every row written carries its org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_assign"("_item_id" "uuid", "_date" "date", "_profile_id" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _item public.event_items;
+  _me uuid := auth.uid();
+  _has_login boolean;
+  _id uuid;
+begin
+  select i.* into _item
+  from public.event_items i
+  where i.id = _item_id and i.org_id = public.app_request_org_id();
+  if not found or not public.can_manage_event(_item.event_id) then
+    raise exception 'event item assignment rejected: not allowed' using errcode = '42501';
+  end if;
+  perform public.event_item_event_hold(_item.event_id);
+  if not public.event_item_date_open(_item.event_id, _date) then
+    raise exception 'event item assignment rejected: the list cannot change now' using errcode = 'IT003';
+  end if;
+  if not exists (
+    select 1 from public.event_items_on(_item.org_id, _item.event_id, _date) o where o.item_id = _item_id) then
+    raise exception 'event item assignment rejected: the item is not on this date' using errcode = '22023';
+  end if;
+  select p.has_login into _has_login
+  from public.profiles p
+  join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id
+  where p.id = _profile_id and p.org_id = _item.org_id and gm.group_id = _item.group_id and p.role <> 'pending';
+  if not found then
+    raise exception 'event item assignment rejected: the person is not a member of the group' using errcode = '22023';
+  end if;
+
+  -- A second try changes nothing and tells nobody again.
+  select s.id into _id
+  from public.event_item_signups s
+  where s.item_id = _item_id and s.org_id = _item.org_id and s.occurrence_date = _date and s.profile_id = _profile_id;
+  if found then
+    return _id;
+  end if;
+
+  insert into public.event_item_signups
+    (org_id, group_id, event_id, item_id, occurrence_date, profile_id, signed_up_by, assigned_by)
+  values (_item.org_id, _item.group_id, _item.event_id, _item_id, _date, _profile_id, _me, _me)
+  returning id into _id;
+  if _has_login and _profile_id <> _me then
+    insert into public.event_item_notices (signup_id, org_id, recipient_id, host_id)
+    values (_id, _item.org_id, _profile_id, _me);
+  end if;
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_assign"("_item_id" "uuid", "_date" "date", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_assign"("_item_id" "uuid", "_date" "date", "_profile_id" "uuid") IS 'A host puts a non-pending member of the event''s group on an item in that person''s own name, account or not. Owes the person one notice when they have an account and are not the caller. A repeat for someone already on it changes nothing and owes nothing. Raises 42501, IT001, IT003 or 22023. Tenant anchor: the event_items row found under app_request_org_id(); the person must be in that org and group.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_assign_choices"("_event_id" "uuid", "_item_id" "uuid", "_date" "date") RETURNS TABLE("id" "uuid", "first_name" "text", "last_name" "text", "preferred_name" "text", "suffix" "text", "avatar_url" "text", "has_login" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select p.id, p.first_name, p.last_name, p.preferred_name, p.suffix, p.avatar_url, p.has_login
+  from public.event_item_place(_event_id) e
+  join public.group_members gm on gm.group_id = e.group_id and gm.org_id = e.org_id
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where public.can_manage_event(e.event_id)
+    and p.role <> 'pending'
+    and not exists (
+      select 1 from public.event_item_signups s
+      where s.item_id = _item_id and s.org_id = e.org_id and s.occurrence_date = _date and s.profile_id = p.id);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_assign_choices"("_event_id" "uuid", "_item_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_assign_choices"("_event_id" "uuid", "_item_id" "uuid", "_date" "date") IS 'The non-pending members of the event''s group a host can assign to an item, without anyone already on it in their own name on that date; no rows for anyone can_manage_event() refuses. Caller from auth.uid(); org from app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_change"("_item_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean DEFAULT false) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _held record;
+  _item public.event_items;
+  _clean text := public.event_item_text(_name, true);
+  _over record;
+  _taken integer;
+begin
+  select * into _held from public.event_item_held(_item_id, _date);
+  _item := _held.item;
+  if _needed is null or _needed not between 1 and 99 then
+    raise exception 'event item change rejected: the number needed is out of range' using errcode = '22023';
+  end if;
+  if not _held.is_host and _needed <> _held.needed then
+    raise exception 'event item change rejected: not allowed' using errcode = '42501';
+  end if;
+
+  if _item.occurrence_date is null and _every_date and not _held.is_own_date then
+    -- Each date it reaches: not ended, and not on its own.
+    select s.occurrence_date, count(*)::integer as taken into _over
+    from public.event_item_signups s
+    where s.item_id = _item_id and s.org_id = _item.org_id
+      and not public.event_item_date_ended(_item.event_id, s.occurrence_date)
+      and not exists (
+        select 1 from public.event_item_dates d
+        where d.item_id = s.item_id and d.org_id = s.org_id and d.occurrence_date = s.occurrence_date)
+    group by s.occurrence_date
+    having count(*) > _needed
+    order by s.occurrence_date
+    limit 1;
+    if found then
+      raise exception 'event item change rejected: more sign-ups than the number needed'
+        using errcode = 'IT002',
+              detail = pg_catalog.jsonb_build_object('count', _over.taken, 'date', _over.occurrence_date)::text;
+    end if;
+    if public.event_item_has_ended_date(_item) then
+      perform public.event_item_keep_ended(_item);
+    end if;
+    update public.event_items i
+       set name = _clean, needed = _needed
+     where i.id = _item_id and i.org_id = _item.org_id;
+    return;
+  end if;
+
+  select count(*) into _taken
+  from public.event_item_signups s
+  where s.item_id = _item_id and s.org_id = _item.org_id and s.occurrence_date = _date;
+  if _taken > _needed then
+    raise exception 'event item change rejected: more sign-ups than the number needed'
+      using errcode = 'IT002', detail = pg_catalog.jsonb_build_object('count', _taken, 'date', null)::text;
+  end if;
+
+  if _item.occurrence_date is not null then
+    update public.event_items i
+       set name = _clean, needed = _needed
+     where i.id = _item_id and i.org_id = _item.org_id;
+  else
+    insert into public.event_item_dates (item_id, org_id, group_id, event_id, occurrence_date, name, needed)
+    values (_item_id, _item.org_id, _item.group_id, _item.event_id, _date, _clean, _needed)
+    on conflict (item_id, occurrence_date) do update set name = excluded.name, needed = excluded.needed;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_change"("_item_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_change"("_item_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean) IS 'Changes an item''s name and number needed: for one date, or with _every_date for each date of an every-date item that has not ended and is not on its own, cancelled dates included. Dates that have ended keep the item as it was. For someone can_manage_event() allows; the member who added an item can rename it while nobody else is on it. Raises 42501, IT003, 22023, or IT002 when a date would have more sign-ups than needed, with DETAIL {"count", "date"}: the first such date, or null for one date. Tenant anchor: the event_items row found under app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_date_ended"("_event_id" "uuid", "_date" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce((
+    select t.ends_at <= pg_catalog.now()
+    from public.event_date_times(_event_id, _date) t
+  ), true);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_date_ended"("_event_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_date_ended"("_event_id" "uuid", "_date" "date") IS 'Internal: whether one date has ended, by its own times when edited on its own. True for an event that is gone. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_date_open"("_event_id" "uuid", "_date" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce((
+    select s.state = 'on' and t.ends_at > pg_catalog.now()
+    from public.event_date_state(_event_id, _date) s
+    cross join public.event_date_times(_event_id, _date) t
+  ), false);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_date_open"("_event_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_date_open"("_event_id" "uuid", "_date" "date") IS 'Internal: whether one date''s list can change: the date is on and has not ended. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_delete"("_item_id" "uuid", "_date" "date", "_every_date" boolean DEFAULT false, "_seen" integer DEFAULT 0) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _held record;
+  _item public.event_items;
+begin
+  select * into _held from public.event_item_held(_item_id, _date);
+  _item := _held.item;
+  -- The item is held, so nobody signs up between this count and the delete.
+  if public.event_item_signup_count(_item_id, _date, _every_date) > coalesce(_seen, 0) then
+    raise exception 'event item delete rejected: more sign-ups than were confirmed' using errcode = 'IT004';
+  end if;
+
+  if _item.occurrence_date is not null then
+    delete from public.event_items i where i.id = _item_id and i.org_id = _item.org_id;
+  elsif not _every_date then
+    delete from public.event_item_signups s
+    where s.item_id = _item_id and s.org_id = _item.org_id and s.occurrence_date = _date;
+    insert into public.event_item_dates (item_id, org_id, group_id, event_id, occurrence_date, is_removed)
+    values (_item_id, _item.org_id, _item.group_id, _item.event_id, _date, true)
+    on conflict (item_id, occurrence_date) do update set is_removed = true, name = null, needed = null;
+  elsif public.event_item_has_ended_date(_item) then
+    delete from public.event_item_signups s
+    where s.item_id = _item_id and s.org_id = _item.org_id
+      and not public.event_item_date_ended(_item.event_id, s.occurrence_date);
+    delete from public.event_item_dates d
+    where d.item_id = _item_id and d.org_id = _item.org_id
+      and not public.event_item_date_ended(_item.event_id, d.occurrence_date);
+    update public.event_items i
+       set closed_at = pg_catalog.now()
+     where i.id = _item_id and i.org_id = _item.org_id;
+  else
+    delete from public.event_items i where i.id = _item_id and i.org_id = _item.org_id;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_delete"("_item_id" "uuid", "_date" "date", "_every_date" boolean, "_seen" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_delete"("_item_id" "uuid", "_date" "date", "_every_date" boolean, "_seen" integer) IS 'Deletes an item with its sign-ups: from one date, or with _every_date from each date of an every-date item that has not ended, a date where it is on its own included. Dates that have ended keep it. Deleted from one date, it does not come back to that date. _seen is how many sign-ups the caller was told it would remove. Same callers as event_item_change(). Raises 42501, IT003, 22023, or IT004 when it would remove more than _seen. Tenant anchor: the event_items row found under app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_event_hold"("_event_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform 1 from public.events e where e.id = _event_id for share;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_event_hold"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_event_hold"("_event_id" "uuid") IS 'Internal: holds an event''s row for share until the transaction ends, so event_cancel() and a change to the list take turns. Reads one row by the id its caller took from an org-scoped row. Granted to nobody.';
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_items" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date",
+    "name" "text" NOT NULL,
+    "needed" smallint DEFAULT 1 NOT NULL,
+    "is_member_added" boolean DEFAULT false NOT NULL,
+    "added_by" "uuid",
+    "opened_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "closed_at" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "event_items_closed_is_every_date" CHECK ((("closed_at" IS NULL) OR ("occurrence_date" IS NULL))),
+    CONSTRAINT "event_items_member_added_one_date" CHECK (((NOT "is_member_added") OR ("occurrence_date" IS NOT NULL))),
+    CONSTRAINT "event_items_name_check" CHECK (((("char_length"("name") >= 1) AND ("char_length"("name") <= 60)) AND ("name" = "btrim"("name")) AND ("name" !~ '[\n\r]'::"text"))),
+    CONSTRAINT "event_items_needed_check" CHECK ((("needed" >= 1) AND ("needed" <= 99)))
+);
+
+
+ALTER TABLE "public"."event_items" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_items" IS 'One line of an event''s list: a thing to bring or a job to do, and how many are needed. event_id is the one-time event or the series. Kept until the event is deleted. No client role reads or writes it; the event_item functions do.';
+
+
+
+COMMENT ON COLUMN "public"."event_items"."occurrence_date" IS 'The one date the item is for, keyed like rsvps.occurrence_date. Null for an item on every date of a repeating event.';
+
+
+
+COMMENT ON COLUMN "public"."event_items"."is_member_added" IS 'A member added it while the event let members add their own items. Always for one date.';
+
+
+
+COMMENT ON COLUMN "public"."event_items"."added_by" IS 'Who added it. Null once that person is deleted; the item stays.';
+
+
+
+COMMENT ON COLUMN "public"."event_items"."opened_at" IS 'For an every-date item: it is on each date that ends after this moment.';
+
+
+
+COMMENT ON COLUMN "public"."event_items"."closed_at" IS 'For an every-date item: it is on no date that ends after this moment. Set when a host changes or deletes it for every date, on the row that keeps what the ended dates showed.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_has_ended_date"("_item" "public"."event_items") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+      select 1
+      from public.event_coming_dates(_item.event_id, _item.opened_at - interval '32 days', pg_catalog.now()) c
+      cross join lateral public.event_date_times(_item.event_id, c.occurrence_date) t
+      where t.ends_at > _item.opened_at and t.ends_at <= pg_catalog.now())
+    or exists (
+      select 1 from public.event_item_signups s
+      where s.item_id = _item.id and s.org_id = _item.org_id
+        and public.event_item_date_ended(_item.event_id, s.occurrence_date))
+    or exists (
+      select 1 from public.event_item_dates d
+      where d.item_id = _item.id and d.org_id = _item.org_id
+        and public.event_item_date_ended(_item.event_id, d.occurrence_date));
+$$;
+
+
+ALTER FUNCTION "public"."event_item_has_ended_date"("_item" "public"."event_items") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_has_ended_date"("_item" "public"."event_items") IS 'Internal: whether a date the every-date item was on has ended. Reads only rows of the item''s own org_id. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_has_other_signup"("_item_id" "uuid", "_org_id" "uuid", "_adder" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.event_item_signups s
+    where s.item_id = _item_id and s.org_id = _org_id
+      and s.profile_id is distinct from _adder
+      and (s.family_id is null or s.family_id is distinct from (
+        select p.family_id from public.profiles p where p.id = _adder and p.org_id = _org_id)));
+$$;
+
+
+ALTER FUNCTION "public"."event_item_has_other_signup"("_item_id" "uuid", "_org_id" "uuid", "_adder" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_has_other_signup"("_item_id" "uuid", "_org_id" "uuid", "_adder" "uuid") IS 'Internal: whether an item has a sign-up that is neither its adder''s own nor their household''s. Tenant anchor: _org_id, matched on every row. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_held"("_item_id" "uuid", "_date" "date") RETURNS TABLE("item" "public"."event_items", "is_host" boolean, "name" "text", "needed" integer, "is_own_date" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+#variable_conflict use_column
+declare
+  _item public.event_items;
+  _is_host boolean;
+  _here record;
+begin
+  perform public.event_item_event_hold(i.event_id)
+  from public.event_items i
+  where i.id = _item_id and i.org_id = public.app_request_org_id();
+  select i.* into _item
+  from public.event_items i
+  where i.id = _item_id and i.org_id = public.app_request_org_id()
+  for update;
+  if not found then
+    raise exception 'event item change rejected: not allowed' using errcode = '42501';
+  end if;
+  _is_host := public.can_manage_event(_item.event_id);
+  if not _is_host and not (
+    public.is_group_member(_item.group_id)
+    and _item.is_member_added and _item.added_by = auth.uid()
+    and not public.event_item_has_other_signup(_item.id, _item.org_id, auth.uid())) then
+    raise exception 'event item change rejected: not allowed' using errcode = '42501';
+  end if;
+  if not public.event_item_date_open(_item.event_id, _date) then
+    raise exception 'event item change rejected: the list cannot change now' using errcode = 'IT003';
+  end if;
+  select o.name, o.needed, o.is_own_date into _here
+  from public.event_items_on(_item.org_id, _item.event_id, _date) o
+  where o.item_id = _item_id;
+  if not found then
+    raise exception 'event item change rejected: the item is not on this date' using errcode = '22023';
+  end if;
+  return query select _item, _is_host, _here.name, _here.needed, _here.is_own_date;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_held"("_item_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_held"("_item_id" "uuid", "_date" "date") IS 'Internal: locks the item a change or delete is about and returns it with what the date shows, for someone can_manage_event() allows or the member who added it while nobody else is on it. Raises 42501, IT003 or 22023. Tenant anchor: the event_items row found under app_request_org_id(). Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_household"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid", "_signer" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select pg_catalog.jsonb_build_object(
+    'id', f.id,
+    'name', f.family_name,
+    'is_shared_name', exists (
+      select 1
+      from public.family_units o
+      where o.org_id = _org_id and o.id <> f.id
+        and pg_catalog.lower(pg_catalog.btrim(o.family_name)) = pg_catalog.lower(pg_catalog.btrim(f.family_name))
+        and exists (
+          select 1
+          from public.profiles p
+          join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id
+          where p.org_id = _org_id and p.family_id = o.id and gm.group_id = _group_id
+            and p.role <> 'pending' and not p.is_unlisted)),
+    'adults', coalesce((
+      select pg_catalog.jsonb_agg(n.name order by n.rank, n.name, n.id)
+      from (
+        select p.id,
+          coalesce(nullif(pg_catalog.btrim(p.preferred_name), ''), nullif(pg_catalog.btrim(p.first_name), '')) as name,
+          coalesce(pg_catalog.array_position(array['primary', 'spouse', 'child', 'parent', 'sibling'], p.relationship), 10) as rank
+        from public.profiles p
+        join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id
+        where p.org_id = _org_id and p.family_id = f.id and gm.group_id = _group_id
+          and p.relationship <> 'child' and p.role <> 'pending' and not p.is_unlisted
+      ) n
+      where n.name is not null), '[]'::jsonb),
+    'signer', (
+      select coalesce(nullif(pg_catalog.btrim(p.preferred_name), ''), nullif(pg_catalog.btrim(p.first_name), ''))
+      from public.profiles p
+      where p.id = _signer and p.org_id = _org_id and p.role <> 'pending' and not p.is_unlisted))
+  from public.family_units f
+  where f.id = _family_id and f.org_id = _org_id;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_household"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid", "_signer" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_household"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid", "_signer" "uuid") IS 'Internal: what a household''s sign-up is called: family_name as stored, whether another household with a listed member in the group has the same name, the first names of its adults in the group in the directory''s order, and the first name of who signed it up. Leaves out anyone hidden from the directory or pending. Tenant anchor: _org_id, matched on every row. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_keep_ended"("_item" "public"."event_items") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _copy uuid;
+begin
+  insert into public.event_items
+    (org_id, group_id, event_id, occurrence_date, name, needed, is_member_added, added_by, opened_at, closed_at, created_at)
+  values (_item.org_id, _item.group_id, _item.event_id, null, _item.name, _item.needed, _item.is_member_added,
+    _item.added_by, _item.opened_at, pg_catalog.now(), _item.created_at)
+  returning id into _copy;
+  update public.event_item_signups s
+     set item_id = _copy
+   where s.item_id = _item.id and s.org_id = _item.org_id
+     and public.event_item_date_ended(_item.event_id, s.occurrence_date);
+  update public.event_item_dates d
+     set item_id = _copy
+   where d.item_id = _item.id and d.org_id = _item.org_id
+     and public.event_item_date_ended(_item.event_id, d.occurrence_date);
+  update public.event_items i
+     set opened_at = pg_catalog.now()
+   where i.id = _item.id and i.org_id = _item.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_keep_ended"("_item" "public"."event_items") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_keep_ended"("_item" "public"."event_items") IS 'Internal: moves what the ended dates hold of an every-date item to a closed copy, so a change for every date leaves them as they were. Writes only rows of the item''s own org_id. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_note_set"("_signup_id" "uuid", "_note" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _signup public.event_item_signups;
+  _clean text := public.event_item_text(_note, false);
+begin
+  perform public.event_item_event_hold(s.event_id)
+  from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = public.app_request_org_id();
+  select s.* into _signup
+  from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = public.app_request_org_id()
+  for update;
+  if not found or not public.is_group_member(_signup.group_id)
+     or not (_signup.profile_id is not distinct from auth.uid()
+             or public.event_item_acts_for(_signup.group_id, _signup.family_id)) then
+    raise exception 'event item note rejected: not allowed' using errcode = '42501';
+  end if;
+  if not public.event_item_date_open(_signup.event_id, _signup.occurrence_date) then
+    raise exception 'event item note rejected: the list cannot change now' using errcode = 'IT003';
+  end if;
+  update public.event_item_signups s
+     set note = _clean
+   where s.id = _signup_id and s.org_id = _signup.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_note_set"("_signup_id" "uuid", "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_note_set"("_signup_id" "uuid", "_note" "text") IS 'Changes the note of the caller''s own sign-up, or of their household''s for anyone who can answer the event for it. Never a host as host. Raises 42501, IT003 or 22023. Tenant anchor: the event_item_signups row found under app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[] DEFAULT '{}'::"uuid"[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _open text[] := array['due', 'pushing', 'no_push', 'waiting'];
+  _notices jsonb;
+begin
+  -- What should no longer go is dropped unsent: the date ended, was cancelled
+  -- or deleted, or the person left the group or became pending.
+  delete from public.event_item_notices n
+  using public.event_item_signups s
+  where n.org_id = _org_id and n.state = any (_open)
+    and s.id = n.signup_id and s.org_id = _org_id
+    and (not public.event_item_date_open(s.event_id, s.occurrence_date)
+      or not exists (
+        select 1
+        from public.profiles p
+        join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id
+        where p.id = n.recipient_id and p.org_id = _org_id and gm.group_id = s.group_id
+          and p.has_login and p.role <> 'pending')
+      -- One day of tries; an email that waits for the daily limit is not a try.
+      or (n.state <> 'waiting' and n.created_at + interval '1 day' < pg_catalog.now()));
+
+  with page as (
+    select n.signup_id, n.state as was
+    from public.event_item_notices n
+    where n.org_id = _org_id
+      and n.signup_id <> all (_skip)
+      and (
+        (n.state in ('due', 'no_push')
+          and (n.claimed_at is null or n.claimed_at < pg_catalog.now() - interval '10 minutes'))
+        or (n.state = 'waiting' and n.email_after <= pg_catalog.now()
+          and (n.claimed_at is null or n.claimed_at < pg_catalog.now() - interval '10 minutes'))
+        -- A firing stopped with the push under way: it may have gone.
+        or (n.state = 'pushing' and n.claimed_at < pg_catalog.now() - interval '10 minutes'))
+    order by n.created_at, n.signup_id
+    limit _limit
+    -- Two firings at once never take the same notice.
+    for update of n skip locked
+  ),
+  claimed as (
+    update public.event_item_notices n
+       set claimed_at = pg_catalog.now(),
+           state = case when n.state = 'pushing' then 'no_push' else n.state end
+      from page g
+     where n.org_id = _org_id and n.signup_id = g.signup_id
+    returning n.signup_id, n.recipient_id, n.host_id, n.created_at, g.was
+  )
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'signup_id', c.signup_id,
+      'recipient_id', p.id,
+      'email', p.email,
+      'first_name', p.first_name,
+      'preferred_name', p.preferred_name,
+      'push_on', coalesce(h.push_item_assignments, true),
+      'email_on', coalesce(h.email_item_assignments, true),
+      'can_push', c.was = 'due',
+      'waited', c.was = 'waiting',
+      'host_first_name', host.first_name,
+      'host_last_name', host.last_name,
+      'host_preferred_name', host.preferred_name,
+      'item', coalesce(d.name, i.name),
+      'event_id', s.event_id,
+      'group_id', s.group_id,
+      'occurrence_date', s.occurrence_date,
+      'title', f.title,
+      'location', nullif(pg_catalog.btrim(case when f.edited_id is not null then x.location else e.location end), ''),
+      'starts_at', f.starts_at,
+      'ends_at', t.ends_at,
+      'date_event_id', f.edited_id,
+      'repeats', e.recurrence_frequency is not null
+    ) order by c.created_at, c.signup_id)
+    into _notices
+  from claimed c
+  join public.event_item_signups s on s.id = c.signup_id and s.org_id = _org_id
+  join public.event_items i on i.id = s.item_id and i.org_id = _org_id
+  left join public.event_item_dates d
+    on d.item_id = i.id and d.org_id = _org_id and d.occurrence_date = s.occurrence_date and not d.is_removed
+  join public.events e on e.id = s.event_id and e.org_id = _org_id
+  cross join lateral public.event_date_facts(s.event_id, s.occurrence_date) f
+  cross join lateral public.event_date_times(s.event_id, s.occurrence_date) t
+  left join public.events x on x.id = f.edited_id and x.org_id = _org_id
+  join public.profiles p on p.id = c.recipient_id and p.org_id = _org_id
+  left join public.profiles host on host.id = c.host_id and host.org_id = _org_id
+  left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id;
+
+  return coalesce(_notices, '[]'::jsonb);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) IS 'Hands a firing the next assignment notices of one church, with each person''s choices and the item, event and date as they are now. First drops those that should no longer go: the date ended, was cancelled or deleted, the person left the group, became pending or has no account, or a day of tries ran out. Tenant anchor: _org_id, matched on every row. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_notices_mark"("_org_id" "uuid", "_signup_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  update public.event_item_notices n
+     set state = _state,
+         email_after = _email_after,
+         claimed_at = case when _state = 'pushing' then pg_catalog.now() end
+   where n.org_id = _org_id and n.signup_id = any (_signup_ids);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_notices_mark"("_org_id" "uuid", "_signup_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_notices_mark"("_org_id" "uuid", "_signup_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) IS 'Writes down what became of these assignment notices. Tenant anchor: the _org_id predicate. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_notices_prune"("_org_id" "uuid") RETURNS integer
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _n integer;
+begin
+  delete from public.event_item_notices n
+  where n.org_id = _org_id and n.created_at < pg_catalog.now() - interval '35 days';
+  get diagnostics _n = row_count;
+  return _n;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_notices_prune"("_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_notices_prune"("_org_id" "uuid") IS 'Deletes one church''s assignment notices made over 35 days ago. Tenant anchor: the _org_id predicate. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_place"("_event_id" "uuid") RETURNS TABLE("org_id" "uuid", "event_id" "uuid", "group_id" "uuid", "repeats" boolean, "members_add_items" boolean, "shows_names" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select r.org_id, r.id, r.group_id, r.recurrence_frequency is not null, r.members_add_items, r.show_attendee_list
+  from public.events e
+  join public.events r on r.id = coalesce(e.series_id, e.id) and r.org_id = e.org_id
+  where e.id = _event_id
+    and e.org_id = public.app_request_org_id()
+    and public.is_group_member(r.group_id);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_place"("_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_place"("_event_id" "uuid") IS 'Internal: the one-time event or series a list call is about, for a non-pending member of its group; no row for anyone else. Org resolved from auth.uid() only (app_request_org_id()). Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_sign_up"("_item_id" "uuid", "_date" "date", "_for_household" boolean DEFAULT false, "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _item public.event_items;
+  _me uuid := auth.uid();
+  _family uuid;
+  _clean text := public.event_item_text(_note, false);
+  _id uuid;
+begin
+  select i.* into _item
+  from public.event_items i
+  where i.id = _item_id and i.org_id = public.app_request_org_id();
+  if not found or not public.is_group_member(_item.group_id) then
+    raise exception 'event item sign-up rejected: not allowed' using errcode = '42501';
+  end if;
+  perform public.event_item_event_hold(_item.event_id);
+  if not public.event_item_date_open(_item.event_id, _date) then
+    raise exception 'event item sign-up rejected: the list cannot change now' using errcode = 'IT003';
+  end if;
+  if not exists (
+    select 1 from public.event_items_on(_item.org_id, _item.event_id, _date) o where o.item_id = _item_id) then
+    raise exception 'event item sign-up rejected: the item is not on this date' using errcode = '22023';
+  end if;
+
+  if _for_household then
+    select p.family_id into _family from public.profiles p where p.id = _me and p.org_id = _item.org_id;
+    if not public.event_item_acts_for(_item.group_id, _family) then
+      raise exception 'event item sign-up rejected: not allowed' using errcode = '42501';
+    end if;
+  end if;
+
+  -- A second tap changes nothing.
+  select s.id into _id
+  from public.event_item_signups s
+  where s.item_id = _item_id and s.org_id = _item.org_id and s.occurrence_date = _date
+    and case when _for_household then s.family_id = _family else s.profile_id = _me end;
+  if found then
+    return _id;
+  end if;
+
+  insert into public.event_item_signups
+    (org_id, group_id, event_id, item_id, occurrence_date, profile_id, family_id, note, signed_up_by)
+  values (_item.org_id, _item.group_id, _item.event_id, _item_id, _date,
+    case when _for_household then null else _me end,
+    case when _for_household then _family end, _clean, _me)
+  returning id into _id;
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_sign_up"("_item_id" "uuid", "_date" "date", "_for_household" boolean, "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_sign_up"("_item_id" "uuid", "_date" "date", "_for_household" boolean, "_note" "text") IS 'Puts the caller, or with _for_household their household, on an item on one date, with an optional note. For a non-pending member of the event''s group; for a household, anyone who can answer the event for it. Changes no answer. A repeat returns the sign-up already there. Raises 42501 (not allowed), IT001 (full), IT003 (the date ended or is cancelled) or 22023. Tenant anchor: the event_items row found under app_request_org_id(); every row written carries its org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signup_count"("_item_id" "uuid", "_date" "date", "_every_date" boolean DEFAULT false) RETURNS integer
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _item public.event_items;
+begin
+  select i.* into _item
+  from public.event_items i
+  where i.id = _item_id and i.org_id = public.app_request_org_id();
+  if not found or not (
+    public.can_manage_event(_item.event_id)
+    or (public.is_group_member(_item.group_id) and _item.is_member_added and _item.added_by = auth.uid())) then
+    raise exception 'event item count rejected: not allowed' using errcode = '42501';
+  end if;
+  return (
+    select count(*)
+    from public.event_item_signups s
+    where s.item_id = _item_id and s.org_id = _item.org_id
+      and case when _every_date and _item.occurrence_date is null
+            then not public.event_item_date_ended(_item.event_id, s.occurrence_date)
+            else s.occurrence_date = _date end);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signup_count"("_item_id" "uuid", "_date" "date", "_every_date" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signup_count"("_item_id" "uuid", "_date" "date", "_every_date" boolean) IS 'How many sign-ups a delete would remove: on one date, or with _every_date on every date that has not ended. For someone can_manage_event() allows and the member who added the item. Raises 42501. Tenant anchor: the event_items row found under app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signup_remove"("_signup_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _signup public.event_item_signups;
+begin
+  perform public.event_item_event_hold(s.event_id)
+  from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = public.app_request_org_id();
+  select s.* into _signup
+  from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = public.app_request_org_id()
+  for update;
+  if not found then
+    -- Gone already, or never the caller's church's: the same to the caller.
+    return;
+  end if;
+  if not (public.can_manage_event(_signup.event_id)
+          or (public.is_group_member(_signup.group_id)
+              and (_signup.profile_id is not distinct from auth.uid()
+                   or public.event_item_acts_for(_signup.group_id, _signup.family_id)))) then
+    raise exception 'event item sign-up removal rejected: not allowed' using errcode = '42501';
+  end if;
+  if not public.event_item_date_open(_signup.event_id, _signup.occurrence_date) then
+    raise exception 'event item sign-up removal rejected: the list cannot change now' using errcode = 'IT003';
+  end if;
+  delete from public.event_item_signups s
+  where s.id = _signup_id and s.org_id = _signup.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signup_remove"("_signup_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signup_remove"("_signup_id" "uuid") IS 'Takes a sign-up off its item: the person on it, anyone who can answer the event for its household, or someone can_manage_event() allows. Does nothing for one that is gone. Raises 42501 or IT003. Tenant anchor: the event_item_signups row found under app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signups_admit"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _here record;
+  _taken integer;
+begin
+  perform 1
+  from public.event_items i
+  where i.id = new.item_id and i.org_id = new.org_id
+  for update;
+  if not found then
+    return new;
+  end if;
+  select coalesce(d.needed, i.needed) as needed,
+         i.closed_at is not null or coalesce(d.is_removed, false) as is_gone
+    into _here
+  from public.event_items i
+  left join public.event_item_dates d
+    on d.item_id = i.id and d.org_id = i.org_id and d.occurrence_date = new.occurrence_date
+  where i.id = new.item_id and i.org_id = new.org_id;
+  if _here.is_gone then
+    raise exception 'event item sign-up rejected: the item is not on this date' using errcode = '22023';
+  end if;
+  select count(*) into _taken
+  from public.event_item_signups s
+  where s.item_id = new.item_id and s.org_id = new.org_id and s.occurrence_date = new.occurrence_date;
+  if _taken >= _here.needed then
+    raise exception 'event item sign-up rejected: the item is full' using errcode = 'IT001';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signups_admit"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signups_admit"() IS 'Trigger: refuses a sign-up on a date that already has the number needed, for every writer. Holds the item''s row until the transaction ends, so two at once take turns. Raises IT001. The item is matched on the new row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signups_cant_go"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _family uuid;
+  _group uuid;
+begin
+  -- An answer copied to a linked account is not a new one.
+  if nullif(pg_catalog.current_setting('app.event_answer_copy', true), '') is not null then
+    return null;
+  end if;
+  delete from public.event_item_signups s
+  where s.org_id = new.org_id and s.event_id = new.event_id and s.occurrence_date = new.occurrence_date
+    and s.profile_id = new.user_id;
+
+  select p.family_id, e.group_id into _family, _group
+  from public.profiles p
+  join public.events e on e.id = new.event_id and e.org_id = p.org_id
+  where p.id = new.user_id and p.org_id = new.org_id;
+  if _family is null then
+    return null;
+  end if;
+  -- The household's goes once nobody who can act for it is Going or Maybe.
+  delete from public.event_item_signups s
+  where s.org_id = new.org_id and s.event_id = new.event_id and s.occurrence_date = new.occurrence_date
+    and s.family_id = _family
+    and not exists (
+      select 1
+      from public.rsvps r
+      join public.profiles p on p.id = r.user_id and p.org_id = r.org_id
+      join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id and gm.group_id = _group
+      where r.org_id = new.org_id and r.event_id = new.event_id and r.occurrence_date = new.occurrence_date
+        and r.status in ('yes', 'maybe')
+        and p.family_id = _family and p.role <> 'pending')
+    -- A date being filled from every-date answers gets them one person at a
+    -- time, so a Going that has not reached the date yet counts too.
+    and not exists (
+      select 1
+      from public.event_series_answers a
+      join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
+      where a.org_id = new.org_id and a.event_id = new.event_id and a.group_id = _group
+        and a.status = 'yes'
+        and p.family_id = _family and p.role <> 'pending'
+        and not exists (
+          select 1 from public.rsvps r
+          where r.org_id = a.org_id and r.event_id = a.event_id and r.user_id = a.profile_id
+            and r.occurrence_date = new.occurrence_date));
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signups_cant_go"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signups_cant_go"() IS 'Trigger on rsvps, after an answer becomes Can''t go: deletes that person''s own sign-ups for the date, and their household''s once nobody who can act for it is Going or Maybe. SECURITY DEFINER because no client writes event_item_signups; every row is matched on the answer''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signups_left_group"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op = 'UPDATE' and old.group_id = new.group_id and old.profile_id = new.profile_id and old.org_id = new.org_id then
+    return null;
+  end if;
+  delete from public.event_item_signups s
+  where s.org_id = old.org_id and s.group_id = old.group_id and s.profile_id = old.profile_id
+    and not public.event_item_date_ended(s.event_id, s.occurrence_date);
+  perform public.event_item_signups_sweep_households(old.org_id, old.group_id, null);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signups_left_group"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signups_left_group"() IS 'Trigger on group_members, after someone leaves a group: deletes their own sign-ups in it for dates that have not ended, and those of a household with nobody left in it. SECURITY DEFINER because no client writes event_item_signups; every row is matched on the membership''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signups_left_household"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.event_item_signups_sweep_households(old.org_id, null, old.family_id);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signups_left_household"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signups_left_household"() IS 'Trigger on profiles, after someone leaves a household: deletes that household''s sign-ups, for dates that have not ended, in each group it has nobody left in. SECURITY DEFINER because no client writes event_item_signups; every row is matched on the profile''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_signups_sweep_households"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  delete from public.event_item_signups s
+  where s.org_id = _org_id and s.family_id is not null
+    and (_group_id is null or s.group_id = _group_id)
+    and (_family_id is null or s.family_id = _family_id)
+    and not public.event_item_date_ended(s.event_id, s.occurrence_date)
+    and not exists (
+      select 1
+      from public.profiles p
+      join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id
+      where p.org_id = _org_id and p.family_id = s.family_id and gm.group_id = s.group_id);
+$$;
+
+
+ALTER FUNCTION "public"."event_item_signups_sweep_households"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_signups_sweep_households"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid") IS 'Internal: deletes, for dates that have not ended, the sign-ups of households with nobody left in the group. Tenant anchor: _org_id, matched on every row. Granted to nobody.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_item_text"("_text" "text", "_required" boolean) RETURNS "text"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  _clean text := nullif(pg_catalog.btrim(_text), '');
+begin
+  if (_clean is null and _required) or pg_catalog.char_length(_clean) > 60 or _clean ~ '[\n\r]' then
+    raise exception 'event item rejected: text is empty, too long or more than one line' using errcode = '22023';
+  end if;
+  return _clean;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_item_text"("_text" "text", "_required" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_item_text"("_text" "text", "_required" boolean) IS 'Internal: an item''s name or a sign-up''s note, trimmed, null when empty. Raises 22023 when it is longer than 60 characters, more than one line, or empty and required.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_items_list"("_event_id" "uuid", "_date" "date") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _place record;
+  _me uuid := auth.uid();
+  _family uuid;
+  _is_host boolean;
+  _sees boolean;
+  _open boolean;
+  _items jsonb;
+  _signups jsonb;
+begin
+  select * into _place from public.event_item_place(_event_id);
+  if not found then
+    return null;
+  end if;
+  _is_host := public.can_manage_event(_place.event_id);
+  _sees := _is_host or _place.shows_names;
+  _open := public.event_item_date_open(_place.event_id, _date);
+  select p.family_id into _family
+  from public.profiles p
+  where p.id = _me and p.org_id = _place.org_id;
+
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id', o.item_id,
+      'name', o.name,
+      'needed', o.needed,
+      'taken', (
+        select count(*) from public.event_item_signups s
+        where s.item_id = o.item_id and s.org_id = _place.org_id and s.occurrence_date = _date),
+      'is_every_date', o.is_every_date,
+      'is_own_date', o.is_own_date,
+      'is_member_added', o.is_member_added,
+      'can_edit', _open and (_is_host or (
+        o.is_member_added and o.added_by = _me
+        and not public.event_item_has_other_signup(o.item_id, _place.org_id, _me)))
+    ) order by o.created_at, o.item_id), '[]'::jsonb)
+    into _items
+  from public.event_items_on(_place.org_id, _place.event_id, _date) o;
+
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id', s.id,
+      'item_id', s.item_id,
+      'profile_id', s.profile_id,
+      'first_name', p.first_name,
+      'last_name', p.last_name,
+      'preferred_name', p.preferred_name,
+      'suffix', p.suffix,
+      'avatar_url', p.avatar_url,
+      'household', case when s.family_id is not null
+        then public.event_item_household(_place.org_id, _place.group_id, s.family_id, s.signed_up_by) end,
+      'note', s.note,
+      'is_mine', coalesce(s.profile_id = _me, false),
+      'is_ours', coalesce(s.family_id = _family, false),
+      'is_assigned', s.assigned_by is not null
+    ) order by s.created_at, s.id), '[]'::jsonb)
+    into _signups
+  from public.event_item_signups s
+  join public.event_items_on(_place.org_id, _place.event_id, _date) o on o.item_id = s.item_id
+  left join public.profiles p on p.id = s.profile_id and p.org_id = s.org_id
+  where s.org_id = _place.org_id and s.event_id = _place.event_id and s.occurrence_date = _date
+    and (_sees or s.profile_id = _me or s.family_id = _family);
+
+  return pg_catalog.jsonb_build_object(
+    'can_change', _open,
+    'is_host', _is_host,
+    'repeats', _place.repeats,
+    'members_add_items', _place.members_add_items,
+    'sees_names', _sees,
+    'my_household', case when _family is not null
+      then public.event_item_household(_place.org_id, _place.group_id, _family, _me) end,
+    'items', _items,
+    'signups', _signups);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_items_list"("_event_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_items_list"("_event_id" "uuid", "_date" "date") IS 'One date''s list for a non-pending member of the event''s group; null for anyone else. _event_id is the event, the series or a date''s own row. Each item comes with how many it needs and has. Sign-ups come with names and notes for a host and, while the event shows who is coming, for members; otherwise a member gets only their own and their household''s. Also says whether the list can change, whether members add items, and how the caller''s household is named. Caller from auth.uid(); org from app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_items_on"("_org_id" "uuid", "_event_id" "uuid", "_date" "date") RETURNS TABLE("item_id" "uuid", "name" "text", "needed" integer, "is_every_date" boolean, "is_own_date" boolean, "is_member_added" boolean, "added_by" "uuid", "created_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select i.id, coalesce(d.name, i.name), coalesce(d.needed, i.needed)::integer,
+    i.occurrence_date is null, d.item_id is not null, i.is_member_added, i.added_by, i.created_at
+  from public.event_items i
+  left join public.event_item_dates d
+    on d.item_id = i.id and d.org_id = i.org_id and d.occurrence_date = _date
+  -- offset 0: asked once, not once for each item.
+  left join lateral (
+    select t.ends_at from public.event_date_times(_event_id, _date) t offset 0
+  ) t on true
+  where i.org_id = _org_id and i.event_id = _event_id
+    and not coalesce(d.is_removed, false)
+    and (i.occurrence_date = _date
+      or (i.occurrence_date is null
+        and t.ends_at > i.opened_at
+        and (i.closed_at is null or t.ends_at <= i.closed_at)));
+$$;
+
+
+ALTER FUNCTION "public"."event_items_on"("_org_id" "uuid", "_event_id" "uuid", "_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_items_on"("_org_id" "uuid", "_event_id" "uuid", "_date" "date") IS 'Internal: the items one date shows, each as that date has it: its own items, and each every-date item whose span the date''s end falls in, unless deleted from that date. Tenant anchor: _org_id, matched on every row. Granted to nobody.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") RETURNS boolean
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -4949,6 +6138,31 @@ ALTER FUNCTION "public"."event_last_date"("_event_id" "uuid") OWNER TO "postgres
 
 
 COMMENT ON FUNCTION "public"."event_last_date"("_event_id" "uuid") IS 'Internal: the last day an event falls on, dates edited on their own included; null for one that repeats with no end.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_members_add_items_set"("_event_id" "uuid", "_on" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _place record;
+begin
+  select * into _place from public.event_item_place(_event_id);
+  if not found or not public.can_manage_event(_place.event_id) or _on is null then
+    raise exception 'event item setting rejected: not allowed' using errcode = '42501';
+  end if;
+  update public.events e
+     set members_add_items = _on
+   where e.id = _place.event_id and e.org_id = _place.org_id and e.members_add_items is distinct from _on;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_members_add_items_set"("_event_id" "uuid", "_on" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_members_add_items_set"("_event_id" "uuid", "_on" boolean) IS 'Turns "Let members add their own items" on or off for an event, for someone can_manage_event() allows. Raises 42501. Tenant anchor: the events row found under app_request_org_id().';
 
 
 
@@ -5429,10 +6643,6 @@ ALTER FUNCTION "public"."event_message_target"("_event_id" "uuid", "_date" "date
 
 COMMENT ON FUNCTION "public"."event_message_target"("_event_id" "uuid", "_date" "date") IS 'Internal: the one date a page shows, as messages know it. A date with its own row is named by that row, whatever _date says; an event that does not repeat has one date. A date cancelled on its own is found by its row and by the event and its day. No row for a day of a repeating event that the row of an edited date covers, that it does not fall on, or that was deleted. Every row carries the event''s own org_id.';
 
-
-SET default_tablespace = '';
-
-SET default_table_access_method = "heap";
 
 
 CREATE TABLE IF NOT EXISTS "public"."event_messages" (
@@ -8255,6 +9465,34 @@ ALTER FUNCTION "public"."events_delete_cancelled_date"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_delete_cancelled_date"() IS 'Trigger on events: a client that marks a cancelled date deleted deletes it. The policies on events decide who may.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_delete_date_items"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _day date;
+begin
+  select (coalesce(new.series_occurrence_date, new.start_time) at time zone o.timezone)::date into _day
+  from public.organizations o
+  where o.id = new.org_id;
+  delete from public.event_item_signups s
+  where s.org_id = new.org_id and s.event_id = new.series_id and s.occurrence_date = _day;
+  delete from public.event_item_dates d
+  where d.org_id = new.org_id and d.event_id = new.series_id and d.occurrence_date = _day;
+  delete from public.event_items i
+  where i.org_id = new.org_id and i.event_id = new.series_id and i.occurrence_date = _day;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_delete_date_items"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_delete_date_items"() IS 'Trigger on events, after one date is deleted by any app version: deletes that date''s sign-ups, its own versions of every-date items and its own items. SECURITY DEFINER because no client writes these tables; the event and org_id are the row''s own.';
 
 
 
@@ -12007,6 +13245,16 @@ begin
   join unnest(_moved_events, _moved_dates) as moved (event_id, occurrence_date) using (event_id, occurrence_date)
   where a.org_id = _org and a.profile_id = _member;
 
+  -- A sign-up a host gave the member becomes the account's. Where both are on
+  -- one item and date, the account's own stays and the member's goes with them.
+  update public.event_item_signups s
+     set profile_id = _account
+   where s.org_id = _org and s.profile_id = _member
+     and not exists (
+       select 1 from public.event_item_signups own
+       where own.org_id = _org and own.item_id = s.item_id
+         and own.occurrence_date = s.occurrence_date and own.profile_id = _account);
+
   -- created_at orders the hosts, so the account takes the member's place. The
   -- person who made an event has no row here; the policy that says so doesn't
   -- apply to this function.
@@ -12076,7 +13324,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, with the member''s Member since in each group the account was not already in, and the member without an account is deleted. An event whose contact on the day was the member keeps the account as its contact where the account is one of its hosts. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, sign-ups on event items, and class teaching move to the account, keeping one row where both hold the same one, with the member''s Member since in each group the account was not already in, and the member without an account is deleted. An event whose contact on the day was the member keeps the account as its contact where the account is one of its hosts. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
@@ -21127,6 +22375,93 @@ COMMENT ON COLUMN "public"."event_invitations"."finished_at" IS 'Set once nobody
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."event_item_dates" (
+    "item_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "name" "text",
+    "needed" smallint,
+    "is_removed" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "event_item_dates_name_check" CHECK (((("char_length"("name") >= 1) AND ("char_length"("name") <= 60)) AND ("name" = "btrim"("name")) AND ("name" !~ '[\n\r]'::"text"))),
+    CONSTRAINT "event_item_dates_needed_check" CHECK ((("needed" >= 1) AND ("needed" <= 99))),
+    CONSTRAINT "event_item_dates_whole_check" CHECK (("is_removed" OR (("name" IS NOT NULL) AND ("needed" IS NOT NULL))))
+);
+
+
+ALTER TABLE "public"."event_item_dates" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_item_dates" IS 'An every-date item as one date has it, once a host changed or deleted it for that date only. A row here puts the item on its own on that date: a later change for every date does not reach it. No client role reads or writes it.';
+
+
+
+COMMENT ON COLUMN "public"."event_item_dates"."is_removed" IS 'The item was deleted from this date only, and does not come back to it.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_item_notices" (
+    "signup_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "recipient_id" "uuid" NOT NULL,
+    "host_id" "uuid",
+    "state" "text" DEFAULT 'due'::"text" NOT NULL,
+    "claimed_at" timestamp with time zone,
+    "email_after" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "event_item_notices_state_check" CHECK (("state" = ANY (ARRAY['due'::"text", 'pushing'::"text", 'pushed'::"text", 'no_push'::"text", 'waiting'::"text", 'emailed'::"text", 'none'::"text"])))
+);
+
+
+ALTER TABLE "public"."event_item_notices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_item_notices" IS 'One push or email owed to recipient_id because host_id assigned them to an item. Written by event_item_assign(), sent and settled by send-announcement-pushes on the service key, and gone with the sign-up. No client role reads or writes it.';
+
+
+
+COMMENT ON COLUMN "public"."event_item_notices"."state" IS 'due: nothing tried yet. pushing: written just before a push goes, so a firing that stops there never pushes again. pushed and emailed: it went. no_push: a push reached nobody or its result is unknown, or an email may have gone, so only the email is left. waiting: the email waits for the daily limit, until email_after. none: the person''s switches and address leave nothing to send.';
+
+
+
+COMMENT ON COLUMN "public"."event_item_notices"."claimed_at" IS 'Set while a firing is working on the row; a claim older than 10 minutes is taken again.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."event_item_signups" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "event_id" "uuid" NOT NULL,
+    "item_id" "uuid" NOT NULL,
+    "occurrence_date" "date" NOT NULL,
+    "profile_id" "uuid",
+    "family_id" "uuid",
+    "note" "text",
+    "signed_up_by" "uuid",
+    "assigned_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "event_item_signups_note_check" CHECK (((("char_length"("note") >= 1) AND ("char_length"("note") <= 60)) AND ("note" = "btrim"("note")) AND ("note" !~ '[\n\r]'::"text"))),
+    CONSTRAINT "event_item_signups_one_holder" CHECK ((("family_id" IS NULL) <> ("profile_id" IS NULL)))
+);
+
+
+ALTER TABLE "public"."event_item_signups" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."event_item_signups" IS 'One person in their own name, or one household, on one item on one date. A household counts once toward the number needed. Deleted with the item, the person or the household. No client role reads or writes it.';
+
+
+
+COMMENT ON COLUMN "public"."event_item_signups"."signed_up_by" IS 'Who made the sign-up: the person, someone of the household, or the host who assigned it. Null once that person is deleted.';
+
+
+
+COMMENT ON COLUMN "public"."event_item_signups"."assigned_by" IS 'The host who assigned the person. Null for a sign-up someone took, and once that host is deleted.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."event_message_readers" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "message_id" "uuid" NOT NULL,
@@ -21618,6 +22953,7 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "entrance" "text",
     "accessibility" "text",
     "contact_profile_id" "uuid",
+    "members_add_items" boolean DEFAULT false NOT NULL,
     CONSTRAINT "events_cancel_marks_need_cancel" CHECK ((("date_cancelled_at" IS NOT NULL) OR (NOT ("cancel_placeholder" OR "cancel_hidden")))),
     CONSTRAINT "events_cancel_shown_until_needs_cancel" CHECK ((("event_cancelled_at" IS NOT NULL) OR ("event_cancel_shown_until" IS NULL))),
     CONSTRAINT "events_date_cancelled_is_cancelled" CHECK ((("date_cancelled_at" IS NULL) OR "is_cancelled")),
@@ -21751,6 +23087,10 @@ COMMENT ON COLUMN "public"."events"."accessibility" IS 'What a host wrote about 
 
 
 COMMENT ON COLUMN "public"."events"."contact_profile_id" IS 'The host to reach on the day of the event. On the event''s own row only. Always one of the event''s hosts: a write naming anyone else is refused, and the column is cleared when the person stops being one. Their phone number is read only through event_contact_phone().';
+
+
+
+COMMENT ON COLUMN "public"."events"."members_add_items" IS 'Whether members of the group can add their own items to the event''s list. Set on the one-time event or the series, through event_members_add_items_set() only. Never read it from a date edited on its own, which always holds the default.';
 
 
 
@@ -22583,7 +23923,9 @@ CREATE TABLE IF NOT EXISTS "public"."notification_choices" (
     "push_new_events" boolean DEFAULT true NOT NULL,
     "email_new_events" boolean DEFAULT true NOT NULL,
     "push_serving" boolean DEFAULT true NOT NULL,
-    "push_supper_club" boolean DEFAULT true NOT NULL
+    "push_supper_club" boolean DEFAULT true NOT NULL,
+    "push_item_assignments" boolean DEFAULT true NOT NULL,
+    "email_item_assignments" boolean DEFAULT true NOT NULL
 );
 
 
@@ -22599,6 +23941,14 @@ COMMENT ON COLUMN "public"."notification_choices"."push_new_events" IS 'Push for
 
 
 COMMENT ON COLUMN "public"."notification_choices"."email_new_events" IS 'Email for the invitation to a new event, sent only when no push reached the person.';
+
+
+
+COMMENT ON COLUMN "public"."notification_choices"."push_item_assignments" IS 'Push for the notice that a host put the person down for an item or a job, on every phone of the person. Nothing mirrors it, and register_push_device() never writes it.';
+
+
+
+COMMENT ON COLUMN "public"."notification_choices"."email_item_assignments" IS 'Email for the notice that a host put the person down for an item or a job, sent only when no push reached the person.';
 
 
 
@@ -24282,6 +25632,36 @@ ALTER TABLE ONLY "public"."event_invitations"
 
 
 
+ALTER TABLE ONLY "public"."event_item_dates"
+    ADD CONSTRAINT "event_item_dates_pkey" PRIMARY KEY ("item_id", "occurrence_date");
+
+
+
+ALTER TABLE ONLY "public"."event_item_notices"
+    ADD CONSTRAINT "event_item_notices_pkey" PRIMARY KEY ("signup_id");
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_org_key" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_items"
+    ADD CONSTRAINT "event_items_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."event_items"
+    ADD CONSTRAINT "event_items_place_key" UNIQUE ("id", "org_id", "event_id", "group_id");
+
+
+
 ALTER TABLE ONLY "public"."event_message_readers"
     ADD CONSTRAINT "event_message_readers_pkey" PRIMARY KEY ("message_id", "reader_id");
 
@@ -25536,6 +26916,82 @@ CREATE INDEX "event_invitations_org_id_idx" ON "public"."event_invitations" USIN
 
 
 
+CREATE INDEX "event_item_dates_event_idx" ON "public"."event_item_dates" USING "btree" ("event_id", "occurrence_date");
+
+
+
+CREATE INDEX "event_item_dates_item_idx" ON "public"."event_item_dates" USING "btree" ("item_id", "org_id", "event_id", "group_id");
+
+
+
+CREATE INDEX "event_item_dates_org_id_idx" ON "public"."event_item_dates" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "event_item_notices_host_idx" ON "public"."event_item_notices" USING "btree" ("host_id", "org_id");
+
+
+
+CREATE INDEX "event_item_notices_org_id_idx" ON "public"."event_item_notices" USING "btree" ("org_id", "created_at");
+
+
+
+CREATE INDEX "event_item_notices_recipient_idx" ON "public"."event_item_notices" USING "btree" ("recipient_id", "org_id");
+
+
+
+CREATE INDEX "event_item_notices_signup_idx" ON "public"."event_item_notices" USING "btree" ("signup_id", "org_id");
+
+
+
+CREATE INDEX "event_item_signups_assigned_by_idx" ON "public"."event_item_signups" USING "btree" ("assigned_by", "org_id");
+
+
+
+CREATE INDEX "event_item_signups_event_idx" ON "public"."event_item_signups" USING "btree" ("event_id", "occurrence_date");
+
+
+
+CREATE INDEX "event_item_signups_family_idx" ON "public"."event_item_signups" USING "btree" ("family_id", "org_id");
+
+
+
+CREATE UNIQUE INDEX "event_item_signups_household_key" ON "public"."event_item_signups" USING "btree" ("item_id", "occurrence_date", "family_id") WHERE ("family_id" IS NOT NULL);
+
+
+
+CREATE INDEX "event_item_signups_item_idx" ON "public"."event_item_signups" USING "btree" ("item_id", "org_id", "event_id", "group_id");
+
+
+
+CREATE INDEX "event_item_signups_org_id_idx" ON "public"."event_item_signups" USING "btree" ("org_id");
+
+
+
+CREATE UNIQUE INDEX "event_item_signups_person_key" ON "public"."event_item_signups" USING "btree" ("item_id", "occurrence_date", "profile_id") WHERE ("profile_id" IS NOT NULL);
+
+
+
+CREATE INDEX "event_item_signups_profile_idx" ON "public"."event_item_signups" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "event_item_signups_signed_up_by_idx" ON "public"."event_item_signups" USING "btree" ("signed_up_by", "org_id");
+
+
+
+CREATE INDEX "event_items_added_by_idx" ON "public"."event_items" USING "btree" ("added_by", "org_id");
+
+
+
+CREATE INDEX "event_items_event_idx" ON "public"."event_items" USING "btree" ("event_id", "org_id", "group_id");
+
+
+
+CREATE INDEX "event_items_org_id_idx" ON "public"."event_items" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "event_message_readers_message_idx" ON "public"."event_message_readers" USING "btree" ("message_id", "org_id");
 
 
@@ -26641,6 +28097,10 @@ CREATE OR REPLACE TRIGGER "event_hosts_tell_event_chat" AFTER INSERT OR DELETE O
 
 
 
+CREATE OR REPLACE TRIGGER "event_item_signups_admit" BEFORE INSERT ON "public"."event_item_signups" FOR EACH ROW EXECUTE FUNCTION "public"."event_item_signups_admit"();
+
+
+
 CREATE OR REPLACE TRIGGER "event_question_choices_a_refuse_cancelled" BEFORE INSERT OR DELETE OR UPDATE ON "public"."event_question_choices" FOR EACH ROW WHEN ((CURRENT_USER = ANY (ARRAY['authenticated'::"name", 'anon'::"name", 'service_role'::"name"]))) EXECUTE FUNCTION "public"."event_questions_refuse_cancelled"();
 
 
@@ -26706,6 +28166,14 @@ CREATE OR REPLACE TRIGGER "events_clear_contact" AFTER UPDATE OF "created_by", "
 
 
 CREATE OR REPLACE TRIGGER "events_contact_must_host" AFTER INSERT OR UPDATE OF "contact_profile_id" ON "public"."events" FOR EACH ROW WHEN (("new"."contact_profile_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_contact_must_host"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_delete_date_items_on_insert" AFTER INSERT ON "public"."events" FOR EACH ROW WHEN ((("new"."series_id" IS NOT NULL) AND "new"."is_cancelled" AND ("new"."date_cancelled_at" IS NULL))) EXECUTE FUNCTION "public"."events_delete_date_items"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_delete_date_items_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((("new"."series_id" IS NOT NULL) AND "new"."is_cancelled" AND ("new"."date_cancelled_at" IS NULL) AND ((NOT "old"."is_cancelled") OR ("old"."date_cancelled_at" IS NOT NULL)))) EXECUTE FUNCTION "public"."events_delete_date_items"();
 
 
 
@@ -26857,6 +28325,10 @@ CREATE OR REPLACE TRIGGER "group_members_fill_member_since" AFTER INSERT ON "pub
 
 
 
+CREATE OR REPLACE TRIGGER "group_members_item_signups" AFTER DELETE OR UPDATE OF "group_id", "profile_id", "org_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_item_signups_left_group"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_members_keep_a_leader" BEFORE DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_keep_a_leader"();
 
 
@@ -26958,6 +28430,10 @@ CREATE OR REPLACE TRIGGER "profiles_clear_words_on_update" AFTER UPDATE OF "fami
 
 
 CREATE OR REPLACE TRIGGER "profiles_email_by_owner_or_admin" BEFORE UPDATE OF "email" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."profiles_email_by_owner_or_admin"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_item_signups" AFTER UPDATE OF "family_id" ON "public"."profiles" FOR EACH ROW WHEN ((("old"."family_id" IS NOT NULL) AND ("old"."family_id" IS DISTINCT FROM "new"."family_id"))) EXECUTE FUNCTION "public"."event_item_signups_left_household"();
 
 
 
@@ -27146,6 +28622,14 @@ CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_delete" AFTER DELETE ON "public".
 
 
 CREATE OR REPLACE TRIGGER "rsvps_free_spots_on_update" AFTER UPDATE ON "public"."rsvps" FOR EACH ROW WHEN ((("old"."status" = 'yes'::"text") AND (("new"."status" <> 'yes'::"text") OR ((("old"."event_id" IS DISTINCT FROM "new"."event_id") OR ("old"."occurrence_date" IS DISTINCT FROM "new"."occurrence_date")) OR ("old"."user_id" IS DISTINCT FROM "new"."user_id"))) AND (NOT "public"."event_dates_moving"()))) EXECUTE FUNCTION "public"."rsvps_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_item_signups_on_insert" AFTER INSERT ON "public"."rsvps" FOR EACH ROW WHEN ((("new"."status" = 'no'::"text") AND (NOT "public"."event_dates_moving"()))) EXECUTE FUNCTION "public"."event_item_signups_cant_go"();
+
+
+
+CREATE OR REPLACE TRIGGER "rsvps_item_signups_on_update" AFTER UPDATE OF "status" ON "public"."rsvps" FOR EACH ROW WHEN ((("new"."status" = 'no'::"text") AND ("old"."status" <> 'no'::"text") AND (NOT "public"."event_dates_moving"()))) EXECUTE FUNCTION "public"."event_item_signups_cant_go"();
 
 
 
@@ -27771,6 +29255,81 @@ ALTER TABLE ONLY "public"."event_invitations"
 
 ALTER TABLE ONLY "public"."event_invitations"
     ADD CONSTRAINT "event_invitations_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_dates"
+    ADD CONSTRAINT "event_item_dates_item_fkey" FOREIGN KEY ("item_id", "org_id", "event_id", "group_id") REFERENCES "public"."event_items"("id", "org_id", "event_id", "group_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_dates"
+    ADD CONSTRAINT "event_item_dates_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_notices"
+    ADD CONSTRAINT "event_item_notices_host_fkey" FOREIGN KEY ("host_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("host_id");
+
+
+
+ALTER TABLE ONLY "public"."event_item_notices"
+    ADD CONSTRAINT "event_item_notices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_notices"
+    ADD CONSTRAINT "event_item_notices_recipient_fkey" FOREIGN KEY ("recipient_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_notices"
+    ADD CONSTRAINT "event_item_notices_signup_fkey" FOREIGN KEY ("signup_id", "org_id") REFERENCES "public"."event_item_signups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_assigned_by_fkey" FOREIGN KEY ("assigned_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("assigned_by");
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_family_fkey" FOREIGN KEY ("family_id", "org_id") REFERENCES "public"."family_units"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_item_fkey" FOREIGN KEY ("item_id", "org_id", "event_id", "group_id") REFERENCES "public"."event_items"("id", "org_id", "event_id", "group_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_item_signups"
+    ADD CONSTRAINT "event_item_signups_signed_up_by_fkey" FOREIGN KEY ("signed_up_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("signed_up_by");
+
+
+
+ALTER TABLE ONLY "public"."event_items"
+    ADD CONSTRAINT "event_items_added_by_fkey" FOREIGN KEY ("added_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("added_by");
+
+
+
+ALTER TABLE ONLY "public"."event_items"
+    ADD CONSTRAINT "event_items_event_fkey" FOREIGN KEY ("event_id", "org_id", "group_id") REFERENCES "public"."events"("id", "org_id", "group_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."event_items"
+    ADD CONSTRAINT "event_items_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -30494,6 +32053,18 @@ ALTER TABLE "public"."event_invitation_people" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_invitations" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."event_item_dates" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_item_notices" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_item_signups" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."event_items" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."event_message_readers" ENABLE ROW LEVEL SECURITY;
 
 
@@ -30753,6 +32324,22 @@ CREATE POLICY "org isolation" ON "public"."event_invitation_people" AS RESTRICTI
 
 
 CREATE POLICY "org isolation" ON "public"."event_invitations" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_item_dates" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_item_notices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_item_signups" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."event_items" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -32041,6 +33628,170 @@ GRANT ALL ON FUNCTION "public"."event_is_root"("_event_id" "uuid") TO "service_r
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_item_acts_for"("_group_id" "uuid", "_family_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_acts_for"("_group_id" "uuid", "_family_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_add"("_event_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean, "_for_household" boolean, "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_add"("_event_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean, "_for_household" boolean, "_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_add"("_event_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean, "_for_household" boolean, "_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_assign"("_item_id" "uuid", "_date" "date", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_assign"("_item_id" "uuid", "_date" "date", "_profile_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_assign"("_item_id" "uuid", "_date" "date", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_assign_choices"("_event_id" "uuid", "_item_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_assign_choices"("_event_id" "uuid", "_item_id" "uuid", "_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_assign_choices"("_event_id" "uuid", "_item_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_change"("_item_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_change"("_item_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_change"("_item_id" "uuid", "_date" "date", "_name" "text", "_needed" integer, "_every_date" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_date_ended"("_event_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_date_ended"("_event_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_date_open"("_event_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_date_open"("_event_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_delete"("_item_id" "uuid", "_date" "date", "_every_date" boolean, "_seen" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_delete"("_item_id" "uuid", "_date" "date", "_every_date" boolean, "_seen" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_delete"("_item_id" "uuid", "_date" "date", "_every_date" boolean, "_seen" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_event_hold"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_event_hold"("_event_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_items" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_has_ended_date"("_item" "public"."event_items") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_has_ended_date"("_item" "public"."event_items") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_has_other_signup"("_item_id" "uuid", "_org_id" "uuid", "_adder" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_has_other_signup"("_item_id" "uuid", "_org_id" "uuid", "_adder" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_held"("_item_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_held"("_item_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_household"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid", "_signer" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_household"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid", "_signer" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_keep_ended"("_item" "public"."event_items") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_keep_ended"("_item" "public"."event_items") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_note_set"("_signup_id" "uuid", "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_note_set"("_signup_id" "uuid", "_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_note_set"("_signup_id" "uuid", "_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_notices_mark"("_org_id" "uuid", "_signup_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_notices_mark"("_org_id" "uuid", "_signup_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_notices_prune"("_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_notices_prune"("_org_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_place"("_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_place"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_sign_up"("_item_id" "uuid", "_date" "date", "_for_household" boolean, "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_sign_up"("_item_id" "uuid", "_date" "date", "_for_household" boolean, "_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_sign_up"("_item_id" "uuid", "_date" "date", "_for_household" boolean, "_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signup_count"("_item_id" "uuid", "_date" "date", "_every_date" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signup_count"("_item_id" "uuid", "_date" "date", "_every_date" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_signup_count"("_item_id" "uuid", "_date" "date", "_every_date" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signup_remove"("_signup_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signup_remove"("_signup_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_item_signup_remove"("_signup_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signups_admit"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signups_admit"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signups_cant_go"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signups_cant_go"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signups_left_group"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signups_left_group"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signups_left_household"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signups_left_household"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_signups_sweep_households"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_signups_sweep_households"("_org_id" "uuid", "_group_id" "uuid", "_family_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_item_text"("_text" "text", "_required" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_item_text"("_text" "text", "_required" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_items_list"("_event_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_items_list"("_event_id" "uuid", "_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_items_list"("_event_id" "uuid", "_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_items_on"("_org_id" "uuid", "_event_id" "uuid", "_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_items_on"("_org_id" "uuid", "_event_id" "uuid", "_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_id" "uuid", "_key" "date", "_before" "date") TO "service_role";
 
@@ -32048,6 +33799,12 @@ GRANT ALL ON FUNCTION "public"."event_key_is_before"("_org_id" "uuid", "_event_i
 
 REVOKE ALL ON FUNCTION "public"."event_last_date"("_event_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_last_date"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_members_add_items_set"("_event_id" "uuid", "_on" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_members_add_items_set"("_event_id" "uuid", "_on" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_members_add_items_set"("_event_id" "uuid", "_on" boolean) TO "service_role";
 
 
 
@@ -32397,6 +34154,11 @@ GRANT ALL ON FUNCTION "public"."events_contact_must_host"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."events_delete_cancelled_date"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_delete_cancelled_date"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_delete_date_items"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_delete_date_items"() TO "service_role";
 
 
 
@@ -34065,6 +35827,18 @@ GRANT ALL ON TABLE "public"."event_invitations" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."event_item_dates" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_item_notices" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."event_item_signups" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."event_message_readers" TO "service_role";
 
 
@@ -34679,6 +36453,14 @@ GRANT UPDATE("push_serving") ON TABLE "public"."notification_choices" TO "authen
 
 
 GRANT UPDATE("push_supper_club") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("push_item_assignments") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("email_item_assignments") ON TABLE "public"."notification_choices" TO "authenticated";
 
 
 
