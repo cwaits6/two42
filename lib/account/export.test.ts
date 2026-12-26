@@ -254,10 +254,33 @@ function setup() {
       { org_id: ORG, profile_id: "ben", created_at: "2026-11-29T10:00:00Z", last_seen_at: "2026-12-11T10:00:00Z", credential_key: "ben-key" },
       { org_id: OTHER_ORG, profile_id: "ada", created_at: "2026-11-28T10:00:00Z", last_seen_at: "2026-12-12T10:00:00Z", credential_key: "far-key" },
     ],
+    event_item_signups: [
+      { id: "is1", org_id: ORG, profile_id: "ada", family_id: null, group_id: "g-grace", occurrence_date: "2026-11-15", note: "Lasagna", created_at: "t1", event_items: itemOf("Main dish", PICNIC, [{ occurrence_date: "2026-11-15", name: "Main course" }, { occurrence_date: "2026-11-22", name: "Mains" }]) },
+      { id: "is2", org_id: ORG, profile_id: "ada", family_id: null, group_id: "g-grace", occurrence_date: "2026-11-08", note: null, created_at: "t2", event_items: itemOf("Cleanup", PICNIC) },
+      { id: "is3", org_id: ORG, profile_id: "ada", family_id: null, group_id: "g-left", occurrence_date: "2026-10-01", note: "Her own pie", created_at: "t3", event_items: itemOf("Old dish", OLD_PICNIC) },
+      { id: "is4", org_id: ORG, profile_id: null, family_id: "f1", group_id: "g-grace", occurrence_date: "2026-11-08", note: "Rolls", created_at: "t4", event_items: itemOf("Bread", PICNIC) },
+      { id: "is5", org_id: ORG, profile_id: null, family_id: "f1", group_id: "g-bens", occurrence_date: "2026-11-08", note: "Bens group note", created_at: "t5", event_items: itemOf("Bens group dish", { group_id: "g-bens", title: "Bens event" }) },
+      { id: "is6", org_id: ORG, profile_id: null, family_id: "f-ben", group_id: "g-grace", occurrence_date: "2026-11-08", note: "Bens household note", created_at: "t6", event_items: itemOf("Salad", PICNIC) },
+      { id: "is7", org_id: ORG, profile_id: "ben", family_id: null, group_id: "g-grace", occurrence_date: "2026-11-08", note: "Bens item note", created_at: "t7", event_items: itemOf("Salad", PICNIC) },
+      { id: "is8", org_id: OTHER_ORG, profile_id: "ada", family_id: null, group_id: "g-far", occurrence_date: "2026-11-08", note: "Other church item note", created_at: "t8", event_items: itemOf("Far dish", { group_id: "g-far", title: "Far" }) },
+      { id: "is9", org_id: OTHER_ORG, profile_id: null, family_id: "f1", group_id: "g-grace", occurrence_date: "2026-11-08", note: "Other church household note", created_at: "t9", event_items: itemOf("Far dish", PICNIC) },
+    ],
+    event_items: [
+      { id: "it1", org_id: ORG, added_by: "ada", name: "Chips", needed: 1, occurrence_date: "2026-11-08", created_at: "t1", events: PICNIC },
+      { id: "it2", org_id: ORG, added_by: "ada", name: "Coffee", needed: 2, occurrence_date: null, created_at: "t2", events: PICNIC },
+      { id: "it3", org_id: ORG, added_by: "ada", name: "Her own cider", needed: 1, occurrence_date: "2026-10-01", created_at: "t3", events: OLD_PICNIC },
+      { id: "it4", org_id: ORG, added_by: "ben", name: "Bens chips", needed: 1, occurrence_date: "2026-11-08", created_at: "t4", events: PICNIC },
+      { id: "it5", org_id: OTHER_ORG, added_by: "ada", name: "Other church chips", needed: 1, occurrence_date: "2026-11-08", created_at: "t5", events: PICNIC },
+    ],
   };
   const fake = fakeService(tables);
   createServiceClient.mockResolvedValue(fake.client);
   return { tables, ...fake };
+}
+
+/** An item as a sign-up embeds it: a host's, with the dates changed on their own. */
+function itemOf(name: string, event: { group_id: string; title: string }, dates: { occurrence_date: string; name: string | null }[] = []) {
+  return { name, added_by: "host", events: event, event_item_dates: dates };
 }
 
 function comment(id: string, writer: string, text: string, created_at: string, opts: { by: "name" | "hash"; privately?: boolean }) {
@@ -681,6 +704,51 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     ]);
   });
 
+  it("includes their sign-ups on event lists, with the item's name as its date shows it", async () => {
+    setup();
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.event_item_sign_ups).toEqual([
+      // A group they left: their own note and date, and nothing the group wrote.
+      { event: null, date: "2026-10-01", item: null, note: "Her own pie", signed_up_at: "t3" },
+      { event: "Picnic", date: "2026-11-08", item: "Cleanup", note: null, signed_up_at: "t2" },
+      // A host changed the item for this date only.
+      { event: "Picnic", date: "2026-11-15", item: "Main course", note: "Lasagna", signed_up_at: "t1" },
+    ]);
+  });
+
+  it("marks their household's sign-ups as the household's, only in a group they are in and not while pending", async () => {
+    const { tables } = setup();
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.event_item_household_sign_ups).toEqual([
+      { event: "Picnic", date: "2026-11-08", item: "Bread", note: "Rolls", signed_up_at: "t4", household: true },
+    ]);
+    expect(JSON.stringify(data)).not.toMatch(/Salad|Far dish|household note|item note/);
+    tables.profiles[0].role = "pending";
+    expect((await buildAccountExport(ORG, "ada"))?.event_item_household_sign_ups).toEqual([]);
+    tables.profiles[0].role = "member";
+    tables.profiles[0].family_id = null;
+    expect((await buildAccountExport(ORG, "ada"))?.event_item_household_sign_ups).toEqual([]);
+  });
+
+  it("includes the items they added to event lists, by name after they leave the group too", async () => {
+    setup();
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.event_items_added).toEqual([
+      { event: "Picnic", date: "2026-11-08", item: "Chips", number_needed: 1, added_at: "t1" },
+      { event: "Picnic", date: null, item: "Coffee", number_needed: 2, added_at: "t2" },
+      { event: null, date: "2026-10-01", item: "Her own cider", number_needed: 1, added_at: "t3" },
+    ]);
+  });
+
+  it("names an item they added themselves on their sign-up, and gives a sign-up's real day", async () => {
+    const { tables } = setup();
+    tables.event_item_signups = [
+      { id: "is1", org_id: ORG, profile_id: "ada", family_id: null, group_id: "g-left", occurrence_date: "2054-11-08", note: null, created_at: "t1", event_items: { ...itemOf("Her own cider", OLD_PICNIC), added_by: "ada" } },
+    ];
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.event_item_sign_ups).toEqual([{ event: null, date: "2026-11-08", item: "Her own cider", note: null, signed_up_at: "t1" }]);
+  });
+
   it("reads no table beyond the ones the sections already read", async () => {
     const { client } = setup();
     const from = vi.spyOn(client, "from");
@@ -699,6 +767,8 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
       "event_answer_food_needs",
       "event_answer_notes",
       "event_choice_answers",
+      "event_item_signups",
+      "event_items",
       "event_message_readers",
       "event_messages",
       "event_removals",

@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -80,6 +80,15 @@ sources:
   - "mobile/src/data/eventHosts.ts"
   - "mobile/src/screens/calendar/TellSheet.tsx"
   - "mobile/src/data/eventTell.ts"
+  - "supabase/migrations/20270101090000_event_items.sql"
+  - "lib/events/items.ts"
+  - "lib/events/itemActions.ts"
+  - "lib/events/itemsRead.ts"
+  - "app/g/[groupId]/calendar/[id]/_components/WhatsNeeded.tsx"
+  - "app/g/[groupId]/calendar/[id]/_components/ItemDialog.tsx"
+  - "app/g/[groupId]/calendar/[id]/_components/AssignDialog.tsx"
+  - "mobile/src/data/eventItems.ts"
+  - "mobile/src/shared/eventItems.ts"
 ---
 
 ## Who adds, edits, cancels and deletes events
@@ -352,6 +361,50 @@ Everyone who can edit an event is told when someone answers it: leaders, members
 
 See [Hear about answers to an event you host](/docs/use/calendar#hear-about-answers-to-an-event-you-host) for when each one goes and how.
 
+## What's needed
+
+An event's page has **What's needed**, a list of things to bring and jobs to do, after **Who's coming**. Everyone who can edit the event works on it: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. An event has the list whether it asks for RSVPs or not.
+
+1. Open the event and choose **Add item**. Until the list has an item it says "Nothing on the list yet. Add what people should bring or do."
+2. Enter the **Item or job**, up to 60 characters, and the **Number needed**, from 1 to 99. It starts at 1.
+3. On a repeating event, choose under **Add to**: **This date only** or **Every date**. It starts on **This date only**.
+4. Choose **Save**.
+
+Each item shows who signed up, their notes, and how many it has, such as "1 of 2", or **Full**. A household that signs up counts once and shows by its name. Members sign up themselves; see [Sign up for what's needed](/docs/use/calendar#sign-up-for-whats-needed). You aren't told when someone takes an item or gives it back. The list shows it.
+
+- **Edit** changes the name and the number needed. A number below the sign-ups the item has is refused, with "2 already signed up. Remove one first."
+- **Delete item** deletes the item and its sign-ups. When it has sign-ups, the page asks first: "It has 2 sign-ups. Nobody will be told."
+- **Remove**, beside a sign-up, takes that person or household off. Nobody is told. You can't change someone's note.
+- **Assign someone** puts a member on an item that isn't full, in their own name. Find them with **Search members**: anyone in the event's group who isn't waiting for approval and isn't on the item already, whatever they answered. They can add a note, or take their name off.
+- The person you assign is told once, within about 5 minutes, by push or else by email; see [When a host gives you an item or a job](/docs/use/calendar#when-a-host-gives-you-an-item-or-a-job). A member without an account shows "No account, so we can't tell them." and gets nothing, and neither does their household. Assigning yourself sends nothing.
+
+### Let members add their own items
+
+Turn on **Let members add their own items**, on the list. It says "Anyone in the group can add what they're bringing." and starts off. Members then have **Add item** too. An item a member adds needs one, is for that date only, and has the member, or their household, on it. The member can change or delete it while nobody else is on it; you can at any time. Turning the switch off keeps the items members added.
+
+### Who sees the names
+
+You see every name and note. Members see them while **Let the group see who's coming** is on, also on an event that doesn't ask for RSVPs. With it off, a member sees how many each item has, their own sign-ups and their household's. A member who has no items to see, and can't add one, sees no **What's needed** at all. A church admin who isn't in the group sees what they see of **Who's coming**, and changes the list only as a host.
+
+### On a repeating event
+
+A sign-up is always for one date. An item for **Every date** shows on each date that hasn't ended, dates the event gets later included, with its own sign-ups on each.
+
+- **Edit** on an every-date item asks "Save your changes for this date only, or for every date." **This date only** changes the item on that date and leaves it on its own there: a later change for every date doesn't reach it.
+- **Every date** changes the item on each other date that hasn't ended, and the sign-ups stay. When the number needed is below the sign-ups on one of those dates, it is refused and names the first, such as "2 already signed up on January 17. Remove one first."
+- **Delete item** asks **Delete which dates?**: **This date only** removes the item and its sign-ups from that date, and it doesn't come back there. **All dates** removes it from every date that hasn't ended. When one of them has sign-ups, the page asks first: "It has 3 sign-ups on dates still to come. Nobody will be told."
+- A date that has ended keeps its items and sign-ups as they were.
+- An item for **This date only**, and one a member added, has no choice of dates.
+
+### When answers, people and dates change
+
+- A sign-up in someone's own name for a date comes off when their answer for it becomes **Can't go**. A household's comes off when everyone in it who answered has answered **Can't go**. The item is open again, and nobody is told.
+- A person's own sign-ups for dates still to come come off when they leave the group, and a household's when nobody in it can reply for it in the group any more. Deleting an account deletes that person's own sign-ups. An item a member added stays.
+- A cancelled event or date keeps its list, and nobody can change it while it is cancelled. Restoring brings it back with the sign-ups it had. Deleting an event or a date deletes its list.
+- A new time or day for a date keeps the list with the date.
+- After a date ends, everyone who could see the list can still read it, and nobody can change it. The page then says "This list can't change now." to anyone who tries from a page left open.
+- Cancelling, restoring, moving and deleting tell nobody about the list.
+
 ## Send a message
 
 Everyone who can edit an event can write to the people of one date: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. The message is about the date the page shows. **Send a message** is with **Who's coming**, above the lists, while the event asks for RSVPs. You can send before, during and after the date.
@@ -484,6 +537,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 - **Location** suggests addresses as you type, as on the web. Tap a suggestion to fill in its full address, which you can then change. What is in the field is what saves, so you can type "Room 242" and ignore the list. If suggestions aren't available, the field still takes what you type, and saving doesn't wait for them. Saving the event itself needs a network connection.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
+- **What's needed** is on an event's page, with the same **Add item**, **Edit**, **Delete item**, **Assign someone**, **Remove** and **Let members add their own items** as [here](#whats-needed).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
 - **Parking**, **Entrance**, **Accessibility** and **Contact on the day** are on **Add event** and the edit form, directly under **Location**. Tap **Contact on the day** to choose a host or **No contact**. On a repeating event the form says "These are saved for every date.", and they save for every date whichever you choose when you tap **Save**. See [Getting there](#getting-there).

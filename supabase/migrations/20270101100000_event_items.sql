@@ -1155,6 +1155,8 @@ begin
         or (n.state = 'pushing' and n.claimed_at < pg_catalog.now() - interval '10 minutes'))
     order by n.created_at, n.signup_id
     limit _limit
+    -- Two firings at once never take the same notice.
+    for update of n skip locked
   ),
   claimed as (
     update public.event_item_notices n

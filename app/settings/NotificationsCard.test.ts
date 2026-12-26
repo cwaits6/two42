@@ -77,6 +77,8 @@ const INITIAL: NoticeChoices = {
   email_host_messages: true,
   push_answers: true,
   email_answers: false,
+  push_item_assignments: true,
+  email_item_assignments: true,
   push_announcements: true,
   push_serving: true,
   push_supper_club: true,
@@ -101,6 +103,8 @@ describe("NotificationsCard", () => {
       "Messages from hosts, Email",
       "Answers to events you host, Push",
       "Answers to events you host, Email",
+      "Items and jobs a host gives you, Push",
+      "Items and jobs a host gives you, Email",
       "Serving reminders and open dates, Push",
       "Serving reminders and open dates, Email",
       "Supper club, Push",
@@ -160,6 +164,21 @@ describe("NotificationsCard", () => {
     for (const [choice, on] of Object.entries(INITIAL)) {
       expect([choice, isOn(choice)]).toEqual([choice, choice.endsWith("new_events") ? false : on]);
     }
+  });
+
+  it("saves each choice of Items and jobs a host gives you on its own, last under Events", async () => {
+    update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
+    const { container, control, isOn } = await mount();
+    const rows = [...container.querySelectorAll('ul[aria-labelledby="event-notices"] > li')];
+    expect(rows.at(-1)?.textContent).toBe("Items and jobs a host gives you");
+    await act(async () => control("push_item_assignments").click());
+    expect(update.mock.calls).toEqual([[{ push_item_assignments: false }]]);
+    expect(filters).toEqual([["notification_choices", "profile_id", "u1"]]);
+    expect(isOn("push_item_assignments")).toBe(false);
+    expect(isOn("email_item_assignments")).toBe(true);
+    await act(async () => control("email_item_assignments").click());
+    expect(update.mock.calls[1]).toEqual([{ email_item_assignments: false }]);
+    expect(filters[1]).toEqual(["notification_choices", "profile_id", "u1"]);
   });
 
   it("shows the choices as saved", async () => {

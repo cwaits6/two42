@@ -63,6 +63,14 @@ export function eventInvitationIdempotencyKey(r: { eventId: string; profileId: s
   return `event-invitation/${r.eventId}/${r.profileId}`;
 }
 
+/**
+ * The key under which Resend deduplicates the notice of one assignment to an
+ * item. A sign-up has one person, so its id names the recipient too.
+ */
+export function eventItemIdempotencyKey(r: { signupId: string }): string {
+  return `event-item/${r.signupId}`;
+}
+
 /** The key under which Resend deduplicates one person's reminder for one supper on one date. */
 export function supperReminderIdempotencyKey(r: { supperId: string; supperDate: string; profileId: string }): string {
   return `supper-reminder/${r.supperId}/${r.supperDate}/${r.profileId}`;

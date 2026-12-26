@@ -198,6 +198,7 @@ vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventA
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
 vi.mock("./_components/SendMessage", () => ({ SendMessage: () => null }));
 vi.mock("./_components/HostMessages", () => ({ HostMessages: () => null }));
+vi.mock("./_components/WhatsNeeded", () => ({ WhatsNeeded: () => null }));
 vi.mock("./_components/NotesAndAnswers", () => ({ NotesAndAnswers: () => null }));
 vi.mock("@/components/events/AddToCalendarButton", () => ({ AddToCalendarButton: () => null }));
 vi.mock("@/components/events/EventMap", () => ({ EventMap: () => null }));
@@ -210,6 +211,7 @@ const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
 const { SendMessage } = await import("./_components/SendMessage");
 const { HostMessages } = await import("./_components/HostMessages");
+const { WhatsNeeded } = await import("./_components/WhatsNeeded");
 const { CancelledEvent } = await import("./_components/CancelledEvent");
 const { SubscribeToEventButton } = await import("@/components/events/SubscribeToEventButton");
 const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock");
@@ -332,6 +334,7 @@ beforeEach(() => {
     event_messages_sent: none,
     event_messages_received: none,
     event_message_place: { data: null, error: null },
+    event_items_list: { data: null, error: null },
   };
   permissions = [];
   rpcCalls = [];
@@ -972,7 +975,7 @@ describe("EventDetailPage head counts", () => {
   it("reads no counts for an event that doesn't ask", async () => {
     events.e1 = EVENT;
     expect(strip(await render()).totals).toBeNull();
-    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["event_messages_received", "my_household_profile_ids", "event_group_people", "event_notes"]));
+    expect(new Set(rpcCalls.map((c) => c.fn))).toEqual(new Set(["event_messages_received", "event_items_list", "my_household_profile_ids", "event_group_people", "event_notes"]));
     expect(countsKey).toEqual({});
   });
 
@@ -1318,6 +1321,89 @@ describe("EventDetailPage messages from hosts", () => {
     hostReads.event_message_place = { data: null, error: null };
     expect((await render("e1", undefined, undefined, MESSAGE)).map((e) => e.type)).toContain(EventAnswer);
     expect((await render("e1", undefined, undefined, "nonsense")).map((e) => e.type)).toContain(EventAnswer);
+  });
+});
+
+describe("EventDetailPage what's needed", () => {
+  const ITEM = { id: "i1", name: "Dessert", needed: 2, taken: 0, is_every_date: false, is_own_date: false, is_member_added: false, can_edit: false };
+  const LIST = {
+    can_change: true,
+    is_host: false,
+    repeats: false,
+    members_add_items: false,
+    sees_names: true,
+    my_household: null,
+    items: [ITEM],
+    signups: [],
+  };
+  const listed = (data: object | null) => {
+    hostReads.event_items_list = { data, error: null };
+  };
+  const areasOf = (elements: ReactElement[]) =>
+    elements.flatMap((e) => (e.props as { style?: Record<string, string> }).style?.["--areas-three"] ?? [])[0];
+  const wide = (elements: ReactElement[]) =>
+    elements.find((e) => (e.props as { className?: string }).className?.includes("[grid-area:replies]"));
+  const side = (elements: ReactElement[]) =>
+    elements.find((e) => (e.props as { className?: string }).className?.includes("[grid-area:side]"));
+
+  it("puts the list in the wide area, after who's coming and before the messages, and never in the side column", async () => {
+    listed(LIST);
+    hostReads.event_messages_received = { data: [{ id: "m1", body: "Hi", sent_at: UPCOMING }], error: null };
+    hosts = { maker: { id: "u2", person: { ...PERSON } }, makerShown: true, coHosts: [] };
+    const elements = await render();
+    const inWide = flatten(wide(elements)).map((e) => e.type).filter((type) => [AttendeeStrip, WhatsNeeded, HostMessages].includes(type as never));
+    expect(inWide).toEqual([AttendeeStrip, WhatsNeeded, HostMessages]);
+    expect(flatten(side(elements)).map((e) => e.type)).not.toContain(WhatsNeeded);
+    expect(areasOf(elements)).toBe('"details answer answer" "replies replies side"');
+  });
+
+  it("asks for the list of the date the page shows, by its series and its series day", async () => {
+    listed(LIST);
+    const elements = await render("x1");
+    expect(rpcCalls).toContainEqual({ fn: "event_items_list", args: { _event_id: "s1", _date: SUNDAY_DAY } });
+    expect(elements.find((e) => e.type === WhatsNeeded)?.props).toMatchObject({ list: LIST, eventId: "s1", date: SUNDAY_DAY });
+  });
+
+  it("shows the list on an event that asks for no RSVPs, in an area of its own", async () => {
+    listed(LIST);
+    events.e1 = { ...EVENT, is_rsvp_enabled: false };
+    const elements = await render();
+    const types = elements.map((e) => e.type);
+    expect(types).toContain(WhatsNeeded);
+    expect(types).not.toContain(AttendeeStrip);
+    expect(areasOf(elements)).toBe('"details answer answer" "replies replies replies"');
+  });
+
+  it("shows a member no section for a list with no items that they can't add to, and no area for it", async () => {
+    listed({ ...LIST, items: [] });
+    events.e1 = { ...EVENT, is_rsvp_enabled: false };
+    const elements = await render();
+    expect(elements.map((e) => e.type)).not.toContain(WhatsNeeded);
+    expect(areasOf(elements)).toBe('"details answer answer"');
+    listed(null);
+    expect((await render()).map((e) => e.type)).not.toContain(WhatsNeeded);
+  });
+
+  it("shows an empty list to someone who can add to it", async () => {
+    listed({ ...LIST, items: [], members_add_items: true });
+    expect((await render()).map((e) => e.type)).toContain(WhatsNeeded);
+    listed({ ...LIST, items: [], is_host: true });
+    expect((await render()).map((e) => e.type)).toContain(WhatsNeeded);
+  });
+
+  it("says the list couldn't be loaded rather than showing none, and keeps the rest of the page", async () => {
+    hostReads.event_items_list = { data: null, error: FAILED };
+    const elements = await render();
+    expect(elements.find((e) => e.type === WhatsNeeded)?.props).toMatchObject({ list: "failed" });
+    expect(elements.map((e) => e.type)).toEqual(expect.arrayContaining([EventAnswer, AttendeeStrip]));
+  });
+
+  it("names the date as the page does, for the question about which dates", async () => {
+    listed(LIST);
+    const props = (await render()).find((e) => e.type === WhatsNeeded)?.props as { dateLabel: string };
+    expect(props.dateLabel).toBe(
+      new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" }).format(new Date(UPCOMING)),
+    );
   });
 });
 

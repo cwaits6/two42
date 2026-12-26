@@ -375,6 +375,38 @@ ${stopEmails("Messages from hosts", opts.settingsUrl)}`,
   };
 }
 
+/** To a person a host put down for an item on an event's list. */
+export function eventItemEmail(opts: {
+  orgName: string;
+  accent: string;
+  /** Null when the host's account is gone. */
+  hostName: string | null;
+  item: string;
+  title: string;
+  dateLabel: string;
+  location: string | null;
+  eventUrl: string;
+  settingsUrl: string;
+}): RenderedEmail {
+  const headline = `You're down for ${opts.item}`;
+  const facts: [string, string][] = [["When", opts.dateLabel]];
+  if (opts.location) facts.push(["Where", opts.location]);
+  return {
+    // The item and the title are free text, and the subject is a header.
+    // deno-lint-ignore no-control-regex
+    subject: `${headline}: ${opts.title}`.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " "),
+    html: emailLayout(
+      opts.orgName,
+      `${heading(headline)}
+${paragraph(`${escapeHtml(opts.hostName ?? "A host")} put you down for ${strong(opts.item)}.`)}
+${panel(`${strong(opts.title)}<br />${factLines(facts)}`)}
+${paragraph("Can&#39;t do it? Open the event and take your name off.")}
+${button(opts.eventUrl, "View event", opts.accent)}
+${stopEmails("Items and jobs a host gives you", opts.settingsUrl)}`,
+    ),
+  };
+}
+
 /** To someone who moved in from a waiting list, or to the household of someone without an account who did. */
 export function spotNoticeEmail(opts: {
   orgName: string;

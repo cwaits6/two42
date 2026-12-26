@@ -814,6 +814,30 @@ that table's own policies and column grant.
 `event_invitations_suite.sql` pins all of it, with a second church's event,
 people and household in the fixture.
 
+### Event items
+
+`20270101090000_event_items.sql` adds four tables, each with `org_id` and its
+fail-closed default, the restrictive isolation floor and composite foreign keys
+that cascade from `events`, `profiles` and `family_units`.
+
+- `event_items` is one line of an event's list; `event_item_dates` is one
+  date's own version of an item that is on every date.
+- `event_item_signups` is one person, or one household, on one item on one
+  date.
+- `event_item_notices` is one notice owed to a person a host assigned.
+
+All four have **no permissive policy or client grant**. A sign-up row names a
+person or a household whatever the event's "who's coming" setting, so no member
+reads the table: `event_items_list()` gives each caller what they may see, and
+the other `event_item*` functions are the only writers, each on the event's own
+`org_id`. Who can act for a household is `my_household_profile_ids()`, the rule
+for answers. Only the service key reads and settles the notices, through the
+`event_item_notices_*` functions, each on `_org_id`. `events` gains
+`members_add_items`, written only by `event_members_add_items_set()`, and
+`notification_choices` gains `push_item_assignments` and
+`email_item_assignments` under that table's own policies and column grant.
+`event_items_suite.sql` pins all of it, with a second church in the fixture.
+
 ### Messages from hosts
 
 `20270101030000_event_host_messages.sql` adds two tables, each with `org_id` and
