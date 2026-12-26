@@ -54,6 +54,13 @@ simulator checks in CI use it, and
 check report its secure storage step as unavailable; in any other build a
 failed keychain write fails the check.
 
+`EXPO_PUBLIC_NO_TOOLBAR_DRAW=1` makes every try to draw an Android toolbar
+icon fail, so each toolbar button and menu shows the image of its icon that
+ships in the app ([Icons](#icons)). It is for tests and local builds, to see
+those images on the emulator; `app.config.ts` refuses it in any EAS build, so
+no tester or store build can carry it. Set it when the Expo code server
+starts for a development build, or when the APK is built.
+
 The Expo project id (`@two42/two42`) is written in `app.config.ts`; it is not
 a secret, and push tokens and every `eas` command read it from there.
 
@@ -827,8 +834,22 @@ the app runs, so the table needs no other package and no rebuild.
 | Where | Use |
 | --- | --- |
 | On a screen, and `Row`'s `icon` | `<Icon name="add" size={22} tintColor={colors.clayText} />`, `<Row icon="add" />` |
-| A `Stack.Toolbar` button, menu or menu action | `const toolbarIcon = useToolbarIcon();` at the top of the component, then `icon={toolbarIcon("add")}` |
+| A `Stack.Toolbar` button, menu or menu action | `const toolbarIcon = useToolbarIcon();` at the top of the component, then `icon={toolbarIcon("add")}`. It takes only the names in `TOOLBAR_ICON_NAMES` |
 | A tab | `<NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />` |
+
+Android's toolbar takes an image, not a symbol name, and leaves out a button
+that has none. So the app draws each toolbar icon from the font before the
+first screen shows, three tries, and tries again after 10 seconds, 1 minute
+and 5 minutes and each time the app comes back to the front. Until an icon is
+drawn, and when it can't be, the toolbar shows the image of that icon that
+ships in the app: a vector drawable in `assets/toolbar/`, named for its
+Material Symbol and listed in `src/ui/toolbarImages.android.ts`. It is the
+same outline at the same size, and the toolbar gives both the same color, so a
+person sees no difference. The iPhone ships none of these images.
+
+A drawn icon is a file in the app's cache folder, which Android may empty
+while the app runs. Each time the app comes back to the front it checks those
+files: an icon whose file is gone shows its shipped image and is drawn again.
 
 To add an icon:
 
@@ -840,11 +861,28 @@ To add an icon:
 3. Add the row to `ICONS`, in alphabetical order:
    `inbox: { ios: "tray", android: "inbox" }`.
 
+To use an icon in a toolbar for the first time, also:
+
+1. Add its name to `TOOLBAR_ICON_NAMES` in `src/ui/Icon.tsx`.
+2. Write its image, by its Material Symbol:
+   `node scripts/toolbar-icons.js inbox`.
+3. Add the row to `TOOLBAR_IMAGES` in `src/ui/toolbarImages.android.ts`:
+   `inbox: require("../../assets/toolbar/inbox.xml")`.
+
 `npm run typecheck` refuses a symbol name either platform doesn't have, and
 `src/ui/Icon.test.tsx` fails a name missing either symbol. Lint refuses an
 `expo-symbols` import anywhere but `src/ui/Icon.tsx`, and
 `src/ui/iconUse.test.ts` fails a toolbar or tab that names a symbol itself,
 which lint can't see because the router takes those names with no import.
+`npm run typecheck` also refuses a toolbar icon that is not in
+`TOOLBAR_ICON_NAMES`, and a name there with no row in `TOOLBAR_IMAGES`.
+`src/ui/toolbarImages.test.ts` fails a row whose file is missing or is not
+the outline the installed font draws, and a file in `assets/toolbar/` that no
+row uses.
+
+The images in `assets/toolbar/` are never edited by hand. When
+`@expo-google-fonts/material-symbols` moves to a new version and that test
+fails, write them all again with `node scripts/toolbar-icons.js`.
 
 The Group tab's Prayer row uses a drawn image (below), the same on both platforms.
 

@@ -1,4 +1,4 @@
-const BUILD_VARS = ["EXPO_PUBLIC_DEMO_MODE", "EAS_BUILD", "EAS_BUILD_PROFILE", "EXPO_PUBLIC_APP_VARIANT"] as const;
+const BUILD_VARS = ["EXPO_PUBLIC_DEMO_MODE", "EXPO_PUBLIC_NO_TOOLBAR_DRAW", "EAS_BUILD", "EAS_BUILD_PROFILE", "EXPO_PUBLIC_APP_VARIANT"] as const;
 
 type Built = { name?: string; scheme?: string; ios?: { bundleIdentifier?: string }; android?: { package?: string } };
 
@@ -63,6 +63,19 @@ describe("the demo build switch", () => {
   it("is allowed for a plain prebuild, and nothing is refused without it", () => {
     expect(() => loadConfig({ EXPO_PUBLIC_DEMO_MODE: "1" })).not.toThrow();
     expect(() => loadConfig({ EAS_BUILD: "true", EAS_BUILD_PROFILE: "production" })).not.toThrow();
+  });
+});
+
+describe("the switch that turns toolbar icon drawing off", () => {
+  it("stops the config from loading in any EAS build, local or cloud", () => {
+    expect(() => loadConfig({ EXPO_PUBLIC_NO_TOOLBAR_DRAW: "1", EAS_BUILD: "true" })).toThrow(/tests and local builds only/);
+    expect(() => loadConfig({ EXPO_PUBLIC_NO_TOOLBAR_DRAW: "1", EAS_BUILD_PROFILE: "production" })).toThrow(
+      /tests and local builds only/,
+    );
+  });
+
+  it("is allowed for a plain prebuild", () => {
+    expect(() => loadConfig({ EXPO_PUBLIC_NO_TOOLBAR_DRAW: "1" })).not.toThrow();
   });
 });
 

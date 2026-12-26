@@ -12,6 +12,9 @@ const CONTACTS_PERMISSION =
 /** The build-time switch for the fixture backend used by the simulator checks in CI. */
 const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
 
+/** The build-time switch that fails every draw of an Android toolbar icon, to show the images that ship in the app. */
+const NO_TOOLBAR_DRAW_VAR = "EXPO_PUBLIC_NO_TOOLBAR_DRAW";
+
 export const EAS_PROJECT_ID = "9d3eae0c-2583-4c14-9d97-a918880bc22b";
 
 /**
@@ -23,6 +26,14 @@ function assertDemoModeAllowed(env: Record<string, string | undefined>): void {
   if (!env[DEMO_MODE_VAR]) return;
   if (env.EAS_BUILD || env.EAS_BUILD_PROFILE) {
     throw new Error(`${DEMO_MODE_VAR} is for CI simulator builds only; unset it for EAS builds.`);
+  }
+}
+
+/** Throws when toolbar icon drawing is turned off for an EAS build, where every tester and store build comes from. */
+function assertToolbarDrawAllowed(env: Record<string, string | undefined>): void {
+  if (!env[NO_TOOLBAR_DRAW_VAR]) return;
+  if (env.EAS_BUILD || env.EAS_BUILD_PROFILE) {
+    throw new Error(`${NO_TOOLBAR_DRAW_VAR} is for tests and local builds only; unset it for EAS builds.`);
   }
 }
 
@@ -97,6 +108,7 @@ export const PRIVACY_MANIFEST = {
 // The demo build is CI-only: refuse it in any EAS build, so a store binary can
 // never ship the fixture backend.
 assertDemoModeAllowed(process.env);
+assertToolbarDrawAllowed(process.env);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,

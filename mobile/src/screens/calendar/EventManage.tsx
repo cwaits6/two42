@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
-import { Icon, useToolbarIcon, type IconName } from "@/ui/Icon";
+import { Icon, useToolbarIcon, type ToolbarIconName } from "@/ui/Icon";
 import { Alert, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -142,7 +142,7 @@ export function EventManage({
     else Alert.alert("Not deleted", row ? failureMessage("delete the event") : "This event isn’t on the calendar any more.");
   };
 
-  const actions: { label: string; icon: IconName; destructive?: boolean; run: () => void }[] = [
+  const actions: { label: string; icon: ToolbarIconName; destructive?: boolean; run: () => void }[] = [
     ...(editable ? [{ label: "Edit event", icon: "edit" as const, run: edit }] : []),
     ...(onCancel
       ? cancels.map((target) => ({
