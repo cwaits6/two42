@@ -2,7 +2,8 @@ import { render, renderHook } from "@testing-library/react-native";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Icon, ICONS, tabIcon, toolbarIcons, useToolbarIcon } from "./Icon";
+import { Icon, ICONS, tabIcon, TOOLBAR_ICON_NAMES, toolbarIcons, useToolbarIcon, type ToolbarIconName } from "./Icon";
+import { TOOLBAR_IMAGES as ANDROID_IMAGES } from "./toolbarImages.android";
 
 const mockSymbolView = jest.fn((_props: unknown) => null);
 const mockMaterialImage = jest.fn(async (symbol: string, size: number, _color: string) => ({ uri: `material:${symbol}:${size}` }));
@@ -21,7 +22,18 @@ const MATERIAL_SYMBOLS = new Set(
   ),
 );
 
+// Jest resolves the iPhone's file, as the iPhone's build does; lint would read the import as Android's.
+const IPHONE_IMAGES = jest.requireActual<typeof import("./toolbarImages")>("./toolbarImages").TOOLBAR_IMAGES;
+
 type Row = { ios?: string; android?: string };
+
+// Jest gives every image file the same value, so each icon's shipped image is told apart by a stand-in.
+const TOOLBAR_IMAGES = Object.fromEntries(TOOLBAR_ICON_NAMES.map((name) => [name, { uri: `shipped:${name}` }])) as Record<ToolbarIconName, { uri: string }>;
+
+/** What Android's toolbar is given for every icon a toolbar uses. */
+function answers(icons: { icon: (name: ToolbarIconName) => unknown }) {
+  return Object.fromEntries(TOOLBAR_ICON_NAMES.map((name) => [name, icons.icon(name)]));
+}
 
 /** The icon names the app can't draw on one of its platforms. */
 function incomplete(table: Record<string, Row>): string[] {
@@ -79,33 +91,79 @@ describe("toolbar icons", () => {
 
   // The build writes the platform into the code, so a test can't switch it; each platform's icons are asked for by name.
   it("is a drawn Material Symbol on Android, once the images are loaded", async () => {
-    const android = toolbarIcons("android");
+    mockMaterialImage.mockClear();
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
     expect(android.needsLoad).toBe(true);
-    expect(android.icon("add")).toBeUndefined();
     await android.load();
     expect(android.icon("add")).toEqual({ uri: "material:add:24" });
     expect(android.icon("more")).toEqual({ uri: "material:more_horiz:24" });
-    expect(mockMaterialImage).toHaveBeenCalledTimes(Object.keys(ICONS).length);
+    expect(Object.values(answers(android))).toEqual(TOOLBAR_ICON_NAMES.map((name) => ({ uri: `material:${ICONS[name].android}:24` })));
+    expect(mockMaterialImage).toHaveBeenCalledTimes(TOOLBAR_ICON_NAMES.length);
+  });
+
+  it("is the image that ships in the app on Android, before any icon is drawn", () => {
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
+    expect(answers(android)).toEqual(TOOLBAR_IMAGES);
+  });
+
+  it("is never empty on Android with the images the app ships, drawn or not", async () => {
+    const empty = (icons: Record<string, unknown>) => Object.keys(icons).filter((name) => icons[name] === undefined || icons[name] === null);
+    const android = toolbarIcons("android", ANDROID_IMAGES, true);
+    expect(empty(answers(android))).toEqual([]);
+    await android.load();
+    expect(empty(answers(android))).toEqual([]);
+    expect(Object.keys(ANDROID_IMAGES).sort()).toEqual([...TOOLBAR_ICON_NAMES].sort());
+  });
+
+  it("is the image that ships in the app on Android when every draw fails, and the load still ends", async () => {
+    mockMaterialImage.mockClear();
+    mockLogWarn.mockClear();
+    mockMaterialImage.mockRejectedValue(new Error("no font"));
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
+    const listener = jest.fn();
+    android.subscribe(listener);
+    expect(await android.load()).toBe(false);
+    mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
+    expect(answers(android)).toEqual(TOOLBAR_IMAGES);
+    expect(listener).not.toHaveBeenCalled();
+    expect(mockMaterialImage).toHaveBeenCalledTimes(TOOLBAR_ICON_NAMES.length * 3);
+    expect(mockLogWarn).toHaveBeenCalledWith("Toolbar icons could not be drawn", expect.any(Error), {
+      step: "draw_toolbar_icons",
+      ids: { missing: TOOLBAR_ICON_NAMES.length },
+    });
+  });
+
+  it("fails every draw without trying when drawing is turned off, and logs it as a failed load", async () => {
+    mockMaterialImage.mockClear();
+    mockLogWarn.mockClear();
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, true);
+    expect(await android.load()).toBe(false);
+    expect(mockMaterialImage).not.toHaveBeenCalled();
+    expect(answers(android)).toEqual(TOOLBAR_IMAGES);
+    expect(mockLogWarn).toHaveBeenCalledWith("Toolbar icons could not be drawn", expect.any(Error), {
+      step: "draw_toolbar_icons",
+      ids: { missing: TOOLBAR_ICON_NAMES.length },
+    });
   });
 
   it("draws an Android icon again when the first try fails", async () => {
     mockMaterialImage.mockRejectedValueOnce(new Error("no font"));
-    const android = toolbarIcons("android");
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
     await android.load();
     expect(android.icon("add")).toEqual({ uri: "material:add:24" });
   });
 
-  it("leaves out an Android icon that can't be drawn, after three tries", async () => {
+  it("shows the image that ships in the app for an Android icon that can't be drawn, after three tries", async () => {
     mockMaterialImage.mockClear();
     mockMaterialImage.mockImplementation(async (symbol, size) => {
       if (symbol === "add") throw new Error("no font");
       return { uri: `material:${symbol}:${size}` };
     });
-    const android = toolbarIcons("android");
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
     await android.load();
     mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
-    expect(android.icon("add")).toBeUndefined();
-    expect(android.icon("bell")).toEqual({ uri: "material:notifications:24" });
+    expect(android.icon("add")).toBe(TOOLBAR_IMAGES.add);
+    expect(android.icon("more")).toEqual({ uri: "material:more_horiz:24" });
     expect(mockMaterialImage.mock.calls.filter(([symbol]) => symbol === "add")).toHaveLength(3);
     expect(mockLogWarn).toHaveBeenCalledWith("Toolbar icons could not be drawn", expect.any(Error), { step: "draw_toolbar_icons", ids: { missing: 1 } });
   });
@@ -116,7 +174,7 @@ describe("toolbar icons", () => {
       if (symbol === "add") throw new Error("no font");
       return { uri: `material:${symbol}:${size}` };
     });
-    const android = toolbarIcons("android");
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
     expect(await android.load()).toBe(false);
     mockMaterialImage.mockClear();
     mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
@@ -132,7 +190,7 @@ describe("toolbar icons", () => {
       if (symbol === "add") throw new Error("no font");
       return { uri: `material:${symbol}:${size}` };
     });
-    const android = toolbarIcons("android");
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
     await android.load();
     const rendered = android.lookup();
     const listener = jest.fn();
@@ -141,7 +199,7 @@ describe("toolbar icons", () => {
     await android.load();
     expect(listener).toHaveBeenCalledTimes(1);
     expect(android.lookup()).not.toBe(rendered);
-    expect(rendered("add")).toBeUndefined();
+    expect(rendered("add")).toBe(TOOLBAR_IMAGES.add);
     expect(android.lookup()("add")).toEqual({ uri: "material:add:24" });
   });
 
@@ -150,7 +208,7 @@ describe("toolbar icons", () => {
       if (symbol === "add") throw new Error("no font");
       return { uri: `material:${symbol}:${size}` };
     });
-    const android = toolbarIcons("android");
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false);
     await android.load();
     const listener = jest.fn();
     android.subscribe(listener);
@@ -166,6 +224,12 @@ describe("toolbar icons", () => {
     await iphone.load();
     expect(mockMaterialImage).not.toHaveBeenCalled();
     expect(iphone.icon("delete")).toBe("trash");
+  });
+
+  it("ships no image on iPhone, and answers the SF Symbol for every toolbar icon", () => {
+    expect(IPHONE_IMAGES).toEqual({});
+    const iphone = toolbarIcons("ios", IPHONE_IMAGES, true);
+    expect(answers(iphone)).toEqual(Object.fromEntries(TOOLBAR_ICON_NAMES.map((name) => [name, ICONS[name].ios])));
   });
 });
 
