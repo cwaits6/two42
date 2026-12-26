@@ -1,0 +1,100 @@
+name: Phone app versions Expo supports
+
+# Runs Expo's update tool (`npx expo install --fix`) for the phone app on main
+# each week and keeps one pull request open with the result. Renovate leaves
+# these packages alone (renovate.json5), because Expo pins them for each SDK.
+# A person merges the pull request after the local iPhone check; nothing here
+# merges it or turns on automatic merge.
+
+on:
+  schedule:
+    # GitHub starts this repository's scheduled runs hours late, so the day
+    # and hour do not matter.
+    - cron: "23 9 * * 2"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mobile-expo-versions
+  cancel-in-progress: false
+
+jobs:
+  # Runs the phone app's packages (the install, Expo's tool, patch-package),
+  # so it has no secret and no write access. A failure here skips the next
+  # job, and nothing is committed.
+  prepare:
+    name: Run Expo's update tool
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.tool.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Run Expo's update tool and test the patches
+        id: tool
+        env:
+          OUT_DIR: ${{ runner.temp }}/expo-versions
+        run: node scripts/ci/expo-versions-prepare.mjs
+
+      # Uploaded when nothing changed too: the next job needs the report to
+      # close a pull request main has caught up with.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: expo-versions
+          path: ${{ runner.temp }}/expo-versions
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job that reads the App key. It installs nothing and runs one
+  # script that imports only Node's own modules; the script checks every
+  # downloaded file against main before it commits. The App token signs the
+  # commit and starts the pull request's checks; GITHUB_TOKEN would do neither.
+  pull-request:
+    name: Open or update the pull request
+    needs: prepare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: expo-versions
+          path: ${{ runner.temp }}/expo-versions
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Open, update or close the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BASE_SHA: ${{ github.sha }}
+          # A re-run keeps this run's commit; the script stops one made after
+          # main moved.
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          FILES_DIR: ${{ runner.temp }}/expo-versions
+          BOT_LOGIN: cwaits6-release-bot[bot]
+          BRANCH: chore/expo-supported-versions
+        run: node scripts/ci/expo-versions-pr.mjs

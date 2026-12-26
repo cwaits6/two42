@@ -6,6 +6,8 @@ sources:
   - "mobile/scripts/sim-run-nightly.sh"
   - "mobile/scripts/paths-changed.test.sh"
   - "scripts/ci/hold-watch/*.mjs"
+  - "scripts/ci/expo-versions-prepare.mjs"
+  - "scripts/ci/expo-versions-pr.mjs"
 ---
 
 The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tree/main/.github/workflows). To run a check yourself before pushing, see [Local workflow](/docs/develop/local-workflow).
@@ -121,3 +123,17 @@ A watcher that must install or build a newer version needs a probe job of its ow
 Remove the rule from `renovate.json5`, with the other files the issue names. Remove every rule of a hold that has several. The entry in `holds.mjs` and the option in the workflow can go in the same pull request or a later one: a watcher whose hold is gone does nothing. The tests use their own copies of the holds in `scripts/ci/hold-watch/fixtures/`, so neither change needs a test edit.
 
 To change a held range, change `allowedVersions` in `renovate.json5` and in the entry in `holds.mjs` together.
+
+## The weekly Expo versions pull request
+
+Expo pins the versions of React Native and of its own packages for each SDK, so Renovate leaves those phone app packages alone. Each week, and when the maintainer starts it by hand, the workflow `mobile-expo-versions.yml` runs Expo's update tool (`npx expo install --fix`) for the phone app on `main`. When the tool changes something, the release bot opens one pull request against `main`, titled `chore(mobile): update the phone app to the versions Expo supports`.
+
+- **What it changes.** `mobile/package.json`, `mobile/package-lock.json`, and the name of a patch file under `mobile/patches/` when the patched package moved. If the run changes any other file, nothing is committed and the run fails. The job stays on the Expo SDK that `main` uses.
+- **One pull request.** A later run remakes the branch `chore/expo-supported-versions` from the current `main` and updates the open pull request's title and body. If a person pushed a commit to the branch, the run leaves the branch alone and the run summary says why. If that branch has a person's commit and no open pull request, the run also fails, because no pull request can open until the branch is deleted. If `main` already has the versions, the run closes the pull request with the comment `main already has these versions.`
+- **Who merges it.** The maintainer, after the local iPhone check passes: in `mobile/`, `npm run ios:check -- all`. Nothing merges it by itself. The required checks run on it as on any pull request.
+- **A package that has a patch.** If the patch applies to the new version without change, the same commit renames the patch file to the new version. If it does not apply, the run holds that package back, moves the rest, and the body says so; every later run tries it again. The body names the patched behavior to check on the iPhone, read from `mobile/patches/behaviors.json`. If a patched package moves and that file has no line for it, the pull request still opens and the run fails.
+- **Config plugins.** After Expo's tool installs the versions, it can offer a moved package's config plugin for `mobile/app.config.ts`. The job never changes that file. The body names each plugin the tool offered.
+- **Renovate's list.** Each run compares the phone app rules in `renovate.json5` with Expo's list for the SDK. The run fails, after the pull request opens or updates, when the phone app has a package that Expo pins and Renovate can still move by a major or minor version, or when Renovate's list names a package that Expo no longer pins. The run summary names each package. Correct `renovate.json5` by hand.
+- **After a failed run.** Start a new run: Actions, "Phone app versions Expo supports", Run workflow. A re-run of the failed one keeps the commit of `main` it started from, so it does not see a corrected `renovate.json5`; once `main` has moved, a re-run stops with nothing committed and says so.
+
+The workflow has two jobs. The first runs the install and Expo's tool with no secret and no write access (`scripts/ci/expo-versions-prepare.mjs`). The second holds the release bot's token and runs no package code: it checks every file the first job produced against `main`, then commits and opens the pull request (`scripts/ci/expo-versions-pr.mjs`). If the tool or the install fails, the run fails and nothing is committed.
