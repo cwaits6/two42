@@ -109,6 +109,28 @@ describe("loading the toolbar icons on Android", () => {
     expect(loads()).toBe(6);
   });
 
+  it.each(["background", "inactive"] as const)("neither tries again nor checks the drawn files when the app goes to %s", async (state) => {
+    const leave = () =>
+      act(async () => {
+        appState?.(state);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+    mockMaterialImage.mockImplementation(async (symbol, size) => {
+      if (symbol === "edit") throw new Error("no font");
+      return { uri: `file:///cache/${symbol}-${size}.png` };
+    });
+    const toolbarIcon = await renderHook(() => icons.useToolbarIcon());
+    await renderHook(() => icons.useToolbarIconsLoaded());
+    await wait(0);
+    const draws = mockMaterialImage.mock.calls.length;
+    mockGone.add("file:///cache/info-24.png");
+    await leave();
+    expect(mockMaterialImage).toHaveBeenCalledTimes(draws);
+    expect(toolbarIcon.result.current("info")).toEqual({ uri: "file:///cache/info-24.png" });
+    await toFront();
+    expect(mockMaterialImage.mock.calls.length).toBeGreaterThan(draws);
+  });
+
   it("shows the drawn icons once a later try draws them, and stops trying", async () => {
     mockMaterialImage.mockRejectedValue(new Error("no font"));
     const toolbarIcon = await renderHook(() => icons.useToolbarIcon());
