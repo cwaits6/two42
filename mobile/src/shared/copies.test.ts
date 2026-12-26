@@ -24,6 +24,7 @@ const COPIES: Record<string, string> = {
   "shared/hostNotes.ts": "lib/events/hostNotes.ts",
   "shared/tell.ts": "lib/events/tell.ts",
   "shared/eventChat.ts": "lib/events/chat.ts",
+  "shared/eventItems.ts": "lib/events/items.ts",
   "shared/tellGroup.ts": "lib/events/tellGroup.ts",
   "shared/eventReplyLink.ts": "supabase/functions/_shared/event-reply-link.ts",
   "shared/notificationChoices.ts": "lib/notifications/choices.ts",

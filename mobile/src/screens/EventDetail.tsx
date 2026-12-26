@@ -48,6 +48,7 @@ import { SendMessageButton } from "./calendar/SendMessageButton";
 import { useCancelAction } from "./calendar/useCancelAction";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
 import { useMessageLink } from "./calendar/useMessageLink";
+import { WhatsNeeded } from "./calendar/WhatsNeeded";
 import { WhosComing } from "./calendar/WhosComing";
 
 function directionsUrl(location: string): string {
@@ -286,7 +287,7 @@ function EventDate({
 
   // The date as read, which a save on this phone may have moved from the one asked for.
   const shownDate = occurrence ? event.start_time : null;
-  const { date } = replyKey(event, zone);
+  const { date, eventId: rootId } = replyKey(event, zone);
   const gettingThere = <GettingThere there={there?.of === thereOf ? there.read : null} />;
   const sendMessage =
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
@@ -429,6 +430,8 @@ function EventDate({
           {sendMessage}
         </Card>
       ) : null}
+
+      <WhatsNeeded eventId={rootId} date={date} dateLabel={formatEventDate(event.start_time, zone)} />
 
       <HostMessages event={event} date={date} isHost={detail.access.canEdit} />
 

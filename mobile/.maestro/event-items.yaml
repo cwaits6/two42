@@ -1,0 +1,201 @@
+# Signs in to the demo build as EMAIL and works through What's needed on an
+# event's page. ROLE is "leader" or "member". The member opens Potluck Dinner
+# and the leader Harvest Dinner, which the leader hosts; both lists start with
+# the same three items. Either signs their household up for Setup crew, adds a
+# note to the sign-up and takes the household off again. The leader then adds
+# an item, changes the number it needs, assigns it to a member, searches for
+# someone who isn't in the group, and deletes the item, which asks first
+# because someone is on it. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- evalScript: "${output.itemsEvent = ROLE == 'member' ? 'Potluck Dinner' : 'Harvest Dinner'}"
+- scrollUntilVisible:
+    element:
+      text: ".*${output.itemsEvent}.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: ".*${output.itemsEvent}.*"
+- scrollUntilVisible:
+    element:
+      text: "What.s needed"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "2 still open"
+- takeScreenshot: ${SHOT}-1-list
+- scrollUntilVisible:
+    element:
+      text: "Full"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- scrollUntilVisible:
+    element:
+      text: "Sign up, Setup crew"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "1 of 3"
+# The member's household is offered first, under its name.
+- tapOn: "Sign up, Setup crew"
+- extendedWaitUntil:
+    visible: "Who is signing up\\?"
+    timeout: 30000
+- assertVisible:
+    text: "Mockingham|Dummyfield"
+    selected: true
+- assertVisible: "Just me"
+- assertVisible:
+    id: "item-note"
+- takeScreenshot: ${SHOT}-2-sign-up
+- tapOn: "Sign up"
+- extendedWaitUntil:
+    visible: "Take us off, Setup crew"
+    timeout: 30000
+- assertVisible: "2 of 3"
+- assertVisible: "Mockingham|Dummyfield"
+- tapOn: "Edit note, Setup crew"
+- extendedWaitUntil:
+    visible:
+      id: "item-note"
+    timeout: 30000
+- assertNotVisible: "Who is signing up\\?"
+- tapOn:
+    id: "item-note"
+- inputText: "Tables and chairs"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Tables and chairs"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3-signed-up
+- tapOn: "Take us off, Setup crew"
+- extendedWaitUntil:
+    visible: "1 of 3"
+    timeout: 30000
+- assertNotVisible: "Tables and chairs"
+- assertVisible: "Sign up, Setup crew"
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible:
+          id: "item-add"
+      - assertNotVisible: "Edit, Setup crew"
+      - assertNotVisible: "Assign someone, Setup crew"
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "item-add"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "item-add"
+      - extendedWaitUntil:
+          visible:
+            id: "item-name"
+          timeout: 30000
+      - assertVisible: "Number needed"
+      # The event happens once, so there are no dates to choose.
+      - assertNotVisible: "Add to"
+      - tapOn:
+          id: "item-name"
+      - inputText: "Ice"
+      - takeScreenshot: ${SHOT}-4-add-item
+      - tapOn: "Save"
+      - scrollUntilVisible:
+          element:
+            text: "Edit, Ice"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "0 of 1"
+      - tapOn: "Edit, Ice"
+      - extendedWaitUntil:
+          visible:
+            id: "item-needed"
+          timeout: 30000
+      # A tap on the number selects it, so the 2 replaces the 1.
+      - tapOn:
+          id: "item-needed"
+      - inputText: "2"
+      - takeScreenshot: ${SHOT}-5-edit-item
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "0 of 2"
+          timeout: 30000
+      - tapOn: "Assign someone, Ice"
+      - extendedWaitUntil:
+          visible:
+            id: "assign-search"
+          timeout: 30000
+      - assertVisible: "Search members"
+      - tapOn:
+          id: "assign-search"
+      - inputText: "Ruth"
+      - extendedWaitUntil:
+          visible: "Ruth Fixtureton"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-assign
+      - tapOn: "Ruth Fixtureton"
+      - extendedWaitUntil:
+          visible: "Remove, Ruth Fixtureton, Ice"
+          timeout: 30000
+      - assertVisible: "1 of 2"
+      - takeScreenshot: ${SHOT}-7-assigned
+      - tapOn: "Assign someone, Ice"
+      - extendedWaitUntil:
+          visible:
+            id: "assign-search"
+          timeout: 30000
+      - tapOn:
+          id: "assign-search"
+      - inputText: "zzz"
+      - extendedWaitUntil:
+          visible: "No members found."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-8-nobody-found
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible: "Delete item, Ice"
+          timeout: 30000
+      - tapOn: "Delete item, Ice"
+      - extendedWaitUntil:
+          visible: "Delete this item\\?"
+          timeout: 30000
+      - assertVisible: "It has 1 sign-up. Nobody will be told."
+      - takeScreenshot: ${SHOT}-9-delete
+      - tapOn: "Delete item"
+      - extendedWaitUntil:
+          notVisible: "Edit, Ice"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "items-members-add"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Let members add their own items"
+      - assertVisible: "Anyone in the group can add what they.re bringing."
+      - takeScreenshot: ${SHOT}-10-host-list
