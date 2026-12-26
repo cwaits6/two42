@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import type { ImageSourcePropType } from "react-native";
 
 import type { ToolbarIconName } from "./Icon";
@@ -23,3 +24,17 @@ export const TOOLBAR_IMAGES: Record<ToolbarIconName, ImageSourcePropType> = {
   share: require("../../assets/toolbar/share.xml"),
   video: require("../../assets/toolbar/smart_display.xml"),
 };
+
+/**
+ * True when a drawn toolbar image's file is gone. A drawn image is a file in the app's cache
+ * folder, and the toolbar shows nothing for a file it can't read.
+ */
+export function drawnImageLost(image: ImageSourcePropType): boolean {
+  const uri = typeof image === "object" && "uri" in image ? image.uri : undefined;
+  if (!uri?.startsWith("file:")) return false;
+  try {
+    return !new File(uri).exists;
+  } catch {
+    return true;
+  }
+}

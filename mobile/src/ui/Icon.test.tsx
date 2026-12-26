@@ -146,6 +146,34 @@ describe("toolbar icons", () => {
     });
   });
 
+  it("is the image that ships in the app on Android for a drawn icon whose file is gone, until it is drawn again", async () => {
+    mockMaterialImage.mockClear();
+    mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
+    const gone = new Set<unknown>();
+    const android = toolbarIcons("android", TOOLBAR_IMAGES, false, (image) => gone.has((image as { uri: string }).uri));
+    expect(await android.load()).toBe(true);
+    const listener = jest.fn();
+    android.subscribe(listener);
+    expect(android.dropLost()).toBe(false);
+    expect(listener).not.toHaveBeenCalled();
+
+    gone.add("material:edit:24");
+    expect(android.dropLost()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(android.icon("edit")).toBe(TOOLBAR_IMAGES.edit);
+    expect(android.icon("more")).toEqual({ uri: "material:more_horiz:24" });
+
+    gone.clear();
+    mockMaterialImage.mockClear();
+    expect(await android.load()).toBe(true);
+    expect(mockMaterialImage.mock.calls.map(([symbol]) => symbol)).toEqual(["edit"]);
+    expect(android.icon("edit")).toEqual({ uri: "material:edit:24" });
+  });
+
+  it("loses no image on iPhone", () => {
+    expect(toolbarIcons("ios").dropLost()).toBe(false);
+  });
+
   it("draws an Android icon again when the first try fails", async () => {
     mockMaterialImage.mockRejectedValueOnce(new Error("no font"));
     const android = toolbarIcons("android", TOOLBAR_IMAGES, false);

@@ -847,6 +847,10 @@ Material Symbol and listed in `src/ui/toolbarImages.android.ts`. It is the
 same outline at the same size, and the toolbar gives both the same color, so a
 person sees no difference. The iPhone ships none of these images.
 
+A drawn icon is a file in the app's cache folder, which Android may empty
+while the app runs. Each time the app comes back to the front it checks those
+files: an icon whose file is gone shows its shipped image and is drawn again.
+
 To add an icon:
 
 1. Pick a plain name for what the icon shows or does, never a platform's

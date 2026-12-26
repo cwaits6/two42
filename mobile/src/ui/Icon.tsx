@@ -11,7 +11,7 @@ import { AppState, Platform, type ImageSourcePropType } from "react-native";
 import { NO_TOOLBAR_DRAW } from "@/config";
 import { logWarn } from "@/log";
 
-import { TOOLBAR_IMAGES } from "./toolbarImages";
+import { drawnImageLost, TOOLBAR_IMAGES } from "./toolbarImages";
 
 type Symbols = { ios: SFSymbol; android: AndroidSymbol };
 
@@ -161,14 +161,26 @@ export type ToolbarIcon = (name: ToolbarIconName) => SFSymbol | ImageSourcePropT
  * image on Android, and a screen asks for its icon while it renders, so Android's images are drawn
  * before the first screen is. Until an icon is drawn, and when it can't be, Android answers the
  * image of it that ships in the app. `drawOff` fails every draw, as a phone that can't load the font does.
+ * `lost` tells whether a drawn image's file is gone: Android keeps it in the app's cache folder,
+ * which it may empty while the app runs.
  */
-export function toolbarIcons(os: typeof Platform.OS, shipped: ToolbarImages = TOOLBAR_IMAGES, drawOff: boolean = NO_TOOLBAR_DRAW) {
+export function toolbarIcons(
+  os: typeof Platform.OS,
+  shipped: ToolbarImages = TOOLBAR_IMAGES,
+  drawOff: boolean = NO_TOOLBAR_DRAW,
+  lost: (image: ImageSourcePropType) => boolean = drawnImageLost,
+) {
   const images = new Map<ToolbarIconName, ImageSourcePropType>();
   const listeners = new Set<() => void>();
   let loading: Promise<boolean> | undefined;
   // A new lookup each time an image is drawn, so a screen that rendered before it renders again.
   let lookup: ToolbarIcon = os === "android" ? (name) => shipped[name] : (name) => ICONS[name].ios;
   const missing = () => TOOLBAR_ICON_NAMES.filter((name) => !images.has(name));
+  const show = () => {
+    const drawn = new Map(images);
+    lookup = (name) => drawn.get(name) ?? shipped[name];
+    for (const listener of listeners) listener();
+  };
   const draw = async (names: ToolbarIconName[]): Promise<unknown> => {
     if (drawOff) return new Error("Toolbar icon drawing is off");
     let failure: unknown;
@@ -195,11 +207,7 @@ export function toolbarIcons(os: typeof Platform.OS, shipped: ToolbarImages = TO
         // A drawn icon is the one the rest of the app's icons match, so a failed draw is tried again.
         let failure: unknown;
         for (let attempt = 0; attempt < TOOLBAR_DRAW_ATTEMPTS && missing().length > 0; attempt++) failure = await draw(missing());
-        if (images.size > before) {
-          const drawn = new Map(images);
-          lookup = (name) => drawn.get(name) ?? shipped[name];
-          for (const listener of listeners) listener();
-        }
+        if (images.size > before) show();
         const left = missing().length;
         if (left > 0) {
           logWarn("Toolbar icons could not be drawn", failure, { step: "draw_toolbar_icons", ids: { missing: left } });
@@ -208,6 +216,15 @@ export function toolbarIcons(os: typeof Platform.OS, shipped: ToolbarImages = TO
         return left === 0;
       })();
       return loading;
+    },
+    /** Stops answering each drawn image whose file is gone, so its shipped image shows until the next load draws it. True when any was. */
+    dropLost(): boolean {
+      const gone = [...images].filter(([, image]) => lost(image)).map(([name]) => name);
+      if (gone.length === 0) return false;
+      for (const name of gone) images.delete(name);
+      loading = undefined;
+      show();
+      return true;
     },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -245,7 +262,10 @@ export function useToolbarIconsLoaded(): boolean {
       });
     load();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && !complete) load();
+      if (state !== "active") return;
+      // The cache may have been emptied while the app was away.
+      if (toolbar.dropLost()) complete = false;
+      if (!complete) load();
     });
     return () => {
       subscription.remove();
