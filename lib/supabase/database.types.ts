@@ -1117,6 +1117,200 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"event_item_dates": {
+                  Row: {
+                    "event_id": string,"group_id": string,"is_removed": boolean,"item_id": string,"name": string | null,"needed": number | null,"occurrence_date": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "event_id": string,"group_id": string,"is_removed"?: boolean,"item_id": string,"name"?: string | null,"needed"?: number | null,"occurrence_date": string,"org_id"?: string
+                  }
+                  Update: {
+                    "event_id"?: string,"group_id"?: string,"is_removed"?: boolean,"item_id"?: string,"name"?: string | null,"needed"?: number | null,"occurrence_date"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_item_dates_item_fkey"
+      columns: ["item_id","org_id","event_id","group_id"]
+isOneToOne: false
+      referencedRelation: "event_items"
+      referencedColumns: ["id","org_id","event_id","group_id"]
+    },{
+      foreignKeyName: "event_item_dates_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"event_item_notices": {
+                  Row: {
+                    "claimed_at": string | null,"created_at": string,"email_after": string | null,"host_id": string | null,"org_id": string,"recipient_id": string,"signup_id": string,"state": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "claimed_at"?: string | null,"created_at"?: string,"email_after"?: string | null,"host_id"?: string | null,"org_id"?: string,"recipient_id": string,"signup_id": string,"state"?: string
+                  }
+                  Update: {
+                    "claimed_at"?: string | null,"created_at"?: string,"email_after"?: string | null,"host_id"?: string | null,"org_id"?: string,"recipient_id"?: string,"signup_id"?: string,"state"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_item_notices_host_fkey"
+      columns: ["host_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_notices_host_fkey"
+      columns: ["host_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_notices_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_item_notices_recipient_fkey"
+      columns: ["recipient_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_notices_recipient_fkey"
+      columns: ["recipient_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_notices_signup_fkey"
+      columns: ["signup_id","org_id"]
+isOneToOne: false
+      referencedRelation: "event_item_signups"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"event_item_signups": {
+                  Row: {
+                    "assigned_by": string | null,"created_at": string,"event_id": string,"family_id": string | null,"group_id": string,"id": string,"item_id": string,"note": string | null,"occurrence_date": string,"org_id": string,"profile_id": string | null,"signed_up_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "assigned_by"?: string | null,"created_at"?: string,"event_id": string,"family_id"?: string | null,"group_id": string,"id"?: string,"item_id": string,"note"?: string | null,"occurrence_date": string,"org_id"?: string,"profile_id"?: string | null,"signed_up_by"?: string | null
+                  }
+                  Update: {
+                    "assigned_by"?: string | null,"created_at"?: string,"event_id"?: string,"family_id"?: string | null,"group_id"?: string,"id"?: string,"item_id"?: string,"note"?: string | null,"occurrence_date"?: string,"org_id"?: string,"profile_id"?: string | null,"signed_up_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_item_signups_assigned_by_fkey"
+      columns: ["assigned_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_assigned_by_fkey"
+      columns: ["assigned_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory_full"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "family_units"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_item_fkey"
+      columns: ["item_id","org_id","event_id","group_id"]
+isOneToOne: false
+      referencedRelation: "event_items"
+      referencedColumns: ["id","org_id","event_id","group_id"]
+    },{
+      foreignKeyName: "event_item_signups_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_item_signups_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_signed_up_by_fkey"
+      columns: ["signed_up_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_item_signups_signed_up_by_fkey"
+      columns: ["signed_up_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"event_items": {
+                  Row: {
+                    "added_by": string | null,"closed_at": string | null,"created_at": string,"event_id": string,"group_id": string,"id": string,"is_member_added": boolean,"name": string,"needed": number,"occurrence_date": string | null,"opened_at": string,"org_id": string,"event_item_has_ended_date": boolean | null,"event_item_keep_ended": undefined | null
+                  }
+                  ComputedFields: "event_item_has_ended_date" | "event_item_keep_ended"
+                  Insert: {
+                    "added_by"?: string | null,"closed_at"?: string | null,"created_at"?: string,"event_id": string,"group_id": string,"id"?: string,"is_member_added"?: boolean,"name": string,"needed"?: number,"occurrence_date"?: string | null,"opened_at"?: string,"org_id"?: string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"closed_at"?: string | null,"created_at"?: string,"event_id"?: string,"group_id"?: string,"id"?: string,"is_member_added"?: boolean,"name"?: string,"needed"?: number,"occurrence_date"?: string | null,"opened_at"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_items_added_by_fkey"
+      columns: ["added_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_items_added_by_fkey"
+      columns: ["added_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "event_items_event_fkey"
+      columns: ["event_id","org_id","group_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id","org_id","group_id"]
+    },{
+      foreignKeyName: "event_items_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"event_message_readers": {
                   Row: {
                     "about": (string)[],"is_own": boolean,"message_id": string,"org_id": string,"reader_id": string,"state": string
@@ -1899,14 +2093,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "accessibility": string | null,"allow_others": boolean,"ask_childcare": boolean,"ask_food_needs": boolean,"ask_head_counts": boolean,"calendar_event_location": boolean | null,"calendar_event_notes": boolean | null,"calendar_id": string | null,"calendar_meeting_details": boolean | null,"cancel_hidden": boolean,"cancel_placeholder": boolean,"chat_enabled": boolean,"contact_profile_id": string | null,"created_at": string,"created_by": string | null,"date_cancelled_at": string | null,"description": string | null,"end_time": string | null,"entrance": string | null,"event_cancel_shown_until": string | null,"event_cancelled_at": string | null,"group_id": string,"id": string,"is_cancelled": boolean,"is_rsvp_enabled": boolean,"location": string | null,"meeting_id": string | null,"meeting_lead_minutes": number,"meeting_passcode": string | null,"meeting_show_on_dashboard": boolean,"meeting_url": string | null,"org_id": string,"others_limit": number,"parking": string | null,"recurrence_count": number | null,"recurrence_end_mode": string | null,"recurrence_frequency": string | null,"recurrence_interval": number,"recurrence_until": string | null,"reminder_days_before": number,"reply_by": string | null,"series_added_date": string | null,"series_home_date": string | null,"series_id": string | null,"series_occurrence_date": string | null,"series_slot": number | null,"series_step": number | null,"show_attendee_list": boolean,"show_maker_as_host": boolean,"spot_limit": number | null,"start_time": string,"title": string
+                    "accessibility": string | null,"allow_others": boolean,"ask_childcare": boolean,"ask_food_needs": boolean,"ask_head_counts": boolean,"calendar_event_location": boolean | null,"calendar_event_notes": boolean | null,"calendar_id": string | null,"calendar_meeting_details": boolean | null,"cancel_hidden": boolean,"cancel_placeholder": boolean,"chat_enabled": boolean,"contact_profile_id": string | null,"created_at": string,"created_by": string | null,"date_cancelled_at": string | null,"description": string | null,"end_time": string | null,"entrance": string | null,"event_cancel_shown_until": string | null,"event_cancelled_at": string | null,"group_id": string,"id": string,"is_cancelled": boolean,"is_rsvp_enabled": boolean,"location": string | null,"meeting_id": string | null,"meeting_lead_minutes": number,"meeting_passcode": string | null,"meeting_show_on_dashboard": boolean,"meeting_url": string | null,"members_add_items": boolean,"org_id": string,"others_limit": number,"parking": string | null,"recurrence_count": number | null,"recurrence_end_mode": string | null,"recurrence_frequency": string | null,"recurrence_interval": number,"recurrence_until": string | null,"reminder_days_before": number,"reply_by": string | null,"series_added_date": string | null,"series_home_date": string | null,"series_id": string | null,"series_occurrence_date": string | null,"series_slot": number | null,"series_step": number | null,"show_attendee_list": boolean,"show_maker_as_host": boolean,"spot_limit": number | null,"start_time": string,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accessibility"?: string | null,"allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"cancel_hidden"?: boolean,"cancel_placeholder"?: boolean,"chat_enabled"?: boolean,"contact_profile_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"date_cancelled_at"?: string | null,"description"?: string | null,"end_time"?: string | null,"entrance"?: string | null,"event_cancel_shown_until"?: string | null,"event_cancelled_at"?: string | null,"group_id": string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"org_id"?: string,"others_limit"?: number,"parking"?: string | null,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_added_date"?: string | null,"series_home_date"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"series_slot"?: number | null,"series_step"?: number | null,"show_attendee_list"?: boolean,"show_maker_as_host"?: boolean,"spot_limit"?: number | null,"start_time": string,"title": string
+                    "accessibility"?: string | null,"allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"cancel_hidden"?: boolean,"cancel_placeholder"?: boolean,"chat_enabled"?: boolean,"contact_profile_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"date_cancelled_at"?: string | null,"description"?: string | null,"end_time"?: string | null,"entrance"?: string | null,"event_cancel_shown_until"?: string | null,"event_cancelled_at"?: string | null,"group_id": string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"members_add_items"?: boolean,"org_id"?: string,"others_limit"?: number,"parking"?: string | null,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_added_date"?: string | null,"series_home_date"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"series_slot"?: number | null,"series_step"?: number | null,"show_attendee_list"?: boolean,"show_maker_as_host"?: boolean,"spot_limit"?: number | null,"start_time": string,"title": string
                   }
                   Update: {
-                    "accessibility"?: string | null,"allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"cancel_hidden"?: boolean,"cancel_placeholder"?: boolean,"chat_enabled"?: boolean,"contact_profile_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"date_cancelled_at"?: string | null,"description"?: string | null,"end_time"?: string | null,"entrance"?: string | null,"event_cancel_shown_until"?: string | null,"event_cancelled_at"?: string | null,"group_id"?: string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"org_id"?: string,"others_limit"?: number,"parking"?: string | null,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_added_date"?: string | null,"series_home_date"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"series_slot"?: number | null,"series_step"?: number | null,"show_attendee_list"?: boolean,"show_maker_as_host"?: boolean,"spot_limit"?: number | null,"start_time"?: string,"title"?: string
+                    "accessibility"?: string | null,"allow_others"?: boolean,"ask_childcare"?: boolean,"ask_food_needs"?: boolean,"ask_head_counts"?: boolean,"calendar_event_location"?: boolean | null,"calendar_event_notes"?: boolean | null,"calendar_id"?: string | null,"calendar_meeting_details"?: boolean | null,"cancel_hidden"?: boolean,"cancel_placeholder"?: boolean,"chat_enabled"?: boolean,"contact_profile_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"date_cancelled_at"?: string | null,"description"?: string | null,"end_time"?: string | null,"entrance"?: string | null,"event_cancel_shown_until"?: string | null,"event_cancelled_at"?: string | null,"group_id"?: string,"id"?: string,"is_cancelled"?: boolean,"is_rsvp_enabled"?: boolean,"location"?: string | null,"meeting_id"?: string | null,"meeting_lead_minutes"?: number,"meeting_passcode"?: string | null,"meeting_show_on_dashboard"?: boolean,"meeting_url"?: string | null,"members_add_items"?: boolean,"org_id"?: string,"others_limit"?: number,"parking"?: string | null,"recurrence_count"?: number | null,"recurrence_end_mode"?: string | null,"recurrence_frequency"?: string | null,"recurrence_interval"?: number,"recurrence_until"?: string | null,"reminder_days_before"?: number,"reply_by"?: string | null,"series_added_date"?: string | null,"series_home_date"?: string | null,"series_id"?: string | null,"series_occurrence_date"?: string | null,"series_slot"?: number | null,"series_step"?: number | null,"show_attendee_list"?: boolean,"show_maker_as_host"?: boolean,"spot_limit"?: number | null,"start_time"?: string,"title"?: string
                   }
                   Relationships: [
                     {
@@ -2951,14 +3145,14 @@ isOneToOne: false
                   ]
                 },"notification_choices": {
                   Row: {
-                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean,"push_serving": boolean,"push_supper_club": boolean
+                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_item_assignments": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_item_assignments": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean,"push_serving": boolean,"push_supper_club": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_item_assignments"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_item_assignments"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean
                   }
                   Update: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_item_assignments"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_item_assignments"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean
                   }
                   Relationships: [
                     {
@@ -5539,11 +5733,97 @@ isOneToOne: false
 "event_is_root":
 { Args: { "_event_id": string }; Returns: boolean
                            },
+"event_item_acts_for":
+{ Args: { "_family_id": string,"_group_id": string }; Returns: boolean
+                           },
+"event_item_add":
+{ Args: { "_date": string,"_event_id": string,"_every_date"?: boolean,"_for_household"?: boolean,"_name": string,"_needed"?: number,"_note"?: string }; Returns: string
+                           },
+"event_item_assign":
+{ Args: { "_date": string,"_item_id": string,"_profile_id": string }; Returns: string
+                           },
+"event_item_assign_choices":
+{ Args: { "_date": string,"_event_id": string,"_item_id": string }; Returns: {
+              "avatar_url": string,"first_name": string,"has_login": boolean,"id": string,"last_name": string,"preferred_name": string,"suffix": string
+            }[]
+                           },
+"event_item_change":
+{ Args: { "_date": string,"_every_date"?: boolean,"_item_id": string,"_name": string,"_needed": number }; Returns: undefined
+                           },
+"event_item_date_ended":
+{ Args: { "_date": string,"_event_id": string }; Returns: boolean
+                           },
+"event_item_date_open":
+{ Args: { "_date": string,"_event_id": string }; Returns: boolean
+                           },
+"event_item_delete":
+{ Args: { "_date": string,"_every_date"?: boolean,"_item_id": string }; Returns: undefined
+                           },
+"event_item_has_ended_date":
+{ Args: { "_item": Omit<Database["public"]['Tables']["event_items"]['Row'], Database["public"]['Tables']["event_items"]['ComputedFields']> }; Returns: boolean
+                           },
+"event_item_has_other_signup":
+{ Args: { "_adder": string,"_item_id": string,"_org_id": string }; Returns: boolean
+                           },
+"event_item_held":
+{ Args: { "_date": string,"_item_id": string }; Returns: {
+              "is_host": boolean,"is_own_date": boolean,"item": Database["public"]['Tables']["event_items"]['Row'],"name": string,"needed": number
+            }[]
+                           },
+"event_item_household":
+{ Args: { "_family_id": string,"_group_id": string,"_org_id": string,"_signer": string }; Returns: Json
+                           },
+"event_item_keep_ended":
+{ Args: { "_item": Omit<Database["public"]['Tables']["event_items"]['Row'], Database["public"]['Tables']["event_items"]['ComputedFields']> }; Returns: undefined
+                           },
+"event_item_note_set":
+{ Args: { "_note": string,"_signup_id": string }; Returns: undefined
+                           },
+"event_item_notices_claim":
+{ Args: { "_limit": number,"_org_id": string,"_skip"?: (string)[] }; Returns: Json
+                           },
+"event_item_notices_mark":
+{ Args: { "_email_after"?: string,"_org_id": string,"_signup_ids": (string)[],"_state": string }; Returns: undefined
+                           },
+"event_item_notices_prune":
+{ Args: { "_org_id": string }; Returns: number
+                           },
+"event_item_place":
+{ Args: { "_event_id": string }; Returns: {
+              "event_id": string,"group_id": string,"members_add_items": boolean,"org_id": string,"repeats": boolean,"shows_names": boolean
+            }[]
+                           },
+"event_item_sign_up":
+{ Args: { "_date": string,"_for_household"?: boolean,"_item_id": string,"_note"?: string }; Returns: string
+                           },
+"event_item_signup_count":
+{ Args: { "_date": string,"_every_date"?: boolean,"_item_id": string }; Returns: number
+                           },
+"event_item_signup_remove":
+{ Args: { "_signup_id": string }; Returns: undefined
+                           },
+"event_item_signups_sweep_households":
+{ Args: { "_family_id": string,"_group_id": string,"_org_id": string }; Returns: undefined
+                           },
+"event_item_text":
+{ Args: { "_required": boolean,"_text": string }; Returns: string
+                           },
+"event_items_list":
+{ Args: { "_date": string,"_event_id": string }; Returns: Json
+                           },
+"event_items_on":
+{ Args: { "_date": string,"_event_id": string,"_org_id": string }; Returns: {
+              "added_by": string,"created_at": string,"is_every_date": boolean,"is_member_added": boolean,"is_own_date": boolean,"item_id": string,"name": string,"needed": number
+            }[]
+                           },
 "event_key_is_before":
 { Args: { "_before": string,"_event_id": string,"_key": string,"_org_id": string }; Returns: boolean
                            },
 "event_last_date":
 { Args: { "_event_id": string }; Returns: string
+                           },
+"event_members_add_items_set":
+{ Args: { "_event_id": string,"_on": boolean }; Returns: undefined
                            },
 "event_message_audience":
 { Args: { "_choice": string,"_date": string,"_event_id": string,"_sender_id": string }; Returns: {

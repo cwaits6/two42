@@ -506,12 +506,30 @@ select pg_temp.h(n), pg_temp.fx('org'), pg_temp.fx(w), true, 'queued' from (valu
 insert into public.queued_emails (org_id, profile_id, payload, idempotency_key, expires_at)
   values (pg_temp.fx('org'), pg_temp.fx('spouse_a'), '{}', 'deletion-suite-notice', now() + interval '1 day');
 
+-- What's needed at an event: an item the deleted spouse added, with their own
+-- sign-up and their household's, and one of the household of the person who is
+-- its last.
+with i as (
+  insert into public.event_items (org_id, group_id, event_id, occurrence_date, name, needed, is_member_added, added_by)
+  values (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('reply_single'), current_date + 2, 'Bread', 3, true, pg_temp.fx('spouse_a'))
+  returning id)
+insert into fx select 'bread', id from i;
+insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id, family_id, note, signed_up_by)
+values
+  (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('reply_single'), pg_temp.fx('bread'), current_date + 2, pg_temp.fx('spouse_a'), null, 'Rye', pg_temp.fx('spouse_a')),
+  (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('reply_single'), pg_temp.fx('bread'), current_date + 2, null, pg_temp.fx('family'), 'Rolls', pg_temp.fx('spouse_a')),
+  (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('reply_single'), pg_temp.fx('bread'), current_date + 2, null, pg_temp.fx('solo_family'), 'Buns', pg_temp.fx('solo'));
+
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
             array[pg_temp.h(1), pg_temp.h(3), pg_temp.h(4), pg_temp.h(5), pg_temp.h(6), pg_temp.h(7)]),
   'deleted', 'one spouse is deleted');
 select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_a')), 0::bigint,
   'their replies go, for every date');
+select is((select string_agg(note, ' ' order by note) from public.event_item_signups where item_id = pg_temp.fx('bread')), 'Buns Rolls',
+  'their own sign-up on an item goes with its note, and their household''s stays while the spouse is in it');
+select is((select concat(name, ' ', added_by is null) from public.event_items where id = pg_temp.fx('bread')), 'Bread t',
+  'an item they added stays, with nobody named as its adder');
 select is((select count(*) from public.rsvps where user_id = pg_temp.fx('spouse_b') and event_id <> pg_temp.fx('every_series')), 2::bigint,
   'and the other spouse''s replies stay');
 select is((select string_agg((occurrence_date - current_date)::text, ',') from public.event_answer_counts
@@ -750,6 +768,7 @@ select is(pg_temp.team_note(), 'Two more needed./~/~/~/~', 'and the team still r
 select is((select count(*) from public.notification_choices where profile_id = pg_temp.fx('solo')), 0::bigint,
   'their notice choices go with them');
 select is((select count(*) from public.family_units where id = pg_temp.fx('solo_family')), 0::bigint, 'the household goes');
+select is((select count(*) from public.event_item_signups where family_id = pg_temp.fx('solo_family')), 0::bigint, 'and its sign-ups on items with it');
 select is((select count(*) from public.family_members where id in (pg_temp.e(3), pg_temp.e(4))), 0::bigint, 'with its entries');
 select is((select array_agg(k order by k) from result, jsonb_array_elements_text(body->'photo_keys') k where who = 'solo'),
   (select array_agg(k order by k) from unnest(array[
