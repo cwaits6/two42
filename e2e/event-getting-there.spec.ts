@@ -292,7 +292,7 @@ test.describe("the leader of Group B, who answered Can't go", () => {
   test("fills in Parking and Entrance after Location, and clears one", async ({ page }) => {
     await edit(page, PLAIN);
     const order = await page.evaluate(() =>
-      [...document.querySelectorAll("form label")].map((label) => label.textContent?.replace("*", "").trim()),
+      [...document.querySelectorAll("form label")].map((label) => label.textContent?.replace(/\*/g, "").trim()),
     );
     expect(order.slice(order.indexOf("Location"), order.indexOf("Location") + 5)).toEqual([
       "Location", "Parking", "Entrance", "Accessibility", "Contact on the day",
