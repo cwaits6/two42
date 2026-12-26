@@ -412,27 +412,37 @@ $$;
 
 -- ── The number needed ───────────────────────────────────────────────────────
 -- For every writer, the service role included. The item's row is held until
--- the transaction ends, so two sign-ups at once take turns.
+-- the transaction ends, so two sign-ups at once take turns. The lock is its
+-- own statement: one that waits for it keeps the rows it read before the
+-- wait, and would miss what the holder just saved for the date.
 create function public.event_item_signups_admit() returns trigger
   language plpgsql set search_path = ''
 as $$
 declare
-  _needed integer;
+  _here record;
   _taken integer;
 begin
-  select coalesce(d.needed, i.needed) into _needed
+  perform 1
+  from public.event_items i
+  where i.id = new.item_id and i.org_id = new.org_id
+  for update;
+  if not found then
+    return new;
+  end if;
+  select coalesce(d.needed, i.needed) as needed,
+         i.closed_at is not null or coalesce(d.is_removed, false) as is_gone
+    into _here
   from public.event_items i
   left join public.event_item_dates d
     on d.item_id = i.id and d.org_id = i.org_id and d.occurrence_date = new.occurrence_date
-  where i.id = new.item_id and i.org_id = new.org_id
-  for update of i;
-  if not found then
-    return new;
+  where i.id = new.item_id and i.org_id = new.org_id;
+  if _here.is_gone then
+    raise exception 'event item sign-up rejected: the item is not on this date' using errcode = '22023';
   end if;
   select count(*) into _taken
   from public.event_item_signups s
   where s.item_id = new.item_id and s.org_id = new.org_id and s.occurrence_date = new.occurrence_date;
-  if _taken >= _needed then
+  if _taken >= _here.needed then
     raise exception 'event item sign-up rejected: the item is full' using errcode = 'IT001';
   end if;
   return new;
@@ -1011,7 +1021,20 @@ begin
       join public.group_members gm on gm.profile_id = p.id and gm.org_id = p.org_id and gm.group_id = _group
       where r.org_id = new.org_id and r.event_id = new.event_id and r.occurrence_date = new.occurrence_date
         and r.status in ('yes', 'maybe')
-        and p.family_id = _family and p.role <> 'pending');
+        and p.family_id = _family and p.role <> 'pending')
+    -- A date being filled from every-date answers gets them one person at a
+    -- time, so a Going that has not reached the date yet counts too.
+    and not exists (
+      select 1
+      from public.event_series_answers a
+      join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
+      where a.org_id = new.org_id and a.event_id = new.event_id and a.group_id = _group
+        and a.status = 'yes'
+        and p.family_id = _family and p.role <> 'pending'
+        and not exists (
+          select 1 from public.rsvps r
+          where r.org_id = a.org_id and r.event_id = a.event_id and r.user_id = a.profile_id
+            and r.occurrence_date = new.occurrence_date));
   return null;
 end;
 $$;

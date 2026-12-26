@@ -4,7 +4,8 @@
 -- to an assigned person, and what another church cannot do.
 --
 -- House is Henry, Chloe and their kid Kit, who has no account, and Olga, who is
--- in another group. Two households are both named Smith Family: Dana and Ramon,
+-- in another group. Gus, also in that other group, is alone in a second
+-- household named House. Two households are both named Smith Family: Dana and Ramon,
 -- and Sam and Sue. Everyone else has no household: Lee leads the group, Maker
 -- made each event and Cohost co-hosts it, Sol and Isa are members, Nia has no
 -- account, and Penny becomes pending.
@@ -27,6 +28,7 @@ declare
   who text;
   person uuid;
   house uuid;
+  house_2 uuid;
   smith_1 uuid;
   smith_2 uuid;
   grp uuid;
@@ -53,18 +55,19 @@ begin
   perform set_config('it.grp_2', grp_2::text, true);
   perform set_config('it.grp_b', grp_b::text, true);
 
-  foreach who in array array['henry', 'chloe', 'olga', 'dana', 'ramon', 'sam', 'sue', 'sol', 'isa', 'maker', 'cohost', 'penny'] loop
+  foreach who in array array['henry', 'chloe', 'olga', 'gus', 'dana', 'ramon', 'sam', 'sue', 'sol', 'isa', 'maker', 'cohost', 'penny'] loop
     person := gen_random_uuid();
     insert into public.access_requests (org_id, name, email, status)
       values (org_a, who, who || '@items.example.test', 'approved');
     insert into auth.users (id, email) values (person, who || '@items.example.test');
     update public.profiles set family_id = null, first_name = who where id = person;
     insert into public.group_members (org_id, group_id, profile_id)
-      values (org_a, case when who = 'olga' then grp_2 else grp end, person);
+      values (org_a, case when who in ('olga', 'gus') then grp_2 else grp end, person);
     perform set_config('it.' || who, person::text, true);
   end loop;
 
   insert into public.family_units (org_id, family_name) values (org_a, 'House') returning id into house;
+  insert into public.family_units (org_id, family_name) values (org_a, 'House') returning id into house_2;
   insert into public.family_units (org_id, family_name) values (org_a, 'Smith Family') returning id into smith_1;
   insert into public.family_units (org_id, family_name) values (org_a, 'Smith Family') returning id into smith_2;
   perform set_config('it.house', house::text, true);
@@ -82,6 +85,7 @@ begin
   update public.profiles set family_id = house, relationship = 'primary' where id = current_setting('it.henry')::uuid;
   update public.profiles set family_id = house, relationship = 'spouse' where id = current_setting('it.chloe')::uuid;
   update public.profiles set family_id = house, relationship = 'parent' where id = current_setting('it.olga')::uuid;
+  update public.profiles set family_id = house_2, relationship = 'primary' where id = current_setting('it.gus')::uuid;
   update public.profiles set family_id = smith_1, relationship = 'spouse' where id = current_setting('it.dana')::uuid;
   update public.profiles set family_id = smith_1, relationship = 'primary' where id = current_setting('it.ramon')::uuid;
   update public.profiles set family_id = smith_2, relationship = 'primary' where id = current_setting('it.sam')::uuid;
@@ -328,8 +332,11 @@ select is(pg_temp.shows('sol', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 3/3
   'households of one name come with their adults'' first names in the directory''s order; the other with none');
 select is(pg_temp.list('dana', 'once') -> 'my_household' ->> 'adults', '["ramon", "dana"]', 'the choice of who signs up names the same adults');
 select is(pg_temp.list('dana', 'once') -> 'my_household' ->> 'is_shared_name', 'true', 'and knows the name is shared');
-select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'is_shared_name', 'false', 'a name nobody shares is not');
+select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'is_shared_name', 'false', 'a name shared only with a household outside the group is not');
 select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'adults', '["henry", "chloe"]', 'adults in the group only: no child, nobody of another group');
+update public.profiles set role = 'pending' where id = pg_temp.id('chloe');
+select is(pg_temp.list('henry', 'once') -> 'my_household' ->> 'adults', '["henry"]', 'and nobody who is pending');
+update public.profiles set role = 'member' where id = pg_temp.id('chloe');
 update public.profiles set is_unlisted = true where id = pg_temp.id('ramon');
 select is(pg_temp.shows('sol', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 3/3: Smith Family[dana], Smith Family[sam+sue], House',
   'someone hidden from the directory is not named with their household');
@@ -409,6 +416,9 @@ select is(pg_temp.read_as('olga', format('select public.event_items_list(%L, %L)
 update public.profiles set role = 'pending' where id = pg_temp.id('penny');
 select is(pg_temp.read_as('penny', format('select public.event_items_list(%L, %L)', pg_temp.id('once'), pg_temp.day('once'))), null, 'a pending person reads no list');
 select is(pg_temp.take('penny', 'once', 'Setup crew'), '42501', 'and takes nothing');
+select is(pg_temp.assign('maker', 'once', 'Setup crew', 'penny'), '22023', 'a host cannot assign a pending person');
+select is(pg_temp.read_as('maker', format('select string_agg(first_name, '' '' order by first_name) from public.event_item_assign_choices(%L, %L, %L)', pg_temp.id('once'), pg_temp.item('once', 'Setup crew'), pg_temp.day('once'))),
+  'chloe cohost dana henry isa kit lee maker nia ramon sam sol sue', 'and is not offered one');
 select is(pg_temp.read_as('owner_b', format('select public.event_items_list(%L, %L)', pg_temp.id('once'), pg_temp.day('once'))), null, 'another church reads no list');
 select is(concat_ws(' ',
     pg_temp.take('owner_b', 'once', 'Setup crew'),
@@ -443,12 +453,14 @@ select is(pg_temp.give_back('sol', 'once', 'Cups', 'sol'), '1', 'sol gives it ba
 
 select is(pg_temp.answer('henry', array['henry', 'chloe'], 'yes', 'once'), '1', 'two of House answer Going');
 select is(pg_temp.take('henry', 'once', 'Setup crew'), '1', 'and Henry takes a job in his own name');
-select is(pg_temp.answer('chloe', array['henry'], 'no', 'once'), '1', 'Chloe answers Can''t go for Henry');
-select is(pg_temp.shows('maker', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 2/3: House (Two lasagnas), Smith Family[ramon+dana] (Stew)',
-  'his own sign-up goes whoever set the answer; the household''s stays while Chloe is Going');
 select is(pg_temp.answer('chloe', array['chloe'], 'maybe', 'once'), '1', 'Chloe changes to Maybe');
-select is(pg_temp.shows('maker', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 2/3: House (Two lasagnas), Smith Family[ramon+dana] (Stew)', 'and it stays');
-select is(pg_temp.answer('chloe', array['chloe'], 'no', 'once'), '1', 'Chloe answers Can''t go too');
+select is(pg_temp.answer('chloe', array['henry'], 'no', 'once'), '1', 'and answers Can''t go for Henry');
+select is(pg_temp.shows('maker', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 2/3: House (Two lasagnas), Smith Family[ramon+dana] (Stew)',
+  'his own sign-up goes whoever set the answer; the household''s stays while Chloe is Maybe');
+select is(pg_temp.answer('henry', array['henry'], 'yes', 'once'), '1', 'Henry is Going again');
+select is(pg_temp.answer('henry', array['chloe'], 'no', 'once'), '1', 'and Chloe Can''t go');
+select is(pg_temp.shows('maker', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 2/3: House (Two lasagnas), Smith Family[ramon+dana] (Stew)', 'it stays while Henry is Going');
+select is(pg_temp.answer('henry', array['henry'], 'no', 'once'), '1', 'Henry answers Can''t go too');
 select is(pg_temp.shows('maker', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 1/3: Smith Family[ramon+dana] (Stew)', 'the household''s sign-up is gone');
 select is(pg_temp.take('chloe', 'once', 'Main dish', 0, true), '1', 'a household that signs up after everyone answered Can''t go');
 select is(pg_temp.shows('maker', 'once'), 'Cups 0/1; Setup crew 0/3; Main dish 2/3: Smith Family[ramon+dana] (Stew), House', 'keeps its sign-up');
@@ -490,6 +502,13 @@ select is((select count(*)::int from public.event_items where event_id = pg_temp
 
 select is(pg_temp.remove('maker', 'weekly', 'Hot drinks', false, 2), '1', 'a host deletes the every-date item from one date');
 select is(concat_ws(' | ', pg_temp.shows('isa', 'weekly', 0), pg_temp.shows('isa', 'weekly', 2)), 'Hot drinks 0/2 | Tea 1/1: sol', 'the other dates still show it');
+set local role service_role;
+select throws_ok(
+  format('insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id)
+          values (%L, %L, %L, %L, %L, %L)', pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('weekly'),
+          pg_temp.item('weekly', 'Hot drinks'), pg_temp.day('weekly', 2), pg_temp.id('sol')),
+  '22023', null, 'no writer signs anyone up on a date the item was deleted from');
+reset role;
 select is(pg_temp.change('maker', 'weekly', 'Hot drinks', 'Drinks', 2, true, 0), '1', 'a later change for every date');
 select is(concat_ws(' | ', pg_temp.shows('isa', 'weekly', 0), pg_temp.shows('isa', 'weekly', 2)), 'Drinks 0/2 | Tea 1/1: sol', 'does not bring it back to that date');
 select is(pg_temp.read_as('maker', format('select public.event_item_signup_count(%L, %L, true)', pg_temp.item('weekly', 'Drinks'), pg_temp.day('weekly'))), '3', 'a host reads the sign-ups on every date to come');
@@ -544,15 +563,42 @@ select is(concat_ws(' ',
     pg_temp.change('maker', 'old', 'Snacks', 'Late', 2, false, 1),
     pg_temp.remove('maker', 'old', 'Candles', false, 1)),
   'IT003 IT003 IT003 IT003 IT003', 'nobody changes it, a host included');
+-- The first date was renamed on its own before it ended.
+insert into public.event_item_dates (item_id, org_id, group_id, event_id, occurrence_date, name, needed)
+  values (pg_temp.item('old', 'Snacks'), pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('old'), pg_temp.day('old', 0), 'Early snacks', 2);
 select is(pg_temp.change('maker', 'old', 'Snacks', 'Fruit', 1, true, 3),
   format('IT002:{"date": "%s", "count": 2}', pg_temp.day('old', 4)), 'a change for every date counts only dates that have not ended');
 select is(pg_temp.change('maker', 'old', 'Snacks', 'Fruit', 2, true, 3), '1', 'a host renames the item for every date');
 select is(concat_ws(' | ', pg_temp.shows('sol', 'old', 0), pg_temp.shows('sol', 'old', 1), pg_temp.shows('sol', 'old', 3), pg_temp.shows('sol', 'old', 4)),
-  'Snacks 0/2 | Snacks 2/2: sol, isa; Candles 0/1 | Fruit 1/2: isa | Fruit 2/2: isa, henry',
-  'dates that have ended keep the old name and their sign-ups; the others have the new name with theirs');
+  'Early snacks 0/2 | Snacks 2/2: sol, isa; Candles 0/1 | Fruit 1/2: isa | Fruit 2/2: isa, henry',
+  'dates that have ended keep the name each had, its own included, and their sign-ups; the others have the new name with theirs');
 select is(pg_temp.remove('maker', 'old', 'Fruit', true, 3), '1', 'a host deletes the item from every date');
 select is(concat_ws(' | ', pg_temp.shows('sol', 'old', 0), pg_temp.shows('sol', 'old', 1), pg_temp.shows('sol', 'old', 3), pg_temp.shows('sol', 'old', 4)),
-  'Snacks 0/2 | Snacks 2/2: sol, isa; Candles 0/1 |  | ', 'dates that have ended still show it with its sign-ups; no other date does');
+  'Early snacks 0/2 | Snacks 2/2: sol, isa; Candles 0/1 |  | ', 'dates that have ended still show it with its sign-ups; no other date does');
+
+-- Deleted for every date with no change for every date before it.
+select pg_temp.event('past', true, date_trunc('day', now()) - interval '15 days' + interval '17 hours');
+insert into public.event_items (org_id, group_id, event_id, name, needed, added_by, opened_at, created_at)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('past'), 'Plates', 2, pg_temp.id('maker'), now() - interval '30 days', now() - interval '30 days');
+insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id)
+  select pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('past'), pg_temp.item('past', 'Plates'), pg_temp.day('past', n), pg_temp.id(w)
+  from (values (1, 'sol'), (3, 'isa')) v (n, w);
+select is(pg_temp.change('maker', 'past', 'Plates', 'Big plates', 2, false, 4), '1', 'an every-date item changed for one date to come');
+select set_config('it.plates', pg_temp.item('past', 'Plates')::text, true);
+select is(pg_temp.remove('maker', 'past', 'Plates', true, 3), '1', 'and deleted from every date');
+select is(concat_ws(' | ', pg_temp.shows('sol', 'past', 1), pg_temp.shows('sol', 'past', 3), pg_temp.shows('sol', 'past', 4)),
+  'Plates 1/2: sol |  | ', 'the date that ended still shows it with its sign-up; the dates to come do not');
+select is(concat(
+    (select count(*) from public.event_item_signups where item_id = pg_temp.id('plates')), ' sign-ups, ',
+    (select count(*) from public.event_item_dates where item_id = pg_temp.id('plates')), ' changed dates'),
+  '1 sign-ups, 0 changed dates', 'and the sign-ups and changes of the dates to come are deleted');
+set local role service_role;
+select throws_ok(
+  format('insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id)
+          values (%L, %L, %L, %L, %L, %L)', pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('past'),
+          pg_temp.id('plates'), pg_temp.day('past', 3), pg_temp.id('sol')),
+  '22023', null, 'no writer signs anyone up for an item deleted from every date');
+reset role;
 
 -- An answer for every date, on dates near enough for it to fill.
 select is(pg_temp.add('maker', 'old', 'Water', 2, true, 3), '1', 'an item on every date to come');
@@ -569,6 +615,22 @@ select is(concat_ws(' | ', pg_temp.shows('maker', 'old', 1), pg_temp.shows('make
 select is(pg_temp.wrote('dana', format('select public.rsvp_set_every_date(%L, %L, ''no'')', pg_temp.id('old'), array[pg_temp.id('dana')])), '0', 'Dana answers Can''t go for every date too');
 select is(pg_temp.shows('maker', 'old', 4), 'Water 0/2', 'and the household''s sign-up is gone');
 select is(pg_temp.remove('maker', 'old', 'Water', true, 3), '1', 'the host deletes the item');
+
+-- A restored date gets a household's every-date answers one person at a time,
+-- oldest first.
+insert into public.event_items (org_id, group_id, event_id, name, needed, added_by, opened_at, created_at)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('past'), 'Forks', 2, pg_temp.id('maker'), now() - interval '29 days', now() - interval '29 days');
+select is(pg_temp.take('chloe', 'past', 'Forks', 3, true), '1', 'House signs up on one date');
+select is(pg_temp.wrote('maker', format('select public.event_cancel(%L, %L)', pg_temp.id('past'), pg_temp.day('past', 3))), '1', 'which the host cancels');
+select is(pg_temp.wrote('henry', format('select public.rsvp_set_every_date(%L, %L, ''no'')', pg_temp.id('past'), array[pg_temp.id('henry')])), '0', 'Henry answers Can''t go for every date');
+select is(pg_temp.wrote('chloe', format('select public.rsvp_set_every_date(%L, %L, ''yes'')', pg_temp.id('past'), array[pg_temp.id('chloe')])), '0', 'and Chloe, later, Going');
+update public.event_series_answers set created_at = created_at + interval '1 minute'
+  where event_id = pg_temp.id('past') and profile_id = pg_temp.id('chloe');
+select is(pg_temp.wrote('maker', format('select public.event_restore(%L, %L)', pg_temp.id('past'), pg_temp.day('past', 3))), '1', 'the host restores the date');
+select is((select string_agg(concat(p.first_name, '=', r.status), ' ' order by p.first_name) from public.rsvps r join public.profiles p on p.id = r.user_id
+           where r.event_id = pg_temp.id('past') and r.occurrence_date = pg_temp.day('past', 3)), 'chloe=yes henry=no', 'it has both answers');
+select is(pg_temp.shows('maker', 'past', 3), 'Forks 1/2: House', 'and the household keeps its sign-up, since one of them is Going');
+select is(pg_temp.give_back('chloe', 'past', 'Forks', 'house', 3), '1', 'House gives it back');
 
 -- ── When a membership changes ───────────────────────────────────────────────
 select is(pg_temp.add('maker', 'old', 'Chairs', 3, false, 3), '1', 'an item on a date to come');
@@ -590,6 +652,20 @@ update public.profiles set family_id = pg_temp.id('house') where id = pg_temp.id
 select is(pg_temp.take('chloe', 'old', 'Chairs', 3, true), '1', 'House signs up again');
 delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('chloe');
 select is(pg_temp.shows('maker', 'old', 3), 'Chairs 0/3', 'and goes again when its last person leaves the group');
+
+-- A household on a date that ended and on a date to come.
+insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, family_id)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), pg_temp.id('past'), pg_temp.item('past', 'Forks'), pg_temp.day('past', 1), pg_temp.id('smith_1'));
+select is(pg_temp.take('dana', 'past', 'Forks', 3, true), '1', 'a Smith Family signs up on a date to come');
+update public.profiles set family_id = null where id = pg_temp.id('ramon');
+update public.profiles set family_id = null where id = pg_temp.id('dana');
+select is(concat_ws(' | ', pg_temp.shows('maker', 'past', 1), pg_temp.shows('maker', 'past', 3)), 'Plates 1/2: sol; Forks 1/2: Smith Family[~] | Forks 0/2',
+  'when its last person leaves the household, its sign-up on the date that ended stays');
+update public.profiles set family_id = pg_temp.id('smith_1') where id = pg_temp.id('dana');
+select is(pg_temp.take('dana', 'past', 'Forks', 3, true), '1', 'it signs up again');
+delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('dana');
+select is(concat_ws(' | ', pg_temp.shows('maker', 'past', 1), pg_temp.shows('maker', 'past', 3)), 'Plates 1/2: sol; Forks 1/2: Smith Family[~] | Forks 0/2',
+  'and when its last person leaves the group');
 
 -- ── The notice ──────────────────────────────────────────────────────────────
 -- What the five-minute job is handed, and what it never is.
@@ -652,8 +728,8 @@ select is(concat_ws(' ',
   '42501 42501 42501', 'no signed-in person runs the sender''s functions');
 
 -- ── Deleting the event ──────────────────────────────────────────────────────
-delete from public.events where id = pg_temp.id('old');
-select is(pg_temp.rows_of('old'), '0 items, 0 sign-ups', 'a deleted event deletes its list and its sign-ups');
+delete from public.events where id in (pg_temp.id('old'), pg_temp.id('past'));
+select is(concat_ws('; ', pg_temp.rows_of('old'), pg_temp.rows_of('past')), '0 items, 0 sign-ups; 0 items, 0 sign-ups', 'a deleted event deletes its list and its sign-ups');
 
 select * from finish();
 rollback;

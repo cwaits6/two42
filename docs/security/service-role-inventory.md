@@ -1030,9 +1030,11 @@ Every write but the switch refuses a date that has ended, is cancelled or is
 deleted (`IT003`).
 
 **`event_item_signups_admit()`** — trigger function, before insert on
-`event_item_signups`. `SECURITY INVOKER`. It holds the item's row and refuses a
-sign-up past the number needed (`IT001`), for every writer, the service role
-included.
+`event_item_signups`. `SECURITY INVOKER`. It holds the item's row, then reads what
+the date has of the item, so a change a host saved while it waited counts. It
+refuses a sign-up past the number needed (`IT001`), and one on a date the item
+was deleted from or for an item deleted from every date (`22023`), for every
+writer, the service role included.
 
 **`event_item_signups_cant_go()`** (after an `rsvps` answer becomes Can't go),
 **`event_item_signups_left_group()`** (after a `group_members` row goes),
