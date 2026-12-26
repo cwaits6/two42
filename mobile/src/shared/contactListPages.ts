@@ -24,6 +24,7 @@ export const LAYOUT = {
   householdPhoto: 64,
   entryGap: 13,
   nameWidth: 135,
+  columnPad: 6,
   phoneWidth: 88,
   birthdayWidth: 78,
   photoColumn: 74,
@@ -37,20 +38,38 @@ const CONTENT_WIDTH = LAYOUT.pageWidth - 2 * LAYOUT.margin;
 // Wider than the average letter in the list's font, so a counted line is never shorter than a drawn one.
 const CHAR_WIDTH = LAYOUT.fontSize * 0.62;
 
+/** A character's width in average letters; the wide ones count for more, so a name of them is not undercounted. */
+function widthOf(char: string): number {
+  if (char === "W" || char.codePointAt(0)! >= 0x2e80) return 1.7;
+  if ("Mm@%".includes(char)) return 1.5;
+  if (char === "w") return 1.3;
+  return char >= "A" && char <= "Z" ? 1.2 : 1;
+}
+
 /** The lines a text takes at this width, wrapped between words as the page wraps it. */
 function linesFor(text: string | null, width: number): number {
   if (!text) return 0;
-  const room = Math.max(1, Math.floor(width / CHAR_WIDTH));
+  const room = width / CHAR_WIDTH;
   let lines = 1;
   let column = 0;
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (column > 0 && column + 1 + word.length > room) {
-      lines += 1;
-      column = 0;
+    const chars = [...word];
+    if (column > 0) {
+      if (column + 1 + chars.reduce((sum, char) => sum + widthOf(char), 0) > room) {
+        lines += 1;
+        column = 0;
+      } else {
+        column += 1;
+      }
     }
     // A word wider than the line is broken wherever the line ends.
-    lines += Math.ceil(word.length / room) - 1;
-    column = (column > 0 ? column + 1 : 0) + (word.length > room ? word.length % room || room : word.length);
+    for (const char of chars) {
+      if (column > 0 && column + widthOf(char) > room) {
+        lines += 1;
+        column = 0;
+      }
+      column += widthOf(char);
+    }
   }
   return lines;
 }
@@ -85,7 +104,7 @@ export function entryHeight(entry: ContactListEntry, withPhotos: boolean, photos
   const emailWidth = textWidth - LAYOUT.nameWidth - LAYOUT.phoneWidth - LAYOUT.birthdayWidth;
   let height: number = LAYOUT.titleLine;
   for (const person of entry.people) {
-    const lines = Math.max(1, linesFor(person.name, LAYOUT.nameWidth), linesFor(person.email, emailWidth));
+    const lines = Math.max(1, linesFor(person.name, LAYOUT.nameWidth - LAYOUT.columnPad), linesFor(person.email, emailWidth - LAYOUT.columnPad));
     height += ownPhotos ? Math.max(LAYOUT.photoRow, OWN_PHOTO_ROW_PAD + lines * LAYOUT.line) : lines * LAYOUT.line;
   }
   height += linesFor(entry.alsoListed.join(", "), textWidth) * LAYOUT.line;

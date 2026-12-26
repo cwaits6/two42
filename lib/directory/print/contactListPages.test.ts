@@ -84,7 +84,7 @@ describe("contactListPages", () => {
       address_line1: "12 Elm Street",
       city: "Springfield",
       members: [],
-      family_members_list: Array.from({ length: 400 }, (_, i) => unclaimed(`c${i}`, `Child${i}`, "Mockingham")),
+      family_members_list: Array.from({ length: 380 }, (_, i) => unclaimed(`c${i}`, `Child${i}`, "Mockingham")),
     });
     const many = Array.from({ length: 80 }, (_, i) => listedPerson(`p${i}`, `Henry${i}`, "Mockingham", { family_id: "f1" }));
     const list = buildContactList({
@@ -136,6 +136,12 @@ describe("contactListPages", () => {
     expect(entryHeight(long.entries[0], false)).toBeGreaterThan(entryHeight(short.entries[0], false));
     // Beside a photo the email column is narrower, four lines here, under the space that levels one line with the photo.
     expect(entryHeight(long.entries[0], true) - entryHeight(short.entries[0], true)).toBe(OWN_PHOTO_ROW_PAD + 4 * LAYOUT.line - LAYOUT.photoRow);
+  });
+
+  it("counts a name of wide capitals as the lines it is drawn on", () => {
+    const list = buildContactList({ people: [listedPerson("a", "W".repeat(50), "W".repeat(50))], households: [], counts: new Map(), groups: [], churchName: "", printedOn: "" });
+    // A W is about 9pt at this size, so 14 fit the 129pt name column and each 50-letter word takes 4 lines.
+    expect(entryHeight(list.entries[0], false)).toBeGreaterThanOrEqual(LAYOUT.titleLine + 8 * LAYOUT.line + LAYOUT.entryGap);
   });
 
   it("counts a line that breaks between words, not one filled to its last letter", () => {

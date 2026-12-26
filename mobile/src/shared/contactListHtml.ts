@@ -30,9 +30,9 @@ export const CONTACT_LIST_CSS = `
 .cl-person { position: relative; display: flex; align-items: flex-start; }
 .cl-own .cl-person { min-height: ${L.photoRow}pt; padding-top: ${OWN_PHOTO_ROW_PAD}pt; }
 .cl-avatar { position: absolute; left: -${L.photoColumn - 22}pt; top: 2pt; width: ${L.photoRow - 4}pt; height: ${L.photoRow - 4}pt; border: 0.5pt solid black; border-radius: 50%; object-fit: cover; text-align: center; line-height: ${L.photoRow - 5}pt; font-weight: 700; }
-.cl-name { flex: none; width: ${L.nameWidth}pt; padding-right: 6pt; font-weight: 600; overflow-wrap: anywhere; }
+.cl-name { flex: none; width: ${L.nameWidth}pt; padding-right: ${L.columnPad}pt; font-weight: 600; overflow-wrap: anywhere; }
 .cl-phone { flex: none; width: ${L.phoneWidth}pt; white-space: nowrap; }
-.cl-email { flex: 1; min-width: 0; padding-right: 6pt; overflow-wrap: anywhere; }
+.cl-email { flex: 1; min-width: 0; padding-right: ${L.columnPad}pt; overflow-wrap: anywhere; }
 .cl-birthday { flex: none; width: ${L.birthdayWidth}pt; white-space: nowrap; }
 .cl-detail { overflow-wrap: anywhere; }
 .cl-footer { position: absolute; left: 0; right: 0; bottom: ${L.margin - 8}pt; text-align: center; line-height: ${L.line}pt; }

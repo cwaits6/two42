@@ -58,7 +58,9 @@ jest.mock("expo-image-manipulator", () => ({
       renderAsync: async () => ({
         saveAsync: async () => {
           mockPhotos.shrunk += 1;
-          return { uri: "small.jpg", width: 160, height: 160, base64: mockPhotos.base64 };
+          const uri = `CACHE/ImageManipulator/${mockPhotos.shrunk}.jpg`;
+          mockDisk.add(uri);
+          return { uri, width: 160, height: 160, base64: mockPhotos.base64 };
         },
       }),
     }),

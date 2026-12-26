@@ -52,10 +52,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
     if (!roster.includes(user.id)) return new Response(FAILED, { status: 409 });
   }
 
+  const supabase = await createClient();
   const counts = new Map<string, number>();
   const withPhoto = withPhotos ? directory.households.filter((h) => h.photo_url).map((h) => h.id) : [];
   if (withPhoto.length) {
-    const supabase = await createClient();
     const parts = await Promise.all(
       idChunks(withPhoto).map((part) => supabase.rpc("household_people_counts", { _family_ids: part })),
     );
@@ -65,7 +65,36 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
       return new Response(FAILED, { status: 500 });
     }
     for (const row of parts.flatMap((r) => r.data ?? [])) counts.set(row.family_id, row.people);
+
+    // A count taken after someone left can match the earlier read, so each person it is compared
+    // with must still be in that household once it is in.
+    const members = directory.people.filter((p) => p.family_id && counts.has(p.family_id));
+    const again = await Promise.all(
+      idChunks(members.map((p) => p.id)).map((part) => supabase.from("profiles_directory").select("id, family_id").in("id", part)),
+    );
+    const unread = again.find((r) => r.error);
+    if (unread) {
+      logError("Contact list household recheck failed", unread.error, { route: "/api/groups/[groupId]/contact-list", step: "profiles_directory" });
+      return new Response(FAILED, { status: 500 });
+    }
+    const still = new Map(again.flatMap((r) => r.data ?? []).map((p) => [p.id, p.family_id]));
+    for (const person of members) {
+      if (still.get(person.id) !== person.family_id) counts.set(person.family_id!, 0);
+    }
   }
+
+  // A viewer removed partway through a roster's pages reads the later ones as empty, so the
+  // memberships are read again once everything else is.
+  const { data: current, error: currentError } = await supabase
+    .from("group_members")
+    .select("group_id")
+    .eq("profile_id", user.id)
+    .in("group_id", chosenIds);
+  if (currentError) {
+    logError("Contact list membership recheck failed", currentError, { route: "/api/groups/[groupId]/contact-list", step: "group_members" });
+    return new Response(FAILED, { status: 500 });
+  }
+  if ((current ?? []).length !== chosenIds.length) return new Response(FAILED, { status: 409 });
 
   const [branding, timeZone] = await Promise.all([getRequestBranding(), getOrgTimeZone()]);
   const list: ContactList = buildContactList({

@@ -553,7 +553,9 @@ household holds someone they cannot see, so `household_people_counts()`
 caller can already read by the `family_units` policy's own test, how many
 profiles each one has: a number and nothing else. The list prints a household's
 photo only when that number equals the household's people on the list
-(`lib/directory/print/contactList.ts`).
+(`lib/directory/print/contactList.ts`). The count is a second read, so the route
+then reads those people's households again and withholds the photo if one has
+left.
 `supabase/tests/household_people_counts_suite.sql` proves what it counts and
 who it answers.
 Member since and Joined two42 follow the group, not the directory scope

@@ -14,11 +14,23 @@ const directory = { value: null as unknown };
 const readArgs: { groupIds: string[]; caller: string }[] = [];
 const counts = { rows: [] as { family_id: string; people: number }[], fails: false, asked: [] as string[] };
 const unsignable = new Set<string>();
+// What the reads that close the request find: the viewer's memberships and each person's household.
+const recheck = { groups: [] as string[], households: [] as { id: string; family_id: string }[], fails: "" };
 const zone = { value: "America/Chicago" };
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: () =>
     Promise.resolve({
+      from: (table: string) => {
+        const answer = () =>
+          Promise.resolve(
+            recheck.fails === table
+              ? { data: null, error: { code: "500" } }
+              : { data: table === "group_members" ? recheck.groups.map((group_id) => ({ group_id })) : recheck.households, error: null },
+          );
+        const query = { select: () => query, eq: () => query, in: answer };
+        return query;
+      },
       rpc: (name: string, args: { _family_ids: string[] }) => {
         expect(name).toBe("household_people_counts");
         counts.asked.push(...args._family_ids);
@@ -62,6 +74,12 @@ beforeEach(() => {
   counts.fails = false;
   counts.asked = [];
   unsignable.clear();
+  recheck.groups = [GROUP];
+  recheck.households = [
+    { id: "p1", family_id: "f1" },
+    { id: "p2", family_id: "f1" },
+  ];
+  recheck.fails = "";
   zone.value = "America/Chicago";
   directory.value = {
     // "hidden" hides their details: on the roster, and absent from the directory's read.
@@ -139,6 +157,27 @@ describe("GET /api/groups/[groupId]/contact-list", () => {
     expect((await get()).status).toBe(500);
   });
 
+  it("makes no list when the viewer was removed after their row in a roster was read", async () => {
+    recheck.groups = [];
+    const response = await get();
+    expect(response.status).toBe(409);
+    expect(await response.text()).not.toContain("Mockingham");
+  });
+
+  it("makes no list when a closing read fails", async () => {
+    for (const table of ["group_members", "profiles_directory"]) {
+      recheck.fails = table;
+      expect((await get()).status).toBe(500);
+    }
+  });
+
+  it("withholds the household photo when a listed person left the household mid-request", async () => {
+    // The count still matches: it was taken after they left, with someone unseen still there.
+    recheck.households = [{ id: "p1", family_id: "f1" }];
+    const [, mockinghams] = (await listOf(await get())).entries;
+    expect(mockinghams.householdPhoto).toBeNull();
+  });
+
   it("reads the chosen groups through the shared directory read", async () => {
     await get(`?groups=${GROUP_B},${GROUP},${GROUP}`);
     expect(readArgs).toHaveLength(1);
@@ -147,6 +186,7 @@ describe("GET /api/groups/[groupId]/contact-list", () => {
   });
 
   it("answers with the list: households together, the header, and signed photo links", async () => {
+    recheck.groups = [GROUP, GROUP_B];
     const response = await get(`?groups=${GROUP},${GROUP_B}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");

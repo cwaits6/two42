@@ -35,6 +35,12 @@ export async function contactListDocument(list: ContactList, withPhotos: boolean
           context.resize({ width: PHOTO_WIDTH });
           const image = await context.renderAsync();
           const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
+          // The manipulator also leaves the small photo as a file of its own, outside `folder`.
+          try {
+            new File(saved.uri).delete();
+          } catch (error) {
+            logError("Contact list photos could not be removed", error, { route: WHERE.route, step: "photos" });
+          }
           return saved.base64 ? `data:image/jpeg;base64,${saved.base64}` : null;
         })
       : {};
