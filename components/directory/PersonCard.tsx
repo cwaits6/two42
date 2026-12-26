@@ -163,9 +163,9 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
           {family && (
             <p className="text-base text-muted-foreground">{family.family_name}</p>
           )}
-          {profile.relationship && profile.relationship !== "primary" && (
+          {profile.relationship && profile.relationship !== "primary" && !profile.hidden && (
             <Badge variant="outline" className="text-base mt-1 capitalize">
-              {relLabel(profile.relationship)}
+              {relLabel(profile.relationship, profile.gender)}
             </Badge>
           )}
           {profile.has_login === false && !profile.hidden && (

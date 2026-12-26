@@ -121,7 +121,7 @@ export function FamilyCard({ family, profileMap, onOpenPerson, viewerFamilyId, t
               <PhoneText phone={m.phone_mobile} /> · mobile
             </>
           ) : m.relationship !== "primary"
-              ? relLabel(m.relationship)
+              ? relLabel(m.relationship, fullProfile?.gender)
               : undefined;
           return (
             <DirRow

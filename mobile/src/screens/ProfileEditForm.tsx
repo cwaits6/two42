@@ -418,7 +418,8 @@ export function ProfileEditForm({
       )}
       <Text variant="callout" color={colors.muted}>
         Everything you add here shows in the directory, except a birth year, which can only go into a phone contact
-        someone saves. Title and gender aren’t shown there. Leave out anything you don’t want shown.
+        someone saves. Title isn’t shown there. Gender shows only as Son or Daughter, for someone listed as a child in a
+        household. Leave out anything you don’t want shown.
       </Text>
       <Card>
         <Text variant="heading">Name</Text>
@@ -554,7 +555,8 @@ export function ProfileEditForm({
           </>
         )}
         <Text variant="caption" color={colors.muted}>
-          Lets people filter the directory by Male or Female. It isn’t shown on the entry.
+          Lets people filter the directory by Male or Female. Someone listed as a child in a household shows as Son or
+          Daughter.
         </Text>
       </Card>
       <Card>

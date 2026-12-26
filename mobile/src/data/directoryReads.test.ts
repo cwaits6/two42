@@ -214,6 +214,22 @@ describe("the member's own household", () => {
     expect(people.get("f1")!.noAccount).toBe(true);
     expect(people.get("f1")!.isMember).toBeFalsy();
   });
+
+  it("reads each member's gender, which decides whether a child's row says Son or Daughter", async () => {
+    const { client, selected } = stubClient({
+      family_units: ok({ id: "h1", family_name: "Miller", phone_profile_id: null }),
+      profiles: ok([
+        { id: "u3", first_name: "Eli", relationship: "child", gender: "male", has_login: false },
+        { id: "u4", first_name: "Ada", relationship: "child", gender: "female", has_login: true },
+      ]),
+      family_members: ok([]),
+    });
+    const own = await createSupabaseBackend(client).ownHousehold(viewer, { id: "u1", family_id: "h1", relationship: "primary" } as OwnProfile);
+    expect(selected.profiles.split(", ")).toContain("gender");
+    const people = new Map(own!.people.map((p) => [p.id, p]));
+    expect(people.get("u3")).toMatchObject({ relationship: "child", gender: "male" });
+    expect(people.get("u4")).toMatchObject({ relationship: "child", gender: "female" });
+  });
 });
 
 describe("a group's teams and labels", () => {

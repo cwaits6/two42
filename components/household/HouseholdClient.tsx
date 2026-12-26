@@ -143,7 +143,7 @@ function MemberRow({
   badge,
   action,
 }: {
-  profile: Pick<Profile, "avatar_url" | "relationship" | "first_name" | "last_name" | "preferred_name">;
+  profile: Pick<Profile, "avatar_url" | "relationship" | "gender" | "first_name" | "last_name" | "preferred_name">;
   isYou?: boolean;
   badge?: React.ReactNode;
   action: React.ReactNode;
@@ -162,7 +162,7 @@ function MemberRow({
         <div className="min-w-0">
           <p className="text-base font-medium">{displayName(profile)}</p>
           <p className="text-base text-muted-foreground">
-            {[relLabel(profile.relationship), isYou && "You"].filter(Boolean).join(" · ")}
+            {[relLabel(profile.relationship, profile.gender), isYou && "You"].filter(Boolean).join(" · ")}
           </p>
           {badge}
         </div>

@@ -313,7 +313,10 @@ describe("ProfileForm inline errors", () => {
       .filter((id) => id.startsWith("hide_"));
     expect(hideBoxes).toEqual(["hide_email"]);
     expect(document.body.textContent).toContain(
-      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title and gender aren't shown there. Leave out anything you don't want shown.",
+      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.",
+    );
+    expect(document.body.textContent).toContain(
+      "Lets people filter the directory by Male or Female. Someone listed as a child in a household shows as Son or Daughter.",
     );
   });
 

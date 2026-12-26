@@ -335,6 +335,32 @@ describe("the Gender step", () => {
   });
 });
 
+describe("what setup says about gender", () => {
+  it("says above the steps, and on the Gender step, how gender shows in the directory", async () => {
+    await mount();
+    expect(document.body.textContent).toContain(
+      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.",
+    );
+    await click("Continue");
+    expect(document.body.textContent).toContain(
+      "Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter.",
+    );
+  });
+
+  it("keeps Child for a child just added on the Household step, whatever the gender of the person adding them", async () => {
+    await mount({ ...PROFILE, gender: "male" });
+    await click("Continue");
+    await click("Continue");
+    await click("Continue");
+    await click("Add child");
+    await type("add_first_name", "Lily");
+    await click("Add child");
+
+    const row = [...document.querySelectorAll("li")].find((li) => li.textContent?.includes("Lily"))!;
+    expect(row.querySelector("span span:last-child")?.textContent).toBe("Child");
+  });
+});
+
 describe("details locked by the church's records", () => {
   const LOCKED: ProfileRecords = {
     settings: { name: "locked", gender: "locked" },

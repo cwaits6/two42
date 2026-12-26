@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isChildWithoutAccount } from "@/lib/household";
+import { HOUSEHOLD_SUMMARY_COLUMNS, isChildWithoutAccount } from "@/lib/household";
 
 describe("isChildWithoutAccount", () => {
   it("is a person listed as a child with no account of their own", () => {
@@ -38,5 +38,31 @@ describe("isChildWithoutAccount and is_child_without_account()", () => {
     for (const { expected, ...person } of cases) {
       expect(isChildWithoutAccount(person), JSON.stringify(person)).toBe(expected);
     }
+  });
+});
+
+describe("what a viewer who can't edit the household reads of its other members", () => {
+  it("covers everything a My household row shows, the gender behind Son and Daughter included", () => {
+    expect(HOUSEHOLD_SUMMARY_COLUMNS.split(", ").sort()).toEqual(
+      [
+        "avatar_url",
+        "first_name",
+        "gender",
+        "has_login",
+        "id",
+        "last_name",
+        "phone_mobile",
+        "preferred_name",
+        "relationship",
+        "role",
+        "suffix",
+      ],
+    );
+  });
+
+  it("is the list My household's page asks for", () => {
+    const page = readFileSync("app/profile/page.tsx", "utf8");
+    const narrow = /\.select\("([^"]+)"\)(?:\s*\.\w+\([^)]*\))*\s*\.returns<HouseholdSummary\[\]>\(\)/.exec(page);
+    expect(narrow?.[1]).toBe(HOUSEHOLD_SUMMARY_COLUMNS);
   });
 });

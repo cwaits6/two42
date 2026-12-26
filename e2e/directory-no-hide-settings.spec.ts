@@ -17,7 +17,7 @@ const HOUSEHOLD_CARD = `/directory/families?family=${HOUSEHOLD}`;
 const CHLOE_CARD = `/directory/families?person=${CHLOE}`;
 const ANNIVERSARIES = "/directory/anniversaries";
 const NOTICE = "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Leave out anything you don't want shown.";
-const PROFILE_NOTICE = "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title and gender aren't shown there. Leave out anything you don't want shown.";
+const PROFILE_NOTICE = "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.";
 const WIDTHS = [390, 1280];
 
 const SEED_SQL = `

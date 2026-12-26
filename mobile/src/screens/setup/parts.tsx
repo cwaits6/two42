@@ -18,7 +18,8 @@ export function StepIntro({ step, intro }: { step: SetupStep; intro: string }) {
       </Text>
       <Text variant="callout" color={colors.muted}>
         Everything you add here shows in the directory, except a birth year, which can only go into a phone contact
-        someone saves. Gender isn’t shown there. Leave out anything you don’t want shown.
+        someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave
+        out anything you don’t want shown.
       </Text>
     </View>
   );
