@@ -977,7 +977,7 @@ deletion suites.
 
 ## Event items — definer-function bypass surfaces
 
-`supabase/migrations/20270101090000_event_items.sql`. An event has a list of
+`supabase/migrations/20270101100000_event_items.sql`. An event has a list of
 things to bring and jobs to do, "What's needed". The four tables,
 `event_items`, `event_item_dates`, `event_item_signups` and
 `event_item_notices`, have no client grant and no permissive policy, so every

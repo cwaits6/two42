@@ -816,7 +816,7 @@ people and household in the fixture.
 
 ### Event items
 
-`20270101090000_event_items.sql` adds four tables, each with `org_id` and its
+`20270101100000_event_items.sql` adds four tables, each with `org_id` and its
 fail-closed default, the restrictive isolation floor and composite foreign keys
 that cascade from `events`, `profiles` and `family_units`.
 
