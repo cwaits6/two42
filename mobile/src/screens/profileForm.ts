@@ -1,5 +1,14 @@
 import type { Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { birthdayColumns, birthdayErrors } from "@/shared/birthday";
+import {
+  memberSinceErrors,
+  memberSinceParts,
+  memberSinceValue,
+  sameMemberSince,
+  type MemberSince,
+  type MemberSinceErrors,
+  type MemberSinceParts,
+} from "@/shared/memberSince";
 import { nameAffixError, nameFieldError } from "@/shared/nameField";
 import { FIELD_COLUMNS, FIELD_TABLE, LOCKABLE_FIELDS, type RecordsField } from "@/shared/recordsCopy";
 import { isLocked } from "@/shared/recordsLabels";
@@ -184,4 +193,38 @@ export function profileUpdate(
     }
   }
   return { update };
+}
+
+/** The member's own Member since for the edit form: their groups, the saved dates by group id, and the church's day. */
+export type OwnMemberSince = {
+  groups: readonly { groupId: string; name: string }[];
+  saved: Record<string, MemberSince | null>;
+  today: string;
+};
+
+export function memberSinceDraft(own: OwnMemberSince): Record<string, MemberSinceParts> {
+  return Object.fromEntries(own.groups.map((g) => [g.groupId, memberSinceParts(own.saved[g.groupId] ?? null)]));
+}
+
+/** The dates that differ from what is saved, one per group, or what is wrong by group. */
+export function memberSinceChanges(
+  groups: readonly { groupId: string }[],
+  draft: Record<string, MemberSinceParts>,
+  saved: Record<string, MemberSince | null>,
+  today: string,
+): { changes: { groupId: string; date: MemberSince | null }[] } | { errors: Record<string, MemberSinceErrors> } {
+  const errors: Record<string, MemberSinceErrors> = {};
+  const changes: { groupId: string; date: MemberSince | null }[] = [];
+  for (const { groupId } of groups) {
+    const parts = draft[groupId];
+    if (!parts) continue;
+    const found = memberSinceErrors(parts, today);
+    if (Object.keys(found).length > 0) {
+      errors[groupId] = found;
+      continue;
+    }
+    const date = memberSinceValue(parts);
+    if (!sameMemberSince(saved[groupId] ?? null, date)) changes.push({ groupId, date });
+  }
+  return Object.keys(errors).length > 0 ? { errors } : { changes };
 }

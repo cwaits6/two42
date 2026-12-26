@@ -1,7 +1,7 @@
 # Signs in to the demo build as EMAIL and walks a leader's people pages: Home's To do,
 # Requests to join with an approval, Group settings, Invite links with a new link and the
 # share sheet, Labels with a new label, the Directory's Add member with a member without an
-# account, and a person's member actions, which it cancels. ROLE is "member", "leader" or
+# account, and a person's member actions and Edit member, which it cancels. ROLE is "member", "leader" or
 # "admin"; the demo's church admin leads the group the app opens on, as the leader does.
 # A member gets none of these, which the flow checks. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -198,4 +198,16 @@ appId: app.two42.mobile
           visible: "Edit member"
           timeout: 30000
       - takeScreenshot: ${SHOT}-14-member-menu
+      # Edit member: a leader sets when the person started coming, and sees who set it last.
+      - tapOn: "Edit member"
+      - scrollUntilVisible:
+          element:
+            id: "member-since-year"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "When they started coming to .*, even if that was before two42\\."
+      - assertVisible: "Set by .*"
+      - takeScreenshot: ${SHOT}-15-edit-member-since
       - tapOn: "Cancel"

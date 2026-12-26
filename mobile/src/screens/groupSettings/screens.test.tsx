@@ -86,6 +86,8 @@ jest.mock("@/services", () => ({
     setMemberRole: jest.fn(),
     setMemberLabels: jest.fn(),
     removeGroupMember: jest.fn(),
+    groupDates: jest.fn(),
+    saveMemberSince: jest.fn(),
     groupDetails: jest.fn(),
     saveGroupDetails: jest.fn(),
     prayerTeamSetting: jest.fn(),
@@ -125,6 +127,7 @@ beforeEach(() => {
   mockParams = {};
   mockWidth = null;
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  b.groupDates.mockResolvedValue({});
 });
 
 const confirm = (button: string) => {
@@ -373,6 +376,125 @@ describe("Edit member", () => {
     await fireEvent.press(screen.getByText("Save"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
     expect(b.setMemberLabels).toHaveBeenLastCalledWith(viewer, "g1", "m2", [], ["l2"]);
+  });
+});
+
+describe("Edit member's Member since", () => {
+  const account = { ...(person as object), id: "p3", first_name: "Hannah", last_name: "Lee" };
+  const zoe = { ...(person as object), id: "p9", first_name: "Zoe", last_name: "Dummyfield" };
+  const admin = { memberships: [{ id: "m3", profileId: "p3", role: "member" as const }], labels: [], applied: {}, noAccount: [] };
+  const sep2015 = { year: 2015, month: 9, day: null };
+  const held = (over: object = {}) => ({ p3: { since: sep2015, origin: "set" as const, changedBy: "p9", joined: null, ...over } });
+
+  async function open(dates: Record<string, unknown>, people: unknown[] = [account, zoe], group = leader) {
+    mockParams = { personId: "p3", group: "g1" };
+    b.memberAdmin.mockResolvedValue(group.isLeader ? admin : { ...admin, labels: [{ id: "l1", name: "Men", color: null }] });
+    b.directory.mockResolvedValue({ people, orgName: "Sample Organization" } as never);
+    b.groupDates.mockResolvedValue(dates as never);
+    await withGroup(<EditMember />, group);
+  }
+
+  it("shows a leader the date, the help text and who set it", async () => {
+    await open(held());
+    expect(await screen.findByText("Member since")).toBeTruthy();
+    expect(screen.getByText("When they started coming to Group A, even if that was before two42.")).toBeTruthy();
+    expect(screen.getByLabelText("Year").props.value).toBe("2015");
+    expect(screen.getByLabelText("Day (optional)").props.value).toBe("");
+    expect(screen.getByText("September")).toBeTruthy();
+    expect(screen.getByText("Set by Zoe Dummyfield")).toBeTruthy();
+  });
+
+  it("says who cleared it, with no date above", async () => {
+    await open(held({ since: null, origin: "cleared" }));
+    expect(await screen.findByText("Cleared by Zoe Dummyfield")).toBeTruthy();
+    expect(screen.getByLabelText("Year").props.value).toBe("");
+    expect(screen.getByText("No date")).toBeTruthy();
+  });
+
+  it("says a date the database filled in was filled in", async () => {
+    await open(held({ origin: "filled", changedBy: null }));
+    expect(await screen.findByText("Filled in when they joined")).toBeTruthy();
+  });
+
+  it("has no line for a date nobody ever set or cleared", async () => {
+    await open(held({ since: null, origin: null, changedBy: null }));
+    await screen.findByText("Member since");
+    expect(screen.queryByTestId("member-since-status")).toBeNull();
+  });
+
+  it("names nobody the leader cannot see by name", async () => {
+    await open(held(), [account]);
+    await screen.findByText("Member since");
+    expect(screen.queryByTestId("member-since-status")).toBeNull();
+  });
+
+  it("leaves the field out for someone with Manage members who does not lead, and never reads the dates", async () => {
+    await open(held(), [account, zoe], { ...plain, permissions: ["members"] });
+    await screen.findByLabelText("Men");
+    expect(screen.queryByText("Member since")).toBeNull();
+    expect(b.groupDates).not.toHaveBeenCalled();
+  });
+
+  it("leaves the field out for someone who hides their details", async () => {
+    mockParams = { personId: "p3", group: "g1" };
+    b.memberAdmin.mockResolvedValue({ ...admin, labels: [{ id: "l1", name: "Men", color: null }] });
+    b.directory.mockResolvedValue({ people: [{ ...account, hidden: true }, zoe], orgName: "Sample Organization" } as never);
+    b.groupDates.mockResolvedValue({} as never);
+    await withGroup(<EditMember />);
+    await screen.findByLabelText("Men");
+    expect(screen.queryByText("Member since")).toBeNull();
+  });
+
+  it("saves a changed date with or without a day", async () => {
+    b.saveMemberSince.mockResolvedValue({ ok: true });
+    await open(held());
+    await fireEvent.changeText(await screen.findByLabelText("Day (optional)"), "4");
+    await fireEvent.press(screen.getByText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.saveMemberSince).toHaveBeenCalledWith(viewer, "g1", "p3", { year: 2015, month: 9, day: 4 });
+  });
+
+  it("clears the date when No date is chosen", async () => {
+    b.saveMemberSince.mockResolvedValue({ ok: true });
+    await open(held());
+    await fireEvent.press(await screen.findByTestId("member-since-month"));
+    await fireEvent.press(screen.getByText("No date"));
+    expect(screen.getByLabelText("Year").props.value).toBe("");
+    await fireEvent.press(screen.getByText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.saveMemberSince).toHaveBeenCalledWith(viewer, "g1", "p3", null);
+  });
+
+  it.each([
+    ["a missing year", { year: "" }, "Choose a month and enter a year."],
+    ["a day that is not in the month", { day: "31" }, "Enter a day that is in that month."],
+    ["a date in the future", { year: "2099" }, "Enter a date that isn't in the future."],
+  ])("shows the error for %s and saves nothing", async (_what, typed, message) => {
+    await open(held());
+    await screen.findByText("Member since");
+    if ("year" in typed) await fireEvent.changeText(screen.getByLabelText("Year"), typed.year as string);
+    if ("day" in typed) await fireEvent.changeText(screen.getByLabelText("Day (optional)"), typed.day as string);
+    await fireEvent.press(screen.getByText("Save"));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(b.saveMemberSince).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the date was not touched", async () => {
+    await open(held());
+    await screen.findByText("Member since");
+    await fireEvent.press(screen.getByText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.saveMemberSince).not.toHaveBeenCalled();
+  });
+
+  it("shows the database's refusal under the part to correct and stays open", async () => {
+    b.saveMemberSince.mockResolvedValue({ ok: false, message: "Enter a date that isn't in the future.", errors: { year: "Enter a date that isn't in the future." } });
+    await open(held());
+    await fireEvent.changeText(await screen.findByLabelText("Year"), "2016");
+    await fireEvent.press(screen.getByText("Save"));
+    expect((await screen.findAllByText("Enter a date that isn't in the future.")).length).toBeGreaterThan(0);
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });
 

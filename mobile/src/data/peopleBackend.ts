@@ -1,4 +1,5 @@
 import type { ExpiryPreset, UsePreset } from "@/shared/invites";
+import type { MemberDates, MemberSince, MemberSinceErrors } from "@/shared/memberSince";
 import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
 import type { TodoRow } from "@/shared/servingCards";
 
@@ -87,6 +88,9 @@ export type MemberAdmin = {
  */
 export type WithoutAccountAdded = { added: boolean; unknown?: true; errors: WithoutAccountErrors | null };
 
+/** A refused Member since save; `errors` puts the message under the part of the date to correct. */
+export type MemberSinceSaved = { ok: true } | { ok: false; message: string; errors?: MemberSinceErrors };
+
 export type PeopleBackend = {
   /** Home's To do, under the web's rules for leaders and team leads. */
   groupToDo(viewer: Viewer, group: GroupMembership): Promise<TodoRow[]>;
@@ -121,6 +125,15 @@ export type PeopleBackend = {
   /** Applies and removes labels on one member; the first refusal is the message. */
   setMemberLabels(viewer: Viewer, groupId: string, membershipId: string, add: string[], remove: string[]): Promise<LabelsSet>;
   removeGroupMember(viewer: Viewer, groupId: string, membershipId: string): Promise<WriteResult>;
+  /**
+   * Each person's dates in one group, by profile id. Empty for a viewer who is not in the group; no entry
+   * for someone who hides their details; who set a date and Joined two42 only for the group's leaders.
+   */
+  groupDates(viewer: Viewer, groupId: string): Promise<Record<string, MemberDates>>;
+  /** The viewer's own Member since by group id; null where there is no date. */
+  ownMemberSince(viewer: Viewer): Promise<Record<string, MemberSince | null>>;
+  /** Sets, changes or clears (null) one person's Member since in one group. */
+  saveMemberSince(viewer: Viewer, groupId: string, profileId: string, date: MemberSince | null): Promise<MemberSinceSaved>;
 };
 
 /** Whoever holds the group's Members permission; a leader holds every permission. */

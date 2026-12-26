@@ -53,7 +53,6 @@ function directoryEntry(p: Profile, groups: GroupChip[]): DirectoryProfile {
     occupation: p.occupation,
     employer: p.employer,
     groups,
-    created_at: p.created_at,
     suffix: p.suffix,
     gender: p.gender,
     phonetic_first_name: p.phonetic_first_name,

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { PeopleBackend } from "./peopleBackend";
-import { readGroupLabels, readGroupToDo, readInviteLinks, readJoinRequests, readMemberAdmin } from "./peopleReads";
+import { readGroupDates, readGroupLabels, readGroupToDo, readInviteLinks, readJoinRequests, readMemberAdmin, readOwnMemberSince } from "./peopleReads";
 import {
   addGroupMember,
   addInviteLink,
@@ -13,6 +13,7 @@ import {
   reviewNewPersonRequest,
   revokeInviteLink,
   saveLabel,
+  saveMemberSince,
   saveMemberWithoutAccount,
   setInviteAskFirst,
   setMemberLabels,
@@ -41,5 +42,8 @@ export function createSupabasePeople(client: SupabaseClient): PeopleBackend {
     setMemberRole: (viewer, groupId, membershipId, role) => setMemberRole(client, viewer, groupId, membershipId, role),
     setMemberLabels: (viewer, groupId, membershipId, add, remove) => setMemberLabels(client, viewer, groupId, membershipId, add, remove),
     removeGroupMember: (viewer, groupId, membershipId) => removeGroupMember(client, viewer, groupId, membershipId),
+    groupDates: (_viewer, groupId) => readGroupDates(client, groupId),
+    ownMemberSince: () => readOwnMemberSince(client),
+    saveMemberSince: (_viewer, groupId, profileId, date) => saveMemberSince(client, groupId, profileId, date),
   };
 }

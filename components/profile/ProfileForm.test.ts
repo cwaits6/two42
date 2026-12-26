@@ -18,9 +18,15 @@ const written = {
   // What the household record still holds after the clear: a policy can filter the write out.
   claimedKept: [] as { id: string }[],
   claimedReadError: null as { code: string } | null,
+  sinceError: null as { code: string } | null,
 };
+const rpc = vi.fn();
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
+    rpc: async (name: string, args: unknown) => {
+      rpc(name, args);
+      return { error: written.sinceError };
+    },
     from: (table: string) =>
       table === "family_members"
         ? {
@@ -73,6 +79,7 @@ vi.mock("@/components/profile/AvatarCropStep", async () => {
 });
 
 const { ProfileForm } = await import("./ProfileForm");
+type OwnMemberSince = import("./ProfileForm").OwnMemberSince;
 const { deleteImage, uploadImage } = await import("@/lib/storage/upload");
 
 const profile: Profile = {
@@ -115,7 +122,6 @@ const profile: Profile = {
   setup_completed: true,
   approved_at: null,
   approved_by: null,
-  created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
 
@@ -143,6 +149,7 @@ async function mount(
     family?: FamilyUnit;
     onSaved?: () => void;
     records?: ProfileRecords | null;
+    memberSince?: OwnMemberSince;
   } = {},
 ) {
   const container = document.createElement("div");
@@ -877,5 +884,161 @@ describe("ProfileForm more details", () => {
     await form.submit();
     expect(update).toHaveBeenCalledOnce();
     expect(Object.keys(update.mock.calls[0][0])).not.toContain("work_email");
+  });
+});
+
+describe("ProfileForm Member since", () => {
+  const TODAY = "2026-12-25";
+  const groupB = { id: "gb", name: "Group B", since: { year: 2015, month: 9, day: null } };
+  const groupC = { id: "gc", name: "Group C", since: null };
+  const own = (...groups: OwnMemberSince["groups"]): { memberSince: OwnMemberSince } => ({
+    memberSince: { today: TODAY, groups },
+  });
+  const valid = { first_name: "Ada", last_name: "Lovelace" };
+
+  beforeEach(() => {
+    rpc.mockClear();
+    written.sinceError = null;
+  });
+
+  it("is left out of a form that is not the person's own My profile", async () => {
+    await mount(valid, { isAdmin: true });
+    expect(document.body.textContent).not.toContain("Member since");
+  });
+
+  it("shows one block for each group, with the saved date and the help text naming the group", async () => {
+    const form = await mount(valid, own(groupB, groupC));
+    expect([...document.querySelectorAll("legend")].map((l) => l.textContent)).toEqual([
+      "Member sinceGroup B",
+      "Member sinceGroup C",
+    ]);
+    expect((form.field("member_since_gb_year") as HTMLInputElement).value).toBe("2015");
+    expect((form.field("member_since_gc_year") as HTMLInputElement).value).toBe("");
+    expect(document.body.textContent).toContain(
+      "When you started coming to Group B, even if that was before two42. Everyone in the group can see it. Choose No date to hide it.",
+    );
+    expect([...document.querySelectorAll("label")].map((l) => l.textContent)).toEqual(
+      expect.arrayContaining(["Month", "Day (optional)", "Year"]),
+    );
+  });
+
+  it("leaves the group's name out of the heading for a person with one group", async () => {
+    await mount(valid, own(groupB));
+    expect([...document.querySelectorAll("legend")].map((l) => l.textContent)).toEqual(["Member since"]);
+  });
+
+  it("says the date doesn't show while the person hides their details", async () => {
+    await mount({ ...valid, is_unlisted: true }, own(groupB));
+    expect(document.body.textContent).toContain("Your details are hidden from the directory, so this doesn't show there.");
+    expect(document.body.textContent).not.toContain("When you started coming to Group B");
+  });
+
+  it("saves a changed date after the profile, and only for the group it changed in", async () => {
+    const form = await mount(valid, own(groupB, groupC));
+    await form.type("member_since_gb_day", "12");
+    await form.submit();
+    expect(rpc.mock.calls).toEqual([
+      ["member_since_save", { _group_id: "gb", _profile_id: "p1", _year: 2015, _month: 9, _day: 12 }],
+    ]);
+    expect(update.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
+    expect(toast.success).toHaveBeenCalledWith("Profile saved.");
+
+    await form.submit();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets a date with no day for a group that had none", async () => {
+    const form = await mount(valid, own(groupC));
+    await form.choose("member_since_gc_month", "March");
+    await form.type("member_since_gc_year", "2019");
+    await form.submit();
+    expect(rpc).toHaveBeenCalledWith("member_since_save", {
+      _group_id: "gc",
+      _profile_id: "p1",
+      _year: 2019,
+      _month: 3,
+      _day: undefined,
+    });
+  });
+
+  it("clears the date for No date", async () => {
+    const form = await mount(valid, own(groupB));
+    await form.choose("member_since_gb_month", "No date");
+    expect((form.field("member_since_gb_year") as HTMLInputElement).value).toBe("");
+    await form.submit();
+    expect(rpc).toHaveBeenCalledWith("member_since_save", {
+      _group_id: "gb",
+      _profile_id: "p1",
+      _year: undefined,
+      _month: undefined,
+      _day: undefined,
+    });
+  });
+
+  it.each([
+    ["member_since_gb_year", "", "Choose a month and enter a year."],
+    ["member_since_gb_day", "31", "Enter a day that is in that month."],
+    ["member_since_gb_year", "2027", "Enter a date that isn't in the future."],
+  ])("marks %s for %j and saves nothing", async (id, value, message) => {
+    const form = await mount(valid, own(groupB));
+    await form.type(id, value);
+    await form.submit();
+    expect(form.message(id)).toBe(message);
+    expect(document.activeElement).toBe(form.field(id));
+    expect(update).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("shows a date the database refused on its field", async () => {
+    written.sinceError = { code: "MS004" };
+    const form = await mount(valid, own(groupB));
+    await form.type("member_since_gb_year", "2016");
+    await form.submit();
+    expect(form.message("member_since_gb_year")).toBe("Enter a date that isn't in the future.");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("says Member since was not saved when the save is refused for another reason, and tries again on the next save", async () => {
+    written.sinceError = { code: "42501" };
+    const form = await mount(valid, own(groupB));
+    await form.type("member_since_gb_year", "2016");
+    await form.submit();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't save Member since. Try again.");
+    expect(toast.success).not.toHaveBeenCalled();
+
+    written.sinceError = null;
+    await form.submit();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith("Profile saved.");
+  });
+
+  it("leaves the dates alone when the profile itself was not saved", async () => {
+    written.error = { code: "XX000" };
+    const form = await mount(valid, own(groupB));
+    await form.type("member_since_gb_year", "2016");
+    await form.submit();
+    expect(update).toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't save the profile. Try again.");
+
+    written.rows = [];
+    written.error = null;
+    await form.submit();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("shows a group joined while the form was open, and saves a date for it", async () => {
+    const form = await mount(valid, own(groupB));
+    await act(async () =>
+      root.render(createElement(ProfileForm, { profile: { ...profile, ...valid }, families: [], ...own(groupB, { ...groupC, since: { year: 2020, month: 2, day: null } }) })),
+    );
+    expect((form.field("member_since_gc_year") as HTMLInputElement).value).toBe("2020");
+    await form.submit();
+    expect(rpc).not.toHaveBeenCalled();
+    await form.type("member_since_gc_year", "2019");
+    await form.submit();
+    expect(rpc.mock.calls).toEqual([
+      ["member_since_save", { _group_id: "gc", _profile_id: "p1", _year: 2019, _month: 2, _day: undefined }],
+    ]);
   });
 });

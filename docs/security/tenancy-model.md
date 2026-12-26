@@ -546,6 +546,17 @@ people as rows of a name and photo chosen by the setting, so a church admin or
 someone in the household, who can read the whole profile, gets the same page.
 `supabase/tests/hidden_group_people_suite.sql` proves who is and isn't released,
 and `e2e/hidden-people-in-groups.spec.ts` what a member then sees.
+Member since and Joined two42 follow the group, not the directory scope
+(`20270101080000_member_since.sql`). `group_member_since` and `account_dates`
+are closed to every client role. `group_member_dates()` returns one group's
+dates to that group's members only, never to a church admin outside it, leaves
+out pending and hidden people, and adds who set a date and the month and year
+of the account for the group's leaders alone. `member_since_save()` lets a
+person set their own date and a leader set anyone's in their group who is not
+hidden. `profiles.created_at` used to carry the account's day to anyone who
+could read the profile; every row now holds null.
+`supabase/tests/member_since_suite.sql` proves each rule and
+`e2e/member-since.spec.ts` what a member and a leader then see.
 The three directory views are `security_invoker` and narrow with the base
 tables. `families_directory_full` also leaves out every household in
 `unlisted_household_ids()` for every viewer, church admins and its own people

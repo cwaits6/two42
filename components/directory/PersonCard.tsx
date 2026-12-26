@@ -10,6 +10,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Briefcase,
   Cake,
+  CalendarDays,
   Download,
   Globe,
   Home,
@@ -20,6 +21,7 @@ import {
   MessageSquare,
   Pencil,
   Phone,
+  UserPlus,
 } from "lucide-react";
 import { formatPhone } from "@/lib/sanitize";
 import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/lib/profile/socialProfiles";
@@ -43,6 +45,7 @@ import { ContentMenu, type ContentMenuItem } from "@/components/moderation/Conte
 import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportDialog";
 import { useBlocked } from "@/components/moderation/blocks";
 import { blockedNotice, blockStateFailed, firstName, reportTitle, wherePosted } from "@/lib/reports/copy";
+import { formatMonthYear, JOINED_LABEL, MEMBER_SINCE_LABEL, type MemberDates } from "@/lib/directory/memberSince";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import type { ComponentType, ReactNode } from "react";
 
@@ -80,6 +83,8 @@ interface PersonCardProps {
   viewerId?: string;
   /** The group whose directory shows the card, named in a saved contact's notes. */
   groupId?: string | null;
+  /** The person's dates in the one group the directory shows; omitted in every other scope and in the preview. */
+  dates?: MemberDates;
 }
 
 /**
@@ -87,7 +92,7 @@ interface PersonCardProps {
  * the directory detail panels and the profile page's directory preview. For
  * someone who hides their details it holds the name, the photo and the menu.
  */
-export function PersonCard({ profile, family, viewerId, groupId }: PersonCardProps) {
+export function PersonCard({ profile, family, viewerId, groupId, dates }: PersonCardProps) {
   const address = resolveAddress(profile, family);
   const hasBirthday = profile.birth_month && profile.birth_day;
   const live = useLiveControls()?.live;
@@ -334,6 +339,18 @@ export function PersonCard({ profile, family, viewerId, groupId }: PersonCardPro
                     </span>
                   )}
                 </span>
+              </ContactLine>
+            )}
+
+            {/* The month and year only, also when a day is saved. */}
+            {dates?.since && (
+              <ContactLine icon={CalendarDays}>
+                {MEMBER_SINCE_LABEL} {formatMonthYear(dates.since.year, dates.since.month)}
+              </ContactLine>
+            )}
+            {dates?.joined && (
+              <ContactLine icon={UserPlus}>
+                {JOINED_LABEL} {formatMonthYear(dates.joined.year, dates.joined.month)}
               </ContactLine>
             )}
           </div>

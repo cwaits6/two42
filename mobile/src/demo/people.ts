@@ -9,6 +9,7 @@ import { NO_PENDING_TEXT } from "@/shared/joining";
 import { labelFormErrors } from "@/shared/labelForm";
 import { DUPLICATE_NAME } from "@/shared/labelsCopy";
 import { LAST_LEADER_MESSAGE } from "@/shared/lastLeader";
+import { memberSinceErrors, memberSinceParts, sameMemberSince, type MemberDates, type MemberSince } from "@/shared/memberSince";
 import { validateWithoutAccountDraft } from "@/shared/memberWithoutAccount";
 import { normalizePhone } from "@/shared/sanitize";
 import { EMAIL_IN_USE } from "@/shared/withoutAccountResponse";
@@ -21,6 +22,27 @@ import { DEMO_GROUPS } from "./seedPeople";
 const ZONE = "America/New_York";
 const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((group) => group.id);
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const HENRY = "a0000000-0000-0000-0000-000000000111";
+const ZOE = "a0000000-0000-0000-0000-000000000116";
+const HANNAH = "a0000000-0000-0000-0000-000000000122";
+const ISAAC = "a0000000-0000-0000-0000-000000000118";
+
+type HeldSince = Pick<MemberDates, "since" | "origin" | "changedBy">;
+
+/** Member since for a few seeded people, by group then person; everyone else has none, as after the upgrade. */
+function demoMemberSince(): Map<string, HeldSince> {
+  return new Map<string, HeldSince>([
+    [`${GROUP_A}:${HENRY}`, { since: { year: 2015, month: 9, day: null }, origin: "set", changedBy: HENRY }],
+    [`${GROUP_B}:${HENRY}`, { since: { year: 2021, month: 1, day: 12 }, origin: "set", changedBy: HENRY }],
+    [`${GROUP_B}:${ZOE}`, { since: { year: 2012, month: 3, day: null }, origin: "set", changedBy: ZOE }],
+    [`${GROUP_B}:${HANNAH}`, { since: { year: 2019, month: 3, day: null }, origin: "set", changedBy: ZOE }],
+    [`${GROUP_B}:${ISAAC}`, { since: null, origin: "cleared", changedBy: ISAAC }],
+  ]);
+}
+
+/** The month every demo account shows as Joined two42. */
+const DEMO_JOINED = { year: 2026, month: 10 };
 
 type Requester = JoinRequest & { profileId: string };
 
@@ -49,6 +71,13 @@ export type DemoPeopleHooks = {
   me: () => string;
   /** Who is in the group now, and whether they lead it. */
   roster: (groupId: string) => { profileId: string; leader: boolean }[];
+  /** Whether the person hides their details from the directory. */
+  hidden: (profileId: string) => boolean;
+  /** Whether the person was moved back to pending. */
+  pending: (profileId: string) => boolean;
+  signsIn: (profileId: string) => boolean;
+  /** The ids of the groups the person is in now. */
+  groupsOf: (profileId: string) => string[];
   /** The email addresses the demo church holds, but for the one person named. */
   emails: (except?: string) => string[];
   /** The labels the Directory filters by, which these pages change in place. */
@@ -112,8 +141,18 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
   const sameName = (groupId: string, name: string, except?: string) =>
     labelsOf(groupId).some((l) => l.id !== except && l.name.trim().toLowerCase() === name.trim().toLowerCase());
   const emailTaken = (email: string | null, except?: string) => email !== null && hooks.emails(except).includes(email);
+  const memberSince = demoMemberSince();
+  const today = () => todayIn(ZONE);
   const join = (groupId: string, profileId: string) => {
-    if (!hooks.roster(groupId).some((m) => m.profileId === profileId)) hooks.join(profileId, groupId);
+    if (hooks.roster(groupId).some((m) => m.profileId === profileId)) return;
+    hooks.join(profileId, groupId);
+    const [year, month, day] = today().split("-").map(Number);
+    memberSince.set(`${groupId}:${profileId}`, { since: { year, month, day }, origin: "filled", changedBy: null });
+  };
+  /** As is_group_member() and is_group_leader(): a pending viewer is neither. */
+  const viewerIn = (groupId: string) => {
+    const mine = hooks.pending(hooks.me()) ? undefined : hooks.roster(groupId).find((m) => m.profileId === hooks.me());
+    return { member: !!mine, leader: !!mine?.leader };
   };
 
   return {
@@ -299,7 +338,52 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       if (membership.role === "leader" && leadersOf(groupId) === 1) return { ok: false, message: LAST_LEADER_MESSAGE };
       for (const label of labelsOf(groupId)) label.members = label.members.filter((id) => id !== membership.profileId);
       membershipIds.delete(`${groupId}:${membership.profileId}`);
+      memberSince.delete(`${groupId}:${membership.profileId}`);
       hooks.leave(membership.profileId, groupId);
+      return { ok: true };
+    },
+
+    async groupDates(_viewer, groupId) {
+      const { member, leader } = viewerIn(groupId);
+      const found: Record<string, MemberDates> = {};
+      if (!member) return found;
+      for (const { profileId } of hooks.roster(groupId)) {
+        if (hooks.hidden(profileId) || hooks.pending(profileId)) continue;
+        const held = memberSince.get(`${groupId}:${profileId}`);
+        found[profileId] = {
+          since: held?.since ?? null,
+          origin: leader ? (held?.origin ?? null) : null,
+          changedBy: leader ? (held?.changedBy ?? null) : null,
+          joined: leader && hooks.signsIn(profileId) ? DEMO_JOINED : null,
+        };
+      }
+      return found;
+    },
+
+    async ownMemberSince() {
+      const found: Record<string, MemberSince | null> = {};
+      if (hooks.pending(hooks.me())) return found;
+      for (const groupId of hooks.groupsOf(hooks.me())) {
+        found[groupId] = memberSince.get(`${groupId}:${hooks.me()}`)?.since ?? null;
+      }
+      return found;
+    },
+
+    async saveMemberSince(_viewer, groupId, profileId, date) {
+      const { member, leader } = viewerIn(groupId);
+      const own = profileId === hooks.me();
+      const inGroup = hooks.roster(groupId).some((m) => m.profileId === profileId);
+      if (!inGroup || !((own && member) || (leader && (own || !hooks.hidden(profileId))))) {
+        return { ok: false, message: "Couldn't save Member since. Try again." };
+      }
+      const errors = memberSinceErrors(memberSinceParts(date), today());
+      const message = Object.values(errors)[0];
+      if (message) return { ok: false, message, errors };
+      const key = `${groupId}:${profileId}`;
+      const held = memberSince.get(key);
+      // Saving what is already there is not an edit, as in member_since_save().
+      if (date === null ? !held || held.origin === "cleared" : sameMemberSince(held?.since ?? null, date)) return { ok: true };
+      memberSince.set(key, { since: date, origin: date ? "set" : "cleared", changedBy: hooks.me() });
       return { ok: true };
     },
   };

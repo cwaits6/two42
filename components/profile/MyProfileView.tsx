@@ -2,7 +2,7 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PhotoButton } from "@/components/ui/photo-viewer";
-import { ProfileForm } from "@/components/profile/ProfileForm";
+import { ProfileForm, type OwnMemberSince } from "@/components/profile/ProfileForm";
 import { DirectoryPreview } from "@/components/profile/DirectoryPreview";
 import { displayName, initials } from "@/lib/names";
 import { formatPhone } from "@/lib/sanitize";
@@ -13,12 +13,13 @@ interface MyProfileViewProps {
   profile: Profile;
   family: FamilyUnit | null;
   records?: ProfileRecords | null;
+  memberSince?: OwnMemberSince;
 }
 
 const eyebrow =
   "text-base font-bold uppercase tracking-wider text-muted-foreground";
 
-export function MyProfileView({ profile, family, records = null }: MyProfileViewProps) {
+export function MyProfileView({ profile, family, records = null, memberSince }: MyProfileViewProps) {
   const city = profile.city
     ? `${profile.city}${profile.state ? `, ${profile.state}` : ""}`
     : family?.city
@@ -85,6 +86,7 @@ export function MyProfileView({ profile, family, records = null }: MyProfileView
         family={family}
         isAdmin={false}
         records={records}
+        memberSince={memberSince}
       />
     </div>
   );

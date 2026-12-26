@@ -44,7 +44,13 @@ import type {
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { formatPhone } from "@/lib/sanitize";
 import { BulkLabelBar } from "@/components/directory/roster/BulkLabelBar";
-import { EditMemberDialog, type EditMemberChanges } from "@/components/directory/roster/EditMemberDialog";
+import {
+  EditMemberDialog,
+  type EditMemberChanges,
+  type EditMemberErrors,
+} from "@/components/directory/roster/EditMemberDialog";
+import { memberSinceStatus } from "@/lib/directory/memberSince";
+import { failureMessage } from "@/lib/errorCopy";
 import { InviteToTwo42Dialog } from "@/components/directory/roster/InviteToTwo42Dialog";
 import { inviteAfterAdd } from "@/components/directory/roster/addedNotice";
 import { LinkToAccountDialog } from "@/components/directory/roster/LinkToAccountDialog";
@@ -68,8 +74,21 @@ type Mode = "list" | "add" | "select" | "edit";
 const NO_LABELS: ReadonlySet<string> = new Set();
 
 function MembersTabInner() {
-  const { members, memberships, profileMap, familyMap, scope, currentUserId, orgName, reload, contactGroupId } =
-    useDirectory();
+  const {
+    members,
+    memberships,
+    profileMap,
+    familyMap,
+    scope,
+    currentUserId,
+    orgName,
+    reload,
+    contactGroupId,
+    groupDates,
+    groupDatesStatus,
+    reloadGroupDates,
+    todayDate,
+  } = useDirectory();
   const [query, setQuery] = useState("");
   const [gender, setGender] = useState<GenderFilter>("all");
   const [selectedProfile, setSelected] = useState<DirectoryProfile | null>(null);
@@ -228,7 +247,13 @@ function MembersTabInner() {
     return null;
   }
 
-  async function saveEdit(changes: EditMemberChanges): Promise<WithoutAccountErrors | null> {
+  function openEdit(member: DirectoryProfile) {
+    // Dates that could not be read are asked for again, so the form is not stuck without them.
+    if (groupDatesStatus === "failed") reloadGroupDates();
+    setEditing(member);
+  }
+
+  async function saveEdit(changes: EditMemberChanges): Promise<EditMemberErrors | null> {
     if (!editing) return null;
     const membership = roster.membershipByProfile.get(editing.id);
     if (!membership) return null;
@@ -238,6 +263,16 @@ function MembersTabInner() {
       detailsSaved.current = true;
     }
     const errors: string[] = [];
+    let sinceUnsaved = false;
+    if (changes.memberSince !== undefined) {
+      const saved = await roster.setMemberSince(editing.id, changes.memberSince);
+      if (saved.ok) reloadGroupDates();
+      else if (saved.errors) return { memberSince: saved.errors };
+      else {
+        sinceUnsaved = true;
+        errors.push(failureMessage("save Member since"));
+      }
+    }
     if (changes.role !== membership.role) {
       const error = await roster.setRole(membership.id, changes.role);
       if (error) errors.push(error);
@@ -255,7 +290,7 @@ function MembersTabInner() {
       // against what is actually applied.
       await roster.reload();
       toast.error(errors[0]);
-      return null;
+      return sinceUnsaved ? { memberSinceUnsaved: true } : null;
     }
     toast.success("Member updated.");
     closeEdit();
@@ -485,7 +520,7 @@ function MembersTabInner() {
                                   variant="ghost"
                                   size="icon"
                                   aria-label={`Edit ${name}`}
-                                  onClick={() => setEditing(m)}
+                                  onClick={() => openEdit(m)}
                                 >
                                   <Pencil aria-hidden="true" />
                                 </Button>
@@ -534,6 +569,7 @@ function MembersTabInner() {
                 viewerId={currentUserId}
                 family={selected.family_id ? (familyMap[selected.family_id] ?? null) : null}
                 groupId={contactGroupId}
+                dates={groupDates[selected.id]}
               />
             </>
           ) : null
@@ -581,6 +617,18 @@ function MembersTabInner() {
               ? () => {
                   setLinking(editing);
                   setEditing(null);
+                }
+              : undefined
+          }
+          memberSince={
+            isLeader && !editing.hidden
+              ? {
+                  value: groupDates[editing.id]?.since ?? null,
+                  status: memberSinceStatus(groupDates[editing.id], (id) =>
+                    profileMap[id] ? displayName(profileMap[id]) : null,
+                  ),
+                  today: todayDate,
+                  load: groupDatesStatus,
                 }
               : undefined
           }

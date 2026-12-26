@@ -13,6 +13,8 @@ import type {
   WithoutAccountErrors,
 } from "@/components/directory/roster/MemberWithoutAccountFields";
 import { addMemberWithoutAccount } from "@/components/directory/roster/withoutAccountClient";
+import { saveMemberSince, type MemberSinceSaved } from "@/components/directory/memberSinceSave";
+import type { MemberSince } from "@/lib/directory/memberSince";
 
 export interface RosterMembership {
   id: string;
@@ -64,6 +66,8 @@ export interface GroupRoster {
   removeMember: (membershipId: string) => Promise<string | null>;
   applyLabel: (membershipIds: string[], labelId: string) => Promise<string | null>;
   removeLabel: (membershipIds: string[], labelId: string) => Promise<string | null>;
+  /** Sets, changes or clears (null) a person's Member since in this group; only a leader's save is accepted. */
+  setMemberSince: (profileId: string, value: MemberSince | null) => Promise<MemberSinceSaved>;
 }
 
 const UNIQUE_VIOLATION = "23505";
@@ -380,6 +384,14 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
     [supabase, groupId, reload],
   );
 
+  const setMemberSince = useCallback(
+    async (profileId: string, value: MemberSince | null): Promise<MemberSinceSaved> => {
+      if (!groupId) return { ok: false, errors: null };
+      return saveMemberSince(supabase, groupId, profileId, value);
+    },
+    [supabase, groupId],
+  );
+
   return {
     memberships,
     membershipByProfile,
@@ -396,5 +408,6 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
     removeMember,
     applyLabel,
     removeLabel,
+    setMemberSince,
   };
 }

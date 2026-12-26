@@ -46,6 +46,20 @@ import { MonthSelect } from "@/components/profile/MonthSelect";
 import { CLAIMED_BIRTHDAY_KEPT, clearClaimedBirthday, removesBirthday } from "@/components/profile/claimedBirthday";
 import { DirectoryNotice } from "@/components/profile/DirectoryNotice";
 import { MoreDetails } from "@/components/profile/MoreDetails";
+import { MemberSinceFields } from "@/components/profile/MemberSinceFields";
+import { saveMemberSince } from "@/components/directory/memberSinceSave";
+import {
+  HIDDEN_OWN_HELP,
+  MEMBER_SINCE_LABEL,
+  memberSinceErrors,
+  memberSinceParts,
+  memberSinceValue,
+  ownHelp,
+  sameMemberSince,
+  type MemberSince,
+  type MemberSinceErrors,
+  type MemberSinceParts,
+} from "@/lib/directory/memberSince";
 import {
   moreDetailsDatabaseError,
   moreDetailsFromProfile,
@@ -110,7 +124,21 @@ interface ProfileFormProps {
    * related, since they can't say so themselves.
    */
   withoutAccount?: boolean;
+  /**
+   * The person's own Member since in each of their groups, and the church's
+   * calendar day ("YYYY-MM-DD"). Given only by My profile: the church admin and
+   * household forms leave it out, and so show no such field.
+   */
+  memberSince?: OwnMemberSince;
 }
+
+export interface OwnMemberSince {
+  today: string;
+  groups: { id: string; name: string; since: MemberSince | null }[];
+}
+
+const sincePrefix = (groupId: string) => `member_since_${groupId}_`;
+const sinceFieldId = (groupId: string, field: keyof MemberSinceParts) => `${sincePrefix(groupId)}${field}`;
 
 /** Form state — strings for all inputs (conversion happens on save) */
 interface FormState {
@@ -223,6 +251,7 @@ export function ProfileForm({
   onSaved,
   records = null,
   withoutAccount = false,
+  memberSince,
 }: ProfileFormProps) {
   const router = useRouter();
   const [state, setState] = useState<FormState>(initialState(profile));
@@ -262,6 +291,19 @@ export function ProfileForm({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [more, setMore] = useState<MoreDetailsState>(() => moreDetailsFromProfile(profile));
   const [moreErrors, setMoreErrors] = useState<MoreDetailsErrors>({});
+  const sinceGroups = memberSince?.groups ?? [];
+  const [sinceParts, setSinceParts] = useState<Record<string, MemberSinceParts>>(() =>
+    Object.fromEntries(sinceGroups.map((g) => [g.id, memberSinceParts(g.since)])),
+  );
+  // What the database holds, so a second save sends only what changed since the first.
+  const [savedSince, setSavedSince] = useState<Record<string, MemberSince | null>>(() =>
+    Object.fromEntries(sinceGroups.map((g) => [g.id, g.since])),
+  );
+  const [sinceErrors, setSinceErrors] = useState<Record<string, MemberSinceErrors>>({});
+  // A group joined while the form is open arrives with a refresh and has no draft yet: it starts from its own date.
+  const partsOf = (group: OwnMemberSince["groups"][number]) => sinceParts[group.id] ?? memberSinceParts(group.since);
+  const savedOf = (group: OwnMemberSince["groups"][number]) =>
+    group.id in savedSince ? savedSince[group.id] : group.since;
   // An object, so a second submit with the same first error still refocuses.
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -493,8 +535,22 @@ export function ProfileForm({
     const moreResult = someoneElse ? null : moreDetailsUpdates(more);
     setMoreErrors(moreResult?.errors ?? {});
 
+    const sinceFound: Record<string, MemberSinceErrors> = {};
+    let sinceInvalid: string | undefined;
+    for (const group of sinceGroups) {
+      const groupErrors = memberSinceErrors(partsOf(group), memberSince!.today);
+      const field = (Object.keys(groupErrors) as (keyof MemberSinceParts)[])[0];
+      if (!field) continue;
+      sinceFound[group.id] = groupErrors;
+      sinceInvalid ??= sinceFieldId(group.id, field);
+    }
+    setSinceErrors(sinceFound);
+    const sinceChanges = sinceGroups
+      .map((group) => ({ groupId: group.id, value: memberSinceValue(partsOf(group)), saved: savedOf(group) }))
+      .filter((change) => !sameMemberSince(change.value, change.saved));
+
     setErrors(found);
-    const firstInvalid = Object.keys(found)[0] ?? Object.keys(moreResult?.errors ?? {})[0];
+    const firstInvalid = Object.keys(found)[0] ?? Object.keys(moreResult?.errors ?? {})[0] ?? sinceInvalid;
     if (firstInvalid) {
       setSaving(false);
       setFocusTarget({
@@ -569,6 +625,19 @@ export function ProfileForm({
             })
           : null;
 
+      // Each date is its own write, after the details: a refused detail leaves the dates as they were.
+      let sinceRefused: { groupId: string; errors: MemberSinceErrors | null } | null = null;
+      if (!error && saved.length > 0 && !placing?.error) {
+        for (const change of sinceChanges) {
+          const result = await saveMemberSince(supabase, change.groupId, profile.id, change.value);
+          if (!result.ok) {
+            sinceRefused = { groupId: change.groupId, errors: result.errors };
+            break;
+          }
+          setSavedSince((current) => ({ ...current, [change.groupId]: change.value }));
+        }
+      }
+
       setSaving(false);
 
       if (error?.code === EMAIL_IN_USE) {
@@ -591,6 +660,18 @@ export function ProfileForm({
       if (placing?.error) {
         logError("Failed to put the member in the household", placing.error);
         toast.error(failureMessage("save the profile"));
+        return;
+      }
+
+      if (sinceRefused) {
+        const { groupId, errors: refusedErrors } = sinceRefused;
+        const field = refusedErrors ? (Object.keys(refusedErrors) as (keyof MemberSinceParts)[])[0] : undefined;
+        if (refusedErrors && field) {
+          setSinceErrors({ [groupId]: refusedErrors });
+          setFocusTarget({ id: sinceFieldId(groupId, field) });
+        } else {
+          toast.error(failureMessage("save Member since"));
+        }
         return;
       }
 
@@ -1176,6 +1257,32 @@ export function ProfileForm({
               <Separator />
             </>
           )}
+
+          {sinceGroups.map((group) => (
+            <div key={group.id} className="space-y-4">
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-base font-medium">
+                  {MEMBER_SINCE_LABEL}
+                  {sinceGroups.length > 1 && (
+                    <span className="block font-normal text-muted-foreground">{group.name}</span>
+                  )}
+                </legend>
+                <MemberSinceFields
+                  idPrefix={sincePrefix(group.id)}
+                  parts={partsOf(group)}
+                  errors={sinceErrors[group.id] ?? {}}
+                  onChange={(next) => {
+                    setSinceParts((current) => ({ ...current, [group.id]: next }));
+                    setSinceErrors((current) => ({ ...current, [group.id]: {} }));
+                  }}
+                />
+                <p className="text-base text-muted-foreground">
+                  {state.is_unlisted ? HIDDEN_OWN_HELP : ownHelp(group.name)}
+                </p>
+              </fieldset>
+              <Separator />
+            </div>
+          ))}
 
           {/* Directory listing */}
           <div className="space-y-1">

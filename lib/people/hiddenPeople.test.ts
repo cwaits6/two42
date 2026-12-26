@@ -31,7 +31,7 @@ describe("filling in hidden people", () => {
   });
 
   it("makes a directory row with a name and a photo and nothing else", () => {
-    const { id, first_name, last_name, avatar_url, hidden, has_login, role, relationship, groups, created_at, ...rest } =
+    const { id, first_name, last_name, avatar_url, hidden, has_login, role, relationship, groups, ...rest } =
       hiddenDirectoryRow(hana);
     expect({ id, first_name, last_name, avatar_url, hidden, has_login }).toEqual({
       id: "h1",
@@ -41,7 +41,7 @@ describe("filling in hidden people", () => {
       hidden: true,
       has_login: true,
     });
-    expect({ role, relationship, groups, created_at }).toEqual({ role: "member", relationship: "primary", groups: [], created_at: "" });
+    expect({ role, relationship, groups }).toEqual({ role: "member", relationship: "primary", groups: [] });
     expect(Object.values(rest).every((value) => value === null)).toBe(true);
   });
 });

@@ -49,6 +49,13 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-4-filtered
 - tapOn: "Henry Mockingham.*"
+# The directory shows one group, so the entry shows when he started coming to it; only a leader sees Joined two42.
+- scrollUntilVisible:
+    element: "Member since Sep 2015"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertNotVisible: "Joined two42.*"
 - scrollUntilVisible:
     element:
       id: "save-contact"
@@ -98,6 +105,7 @@ appId: app.two42.mobile
     timeout: 30000
 - assertVisible: "Ruth Fixtureton"
 - assertNotVisible: "No contact details shared\\."
+- assertNotVisible: "Member since.*"
 - assertNotVisible:
     id: "save-contact"
 - assertNotVisible:
@@ -210,6 +218,16 @@ appId: app.two42.mobile
     visibilityPercentage: 100
     centerElement: true
 - takeScreenshot: ${SHOT}-9b-more-details-adds
+# Member since, once for each of his groups.
+- scrollUntilVisible:
+    element:
+      id: "member-since-c0000000-0000-0000-0000-00000000000a-year"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "When you started coming to Group A, even if that was before two42.*"
+- takeScreenshot: ${SHOT}-9b1-member-since
 - scrollUntilVisible:
     element: "People in your groups still see your name and photo.*"
     direction: DOWN

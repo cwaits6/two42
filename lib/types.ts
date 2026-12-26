@@ -52,7 +52,6 @@ export interface Profile {
   setup_completed: boolean;
   approved_at: string | null;
   approved_by: string | null;
-  created_at: string;
   updated_at: string;
 }
 
@@ -106,7 +105,6 @@ export interface DirectoryProfile {
   occupation: string | null;
   employer: string | null;
   groups: GroupChip[];
-  created_at: string;
   suffix: string | null;
   gender: Gender | null;
   /** False for a member a leader added who cannot sign in. Absent means true. */
