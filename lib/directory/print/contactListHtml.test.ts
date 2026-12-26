@@ -9,9 +9,15 @@ const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
 function render(
   people: ListedPerson[],
   households: ListedHousehold[] = [],
-  { withPhotos = true, photos = {} as Record<string, string>, counts = [] as [string, number][], groups = ["Young Couples", "Group B"] } = {},
+  {
+    withPhotos = true,
+    photos = {} as Record<string, string>,
+    counts = [] as [string, number][],
+    groups = ["Young Couples", "Group B"],
+    churchName = "Grace Fellowship",
+  } = {},
 ) {
-  const list = buildContactList({ people, households, counts: new Map(counts), groups, churchName: "Grace Fellowship", printedOn: "December 26, 2026" });
+  const list = buildContactList({ people, households, counts: new Map(counts), groups, churchName, printedOn: "December 26, 2026" });
   return contactListHtml(list, contactListPages(list, { withPhotos, photos }), { withPhotos, photos });
 }
 
@@ -60,10 +66,20 @@ describe("contactListHtml", () => {
       address_line1: "<b>12</b> Elm",
       city: "Springfield",
     });
-    const { document } = render([eve], [], { groups: [`<i>Group</i> & "Co"`] });
-    expect(document).not.toMatch(/<script|<img src=x|<b>|<i>/);
+    const kid = listedPerson("p7", "<u>Kit</u>", "<em>Vale</em>", { family_id: "f9", relationship: "primary" });
+    const vales = listedHousehold("f9", "<h1>Vale</h1> & Co", {
+      members: [{ id: "p7", relationship: "primary" }],
+      family_members_list: [unclaimed("fm9", "<img src=x onerror=alert(1)>", "<b>X</b>")],
+    });
+    const { document } = render([eve, kid], [vales], { groups: [`<i>Group</i> & "Co"`], churchName: `<s>Grace</s> & "Hope"` });
+    expect(document).not.toMatch(/<script|<img src=x|<b>|<i>|<u>|<em>|<h1>|<s>/);
     expect(document).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; O&#39;Neil &amp; &quot;Sons&quot;");
     expect(document).toContain("&lt;i&gt;Group&lt;/i&gt; &amp; &quot;Co&quot;");
+    expect(document).toContain("&lt;img src=x onerror=alert(1)&gt; &lt;b&gt;X&lt;/b&gt;");
+    expect(document).toContain("&lt;h1&gt;Vale&lt;/h1&gt; &amp; Co");
+    expect(document).toContain(`<p class="cl-church">&lt;s&gt;Grace&lt;/s&gt; &amp; &quot;Hope&quot;</p>`);
+    // Initials come from the names a person typed.
+    expect(document).toMatch(/<span class="cl-avatar">[^<]*&lt;[^<]*<\/span>/);
     expect(escapeHtml(`<&>"'`)).toBe("&lt;&amp;&gt;&quot;&#39;");
   });
 

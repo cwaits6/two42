@@ -30,19 +30,38 @@ export const LAYOUT = {
   fontSize: 9.5,
 } as const;
 
+/** The space above the text of a row drawn beside a person's own photo, so one line sits level with the photo. */
+export const OWN_PHOTO_ROW_PAD = (LAYOUT.photoRow - LAYOUT.line) / 2 - 1;
+
 const CONTENT_WIDTH = LAYOUT.pageWidth - 2 * LAYOUT.margin;
 // Wider than the average letter in the list's font, so a counted line is never shorter than a drawn one.
 const CHAR_WIDTH = LAYOUT.fontSize * 0.62;
 
-const linesFor = (text: string | null, width: number) =>
-  text ? Math.max(1, Math.ceil(text.length / Math.floor(width / CHAR_WIDTH))) : 0;
+/** The lines a text takes at this width, wrapped between words as the page wraps it. */
+function linesFor(text: string | null, width: number): number {
+  if (!text) return 0;
+  const room = Math.max(1, Math.floor(width / CHAR_WIDTH));
+  let lines = 1;
+  let column = 0;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (column > 0 && column + 1 + word.length > room) {
+      lines += 1;
+      column = 0;
+    }
+    // A word wider than the line is broken wherever the line ends.
+    lines += Math.ceil(word.length / room) - 1;
+    column = (column > 0 ? column + 1 : 0) + (word.length > room ? word.length % room || room : word.length);
+  }
+  return lines;
+}
 
 /** The header's lines: the church, the groups, the date. */
 export function headerLines(list: ContactList): string[] {
   return [list.churchName, list.groups.join(", "), `Printed ${list.printedOn}`].filter(Boolean);
 }
 
-function headerHeight(list: ContactList): number {
+/** The header's height with its line of column names, as contactListHtml.ts draws it. */
+export function headerHeight(list: ContactList): number {
   const lines = headerLines(list).reduce((sum, line) => sum + linesFor(line, CONTENT_WIDTH), 0);
   // The column names sit on one more line under the header.
   return lines * LAYOUT.headerLine + LAYOUT.headerGap + LAYOUT.line;
@@ -67,7 +86,7 @@ export function entryHeight(entry: ContactListEntry, withPhotos: boolean, photos
   let height: number = LAYOUT.titleLine;
   for (const person of entry.people) {
     const lines = Math.max(1, linesFor(person.name, LAYOUT.nameWidth), linesFor(person.email, emailWidth));
-    height += Math.max(lines * LAYOUT.line, ownPhotos ? LAYOUT.photoRow : 0);
+    height += ownPhotos ? Math.max(LAYOUT.photoRow, OWN_PHOTO_ROW_PAD + lines * LAYOUT.line) : lines * LAYOUT.line;
   }
   height += linesFor(entry.alsoListed.join(", "), textWidth) * LAYOUT.line;
   for (const detail of [entry.homePhone, entry.address, entry.anniversary]) {
@@ -77,26 +96,63 @@ export function entryHeight(entry: ContactListEntry, withPhotos: boolean, photos
   return height + LAYOUT.entryGap;
 }
 
+/** The room under the header and above the footer for a page's entries. */
+export function pageRoom(list: ContactList): number {
+  return LAYOUT.pageHeight - 2 * LAYOUT.margin - headerHeight(list) - LAYOUT.footer;
+}
+
 /**
- * Whole entries on each page, in order, so a page break never splits a household. An entry taller
- * than a page gets a page of its own. An empty list has no pages. `photos` are the ones that loaded: a
- * household whose photo did not is drawn, and counted, with each person's own.
+ * An entry too tall for one page, as parts that each fit: the title repeats on every part, the break
+ * falls between people, and the household's own lines close the last part. Nothing is left off.
+ */
+function splitEntry(entry: ContactListEntry, room: number, withPhotos: boolean, photos: LoadedPhotos): ContactListEntry[] {
+  const empty: ContactListEntry = { ...entry, people: [], alsoListed: [], homePhone: null, address: null, anniversary: null };
+  const steps: ((part: ContactListEntry) => ContactListEntry)[] = [
+    ...entry.people.map((person) => (part: ContactListEntry) => ({ ...part, people: [...part.people, person] })),
+    ...entry.alsoListed.map((name) => (part: ContactListEntry) => ({ ...part, alsoListed: [...part.alsoListed, name] })),
+    (part) => ({ ...part, homePhone: entry.homePhone, address: entry.address, anniversary: entry.anniversary }),
+  ];
+  const parts: ContactListEntry[] = [];
+  let part = empty;
+  let filled = false;
+  for (const step of steps) {
+    const next = step(part);
+    if (filled && entryHeight(next, withPhotos, photos) > room) {
+      parts.push(part);
+      part = step(empty);
+    } else {
+      part = next;
+    }
+    filled = true;
+  }
+  parts.push(part);
+  return parts;
+}
+
+/**
+ * Whole entries on each page, in order, so a page break never splits a household. The one entry
+ * that is split is a household taller than a page: it starts a page and carries on over the next,
+ * so every person on it still prints. An empty list has no pages. `photos` are the ones that
+ * loaded: a household whose photo did not is drawn, and counted, with each person's own.
  */
 export function contactListPages(
   list: ContactList,
   { withPhotos, photos = {} }: { withPhotos: boolean; photos?: LoadedPhotos },
 ): ContactListPage[] {
-  const room = LAYOUT.pageHeight - 2 * LAYOUT.margin - headerHeight(list) - LAYOUT.footer;
+  const room = pageRoom(list);
   const pages: ContactListEntry[][] = [];
   let used = 0;
   for (const entry of list.entries) {
-    const height = entryHeight(entry, withPhotos, photos);
-    if (pages.length === 0 || used + height > room) {
-      pages.push([]);
-      used = 0;
+    const whole = entryHeight(entry, withPhotos, photos) <= room;
+    for (const part of whole ? [entry] : splitEntry(entry, room, withPhotos, photos)) {
+      const height = entryHeight(part, withPhotos, photos);
+      if (pages.length === 0 || used + height > room) {
+        pages.push([]);
+        used = 0;
+      }
+      pages[pages.length - 1].push(part);
+      used += height;
     }
-    pages[pages.length - 1].push(entry);
-    used += height;
   }
   return pages.map((entries, i) => ({ number: i + 1, of: pages.length, entries }));
 }

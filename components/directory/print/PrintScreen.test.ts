@@ -58,6 +58,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
 
@@ -159,5 +160,68 @@ describe("PrintScreen", () => {
       "Couldn't make the contact list. Check your connection and try again.",
     );
     expect(prints).toBe(0);
+  });
+
+  describe("with photos", () => {
+    const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
+    const withPhoto = (id: string, name: string, initials: string, photo: string) => ({
+      ...entry,
+      id,
+      title: name,
+      people: [{ ...entry.people[0], id, name, initials, photo }],
+    });
+    let drawn: { link: string; width: number; height: number }[];
+
+    /** A browser image that loads, or errors when its link says so, and a canvas that answers a JPEG. */
+    beforeEach(() => {
+      drawn = [];
+      class FakeImage {
+        crossOrigin = "";
+        naturalWidth = 640;
+        naturalHeight = 480;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        link = "";
+        set src(link: string) {
+          this.link = link;
+          setTimeout(() => (link.includes("broken") ? this.onerror?.() : this.onload?.()), 0);
+        }
+      }
+      vi.stubGlobal("Image", FakeImage);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+        const { width, height } = this;
+        return { drawImage: (image: FakeImage) => drawn.push({ link: image.link, width, height }) };
+      } as unknown as HTMLCanvasElement["getContext"]);
+      vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(JPEG);
+    });
+
+    it("prints each photo as the small JPEG made on this device", async () => {
+      reply = listReply([withPhoto("p1", "Ada Barnes", "AB", "https://photos.example/ada")]);
+      await act(async () => printButton().click());
+      await settle();
+      await settle();
+      expect(requests).toEqual([`/api/groups/${GROUP}/contact-list?groups=${GROUP}`]);
+      expect(drawn).toEqual([{ link: "https://photos.example/ada", width: 160, height: 120 }]);
+      const avatar = document.querySelector("body > .print-root img.cl-avatar");
+      expect(avatar?.getAttribute("src")).toBe(JPEG);
+      expect(document.querySelector(".print-root")?.innerHTML).not.toContain("photos.example");
+      expect(prints).toBe(1);
+    });
+
+    it("prints initials for a photo that does not load, and still opens the dialog once", async () => {
+      reply = listReply([
+        withPhoto("p1", "Ada Barnes", "AB", "https://photos.example/broken"),
+        withPhoto("p2", "Cy Dale", "CD", "https://photos.example/cy"),
+      ]);
+      await act(async () => printButton().click());
+      await settle();
+      await settle();
+      const printed = document.querySelector("body > .print-root")!;
+      expect(printed.querySelectorAll("img")).toHaveLength(1);
+      expect(Array.from(printed.querySelectorAll("span.cl-avatar")).map((a) => a.textContent)).toEqual(["AB"]);
+      expect(printed.textContent).toContain("Ada Barnes");
+      expect(prints).toBe(1);
+      expect(message()).toBe("");
+    });
   });
 });

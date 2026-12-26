@@ -2,7 +2,7 @@
 // The contact list's pages as one HTML document: the web prints it in the browser and the phone
 // app makes its PDF from it. Pure, and copied to mobile/src/shared/contactListHtml.ts.
 import type { ContactList, ContactListEntry, ContactListPerson } from "./contactList";
-import { LAYOUT, embeddedPhoto, headerLines, type ContactListPage, type LoadedPhotos } from "./contactListPages";
+import { LAYOUT, OWN_PHOTO_ROW_PAD, embeddedPhoto, headerLines, type ContactListPage, type LoadedPhotos } from "./contactListPages";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
@@ -28,7 +28,7 @@ export const CONTACT_LIST_CSS = `
 .cl-shared .cl-body { min-height: ${L.householdPhoto}pt; }
 .cl-household { position: absolute; left: 0; top: 2pt; width: ${L.householdPhoto - 4}pt; height: ${L.householdPhoto - 4}pt; object-fit: cover; border: 0.5pt solid black; border-radius: 4pt; }
 .cl-person { position: relative; display: flex; align-items: flex-start; }
-.cl-own .cl-person { min-height: ${L.photoRow}pt; padding-top: ${(L.photoRow - L.line) / 2 - 1}pt; }
+.cl-own .cl-person { min-height: ${L.photoRow}pt; padding-top: ${OWN_PHOTO_ROW_PAD}pt; }
 .cl-avatar { position: absolute; left: -${L.photoColumn - 22}pt; top: 2pt; width: ${L.photoRow - 4}pt; height: ${L.photoRow - 4}pt; border: 0.5pt solid black; border-radius: 50%; object-fit: cover; text-align: center; line-height: ${L.photoRow - 5}pt; font-weight: 700; }
 .cl-name { flex: none; width: ${L.nameWidth}pt; padding-right: 6pt; font-weight: 600; overflow-wrap: anywhere; }
 .cl-phone { flex: none; width: ${L.phoneWidth}pt; white-space: nowrap; }
