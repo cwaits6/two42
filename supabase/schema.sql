@@ -3785,6 +3785,185 @@ COMMENT ON FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after" t
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_contact_follow_hosts"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row jsonb := to_jsonb(case when tg_op = 'DELETE' or tg_table_name <> 'events' then old else new end);
+  _org uuid := (_row ->> 'org_id')::uuid;
+begin
+  -- Shared, so these changes don't wait on each other, only on a contact being set: once that
+  -- commits, the updates below see it and can clear it.
+  perform pg_advisory_xact_lock_shared(hashtextextended('event_contact:' || _org::text, 0));
+  case tg_table_name
+    when 'events' then
+      update public.events e set contact_profile_id = null
+      where e.id = (_row ->> 'id')::uuid and e.org_id = _org
+        and e.contact_profile_id is not null
+        and not public.event_contact_is_host(e.id, e.contact_profile_id);
+    when 'event_hosts' then
+      update public.events e set contact_profile_id = null
+      where e.id = (_row ->> 'event_id')::uuid and e.org_id = _org
+        and e.contact_profile_id = (_row ->> 'profile_id')::uuid
+        and not public.event_contact_is_host(e.id, e.contact_profile_id);
+    when 'profiles' then
+      update public.events e set contact_profile_id = null
+      where e.org_id = _org
+        and e.contact_profile_id = (_row ->> 'id')::uuid
+        and not public.event_contact_is_host(e.id, e.contact_profile_id);
+    when 'team_permissions' then
+      -- The row names no person, so it may change every contact in the group.
+      update public.events e set contact_profile_id = null
+      where e.org_id = _org and e.group_id = (_row ->> 'group_id')::uuid
+        and e.contact_profile_id is not null
+        and not public.event_contact_is_host(e.id, e.contact_profile_id);
+    else
+      -- group_members, group_member_permissions and team_members.
+      update public.events e set contact_profile_id = null
+      where e.org_id = _org
+        and e.contact_profile_id = (_row ->> 'profile_id')::uuid
+        and not public.event_contact_is_host(e.id, e.contact_profile_id);
+  end case;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_contact_follow_hosts"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_contact_follow_hosts"() IS 'Trigger on event_hosts, group_members, group_member_permissions, team_members, team_permissions, profiles and events: clears an event''s contact on the day once that person is no longer one of its hosts, has left its group or is pending. Tells nobody. SECURITY DEFINER because the change is made by someone who may not edit the event. Tenant anchor: the changed row''s own org_id, on every events row it writes.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_contact_is_host"("_event_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.event_chat_host(_event_id, _profile_id)
+    and exists (
+      select 1
+      from public.events e
+      join public.profiles p on p.id = _profile_id and p.org_id = e.org_id
+      where e.id = _event_id and p.role <> 'pending'
+    );
+$$;
+
+
+ALTER FUNCTION "public"."event_contact_is_host"("_event_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_contact_is_host"("_event_id" "uuid", "_profile_id" "uuid") IS 'Internal: whether this person can be the event''s contact on the day: a host of the event who is in its group and not pending. _event_id is the event''s own row. Tenant anchor: the events row''s own org_id, which the person must share.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_contact_phone"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "text"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select d.phone_mobile
+  from public.profiles_directory d
+  where d.id = public.event_contact_reader(_event_id, _occurrence_date);
+$$;
+
+
+ALTER FUNCTION "public"."event_contact_phone"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_contact_phone"("_event_id" "uuid", "_occurrence_date" "date") IS 'The mobile number of an event''s contact on the day, for one date; null whenever the rule does not hold. event_contact_reader() decides the day, the answer and the group. The number is then read from the directory as the caller, so a contact the caller cannot see there, or who is not listed, gives null. The only way the apps read this number for an event.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_contact_reader"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "uuid"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.app_current_org_id();
+  _root public.events;
+  _zone text;
+  _state text;
+  _starts timestamptz;
+  _ends timestamptz;
+  _date_row public.events;
+  _today date;
+  _answer public.rsvps;
+begin
+  if _me is null or _org is null or _occurrence_date is null then
+    return null;
+  end if;
+  perform 1 from public.profiles p where p.id = _me and p.org_id = _org and p.role <> 'pending';
+  if not found then
+    return null;
+  end if;
+
+  select r.* into _root
+  from public.events e
+  join public.events r on r.id = coalesce(e.series_id, e.id) and r.org_id = e.org_id
+  where e.id = _event_id and e.org_id = _org;
+  if not found or _root.contact_profile_id is null
+     or not public.event_contact_is_host(_root.id, _root.contact_profile_id) then
+    return null;
+  end if;
+
+  select o.timezone into _zone from public.organizations o where o.id = _org;
+  select s.state, s.starts_at into _state, _starts
+  from public.event_date_state(_root.id, _occurrence_date) s;
+  if _state is distinct from 'on' then
+    return null;
+  end if;
+
+  -- The date's own row, when it was saved on its own.
+  select d.* into _date_row
+  from public.events d
+  where d.id = (select s.exception_id from public.event_date_state(_root.id, _occurrence_date) s)
+    and d.org_id = _org;
+  _ends := case
+    when _date_row.id is not null then _date_row.end_time
+    else _starts + (_root.end_time - _root.start_time)
+  end;
+  _today := (pg_catalog.now() at time zone _zone)::date;
+  if _today < (_starts at time zone _zone)::date
+     or _today > (coalesce(_ends, _starts) at time zone _zone)::date then
+    return null;
+  end if;
+
+  if not coalesce(_date_row.is_rsvp_enabled, _root.is_rsvp_enabled) then
+    -- Earlier answers are not read while the event asks for none.
+    return case when public.is_group_member(_root.group_id) then _root.contact_profile_id end;
+  end if;
+
+  select r.* into _answer
+  from public.rsvps r
+  where r.event_id = _root.id and r.org_id = _org
+    and r.user_id = _me and r.occurrence_date = _occurrence_date;
+  if found then
+    return case
+      when _answer.status = 'maybe' or (_answer.status = 'yes' and _answer.waiting_order is null)
+        then _root.contact_profile_id
+    end;
+  end if;
+
+  -- With a limit, only a date's own row says whether a person has a spot.
+  if _root.recurrence_frequency is not null and _root.spot_limit is null and exists (
+    select 1 from public.event_series_answers a
+    where a.event_id = _root.id and a.org_id = _org and a.profile_id = _me and a.status = 'yes') then
+    return _root.contact_profile_id;
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_contact_reader"("_event_id" "uuid", "_occurrence_date" "date") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_contact_reader"("_event_id" "uuid", "_occurrence_date" "date") IS 'The event''s contact on the day, only to a caller who may read that person''s phone number for this date, else null. All of: the caller is not pending; the date is on, not cancelled; today, in the church''s time zone, is a calendar day from the day the date starts to the day it ends; and the caller''s answer for the date is Going with a spot or Maybe, whoever in the household gave it, or the event asks for no RSVPs and the caller is in its group. Says nothing of the directory: event_contact_phone() adds that. Caller and org resolved from auth.uid() only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") RETURNS TABLE("org_id" "uuid", "group_id" "uuid", "edited_id" "uuid", "title" "text", "spot_limit" integer, "asks_others" boolean, "reply_by" timestamp with time zone, "rsvps_on" boolean, "is_held" boolean, "starts_at" timestamp with time zone)
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -4390,6 +4569,52 @@ ALTER FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurren
 
 
 COMMENT ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") IS 'Adults, kids and others coming to one date of an event, for anyone who can see it, and the kids who need childcare for someone who can manage it, else null. SECURITY DEFINER because row security hides each household''s counts from the group; it returns the sums only. Tenant anchor: the events row, whose org must equal app_request_org_id() and whose group the caller must be an active member of. No row when either fails, when the event does not ask for head counts, or for a date edited on its own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."event_host_choices"("_group_id" "uuid", "_event_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("id" "uuid", "first_name" "text", "last_name" "text", "preferred_name" "text", "suffix" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select p.id, p.first_name, p.last_name, p.preferred_name, p.suffix
+  from public.groups g
+  join public.group_members gm on gm.group_id = g.id and gm.org_id = g.org_id
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  left join public.events e
+    on e.id = _event_id and e.org_id = g.org_id and e.group_id = g.id and e.series_id is null
+  where g.id = _group_id
+    and g.org_id = public.app_current_org_id()
+    and p.role <> 'pending'
+    and case
+      when _event_id is null then public.has_group_permission(g.id, 'calendar')
+      else e.id is not null and public.can_manage_event(e.id)
+    end
+    and (
+      gm.role = 'leader'
+      or e.created_by = p.id
+      -- A new event's maker is whoever adds it.
+      or (_event_id is null and p.id = auth.uid())
+      or exists (
+        select 1 from public.event_hosts h
+        where h.event_id = e.id and h.org_id = g.org_id and h.profile_id = p.id)
+      or exists (
+        select 1 from public.group_member_permissions a
+        where a.group_id = g.id and a.org_id = g.org_id and a.profile_id = p.id
+          and a.permission = 'calendar')
+      or exists (
+        select 1
+        from public.team_permissions tp
+        join public.team_members tm on tm.team_id = tp.team_id and tm.org_id = tp.org_id
+        where tp.group_id = g.id and tp.org_id = g.org_id and tp.permission = 'calendar'
+          and tm.profile_id = p.id)
+    );
+$$;
+
+
+ALTER FUNCTION "public"."event_host_choices"("_group_id" "uuid", "_event_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_host_choices"("_group_id" "uuid", "_event_id" "uuid") IS 'Who a host can choose as an event''s contact on the day: the group''s leaders, everyone with Manage calendar of their own or through a team, whoever made the event and its co-hosts, none of them pending. The person who made it is listed whether or not they show as a host. Names only, people hidden from the directory included. For a host of the event, or with no event for someone who can add one to the group; no rows for anyone else. Caller and org resolved from auth.uid() only.';
 
 
 
@@ -7990,6 +8215,28 @@ ALTER FUNCTION "public"."events_cancelled_dates_follow"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."events_cancelled_dates_follow"() IS 'After an edit of every date, gives the coming dates that are cancelled and were never edited on their own the event''s new details, on their own days. SECURITY DEFINER because those rows refuse a client''s edit. The org is the events row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."events_contact_must_host"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- Waits out any change to who hosts that is still open, so the check below sees it.
+  perform pg_advisory_xact_lock(hashtextextended('event_contact:' || new.org_id::text, 0));
+  if not public.event_contact_is_host(new.id, new.contact_profile_id) then
+    raise exception 'the contact on the day must be one of the event''s hosts' using errcode = '23514';
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."events_contact_must_host"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."events_contact_must_host"() IS 'Trigger on events: refuses a contact on the day who is not a host of the event, whoever writes. SECURITY DEFINER so it reads the hosts whoever writes; it writes nothing. Tenant anchor: the changed events row''s own org_id.';
 
 
 
@@ -11771,6 +12018,12 @@ begin
     and e.created_by is distinct from _account
   on conflict on constraint event_hosts_pkey do nothing;
 
+  -- After the co-host rows, which make the account a host. Where it is not one,
+  -- the event is left with no contact, as the delete below would leave it.
+  update public.events e
+     set contact_profile_id = case when public.event_contact_is_host(e.id, _account) then _account end
+   where e.org_id = _org and e.contact_profile_id = _member;
+
   insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
   select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
   from public.class_teachers t
@@ -11823,7 +12076,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, with the member''s Member since in each group the account was not already in, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, with the member''s Member since in each group the account was not already in, and the member without an account is deleted. An event whose contact on the day was the member keeps the account as its contact where the account is one of its hosts. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
@@ -21361,9 +21614,14 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "series_added_date" "date",
     "series_step" integer,
     "show_maker_as_host" boolean DEFAULT true NOT NULL,
+    "parking" "text",
+    "entrance" "text",
+    "accessibility" "text",
+    "contact_profile_id" "uuid",
     CONSTRAINT "events_cancel_marks_need_cancel" CHECK ((("date_cancelled_at" IS NOT NULL) OR (NOT ("cancel_placeholder" OR "cancel_hidden")))),
     CONSTRAINT "events_cancel_shown_until_needs_cancel" CHECK ((("event_cancelled_at" IS NOT NULL) OR ("event_cancel_shown_until" IS NULL))),
     CONSTRAINT "events_date_cancelled_is_cancelled" CHECK ((("date_cancelled_at" IS NULL) OR "is_cancelled")),
+    CONSTRAINT "events_getting_there_on_root" CHECK ((("series_id" IS NULL) OR ("num_nonnulls"("parking", "entrance", "accessibility", "contact_profile_id") = 0))),
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
     CONSTRAINT "events_meeting_lead_minutes_check" CHECK ((("meeting_lead_minutes" >= 0) AND ("meeting_lead_minutes" <= 1440))),
     CONSTRAINT "events_others_limit_check" CHECK ((("others_limit" >= 1) AND ("others_limit" <= 9))),
@@ -21477,6 +21735,22 @@ COMMENT ON COLUMN "public"."events"."series_step" IS 'For a date with its own ro
 
 
 COMMENT ON COLUMN "public"."events"."show_maker_as_host" IS 'Whether "Hosted by" names the person who made the event. Read from the event''s own row, never from the row of one date. Only the person who made the event changes it. It changes what the screens show and nothing about who can manage the event.';
+
+
+
+COMMENT ON COLUMN "public"."events"."parking" IS 'Where to park, as a host wrote it. On the event''s own row only, so every date of a repeating event shows it.';
+
+
+
+COMMENT ON COLUMN "public"."events"."entrance" IS 'Which door to use, as a host wrote it. On the event''s own row only.';
+
+
+
+COMMENT ON COLUMN "public"."events"."accessibility" IS 'What a host wrote about getting in and around. On the event''s own row only.';
+
+
+
+COMMENT ON COLUMN "public"."events"."contact_profile_id" IS 'The host to reach on the day of the event. On the event''s own row only. Always one of the event''s hosts: a write naming anyone else is refused, and the column is cleared when the person stops being one. Their phone number is read only through event_contact_phone().';
 
 
 
@@ -25474,6 +25748,10 @@ CREATE INDEX "events_calendar_id_idx" ON "public"."events" USING "btree" ("calen
 
 
 
+CREATE INDEX "events_contact_idx" ON "public"."events" USING "btree" ("contact_profile_id", "org_id") WHERE ("contact_profile_id" IS NOT NULL);
+
+
+
 CREATE INDEX "events_date_cancelled_idx" ON "public"."events" USING "btree" ("group_id", "org_id", "start_time") WHERE ("date_cancelled_at" IS NOT NULL);
 
 
@@ -26355,6 +26633,10 @@ CREATE OR REPLACE TRIGGER "event_answer_tells_gone" AFTER DELETE ON "public"."ev
 
 
 
+CREATE OR REPLACE TRIGGER "event_hosts_clear_event_contact" AFTER DELETE ON "public"."event_hosts" FOR EACH ROW EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
+
+
+
 CREATE OR REPLACE TRIGGER "event_hosts_tell_event_chat" AFTER INSERT OR DELETE ON "public"."event_hosts" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
 
 
@@ -26416,6 +26698,14 @@ CREATE OR REPLACE TRIGGER "events_chat_on_insert" AFTER INSERT ON "public"."even
 
 
 CREATE OR REPLACE TRIGGER "events_chat_on_update" AFTER UPDATE ON "public"."events" FOR EACH ROW WHEN ((((((("old"."chat_enabled" IS DISTINCT FROM "new"."chat_enabled") OR ("old"."start_time" IS DISTINCT FROM "new"."start_time")) OR ("old"."created_by" IS DISTINCT FROM "new"."created_by")) OR ("old"."group_id" IS DISTINCT FROM "new"."group_id")) OR ("old"."series_id" IS DISTINCT FROM "new"."series_id")) OR ("old"."recurrence_frequency" IS DISTINCT FROM "new"."recurrence_frequency"))) EXECUTE FUNCTION "public"."event_chat_event_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_clear_contact" AFTER UPDATE OF "created_by", "group_id" ON "public"."events" FOR EACH ROW WHEN ((("new"."contact_profile_id" IS NOT NULL) AND (("old"."created_by" IS DISTINCT FROM "new"."created_by") OR ("old"."group_id" IS DISTINCT FROM "new"."group_id")))) EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_contact_must_host" AFTER INSERT OR UPDATE OF "contact_profile_id" ON "public"."events" FOR EACH ROW WHEN (("new"."contact_profile_id" IS NOT NULL)) EXECUTE FUNCTION "public"."events_contact_must_host"();
 
 
 
@@ -26543,11 +26833,19 @@ CREATE OR REPLACE TRIGGER "group_invites_revoke_is_final" BEFORE UPDATE OF "revo
 
 
 
+CREATE OR REPLACE TRIGGER "group_member_permissions_clear_event_contact" AFTER DELETE ON "public"."group_member_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_member_permissions_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."group_member_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_permission"();
 
 
 
 CREATE OR REPLACE TRIGGER "group_member_permissions_tell_event_chat" AFTER INSERT OR DELETE ON "public"."group_member_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_members_clear_event_contact" AFTER DELETE OR UPDATE OF "role", "group_id", "profile_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
 
 
 
@@ -26644,6 +26942,10 @@ CREATE OR REPLACE TRIGGER "organizations_zone_tell_event_chat" AFTER UPDATE OF "
 
 
 CREATE OR REPLACE TRIGGER "profiles_account_made" AFTER UPDATE OF "has_login" ON "public"."profiles" FOR EACH ROW WHEN (("new"."has_login" AND (NOT "old"."has_login"))) EXECUTE FUNCTION "public"."profiles_account_made"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_clear_event_contact" AFTER UPDATE OF "role" ON "public"."profiles" FOR EACH ROW WHEN ((("new"."role" = 'pending'::"text") AND ("old"."role" IS DISTINCT FROM "new"."role"))) EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
 
 
 
@@ -26943,6 +27245,10 @@ CREATE OR REPLACE TRIGGER "suppers_guard" BEFORE UPDATE ON "public"."suppers" FO
 
 
 
+CREATE OR REPLACE TRIGGER "team_members_clear_event_contact" AFTER DELETE OR UPDATE OF "team_id", "profile_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
+
+
+
 CREATE OR REPLACE TRIGGER "team_members_conversation_change" AFTER INSERT OR DELETE OR UPDATE OF "team_id", "profile_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_membership_changed"();
 
 
@@ -26956,6 +27262,10 @@ CREATE OR REPLACE TRIGGER "team_members_role_change" AFTER INSERT OR DELETE OR U
 
 
 CREATE OR REPLACE TRIGGER "team_members_tell_event_chat" AFTER INSERT OR DELETE OR UPDATE OF "team_id", "profile_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_chat_people_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "team_permissions_clear_event_contact" AFTER DELETE ON "public"."team_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
 
 
 
@@ -27796,6 +28106,11 @@ ALTER TABLE ONLY "public"."event_spot_notices"
 
 ALTER TABLE ONLY "public"."events"
     ADD CONSTRAINT "events_calendar_id_fkey" FOREIGN KEY ("calendar_id", "org_id", "group_id") REFERENCES "public"."event_calendars"("id", "org_id", "group_id") ON DELETE SET NULL ("calendar_id");
+
+
+
+ALTER TABLE ONLY "public"."events"
+    ADD CONSTRAINT "events_contact_fkey" FOREIGN KEY ("contact_profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("contact_profile_id");
 
 
 
@@ -31575,6 +31890,28 @@ GRANT ALL ON FUNCTION "public"."event_coming_dates"("_event_id" "uuid", "_after"
 
 
 
+REVOKE ALL ON FUNCTION "public"."event_contact_follow_hosts"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_contact_follow_hosts"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_contact_is_host"("_event_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_contact_is_host"("_event_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_contact_phone"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_contact_phone"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_contact_phone"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_contact_reader"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_contact_reader"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_contact_reader"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_date_facts"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
 
@@ -31668,6 +32005,12 @@ REVOKE ALL ON FUNCTION "public"."event_has_date_on"("_event_id" "uuid") FROM PUB
 REVOKE ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."event_head_count_totals"("_event_id" "uuid", "_occurrence_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_host_choices"("_group_id" "uuid", "_event_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_host_choices"("_group_id" "uuid", "_event_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."event_host_choices"("_group_id" "uuid", "_event_id" "uuid") TO "service_role";
 
 
 
@@ -32044,6 +32387,11 @@ GRANT ALL ON FUNCTION "public"."event_yes_people"("_event_id" "uuid", "_occurren
 
 REVOKE ALL ON FUNCTION "public"."events_cancelled_dates_follow"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."events_cancelled_dates_follow"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."events_contact_must_host"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."events_contact_must_host"() TO "service_role";
 
 
 
