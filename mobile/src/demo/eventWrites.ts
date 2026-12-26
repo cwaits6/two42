@@ -6,6 +6,7 @@ import type { Event } from "@/data/types";
 import type { DateOnlyRow } from "@/screens/calendar/eventFormRows";
 import { SHARE_ALL } from "@/shared/calendarSharing";
 import { GROUP_REMINDERS_DEFAULT } from "@/shared/eventReminders";
+import type { GettingThereValues } from "@/shared/gettingThere";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
 import { DELETE_QUESTION_FAILED } from "@/shared/questions";
 import { dayKey } from "@/shared/zone";
@@ -32,6 +33,7 @@ export function createDemoEventWrites(
   answers: DemoEventAnswers = createDemoEventAnswers({ questions: {}, dates: {} }),
   zone = "America/New_York",
   makerHidden = new Set<string>(),
+  keepGettingThere: (rootEventId: string, values: Partial<GettingThereValues>) => void = () => {},
 ): DemoEventWrites {
   const sharing = new Map<string, SharingColumns>();
   let added = 0;
@@ -116,9 +118,10 @@ export function createDemoEventWrites(
 
     // The fixture sends nothing, so the choice to tell the group is taken and dropped.
     async addEvent(viewer, group, event, questions, _tellGroup) {
-      const [{ show_maker_as_host: shown, ...row }, own] = columnsOf(event);
+      const [{ show_maker_as_host: shown, parking, entrance, accessibility, contact_profile_id, ...row }, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
       events.push(created);
+      keepGettingThere(created.id, { parking, entrance, accessibility, contact_profile_id });
       makers.set(created.id, viewer.userId);
       if (shown === false) makerHidden.add(created.id);
       keepSharing(created.id, own);

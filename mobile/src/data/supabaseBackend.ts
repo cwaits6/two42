@@ -92,6 +92,7 @@ import { createSupabaseAnswerNotices } from "./answerNotices";
 import { createSupabaseHostMessages } from "./hostMessages";
 import { createSupabaseEventHosts, readEventAccess, readEventHosts, type EventAccess } from "./eventHosts";
 import { createSupabaseEventLocations } from "./eventLocations";
+import { createSupabaseGettingThere } from "./gettingThere";
 import { createSupabaseEventTell } from "./eventTell";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
@@ -1055,6 +1056,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseAnswerNotices(client),
     ...createSupabaseHostMessages(client),
     ...createSupabaseEventLocations(client),
+    ...createSupabaseGettingThere(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseGroupSettings(client),

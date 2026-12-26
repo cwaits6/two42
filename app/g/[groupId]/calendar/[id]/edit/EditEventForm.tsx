@@ -52,7 +52,10 @@ import { actAndTell, checkTell, saveDateOnly } from "@/lib/events/tellActions";
 import { seriesHeldOn } from "@/lib/events/seriesDate";
 import { occurrenceEndTime } from "@/lib/recurrence";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
-import { WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
+import { eventRootId, WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
+import { GETTING_THERE, gettingThereChange, type ContactPerson, type GettingThereValues } from "@/lib/events/gettingThere";
+import { GettingThereFields } from "@/components/events/GettingThereFields";
+import { draftOf, NO_GETTING_THERE_DRAFT, valuesOf } from "@/components/events/gettingThereDraft";
 import {
   DELETE_QUESTION_FAILED,
   QUESTIONS_TITLE,
@@ -110,6 +113,7 @@ function loadedTimes(event: Event, occurrenceISO: string | null, timeZone: strin
 }
 
 const isFuture = (iso: string) => Date.parse(iso) > Date.now();
+const CHECK_VIOLATION = "23514";
 
 export function EditEventForm({
   groupId,
@@ -123,6 +127,8 @@ export function EditEventForm({
   canDelete,
   cancelChoices,
   messagesOn,
+  gettingThere: storedGettingThere,
+  contactChoices,
 }: {
   groupId: string;
   event: Event;
@@ -144,6 +150,10 @@ export function EditEventForm({
   cancelChoices: CancelChoices;
   /** Whether the church has Messages on; without it an event has no chat. */
   messagesOn: boolean;
+  /** The whole event's parking, entrance, accessibility and contact, for one of its dates too; null when they couldn't be read. */
+  gettingThere: GettingThereValues | null;
+  /** The event's hosts, who can be its contact on the day; null when they couldn't be read. */
+  contactChoices: ContactPerson[] | null;
 }) {
   const eventId = event.id;
   const router = useRouter();
@@ -171,6 +181,11 @@ export function EditEventForm({
   const [spots, setSpots] = useState(() => spotDraftOf(event, timeZone));
   const [loadedLocation] = useState(event.location ?? "");
   const [location, setLocation] = useState(loadedLocation);
+  // Held as loaded, so a save writes only what this form changed.
+  const [loadedGettingThere] = useState(storedGettingThere);
+  const [gettingThere, setGettingThere] = useState(() =>
+    loadedGettingThere ? draftOf(loadedGettingThere) : NO_GETTING_THERE_DRAFT,
+  );
   const [startTime, setStartTime] = useState(loaded.start);
   const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
   const [endTime, setEndTime] = useState(shownEnd);
@@ -274,6 +289,30 @@ export function EditEventForm({
       router.refresh();
     }
     return { code: error.code };
+  };
+
+  /**
+   * Stores the four "Getting there" fields that changed, on the whole event whichever date the form is for.
+   * Apart from the event's own save, so it never asks whether to tell people. The failed save's code when it didn't.
+   */
+  const saveGettingThere = async (): Promise<{ code?: string } | null> => {
+    if (!loadedGettingThere) return null;
+    const change = gettingThereChange(
+      valuesOf(gettingThere, contactChoices, loadedGettingThere.contact_profile_id),
+      loadedGettingThere,
+    );
+    if (Object.keys(change).length === 0) return null;
+    const { data, error } = await supabase
+      .from("events")
+      .update(change)
+      .eq("id", eventRootId(event))
+      .eq("group_id", groupId)
+      .select("id");
+    if (!error && data.length > 0) return null;
+    logError("Failed to save how to get to the event", error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/[id]/edit", ids: { event: eventId } });
+    // The contact stopped being a host since the form was read; a new read drops them from the choices.
+    if (error?.code === CHECK_VIOLATION) router.refresh();
+    return { code: error?.code };
   };
 
   const deleteAnswered = async (id: string): Promise<boolean> => {
@@ -423,6 +462,8 @@ export function EditEventForm({
     };
     const failedQuestions = save.asksQuestions ? await saveQuestions() : null;
     if (failedQuestions) return failed(failedQuestions.code);
+    const failedGettingThere = await saveGettingThere();
+    if (failedGettingThere) return failed(failedGettingThere.code);
 
     let missed = false;
     setSent((held) => sentFacts(held, save.change));
@@ -555,6 +596,17 @@ export function EditEventForm({
                 onChange={setLocation}
               />
             </div>
+
+            {loadedGettingThere ? (
+              <GettingThereFields
+                value={gettingThere}
+                onChange={setGettingThere}
+                choices={contactChoices}
+                repeats={isRecurringSeries || !!event.series_id}
+              />
+            ) : (
+              <ErrorState thing={GETTING_THERE.toLowerCase()} />
+            )}
 
             <EventTimeFields
               startTime={startTime}

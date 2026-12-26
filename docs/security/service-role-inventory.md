@@ -1583,6 +1583,59 @@ shows and no access: `can_manage_event()` and `can_delete_event()` don't read it
 
 Pinned by `supabase/tests/event_hosts_suite.sql`.
 
+## Getting there — definer-function bypass surfaces
+
+`20270101090000_event_getting_there.sql` adds `parking`, `entrance`,
+`accessibility` and `contact_profile_id` to `events`, on an event's root row
+only, and the functions below. Each sets `search_path = ''` and
+schema-qualifies everything. None takes an org id: the org comes from
+`app_current_org_id()` or from the row a trigger fired on, and every other row
+must carry it.
+
+- `event_contact_is_host(_event_id, _profile_id)`: `SECURITY DEFINER`, `stable`,
+  writes nothing. The profile is a host of the event, by `event_chat_host()`,
+  and is not pending. Revoked from `public`, `anon` and `authenticated`; only
+  the functions here call it.
+- `events_contact_must_host()`: a `SECURITY DEFINER` trigger on `events`,
+  after insert and after update of `contact_profile_id`. It refuses (`23514`) a
+  contact who is not a host of that event, so no client names a person outside
+  the event's hosts. It writes nothing.
+- `event_contact_follow_hosts()`: a `SECURITY DEFINER` trigger, and the one
+  function here that writes `events`. It fires on `event_hosts`,
+  `group_members`, `group_member_permissions`, `team_permissions`,
+  `team_members`, `profiles` (a role set to pending) and `events` (a change of
+  `created_by` or the group). It sets `contact_profile_id` to null on the
+  events, in the changed row's org and group, whose contact is no longer a
+  host. It clears and never sets, so it can't name anyone.
+- `event_host_choices(_group_id, _event_id default null)`: `SECURITY DEFINER`,
+  `stable`, writes nothing. The people a form offers as the contact: ids and
+  names, never a phone number or an address. The caller must be able to add
+  events to the group, or edit the event (`can_manage_event()`); anyone else
+  gets no rows. It names a host who hides their details from the directory, as
+  **Hosted by** does. Granted to `authenticated`.
+- `event_contact_reader(_event_id, _occurrence_date)`: `SECURITY DEFINER`,
+  `stable`, writes nothing. It returns the contact's profile id only when the
+  caller may read the number: an active member of the org, the date is on and
+  not cancelled, today in the org's time zone is a day the date runs on, and
+  the caller answered Going with a spot or Maybe, or, when the event asks for
+  no RSVPs, is in the event's group. Otherwise null. Granted to
+  `authenticated`.
+- `event_contact_phone(_event_id, _occurrence_date)`: `SECURITY INVOKER`. It
+  reads `mobile_number` from `profiles_directory` for the id
+  `event_contact_reader()` returns, so the caller's own directory rules still
+  apply: a contact the caller can't see there gives null. It is the only way a
+  client reads the number through an event. Granted to `authenticated`.
+
+`member_without_account_link_confirm(text, uuid)` is replaced with one more
+statement: an event in the request's org whose contact was the member without an
+account gets the account as its contact where the account is a host of that
+event, and no contact otherwise. The org is still the request row's.
+
+`delete_person()` needs no change: the foreign key
+`(contact_profile_id, org_id)` sets `contact_profile_id` to null.
+
+Pinned by `supabase/tests/event_getting_there_suite.sql`.
+
 ## Event attendee list — definer-function bypass surfaces
 
 `20261231120000_event_attendee_list.sql` adds three `SECURITY DEFINER` reads for the

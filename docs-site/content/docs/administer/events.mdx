@@ -29,6 +29,10 @@ sources:
   - "components/events/ReminderField.tsx"
   - "components/events/ShowAttendeesField.tsx"
   - "components/events/ShowAsHostField.tsx"
+  - "components/events/GettingThereFields.tsx"
+  - "components/events/gettingThereDraft.ts"
+  - "lib/events/gettingThere.ts"
+  - "lib/events/gettingThereRead.ts"
   - "components/events/EventChatField.tsx"
   - "components/events/MeetingFieldsSection.tsx"
   - "components/events/CalendarSharingFields.tsx"
@@ -96,7 +100,7 @@ Every event time is entered and shown in the church's time zone, set by a church
 ## Add an event
 
 1. Choose **Add event**. It is on the Calendar page and on the group's Home. If you lead more than one group shown on the calendar, choose the group under **Add to**. If you lead one, you can also choose a date on the calendar to start an event on it.
-2. Enter a **Title**, and if you like a **Description** and a **Location**.
+2. Enter a **Title**, and if you like a **Description** and a **Location**. Under **Location** you can say how to get there: **Parking**, **Entrance**, **Accessibility** and **Contact on the day**. See [Getting there](#getting-there).
 3. Set the **Start time** and, if you like, the **End time**.
 4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts). To ask about meals, supplies or allergies, see [Ask questions](#ask-questions). To take only so many people, or to stop replies before the event, see [Limit spots](#limit-spots) and [Set a date to reply by](#set-a-date-to-reply-by). To let the people coming talk to each other, see [Give an event a chat](#give-an-event-a-chat).
 5. Leave **Show me as a host** on to be named under **Hosted by** on the event's page, or turn it off. It is on for a new event, and shows whether **Ask for RSVPs** is on or off. See [Show me as a host](#show-me-as-a-host).
@@ -106,6 +110,18 @@ Every event time is entered and shown in the church's time zone, set by a church
 9. Choose **Save event**.
 
 Fields marked \* are required: **Title** and **Start time**. Editing an event asks for the same two.
+
+### Getting there
+
+Four optional fields directly under **Location** tell people how to arrive. The event's page shows the ones you fill in under **Getting there**, and leaves out the rest. Any host of the event can fill them in or change them: the person who made it, a co-host, a leader of the group or a member with **Manage calendar**.
+
+- **Parking**, **Entrance** and **Accessibility** take a few lines of text each. Clear a field and save to take it off the page.
+- **Contact on the day** is one of the event's hosts, or **No contact**, which is first in the list. The list has the person who made the event, its co-hosts, the group's leaders and members with **Manage calendar**. The person who made the event is in it whether **Show me as a host** is on or off, and choosing them doesn't add them to **Hosted by**. A new event has no co-hosts yet, so add them first if one of them is the contact.
+- Members see the contact's name. They see the contact's mobile number, with **Call** and **Text**, only on the day of the event, and only if they answered **Going** with a spot or **Maybe**. When **Ask for RSVPs** is off, every member of the group sees it on the day. A cancelled event shows the name alone. See [Getting there](/docs/use/calendar#getting-there).
+- The number is the contact's mobile number from their profile, so there is nothing to type. A contact with no mobile number, or one who hides their details from the directory, is named with no number.
+- The four fields belong to the whole event. On a repeating event the form says "These are saved for every date.", and they save for every date even when you choose **This date only**.
+- An event loses its contact when that person stops being one of its hosts: they are removed as a co-host, leave the group, or are no longer a leader or lose **Manage calendar**. The event's page then has no **Contact on the day** until a host chooses another. Turning **Ask for RSVPs** off keeps the contact.
+- Saving these fields sends no email or notification, and two42 doesn't ask "Tell people about this change?" for them.
 
 ### Tell the group about a new event
 
@@ -458,6 +474,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
+- **Parking**, **Entrance**, **Accessibility** and **Contact on the day** are on **Add event** and the edit form, directly under **Location**. Tap **Contact on the day** to choose a host or **No contact**. On a repeating event the form says "These are saved for every date.", and they save for every date whichever you choose when you tap **Save**. See [Getting there](#getting-there).
 - **Show me as a host** is on **Add event** and, for the person who made the event, on the edit form directly above **Co-hosts**, with the same words under it. The form opened from a date of a repeating event shows it. Choose **Every date** to save a change to it; **This date only** leaves it as it was, and the **Repeating event** question says so. A date already saved on its own doesn't show it. See [Show me as a host](#show-me-as-a-host).
 
 Members get the same reminders whichever one the change was made in. A leader also sets the group's **Event reminders** and **Calendar subscriptions** in the app, in **Group settings** › **Details**. See [iPhone app](/docs/run/iphone-app#add-edit-and-delete-events).

@@ -890,3 +890,42 @@ describe("demo group contact file", () => {
     expect(file.contents).toContain("N:Smith\\;Jones;");
   });
 });
+
+describe("the demo's Getting there", () => {
+  const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((group) => group.id);
+  const WEEKLY = "e0000000-0000-0000-0000-000000000001";
+  const signedIn = async (email: string) => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  };
+
+  it("shows a member the weekly meeting's parking, entrance and contact, with no number ahead of the day", async () => {
+    const { backend, viewer } = await signedIn("henry.mockingham@example.test");
+    expect(await backend.eventGettingThere(viewer, GROUP_A, WEEKLY, "2099-01-07")).toMatchObject({
+      parking: "Park on the street. The driveway is kept clear.",
+      entrance: "Side door by the garage.",
+      accessibility: null,
+      contact: { first_name: "Local", last_name: "Admin" },
+      phone: null,
+    });
+    expect(await backend.eventContactChoices(viewer, GROUP_A, WEEKLY)).toEqual([]);
+  });
+
+  it("offers a leader the group's hosts for a new event, and keeps what the event is added with", async () => {
+    const { backend, viewer } = await signedIn("zoe.dummyfield@example.test");
+    const choices = await backend.eventContactChoices(viewer, GROUP_B, null);
+    expect(choices.map((p) => `${p.first_name} ${p.last_name}`)).toEqual(["Zoe Dummyfield"]);
+    const group = { groupId: GROUP_B } as Parameters<typeof backend.addEvent>[1];
+    const added = await backend.addEvent(
+      viewer,
+      group,
+      { id: "new", title: "Walk", group_id: GROUP_B, start_time: "2099-04-01T15:00:00Z", parking: "Lot B", contact_profile_id: viewer.userId } as Parameters<typeof backend.addEvent>[2],
+      [],
+      false,
+    );
+    if (!added.ok) throw new Error(added.message);
+    expect(await backend.eventGettingThere(viewer, GROUP_B, added.id, "2099-04-01")).toMatchObject({ parking: "Lot B", contactId: viewer.userId });
+    expect((await backend.saveGettingThere(viewer, GROUP_B, added.id, { entrance: "Side door" })).ok).toBe(true);
+  });
+});

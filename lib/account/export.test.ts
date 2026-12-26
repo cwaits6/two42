@@ -828,3 +828,11 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     },
   );
 });
+
+it("holds none of an event's getting there details, which are the event's and not the person's", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./export.ts", import.meta.url), "utf8");
+  for (const column of ["parking", "entrance", "accessibility", "contact_profile_id"]) {
+    expect(source).not.toContain(column);
+  }
+});

@@ -95,6 +95,7 @@ import { createDemoEveryDate } from "./everyDate";
 import { createDemoEventLocations } from "./eventLocations";
 import { createDemoEventTell } from "./eventTell";
 import { createDemoEventWrites } from "./eventWrites";
+import { createDemoGettingThere } from "./gettingThere";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoAnnouncementResponses } from "./announcementResponses";
@@ -163,7 +164,7 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
 function seedEvents(): Event[] {
   return [
     event({
-      id: "e0000000-0000-0000-0000-000000000001",
+      id: WEEKLY,
       group_id: GROUP_A,
       title: "Weekly Group Meeting",
       description: "Study and prayer. Bring your questions from this week's reading.",
@@ -303,6 +304,7 @@ function seedEvents(): Event[] {
 
 const MEETING = "e0000000-0000-0000-0000-000000000001";
 const GAME_NIGHT = "e0000000-0000-0000-0000-000000000010";
+const WEEKLY = "e0000000-0000-0000-0000-000000000001";
 const POTLUCK = "e0000000-0000-0000-0000-000000000003";
 const PICNIC = "e0000000-0000-0000-0000-00000000000a";
 const DINNER = "e0000000-0000-0000-0000-00000000000b";
@@ -1503,7 +1505,47 @@ export function createDemoBackend(): Backend {
     address: (id) => emailOf(anyone(id)),
   });
 
-  const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE, eventMakerHidden);
+  const hostsOf = (groupId: string, rootEventId: string | null) =>
+    inGroup(groupId)
+      .filter(
+        (p) =>
+          signsIn(p) &&
+          churchAdmin.roleOf(p.id) !== "pending" &&
+          (groupsOf(p).some((own) => own.id === groupId && own.leader) ||
+            (savedGrants.get(`${groupId}:${p.id}`) ?? []).includes("calendar") ||
+            (rootEventId ? eventMakers.get(rootEventId) === p.id || (eventCoHosts.get(rootEventId) ?? []).includes(p.id) : p.id === me().id)),
+      )
+      .map((p) => p.id);
+  const gettingThere = createDemoGettingThere({
+    events,
+    values: new Map([
+      [
+        WEEKLY,
+        {
+          parking: "Park on the street. The driveway is kept clear.",
+          entrance: "Side door by the garage.",
+          accessibility: null,
+          contact_profile_id: DEMO_ADMIN_ID,
+        },
+      ],
+    ]),
+    zone: ZONE,
+    canEdit: (groupId, rootEventId) =>
+      rootEventId
+        ? managesWith(groupId, "calendar") || hostsOf(groupId, rootEventId).includes(me().id)
+        : managesWith(groupId, "calendar"),
+    hosts: hostsOf,
+    person: (id) => (anyone(id) ? { id, ...named(id) } : null),
+    phoneOf: (id) => profileOf(id).phone_mobile,
+    isListed: (id) => !profileOf(id).is_unlisted,
+    isMember: (groupId) => groupsOf(me()).some((g) => g.id === groupId),
+    answered: (root, date) => {
+      const key = `${root.id}:${date}`;
+      const mine = replies.get(me().id)?.get(key);
+      return mine === "maybe" || (mine === "yes" && !spots.waitingOn(key).has(me().id));
+    },
+  });
+  const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE, eventMakerHidden, gettingThere.keep);
   const eventTell = createDemoEventTell({
     events,
     zone: ZONE,
@@ -1596,6 +1638,9 @@ export function createDemoBackend(): Backend {
     ...answerNotices,
     ...hostMessages,
     ...createDemoEventLocations(),
+    eventGettingThere: gettingThere.eventGettingThere,
+    eventContactChoices: gettingThere.eventContactChoices,
+    saveGettingThere: gettingThere.saveGettingThere,
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({
       me: () => me().id,

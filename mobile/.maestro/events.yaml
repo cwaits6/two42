@@ -1,8 +1,11 @@
 # Signs in to the demo build as EMAIL and takes a screenshot of Calendar and an
 # event's page. ROLE is "member", "leader" or "admin": a member gets no add
-# button and no event actions. A leader and the church admin lead the group
+# button and no event actions, and sees the weekly meeting's Getting there above
+# Are you going?. A leader and the church admin lead the group
 # the app opens on, so they add an event, with Tell the group on as it starts,
-# choose its location from the suggested addresses, edit its title from the event's
+# choose its location from the suggested addresses, fill in Parking and Entrance
+# and choose the contact on the day, which the event's page then shows under
+# Getting there, edit its title from the event's
 # menu, add a co-host there and remove them, turn Show me as a host off, so the
 # event's page has no Hosted by, keep who's coming from the group,
 # which a host still sees in full, choose when to be told about its answers, and
@@ -44,6 +47,21 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - tapOn: ".*Weekly Group Meeting.*"
+      - scrollUntilVisible:
+          element:
+            text: "Getting there"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Side door by the garage."
+      - assertVisible: "Local Admin"
+      # The number shows only on the day, so there is nothing to call.
+      - assertNotVisible: "Call"
+      - assertVisible:
+          text: "Are you going."
+          below: "Getting there"
+      - takeScreenshot: ${SHOT}-1b-getting-there
 - runFlow:
     when:
       true: ${ROLE != 'member'}
@@ -70,7 +88,13 @@ appId: app.two42.mobile
           timeout: 15000
       - assertNotVisible: "Google Maps"
       - takeScreenshot: ${SHOT}-2-add-event-location
-      - hideKeyboard
+      # hideKeyboard swipes the middle of the page, where a field of several lines takes the swipe; a tap on a label closes the keyboard.
+      - tapOn:
+          text: "Parking"
+          index: 0
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
       - scrollUntilVisible:
           element:
             id: "event-ask-head-counts"
@@ -78,6 +102,10 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      # The scroll can stop with the switch under the header, where a tap misses it.
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 60%"
       - tapOn:
           id: "event-ask-head-counts"
       - tapOn:
@@ -109,6 +137,46 @@ appId: app.two42.mobile
       - tapOn:
           id: "event-title"
       - inputText: "Practice supper"
+      - tapOn:
+          text: "Description"
+          index: 0
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+      - tapOn:
+          id: "event-parking"
+      - inputText: "Lot behind the building"
+      # The keyboard covers Entrance, so it closes first: a tap on a label does that in a field of several lines.
+      - tapOn:
+          text: "Parking"
+          index: 0
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+      - tapOn:
+          id: "event-entrance"
+      - inputText: "Side door"
+      - tapOn:
+          text: "Parking"
+          index: 0
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+      # The keyboard covered the choice, which is on screen once it closes.
+      - extendedWaitUntil:
+          visible:
+            id: "event-contact"
+          timeout: 10000
+      - tapOn:
+          id: "event-contact"
+      - extendedWaitUntil:
+          visible: "No contact"
+          timeout: 10000
+      # The leader and the church admin each lead the group they add the event to.
+      - tapOn: "Zoe Dummyfield|Local Admin"
+      - assertVisible: "Contact on the day, (Zoe Dummyfield|Local Admin)"
+      - assertNotVisible: "These are saved for every date."
+      - takeScreenshot: ${SHOT}-2-add-event-getting-there
       - tapOn: "Save"
       - extendedWaitUntil:
           visible:
@@ -126,6 +194,24 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Event actions"
           timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Getting there"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Lot behind the building"
+      - assertVisible: "Side door"
+      - assertVisible: "Zoe Dummyfield|Local Admin"
+      - takeScreenshot: ${SHOT}-3b-getting-there
+      # The page keeps its place while the form is open over it, and the title is looked for after the save.
+      - scrollUntilVisible:
+          element:
+            text: "Practice supper"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
       - tapOn: "Event actions"
       - extendedWaitUntil:
           visible: "Delete event"
@@ -141,7 +227,12 @@ appId: app.two42.mobile
       - eraseText: 30
       - inputText: "Practice potluck"
       - takeScreenshot: ${SHOT}-5-edit-event
-      - hideKeyboard
+      - tapOn:
+          text: "Description"
+          index: 0
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
       - scrollUntilVisible:
           element:
             id: "add-co-host"

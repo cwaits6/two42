@@ -41,7 +41,13 @@ appId: app.two42.mobile
     id: "event-location"
 - eraseText: 60
 - inputText: "North landing"
-- hideKeyboard
+# hideKeyboard swipes the middle of the page, where a field of several lines takes the swipe; a tap on a label closes the keyboard.
+- tapOn:
+    text: "Parking"
+    index: 0
+- extendedWaitUntil:
+    notVisible: "return"
+    timeout: 10000
 - tapOn: "Save"
 - extendedWaitUntil:
     visible: "Tell people about this change."

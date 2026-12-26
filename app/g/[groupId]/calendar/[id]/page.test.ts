@@ -4,6 +4,7 @@ import type { AttendeeLists } from "@/lib/events/attendees";
 import type { AnswerNoticesState } from "@/lib/events/answerNotices";
 import type { CancelledEventRow, Removal } from "@/lib/events/cancelled";
 import type { EventHosts } from "@/lib/events/coHosts";
+import type { GettingThere as There } from "@/lib/events/gettingThere";
 import { addRecurrenceInterval } from "@/lib/recurrence";
 
 type Result = { data: unknown; error: { code: string; message: string } | null };
@@ -48,6 +49,8 @@ let removals: Removal[];
 let restorable: CancelledEventRow[] | null;
 let answerNotices: AnswerNoticesState | null;
 let answerNoticesAsked: unknown[][];
+let there: There | null;
+let thereAsked: unknown[][];
 
 const EVENT = {
   id: "e1",
@@ -175,6 +178,12 @@ vi.mock("@/lib/events/hosts", () => ({
   getEventAccess: async () => access,
   getEventHosts: async () => hosts,
 }));
+vi.mock("@/lib/events/gettingThereRead", () => ({
+  getGettingThere: async (...args: unknown[]) => {
+    thereAsked.push(args);
+    return there;
+  },
+}));
 vi.mock("@/lib/events/cancelledEvents", () => ({ getRemovals: async () => removals, getCancelledEvents: async () => restorable }));
 vi.mock("./_components/CancelledEvent", () => ({ CancelledEvent: function CancelledEvent() { return null; } }));
 vi.mock("@/lib/events/answerNoticesRead", () => ({
@@ -207,6 +216,7 @@ const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock"
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
 const { AnswerNotices } = await import("./_components/AnswerNotices");
 const { HostedBy } = await import("./_components/HostedBy");
+const { GettingThere } = await import("./_components/GettingThere");
 const { HostNotes } = await import("./_components/HostNotes");
 const { AddToCalendarButton } = await import("@/components/events/AddToCalendarButton");
 const { EventMap } = await import("@/components/events/EventMap");
@@ -272,6 +282,8 @@ beforeEach(() => {
   restorable = [];
   answerNotices = null;
   answerNoticesAsked = [];
+  there = null;
+  thereAsked = [];
   events = { e1: EVENT, s1: SERIES, x1: EDITED };
   edited = { data: [], error: null };
   replyFilter = null;
@@ -736,6 +748,75 @@ describe("EventDetailPage layout", () => {
     const elements = await render();
     expect(areasOf(elements)).toContain('"replies replies replies"');
     expect(elements.map((e) => e.type)).not.toContain(HostedBy);
+  });
+});
+
+describe("EventDetailPage getting there", () => {
+  const FULL = { ...EVENT, description: "Bring a dish.", location: "100 Main Street" };
+  const NOTHING: There = { parking: null, entrance: null, accessibility: null, contact: null, phone: null };
+  const areasOf = (elements: ReactElement[]) =>
+    elements.flatMap((e) => (e.props as { style?: Record<string, string> }).style?.["--areas-three"] ?? [])[0];
+  const indexOfArea = (elements: ReactElement[], area: string) =>
+    elements.findIndex((e) => (e.props as { className?: string }).className?.includes(`[grid-area:${area}]`));
+
+  beforeEach(() => {
+    events.e1 = FULL;
+    hosts = { maker: { id: "u2", person: { ...PERSON } }, makerShown: true, coHosts: [] };
+  });
+
+  it("asks for the date shown, by the event the replies are kept on", async () => {
+    await render();
+    expect(thereAsked).toEqual([
+      [expect.objectContaining({ id: "g1" }), FULL, expect.objectContaining({ eventId: "e1", date: dayKey(UPCOMING, "America/New_York") })],
+    ]);
+    thereAsked = [];
+    await render("x1");
+    expect(thereAsked[0][2]).toMatchObject({ eventId: "s1", date: SUNDAY_DAY });
+  });
+
+  it("shows no section and keeps no row for it when no field has a value, or the read failed", async () => {
+    for (const read of [null, NOTHING, { ...NOTHING, parking: " " }]) {
+      there = read;
+      const elements = await render();
+      expect(elements.map((e) => e.type)).not.toContain(GettingThere);
+      expect(areasOf(elements)).not.toContain("there");
+    }
+  });
+
+  it("gives the section a full row below the map and the answer, and above who's coming", async () => {
+    there = { ...NOTHING, parking: "Lot B", entrance: "Side door" };
+    const elements = await render();
+    expect(elements.find((e) => e.type === GettingThere)!.props).toEqual({ there });
+    expect(areasOf(elements)).toBe(
+      '"details answer answer" "about answer answer" "map answer answer" "there there there" "replies replies side"',
+    );
+  });
+
+  it("keeps the row in the same place on an event with no map", async () => {
+    there = { ...NOTHING, contact: { id: "u2", first_name: "Ruth", last_name: null, preferred_name: null, suffix: null } };
+    events.e1 = { ...FULL, location: null };
+    expect(areasOf(await render())).toBe(
+      '"details answer answer" "about answer answer" "there there there" "replies replies side"',
+    );
+  });
+
+  it("stands directly above the answer in a phone's order, after the details and About", async () => {
+    there = { ...NOTHING, accessibility: "Ramp at the back" };
+    const elements = await render();
+    const at = indexOfArea(elements, "there");
+    expect(at).toBeGreaterThan(indexOfArea(elements, "about"));
+    expect(at).toBeLessThan(indexOfArea(elements, "answer"));
+    const cells = elements.filter((e) => (e.props as { className?: string }).className?.includes("[grid-area:"));
+    expect(cells.indexOf(elements[at]) + 1).toBe(cells.indexOf(elements[indexOfArea(elements, "answer")]));
+  });
+
+  it("keeps that place on an event that asks for no RSVPs", async () => {
+    there = { ...NOTHING, parking: "Lot B" };
+    events.e1 = { ...FULL, is_rsvp_enabled: false };
+    const elements = await render();
+    expect(elements.map((e) => e.type)).not.toContain(EventAnswer);
+    expect(indexOfArea(elements, "there")).toBeGreaterThan(indexOfArea(elements, "about"));
+    expect(areasOf(elements)).toContain('"there there there"');
   });
 });
 

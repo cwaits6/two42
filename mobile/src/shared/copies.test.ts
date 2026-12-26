@@ -20,6 +20,7 @@ const COPIES: Record<string, string> = {
   "shared/cancelledEventsHeader.ts": "lib/supabase/cancelledEventsHeader.ts",
   "shared/cancelledNotices.ts": "lib/events/cancelledNotices.ts",
   "shared/coHosts.ts": "lib/events/coHosts.ts",
+  "shared/gettingThere.ts": "lib/events/gettingThere.ts",
   "shared/hostNotes.ts": "lib/events/hostNotes.ts",
   "shared/tell.ts": "lib/events/tell.ts",
   "shared/eventChat.ts": "lib/events/chat.ts",

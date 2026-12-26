@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { ActionSheetIOS, Alert } from "react-native";
 
 import { NOT_CANCELLED } from "@/data/cancelledEvents";
+import { ReadError } from "@/data/backend";
 import type { EditableEvent } from "@/data/eventColumns";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -72,6 +73,9 @@ jest.mock("@/services", () => ({
     actAndTell: jest.fn(),
     suggestLocations: jest.fn(),
     locationAddress: jest.fn(),
+    eventGettingThere: jest.fn(),
+    eventContactChoices: jest.fn(),
+    saveGettingThere: jest.fn(),
   },
 }));
 
@@ -187,6 +191,9 @@ beforeEach(() => {
   jest.mocked(backend.addCoHost).mockResolvedValue({ ok: true });
   jest.mocked(backend.removeCoHost).mockResolvedValue({ ok: true });
   jest.mocked(backend.checkTell).mockResolvedValue("ask");
+  jest.mocked(backend.eventGettingThere).mockResolvedValue({ parking: null, entrance: null, accessibility: null, contact: null, contactId: null, phone: null });
+  jest.mocked(backend.eventContactChoices).mockResolvedValue([]);
+  jest.mocked(backend.saveGettingThere).mockResolvedValue({ ok: true });
   jest.mocked(backend.actAndTell).mockResolvedValue({ ok: true, missed: false });
   jest.mocked(backend.suggestLocations).mockResolvedValue([]);
   jest.mocked(backend.locationAddress).mockResolvedValue(null);
@@ -1431,5 +1438,125 @@ describe("The Location field's suggestions", () => {
     expect(backend.addEvent).toHaveBeenCalledWith(viewer, leader, expect.objectContaining({ location: "12 Elm Street" }), [], expect.any(Boolean));
     expect(alert).not.toHaveBeenCalled();
     expect(screen.queryByTestId("event-save-failure")).toBeNull();
+  });
+});
+
+describe("Getting there on the form", () => {
+  const ann = { id: "p1", first_name: "Ann", last_name: "Sampleton", preferred_name: null, suffix: null };
+  const bo = { id: "p2", first_name: "Bo", last_name: "Demoski", preferred_name: null, suffix: null };
+  const stored = { parking: "Lot B", entrance: null, accessibility: null, contact: ann, contactId: "p1", phone: null };
+  const EVERY_DATE = "These are saved for every date.";
+  const tree = () => JSON.stringify(screen.toJSON());
+
+  beforeEach(() => {
+    jest.mocked(backend.checkTell).mockResolvedValue("nobody");
+    jest.mocked(backend.eventContactChoices).mockResolvedValue([ann, bo]);
+  });
+
+  it.each([true, false])("has the three fields and the contact directly after Location, with RSVPs %s", async (rsvp) => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent(screen.getByLabelText("Ask for RSVPs"), "valueChange", rsvp);
+    const at = ["event-location", "event-parking", "event-entrance", "event-accessibility", "event-contact", "event-start"].map((id) => tree().indexOf(`"${id}"`));
+    expect(at.every((index) => index > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    for (const id of ["event-parking", "event-entrance", "event-accessibility"]) expect(screen.getByTestId(id).props.placeholder).toBeUndefined();
+    expect(screen.getByLabelText("Contact on the day, No contact")).toBeTruthy();
+    expect(backend.eventContactChoices).toHaveBeenCalledWith(viewer, "g1", null);
+    expect(backend.eventGettingThere).not.toHaveBeenCalled();
+  });
+
+  it("says they are saved for every date only on an event that repeats", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.queryByText(EVERY_DATE)).toBeNull();
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    expect(screen.getByText(EVERY_DATE)).toBeTruthy();
+  });
+
+  it("lists No contact first, then the hosts by last name, and adds the event with what was entered", async () => {
+    const sheet = chooseFromSheet("Ann Sampleton");
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.changeText(screen.getByTestId("event-parking"), " Lot B ");
+    await fireEvent.press(screen.getByTestId("event-contact"));
+    expect(sheet.mock.calls[0][0]).toMatchObject({ title: "Contact on the day", options: ["No contact", "Bo Demoski", "Ann Sampleton", "Cancel"] });
+    expect(screen.getByLabelText("Contact on the day, Ann Sampleton")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).toHaveBeenCalledWith(
+      viewer,
+      leader,
+      expect.objectContaining({ parking: "Lot B", entrance: null, accessibility: null, contact_profile_id: "p1" }),
+      [],
+      expect.any(Boolean),
+    );
+    expect(backend.saveGettingThere).not.toHaveBeenCalled();
+  });
+
+  it("saves a change to the whole event before a save of one date, which carries none of it", async () => {
+    jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+    chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    expect(backend.eventGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", "2027-03-17");
+    expect(backend.eventContactChoices).toHaveBeenCalledWith(viewer, "g1", "s1");
+    expect(screen.getByTestId("event-parking").props.value).toBe("Lot B");
+    expect(screen.getByText(EVERY_DATE)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("event-entrance"), "Side door");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", { entrance: "Side door" });
+    expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, "s1", "2027-03-17", { title: "Weekly study", description: null, is_rsvp_enabled: true });
+    expect(jest.mocked(backend.saveGettingThere).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(backend.saveEventDate).mock.invocationCallOrder[0]);
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("saves a change made on a date moved on its own to its series", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence });
+    jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+    chooseFromSheet("No contact");
+    await open(leader, { groupId: "g1", eventId: "e4" });
+    expect(backend.eventGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", "2027-03-17");
+    expect(screen.getByText(EVERY_DATE)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("event-contact"));
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", { contact_profile_id: null });
+    const [, , id, update] = jest.mocked(backend.saveEvent).mock.calls[0];
+    expect(id).toBe("e4");
+    expect(update).not.toHaveProperty("contact_profile_id");
+  });
+
+  it("saves the whole event with them, and leaves them alone when nothing of them changed", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    expect(screen.queryByText(EVERY_DATE)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalledTimes(1);
+    expect(backend.saveGettingThere).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("event-parking"), "");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "e1", { parking: null });
+  });
+
+  it("stops with the reason when they can't be saved, and saves nothing else", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+    jest.mocked(backend.saveGettingThere).mockResolvedValue({ ok: false, message: "Couldn’t save the event. Try again." });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await fireEvent.changeText(screen.getByTestId("event-accessibility"), "Ramp at the side door");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByTestId("event-save-failure").props.children).toBe("Couldn’t save the event. Try again.");
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("says so in place of the choice when the hosts can't be read, and leaves the contact out of the save", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+    jest.mocked(backend.eventContactChoices).mockRejectedValue(new ReadError("ref-1"));
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    expect(screen.queryByTestId("event-contact")).toBeNull();
+    expect(screen.getByText("Couldn’t load the hosts to choose from.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("event-parking"), "Street");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "e1", { parking: "Street" });
   });
 });

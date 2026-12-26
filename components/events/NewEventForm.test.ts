@@ -47,6 +47,7 @@ const { NewEventForm } = await import("./NewEventForm");
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
+  contactChoices = HOSTS;
   push.mockReset();
   insert.mockReset();
   vi.mocked(toast.error).mockReset();
@@ -59,6 +60,11 @@ afterEach(() => {
     mounted = null;
   }
 });
+
+const person = (id: string, first: string, last: string) => ({ id, first_name: first, last_name: last, preferred_name: null, suffix: null });
+const HOSTS = [person("u2", "Zoe", "Young"), person("u1", "Ruth", "Bell")];
+/** Who the form is told can be the contact; null when they couldn't be read. */
+let contactChoices: typeof HOSTS | null = HOSTS;
 
 async function mount(groupReminders = { enabled: true, defaultDays: 1 }, messagesOn = false) {
   const container = document.createElement("div");
@@ -76,6 +82,7 @@ async function mount(groupReminders = { enabled: true, defaultDays: 1 }, message
         groupSharing: null,
         groupReminders,
         messagesOn,
+        contactChoices,
       })
     )
   );
@@ -528,5 +535,83 @@ describe("NewEventForm Tell the group", () => {
     vi.setSystemTime(new Date("2026-11-06T12:00:00Z"));
     await submit();
     expect(told()).toBe(false);
+  });
+});
+
+describe("NewEventForm getting there", () => {
+  const write = async (id: string, value: string) => {
+    const el = mounted!.container.querySelector<HTMLTextAreaElement>(`#${id}`)!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    await act(async () => el.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const pick = (label: string) =>
+    act(async () => [...mounted!.container.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  const saved = () => insert.mock.calls.at(-1)![0] as Record<string, unknown>;
+  const LINE = "These are saved for every date.";
+
+  it("shows the four fields directly after Location, with RSVPs on and off", async () => {
+    const { input } = await mount();
+    const fields = () =>
+      [...mounted!.container.querySelectorAll("input[id], textarea[id], label[for='contact_profile_id']")].map(
+        (el) => el.id || el.getAttribute("for"),
+      );
+    const after = (ids: (string | null)[]) => ids.slice(ids.indexOf("location") + 1, ids.indexOf("location") + 5);
+    expect(after(fields())).toEqual(["parking", "entrance", "accessibility", "contact_profile_id"]);
+    await act(async () => input("is_rsvp_enabled").click());
+    expect(after(fields())).toEqual(["parking", "entrance", "accessibility", "contact_profile_id"]);
+    await pick("Ruth Bell");
+    expect([...mounted!.container.querySelectorAll("button")].find((b) => b.textContent === "Ruth Bell")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("adds the event with what was entered, a blank as null", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await submit();
+    expect(saved()).toMatchObject({ parking: null, entrance: null, accessibility: null, contact_profile_id: null });
+    await write("parking", " Lot B.\nNot the street. ");
+    await write("entrance", "  ");
+    await write("accessibility", "Ramp at the back");
+    await pick("Zoe Young");
+    await submit();
+    expect(saved()).toMatchObject({
+      parking: "Lot B.\nNot the street.",
+      entrance: null,
+      accessibility: "Ramp at the back",
+      contact_profile_id: "u2",
+    });
+    await pick("No contact");
+    await submit();
+    expect(saved()).toMatchObject({ contact_profile_id: null });
+  });
+
+  it("keeps a contact when RSVPs are turned off", async () => {
+    insert.mockResolvedValue({ error: null });
+    const { input, type, submit } = await mount();
+    await type("title", "Supper");
+    await pick("Ruth Bell");
+    await act(async () => input("is_rsvp_enabled").click());
+    await submit();
+    expect(saved()).toMatchObject({ is_rsvp_enabled: false, contact_profile_id: "u1" });
+  });
+
+  it("says the four are saved for every date only while the event repeats", async () => {
+    const { input } = await mount();
+    expect(mounted!.container.textContent).not.toContain(LINE);
+    await act(async () => input("is_recurring").click());
+    expect(mounted!.container.textContent).toContain(LINE);
+    await act(async () => input("is_recurring").click());
+    expect(mounted!.container.textContent).not.toContain(LINE);
+  });
+
+  it("sends no contact when the hosts couldn't be read", async () => {
+    contactChoices = null;
+    insert.mockResolvedValue({ error: null });
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await write("parking", "Lot B");
+    await submit();
+    expect(saved()).toMatchObject({ parking: "Lot B" });
+    expect(saved()).not.toHaveProperty("contact_profile_id");
   });
 });

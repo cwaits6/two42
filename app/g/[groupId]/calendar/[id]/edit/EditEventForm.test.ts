@@ -32,6 +32,22 @@ type SectionProps = { coHosts: { id: string }[] | null; canChange: boolean; onCh
 let section: SectionProps | null = null;
 /** The viewer's own setting when they made the event; null for anyone else. */
 let showAsHost: boolean | null = null;
+type Person = { id: string; first_name: string; last_name: string; preferred_name: null; suffix: null };
+const HOSTS: Person[] = [
+  { id: "u2", first_name: "Zoe", last_name: "Young", preferred_name: null, suffix: null },
+  { id: "u1", first_name: "Ruth", last_name: "Bell", preferred_name: null, suffix: null },
+];
+const NO_THERE = { parking: null, entrance: null, accessibility: null, contact_profile_id: null } as {
+  parking: string | null;
+  entrance: string | null;
+  accessibility: string | null;
+  contact_profile_id: string | null;
+};
+/** The whole event's four "Getting there" values, and who can be its contact; null when a read failed. */
+let there: typeof NO_THERE | null = NO_THERE;
+let contactChoices: Person[] | null = HOSTS;
+/** Each filter a write was given, in order. */
+let filters: [string, string][] = [];
 
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 
@@ -73,7 +89,10 @@ vi.mock("./DeleteEventDialog", () => ({
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 vi.mock("@/lib/supabase/client", () => {
   const chain = {
-    eq: () => chain,
+    eq: (column: string, value: string) => {
+      filters.push([column, value]);
+      return chain;
+    },
     not: () => chain,
     select: async () => ({ data: landed, error: writeError }),
   };
@@ -148,6 +167,9 @@ beforeEach(() => {
   landed = [{ id: "e1" }];
   search = new URLSearchParams();
   showAsHost = null;
+  there = NO_THERE;
+  contactChoices = HOSTS;
+  filters = [];
 });
 
 afterEach(() => {
@@ -181,6 +203,8 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
           canDelete,
           cancelChoices: { eventId: shown.series_id ?? shown.id, date: "2026-11-05", dateLabel: "Thursday, November 5", targets },
           messagesOn,
+          gettingThere: there,
+          contactChoices,
         })
       )
     );
@@ -1178,5 +1202,168 @@ describe("EditEventForm Show me as a host", () => {
     expect(container.textContent).toContain(WHOLE_EVENT_LINE);
     await submit();
     expect(update.mock.calls[0][0]).not.toHaveProperty("show_maker_as_host");
+  });
+});
+
+describe("EditEventForm getting there", () => {
+  const LINE = "These are saved for every date.";
+  const weekly = { ...event, recurrence_frequency: "weekly", recurrence_interval: 1 } as unknown as Event;
+  const write = async (container: HTMLElement, id: string, value: string) => {
+    const el = container.querySelector<HTMLTextAreaElement>(`#${id}`)!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    await act(async () => el.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const pick = (container: HTMLElement, label: string) =>
+    act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  const pressed = (container: HTMLElement) =>
+    [...container.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+  const afterLocation = (container: HTMLElement) => {
+    const ids = [...container.querySelectorAll("input[id], textarea[id], label[for='contact_profile_id']")].map(
+      (el) => el.id || el.getAttribute("for"),
+    );
+    return ids.slice(ids.indexOf("location") + 1, ids.indexOf("location") + 5);
+  };
+
+  it("shows the four fields directly after Location, with what the event holds, with RSVPs off and on", async () => {
+    there = { parking: "Lot B", entrance: null, accessibility: "Ramp", contact_profile_id: "u1" };
+    const { container } = await mount();
+    expect(afterLocation(container)).toEqual(["parking", "entrance", "accessibility", "contact_profile_id"]);
+    expect(container.querySelector<HTMLTextAreaElement>("#parking")!.value).toBe("Lot B");
+    expect(container.querySelector<HTMLTextAreaElement>("#entrance")!.value).toBe("");
+    expect(pressed(container)).toContain("Ruth Bell");
+    expect(container.textContent).not.toContain(LINE);
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    expect(afterLocation(container)).toEqual(["parking", "entrance", "accessibility", "contact_profile_id"]);
+  });
+
+  it("writes nothing of them when none changed", async () => {
+    there = { parking: "Lot B", entrance: null, accessibility: null, contact_profile_id: "u1" };
+    const { submit } = await mount();
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(Object.keys(update.mock.calls[0][0])).not.toEqual(expect.arrayContaining(["parking", "contact_profile_id"]));
+  });
+
+  it("saves only what changed to the event's own row, before the event, and never asks whom to tell about it", async () => {
+    there = { parking: "Lot B", entrance: "Side door", accessibility: null, contact_profile_id: null };
+    const { container, submit } = await mount();
+    await write(container, "parking", "Lot C ");
+    await write(container, "entrance", " ");
+    await pick(container, "Zoe Young");
+    await submit();
+    expect(update.mock.calls.map(([row]) => row)).toEqual([
+      { parking: "Lot C", entrance: null, contact_profile_id: "u2" },
+      expect.not.objectContaining({ parking: expect.anything() }),
+    ]);
+    expect(filters.slice(0, 2)).toEqual([["id", "e1"], ["group_id", "g1"]]);
+    expect(checkTell).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledOnce();
+  });
+
+  it("clears the contact when No contact is chosen, and keeps it when RSVPs are turned on or off", async () => {
+    there = { ...NO_THERE, contact_profile_id: "u1" };
+    const { container, submit } = await mount();
+    await act(async () => container.querySelector<HTMLElement>("#is_rsvp_enabled")!.click());
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0][0]).toMatchObject({ is_rsvp_enabled: true });
+    expect(update.mock.calls[0][0]).not.toHaveProperty("contact_profile_id");
+    update.mockReset();
+    await pick(container, "No contact");
+    await submit();
+    expect(update.mock.calls[0][0]).toEqual({ contact_profile_id: null });
+  });
+
+  it("stops the save when the four can't be saved", async () => {
+    const { container, submit } = await mount();
+    await write(container, "parking", "Lot B");
+    landed = [];
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0][0]).toEqual({ parking: "Lot B" });
+    expect(said).toHaveBeenCalledWith("Couldn't save the event. Try again.");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("reads the hosts again when the contact stopped being one", async () => {
+    const { container, submit } = await mount();
+    await pick(container, "Ruth Bell");
+    writeError = { code: "23514" };
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  describe("on a repeating event", () => {
+    beforeEach(() => {
+      search = new URLSearchParams({ occurrence: "2026-11-12T18:00:00.000Z" });
+    });
+
+    it("says the four are saved for every date, for either choice", async () => {
+      const { container } = await mount(weekly);
+      expect(container.textContent).toContain(LINE);
+      await pickScope(container, "This date only");
+      expect(container.textContent).toContain(LINE);
+      expect(afterLocation(container)).toEqual(["parking", "entrance", "accessibility", "contact_profile_id"]);
+    });
+
+    it("saves them to the whole event with This date only, and the date without them", async () => {
+      const { container, submit } = await mount(weekly);
+      await pickScope(container, "This date only");
+      await write(container, "parking", "Lot B");
+      await submit();
+      expect(update.mock.calls.map(([row]) => row)).toEqual([{ parking: "Lot B" }]);
+      expect(filters).toEqual([["id", "e1"], ["group_id", "g1"]]);
+      expect(insert).toHaveBeenCalledOnce();
+      expect(insert.mock.calls[0][0]).toMatchObject({ id: "e1", date: "2026-11-12" });
+      expect(insert.mock.calls[0][0]).not.toHaveProperty("parking");
+    });
+
+    it("saves them to the whole event with Every date", async () => {
+      const { container, submit } = await mount(weekly);
+      await pick(container, "Ruth Bell");
+      await submit();
+      expect(update.mock.calls.map(([row]) => row)).toEqual([
+        { contact_profile_id: "u1" },
+        expect.not.objectContaining({ contact_profile_id: expect.anything() }),
+      ]);
+    });
+  });
+
+  it("shows a date saved on its own the whole event's four, with the line, and saves them to the whole event", async () => {
+    there = { parking: "Lot B", entrance: null, accessibility: null, contact_profile_id: "u2" };
+    const { container, submit } = await mount(moved);
+    expect(container.textContent).toContain(LINE);
+    expect(container.querySelector<HTMLTextAreaElement>("#parking")!.value).toBe("Lot B");
+    expect(pressed(container)).toContain("Zoe Young");
+    await write(container, "accessibility", "Ramp");
+    await submit();
+    expect(update.mock.calls.map(([row]) => row)).toEqual([
+      { accessibility: "Ramp" },
+      expect.not.objectContaining({ accessibility: expect.anything() }),
+    ]);
+    expect(filters.slice(0, 2)).toEqual([["id", "s1"], ["group_id", "g1"]]);
+    expect(filters.slice(2, 4)).toEqual([["id", "e1"], ["group_id", "g1"]]);
+  });
+
+  it("leaves the contact alone when the hosts couldn't be read, and saves the rest", async () => {
+    there = { ...NO_THERE, contact_profile_id: "u1" };
+    contactChoices = null;
+    const { container, submit } = await mount();
+    expect(container.textContent).toContain("Couldn't load the hosts to choose from.");
+    await write(container, "entrance", "Side door");
+    await submit();
+    expect(update.mock.calls[0][0]).toEqual({ entrance: "Side door" });
+  });
+
+  it("offers none of the four, and saves none, when they couldn't be read", async () => {
+    there = null;
+    const { container, submit } = await mount();
+    expect(container.querySelector("#parking")).toBeNull();
+    expect(container.textContent).toContain("Couldn't load getting there.");
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0][0]).not.toHaveProperty("parking");
   });
 });
