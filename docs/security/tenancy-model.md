@@ -546,6 +546,16 @@ people as rows of a name and photo chosen by the setting, so a church admin or
 someone in the household, who can read the whole profile, gets the same page.
 `supabase/tests/hidden_group_people_suite.sql` proves who is and isn't released,
 and `e2e/hidden-people-in-groups.spec.ts` what a member then sees.
+The printed contact list never names a hidden person, and it must not show
+one in a household photo either. What a member can read does not say whether a
+household holds someone they cannot see, so `household_people_counts()`
+(`20270101110000_household_people_counts.sql`) returns, for households the
+caller can already read by the `family_units` policy's own test, how many
+profiles each one has: a number and nothing else. The list prints a household's
+photo only when that number equals the household's people on the list
+(`lib/directory/print/contactList.ts`).
+`supabase/tests/household_people_counts_suite.sql` proves what it counts and
+who it answers.
 Member since and Joined two42 follow the group, not the directory scope
 (`20270101080000_member_since.sql`). `group_member_since` and `account_dates`
 are closed to every client role. `group_member_dates()` returns one group's

@@ -6140,6 +6140,11 @@ isOneToOne: false
               "avatar_url": string,"first_name": string,"group_ids": (string)[],"has_login": boolean,"id": string,"last_name": string,"preferred_name": string,"suffix": string
             }[]
                            },
+"household_people_counts":
+{ Args: { "_family_ids": (string)[] }; Returns: {
+              "family_id": string,"people": number
+            }[]
+                           },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
                            },

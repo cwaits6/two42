@@ -1,5 +1,4 @@
 import { createClient } from "@/lib/supabase/server";
-import { PAGE_SIZE } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { isUuid, resolveActiveGroup } from "@/lib/groups/active";
@@ -7,60 +6,15 @@ import { getRequestBranding } from "@/lib/branding";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { parseStoragePublicUrl } from "@/lib/storage/paths";
 import { churchDay, type ContactGender } from "@/lib/directory/contactDetails";
-import { acceptedPhoto, CARD_HOUSEHOLD_COLUMNS, CARD_PROFILE_COLUMNS, personCard } from "@/lib/directory/contactCard";
+import { acceptedPhoto, personCard } from "@/lib/directory/contactCard";
+import { idChunks, readGroupDirectory } from "@/lib/directory/groupDirectoryRead";
 import { contactsReader } from "@/lib/directory/vcard";
 import { logError, logWarn } from "@/lib/log";
-import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
+import type { DirectoryProfile } from "@/lib/types";
 
 // Photos are read a few at a time, so a large group neither waits on each in turn nor holds them all.
 const PHOTO_READS_AT_ONCE = 6;
-// Keeps each `.in()` filter well inside PostgREST's URL length.
-const IDS_PER_READ = 100;
-
 type RequestClient = Awaited<ReturnType<typeof createClient>>;
-
-function chunks<T>(items: T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += IDS_PER_READ) out.push(items.slice(i, i + IDS_PER_READ));
-  return out;
-}
-
-/** Rows by id, read in parts; null when any part fails. */
-async function readByIds<T>(
-  ids: string[],
-  step: string,
-  read: (part: string[]) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
-): Promise<T[] | null> {
-  const results = await Promise.all(chunks(ids).map(read));
-  const failed = results.find((r) => r.error);
-  if (failed) {
-    logError("Group contacts read failed", failed.error, { route: "/api/groups/[groupId]/contacts", step });
-    return null;
-  }
-  return results.flatMap((r) => (r.data ?? []) as T[]);
-}
-
-/**
- * The group's profile ids, null when a page fails. Keyset, not offset: a member removed mid-read
- * must not shift an unread member past the cursor. Only an empty page ends it, as in `fetchAll`.
- */
-async function readRoster(supabase: RequestClient, groupId: string): Promise<string[] | null> {
-  const ids = new Set<string>();
-  let after: string | null = null;
-  for (;;) {
-    let query = supabase.from("group_members").select("profile_id").eq("group_id", groupId);
-    if (after) query = query.gt("profile_id", after);
-    const { data, error } = await query.order("profile_id").limit(PAGE_SIZE);
-    if (error) {
-      logError("Group contacts roster read failed", error, { route: "/api/groups/[groupId]/contacts", step: "group_members" });
-      return null;
-    }
-    const batch = (data ?? []) as { profile_id: string }[];
-    if (batch.length === 0) return [...ids];
-    for (const row of batch) ids.add(row.profile_id);
-    after = batch[batch.length - 1].profile_id;
-  }
-}
 
 async function photoJpeg(supabase: RequestClient, avatarUrl: string | null): Promise<string | null> {
   const parsed = avatarUrl ? parseStoragePublicUrl(avatarUrl) : null;
@@ -103,25 +57,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
   const group = resolveActiveGroup({ urlGroupId: groupId, memberships });
   if (!group) return new Response("Not found", { status: 404 });
 
-  const supabase = await createClient();
-  const rosterIds = await readRoster(supabase, group.id);
-  if (!rosterIds) return new Response("Couldn't make the contact file", { status: 500 });
-
-  const rows = await readByIds<DirectoryProfile>(rosterIds, "profiles_directory", (part) =>
-    supabase.from("profiles_directory").select(`${CARD_PROFILE_COLUMNS}, gender`).in("id", part),
-  );
-  if (!rows) return new Response("Couldn't make the contact file", { status: 500 });
-  const people = rows.sort(byName);
-
-  const familyIds = [...new Set(people.flatMap((p) => (p.family_id ? [p.family_id] : [])))];
-  const householdRows = familyIds.length
-    ? await readByIds<FamilyDirectoryFull>(familyIds, "families_directory_full", (part) =>
-        supabase.from("families_directory_full").select(CARD_HOUSEHOLD_COLUMNS).in("id", part),
-      )
-    : [];
-  if (!householdRows) return new Response("Couldn't make the contact file", { status: 500 });
+  const directory = await readGroupDirectory({ groupIds: [group.id], caller: "contacts" });
+  if (!directory) return new Response("Couldn't make the contact file", { status: 500 });
+  const rosterIds = directory.rosters.get(group.id) ?? [];
+  const people = directory.people.sort(byName);
+  const householdRows = directory.households;
   const households = new Map(householdRows.map((h) => [h.id, h]));
 
+  const supabase = await createClient();
   const genders = new Map<string, ContactGender>();
   for (const p of people) if (p.gender === "male" || p.gender === "female") genders.set(p.id, p.gender);
   const outsideRoster = [
@@ -129,10 +72,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
   ];
   if (outsideRoster.length) {
     // As in a single save, a failed read only drops these labels to the neutral word.
-    const extra = await readByIds<{ id: string; gender: ContactGender | null }>(outsideRoster, "profiles_directory", (part) =>
-      supabase.from("profiles_directory").select("id, gender").in("id", part),
+    const parts = await Promise.all(
+      idChunks(outsideRoster).map((part) => supabase.from("profiles_directory").select("id, gender").in("id", part)),
     );
-    for (const row of extra ?? []) if (row.gender) genders.set(row.id, row.gender);
+    const failed = parts.find((r) => r.error);
+    if (failed) logError("Group contacts read failed", failed.error, { route: "/api/groups/[groupId]/contacts", step: "profiles_directory" });
+    else {
+      for (const row of parts.flatMap((r) => (r.data ?? []) as { id: string; gender: ContactGender | null }[])) {
+        if (row.gender) genders.set(row.id, row.gender);
+      }
+    }
   }
 
   const [branding, timeZone] = await Promise.all([getRequestBranding(), getOrgTimeZone()]);

@@ -902,6 +902,55 @@ describe("demo group contact file", () => {
   });
 });
 
+describe("demo contact list", () => {
+  const [GROUP_A, GROUP_B, GROUP_C] = DEMO_GROUPS.map((group) => group.id);
+  const signedIn = async (email = "henry.mockingham@example.test") => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  };
+
+  it("lists the checked groups' people once each, households together and in name order", async () => {
+    const { backend, viewer } = await signedIn();
+    const read = await backend.contactList(viewer, GROUP_A, [GROUP_A, GROUP_B], true);
+    if (!read.ok) throw new Error(read.failure);
+    const { list } = read;
+    expect(list.groups).toEqual(["Group A", "Group B"]);
+    expect(list.churchName).toBe("Sample Organization");
+    expect(list.printedOn).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
+    const ids = list.entries.flatMap((e) => e.people.map((p) => p.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    const mockinghams = list.entries.find((e) => e.title === "Mockingham")!;
+    expect(mockinghams.people.map((p) => p.name)).toEqual(["Henry Mockingham", "Chloe Mockingham"]);
+    expect(mockinghams.alsoListed).toEqual(["Jack Mockingham", "Sophie Mockingham", "Ben Mockingham"]);
+    // A person with no household sorts by last name, among the households.
+    expect(list.entries.map((e) => e.title).slice(0, 3)).toEqual(["Local Admin", "Dummyfield", "Fakeworth"]);
+  });
+
+  it("leaves out a person who hides their details, by name and by photo", async () => {
+    const { backend, viewer } = await signedIn();
+    const read = await backend.contactList(viewer, GROUP_A, [GROUP_A, GROUP_B], true);
+    if (!read.ok) throw new Error(read.failure);
+    expect(read.list.entries.flatMap((e) => e.people.map((p) => p.id))).not.toContain(DEMO_HIDDEN_PERSON);
+    expect(JSON.stringify(read.list)).not.toContain(DEMO_HIDDEN_PERSON);
+  });
+
+  it("links no photo without photos", async () => {
+    const { backend, viewer } = await signedIn();
+    const read = await backend.contactList(viewer, GROUP_A, [GROUP_A], false);
+    if (!read.ok) throw new Error(read.failure);
+    expect(read.list.entries.every((e) => e.householdPhoto === null && e.people.every((p) => p.photo === null))).toBe(true);
+  });
+
+  it("makes no list for a group the member is not in, or for no group", async () => {
+    const { backend, viewer } = await signedIn();
+    expect(await backend.contactList(viewer, GROUP_A, [GROUP_A, GROUP_C], true)).toEqual({ ok: false, failure: "failed" });
+    expect(await backend.contactList(viewer, GROUP_C, [GROUP_A], true)).toEqual({ ok: false, failure: "failed" });
+    expect(await backend.contactList(viewer, GROUP_A, ["no-such-group"], true)).toEqual({ ok: false, failure: "failed" });
+    expect(await backend.contactList(viewer, GROUP_A, [], true)).toEqual({ ok: false, failure: "failed" });
+  });
+});
+
 describe("the demo's Getting there", () => {
   const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((group) => group.id);
   const WEEKLY = "e0000000-0000-0000-0000-000000000001";

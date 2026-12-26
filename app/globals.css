@@ -222,6 +222,25 @@ html[data-textsize="larger"] {
   }
 }
 
+/* Printing: while a .print-root sits on the body, it is the only thing that prints. */
+.print-root {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-root) > :not(.print-root) {
+    display: none !important;
+  }
+
+  body:has(> .print-root) {
+    background: #fff;
+  }
+
+  .print-root {
+    display: block;
+  }
+}
+
 .font-serif {
   font-family: var(--font-serif);
 }

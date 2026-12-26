@@ -899,6 +899,10 @@ swift scripts/app-images.swift
 Choosing a profile photo uses `expo-image-picker` and `expo-image-manipulator`,
 which are native modules: rebuild the development build after pulling them.
 
+Printing a contact list makes its PDF with `expo-print`, also a native module:
+rebuild the development build after pulling it. An app built without it has no
+**Print** item.
+
 Adding a member who has an account to a household, and searching for one, go
 through the web app's `/api/household/link-member` and
 `/api/household/search-members` with the member's access token, because

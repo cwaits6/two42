@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Contact, Ellipsis } from "lucide-react";
+import Link from "next/link";
+import { Contact, Ellipsis, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
@@ -10,6 +11,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PRINT_LABEL } from "@/components/directory/print/printFlow";
+import { groupPath } from "@/lib/groups/active";
 
 export const SAVE_EVERYONE_LABEL = "Save everyone to my contacts";
 export const DUPLICATE_NOTICE =
@@ -49,7 +52,7 @@ async function downloadGroupContacts(groupId: string): Promise<boolean> {
   }
 }
 
-/** The group directory's More menu: one contact file of everyone the viewer can see in the group. */
+/** The group directory's More menu: one contact file of everyone the viewer can see in the group, and the print screen. */
 export function SaveEveryoneMenu({ groupId }: { groupId: string }) {
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -71,6 +74,10 @@ export function SaveEveryoneMenu({ groupId }: { groupId: string }) {
           >
             <Contact className="size-5" aria-hidden="true" />
             {SAVE_EVERYONE_LABEL}
+          </DropdownMenuItem>
+          <DropdownMenuItem className="min-h-12 gap-2.5 px-3" render={<Link href={groupPath(groupId, "/print")} />}>
+            <Printer className="size-5" aria-hidden="true" />
+            {PRINT_LABEL}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

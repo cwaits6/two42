@@ -76,6 +76,8 @@ import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { createDemoGiving } from "./seedGiving";
 import { createDemoLessons } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
+import { churchDay } from "@/shared/contactDetails";
+import { buildContactList, printedDate } from "@/shared/contactList";
 import { createDemoAccount, demoDeletionSummary, type DemoWorld } from "./account";
 import { createDemoDeletions } from "./deletion";
 import { createDemoPeople, demoGroupLabels } from "./people";
@@ -2531,6 +2533,32 @@ export function createDemoBackend(): Backend {
       const name = savedGroups.get(groupId)?.name ?? group.name;
       const fileName = `${name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group"}-contacts.vcf`;
       return { ok: true, fileName, contents: cards.map((card) => `${card}\r\n`).join("") };
+    },
+
+    // Built from the demo's own directory read by the list the web route uses, so the simulator prints a real list.
+    async contactList(viewer, groupId, groupIds, withPhotos) {
+      const mine = new Set(groupsOf(me()).map((g) => g.id));
+      if (!mine.has(groupId) || groupIds.length === 0 || groupIds.some((id) => !mine.has(id))) return { ok: false, failure: "failed" };
+      const directory = await this.directory(viewer, groupIds);
+      const onRoster = new Set(groupIds.flatMap((id) => inGroup(id).map((p) => p.id)));
+      const list = buildContactList({
+        people: directory.people.filter((p) => onRoster.has(p.id) && !p.hidden),
+        households: directory.households,
+        counts: new Map(directory.households.map((h) => [h.id, membersIn(h.id).length])),
+        groups: allGroups()
+          .filter((g) => groupIds.includes(g.id))
+          .map((g) => savedGroups.get(g.id)?.name ?? g.name),
+        churchName: directory.orgName,
+        printedOn: printedDate(churchDay(new Date(), ZONE)),
+      });
+      const links = withPhotos
+        ? demoPhotoLinks(list.entries.flatMap((e) => [e.householdPhoto, ...e.people.map((p) => p.photo)]).filter((v): v is string => !!v))
+        : new Map<string, string>();
+      for (const entry of list.entries) {
+        entry.householdPhoto = (entry.householdPhoto && links.get(entry.householdPhoto)) || null;
+        for (const person of entry.people) person.photo = (person.photo && links.get(person.photo)) || null;
+      }
+      return { ok: true, list };
     },
 
     addMemberToHousehold: async () => ({ ok: false, message: "Couldn't add them to your household. Try again." }),

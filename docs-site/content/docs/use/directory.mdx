@@ -9,6 +9,8 @@ sources:
   - "lib/people/**"
   - "app/api/members/[id]/vcard/**"
   - "app/api/groups/[groupId]/contacts/**"
+  - "app/g/[groupId]/print/**"
+  - "app/api/groups/[groupId]/contact-list/**"
   - "lib/grade.ts"
   - "lib/names.ts"
   - "mobile/src/app/(member)/g/[groupId]/directory/**"
@@ -19,6 +21,8 @@ sources:
   - "mobile/src/screens/contactFromPerson.ts"
   - "mobile/src/screens/saveEveryone.ts"
   - "mobile/src/data/groupContacts.ts"
+  - "mobile/src/screens/print/**"
+  - "mobile/src/data/contactList.ts"
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
   - "mobile/src/screens/groupSettings/memberActions.ts"
   - "lib/messages/links.ts"
@@ -113,6 +117,33 @@ Select **Save contacts** to download one contact file with everyone you can see 
 
 People only show what they choose to add, apart from details your church shows from its records: see [Details from your church's records](#details-from-your-churchs-records). There's no switch to hide a phone number or an address they've entered; they leave it out of their profile instead. An address shown live from your church's records can be hidden with **Don't show**, below. A person with no address of their own shows their household's, so to keep an address out of the directory, leave it off the household too. Hiding your details from the directory removes the household's address only when no one else in the household with an account is still listed.
 
+### Print a contact list
+
+To print a list of a group, open the group's directory, select the **…** (More) button beside **Directory**, then **Print**. The print screen asks three things:
+
+- **What to print**: **Contact list**.
+- **Groups**: the group you came from is checked. Your other groups are listed, and you can add any of them. Your whole church is never offered. With no group checked, the screen reads "Choose at least one group." and **Print** is off.
+- **With photos** or **Without photos**. Without photos fits more people on a page.
+
+Select **Print**. While the list is made, the screen reads "Making the contact list…". Your browser's print dialog then opens, where you can print the list or save it as a PDF.
+
+- The list is letter size and reads in black and white. Each page has the names of the groups, your church's name and "Printed" with the date at the top, and the page number at the bottom.
+- It's one list in alphabetical order. A household is one entry, under the household's name, and a page break never splits it. A person with no household is an entry of their own, under their last name.
+- An entry shows names, mobile numbers, emails and birthdays, and a household's home phone, address and anniversary. Birthdays and anniversaries are the month and day only.
+- Only people in the groups you checked, whose entries you can see in the directory, are on it. A detail someone left out stays out, and so does a hidden email. Someone who [hides their details](#hide-my-details-from-the-directory) isn't on it, by name or by photo, and that includes you.
+- People only listed in a household, such as children, are named in their household's entry when someone in that household is on the list.
+- A household's photo shows only when everyone in the household is on the list. Otherwise each person's own photo shows, or their initials.
+- Someone in more than one of the groups is on it once.
+- It's a copy made once, from the directory at the moment you select **Print**. two42 keeps no copy of it and no record of who printed.
+
+If the list can't be made, nothing prints and your choices stay as they were:
+
+- "No one in these groups is listed in the directory." means there is no one the list can show.
+- "Couldn't make the contact list. Try again." means part of the list couldn't be read, or you're no longer in one of the groups you checked. A list with people missing is never printed.
+- "Couldn't make the contact list. Check your connection and try again." means two42 couldn't be reached.
+
+A photo that doesn't load doesn't stop the list: that entry prints as it would with no photo.
+
 ## Member since and Joined two42
 
 A person's entry can show two dates, after their occupation.
@@ -165,7 +196,7 @@ It doesn't cover a message you send as an event's host. Replies go to your own a
 People in your groups still see your name and photo, and that you're in the group. Nothing else from your profile shows in the directory: no phone, email, address, birthday, household, gender, title, work or **Member since**. Someone who shares no group with you sees nothing of you, even when your church's directory is open to everyone, and nobody learns about a group of yours they aren't in.
 
 - On **Members** and **Groups**, your name opens a page with your name, your photo and **⋯**, and nothing more. Church admins and the people in your household see that page too. Church admins can still open your full profile in [Church admin](/docs/administer/members-and-households).
-- Your household's entry, **Birthdays**, **Anniversaries** and **Save everyone to my contacts** leave you out.
+- Your household's entry, **Birthdays**, **Anniversaries**, **Save everyone to my contacts** and a [printed contact list](#print-a-contact-list) leave you out.
 - Everywhere else in your groups, your name and photo show as anyone's do: on prayer requests and comments you post with your name, announcement comments and reactions, serving dates and teams, events, Give, Supper club, Messages, and as someone who joined on Home.
 - A leader can put you on a team or a serving date, or choose you anywhere else they choose a member of the group.
 
@@ -196,6 +227,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Dir
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
 - **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts.
 - The **…** (More) button at the top of **Directory** has **Save everyone to my contacts**. After the same notice as on the web, **Save contacts** opens the share sheet with the group's contact file; choose **Contacts** there to add them all. It's the same file as on the web (see [Save everyone in a group](#save-everyone-in-a-group)), and it doesn't need access to your contacts either.
+- The same **…** (More) button has **Print**, with the same print screen as on the web (see [Print a contact list](#print-a-contact-list)). **Print** there makes the list as a PDF named "Contact list.pdf" and opens the share sheet, where you can print it, AirDrop it or save it. The app removes the PDF from the phone when the share sheet closes. If the PDF can't be made, the screen reads "Couldn't make the contact list. Try again." and no share sheet opens. **Print** needs a version of the app that has it; an older version has no **Print** item and works as before. The Android app has no **Print** item.
 - **Don't show** and **Show again** work the same as on the web.
 - **Member since** and, for the group's leaders, **Joined two42** show on a person's entry while one group is chosen under **Show people from**, the same as on the web. A person opened from **Groups** shows neither.
 - On **Groups**, selecting a group marked **Join** or **Request to join** does the same as that button.
