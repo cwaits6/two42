@@ -1,0 +1,5 @@
+# What's needed on an event's page: signing up for an item, a note on the
+# sign-up and giving the item back; a leader also adds an item, changes it,
+# assigns it to a member and deletes it.
+pr|event-items-leader|event-items.yaml|leader
+full|event-items-member|event-items.yaml|member

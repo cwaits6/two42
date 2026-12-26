@@ -117,6 +117,7 @@ export function CoHosts({
   canChange,
   disabled,
   onBusyChange,
+  onWritten,
 }: {
   viewer: Viewer;
   groupId: string;
@@ -125,6 +126,8 @@ export function CoHosts({
   disabled: boolean;
   /** A refusal shows here, so the form stays open while a write is pending. */
   onBusyChange: (busy: boolean) => void;
+  /** Called after an add or a remove was sent, landed or not, and before the form is free again. */
+  onWritten?: () => Promise<void>;
 }) {
   const { state, reload, refresh, updateData } = useLoad(() => backend.eventHosts(viewer, groupId, eventId), [groupId, eventId], ROUTE);
   const [adding, setAdding] = useState(false);
@@ -137,6 +140,7 @@ export function CoHosts({
     onBusyChange(true);
     setFailure(null);
     const result = await save();
+    await onWritten?.();
     setBusy(false);
     onBusyChange(false);
     if (!result.ok) {

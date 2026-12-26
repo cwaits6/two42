@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventAreas } from "./eventAreas";
 
-const NOTHING = { about: false, map: false, side: false, replies: false };
+const NOTHING = { about: false, map: false, there: false, side: false, replies: false };
 const areas = (parts: Partial<typeof NOTHING>) => eventAreas({ ...NOTHING, ...parts }) as Record<string, string>;
 
 describe("eventAreas", () => {
@@ -22,6 +22,31 @@ describe("eventAreas", () => {
     expect(areas({ replies: true })).toEqual({
       "--areas-two": '"details answer" "replies replies"',
       "--areas-three": '"details answer answer" "replies replies replies"',
+      "--rows": "1fr auto",
+    });
+  });
+
+  it("gives Getting there the whole width below the answer and above who's coming, with a map", () => {
+    expect(areas({ about: true, map: true, there: true, side: true, replies: true })).toEqual({
+      "--areas-two": '"details answer" "about answer" "map answer" "there there" "replies side"',
+      "--areas-three":
+        '"details answer answer" "about answer answer" "map answer answer" "there there there" "replies replies side"',
+      "--rows": "auto auto 1fr auto auto",
+    });
+  });
+
+  it("keeps Getting there in the same place on an event with no map", () => {
+    expect(areas({ about: true, there: true, side: true, replies: true })).toEqual({
+      "--areas-two": '"details answer" "about answer" "there there" "replies side"',
+      "--areas-three": '"details answer answer" "about answer answer" "there there there" "replies replies side"',
+      "--rows": "auto 1fr auto auto",
+    });
+  });
+
+  it("ends the page with Getting there when nothing stands below it", () => {
+    expect(areas({ there: true })).toEqual({
+      "--areas-two": '"details answer" "there there"',
+      "--areas-three": '"details answer answer" "there there there"',
       "--rows": "1fr auto",
     });
   });

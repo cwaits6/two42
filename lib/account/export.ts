@@ -11,8 +11,9 @@
  * who typed them.
  * Nothing else selected does: no co-attendees of a serving date, no one else's
  * RSVPs, no one who prayed for a request, and neither who sent a message about
- * an event nor who else got it. What a group wrote, such as an
- * event's title or its own name, is included only for a group they are in now.
+ * an event nor who else got it, and for an item of an event's list never who else
+ * signed up. What a group wrote, such as an event's title or its own name, is
+ * included only for a group they are in now.
  * The notes they sent as a host come from a function that answers only the signed-in
  * person, so those are read as them.
  */
@@ -39,6 +40,18 @@ type OthersChoiceEmbed = {
   people: number;
   event_question_choices: { label: string; event_questions: { prompt: string } | null } | null;
 };
+
+/** An item of an event's list, with the dates a host changed on their own. */
+type ItemEmbed = {
+  name: string;
+  added_by: string | null;
+  events: EventEmbed | null;
+  event_item_dates: { occurrence_date: string; name: string | null }[] | null;
+};
+type ItemSignUpRow = { group_id: string; occurrence_date: string; note: string | null; created_at: string; event_items: ItemEmbed | null };
+
+const ITEM_SIGN_UP_COLUMNS =
+  "group_id, occurrence_date, note, created_at, event_items(name, added_by, events(group_id, title), event_item_dates(occurrence_date, name))";
 
 type AnnouncementEmbed = { group_id: string; title: string; groups: { name: string } | null };
 
@@ -105,7 +118,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     "account dates",
   );
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, sentNotes, hostMessages, gotMessages] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, sentNotes, hostMessages, gotMessages, itemSignUps, householdItemSignUps, itemsAdded] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -400,6 +413,36 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("message_id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      service
+        .from("event_item_signups")
+        .select(ITEM_SIGN_UP_COLUMNS)
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    // Their household's; which of them they can change is decided below, by their groups.
+    familyId
+      ? fetchAll((from, to) =>
+          service
+            .from("event_item_signups")
+            .select(ITEM_SIGN_UP_COLUMNS)
+            .eq("org_id", orgId)
+            .eq("family_id", familyId)
+            .order("id")
+            .range(from, to),
+        )
+      : { data: [], error: null },
+    fetchAll((from, to) =>
+      service
+        .from("event_items")
+        .select("name, needed, occurrence_date, created_at, events(group_id, title)")
+        .eq("org_id", orgId)
+        .eq("added_by", personId)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -430,6 +473,20 @@ export async function buildAccountExport(orgId: string, personId: string) {
     }));
   const byDate = (a: { occurrence_date: string }, b: { occurrence_date: string }) =>
     a.occurrence_date.localeCompare(b.occurrence_date);
+  // The name the date shows: a host may have changed an every-date item for one date only.
+  // It is the group's unless they added the item themselves.
+  const itemSignUpOf = (s: ItemSignUpRow) => {
+    const item = s.event_items;
+    const own = item?.event_item_dates?.find((d) => d.occurrence_date === s.occurrence_date)?.name;
+    const shown = inCurrentGroup(item?.events) || item?.added_by === personId;
+    return {
+      event: eventOf(item?.events),
+      date: realDay(s.occurrence_date),
+      item: shown ? (own ?? item?.name ?? null) : null,
+      note: s.note,
+      signed_up_at: s.created_at,
+    };
+  };
   // A choice's words are the group's, unlike a short answer's.
   const questionAnswers = [
     ...rowsOf<{ occurrence_date: string; answer: string; event_questions: QuestionEmbed | null }>(
@@ -605,6 +662,27 @@ export async function buildAccountExport(orgId: string, personId: string) {
       .flatMap(({ event_messages: m }) => (m && inCurrentGroup(m.events) ? [m] : []))
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((m) => ({ event: eventOf(m.events), date: m.sent_for, message: m.body, sent_at: m.created_at })),
+    event_item_sign_ups: rowsOf<ItemSignUpRow>(itemSignUps, "sign-ups on event lists").sort(byDate).map(itemSignUpOf),
+    // Only where they can act for the household: in a group they are in, and not while pending.
+    event_item_household_sign_ups: rowsOf<ItemSignUpRow>(householdItemSignUps, "household sign-ups on event lists")
+      .filter((s) => profile.role !== "pending" && currentGroups.has(s.group_id))
+      .sort(byDate)
+      .map((s) => ({ ...itemSignUpOf(s), household: true })),
+    // Their own words, so the name stays after they leave the group.
+    event_items_added: rowsOf<{
+      name: string;
+      needed: number;
+      occurrence_date: string | null;
+      created_at: string;
+      events: EventEmbed | null;
+    }>(itemsAdded, "items added to event lists").map((i) => ({
+      event: eventOf(i.events),
+      // Null for an item on every date of a repeating event.
+      date: i.occurrence_date && realDay(i.occurrence_date),
+      item: i.name,
+      number_needed: i.needed,
+      added_at: i.created_at,
+    })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
         group_id: string;

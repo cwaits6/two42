@@ -185,6 +185,12 @@ export interface Event {
   created_by: string | null;
   /** Whether "Hosted by" names the person who made the event. A moved date follows its series: its own value is never read. */
   show_maker_as_host: boolean;
+  // "Getting there". On the event's own row only: a date saved on its own holds none of them.
+  parking: string | null;
+  entrance: string | null;
+  accessibility: string | null;
+  /** The host to reach on the day; their number is read through event_contact_phone() only. */
+  contact_profile_id: string | null;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)
   recurrence_frequency: "daily" | "weekly" | "monthly" | "yearly" | null;

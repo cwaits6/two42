@@ -440,6 +440,21 @@ select pg_temp.answer('sol', 'yes', 'rule', 0), pg_temp.answer('sid', 'yes', 'ru
 select is(pg_temp.wrote('lee', format('update public.events set start_time = %L, recurrence_frequency = ''daily'' where id = %L', pg_temp.at(13), pg_temp.id('rule'))), '1', 'the first day and the rule change in one save');
 select is(pg_temp.week('rule', 13, 16), '13 rule: sol, 14 rule: sid, 15 rule: dana, 16 rule:', 'dates still pair by their place');
 
+-- ── The list of what's needed ───────────────────────────────────────────────
+select pg_temp.event('list', 'weekly', 4);
+select is(pg_temp.wrote('lee', format('select public.event_item_add(%L, %L, ''Coffee'', 2, true)', pg_temp.id('list'), pg_temp.day(0))), '1', 'an item on every date');
+select is(pg_temp.wrote('lee', format('select public.event_item_add(%L, %L, ''Cake'', 1, false)', pg_temp.id('list'), pg_temp.day(7))), '1', 'and one on the second date only');
+select is(pg_temp.wrote('lee', format('select public.event_item_change(%L, %L, ''Decaf'', 2, false)', (select id from public.event_items where event_id = pg_temp.id('list') and name = 'Coffee'), pg_temp.day(7))), '1', 'which has the first item on its own');
+select is(pg_temp.wrote('sol', format('select public.event_item_sign_up(%L, %L)', (select id from public.event_items where event_id = pg_temp.id('list') and name = 'Coffee'), pg_temp.day(7))), '1', 'with a sign-up');
+create function pg_temp.listed(_n int) returns text language sql as $$
+  select pg_temp.read_as('sid', format($q$
+    select string_agg(concat(i ->> 'name', ' ', i ->> 'taken'), ', ' order by i ->> 'name')
+    from jsonb_array_elements(public.event_items_list(%L, %L) -> 'items') i$q$, pg_temp.id('list'), pg_temp.day(_n)));
+$$;
+select is(pg_temp.listed(0) || ' / ' || pg_temp.listed(7), 'Coffee 0 / Cake 0, Decaf 1', 'each date has its list');
+select is(pg_temp.moves('list', '2 days'), '1', 'the event moves');
+select is(pg_temp.listed(2) || ' / ' || pg_temp.listed(9), 'Coffee 0 / Cake 0, Decaf 1', 'and its items and sign-ups follow each date');
+
 -- ── Reminders ───────────────────────────────────────────────────────────────
 select pg_temp.event('remind');
 select pg_temp.edits('remind', 1, 'Edited');

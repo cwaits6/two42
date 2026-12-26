@@ -1,0 +1,12 @@
+# What's needed on an event's page, its forms and the list behind them. The
+# events flow opens events too.
+# Exact names: a new .ios or .native file must still run every group.
+events event-items|mobile/src/screens/calendar/WhatsNeeded.tsx
+events event-items|mobile/src/screens/calendar/ItemForm.tsx
+events event-items|mobile/src/screens/calendar/AssignSomeone.tsx
+events event-items|mobile/src/screens/calendar/itemChanges.ts
+events event-items|mobile/src/app/(member)/event-item.tsx
+events event-items|mobile/src/app/(member)/event-item-assign.tsx
+events event-items|mobile/src/shared/eventItems.ts
+events event-items|mobile/src/data/eventItems*
+events event-items|mobile/src/demo/eventItems*

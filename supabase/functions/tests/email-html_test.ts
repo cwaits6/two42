@@ -18,6 +18,7 @@ import {
   eventNoticeEmail,
   eventReminderEmail,
   eventInvitationEmail,
+  eventItemEmail,
   eventRequestEmail,
   greeting,
   greetingName,
@@ -581,4 +582,57 @@ Deno.test("the invitation greets without a name, names the household, and keeps 
   assert(text.includes("New event") && !text.includes("New event in"), text);
   assert(text.includes("Sam is invited too.\nAnswer for Sam"), text);
   assert(html.includes('href="https://two42.example/g/g1/calendar/e1?for=s"'));
+});
+
+const ITEM = {
+  orgName: "Grace Fellowship",
+  accent: "#B85C38",
+  hostName: "Robert Smith",
+  item: "Dessert",
+  title: "Spring picnic",
+  dateLabel: "Saturday, May 10 at 12:00 PM",
+  location: "Hall B",
+  eventUrl: "https://two42.example/g/g1/calendar/e1",
+  settingsUrl: "https://two42.example/settings",
+};
+
+Deno.test("the email to a person a host put down for an item names the host, the item and the event, and says how to get out of it", () => {
+  const { subject, html } = eventItemEmail(ITEM);
+  assertEquals(subject, "You're down for Dessert: Spring picnic");
+  const text = plain(html);
+  assert(text.includes("Robert Smith put you down for Dessert."), text);
+  assert(text.includes("Spring picnic\nWhen: Saturday, May 10 at 12:00 PM\nWhere: Hall B"), text);
+  assert(text.includes("Can't do it? Open the event and take your name off."), text);
+  assertStringIncludes(html, `<a href="https://two42.example/g/g1/calendar/e1"`);
+  assertEquals([...html.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]), ["View event", "Settings"]);
+});
+
+Deno.test("the item email's small print names its row in Settings, with Settings a link", () => {
+  const { html } = eventItemEmail(ITEM);
+  assert(plain(html).includes("To stop these emails, turn off Email for Items and jobs a host gives you in Settings."), html);
+  assertStringIncludes(html, `in <a href="https://two42.example/settings"`);
+});
+
+Deno.test("the item email leaves out a place the event does not have, and says A host when the host is gone", () => {
+  const text = plain(eventItemEmail({ ...ITEM, location: null, hostName: null }).html);
+  assert(!text.includes("Where:"), text);
+  assert(text.includes("A host put you down for Dessert."), text);
+});
+
+Deno.test("the item email escapes what people typed, and keeps line breaks out of its subject", () => {
+  const { subject, html } = eventItemEmail({
+    ...ITEM,
+    orgName: "Grace <b>Fellowship</b>",
+    hostName: "Rob <i>S</i>",
+    item: "Dessert <u>x2</u>\r\nBcc: a@b.test",
+    title: "Fall <u>potluck</u>",
+    location: "Hall <u>B</u>",
+    eventUrl: "https://two42.example/g/g1/calendar/e1?occurrence=a&x=\"1\"",
+  });
+  assert(!/<(b|i|u)>/.test(html), html);
+  assertStringIncludes(html, "Rob &lt;i&gt;S&lt;/i&gt; put you down for");
+  assertStringIncludes(html, "Fall &lt;u&gt;potluck&lt;/u&gt;");
+  assertStringIncludes(html, "Hall &lt;u&gt;B&lt;/u&gt;");
+  assertStringIncludes(html, "occurrence=a&amp;x=&quot;1&quot;");
+  assertEquals(subject, "You're down for Dessert <u>x2</u> Bcc: a@b.test: Fall <u>potluck</u>");
 });

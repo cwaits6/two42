@@ -4,7 +4,8 @@
 // of one without an account, by push and a queued email. Tells each host who
 // chose Each answer about the answers to their event, by push or else by a
 // queued email. Sends each new event's invitation, once, to the members of its
-// group: a push, or else an email. Pushes each announcement, once, to the phones of its group's members who
+// group: a push, or else an email. Tells each person a host put down for an item
+// on an event's list, once: a push, or else an email. Pushes each announcement, once, to the phones of its group's members who
 // have Announcements on, and queues its email to those with Email
 // for Announcements on. Pushes each new comment on an announcement, once, to the
 // person who wrote the announcement. Then sends what is due in queued_emails:
@@ -14,7 +15,8 @@
 // announcement_push_sends keeps a rerun from pushing anything twice — see
 // _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts,
 // _shared/event-spot-notices.ts, _shared/event-answer-notices.ts,
-// _shared/event-invitations.ts and _shared/email-queue.ts.
+// _shared/event-invitations.ts, _shared/event-item-notices.ts and
+// _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
@@ -38,6 +40,7 @@ import { answerEmails } from "../_shared/event-answer-email.ts";
 import { type AnswerNoticesClient, runEachAnswerNotices } from "../_shared/event-answer-notices.ts";
 import { invitationEmails } from "../_shared/event-invitation-email.ts";
 import { type EventInvitationsClient, runEventInvitations } from "../_shared/event-invitations.ts";
+import { type ItemNoticesClient, itemNoticeEmails, runEventItemNotices } from "../_shared/event-item-notices.ts";
 import { announcementEmail, greetingName, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import {
@@ -146,6 +149,14 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       remainingMs,
       email: spotNoticeEmails,
     });
+    const itemRun = await runEventItemNotices(supabase as unknown as ItemNoticesClient, orgs, {
+      now: new Date(startedAt),
+      pusher,
+      remainingMs,
+      siteUrl: SITE_URL,
+      email: (org) => itemNoticeEmails(org, BRANDING_DEFAULTS, SITE_URL),
+      send: (email) => spaced({ apiKey: RESEND_API_KEY, ...email }),
+    });
     const answerRun = await runEachAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
       now: new Date(startedAt),
       pusher,
@@ -172,13 +183,15 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       pusher,
       remainingMs,
     });
-    // The receipts are read once, for both. Before the queue is sent, so an
+    // The receipts are read once, for all three. Before the queue is sent, so an
     // email in place of a refused push goes now.
     const undelivered = await pusher.finish();
     await answerRun.settleLate(undelivered);
     await invitationRun.settleLate(undelivered);
+    await itemRun.settleLate(undelivered);
     const answers = answerRun.summary;
     const invitations = invitationRun.summary;
+    const items = itemRun.summary;
 
     const queue = await runQueuedEmails(supabase as unknown as QueuedEmailsClient, orgs, {
       now: new Date(),
@@ -198,11 +211,13 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       comments.failedItems.length > 0 || spots.failed.length > 0 || spots.failedItems.length > 0 ||
       answers.failed.length > 0 || answers.failedItems.length > 0 ||
       invitations.failed.length > 0 || invitations.failedItems.length > 0 ||
+      items.failed.length > 0 || items.failedItems.length > 0 ||
       queue.failed.length > 0 || queue.failedItems.length > 0;
     // One line at most, and none for a firing that did nothing.
     if (
       run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || answers.notices > 0 ||
-      invitations.invitations > 0 || invitations.emailsWaiting > 0 || run.emailsQueued > 0 ||
+      invitations.invitations > 0 || invitations.emailsWaiting > 0 || items.notices > 0 ||
+      items.emailsWaiting > 0 || run.emailsQueued > 0 ||
       spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
     ) {
       logInfo("announcement push run", {
@@ -215,17 +230,21 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           invitations: invitations.invitations,
           invitationEmails: invitations.emailsSent,
           invitationEmailsWaiting: invitations.emailsWaiting,
+          itemNotices: items.notices,
+          itemNoticeEmails: items.emailsSent,
+          itemNoticeEmailsWaiting: items.emailsWaiting,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
           orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + answers.failed.length +
-            invitations.failed.length + queue.failed.length,
+            invitations.failed.length + items.failed.length + queue.failed.length,
           announcementsFailed: run.failedItems.length,
           commentsFailed: comments.failedItems.length,
           spotNoticesFailed: spots.failedItems.length,
           answerNoticesFailed: answers.failedItems.length,
           invitationsFailed: invitations.failedItems.length,
+          itemNoticesFailed: items.failedItems.length,
           emailsQueued: run.emailsQueued + spots.emailsQueued + answers.emailsQueued,
           emailsSent: queue.sent,
           emailsUnchecked: queue.failedItems.length,
@@ -235,7 +254,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, comments, spots, answers, invitations, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, spots, answers, invitations, items, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });

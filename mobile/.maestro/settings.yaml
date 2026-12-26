@@ -35,6 +35,15 @@ appId: app.two42.mobile
     id: "notice-push_requests"
 - scrollUntilVisible:
     element:
+      id: "notice-email_item_assignments"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Items and jobs a host gives you"
+- assertVisible:
+    id: "notice-push_item_assignments"
+- scrollUntilVisible:
+    element:
       id: "notice-push_supper_club"
     direction: DOWN
     timeout: 60000

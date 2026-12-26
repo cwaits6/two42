@@ -95,6 +95,18 @@ begin
   perform set_config('fk.message_b', v::text, true);
   v := current_setting('fk.event_b')::uuid;
   insert into public.event_invitations (org_id, event_id) values (org_b, v), (org_a, current_setting('fk.event_a')::uuid);
+  insert into public.event_items (org_id, group_id, event_id, name, needed) values (org_b, grp_b, v, 'B item', 2) returning id into v;
+  perform set_config('fk.item_b', v::text, true);
+  insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id)
+    values (org_b, grp_b, current_setting('fk.event_b')::uuid, v, current_date, owner_b) returning id into v;
+  perform set_config('fk.signup_b', v::text, true);
+  insert into public.event_items (org_id, group_id, event_id, name, needed)
+    values (org_a, current_setting('fk.grp_a')::uuid, current_setting('fk.event_a')::uuid, 'A item', 2) returning id into v;
+  perform set_config('fk.item_a', v::text, true);
+  insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id)
+    values (org_a, current_setting('fk.grp_a')::uuid, current_setting('fk.event_a')::uuid, v, current_date + 1, current_setting('fk.owner_a')::uuid)
+    returning id into v;
+  perform set_config('fk.signup_a', v::text, true);
   insert into public.events (org_id, group_id, title, start_time) values (org_b, grp_b, 'B event, not told', now()) returning id into v;
   perform set_config('fk.event_b_untold', v::text, true);
   v := current_setting('fk.event_b')::uuid;
@@ -143,6 +155,22 @@ from (values
   ('event_message_readers', 'message_id, reader_id, is_own',
     format('%L, %L, true', current_setting('fk.message_b'), current_setting('fk.owner_a')), 'message'),
   ('event_invitations', 'event_id', format('%L', current_setting('fk.event_b_untold')), 'event'),
+  ('event_items', 'event_id, group_id, name',
+    format('%L, %L, ''i''', current_setting('fk.event_b'), current_setting('fk.grp_b')), 'event'),
+  ('event_items', 'event_id, group_id, name, added_by',
+    format('%L, %L, ''i'', %L', current_setting('fk.event_a'), current_setting('fk.grp_a'), current_setting('fk.owner_b')), 'person'),
+  ('event_item_dates', 'item_id, event_id, group_id, occurrence_date, name, needed',
+    format('%L, %L, %L, current_date, ''i'', 1', current_setting('fk.item_b'), current_setting('fk.event_b'), current_setting('fk.grp_b')), 'item'),
+  ('event_item_signups', 'item_id, event_id, group_id, occurrence_date, profile_id',
+    format('%L, %L, %L, current_date, %L', current_setting('fk.item_b'), current_setting('fk.event_b'), current_setting('fk.grp_b'), current_setting('fk.owner_a')), 'item'),
+  ('event_item_signups', 'item_id, event_id, group_id, occurrence_date, profile_id',
+    format('%L, %L, %L, current_date, %L', current_setting('fk.item_a'), current_setting('fk.event_a'), current_setting('fk.grp_a'), current_setting('fk.owner_b')), 'person'),
+  ('event_item_signups', 'item_id, event_id, group_id, occurrence_date, family_id',
+    format('%L, %L, %L, current_date, %L', current_setting('fk.item_a'), current_setting('fk.event_a'), current_setting('fk.grp_a'), current_setting('fk.family_b')), 'household'),
+  ('event_item_notices', 'signup_id, recipient_id',
+    format('%L, %L', current_setting('fk.signup_b'), current_setting('fk.owner_a')), 'sign-up'),
+  ('event_item_notices', 'signup_id, recipient_id',
+    format('%L, %L', current_setting('fk.signup_a'), current_setting('fk.owner_b')), 'person'),
   ('event_invitation_people', 'event_id, profile_id',
     format('%L, %L', current_setting('fk.event_b'), current_setting('fk.owner_a')), 'invitation'),
   ('event_invitation_people', 'event_id, profile_id',

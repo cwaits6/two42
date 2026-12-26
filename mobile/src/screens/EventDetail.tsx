@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
 import type { AnswerForm } from "@/data/eventDetails";
+import type { EventGettingThere } from "@/data/gettingThere";
 import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
@@ -34,6 +35,7 @@ import { useEventChanges } from "./calendar/eventChanges";
 import { isSeries } from "./calendar/eventFormRows";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
+import { GettingThere } from "./calendar/GettingThere";
 import { EventMap } from "./calendar/EventMap";
 import { HostedBy } from "./calendar/HostedBy";
 import { HostMessages } from "./calendar/HostMessages";
@@ -46,6 +48,7 @@ import { SendMessageButton } from "./calendar/SendMessageButton";
 import { useCancelAction } from "./calendar/useCancelAction";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
 import { useMessageLink } from "./calendar/useMessageLink";
+import { WhatsNeeded } from "./calendar/WhatsNeeded";
 import { WhosComing } from "./calendar/WhosComing";
 
 function directionsUrl(location: string): string {
@@ -147,6 +150,28 @@ function EventDate({
   });
   const router = useRouter();
   const cancelling = useCancelAction(viewer, readAgain);
+  // Read with every read of the date and every answer saved here: an answer decides whether the contact's number shows.
+  const read = state.status === "ready" ? state.data : null;
+  const thereKey = read ? replyKey(read.event, viewer.timeZone) : null;
+  const thereOf = thereKey ? `${thereKey.eventId}|${thereKey.date}` : null;
+  const [there, setThere] = useState<{ of: string; read: EventGettingThere } | null>(null);
+  useEffect(() => {
+    if (!read || !thereOf) return;
+    let stale = false;
+    const [rootEventId, date] = thereOf.split("|");
+    backend.eventGettingThere(viewer, group.groupId, rootEventId, date).then(
+      (next) => {
+        if (!stale) setThere({ of: thereOf, read: next });
+      },
+      // The failed read is logged where it is made; the page shows without the section.
+      () => {
+        if (!stale) setThere(null);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [viewer, group.groupId, read, thereOf]);
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
   if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
@@ -262,7 +287,8 @@ function EventDate({
 
   // The date as read, which a save on this phone may have moved from the one asked for.
   const shownDate = occurrence ? event.start_time : null;
-  const { date } = replyKey(event, zone);
+  const { date, eventId: rootId } = replyKey(event, zone);
+  const gettingThere = <GettingThere there={there?.of === thereOf ? there.read : null} />;
   const sendMessage =
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
       <SendMessageButton key={`${eventRootId(event)}|${sentDate(event, date)}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
@@ -349,6 +375,8 @@ function EventDate({
 
       {detail.access.canEdit ? <AnswerNotices eventId={eventRootId(event)} /> : null}
 
+      {gettingThere}
+
       {options.cancelled ? (
         <CancelledCard
           target={options.target}
@@ -402,6 +430,8 @@ function EventDate({
           {sendMessage}
         </Card>
       ) : null}
+
+      <WhatsNeeded eventId={rootId} date={date} dateLabel={formatEventDate(event.start_time, zone)} />
 
       <HostMessages event={event} date={date} isHost={detail.access.canEdit} />
 

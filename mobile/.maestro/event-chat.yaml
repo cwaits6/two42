@@ -55,6 +55,10 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      # The scroll can stop with the switch above this one under the header, where a tap misses it.
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 60%"
       - assertVisible: "Chat for this event"
       - takeScreenshot: ${SHOT}-2-form
       - tapOn:

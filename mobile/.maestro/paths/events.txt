@@ -38,3 +38,6 @@ events roles|mobile/src/data/answerNotices*
 events roles|mobile/src/demo/answerNotices*
 events roles|mobile/src/data/eventLocations*
 events roles|mobile/src/demo/eventLocations*
+events roles|mobile/src/shared/gettingThere.ts
+events roles|mobile/src/data/gettingThere*
+events roles|mobile/src/demo/gettingThere*

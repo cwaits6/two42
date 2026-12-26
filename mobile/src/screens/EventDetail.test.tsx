@@ -14,7 +14,7 @@ import type { EventQuestion } from "@/shared/questions";
 import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn(), locationMap: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn(), locationMap: jest.fn(), eventGettingThere: jest.fn(), eventItems: jest.fn(), itemSignUpCount: jest.fn(), deleteEventItem: jest.fn(), removeItemSignUp: jest.fn(), setMembersAddItems: jest.fn() } }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
@@ -31,6 +31,9 @@ const eventChat = jest.mocked(backend.eventChat);
 const eventMessages = jest.mocked(backend.eventMessages);
 const hostMessagePlace = jest.mocked(backend.hostMessagePlace);
 const hostNotes = jest.mocked(backend.hostNotes);
+const gettingThere = jest.mocked(backend.eventGettingThere);
+const NO_GETTING_THERE = { parking: null, entrance: null, accessibility: null, contact: null, contactId: null, phone: null };
+const eventItems = jest.mocked(backend.eventItems);
 
 const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
@@ -70,7 +73,9 @@ beforeEach(() => {
   replyChanges.set(null);
   eventChat.mockResolvedValue(null);
   eventMessages.mockResolvedValue({ view: "received", rows: [] });
+  eventItems.mockResolvedValue(null);
   hostNotes.mockResolvedValue([]);
+  gettingThere.mockResolvedValue(NO_GETTING_THERE);
   jest.mocked(backend.locationMap).mockResolvedValue(null);
   jest.mocked(backend.checkTell).mockResolvedValue("ask");
 });
@@ -134,6 +139,46 @@ describe("an event's chat", () => {
     eventChat.mockResolvedValue("c9");
     await fireEvent.press(screen.getByTestId("event-reply-maybe"));
     expect(await screen.findByTestId("event-chat")).toBeTruthy();
+  });
+});
+
+describe("what's needed", () => {
+  const dessert = { id: "i1", name: "Dessert", needed: 2, taken: 0, is_every_date: false, is_own_date: false, is_member_added: false, can_edit: false };
+  const list = { can_change: true, is_host: false, repeats: false, members_add_items: false, sees_names: true, my_household: null, items: [dessert], signups: [] };
+  const sent = { id: "m1", body: "Bring a chair", sent_at: start, first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null, is_own: true, about_names: [] };
+  const order = () => screen.getAllByText(/./).map((node) => String(node.props.children));
+
+  it("sits after who's coming and before the messages from hosts, read by the date's answer keys", async () => {
+    readEvent.mockResolvedValue({ ...detail("yes"), event: { ...event, id: "x1", series_id: "s1", series_occurrence_date: start } as Event });
+    eventItems.mockResolvedValue(list);
+    eventMessages.mockResolvedValue({ view: "received", rows: [sent] });
+    await show();
+    expect(await screen.findByText("What’s needed")).toBeTruthy();
+    expect(eventItems).toHaveBeenCalledWith("s1", date);
+    await screen.findByText("Messages from hosts");
+    const texts = order();
+    expect(texts.indexOf("What’s needed")).toBeGreaterThan(texts.indexOf("Are you going?"));
+    const coming = texts.findIndex((text) => /^1 going/.test(text));
+    expect(coming).toBeGreaterThan(-1);
+    expect(texts.indexOf("What’s needed")).toBeGreaterThan(coming);
+    expect(texts.indexOf("0 of 2")).toBeLessThan(texts.indexOf("Messages from hosts"));
+  });
+
+  it("shows on an event that doesn't ask for RSVPs", async () => {
+    readEvent.mockResolvedValue({ ...detail(null), event: { ...event, is_rsvp_enabled: false }, replies: null });
+    eventItems.mockResolvedValue(list);
+    await show();
+    expect(await screen.findByText("What’s needed")).toBeTruthy();
+    expect(screen.queryByText("Are you going?")).toBeNull();
+    expect(screen.getByLabelText("Sign up, Dessert")).toBeTruthy();
+  });
+
+  it("has no section for a member when the list is empty and they can't add to it", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    eventItems.mockResolvedValue({ ...list, items: [] });
+    await show();
+    await waitFor(() => expect(eventItems).toHaveBeenCalledWith("potluck", date));
+    expect(screen.queryByText("What’s needed")).toBeNull();
   });
 });
 
@@ -1297,5 +1342,83 @@ describe("the Where card", () => {
     expect(screen.queryByTestId("event-map")).toBeNull();
     expect(screen.getByText(ADDRESS)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Directions" })).toBeTruthy();
+  });
+});
+
+describe("Getting there on an event's page", () => {
+  const ann = { id: "p1", first_name: "Ann", last_name: "Sampleton", preferred_name: null, suffix: null };
+  const filled = { parking: "Lot B", entrance: "Side door", accessibility: null, contact: ann, contactId: "p1", phone: null };
+  const tree = () => JSON.stringify(screen.toJSON());
+  const before = (first: string, second: string) => tree().indexOf(first) > 0 && tree().indexOf(first) < tree().indexOf(second);
+
+  it("shows the fields that have a value directly above Are you going?, read for the event and the date shown", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    gettingThere.mockResolvedValue(filled);
+    await show();
+    expect(await screen.findByText("Getting there")).toBeTruthy();
+    expect(gettingThere).toHaveBeenCalledWith(viewer, "g1", "potluck", date);
+    expect(screen.getByText("Lot B")).toBeTruthy();
+    expect(screen.getByText("Side door")).toBeTruthy();
+    expect(screen.queryByText("ACCESSIBILITY")).toBeNull();
+    expect(screen.getByText("Ann Sampleton")).toBeTruthy();
+    expect(screen.queryByLabelText("Call")).toBeNull();
+    expect(screen.queryByLabelText("Text")).toBeNull();
+    expect(before('"getting-there"', "Are you going?")).toBe(true);
+  });
+
+  it("reads a date of a series from the series", async () => {
+    const moved = { ...event, id: "d1", series_id: "study", series_occurrence_date: start };
+    readEvent.mockResolvedValue({ ...detail(null), event: moved });
+    await show();
+    expect(gettingThere).toHaveBeenCalledWith(viewer, "g1", "study", date);
+  });
+
+  it("shows nothing when the event has none of them, or they couldn't be read", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    await show();
+    expect(gettingThere).toHaveBeenCalled();
+    expect(screen.queryByText("Getting there")).toBeNull();
+    await screen.unmount();
+    gettingThere.mockRejectedValue(new Error("read failed"));
+    await show();
+    expect(screen.queryByText("Getting there")).toBeNull();
+    expect(screen.getByText("Are you going?")).toBeTruthy();
+  });
+
+  it("shows the number it was given, with Call and Text", async () => {
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    readEvent.mockResolvedValue(detail("yes"));
+    gettingThere.mockResolvedValue({ ...filled, phone: "+15555550142" });
+    await show();
+    expect(await screen.findByTestId("getting-there-phone")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Call"));
+    await fireEvent.press(screen.getByLabelText("Text"));
+    expect(open.mock.calls).toEqual([["tel:+15555550142"], ["sms:+15555550142"]]);
+    open.mockRestore();
+  });
+
+  it("is read again once an answer is saved, which can be what gives the number", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    gettingThere.mockResolvedValue(filled);
+    setReply.mockResolvedValue({ ok: true });
+    await show();
+    await screen.findByText("Getting there");
+    gettingThere.mockResolvedValue({ ...filled, phone: "+15555550142" });
+    await fireEvent.press(screen.getByTestId("event-reply-yes"));
+    expect(await screen.findByLabelText("Call")).toBeTruthy();
+  });
+
+  it("is directly after Hosted by on an event that asks for no RSVPs", async () => {
+    readEvent.mockResolvedValue({
+      ...detail(null),
+      event: { ...event, is_rsvp_enabled: false, location: "Room 242" },
+      replies: null,
+      hosts: { maker: { id: "p1", person: { ...ann, avatar_url: null } }, makerShown: true, coHosts: [] },
+    });
+    gettingThere.mockResolvedValue({ ...filled, contact: null, contactId: null });
+    await show();
+    await screen.findByText("Getting there");
+    expect(before('"hosted-by"', '"getting-there"')).toBe(true);
+    expect(before('"getting-there"', "WHERE")).toBe(true);
   });
 });

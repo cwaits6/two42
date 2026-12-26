@@ -398,6 +398,8 @@ describe("Notifications", () => {
     email_host_messages: true,
     push_answers: true,
     email_answers: false,
+    push_item_assignments: true,
+    email_item_assignments: false,
     push_announcements: true,
     push_serving: true,
     push_supper_club: false,
@@ -443,7 +445,7 @@ describe("Notifications", () => {
     expect(value("Serving reminders and open dates, Push")).toBe(true);
     expect(value("Supper club, Push")).toBe(false);
     const shown = screen.getAllByTestId(/^notice-push_/).map((node) => node.props.testID as string);
-    expect(shown.slice(-4)).toEqual(["notice-push_answers", "notice-push_serving", "notice-push_supper_club", "notice-push_announcements"]);
+    expect(shown.slice(-4)).toEqual(["notice-push_item_assignments", "notice-push_serving", "notice-push_supper_club", "notice-push_announcements"]);
   });
 
   it("saves the serving Push choice with the person's other choices", async () => {

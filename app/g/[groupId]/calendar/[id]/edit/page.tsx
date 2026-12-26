@@ -18,6 +18,8 @@ import { dateState, isCancelledDate, type CancelTarget } from "@/lib/events/canc
 import { nextComingDate } from "@/lib/events/comingDates";
 import { seriesDateOn } from "@/lib/events/seriesDate";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
+import { eventRootId } from "@/lib/events/coHosts";
+import { getContactChoices, getGettingThereValues } from "@/lib/events/gettingThereRead";
 import { QUESTION_COLUMNS, questionsFrom, type QuestionRow } from "@/lib/events/questions";
 import { getMessagesOn } from "@/lib/messages/web";
 import { logError } from "@/lib/log";
@@ -70,13 +72,23 @@ export default async function EditEventPage({
 
   // The event row came through RLS, so its org_id is the caller's own. The
   // form still works without the group's settings: it follows them unnamed.
-  const [settings, hosts, questions, messagesOn, user] = await Promise.all([
+  const [settings, hosts, questions, messagesOn, user, gettingThere, contactChoices] = await Promise.all([
     getGroupSettings(supabase, event.org_id, group.id).catch(() => null),
     // One date's form doesn't show them: they belong to the series.
     event.series_id ? null : getEventHosts(group, event),
     event.series_id ? null : getQuestions(supabase, event.id),
     getMessagesOn(),
     getOptionalUser(),
+    // These belong to the whole event, so a moved date's form reads its series'.
+    event.series_id
+      ? getGettingThereValues(group, event)
+      : {
+          parking: event.parking,
+          entrance: event.entrance,
+          accessibility: event.accessibility,
+          contact_profile_id: event.contact_profile_id,
+        },
+    getContactChoices(group.id, eventRootId(event)),
   ]);
   // Only the person who made the event chooses, and on the whole event.
   const showAsHost =
@@ -104,6 +116,8 @@ export default async function EditEventPage({
         canDelete={access.canDelete}
         cancelChoices={cancelling}
         messagesOn={messagesOn}
+        gettingThere={gettingThere}
+        contactChoices={contactChoices}
       />
     </Suspense>
   );

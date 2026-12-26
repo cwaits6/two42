@@ -12,6 +12,8 @@ export interface NoticeChoices {
   email_host_messages: boolean;
   push_answers: boolean;
   email_answers: boolean;
+  push_item_assignments: boolean;
+  email_item_assignments: boolean;
   push_announcements: boolean;
   push_serving: boolean;
   push_supper_club: boolean;
@@ -43,6 +45,7 @@ export const EVENT_NOTICES: readonly NoticeRow[] = [
   { label: "Changes and cancellations", push: "push_changes", email: "email_changes" },
   { label: "Messages from hosts", push: "push_host_messages", email: "email_host_messages" },
   { label: "Answers to events you host", push: "push_answers", email: "email_answers" },
+  { label: "Items and jobs a host gives you", push: "push_item_assignments", email: "email_item_assignments" },
 ];
 
 export const SERVING_NOTICES_HEADING = "Serving and Supper club";
@@ -71,7 +74,7 @@ export const switchName = (row: NoticeRow, channel: "Push" | "Email") => `${row.
 
 /** The columns to read from each table. */
 export const NOTICE_COLUMNS =
-  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_announcements, push_serving, push_supper_club";
+  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_item_assignments, email_item_assignments, push_announcements, push_serving, push_supper_club";
 export const PROFILE_NOTICE_COLUMNS = "email_group_announcements, email_announcements, email_supper_club";
 
 /** Whether a choice is saved on the person's profile rather than with their other choices. */

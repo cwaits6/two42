@@ -228,6 +228,36 @@ select is(starts, case when switch like 'push%' then '10' else '01' end,
   format('with only %s on, that channel of New events starts on', switch))
 from one_on order by switch;
 
+-- ── Items and jobs a host gives you ─────────────────────────────────────────
+create function pg_temp.item_jobs(_who text) returns text language sql stable as $$
+  select concat(push_item_assignments::int, email_item_assignments::int)
+  from public.notification_choices where profile_id = pg_temp.id(_who);
+$$;
+update public.notification_choices set push_item_assignments = true, email_item_assignments = true;
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_item_assignments = false where profile_id = %L', pg_temp.id('bob'))), '1', 'a person turns Push for items a host gives them off');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set email_item_assignments = false where profile_id = %L', pg_temp.id('bob'))), '0', 'their household changes neither switch');
+select is(pg_temp.run_as('far', format('update public.notification_choices set email_item_assignments = false where profile_id = %L', pg_temp.id('bob'))), '0', 'nor does another church');
+select is(pg_temp.item_jobs('bob'), '01', 'only that switch moved');
+update public.notification_choices set push_item_assignments = true, email_item_assignments = true;
+update public.notification_choices set
+  push_reminders = true, push_requests = true, push_changes = true, push_host_messages = true, push_answers = true, push_new_events = true,
+  email_reminders = false, email_requests = false, email_changes = false, email_host_messages = false, email_answers = false, email_new_events = false
+  where profile_id = pg_temp.id('ann');
+update public.notification_choices set
+  push_reminders = false, push_requests = false, push_changes = false, push_host_messages = false, push_answers = false, push_new_events = false,
+  email_reminders = false, email_requests = false, email_changes = false, email_host_messages = false, email_answers = false, email_new_events = true
+  where profile_id = pg_temp.id('bob');
+do $$ begin perform private.notification_item_assignments_backfill(); end $$;
+select is(pg_temp.item_jobs('ann'), '10', 'every event email off: Email starts off and Push on');
+select is(pg_temp.item_jobs('bob'), '01', 'every event push off: Push starts off, and one event email left on keeps Email on');
+do $$ begin perform private.notification_item_assignments_backfill(); end $$;
+select is(pg_temp.item_jobs('ann') || ' ' || pg_temp.item_jobs('bob'), '10 01', 'a second run changes nobody');
+select is((select concat(column_default, ' ', is_nullable) from information_schema.columns
+            where table_schema = 'public' and table_name = 'notification_choices' and column_name = 'push_item_assignments')
+  || ' / ' || (select concat(column_default, ' ', is_nullable) from information_schema.columns
+            where table_schema = 'public' and table_name = 'notification_choices' and column_name = 'email_item_assignments'),
+  'true NO / true NO', 'a new person starts with both on');
+
 -- ── Gone with the person ────────────────────────────────────────────────────
 do $$ begin
   perform public.delete_person(_org_id => pg_temp.id('org_a'), _person_id => pg_temp.id('cam'));

@@ -11,9 +11,11 @@ import { CancelledEvent } from "./_components/CancelledEvent";
 import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { eventAreas } from "./eventAreas";
 import { AnswerNotices } from "./_components/AnswerNotices";
+import { GettingThere } from "./_components/GettingThere";
 import { HostedBy } from "./_components/HostedBy";
 import { HostMessages } from "./_components/HostMessages";
 import { SendMessage } from "./_components/SendMessage";
+import { WhatsNeeded } from "./_components/WhatsNeeded";
 import { HostNotes } from "./_components/HostNotes";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { JoinMeetingBlock } from "@/components/events/JoinMeetingBlock";
@@ -76,15 +78,19 @@ import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getHostNotes } from "@/lib/events/hostNotesRead";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
+import { shownFields } from "@/lib/events/gettingThere";
+import { getGettingThere } from "@/lib/events/gettingThereRead";
 import { MESSAGE_PARAM, messageDate } from "@/lib/events/hostMessages";
 import { getEventMessages, getMessagePlace } from "@/lib/events/hostMessagesRead";
+import { showsList } from "@/lib/events/items";
+import { getEventItems } from "@/lib/events/itemsRead";
 import { getEventChatOpen } from "@/lib/messages/web";
 import { seriesDateOn } from "@/lib/events/seriesDate";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
-import { dayKey, formatEventTime, formatInZone } from "@/lib/time/zone";
+import { dayKey, formatEventDate, formatEventTime, formatInZone } from "@/lib/time/zone";
 import { pageTitle } from "@/lib/pageTitle";
 
 export async function generateMetadata({
@@ -339,13 +345,16 @@ export default async function EventDetailPage({
   const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
 
   // The event row came through RLS, so its org_id is the caller's own.
-  const [access, hosts, inChat, removals, restorable, hostNotes] = await Promise.all([
+  const [access, hosts, there, inChat, removals, restorable, hostNotes, items] = await Promise.all([
     getEventAccess(group, event.id),
     getEventHosts(group, event),
+    getGettingThere(group, event, key),
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
     isCancelled ? getRemovals() : [],
     isCancelled ? getCancelledEvents(group.id) : [],
     getHostNotes(supabase, key, !dateAsked && (!!event.recurrence_frequency || (!!fromSeries && !!event.series_id))),
+    // Not with the replies: an event that asks for no RSVPs has a list too.
+    user ? getEventItems(key.eventId, key.date) : null,
   ]);
   const canManage = access !== "failed" && access.canManage;
   const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;
@@ -801,11 +810,15 @@ export default async function EventDetailPage({
   const hasSide = inChat || !hosts || hostedBy.length > 0 || !!answerNotices;
   const hasReplies =
     repliesFailed || (!!lists && (view === "host" || lists.going.count + lists.maybe.count + waiting.size > 0));
+  const hasThere = !!shownFields(there);
+  const hasItems = items === "failed" || showsList(items);
+  const hasWide = hasReplies || hasMessages || hasItems;
   const layout = eventAreas({
     about: !!event.description,
     map: !!event.location,
+    there: hasThere,
     side: hasSide,
-    replies: hasReplies || hasMessages,
+    replies: hasWide,
   });
   const sendMessage = canManage && user && event.is_rsvp_enabled && dateHeld && (
     <SendMessage
@@ -888,6 +901,13 @@ export default async function EventDetailPage({
             </div>
           )}
 
+          {/* Before the answer, so a phone shows it directly above "Are you going?". */}
+          {hasThere && (
+            <div className="mt-2 min-w-0 md:mt-0 md:[grid-area:there]">
+              <GettingThere there={there} />
+            </div>
+          )}
+
           <div className="mt-6 flex min-w-0 flex-col gap-4 md:mt-0 md:[grid-area:answer]">
             {cancelledBlock}
             {(showRsvp || joinBlock) && (
@@ -941,7 +961,7 @@ export default async function EventDetailPage({
 
           {hasSide && (
             <div
-              className={`flex min-w-0 flex-col gap-4 md:[grid-area:side] ${hasReplies || hasMessages ? "" : "md:flex-row md:items-start md:*:flex-1"}`}
+              className={`flex min-w-0 flex-col gap-4 md:[grid-area:side] ${hasWide ? "" : "md:flex-row md:items-start md:*:flex-1"}`}
             >
               {inChat && <ChatEntry kind="event" id={event.id} className="sm:flex-col sm:items-stretch" />}
               {hosts ? <HostedBy hosts={hostedBy} /> : <ErrorState thing="the hosts" className="py-8" />}
@@ -949,7 +969,7 @@ export default async function EventDetailPage({
             </div>
           )}
 
-          {(hasReplies || hasMessages) && (
+          {hasWide && (
             <div className="flex min-w-0 flex-col gap-4 md:[grid-area:replies]">
               {hasReplies && (lists && !repliesFailed ? (
                 <div className="rounded-2xl border border-border bg-card p-6">
@@ -964,6 +984,15 @@ export default async function EventDetailPage({
                   <ErrorState thing="the replies" className="py-8" />
                 </>
               ))}
+              {items && hasItems && (
+                <WhatsNeeded
+                  key={`${key.eventId}:${key.date}`}
+                  list={items}
+                  eventId={key.eventId}
+                  date={key.date}
+                  dateLabel={formatEventDate(displayStartTime, timeZone)}
+                />
+              )}
               {messages && hasMessages && <HostMessages messages={messages} timeZone={timeZone} />}
             </div>
           )}

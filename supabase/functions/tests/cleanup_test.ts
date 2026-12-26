@@ -121,6 +121,17 @@ function fakeClient(tables: Record<string, Row[]>, options: FakeOptions = {}) {
   };
   function prune(fn: string, args: { _org_id: string; _before: string; _limit: number }) {
     const table = fn.slice(0, -"_prune".length);
+    if (table === "event_item_notices") {
+      // Its function takes the church alone and keeps its own cutoff.
+      assertEquals(Object.keys(args), ["_org_id"]);
+      queries.push({ table, op: "rpc", filters: [`eq org_id=${args._org_id}`] });
+      if (options.failDelete?.includes(table)) {
+        return { data: null, error: { message: `${table} delete refused`, code: "57014" } };
+      }
+      const doomed = (tables[table] ?? []).filter((row) => row.org_id === args._org_id && row.old === true);
+      tables[table] = (tables[table] ?? []).filter((row) => !doomed.includes(row));
+      return { data: options.nullCount?.includes(table) ? null : doomed.length, error: null };
+    }
     const day = PRUNE_DAY[table];
     queries.push({ table, op: "rpc", filters: [`eq org_id=${args._org_id}`, `lt ${day}=${args._before}`] });
     if (options.failDelete?.includes(table)) {
@@ -546,6 +557,28 @@ Deno.test("event_reminder_passes: a refused delete is a failure and the serving 
   assertEquals(ids(tables.event_reminder_passes), ["old"]);
 });
 
+Deno.test("event_item_notices: the church's old notices go by its own function, and a refusal or a missing count is a failure", async () => {
+  const rows = () => [
+    { id: "old", org_id: ORG, old: true },
+    { id: "recent", org_id: ORG, old: false },
+    { id: "theirs", org_id: OTHER_ORG, old: true },
+  ];
+  const { client, tables } = fakeClient({ organizations: [org()], event_item_notices: rows() });
+  const { removed, failures } = await cleanUpOrg(client, ORG, NOW);
+  assertEquals(failures, []);
+  assertEquals(removed.itemNotices, 1);
+  assertEquals(ids(tables.event_item_notices), ["recent", "theirs"]);
+
+  const refused = fakeClient({ organizations: [org()], event_item_notices: rows() }, { failDelete: ["event_item_notices"] });
+  const second = await cleanUpOrg(refused.client, ORG, NOW);
+  assertEquals(second.failures, [{ step: "event_item_notices", error: "event_item_notices delete refused" }]);
+  assertEquals(second.removed.itemNotices, 0);
+
+  const uncounted = fakeClient({ organizations: [org()], event_item_notices: rows() }, { nullCount: ["event_item_notices"] });
+  const third = await cleanUpOrg(uncounted.client, ORG, NOW);
+  assertEquals(third.failures, [{ step: "event_item_notices", error: "the delete returned no count" }]);
+});
+
 Deno.test("usage_counts: a count older than 13 months goes, one on the cutoff stays", async () => {
   const { client, tables } = fakeClient({
     organizations: [org()],
@@ -620,6 +653,7 @@ Deno.test("every query is bound to the org being cleaned, and another church's r
     supperReminderPasses: 0,
     answerChanges: 0,
     eventNotices: 0,
+    itemNotices: 0,
     usageCounts: 0,
   });
   for (const table of ["access_requests", "family_invites", "group_invites", "feedback", "prayer_requests", "serving_reminder_passes", "event_reminder_passes", "supper_reminder_passes", "usage_counts"]) {
@@ -723,7 +757,7 @@ for (
 }
 
 Deno.test("a clean run summarizes with no failures", () => {
-  const removed = { accessRequests: 1, familyInvites: 2, groupInvites: 3, feedback: 4, prayerRequests: 5, reminderPasses: 6, eventReminderPasses: 7, supperReminderPasses: 9, answerChanges: 10, eventNotices: 11, usageCounts: 8 };
+  const removed = { accessRequests: 1, familyInvites: 2, groupInvites: 3, feedback: 4, prayerRequests: 5, reminderPasses: 6, eventReminderPasses: 7, supperReminderPasses: 9, answerChanges: 10, eventNotices: 11, itemNotices: 12, usageCounts: 8 };
   assertEquals(summarizeCleanup([{ orgId: ORG, removed, failures: [] }]), {
     orgs: 1,
     removed: [{ org: ORG, ...removed }],
