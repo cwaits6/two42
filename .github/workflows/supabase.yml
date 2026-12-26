@@ -200,19 +200,78 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      phone-fix: ${{ steps.phone-fix.outputs.made }}
     env:
       # The edge functions import nothing from package.json. Left on, Deno
       # copies its dependency list into deno.lock, and every npm bump would
       # then fail the frozen checks below until the lock was refreshed by hand.
       DENO_NO_PACKAGE_JSON: "1"
+      RENOVATE_PR: >-
+        ${{ github.event_name == 'pull_request'
+          && github.event.pull_request.user.login == 'renovate[bot]'
+          && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A Renovate pull request: the head itself, not the merge commit, since
+          # the bot commits phone.ts and deno.lock from this tree onto the head.
+          ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
 
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.x
+
+      # supabase/functions/_shared/phone.ts names its own libphonenumber-js,
+      # which must be the release package-lock.json resolves for the web app.
+      - name: Read the phone number library versions
+        id: phone
+        run: node scripts/ci/phone-library-version.mjs
+
+      # Renovate moves only the web app's copy and cannot run Deno. These are
+      # the only unfrozen Deno commands in the job: they add the new release's
+      # entries to deno.lock, and the result goes to commit-phone-library.
+      - name: Move the edge functions to the web app's version
+        id: phone-fix
+        if: env.RENOVATE_PR == 'true' && steps.phone.outputs.match == 'false'
+        run: |
+          node scripts/ci/phone-library-version.mjs --write
+          deno check --lock=deno.lock --frozen=false supabase/functions/_shared/*.ts
+          deno test --lock=deno.lock --frozen=false --allow-env supabase/functions/tests/
+          deno check --lock=deno.lock --frozen=false supabase/functions/*/index.ts
+          node scripts/ci/phone-library-version.mjs --check
+          mkdir -p "$RUNNER_TEMP/phone-library/supabase/functions/_shared"
+          cp supabase/functions/_shared/phone.ts "$RUNNER_TEMP/phone-library/supabase/functions/_shared/phone.ts"
+          cp deno.lock "$RUNNER_TEMP/phone-library/deno.lock"
+          echo "made=true" >> "$GITHUB_OUTPUT"
+          echo "The edge functions moved to the web app's version in this job; the bot commits the two files." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the moved phone number files for the Renovate branch
+        if: steps.phone-fix.outputs.made == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-library
+          path: ${{ runner.temp }}/phone-library
+          if-no-files-found: error
+          retention-days: 1
+
+      # Fails for everyone, a Renovate branch included, so its head stays red:
+      # automerge must wait for the head commit-phone-library pushes.
+      - name: Phone number library versions match
+        env:
+          MATCH: ${{ steps.phone.outputs.match }}
+          WEB: ${{ steps.phone.outputs.web }}
+          EDGE: ${{ steps.phone.outputs.edge }}
+        run: |
+          if [ "$MATCH" != true ]; then
+            echo "::error::The web app resolves libphonenumber-js $WEB in package-lock.json, and the edge functions are on $EDGE. Name $WEB in supabase/functions/_shared/phone.ts and refresh deno.lock (AGENTS.md, Edge functions)."
+            exit 1
+          fi
 
       # Every deno step runs --frozen: an unfrozen one silently rewrites an
       # outdated deno.lock in the runner, and every step after it would then
@@ -235,3 +294,50 @@ jobs:
                               supabase/functions/refresh-church-records/index.ts \
                               supabase/functions/send-announcement-pushes/index.ts \
                               supabase/functions/send-message-pushes/index.ts
+
+  # Reads the App key, so it installs and runs nothing from the pull request:
+  # it checks out the base branch's scripts/ci and runs that copy on the two
+  # files deno-test uploaded.
+  commit-phone-library:
+    name: Commit the phone number library version (Renovate only)
+    needs: deno-test
+    # !cancelled(): deno-test fails whenever there is a version to move.
+    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'renovate[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.deno-test.outputs.phone-fix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phone-library
+          path: ${{ runner.temp }}/files
+
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Commit the phone number files to the Renovate branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SET: phone
+          FILES_DIR: ${{ runner.temp }}/files
+        run: node scripts/ci/commit-generated-files.mjs

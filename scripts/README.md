@@ -26,6 +26,37 @@ keeps responses for 6 hours, so the schedule can't be stretched; set
 hours are copied from the cron schedules, so a schedule change needs a matching
 change in the function.
 
+## `ci/` — files GitHub redoes on a Renovate pull request
+
+Renovate changes a version but cannot run the project's tools. The docs
+site's "Checks on a pull request" page says which files GitHub makes again
+and when the release bot commits them.
+
+- `ci/phone-library-version.mjs` compares the `libphonenumber-js` release
+  `package-lock.json` resolves for the web app with the one the edge
+  functions name in `supabase/functions/_shared/phone.ts` and hold in
+  `deno.lock`. With no option it prints them and never fails; `--check` fails
+  on a difference, and is what a person runs; `--write` moves `phone.ts` to
+  the web app's release and drops other releases from `deno.lock`, after
+  which an unfrozen Deno run adds the new entries. It never writes
+  `package.json` or `package-lock.json`.
+
+  ```bash
+  node scripts/ci/phone-library-version.mjs --check
+  ```
+
+- `ci/commit-generated-files.mjs` commits one set of files to a Renovate
+  pull request's branch as the release bot, through the git database API. It
+  is the only code that runs beside the bot's token. It refuses any file that
+  is not one of its set's, a pull request Renovate did not open, and a fork;
+  it commits nothing when the head already holds the files or has moved. The
+  job runs **the base branch's copy**, so a change to this script is not
+  exercised by the pull request that makes it: it takes effect once it is on
+  `main`, on the next Renovate pull request.
+- `ci/bot-commit-jobs.test.mjs` reads the two workflows and `renovate.json5`
+  and fails when a job that holds the bot's key could start for a fork or run
+  the pull request's code, or when a job that makes the files gains a secret.
+
 ## `release/` — release the website when the iPhone version is live
 
 Four scripts the release workflows run. None takes a secret on the command
