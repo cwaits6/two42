@@ -17420,7 +17420,7 @@ COMMENT ON FUNCTION "public"."rsvps_settle_counts"() IS 'After an answer leaves 
 
 
 
-CREATE OR REPLACE FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) RETURNS TABLE("team_id" "uuid", "profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text")
+CREATE OR REPLACE FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) RETURNS TABLE("team_id" "uuid", "profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text", "has_login" boolean, "email_on" boolean, "push_on" boolean, "was_pushed" boolean)
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
     AS $$
@@ -17448,7 +17448,7 @@ begin
       where s.org_id = _org_id
         and s.team_id = _team
         and s.service_date = _service_date
-        and p.email is not null
+        and (p.email is not null or p.has_login)
         and p.role <> 'pending';
     end if;
   end loop;
@@ -17462,12 +17462,21 @@ begin
        and x.team_id = any (coalesce(_team_ids, '{}'))
        and x.sent_at is null
        and (x.claimed_at is null or x.claimed_at < pg_catalog.now() - interval '10 minutes')
-    returning x.team_id, x.profile_id
+    returning x.team_id, x.profile_id, x.pushed_at
   )
-  select c.team_id, c.profile_id, p.email, p.first_name, p.preferred_name
+  select
+    c.team_id,
+    c.profile_id,
+    p.email,
+    p.first_name,
+    p.preferred_name,
+    p.has_login,
+    p.role <> 'pending' and p.email is not null and p.email <> '' and p.email_announcements,
+    p.role <> 'pending' and p.has_login and coalesce(n.push_serving, true),
+    c.pushed_at is not null
   from claimed c
   join public.profiles p on p.id = c.profile_id and p.org_id = _org_id
-  where p.email is not null;
+  left join public.notification_choices n on n.profile_id = p.id and n.org_id = _org_id;
 end;
 $$;
 
@@ -17475,7 +17484,7 @@ $$;
 ALTER FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) IS 'Starts the day''s reminder pass for each team that has none, fixing its recipients, then claims every unsent reminder in those passes and returns the people to mail. Tenant anchor: each team''s own org_id, compared with _org_id; a mismatch raises SR001. service_role only.';
+COMMENT ON FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) IS 'Starts the day''s reminder pass for each team that has none, fixing its recipients (the people on the date who are not pending and have an address or an account), then claims every unsent reminder in those passes and returns each person with what may reach them now: email_on, push_on, and was_pushed when an earlier firing may have pushed to them. Tenant anchor: each team''s own org_id, compared with _org_id; a mismatch raises SR001. service_role only.';
 
 
 
@@ -18127,11 +18136,21 @@ CREATE OR REPLACE FUNCTION "public"."serving_team_email_count"("_team_id" "uuid"
     select count(*)::integer
     from public.team_members tm
     join public.profiles p on p.id = tm.profile_id and p.org_id = tm.org_id
+    left join public.notification_choices n on n.profile_id = p.id and n.org_id = p.org_id
     where tm.team_id = t.id
       and tm.org_id = t.org_id
-      and p.email <> ''
       and p.role <> 'pending'
-      and p.email_announcements
+      and (
+        (p.email <> '' and p.email_announcements)
+        or (
+          p.has_login
+          and coalesce(n.push_serving, true)
+          and exists (
+            select 1 from public.push_devices d
+            where d.profile_id = p.id and d.org_id = t.org_id and not d.is_paused
+          )
+        )
+      )
   )
   from public.teams t
   where t.id = _team_id
@@ -18143,7 +18162,49 @@ $$;
 ALTER FUNCTION "public"."serving_team_email_count"("_team_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."serving_team_email_count"("_team_id" "uuid") IS 'How many people on a team have an address on file, are not pending and take announcements. Null unless the caller leads the team or its group. Tenant anchor: the teams row, read under the caller''s own org.';
+COMMENT ON FUNCTION "public"."serving_team_email_count"("_team_id" "uuid") IS 'How many people on a team the open dates can reach, each once: not pending, and either an address on file with serving email on, or an account with serving push on and a phone registered with notifications on. Null unless the caller leads the team or manages the group''s teams. Tenant anchor: the teams row, read under the caller''s own org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."serving_team_note"("_team_id" "uuid") RETURNS TABLE("note" "text", "sent_at" timestamp with time zone, "sender_first_name" "text", "sender_last_name" "text", "sender_preferred_name" "text", "sender_suffix" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select b.note, b.created_at, p.first_name, p.last_name, p.preferred_name, p.suffix
+  from public.teams t
+  join public.organizations o on o.id = t.org_id
+  join public.serving_team_settings s on s.team_id = t.id and s.org_id = t.org_id and s.enabled
+  cross join lateral (
+    select x.note, x.created_at, x.sent_by, x.open_dates
+    from public.serving_broadcasts x
+    where x.team_id = t.id and x.org_id = t.org_id and x.note is not null
+    order by x.created_at desc, x.id desc
+    limit 1
+  ) b
+  left join public.profiles p on p.id = b.sent_by and p.org_id = t.org_id
+  where t.id = _team_id
+    and t.org_id = public.app_request_org_id()
+    and (
+      exists (
+        select 1
+        from public.team_members tm
+        join public.profiles me on me.id = tm.profile_id and me.org_id = tm.org_id
+        where tm.team_id = t.id
+          and tm.org_id = t.org_id
+          and tm.profile_id = auth.uid()
+          and me.role <> 'pending'
+      )
+      or public.is_team_lead(t.id)
+      or public.has_group_permission(t.group_id, 'teams')
+    )
+    and (select max(d) from unnest(b.open_dates) d) >= (pg_catalog.now() at time zone o.timezone)::date;
+$$;
+
+
+ALTER FUNCTION "public"."serving_team_note"("_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."serving_team_note"("_team_id" "uuid") IS 'The newest note sent with a team''s open dates, with its sender''s name and when it was sent, through the last of those dates in the church''s time zone and while sign-ups are on. No rows unless the caller is a member of the team who is not pending, leads it, or manages the group''s teams. Returns nothing else of a send. Tenant anchor: the teams row, read under the caller''s own org.';
 
 
 
@@ -18720,7 +18781,7 @@ $$;
 ALTER FUNCTION "public"."supper_party_withdrawn"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."supper_reminder_claim"("_org_id" "uuid", "_supper_id" "uuid", "_supper_date" "date", "_starts_at" timestamp with time zone, "_host_party_id" "uuid") RETURNS TABLE("profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text")
+CREATE OR REPLACE FUNCTION "public"."supper_reminder_claim"("_org_id" "uuid", "_supper_id" "uuid", "_supper_date" "date", "_starts_at" timestamp with time zone, "_host_party_id" "uuid") RETURNS TABLE("profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text", "email_on" boolean, "push_on" boolean, "was_pushed" boolean)
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
     AS $$
@@ -18748,12 +18809,15 @@ begin
     join public.supper_parties pa on pa.id = st.party_id and pa.org_id = _org_id and pa.status <> 'withdrawn'
     join public.supper_party_members pm on pm.party_id = st.party_id and pm.org_id = _org_id
     join public.profiles p on p.id = pm.profile_id and p.org_id = _org_id
+    left join public.notification_choices n on n.profile_id = p.id and n.org_id = _org_id
     where st.table_id = _supper.table_id
       and st.org_id = _org_id
       and st.left_at is null
-      and p.email is not null
       and p.role <> 'pending'
-      and p.email_supper_club
+      and (
+        (p.email is not null and p.email_supper_club)
+        or (p.has_login and coalesce(n.push_supper_club, true))
+      )
       and exists (
         select 1 from public.supper_rotations s
         where s.id = _supper.rotation_id and s.org_id = _org_id and s.status = 'published'
@@ -18777,14 +18841,24 @@ begin
        and x.supper_date = _supper_date
        and x.sent_at is null
        and (x.claimed_at is null or x.claimed_at < pg_catalog.now() - interval '10 minutes')
-    returning x.profile_id
+    returning x.profile_id, x.pushed_at
   )
-  select c.profile_id, p.email, p.first_name, p.preferred_name
+  select
+    c.profile_id,
+    p.email,
+    p.first_name,
+    p.preferred_name,
+    p.email is not null and p.email <> '' and p.email_supper_club,
+    p.has_login and coalesce(n.push_supper_club, true),
+    c.pushed_at is not null
   from claimed c
   join public.profiles p on p.id = c.profile_id and p.org_id = _org_id
-  where p.email is not null
-    and p.role <> 'pending'
-    and p.email_supper_club
+  left join public.notification_choices n on n.profile_id = p.id and n.org_id = _org_id
+  where p.role <> 'pending'
+    and (
+      (p.email is not null and p.email_supper_club)
+      or (p.has_login and coalesce(n.push_supper_club, true))
+    )
     and exists (
       select 1
       from public.supper_seats st
@@ -18812,7 +18886,7 @@ $$;
 ALTER FUNCTION "public"."supper_reminder_claim"("_org_id" "uuid", "_supper_id" "uuid", "_supper_date" "date", "_starts_at" timestamp with time zone, "_host_party_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."supper_reminder_claim"("_org_id" "uuid", "_supper_id" "uuid", "_supper_date" "date", "_starts_at" timestamp with time zone, "_host_party_id" "uuid") IS 'Starts the reminder pass for one supper on one local date when it has none, unless its start or host differs from the caller''s _starts_at and _host_party_id, fixing its recipients (the people seated at its table who have not said Not going and get Supper club email), then claims every unsent reminder in it and returns the people to mail who are still seated there. Tenant anchor: the supper''s own org_id, compared with _org_id; a mismatch raises SC010. service_role only.';
+COMMENT ON FUNCTION "public"."supper_reminder_claim"("_org_id" "uuid", "_supper_id" "uuid", "_supper_date" "date", "_starts_at" timestamp with time zone, "_host_party_id" "uuid") IS 'Starts the reminder pass for one supper on one local date when it has none, unless its start or host differs from the caller''s _starts_at and _host_party_id, fixing its recipients (the people seated at its table who have not said Not going and whom a Supper club email or push may reach), then claims every unsent reminder in it and returns the people still seated there with what may reach them now: email_on, push_on, and was_pushed when an earlier firing may have pushed to them. Tenant anchor: the supper''s own org_id, compared with _org_id; a mismatch raises SC010. service_role only.';
 
 
 
@@ -21940,14 +22014,16 @@ CREATE TABLE IF NOT EXISTS "public"."notification_choices" (
     "email_answers" boolean DEFAULT false NOT NULL,
     "push_announcements" boolean DEFAULT true NOT NULL,
     "push_new_events" boolean DEFAULT true NOT NULL,
-    "email_new_events" boolean DEFAULT true NOT NULL
+    "email_new_events" boolean DEFAULT true NOT NULL,
+    "push_serving" boolean DEFAULT true NOT NULL,
+    "push_supper_club" boolean DEFAULT true NOT NULL
 );
 
 
 ALTER TABLE "public"."notification_choices" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."notification_choices" IS 'One person''s Push and Email choice for each kind of notice, for every phone of theirs. Made with the profile and gone with it. Only the person reads and changes it. The email choices for announcements, serving and Supper club are columns on profiles.';
+COMMENT ON TABLE "public"."notification_choices" IS 'One person''s Push and Email choice for each kind of notice, for every phone of theirs. Made with the profile and gone with it. Only the person reads and changes it. The email choices for announcements, serving and Supper club are columns on profiles; their Push choices are here.';
 
 
 
@@ -22760,7 +22836,9 @@ CREATE TABLE IF NOT EXISTS "public"."serving_broadcasts" (
     "open_dates" "date"[] DEFAULT '{}'::"date"[] NOT NULL,
     "recipient_count" integer DEFAULT 0 NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "note" "text",
+    CONSTRAINT "serving_broadcasts_note_check" CHECK ((("note" IS NULL) OR (("char_length"("note") >= 1) AND ("char_length"("note") <= 1000))))
 );
 
 
@@ -22768,6 +22846,10 @@ ALTER TABLE "public"."serving_broadcasts" OWNER TO "postgres";
 
 
 COMMENT ON COLUMN "public"."serving_broadcasts"."team_id" IS 'Team id (references teams).';
+
+
+
+COMMENT ON COLUMN "public"."serving_broadcasts"."note" IS 'The note the sender wrote, as written. Null when the send had none, or failed for everyone. Team members read the newest one through serving_team_note().';
 
 
 
@@ -22792,14 +22874,19 @@ CREATE TABLE IF NOT EXISTS "public"."serving_reminder_sends" (
     "send_date" "date" NOT NULL,
     "profile_id" "uuid" NOT NULL,
     "claimed_at" timestamp with time zone,
-    "sent_at" timestamp with time zone
+    "sent_at" timestamp with time zone,
+    "pushed_at" timestamp with time zone
 );
 
 
 ALTER TABLE "public"."serving_reminder_sends" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."serving_reminder_sends" IS 'One person''s reminder in a pass: claimed_at while a send is in flight, sent_at once Resend accepted it. Read and written by the service key only; goes with its pass and with the person.';
+COMMENT ON TABLE "public"."serving_reminder_sends" IS 'One person''s reminder in a pass: claimed_at while a send is in flight, pushed_at once a push may have gone, sent_at once a push reached them or Resend accepted the email. Read and written by the service key only; goes with its pass and with the person.';
+
+
+
+COMMENT ON COLUMN "public"."serving_reminder_sends"."pushed_at" IS 'Set before a push goes out and cleared when the push service refuses it, so a push whose result is unknown is never sent again.';
 
 
 
@@ -23103,14 +23190,19 @@ CREATE TABLE IF NOT EXISTS "public"."supper_reminder_sends" (
     "supper_date" "date" NOT NULL,
     "profile_id" "uuid" NOT NULL,
     "claimed_at" timestamp with time zone,
-    "sent_at" timestamp with time zone
+    "sent_at" timestamp with time zone,
+    "pushed_at" timestamp with time zone
 );
 
 
 ALTER TABLE "public"."supper_reminder_sends" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."supper_reminder_sends" IS 'One person''s supper reminder in a pass: claimed_at while a send is in flight, sent_at once Resend accepted it. Read and written by the service key only.';
+COMMENT ON TABLE "public"."supper_reminder_sends" IS 'One person''s supper reminder in a pass: claimed_at while a send is in flight, pushed_at once a push may have gone, sent_at once a push reached them or Resend accepted the email. Read and written by the service key only.';
+
+
+
+COMMENT ON COLUMN "public"."supper_reminder_sends"."pushed_at" IS 'Set before a push goes out and cleared when the push service refuses it, so a push whose result is unknown is never sent again.';
 
 
 
@@ -32783,6 +32875,12 @@ GRANT ALL ON FUNCTION "public"."serving_team_email_count"("_team_id" "uuid") TO 
 
 
 
+REVOKE ALL ON FUNCTION "public"."serving_team_note"("_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."serving_team_note"("_team_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."serving_team_note"("_team_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."shares_group_with"("_profile_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."shares_group_with"("_profile_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."shares_group_with"("_profile_id" "uuid") TO "service_role";
@@ -33810,6 +33908,14 @@ GRANT UPDATE("push_new_events") ON TABLE "public"."notification_choices" TO "aut
 
 
 GRANT UPDATE("email_new_events") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("push_serving") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("push_supper_club") ON TABLE "public"."notification_choices" TO "authenticated";
 
 
 
