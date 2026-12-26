@@ -109,7 +109,10 @@ appId: app.two42.mobile
     when:
       visible: ".*my-two42-messages.*"
     commands:
+      # From the share sheet itself: a swipe from above it can close the page behind it too.
       - swipe:
+          from:
+            text: ".*my-two42-messages.*"
           direction: DOWN
 - tapOn:
     id: "BackButton"
