@@ -1,0 +1,18 @@
+# Waits for the keyboard to open, by the same signs as keyboard-closed.yaml.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "return"
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ".*inputmethod.*:id/.*"
+          timeout: 30000

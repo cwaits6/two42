@@ -271,10 +271,11 @@ Android job takes its runs from the same files. Run it there as well,
 steps the two phones do differently.
 
 **On a pull request**, the job runs only the groups the changed paths call
-for, each once, at the default text size, in light mode. A group that runs as
-several roles runs only as a leader, and its member and church admin runs wait
-for the nightly run; the tabs, setup and directory flows run as a member, as
-always. Reduce Transparency, dark mode and the largest text size wait for the
+for, each once, at the default text size, in light mode. A group makes the
+runs its file marks `pr`: most run only as a leader, and their member and
+church admin runs wait for the nightly run; the tabs, setup and directory
+flows run as a member, as always, and church-admin runs three times as the
+church admin and once as a leader. Reduce Transparency, dark mode and the largest text size wait for the
 nightly run too:
 
 - The tabs group always runs.
@@ -423,7 +424,7 @@ app, with the same demo data and no database, and takes no macOS runner.
     `# android-skip: ID` line; the rest of the flow runs.
   - `hold|GROUP|reason` — a group that does not run on Android, because a
     screen it checks is wrong there and the fix is more than a test label.
-    The tabs and setup groups can never be held.
+    No group is held today, and the tabs and setup groups can never be.
 
   Each reason is one sentence. A line with no reason, a held group or a flow
   that does not exist, a skip with no marker and a marker with no skip each
@@ -438,8 +439,8 @@ app, with the same demo data and no database, and takes no macOS runner.
 - **What a flow leaves outside the app** is checked on Android by
   `.maestro/checks/android/<flow>.sh`, run with the emulator's serial and the
   time the flow started, as `.maestro/checks/<flow>.sh` is on the iPhone.
-  None exists yet: the one flow with an iPhone check, the contact form, is
-  on the hold list. A new one needs its row in `.maestro/paths/android.txt`.
+  `contact-form.sh` reads the saved contacts from the emulator's own contacts.
+  A new one needs its row in `.maestro/paths/android.txt`.
 - **Which build.** The job saves the APK by the Android native fingerprint,
   as the simulator job saves the `.app`. When one is saved, it replaces only
   the JavaScript (`scripts/android-swap-bundle.sh`) and signs the APK again
@@ -471,8 +472,9 @@ meet:
 | `steps/back-to-tab.yaml` | Back until a tab's first screen | The same |
 | `steps/open-switcher.yaml` | The group chip | The menu button, then the drawer's switcher |
 | `steps/wait-for-tab.yaml` | Waits for the group chip | Waits for the menu button |
-| `steps/close-sheet.yaml` | Done on a sheet | Back: the sheet is a page |
-| `steps/cancel-form.yaml` | Cancel in a form's top bar | The system's Back, for a Cancel that only leaves the form |
+| `steps/keyboard-open.yaml` | Waits for the keyboard's return key | Waits until a key of the keyboard is on the screen |
+| `steps/keyboard-closed.yaml` | Waits until the return key is gone | Waits until no key of the keyboard is on the screen |
+| `steps/more-choices.yaml` | Nothing: a sheet lists every choice | Taps More in the system dialog, which holds two choices |
 
 For a new step on Android: wait for the control itself with
 `extendedWaitUntil`, never for a fixed time; scroll a control clear of the
@@ -827,6 +829,15 @@ Messages is off or on; a menu button at the top left of each tab opens a
 drawer with the group switcher and the group's pages, in the Group tab's
 order; and each page with an Add in the iPhone's top bar has a floating Add
 button at the bottom right instead, with the same words and the same action.
+A top bar button that has words and no icon, such as Save, Edit or Cancel, is a
+Material text button with the iPhone's words, on in the same cases; the
+library draws none on Android, so `patches/` has a patch to `expo-router` that
+does. The quieter actions the iPhone keeps under More in a tab's top bar are
+under a More button there too, as the choices of a system dialog.
+A page ends where the keyboard starts (`src/ui/KeyboardSpace.android.tsx`), so a
+field low on it can be scrolled into view, and a file is shared with
+`src/ui/shareFile.android.ts`, because React Native's own share sheet leaves a
+file out on Android.
 The system Back closes the drawer first, then a sheet, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
 leaves the app. The predictive Back opt-in

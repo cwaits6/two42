@@ -1,0 +1,12 @@
+# Opens the second page of a list of choices. A sheet lists them all on the
+# iPhone; a system dialog on Android holds two and More.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "More"
+          timeout: 10000
+      - tapOn: "More"

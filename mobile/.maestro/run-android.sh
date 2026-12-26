@@ -161,13 +161,16 @@ while IFS= read -r line; do
   if [ "$group" = reduce-transparency ]; then
     continue
   fi
-  case " $held " in
-    *" $group "*)
-      left_out="$left_out$slug-${label#iphone-standard-}: not run, the $group group is held
+  # A flow no group names has no group to hold.
+  if [ -n "$group" ]; then
+    case " $held " in
+      *" $group "*)
+        left_out="$left_out$slug-${label#iphone-standard-}: not run, the $group group is held
 "
-      continue
-      ;;
-  esac
+        continue
+        ;;
+    esac
+  fi
   runs="$runs$slug-${label#iphone-standard-}${line#"$label"}
 "
 done <<<"$list"

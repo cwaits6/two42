@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Checks what run-android.sh does with its emulator and its flows, with
+# stand-ins for adb, emulator and maestro, so it needs no Android SDK and
+# starts no emulator: what passes and fails a run, the one retry, and that no
+# emulator or definition is left behind. Which flows it chooses is
+# run-android.test.sh's.
+# Usage: run-android-device.test.sh
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+tmp=$(mktemp -d)
+trap '[ ! -f "$tmp/emulator.pid" ] || kill "$(cat "$tmp/emulator.pid")" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+failures=0
+
+check() {
+  if [ "$2" = "$3" ]; then
+    echo "ok: $1"
+  else
+    printf 'FAILED: %s\n  want: %s\n  got:  %s\n' "$1" "$2" "$3"
+    failures=$((failures + 1))
+  fi
+}
+
+cp -R "$HERE" "$tmp/maestro"
+rm -rf "$tmp/maestro/checks/android"
+mkdir -p "$tmp/maestro/checks/android" "$tmp/bin"
+grep '^skip|' "$HERE/android-holds.txt" >"$tmp/maestro/android-holds.txt" || true
+
+export ANDROID_HOME="$tmp/sdk"
+image=$("$HERE/run-android.sh" --image)
+mkdir -p "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" "$ANDROID_HOME/${image//;//}"
+: >"$tmp/app.apk"
+export STAND_IN="$tmp"
+
+# A phone that has booted, of the size SIZE. "emu kill" ends the emulator.
+cat >"$ANDROID_HOME/platform-tools/adb" <<'ADB'
+#!/usr/bin/env bash
+case "$*" in
+  *"emu kill"*) kill "$(cat "$STAND_IN/emulator.pid")" ;;
+  *"getprop sys.boot_completed"*) echo 1 ;;
+  *"wm size"*) echo "Physical size: ${SIZE:-1080x2400}" ;;
+  *"wm density"*) echo "Physical density: 420" ;;
+  *" install "*) exit "${INSTALL_STATUS:-0}" ;;
+esac
+ADB
+cat >"$ANDROID_HOME/emulator/emulator" <<'EMULATOR'
+#!/usr/bin/env bash
+echo $$ >"$STAND_IN/emulator.pid"
+exec sleep 120
+EMULATOR
+# Ends with the next status in MAESTRO, and leaves a screenshot unless NO_SHOT is set.
+cat >"$tmp/bin/maestro" <<'MAESTRO'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do
+  [ "$1" != --test-output-dir ] || dir=$2
+  shift
+done
+echo ran >>"$STAND_IN/tries"
+if [ -z "${NO_SHOT:-}" ]; then
+  mkdir -p "$dir/run/takeScreenshot"
+  : >"$dir/run/takeScreenshot/shot.png"
+fi
+[ -z "${HANG:-}" ] || exec sleep 60
+set -- $MAESTRO
+shift $(($(grep -c . "$STAND_IN/tries") - 1))
+exit "$1"
+MAESTRO
+chmod +x "$ANDROID_HOME/platform-tools/adb" "$ANDROID_HOME/emulator/emulator" "$tmp/bin/maestro"
+export PATH="$tmp/bin:$PATH"
+
+# Runs the tab flow with the stand-ins: the exit status in $status.
+run() {
+  rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
+  : >"$tmp/tries"
+  status=0
+  "$tmp/maestro/run-android.sh" --groups tabs "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
+}
+tries() { grep -c . "$tmp/tries" || true; }
+said() { grep -cF -- "$1" "$tmp/out/devices.txt" || true; }
+clean() {
+  local left=
+  [ ! -e "$tmp/out.avd" ] || left="definition"
+  ! kill -0 "$(cat "$tmp/emulator.pid")" 2>/dev/null || left="$left emulator"
+  check "$1: no emulator and no definition is left" "" "$left"
+}
+
+MAESTRO="0" run
+check "a flow that passes passes the run" "0 1" "$status $(tries)"
+check "its screenshot is kept" yes "$([ -f "$tmp/out/screenshots/shot.png" ] && echo yes || echo no)"
+clean "after a pass"
+
+MAESTRO="1 0" run
+check "a flow that passes on its second try passes the run" "0 2" "$status $(tries)"
+check "the retry is named" 1 "$(said 'pixel-8-default: retrying')"
+
+MAESTRO="1 1" run
+check "a flow that fails twice fails the run" "1 2" "$status $(tries)"
+check "the failed flow is named each time" 2 "$(said 'pixel-8-default: flow failed')"
+check "a failed flow's screenshots are kept" yes "$([ -f "$tmp/out/screenshots/shot.png" ] && echo yes || echo no)"
+clean "after a failure"
+
+MAESTRO="0 0" NO_SHOT=1 run
+check "a flow that leaves no screenshots fails the run" "1 2" "$status $(said 'flow passed but left no screenshots')"
+
+SIZE=1080x2340 MAESTRO="0" run
+check "another size of phone fails the run before any flow" "1 0" "$status $(tries)"
+clean "after a wrong size"
+
+INSTALL_STATUS=1 MAESTRO="0" run
+check "an APK that does not install fails the run before any flow" "1 0" "$status $(tries)"
+
+# shellcheck disable=SC2016 # the check's own variables
+printf '%s\n' 'echo "$1 $2" >"$STAND_IN/checked"; exit "${CHECK_STATUS:-0}"' >"$tmp/maestro/checks/android/tabs.sh"
+MAESTRO="0" run
+check "a flow's check that passes passes the run" "0 1" "$status $(grep -cE '^emulator-[0-9]+ [0-9]+$' "$tmp/checked" || true)"
+CHECK_STATUS=1 MAESTRO="0 0" run
+check "a flow's check that fails fails the run" "1 2" "$status $(said 'the flow passed but checks/android/tabs.sh failed')"
+rm "$tmp/maestro/checks/android/tabs.sh"
+
+rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
+: >"$tmp/tries"
+HANG=1 MAESTRO="0" "$tmp/maestro/run-android.sh" --groups tabs "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 &
+stopped=$!
+for _ in $(seq 1 100); do
+  [ ! -s "$tmp/tries" ] || break
+  sleep 0.1
+done
+kill -TERM "$stopped"
+status=0
+wait "$stopped" || status=$?
+check "a stopped run ends with the signal's status" 143 "$status"
+clean "after a stop"
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failed"
+  exit 1
+fi
+echo "all passed"

@@ -111,8 +111,18 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-4-export-messages-share-sheet
 # The share sheet has no close button; a tap above it closes it.
-- tapOn:
-    point: "50%,25%"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "50%,25%"
+# Android's share sheet closes on Back.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
 - extendedWaitUntil:
     notVisible: ".*my-two42-messages.*"
     timeout: 10000
@@ -134,15 +144,27 @@ appId: app.two42.mobile
     visible: ".*my-two42-data.*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-5-share-sheet
-- tapOn:
-    text: "Close"
-    optional: true
 - runFlow:
     when:
-      visible: ".*my-two42-data.*"
+      platform: iOS
     commands:
-      - swipe:
-          direction: DOWN
+      - tapOn:
+          text: "Close"
+          optional: true
+      - runFlow:
+          when:
+            visible: ".*my-two42-data.*"
+          commands:
+            - swipe:
+                direction: DOWN
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: ".*my-two42-data.*"
+          timeout: 30000
 - scrollUntilVisible:
     element:
       id: "delete-my-account"

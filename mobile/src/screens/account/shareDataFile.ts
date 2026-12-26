@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
-import { Share } from "react-native";
 
 import { logError } from "@/log";
+import { shareFile } from "@/ui/shareFile";
 
 export const DATA_FILE_NAME = "my-two42-data.json";
 
@@ -30,7 +30,7 @@ export async function shareDataFile(
     file.create();
     await file.write(json);
     if (!stillOwner()) return true;
-    await Share.share({ url: file.uri });
+    await shareFile(file.uri);
     return true;
   } catch (error) {
     logError("Data file could not be shared", error, { route: ROUTE, step: "share_data" });

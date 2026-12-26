@@ -61,7 +61,7 @@ release
 hold 30
 take 1
 check "a wait that runs out says how long it waited" \
-  "75 Another phone check is still running after 0 minutes. Run this again when it finishes." "$status $(cat "$tmp/out")"
+  "75 Another phone check is still running after 1 minutes. Run this again when it finishes." "$status $(cat "$tmp/out")"
 release
 hold 30
 kill -9 "$holder" "$(cat "$tmp/holding")" 2>/dev/null || true

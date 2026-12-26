@@ -80,7 +80,7 @@ appId: app.two42.mobile
           visibilityPercentage: 10
       - assertNotVisible: "Church admin.*"
 - takeScreenshot: ${SHOT}-3-profile-menu
-- runFlow: steps/close-sheet.yaml
+- tapOn: "Done"
 - runFlow: steps/wait-for-tab.yaml
 - runFlow:
     file: open-tab.yaml

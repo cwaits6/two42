@@ -1,3 +1,4 @@
 {
-  "expo-contacts": "saving a contact with a birthday"
+  "expo-contacts": "saving a contact with a birthday",
+  "expo-router": "showing a top bar button that has words and no icon on Android"
 }

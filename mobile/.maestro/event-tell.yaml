@@ -45,9 +45,7 @@ appId: app.two42.mobile
 - tapOn:
     text: "Parking"
     index: 0
-- extendedWaitUntil:
-    notVisible: "return"
-    timeout: 10000
+- runFlow: steps/keyboard-closed.yaml
 - tapOn: "Save"
 - extendedWaitUntil:
     visible: "Tell people about this change."

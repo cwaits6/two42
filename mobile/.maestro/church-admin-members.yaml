@@ -67,13 +67,28 @@ appId: app.two42.mobile
 # Files opening proves the document picker is in the native build.
 - tapOn:
     id: "import-choose"
-- extendedWaitUntil:
-    visible: "Recents|Browse|Shared"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-3b-document-picker
-- swipe:
-    direction: DOWN
-    duration: 400
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Recents|Browse|Shared"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3b-document-picker
+      - swipe:
+          direction: DOWN
+          duration: 400
+# Android's Files, by the ids of its own screen, which Back closes.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ".*documentsui:id/.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3b-document-picker
+      - back
 - extendedWaitUntil:
     visible:
       id: "import-choose"
@@ -85,12 +100,25 @@ appId: app.two42.mobile
     visible: "members-hillside-church.*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-4-export-share-sheet
-# The share sheet has no close button; a tap above it closes it.
-- tapOn:
-    point: "50%,25%"
-- extendedWaitUntil:
-    notVisible: "Save to Files"
-    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The share sheet has no close button; a tap above it closes it.
+      - tapOn:
+          point: "50%,25%"
+      - extendedWaitUntil:
+          notVisible: "Save to Files"
+          timeout: 10000
+# Android's share sheet closes on Back.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: "members-hillside-church.*"
+          timeout: 30000
 # A member without an account goes into a household, which asks how they are related.
 - scrollUntilVisible:
     element:
@@ -111,6 +139,7 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "household-choice"
+- runFlow: steps/more-choices.yaml
 - tapOn: "Dummyfield"
 - extendedWaitUntil:
     visible: "Relationship, Choose a relationship"
@@ -118,6 +147,7 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-7-household-chosen
 - tapOn:
     id: "relationship-choice"
+- runFlow: steps/more-choices.yaml
 - tapOn: "Parent"
 - extendedWaitUntil:
     visible: "Relationship, Parent"
@@ -148,6 +178,7 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "member-menu-a0000000-0000-0000-0000-000000000111"
+- runFlow: steps/more-choices.yaml
 - tapOn: "Delete account"
 - extendedWaitUntil:
     visible: "What goes"

@@ -25,30 +25,55 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "save-contact"
-# The system can take over 40 seconds to open this form on GitHub's Macs.
-- extendedWaitUntil:
-    visible: "New Contact"
-    timeout: 90000
-# The form's rows cannot be read, so the birthday is reached from the form's
-# end, where a swipe too many changes nothing. A swipe that starts above the
-# keyboard closes it, which the first one may spend itself on.
-- repeat:
-    times: 8
+- runFlow:
+    when:
+      platform: iOS
     commands:
-      - swipe:
-          start: 50%, 50%
-          end: 50%, 15%
-          duration: 600
-# Back up past the notes, the social profiles and the related names.
-- repeat:
-    times: 3
+      # The system can take over 40 seconds to open this form on GitHub's Macs.
+      - extendedWaitUntil:
+          visible: "New Contact"
+          timeout: 90000
+      # The form's rows cannot be read, so the birthday is reached from the form's
+      # end, where a swipe too many changes nothing. A swipe that starts above the
+      # keyboard closes it, which the first one may spend itself on.
+      - repeat:
+          times: 8
+          commands:
+            - swipe:
+                start: 50%, 50%
+                end: 50%, 15%
+                duration: 600
+      # Back up past the notes, the social profiles and the related names.
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: 50%, 30%
+                end: 50%, 55%
+                duration: 600
+      - takeScreenshot: ${SHOT}
+      - tapOn: "Done"
+# Android's form belongs to its Contacts app, whose controls have ids. Its rows
+# can be read, but their words change with the app, so the birthday is reached
+# by swipes and checks/android/contact-form.sh reads what was saved.
+- runFlow:
+    when:
+      platform: Android
     commands:
-      - swipe:
-          start: 50%, 30%
-          end: 50%, 55%
-          duration: 600
-- takeScreenshot: ${SHOT}
-- tapOn: "Done"
+      - extendedWaitUntil:
+          visible:
+            id: ".*:id/save_button"
+          timeout: 90000
+      - repeat:
+          times: 8
+          commands:
+            - swipe:
+                start: 50%, 70%
+                end: 50%, 25%
+                duration: 600
+      - takeScreenshot: ${SHOT}
+      - tapOn:
+          id: ".*:id/save_button"
 - extendedWaitUntil:
     visible:
       id: "save-contact"

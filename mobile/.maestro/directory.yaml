@@ -306,7 +306,19 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "save-contact"
-- extendedWaitUntil:
-    visible: "New Contact"
-    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "New Contact"
+          timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ".*:id/save_button"
+          timeout: 90000
 - takeScreenshot: ${SHOT}-11-new-contact

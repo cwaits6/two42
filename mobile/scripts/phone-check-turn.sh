@@ -41,7 +41,8 @@ if [ "$status" = "$NO_TURN" ]; then
   if [ "$wait_seconds" = 0 ]; then
     echo "Another phone check is running. Wait for it to finish, or set how long to wait in line." >&2
   else
-    echo "Another phone check is still running after $((wait_seconds / 60)) minutes. Run this again when it finishes." >&2
+    # Rounded up, so a wait under a minute never reads as 0 minutes.
+    echo "Another phone check is still running after $(((wait_seconds + 59) / 60)) minutes. Run this again when it finishes." >&2
   fi
 fi
 exit "$status"

@@ -164,8 +164,8 @@ appId: app.two42.mobile
             - tapOn:
                 id: "profile-email"
             - tapOn: "Clear text"
-      # Android's keyboard covers the lower half of the page and the page does not move
-      # for it, so the field goes to the upper half first. The field has no clear button,
+      # The field goes to the upper half first, where Android's keyboard opens below it and
+      # the page stays still between two taps. The field has no clear button,
       # and eraseText deletes only what is left of the cursor, so tap and erase until
       # nothing is left.
       - runFlow:
@@ -197,23 +197,7 @@ appId: app.two42.mobile
       - inputText: "piper.new@example.test"
       # A tap on the card's heading closes the keyboard, which otherwise covers Save profile.
       - tapOn: "Email"
-      - runFlow:
-          when:
-            platform: iOS
-          commands:
-            - extendedWaitUntil:
-                notVisible: "return"
-                timeout: 10000
-      # Android has no return key to watch; the field loses the focus with the keyboard.
-      - runFlow:
-          when:
-            platform: Android
-          commands:
-            - extendedWaitUntil:
-                notVisible:
-                  id: "profile-email"
-                  focused: true
-                timeout: 30000
+      - runFlow: steps/keyboard-closed.yaml
       - runFlow:
           when:
             platform: iOS

@@ -108,44 +108,14 @@ appId: app.two42.mobile
 # The heading shares the box's name, and a tap on it focuses nothing.
 - tapOn:
     id: "prayer-comment-input"
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - extendedWaitUntil:
-          visible: "return"
-          timeout: 10000
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - extendedWaitUntil:
-          visible:
-            id: "prayer-comment-input"
-            focused: true
-          timeout: 30000
+- runFlow: steps/keyboard-open.yaml
 - inputText: "Praying with you."
 - scrollUntilVisible:
     element: "Comments"
     direction: UP
     timeout: 30000
 - tapOn: "Comments"
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - extendedWaitUntil:
-          notVisible:
-            id: "prayer-comment-input"
-            focused: true
-          timeout: 30000
+- runFlow: steps/keyboard-closed.yaml
 - scrollUntilVisible:
     element:
       id: "prayer-comment-post"

@@ -29,7 +29,7 @@ appId: app.two42.mobile
             id: "lesson-title"
           timeout: 30000
       - takeScreenshot: ${SHOT}-lessons-1b-add-lesson
-      - runFlow: steps/cancel-form.yaml
+      - tapOn: "Cancel"
       - extendedWaitUntil:
           visible:
             id: "lessons-manage-series"

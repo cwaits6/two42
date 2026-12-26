@@ -1,7 +1,8 @@
 import { Directory, File, Paths } from "expo-file-system";
-import { Share } from "react-native";
 
 import { logError } from "@/log";
+
+import { shareFile } from "./shareFile";
 
 let exports = 0;
 
@@ -22,7 +23,7 @@ export async function shareTempFile(
     const shared = new File(folder, file.name);
     shared.create();
     await shared.write(file.contents);
-    await Share.share({ url: shared.uri });
+    await shareFile(shared.uri);
     return true;
   } catch (error) {
     logError(`${where.what} could not be shared`, error, { route: where.route, step: where.step });

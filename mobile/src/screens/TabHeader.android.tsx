@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { useDrawer } from "@/member/drawer";
 import { useGroup } from "@/member/GroupContext";
@@ -8,7 +8,10 @@ import { useScheme } from "@/theme/useScheme";
 import { AddFab } from "@/ui/AddFab";
 import { Avatar } from "@/ui/Avatar";
 import { Icon } from "@/ui/Icon";
+import { showActionSheet } from "@/ui/actionSheet";
 import { ANDROID_TARGET, materialRoles } from "@/ui/material";
+
+type Action = { label: string; onPress: () => void };
 
 function MenuButton() {
   const drawer = useDrawer();
@@ -23,6 +26,27 @@ function MenuButton() {
       testID="menu-button"
     >
       <Icon name="menu" size={24} tintColor={roles.onSurface} />
+    </Pressable>
+  );
+}
+
+/** The screen's quieter actions, as the choices of a system dialog. */
+function MoreButton({ actions }: { actions: Action[] }) {
+  const roles = materialRoles(useScheme().values);
+  const open = () => {
+    const options = [...actions.map((action) => action.label), "Cancel"];
+    showActionSheet({ title: "More", options, cancelButtonIndex: actions.length }, (index) => actions[index]?.onPress());
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="More"
+      onPress={open}
+      android_ripple={{ color: roles.secondaryContainer, borderless: true, radius: ANDROID_TARGET / 2 }}
+      style={styles.button}
+      testID="more-button"
+    >
+      <Icon name="more" size={24} tintColor={roles.onSurface} />
     </Pressable>
   );
 }
@@ -55,19 +79,20 @@ function ProfileButton() {
 /**
  * A tab's first screen on Android: a Material top bar with the menu button
  * that opens the drawer, the group's name, or All groups, as the title, and
- * the member's photo; the screen's Add, when it has one, is a floating button.
+ * the member's photo, with a More button before it on a screen that has
+ * quieter actions; the screen's Add, when it has one, is a floating button.
  * The drawer holds the group switcher the iPhone puts in the header.
  */
 export function TabHeader({
   title,
   all = false,
   add,
+  more,
 }: {
   title: string;
   all?: boolean;
-  add?: { label: string; onPress: () => void };
-  /** The iPhone's More menu; the Android top bar has none yet, so these actions aren't offered here. */
-  more?: { label: string; onPress: () => void }[];
+  add?: Action;
+  more?: Action[];
 }) {
   const { group } = useGroup();
   return (
@@ -77,7 +102,12 @@ export function TabHeader({
           title,
           headerTitle: all ? "All groups" : group.name,
           headerLeft: () => <MenuButton />,
-          headerRight: () => <ProfileButton />,
+          headerRight: () => (
+            <View style={styles.right}>
+              {more && more.length > 0 ? <MoreButton actions={more} /> : null}
+              <ProfileButton />
+            </View>
+          ),
         }}
       />
       {add ? <AddFab label={add.label} onPress={add.onPress} /> : null}
@@ -86,5 +116,6 @@ export function TabHeader({
 }
 
 const styles = StyleSheet.create({
+  right: { flexDirection: "row", alignItems: "center" },
   button: { width: ANDROID_TARGET, height: ANDROID_TARGET, alignItems: "center", justifyContent: "center" },
 });

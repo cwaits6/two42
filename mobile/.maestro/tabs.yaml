@@ -231,7 +231,7 @@ appId: app.two42.mobile
     visibilityPercentage: 100
 - tapOn: "Notifications"
 - runFlow: steps/back.yaml
-- runFlow: steps/close-sheet.yaml
+- tapOn: "Done"
 - runFlow: steps/wait-for-tab.yaml
 # Switching group from another tab's chip, after the sheet and the Group tab
 # held history, closes the switcher and opens the chosen group.

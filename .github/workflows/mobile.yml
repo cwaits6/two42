@@ -127,13 +127,25 @@ jobs:
       - name: Android flow selection
         run: .maestro/run-android.test.sh
 
+      # What passes and fails an emulator run; stand-ins, no emulator.
+      - name: Android emulator run
+        run: .maestro/run-android-device.test.sh
+
       # The check that stops an emulator run whose JavaScript was not replaced.
       - name: Android bundle swap check
         run: scripts/android-swap-bundle.test.sh
 
+      # When a saved APK is reused and when Gradle builds one.
+      - name: Android demo app
+        run: scripts/android-demo-app.test.sh
+
       # The one turn the two local phone checks share.
       - name: Local phone check turn
         run: scripts/phone-check-turn.test.sh
+
+      # What each local phone check refuses before it builds anything.
+      - name: Local phone checks
+        run: scripts/android-local-check.test.sh
 
       # The full run's failure report, the watch, the TestFlight gate and the
       # retry of Mac jobs that never got a runner.

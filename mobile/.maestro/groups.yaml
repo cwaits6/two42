@@ -59,7 +59,20 @@ appId: app.two42.mobile
           id: "about-leader-title"
       - inputText: "Host"
       - takeScreenshot: ${SHOT}-4-title-and-bio
-      - tapOn: "Done"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "Done"
+      # Android's keyboard has a key named Done too, so take the top bar's.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                text: "Done"
+                above:
+                  id: "about-leader-title"
       - scrollUntilVisible:
           element:
             text: "You have unsaved changes."
@@ -157,7 +170,7 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000
-- runFlow: steps/close-sheet.yaml
+- tapOn: "Done"
 - runFlow: steps/wait-for-tab.yaml
 - runFlow: steps/open-switcher.yaml
 - extendedWaitUntil:

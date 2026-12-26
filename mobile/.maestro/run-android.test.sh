@@ -136,6 +136,13 @@ check "a new group file runs on Android" "pixel-8-brand-new-leader large brand-n
 check "a new group can be held" 0 "$(echo 'hold|brand-new|Not yet.' >>"$tmp/added/android-holds.txt"
   android "$tmp/added" --groups all | grep -c brand-new || true)"
 
+# A flow no group names runs too, with a group held and with none.
+copy unnamed
+printf '%s\n' 'appId: app.two42.mobile' '---' '- takeScreenshot: ${SHOT}-1' >"$tmp/unnamed/brand-new.yaml"
+check "a flow no group names runs with nothing held" 1 "$(android "$tmp/unnamed" --groups all | grep -c ' brand-new\.yaml' || true)"
+echo 'hold|prayer|Not yet.' >>"$tmp/unnamed/android-holds.txt"
+check "a flow no group names runs with a group held" 1 "$(android "$tmp/unnamed" --groups all | grep -c ' brand-new\.yaml' || true)"
+
 # A change to the Android runner or its list alone is not a change to a flow.
 for path in mobile/.maestro/run-android.sh mobile/.maestro/android-holds.txt mobile/.maestro/run-android.test.sh; do
   printf '%s\n' "$path" >"$tmp/paths"
@@ -164,6 +171,35 @@ check "the workflow's Android job passes the changed and the added paths" 1 \
   "$(grep -cF '.maestro/run-android.sh --changed "$CHANGED" --added "$ADDED" $PART' "$workflow" || true)"
 check "the Android job lists the paths as the simulator job does" 2 \
   "$(grep -cF 'git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths"' "$workflow" || true)"
+# When the Android job starts, what it runs then, and what its result says.
+# job NAME: that job's lines in the workflow.
+job() { awk -v name="  $1:" '$0 == name { on = 1; print; next } on && /^  [a-z]/ { exit } on && !/^ *#/' "$workflow"; }
+# condition NAME: the job's if:, on one line.
+condition() {
+  job "$1" | awk '/^    if: >-$/ { on = 1; next } on && /^    [a-z]/ { exit } on' | tr -s ' \n' ' ' | sed 's/^ //; s/ $//'
+}
+check "the Android job starts for an app change on a pull request, nightly and by hand, never for a label, a push or TestFlight" \
+  "!cancelled() && github.workflow == 'Mobile' && github.event.schedule != '41 */4 * * *' && !inputs.watch && (github.event.schedule != '17 6 * * *' || needs.nightly-due.outputs.due == 'true') && ( github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.action != 'labeled' && needs.app-changes.outputs.app == 'true'))" \
+  "$(condition android)"
+check "a pull request has the simulator job's parts and every other run has parts 1 to 3" \
+  "        part: \${{ fromJSON(github.event_name == 'pull_request' && needs.app-changes.outputs.parts || '[1, 2, 3]') }}" \
+  "$(job android | grep '^ *part: ')"
+check "each part is one of three" \
+  "      PART: \${{ matrix.part != 0 && format('--shard {0}/3', matrix.part) || '' }}" "$(job android | grep '^ *PART: ')"
+check "a run that is not a pull request's runs every group" 1 \
+  "$(job android | awk '/^          else$/ { on = 1 } on' | grep -cF '.maestro/run-android.sh --groups all $PART' || true)"
+check "the screenshots are uploaded when a flow fails too" "        if: always()" \
+  "$(job android | awk '/name: Upload screenshots$/ { getline; print }')"
+check "the result check runs for a pull request that ran the job" \
+  "    if: \${{ !cancelled() && github.event_name == 'pull_request' && needs.android.result != 'skipped' }}" \
+  "$(job android-result | grep '^    if: ')"
+# The step itself, run with each result the job can have.
+script=$(job android-result | awk '/^        run: \|$/ { on = 1; next } on')
+for result in success failure cancelled; do
+  check "the result check after $result" "$([ "$result" = success ] && echo passes || echo fails)" \
+    "$(RESULT=$result bash -e -c "$script" >/dev/null 2>&1 && echo passes || echo fails)"
+done
+check "the result check reads the Android job's result" 1 "$(job android-result | grep -cF 'RESULT: ${{ needs.android.result }}' || true)"
 check "the workflow's Android build recipe is the script's" \
   "$(sed -n 's/^recipe=//p' "$HERE/../scripts/android-demo-app.sh")" \
   "$(sed -n 's/^ *ANDROID_APP_RECIPE: *"\(.*\)"$/\1/p' "$workflow")"

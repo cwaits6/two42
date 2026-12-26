@@ -74,9 +74,7 @@ appId: app.two42.mobile
       - inputText: "Greeters"
       # The icons and Serving role sit under the keyboard, where a tap types a letter instead.
       - pressKey: Enter
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - tapOn:
           id: "team-icon-coffee"
       - scrollUntilVisible:

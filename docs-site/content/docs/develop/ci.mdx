@@ -133,7 +133,7 @@ The maintainer decides when it becomes a required check, and makes it one in the
 - Those days hold at least 7 runs, one for each night.
 - No run passed only after a rerun.
 
-Some steps and some flow groups do not run on Android yet. `mobile/.maestro/android-holds.txt` lists each one with its reason, and the job prints the list at the start of its log. How the job chooses and runs flows is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "The Android emulator job".
+Every flow group runs on Android. A step or a group Android has to leave out goes in `mobile/.maestro/android-holds.txt` with its reason, and the job prints that list at the start of its log. How the job chooses and runs flows is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "The Android emulator job".
 
 ### The local phone checks
 
