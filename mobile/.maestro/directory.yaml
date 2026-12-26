@@ -229,7 +229,6 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-    centerElement: true
 - takeScreenshot: ${SHOT}-9c-hide-details
 # Hidden, the preview says so; then the details show again for the steps below.
 - tapOn:
@@ -263,13 +262,12 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - tapOn: "Edit"
+# The text under the switch: near the end of the form, neither can reach the middle of the screen.
 - scrollUntilVisible:
-    element:
-      id: "hide-details"
+    element: "People in your groups still see your name and photo.*"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-    centerElement: true
 - tapOn:
     id: "hide-details"
 - scrollUntilVisible:
@@ -306,13 +304,14 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "save-contact"
+# The system can take over 40 seconds to open this form on GitHub's Macs.
 - runFlow:
     when:
       platform: iOS
     commands:
       - extendedWaitUntil:
           visible: "New Contact"
-          timeout: 30000
+          timeout: 90000
 - runFlow:
     when:
       platform: Android
