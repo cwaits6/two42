@@ -511,8 +511,7 @@ appId: app.two42.mobile
             id: "others-adults-increase"
           timeout: 10000
       - takeScreenshot: ${SHOT}-counts-4-reopened
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "every-date-yes"
@@ -569,8 +568,7 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - takeScreenshot: ${SHOT}-every-4-saved
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             text: ".*Sunday Class.*"

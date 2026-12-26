@@ -1,0 +1,19 @@
+# Goes back one page with the top bar's back button: the iPhone's carries the
+# id BackButton, and Android's toolbar button reads "Navigate up", the words
+# the app's own toolbar library gives it on every Android version.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Navigate up"
+          timeout: 30000
+      - tapOn: "Navigate up"

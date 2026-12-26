@@ -32,9 +32,23 @@ appId: app.two42.mobile
 - inputText: "Pray for the picnic on Saturday."
 # hideKeyboard posts the form here; a tap on a heading closes the keyboard.
 - tapOn: "Share with"
-- extendedWaitUntil:
-    notVisible: "return"
-    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+# Android has no return key to watch; the box loses the focus with the keyboard.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            text: "Pray for the picnic on Saturday\\."
+            focused: true
+          timeout: 30000
 - tapOn: "Prayer Team"
 - assertVisible: "Prayer team requests always show your name\\."
 - takeScreenshot: ${SHOT}-1-new-request-prayer-team
@@ -44,7 +58,27 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: ".*Pray for the picnic on Saturday\\..*"
     timeout: 30000
-- tapOn: "Search requests.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search requests.*"
+# Android's search is a button in the top bar that opens the search field.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "search_button"
+          timeout: 30000
+      - tapOn:
+          id: "search_button"
+      - extendedWaitUntil:
+          visible:
+            id: "search_src_text"
+            focused: true
+          timeout: 30000
 - inputText: "picnic"
 - extendedWaitUntil:
     notVisible: ".*(Grateful that the new job|Pray for a clear scan).*"
@@ -74,18 +108,44 @@ appId: app.two42.mobile
 # The heading shares the box's name, and a tap on it focuses nothing.
 - tapOn:
     id: "prayer-comment-input"
-- extendedWaitUntil:
-    visible: "return"
-    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "return"
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "prayer-comment-input"
+            focused: true
+          timeout: 30000
 - inputText: "Praying with you."
 - scrollUntilVisible:
     element: "Comments"
     direction: UP
     timeout: 30000
 - tapOn: "Comments"
-- extendedWaitUntil:
-    notVisible: "return"
-    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            id: "prayer-comment-input"
+            focused: true
+          timeout: 30000
 - scrollUntilVisible:
     element:
       id: "prayer-comment-post"
@@ -105,9 +165,20 @@ appId: app.two42.mobile
     timeout: 10000
 - takeScreenshot: ${SHOT}-5-delete-comment-confirm
 # The comment's own Delete is also read "Delete comment", so take the alert's.
-- tapOn:
-    text: "Delete comment"
-    below: ".*gone for good.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Delete comment"
+          below: ".*gone for good.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android:id/button1"
+          text: "Delete comment"
 - extendedWaitUntil:
     notVisible:
       id: "prayer-comment-delete"
@@ -121,9 +192,20 @@ appId: app.two42.mobile
     visible: "Delete this request\\?"
     timeout: 10000
 - takeScreenshot: ${SHOT}-6-delete-request-confirm
-- tapOn:
-    text: "Delete request"
-    index: 0
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Delete request"
+          index: 0
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android:id/button1"
+          text: "Delete request"
 - extendedWaitUntil:
     visible:
       id: "prayer-add"
@@ -131,7 +213,27 @@ appId: app.two42.mobile
 - assertNotVisible: ".*Pray for the picnic on Saturday\\..*"
 - assertVisible: "No requests to show\\."
 # The search bar's X is read "Close" or "Cancel", by iOS version.
-- tapOn: "Close|Cancel"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Close|Cancel"
+# Android's X empties the search field, and closes it once it is empty.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "search_close_btn"
+      - extendedWaitUntil:
+          notVisible: "No requests to show\\."
+          timeout: 30000
+      - tapOn:
+          id: "search_close_btn"
+      - extendedWaitUntil:
+          visible:
+            id: "search_button"
+          timeout: 30000
 - runFlow:
     when:
       true: ${ROLE == 'member'}
@@ -165,9 +267,20 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Delete this request\\?"
           timeout: 10000
-      - tapOn:
-          text: "Delete request"
-          index: 0
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                text: "Delete request"
+                index: 0
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "android:id/button1"
+                text: "Delete request"
       - extendedWaitUntil:
           visible:
             id: "prayer-add"

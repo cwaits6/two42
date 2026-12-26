@@ -75,10 +75,7 @@ appId: app.two42.mobile
     commands:
       - tapOn:
           id: "join-group"
-      - extendedWaitUntil:
-          visible:
-            id: "group-chip"
-          timeout: 30000
+      - runFlow: steps/wait-for-tab.yaml
       - takeScreenshot: ${SHOT}-7-joined
 - runFlow:
     file: open-link.yaml

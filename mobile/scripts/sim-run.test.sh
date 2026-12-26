@@ -218,6 +218,22 @@ annotation 141 "$NOT_ACQUIRED"
 check "a real failure beside a never-started job is still reported" 1 "$(grep -c 'part 2 of 2: failure' "$FIX/writes" || true)"
 check "the report leaves the never-started job to the retry" 0 "$(grep -c 'part 1 of 2' "$FIX/writes" || true)"
 
+fresh report-android-only
+run_json 15 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-15.json"
+jobs 15 "$(part 1 2)" completed success r1 "$(part 2 2)" completed success r2 \
+  "Mobile Android emulator flows, part 2 of 3" completed failure r3
+"$HERE/sim-run-report.sh" run 15 >/dev/null
+check "a full run whose only failed job is an Android part files nothing" 0 "$(writes)"
+
+fresh report-android-and-iphone
+run_json 16 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-16.json"
+jobs 16 "$(part 1 2)" completed failure r1 "$(part 2 2)" completed success r2 \
+  "Mobile Android emulator flows, part 2 of 3" completed failure r3 \
+  "Mobile Android emulator flows, part 3 of 3" completed timed_out r4
+"$HERE/sim-run-report.sh" run 16 >/dev/null
+check "a failed iPhone part beside failed Android parts is reported" 1 "$(grep -c 'part 1 of 2: failure' "$FIX/writes" || true)"
+check "the report names no Android part" 0 "$(grep -c 'Android' "$FIX/writes" || true)"
+
 fresh report-retried-attempt
 echo '[{"number": 7, "title": "An iPhone simulator run failed or never started"}]' >"$FIX/issues.json"
 echo '{"body": "b", "comments": [{"body": "x <!-- sim-run-report: run:14:failed -->"}],
@@ -499,6 +515,32 @@ echo '[{"number": 6, "title": "Older commit", "merged_at": "2026-12-08T10:30:00Z
 check "a merged pull request's failed run on its merged commit is reported, others not" 1 "$(writes)"
 check "the report names the pull request and the failed job" 1 \
   "$(grep -c '#5 Add a screen.*smoke test: failure' <(tr '\n' ' ' <"$FIX/writes") || true)"
+
+fresh watch-android-nightly
+run_json 61 schedule completed failure 2026-12-08T06:00:00Z | runs
+run_json 61 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-61.json"
+jobs 61 "$(part 1 2)" completed success r1 "$(part 2 2)" completed success r2 \
+  "Mobile Android emulator flows, part 1 of 3" completed failure r3 "$WATCH_JOB" completed skipped ""
+"$HERE/sim-run-watch.sh" >/dev/null 2>&1
+check "the watch files nothing for a nightly whose only failed job is an Android part" 0 "$(writes)"
+
+fresh watch-android-merged
+{
+  run_json 83 pull_request completed failure 2026-12-08T10:00:00Z feature sha83
+  run_json 84 pull_request completed failure 2026-12-08T10:00:00Z other sha84
+  run_json 85 schedule completed success 2026-12-08T10:00:00Z
+} | runs
+jobs 83 "Mobile iOS simulator smoke test" completed success r1 \
+  "Mobile Android emulator flows" completed failure r2 "Mobile Android emulator smoke test" completed failure r3
+jobs 84 "Mobile iOS simulator smoke test" completed failure r1 \
+  "Mobile Android emulator flows, part 1 of 3" completed timed_out r2 "Mobile Android emulator smoke test" completed failure r3
+jobs 85 "$(part 1 1)" completed success r1 "$WATCH_JOB" completed skipped ""
+echo '[{"number": 7, "title": "Android only", "merged_at": "2026-12-08T10:30:00Z", "head": {"sha": "sha83"}}]' >"$FIX/pulls-sha83.json"
+echo '[{"number": 8, "title": "Both phones", "merged_at": "2026-12-08T10:30:00Z", "head": {"sha": "sha84"}}]' >"$FIX/pulls-sha84.json"
+"$HERE/sim-run-watch.sh" >/dev/null 2>&1
+check "a merged pull request whose only failure is Android files nothing, one with an iPhone failure is reported" 1 "$(writes)"
+check "the report names the iPhone job and no Android job" "1 0" \
+  "$(grep -c '#8 Both phones.*iOS simulator smoke test: failure' <(tr '\n' ' ' <"$FIX/writes") || true) $(grep -c 'Android emulator' "$FIX/writes" || true)"
 
 fresh watch-dry
 run_json 90 schedule queued "" 2026-12-08T10:00:00Z | runs

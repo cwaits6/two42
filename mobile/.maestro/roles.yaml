@@ -80,11 +80,8 @@ appId: app.two42.mobile
           visibilityPercentage: 10
       - assertNotVisible: "Church admin.*"
 - takeScreenshot: ${SHOT}-3-profile-menu
-- tapOn: "Done"
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 10000
+- runFlow: steps/close-sheet.yaml
+- runFlow: steps/wait-for-tab.yaml
 - runFlow:
     file: open-tab.yaml
     env:
@@ -111,8 +108,7 @@ appId: app.two42.mobile
 - assertNotVisible:
     id: "edit-my-details"
 - takeScreenshot: ${SHOT}-5-person
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 # The list scrolled down to reach Henry, and the view switcher sits above it.
 - scrollUntilVisible:
     element:
@@ -135,8 +131,7 @@ appId: app.two42.mobile
 - assertNotVisible:
     id: "edit-household"
 - takeScreenshot: ${SHOT}-6-household
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - tapOn:
     id: "profile-button"
 - extendedWaitUntil:

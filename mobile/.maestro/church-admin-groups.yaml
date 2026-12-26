@@ -54,21 +54,38 @@ appId: app.two42.mobile
     visible: ".*, In this group"
     timeout: 30000
 - takeScreenshot: ${SHOT}-21-add-leader
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 - tapOn: "Add group"
 - extendedWaitUntil:
     visible:
       id: "group-name"
     timeout: 10000
 - takeScreenshot: ${SHOT}-22-add-group
-- tapOn: "Cancel"
-- tapOn:
-    id: "BackButton"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Cancel"
+# Android's forms have no Cancel: Back leaves one. This form opens with the keyboard
+# up, which Back would close first, so a tap on a heading closes it before that.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Leader"
+      - extendedWaitUntil:
+          notVisible:
+            id: "group-name"
+            focused: true
+          timeout: 30000
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            id: "group-name"
+          timeout: 30000
+- runFlow: steps/back.yaml
 - tapOn:
     id: "admin-households"
 - extendedWaitUntil:
@@ -100,7 +117,20 @@ appId: app.two42.mobile
       id: "person-first_name"
     timeout: 30000
 - takeScreenshot: ${SHOT}-25-edit-person
-- tapOn: "Cancel"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Cancel"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            id: "person-first_name"
+          timeout: 30000
 - scrollUntilVisible:
     element:
       id: "household-edit"
@@ -114,11 +144,22 @@ appId: app.two42.mobile
     visible: "Household name \\*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-26-edit-household
-- tapOn: "Cancel"
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Cancel"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Household name \\*"
+          timeout: 30000
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 - tapOn:
     id: "admin-usage"
 - extendedWaitUntil:
@@ -129,8 +170,7 @@ appId: app.two42.mobile
     visible: "/g/\\[groupId\\], 32"
     timeout: 30000
 - takeScreenshot: ${SHOT}-27-usage
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - tapOn:
     id: "admin-settings"
 - extendedWaitUntil:

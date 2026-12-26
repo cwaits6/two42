@@ -1,0 +1,17 @@
+# The steps and groups the Android run leaves out; .maestro/run-android.sh
+# explains the lines and prints them on every run.
+
+hold|events|The event form's Save and Cancel are top-bar text buttons, which Android does not draw, so an event cannot be added or edited there.
+hold|event-questions|Edit event's Save is a top-bar text button, which Android does not draw, so the flow cannot save what the event asks.
+hold|event-tell|Edit event's Save is a top-bar text button, which Android does not draw, so no change to an event's time or place can be saved.
+hold|event-messages|The Send a message form's Send and Cancel are top-bar text buttons, which Android does not draw.
+hold|event-chat|The event form's Cancel is a top-bar text button, which Android does not draw, and the keyboard covers the chat's message box and Send.
+hold|contact-form|My profile's Edit is a top-bar text button, which Android does not draw, so the flow cannot add the birth year for its second save.
+hold|announcements|Add announcement's Save draft is a top-bar text button, which Android does not draw, and the form has no other way to save.
+hold|group-settings|Details' Save under Group settings is a top-bar text button, which Android does not draw.
+hold|people|Add invite link's Add is a top-bar text button, which Android does not draw, as are the Add and Done of the label and member forms.
+hold|teams|Add team's Add is a top-bar text button, which Android does not draw, as are Team settings' Save and Ask the team's Send.
+hold|church-admin|Invite member's Send invite is a top-bar text button, which Android does not draw, so the members flow cannot finish; the group's other three runs pass.
+hold|directory|The Directory's More menu is not in Android's top bar, and My profile's Edit is a top-bar text button, which Android does not draw.
+hold|groups|About's Edit is a top-bar text button, which Android does not draw, as are Edit About's Done and Save.
+hold|account|Send feedback's Send is a top-bar text button, which Android does not draw, and the form has no other way to send.

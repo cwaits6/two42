@@ -31,8 +31,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-1c-home-new
-- tapOn:
-    id: "group-chip"
+- runFlow: steps/open-switcher.yaml
 # Reading the screen with the sheet up can take fifteen seconds on a shared
 # runner, so the wait allows for two reads.
 - extendedWaitUntil:
@@ -57,10 +56,7 @@ appId: app.two42.mobile
     timeout: 30000
 - tapOn:
     id: "group-row-c0000000-0000-0000-0000-00000000000a"
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 10000
+- runFlow: steps/wait-for-tab.yaml
 # Home was left scrolled down, which shrinks the tab bar.
 - runFlow:
     file: open-tab.yaml
@@ -94,6 +90,11 @@ appId: app.two42.mobile
     commands:
       - tapOn:
           id: "BackButton"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow: steps/back.yaml
 # Month and Week open on today, which the retreat covers without starting on
 # it. The view switch is at the top of the page, so each change of view
 # scrolls back up to it; List is chosen again at the end because the view is
@@ -152,8 +153,7 @@ appId: app.two42.mobile
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-5-prayer
 # Back to the Group tab's list, which the flow opens again below.
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - runFlow:
     file: open-tab.yaml
     env:
@@ -222,8 +222,7 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-9-profile
 # The menu's pages open inside the sheet, and Done returns to the tab it was
 # opened from.
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element:
       text: "Notifications"
@@ -231,21 +230,16 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - tapOn: "Notifications"
-- tapOn:
-    id: "BackButton"
-- tapOn: "Done"
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 10000
+- runFlow: steps/back.yaml
+- runFlow: steps/close-sheet.yaml
+- runFlow: steps/wait-for-tab.yaml
 # Switching group from another tab's chip, after the sheet and the Group tab
 # held history, closes the switcher and opens the chosen group.
 - runFlow:
     file: open-tab.yaml
     env:
       TAB: tab-directory
-- tapOn:
-    id: "group-chip"
+- runFlow: steps/open-switcher.yaml
 - scrollUntilVisible:
     element:
       id: "group-row-c0000000-0000-0000-0000-00000000000b"
@@ -257,9 +251,19 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     notVisible: "Switch group"
     timeout: 10000
-- assertVisible:
-    id: "group-chip"
-    text: "Group B.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          id: "group-chip"
+          text: "Group B.*"
+# Android's top bar names the group as its title.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Group B"
 # Calendar follows All groups: choosing it from the Calendar tab stays there,
 # and the Showing row and both groups' events appear. The flow ends on the
 # Subscribe sheet with no row tapped, so the simulator never leaves the app.
@@ -267,8 +271,7 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-calendar
-- tapOn:
-    id: "group-chip"
+- runFlow: steps/open-switcher.yaml
 - extendedWaitUntil:
     visible:
       id: "group-row-all"

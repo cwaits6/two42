@@ -1,5 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
+import { Platform } from "react-native";
 
 import type { OpenConversation } from "@/data/messages/types";
 import { useGroup } from "@/member/GroupContext";
@@ -36,14 +37,17 @@ export default function ConversationScreen() {
           scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
         }}
       />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          hidden={state.status !== "ready"}
-          icon={toolbarIcon("info")}
-          accessibilityLabel="Details"
-          onPress={() => router.push(`/g/${group.groupId}/messages/${conversationId}/details` as Href)}
-        />
-      </Stack.Toolbar>
+      {/* Android's top bar can leave a button undrawn when `hidden` turns off, so there the bar gets it once the messages are ready. */}
+      {Platform.OS !== "android" || state.status === "ready" ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            hidden={state.status !== "ready"}
+            icon={toolbarIcon("info")}
+            accessibilityLabel="Details"
+            onPress={() => router.push(`/g/${group.groupId}/messages/${conversationId}/details` as Href)}
+          />
+        </Stack.Toolbar>
+      ) : null}
       {state.status === "ready" ? (
         <>
           <Title conversation={state.data} />

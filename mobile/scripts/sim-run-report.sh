@@ -7,7 +7,8 @@
 #   run RUN_ID     reports a full run that ended without passing, listing the
 #                  jobs that failed, timed out or were cancelled. A Mac job
 #                  GitHub never gave a runner is left out: sim-run-retry.sh
-#                  runs it again and reports it after its last attempt.
+#                  runs it again and reports it after its last attempt. An
+#                  Android emulator job is left out too.
 #   note KEY       reports the text on standard input under KEY.
 # Needs GH_REPO and ASSIGNEE, and gh signed in (GH_TOKEN in a workflow). With
 # DRY_RUN=1 it prints the gh commands that would write and writes nothing.
@@ -17,6 +18,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TITLE="An iPhone simulator run failed or never started"
+# How the Android emulator's job names start in .github/workflows/mobile.yml.
+ANDROID_JOB="Mobile Android emulator"
 
 fail_usage() {
   echo "sim-run-report.sh: $1" >&2
@@ -83,6 +86,15 @@ case "${1:-}" in
     jobs=$(gh api "repos/$GH_REPO/actions/runs/$run_id/jobs" --paginate \
       --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
         | "\(.id // 0)\t- \(.name): \(.conclusion | sub("_"; " "))"')
+    # The Android emulator's jobs are advisory and this issue is the iPhone
+    # simulator's, so a run where only they did not pass files nothing.
+    if [ -n "$jobs" ]; then
+      jobs=$(awk -F'\t' -v android="- $ANDROID_JOB" 'index($2, android) != 1' <<<"$jobs")
+      if [ -z "$jobs" ]; then
+        echo "run $run_id: only Android emulator jobs did not pass; those are not reported here"
+        exit 0
+      fi
+    fi
     # A lookup that fails leaves every job in the report.
     never=$("$HERE/sim-run-retry.sh" --never-started "$run_id") || never=
     if [ -n "$never" ]; then

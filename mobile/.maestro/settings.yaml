@@ -44,8 +44,7 @@ appId: app.two42.mobile
 - assertVisible:
     id: "notice-push_serving"
 - takeScreenshot: ${SHOT}-1-notifications
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000
@@ -108,8 +107,7 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     notVisible: ".*my-two42-messages.*"
     timeout: 10000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "open-export-messages"

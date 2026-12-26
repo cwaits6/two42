@@ -85,8 +85,7 @@ appId: app.two42.mobile
     id: "photo-viewer-close"
 - assertNotVisible:
     id: "photo-viewer-close"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - tapOn: "Clear filters"
 # Ruth is in Group B and hides her details: her page has her name and photo alone.
 - tapOn:
@@ -111,8 +110,7 @@ appId: app.two42.mobile
 - assertNotVisible:
     id: "person-message"
 - takeScreenshot: ${SHOT}-5d-hidden-person
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element:
       id: "directory-scope"
@@ -188,11 +186,9 @@ appId: app.two42.mobile
     visible: "First name \\*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-8-edit-household-member
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 # The menu sits under a page opened from the Directory.
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000
@@ -260,8 +256,7 @@ appId: app.two42.mobile
     visible: "Your details are hidden from the directory\\."
     timeout: 30000
 - takeScreenshot: ${SHOT}-9d-preview-hidden
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element: "Edit"
     direction: UP

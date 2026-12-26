@@ -1,0 +1,14 @@
+# Leaves a form without saving: Cancel in the iPhone's top bar, and Android's
+# Back, since Android's top bar draws no text button.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Cancel"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back

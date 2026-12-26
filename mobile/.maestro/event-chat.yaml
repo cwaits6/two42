@@ -101,8 +101,7 @@ appId: app.two42.mobile
           timeout: 30000
       - assertNotVisible:
           id: "details-leave"
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - tapOn:
           id: "composer-input"
       - inputText: "Gates open at 11"
@@ -116,8 +115,7 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-5-chat
       # Back from the chat lands on the Messages list, whose first open offers the backup.
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "backup-offer"
@@ -189,8 +187,7 @@ appId: app.two42.mobile
       - assertNotVisible: ".*We can bring a cooler.*"
       - takeScreenshot: ${SHOT}-3-joined-late
       # The tab bar is hidden in a conversation.
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "backup-offer"
