@@ -55,7 +55,7 @@ import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/t
 import { eventRootId, WHOLE_EVENT_LINE, type CoHost } from "@/lib/events/coHosts";
 import { GETTING_THERE, gettingThereChange, type ContactPerson, type GettingThereValues } from "@/lib/events/gettingThere";
 import { GettingThereFields } from "@/components/events/GettingThereFields";
-import { draftOf, NO_GETTING_THERE_DRAFT, valuesOf } from "@/components/events/gettingThereDraft";
+import { draftAfterRead, draftOf, NO_GETTING_THERE_DRAFT, valuesOf } from "@/components/events/gettingThereDraft";
 import {
   DELETE_QUESTION_FAILED,
   QUESTIONS_TITLE,
@@ -185,13 +185,14 @@ export function EditEventForm({
   // has already changed it, and so has a co-host removed on this form, which a new read then brings.
   const [loadedGettingThere, setLoadedGettingThere] = useState(storedGettingThere);
   const [readGettingThere, setReadGettingThere] = useState(storedGettingThere);
-  if (storedGettingThere && storedGettingThere !== readGettingThere) {
-    setReadGettingThere(storedGettingThere);
-    setLoadedGettingThere(storedGettingThere);
-  }
   const [gettingThere, setGettingThere] = useState(() =>
     loadedGettingThere ? draftOf(loadedGettingThere) : NO_GETTING_THERE_DRAFT,
   );
+  if (storedGettingThere && storedGettingThere !== readGettingThere) {
+    setReadGettingThere(storedGettingThere);
+    setLoadedGettingThere(storedGettingThere);
+    setGettingThere(draftAfterRead(gettingThere, loadedGettingThere, storedGettingThere));
+  }
   const [startTime, setStartTime] = useState(loaded.start);
   const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
   const [endTime, setEndTime] = useState(shownEnd);

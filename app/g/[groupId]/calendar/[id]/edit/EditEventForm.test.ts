@@ -1324,14 +1324,30 @@ describe("EditEventForm getting there", () => {
     expect(replace).toHaveBeenCalledOnce();
   });
 
-  it("writes the contact the form shows when a new read finds the event lost it", async () => {
-    there = { ...NO_THERE, contact_profile_id: "u1" };
+  it("takes a new read's values into the fields the host left alone, and writes none of them", async () => {
+    there = { ...NO_THERE, parking: "Lot A", contact_profile_id: "u1" };
     const { container, submit, render } = await mount();
-    there = { ...NO_THERE };
+    there = { ...NO_THERE, parking: "Lot C" };
     await render([]);
-    expect(pressed(container)).toContain("Ruth Bell");
+    expect(container.querySelector<HTMLTextAreaElement>("#parking")!.value).toBe("Lot C");
+    expect(pressed(container)).toContain("No contact");
     await submit();
-    expect(update.mock.calls[0][0]).toEqual({ contact_profile_id: "u1" });
+    expect(update).toHaveBeenCalledOnce();
+    expect(Object.keys(update.mock.calls[0][0])).not.toEqual(expect.arrayContaining(["parking", "contact_profile_id"]));
+  });
+
+  it("keeps what the host changed when a new read arrives, and writes only that", async () => {
+    there = { ...NO_THERE, parking: "Lot A", entrance: "Side door", contact_profile_id: "u1" };
+    const { container, submit, render } = await mount();
+    await write(container, "parking", "Lot B");
+    await pick(container, "Zoe Young");
+    there = { ...NO_THERE, parking: "Lot C", entrance: "Front door" };
+    await render([]);
+    expect(container.querySelector<HTMLTextAreaElement>("#parking")!.value).toBe("Lot B");
+    expect(container.querySelector<HTMLTextAreaElement>("#entrance")!.value).toBe("Front door");
+    expect(pressed(container)).toContain("Zoe Young");
+    await submit();
+    expect(update.mock.calls[0][0]).toEqual({ parking: "Lot B", contact_profile_id: "u2" });
   });
 
   describe("on a repeating event", () => {

@@ -1614,6 +1614,25 @@ describe("Getting there on the form", () => {
     expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "e1", { parking: null });
   });
 
+  it("writes a value put back after the event's own save failed", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.eventGettingThere).mockResolvedValue({ ...stored, parking: "Lot A" });
+    jest.mocked(backend.saveEvent).mockResolvedValueOnce({ ok: false, message: "Couldn’t save the event. Try again." });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await fireEvent.changeText(screen.getByTestId("event-parking"), "Lot B");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await act(async () => {});
+    expect(backend.saveGettingThere).toHaveBeenCalledTimes(1);
+    expect(backend.saveGettingThere).toHaveBeenLastCalledWith(viewer, "g1", "e1", { parking: "Lot B" });
+    expect(mockBack).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("event-parking"), "Lot A");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await act(async () => {});
+    expect(backend.saveGettingThere).toHaveBeenCalledTimes(2);
+    expect(backend.saveGettingThere).toHaveBeenLastCalledWith(viewer, "g1", "e1", { parking: "Lot A" });
+    expect(mockBack).toHaveBeenCalled();
+  });
+
   it("stops with the reason when they can't be saved, and saves nothing else", async () => {
     jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
     jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
@@ -1677,7 +1696,7 @@ describe("Getting there on the form", () => {
       expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "s1", { contact_profile_id: "p3" });
     });
 
-    it("saves the contact again when they were removed as a co-host and added back", async () => {
+    it("shows No contact once the contact is removed as a co-host, and still after they are added back", async () => {
       jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
       jest.mocked(backend.eventHosts).mockResolvedValue({ maker: host(0), makerShown: true, coHosts: [host(1)] });
       await open(leader, { groupId: "g1", eventId: "s1" });
@@ -1690,6 +1709,37 @@ describe("Getting there on the form", () => {
       await fireEvent.press(screen.getByLabelText("Add co-host"));
       await act(async () => {});
       await fireEvent.press(screen.getByLabelText("Add Person1 Last1"));
+      await act(async () => {});
+      expect(screen.getByLabelText("Contact on the day, No contact")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(backend.saveGettingThere).not.toHaveBeenCalled();
+    });
+
+    it("leaves a contact someone else chose alone when the host didn't change it", async () => {
+      jest.mocked(backend.eventGettingThere).mockResolvedValue(stored);
+      await open(leader, { groupId: "g1", eventId: "s1" });
+      jest.mocked(backend.eventGettingThere).mockResolvedValue({ ...stored, contact: bo, contactId: "p2" });
+      jest.mocked(backend.eventContactChoices).mockResolvedValue([ann, bo, person3]);
+      await fireEvent.press(screen.getByLabelText("Add co-host"));
+      await act(async () => {});
+      await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
+      await act(async () => {});
+      expect(screen.getByLabelText("Contact on the day, Bo Demoski")).toBeTruthy();
+      await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(backend.saveGettingThere).not.toHaveBeenCalled();
+    });
+
+    it("keeps a contact the host chose when a new read arrives, and saves it", async () => {
+      chooseFromSheet("Ann Sampleton");
+      jest.mocked(backend.eventGettingThere).mockResolvedValue(none);
+      await open(leader, { groupId: "g1", eventId: "s1" });
+      await fireEvent.press(screen.getByTestId("event-contact"));
+      jest.mocked(backend.eventGettingThere).mockResolvedValue({ ...stored, contact: bo, contactId: "p2" });
+      jest.mocked(backend.eventContactChoices).mockResolvedValue([ann, bo, person3]);
+      await fireEvent.press(screen.getByLabelText("Add co-host"));
+      await act(async () => {});
+      await fireEvent.press(screen.getByLabelText("Add Person3 Last3"));
       await act(async () => {});
       expect(screen.getByLabelText("Contact on the day, Ann Sampleton")).toBeTruthy();
       await fireEvent.press(screen.getByLabelText("Save"));

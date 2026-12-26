@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContactPerson } from "@/lib/events/gettingThere";
-import { draftOf, NO_GETTING_THERE_DRAFT, valuesOf, type GettingThereDraft } from "./gettingThereDraft";
+import { draftAfterRead, draftOf, NO_GETTING_THERE_DRAFT, valuesOf, type GettingThereDraft } from "./gettingThereDraft";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -116,5 +116,18 @@ describe("the form's values as columns", () => {
       accessibility: "",
       contactId: "u1",
     });
+  });
+
+  it("moves an untouched field to a new read and keeps a changed one", () => {
+    const was = { parking: "Lot A", entrance: null, accessibility: null, contact_profile_id: "u1" };
+    const now = { parking: "Lot C", entrance: "Front door", accessibility: null, contact_profile_id: null };
+    expect(draftAfterRead({ ...draftOf(was), parking: "Lot B" }, was, now)).toEqual({
+      parking: "Lot B",
+      entrance: "Front door",
+      accessibility: "",
+      contactId: null,
+    });
+    expect(draftAfterRead({ ...draftOf(was), contactId: "u2" }, was, now).contactId).toBe("u2");
+    expect(draftAfterRead(NO_GETTING_THERE_DRAFT, null, now)).toEqual(draftOf(now));
   });
 });

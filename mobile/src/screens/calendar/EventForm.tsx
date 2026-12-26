@@ -444,7 +444,13 @@ function EventFormBody({
       backend.eventGettingThere(viewer, group.groupId, rootId, day).catch(() => null),
     ]);
     if (choices) setContactChoices(choices);
-    if (found) setStoredThere((held) => ({ ...held, contact_profile_id: found.contactId }));
+    if (!found) return;
+    // A contact the host didn't change follows the new read, so a save doesn't write it over someone else's choice.
+    const was = storedThere.contact_profile_id;
+    const follow = (held: EventFormValues) => (held.contactId === was ? { ...held, contactId: found.contactId } : held);
+    setValues(follow);
+    setInitial(follow);
+    setStoredThere((held) => ({ ...held, contact_profile_id: found.contactId }));
   }
 
   /** Stores changed "Getting there" on the whole event; null once done, or the refusal, and then nothing else saves. */

@@ -19,6 +19,26 @@ export function draftOf(values: GettingThereValues): GettingThereDraft {
   };
 }
 
+/**
+ * The draft after a new read of the stored values: a field still as the last read left it takes the new
+ * value, and one the host changed stays, so a save never writes an untouched field over someone else's change.
+ */
+export function draftAfterRead(
+  draft: GettingThereDraft,
+  was: GettingThereValues | null,
+  now: GettingThereValues,
+): GettingThereDraft {
+  const before = was ? draftOf(was) : NO_GETTING_THERE_DRAFT;
+  const after = draftOf(now);
+  const held = <K extends keyof GettingThereDraft>(key: K) => (draft[key] === before[key] ? after[key] : draft[key]);
+  return {
+    parking: held("parking"),
+    entrance: held("entrance"),
+    accessibility: held("accessibility"),
+    contactId: held("contactId"),
+  };
+}
+
 const filled = (text: string) => text.trim() || null;
 
 /**
