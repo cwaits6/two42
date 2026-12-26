@@ -4,6 +4,8 @@ import type { CSSProperties } from "react";
 interface EventParts {
   about: boolean;
   map: boolean;
+  /** "Getting there", which has a row of its own below the answer. */
+  there: boolean;
   side: boolean;
   replies: boolean;
 }
@@ -14,13 +16,15 @@ interface EventParts {
  * buttons, is always beside the details. A part with nothing to show gets no
  * area, and its row goes to what is left. The last row beside the answer
  * stretches, so a tall answer leaves its extra height under that column and not
- * between its parts.
+ * between its parts. "Getting there" is the first full-width row below them,
+ * with a map and without one.
  */
-export function eventAreas({ about, map, side, replies }: EventParts): CSSProperties {
+export function eventAreas({ about, map, there, side, replies }: EventParts): CSSProperties {
   const left = ["details", ...(about ? ["about"] : []), ...(map ? ["map"] : [])];
   const below = replies && side ? ["replies", "side"] : replies ? ["replies", "replies"] : side ? ["side", "side"] : null;
-  const pairs = [...left.map((part) => [part, "answer"]), ...(below ? [below] : [])];
-  const sizes = [...left.map((_, i) => (i === left.length - 1 ? "1fr" : "auto")), ...(below ? ["auto"] : [])];
+  const wide = [...(there ? [["there", "there"]] : []), ...(below ? [below] : [])];
+  const pairs = [...left.map((part) => [part, "answer"]), ...wide];
+  const sizes = [...left.map((_, i) => (i === left.length - 1 ? "1fr" : "auto")), ...wide.map(() => "auto")];
   const template = (columns: (pair: string[]) => string[]) => pairs.map((pair) => `"${columns(pair).join(" ")}"`).join(" ");
   return {
     "--areas-two": template((pair) => pair),

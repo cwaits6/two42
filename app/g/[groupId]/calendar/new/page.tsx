@@ -14,6 +14,7 @@ import { getGroupSettings } from "@/lib/groups/settings";
 import { groupSharing } from "@/lib/calendar/sharing";
 import { getMessagesOn } from "@/lib/messages/web";
 import { GROUP_REMINDERS_DEFAULT, groupReminders } from "@/lib/events/reminders";
+import { getContactChoices } from "@/lib/events/gettingThereRead";
 
 export const generateMetadata = groupPageTitle("Add event");
 
@@ -38,11 +39,12 @@ export default async function NewEventPage({
   // The form still works without the group's settings: it says it is
   // following the sharing ones without naming them and saves nulls that
   // follow them, and the reminder starts on 1 day before.
-  const [calendar, timeZone, settings, messagesOn] = await Promise.all([
+  const [calendar, timeZone, settings, messagesOn, contactChoices] = await Promise.all([
     getGroupCalendar(supabase, profile.org_id, group.id),
     getOrgTimeZone(),
     getGroupSettings(supabase, profile.org_id, group.id).catch(() => null),
     getMessagesOn(),
+    getContactChoices(group.id, null),
   ]);
 
   return (
@@ -63,6 +65,7 @@ export default async function NewEventPage({
         groupSharing={settings && groupSharing(settings)}
         groupReminders={settings ? groupReminders(settings) : GROUP_REMINDERS_DEFAULT}
         messagesOn={messagesOn}
+        contactChoices={contactChoices}
       />
     </Suspense>
   );

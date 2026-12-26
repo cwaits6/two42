@@ -32,6 +32,10 @@ let reads: [string, unknown][];
 let form: Record<string, unknown> | null;
 /** The event's own row and its dates'. */
 let dates: (typeof EVENT)[];
+/** What the whole event's own row holds for "Getting there", and each read of it and of the hosts. */
+let seriesThere: object | null;
+let thereReads: [string, ...unknown[]][];
+const HOSTS = [{ id: "u2", first_name: "Ruth", last_name: "Bell", preferred_name: null, suffix: null }];
 
 function from(table: string) {
   const chain = {
@@ -69,6 +73,16 @@ vi.mock("@/lib/events/hosts", () => ({
   getEventAccess: async () => ({ canManage: true, canDelete: true }),
   getEventHosts: async () => null,
 }));
+vi.mock("@/lib/events/gettingThereRead", () => ({
+  getGettingThereValues: async (group: { id: string }, row: { id: string; series_id: string | null }) => {
+    thereReads.push(["values", group.id, row.series_id ?? row.id]);
+    return seriesThere;
+  },
+  getContactChoices: async (groupId: string, eventId: string | null) => {
+    thereReads.push(["choices", groupId, eventId]);
+    return HOSTS;
+  },
+}));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => viewer }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/lib/pageTitle", () => ({ groupPageTitle: () => async () => ({}) }));
@@ -94,6 +108,8 @@ beforeEach(() => {
   event = { ...EVENT };
   viewer = { id: "u1" };
   reads = [];
+  seriesThere = null;
+  thereReads = [];
   dates = [];
   form = null;
   asked = {
@@ -255,5 +271,36 @@ describe("the Show me as a host choice the edit form gets", () => {
     event = { ...EVENT, series_id: "00000000-0000-4000-8000-000000000002" };
     await render();
     expect(form?.showAsHost).toBeNull();
+  });
+});
+
+describe("the getting there details the edit form gets", () => {
+  const SERIES_ID = "00000000-0000-4000-8000-000000000002";
+
+  it("are the event's own, with its hosts to choose from", async () => {
+    event = { ...EVENT, parking: "Lot B", entrance: null, accessibility: "Ramp", contact_profile_id: "u2" } as typeof EVENT;
+    await render();
+    expect(form?.gettingThere).toEqual({ parking: "Lot B", entrance: null, accessibility: "Ramp", contact_profile_id: "u2" });
+    expect(form?.contactChoices).toEqual(HOSTS);
+    expect(thereReads).toEqual([["choices", "g1", EVENT.id]]);
+  });
+
+  it("are the whole event's for a date saved on its own, with the whole event's hosts", async () => {
+    event = { ...EVENT, series_id: SERIES_ID, series_occurrence_date: EVENT.start_time };
+    dates = [event];
+    seriesThere = { parking: "Lot B", entrance: null, accessibility: null, contact_profile_id: null };
+    await render();
+    expect(form?.gettingThere).toEqual(seriesThere);
+    expect(thereReads).toEqual([
+      ["values", "g1", SERIES_ID],
+      ["choices", "g1", SERIES_ID],
+    ]);
+  });
+
+  it("are null for that date when the whole event couldn't be read", async () => {
+    event = { ...EVENT, series_id: SERIES_ID, series_occurrence_date: EVENT.start_time };
+    dates = [event];
+    await render();
+    expect(form?.gettingThere).toBeNull();
   });
 });

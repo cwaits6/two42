@@ -10,6 +10,7 @@ import {
   editEventErrors,
   editEventValues,
   eventUpdate,
+  gettingThereOf,
   everyDateOnlyChanges,
   everyDateOnlyLine,
   firstReplyBy,
@@ -144,6 +145,10 @@ describe("the row Add event inserts", () => {
       title: "Supper",
       description: null,
       location: null,
+      parking: null,
+      entrance: null,
+      accessibility: null,
+      contact_profile_id: null,
       start_time: "2027-03-10T15:00:00.000Z",
       end_time: "2027-03-10T16:00:00.000Z",
       group_id: "g1",
@@ -533,5 +538,40 @@ describe("a spot limit and a reply-by date", () => {
   it("suggest a reply-by date before the start", () => {
     const suggested = firstReplyBy("2027-03-10T09:00", ZONE, new Date("2027-03-01T12:00:00Z"));
     expect(suggested < "2027-03-10T09:00").toBe(true);
+  });
+});
+
+describe("parking, entrance, accessibility and the contact on the day", () => {
+  const ann = { id: "p1", first_name: "Ann", last_name: "Sampleton", preferred_name: null, suffix: null };
+  const stored = { parking: "Lot B", entrance: null, accessibility: "Ramp at the side door", contact_profile_id: "p1" };
+
+  it("start empty on a new event, and as stored on an edit", () => {
+    expect(form()).toMatchObject({ parking: "", entrance: "", accessibility: "", contactId: null });
+    const loaded = loadedTimes(series, null, ZONE);
+    expect(editEventValues(series, loaded, null, ZONE, [], stored)).toMatchObject({
+      parking: "Lot B",
+      entrance: "",
+      accessibility: "Ramp at the side door",
+      contactId: "p1",
+    });
+  });
+
+  it("go into the row Add event inserts, trimmed, with a blank as null", () => {
+    const row = newEventRow(form({ parking: " Lot B ", entrance: "  ", contactId: "p1" }), "g1", ZONE, false, [ann]);
+    expect(row).toMatchObject({ parking: "Lot B", entrance: null, accessibility: null, contact_profile_id: "p1" });
+  });
+
+  it("are in no save of the event's own row, for every date or one", () => {
+    const loaded = loadedTimes(series, null, ZONE);
+    const values = { ...editEventValues(series, loaded, null, ZONE, [], stored), parking: "Street", contactId: null };
+    for (const update of [eventUpdate(series, values, loaded, ZONE, false), dateOnlyUpdate(series, series.start_time, values, ZONE)]) {
+      for (const column of ["parking", "entrance", "accessibility", "contact_profile_id"]) expect(update).not.toHaveProperty(column);
+    }
+  });
+
+  it("show someone who is no longer a host as no contact, and keep the stored contact when the hosts couldn't be read", () => {
+    expect(gettingThereOf(form({ contactId: "p1" }), [ann]).contact_profile_id).toBe("p1");
+    expect(gettingThereOf(form({ contactId: "p1" }), []).contact_profile_id).toBeNull();
+    expect(gettingThereOf(form({ contactId: null }), null, "p1").contact_profile_id).toBe("p1");
   });
 });

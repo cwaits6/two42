@@ -7,6 +7,7 @@ import { addHour, isValidEndTime } from "@/shared/datetimeLocal";
 import { chatColumn, type EventChatForm } from "@/shared/eventChat";
 import type { GroupReminders } from "@/shared/eventReminders";
 import { nextWholeHour } from "@/shared/eventTimes";
+import { chosenContact, NO_GETTING_THERE, type ContactPerson, type GettingThereValues } from "@/shared/gettingThere";
 import { NO_HEAD_COUNT_SETTINGS, type HeadCountSettings } from "@/shared/headCounts";
 import { meetingFieldErrors } from "@/shared/meetingFields";
 import { questionsChanged, type EventQuestion } from "@/shared/questions";
@@ -36,6 +37,11 @@ export type EventFormValues = {
   title: string;
   description: string;
   location: string;
+  parking: string;
+  entrance: string;
+  accessibility: string;
+  /** The contact on the day; null is "No contact". */
+  contactId: string | null;
   start: string;
   end: string;
   rsvp: boolean;
@@ -86,6 +92,10 @@ export function newEventValues(zone: string, reminders: GroupReminders, date?: s
     title: "",
     description: "",
     location: "",
+    parking: "",
+    entrance: "",
+    accessibility: "",
+    contactId: null,
     start,
     end: addHour(start),
     rsvp: true,
@@ -135,18 +145,23 @@ const headCountSettings = (event: HeadCountSettings): HeadCountSettings => ({
   ask_childcare: event.ask_childcare,
 });
 
-/** What Edit event starts with, from the stored row and its questions. */
+/** What Edit event starts with, from the stored row, its questions and its event's "Getting there". */
 export function editEventValues(
   event: EditableEvent,
   loaded: { start: string; end: string },
   groupSharing: CalendarSharing | null,
   zone: string,
   questions: EventQuestion[] = [],
+  there: GettingThereValues = NO_GETTING_THERE,
 ): EventFormValues {
   return {
     title: event.title,
     description: event.description ?? "",
     location: event.location ?? "",
+    parking: there.parking ?? "",
+    entrance: there.entrance ?? "",
+    accessibility: there.accessibility ?? "",
+    contactId: there.contact_profile_id,
     start: loaded.start,
     end: isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start),
     rsvp: event.is_rsvp_enabled ?? true,
@@ -256,6 +271,21 @@ export const hasErrors = (errors: EventFormErrors) => Object.values(errors).some
 
 const orNull = (text: string) => text.trim() || null;
 
+/**
+ * "Getting there" as the form holds it, in the columns' names. An untouched contact stays as `kept`, so choices
+ * read apart from it never clear it; without the choices a changed one can't be checked, so it stays as `kept` too.
+ */
+export const gettingThereOf = (
+  values: Pick<EventFormValues, "parking" | "entrance" | "accessibility" | "contactId">,
+  choices: readonly ContactPerson[] | null,
+  kept: string | null = null,
+): GettingThereValues => ({
+  parking: orNull(values.parking),
+  entrance: orNull(values.entrance),
+  accessibility: orNull(values.accessibility),
+  contact_profile_id: choices && values.contactId !== kept ? chosenContact(values.contactId, choices) : kept,
+});
+
 /** The events row Add event inserts, field for field as the web's. */
 export type EventInsert = {
   title: string;
@@ -282,7 +312,8 @@ export type EventInsert = {
   reminder_days_before: number;
   ask_food_needs: boolean;
   chat_enabled?: boolean;
-} & HeadCountSettings &
+} & Partial<GettingThereValues> &
+  HeadCountSettings &
   SpotSettings &
   SharingColumns;
 
@@ -298,12 +329,19 @@ export const chatForm = (
   { messagesOn, repeats, oneDate }: Pick<EventChatForm, "messagesOn" | "repeats" | "oneDate">,
 ): EventChatForm => ({ messagesOn, asks: values.rsvp, repeats, oneDate, showsNames: values.showAttendees });
 
-export function newEventRow(values: EventFormValues, groupId: string, zone: string, messagesOn = false): Omit<NewEvent, "id"> {
+export function newEventRow(
+  values: EventFormValues,
+  groupId: string,
+  zone: string,
+  messagesOn = false,
+  contactChoices: readonly ContactPerson[] | null = null,
+): Omit<NewEvent, "id"> {
   const repeats = values.repeats;
   return {
     title: values.title,
     description: values.description || null,
     location: orNull(values.location),
+    ...gettingThereOf(values, contactChoices),
     start_time: localToUTCISO(values.start, zone),
     end_time: values.end ? localToUTCISO(values.end, zone) : null,
     group_id: groupId,
@@ -329,7 +367,8 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
   };
 }
 
-export type EventUpdate = Partial<Omit<EventInsert, "group_id" | "calendar_id" | "created_by">>;
+/** "Getting there" is never part of it: it is saved to the whole event on its own. */
+export type EventUpdate = Partial<Omit<EventInsert, "group_id" | "calendar_id" | "created_by" | keyof GettingThereValues>>;
 
 /** `local` moved by as far as it sits from `from`, onto `onto`; all three are datetime-local values. */
 function rebase(local: string, from: string, onto: string): string {

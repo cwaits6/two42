@@ -14,6 +14,7 @@ import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
 import { failureMessage } from "@/shared/errorCopy";
+import { gettingThereChange, NO_GETTING_THERE, type ContactPerson, type GettingThereValues } from "@/shared/gettingThere";
 import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
 import { REMINDER_DAYS, reminderLabel, REPLY_BY_REMINDER_HELP } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
@@ -50,6 +51,7 @@ import {
   editEventValues,
   END_MODE_LABELS,
   eventUpdate,
+  gettingThereOf,
   everyDateOnlyChanges,
   everyDateOnlyLine,
   hasErrors,
@@ -66,6 +68,7 @@ import {
   type RecurrenceFrequency,
   withStart,
 } from "./eventFormRows";
+import { GettingThereFields } from "./GettingThereFields";
 import { HeadCountFields } from "./HeadCountFields";
 import { LocationField } from "./LocationField";
 import { QuestionsSection } from "./QuestionsSection";
@@ -86,6 +89,12 @@ type Plan = {
 };
 
 const NO_QUESTIONS: EventQuestionsRead = { asked: [], answeredIds: [] };
+
+const pickValues = ({ parking, entrance, accessibility }: Pick<GettingThereValues, "parking" | "entrance" | "accessibility">) => ({
+  parking,
+  entrance,
+  accessibility,
+});
 
 /** The event's questions, or the reference their failed read was logged under: the rest of the form still opens. */
 async function readQuestions(viewer: Viewer, eventId: string): Promise<EventQuestionsRead | { reference: string }> {
@@ -206,7 +215,16 @@ export function EventFormScreen({
         // A failed read hides the chat setting, and the save leaves the stored choice as it is.
         backend.messagesEnabled(viewer).catch(() => false),
       ]);
-      return { settings, event, questions, messagesOn, canDelete: access.canDelete };
+      const rootId = event ? (event.series_id ?? event.id) : null;
+      const [there, contactChoices] = await Promise.all([
+        event && rootId ? backend.eventGettingThere(viewer, groupId, rootId, dayKey(occurrence ?? event.series_occurrence_date ?? event.start_time, viewer.timeZone)) : null,
+        // Without the choices the form still opens, and a save leaves the contact as it is.
+        backend.eventContactChoices(viewer, groupId, rootId).catch((error: unknown) => {
+          if (error instanceof ReadError) return null;
+          throw error;
+        }),
+      ]);
+      return { settings, event, questions, messagesOn, canDelete: access.canDelete, there, contactChoices };
     },
     [groupId, eventId ?? "", occurrence ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
@@ -252,6 +270,8 @@ export function EventFormScreen({
       settings={loaded.settings}
       event={loaded.event}
       questions={loaded.questions}
+      there={loaded.there ? { ...pickValues(loaded.there), contact_profile_id: loaded.there.contactId } : NO_GETTING_THERE}
+      contactChoices={loaded.contactChoices}
       canDelete={loaded.canDelete}
       messagesOn={loaded.messagesOn}
       occurrence={forDate}
@@ -266,6 +286,8 @@ function EventFormBody({
   settings,
   event,
   questions: loadedQuestions,
+  there,
+  contactChoices: loadedChoices,
   canDelete,
   messagesOn,
   occurrence,
@@ -276,6 +298,10 @@ function EventFormBody({
   settings: EventFormSettings;
   event: EditableEvent | null;
   questions: EventQuestionsRead | { reference: string };
+  /** "Getting there" as stored on the event or its series. */
+  there: GettingThereValues;
+  /** Who can be the contact on the day; null when they couldn't be read. */
+  contactChoices: ContactPerson[] | null;
   /** Whether the viewer changes the event's co-hosts; a co-host doesn't. */
   canDelete: boolean;
   messagesOn: boolean;
@@ -297,10 +323,17 @@ function EventFormBody({
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [initial, setInitial] = useState<EventFormValues>(() =>
     event && loadedAt
-      ? editEventValues(event, loadedAt, settings.sharing, zone, "asked" in loadedQuestions ? loadedQuestions.asked : [])
+      ? editEventValues(event, loadedAt, settings.sharing, zone, "asked" in loadedQuestions ? loadedQuestions.asked : [], there)
       : newEventValues(zone, settings.reminders, date),
   );
   const [values, setValues] = useState(initial);
+  // What is stored, which a save that went on to fail has already changed.
+  const [storedThere, setStoredThere] = useState(there);
+  const [contactChoices, setContactChoices] = useState(loadedChoices);
+  // The columns a failed save sent, which may be stored all the same.
+  const [unsureThere, setUnsureThere] = useState<(keyof GettingThereValues)[]>([]);
+  // Whether the host chose a contact that isn't stored yet. A ref: a reread finishes after later choices.
+  const contactChosen = useRef(false);
   const [sharingTouched, setSharingTouched] = useState(false);
   const [errors, setErrors] = useState<EventFormErrors>({});
   const [saving, setSaving] = useState(false);
@@ -339,6 +372,10 @@ function EventFormBody({
     setValues((held) => ({ ...held, [key]: value }));
     const errorKey = ERROR_KEYS[key];
     if (errorKey) setErrors((held) => (held[errorKey] ? { ...held, [errorKey]: undefined } : held));
+  };
+  const changeThere = (change: Partial<EventFormValues>) => {
+    if (change.contactId !== undefined) contactChosen.current = change.contactId !== storedThere.contact_profile_id;
+    setValues((held) => ({ ...held, ...change }));
   };
   const setStart = (start: string) => setValues((held) => withStart(held, start, editing));
   const setSharing = (own: CalendarSharing | null) => {
@@ -405,6 +442,46 @@ function EventFormBody({
     return result;
   }
 
+  /** Reads the hosts and the stored contact again; a co-host added or removed changes both. A failed read keeps what is held. */
+  async function rereadContact() {
+    if (!event) return;
+    const rootId = event.series_id ?? event.id;
+    const day = dayKey(occurrence ?? event.series_occurrence_date ?? event.start_time, zone);
+    const [choices, found] = await Promise.all([
+      backend.eventContactChoices(viewer, group.groupId, rootId).catch(() => null),
+      backend.eventGettingThere(viewer, group.groupId, rootId, day).catch(() => null),
+    ]);
+    if (choices) setContactChoices(choices);
+    if (!found) return;
+    // A contact the host didn't choose follows the new read, so a save doesn't write it over someone else's choice.
+    const follow = (held: EventFormValues) => ({ ...held, contactId: found.contactId });
+    if (!contactChosen.current) setValues(follow);
+    setInitial(follow);
+    setStoredThere((held) => ({ ...held, contact_profile_id: found.contactId }));
+  }
+
+  /** Stores changed "Getting there" on the whole event; null once done, or the refusal, and then nothing else saves. */
+  async function saveThere(): Promise<{ ok: false; message: string } | null> {
+    if (!event) return null;
+    const change = gettingThereChange(
+      gettingThereOf(values, contactChoices, storedThere.contact_profile_id),
+      storedThere,
+      unsureThere,
+    );
+    if (Object.keys(change).length === 0) return null;
+    const result = await backend.saveGettingThere(viewer, group.groupId, event.series_id ?? event.id, change);
+    if (!result.ok) {
+      setUnsureThere(Object.keys(change) as (keyof GettingThereValues)[]);
+      // The contact may have stopped being a host since the form was read.
+      if ("contact_profile_id" in change) await rereadContact();
+      return result;
+    }
+    setStoredThere((held) => ({ ...held, ...change }));
+    setUnsureThere([]);
+    contactChosen.current = false;
+    return null;
+  }
+
   function cancel() {
     if (!dirty) {
       router.back();
@@ -446,7 +523,7 @@ function EventFormBody({
       await backend.addEvent(
         viewer,
         group,
-        { ...newEventRow(values, group.groupId, zone, messagesOn), id: newId },
+        { ...newEventRow(values, group.groupId, zone, messagesOn, contactChoices), id: newId },
         values.rsvp ? values.questions : [],
         // The server refuses a start that has passed as well.
         tellGroupAt(Date.now()).on,
@@ -468,7 +545,7 @@ function EventFormBody({
     const change: EventUpdate = { ...resentFacts(plan.before, sent), ...plan.change };
     const question: TellQuestion = { action: "change", eventId: event.id, date: plan.date, change };
     if (!(sent.length > 0 || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
-      const refusal = plan.asksQuestions ? await saveQuestions() : null;
+      const refusal = (await saveThere()) ?? (plan.asksQuestions ? await saveQuestions() : null);
       const result = refusal ?? (await plan.silently(change));
       if (!refusal) holdSent(result.ok, change);
       await finish(result);
@@ -485,7 +562,7 @@ function EventFormBody({
       async run(tell) {
         setFailure(null);
         const failed = failureMessage(plan.failed);
-        const refusal = plan.asksQuestions ? await saveQuestions() : null;
+        const refusal: { ok: false; message: string; stale?: boolean } | null = (await saveThere()) ?? (plan.asksQuestions ? await saveQuestions() : null);
         const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
         if (!refusal) holdSent(result.ok, change);
         // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
@@ -607,6 +684,7 @@ function EventFormBody({
             // Puts the field at the top of the page, so the list under it is above the keyboard.
             onOpen={(top) => scroller.current?.scrollTo({ y: Math.max(0, detailsTop.current + top - HEADER_ROOM), animated: true })}
           />
+          <GettingThereFields value={values} onChange={changeThere} choices={contactChoices} repeats={repeating || moved} disabled={saving} />
         </Card>
 
         <Card>
@@ -749,6 +827,7 @@ function EventFormBody({
             canChange={canDelete}
             disabled={saving}
             onBusyChange={setCoHostPending}
+            onWritten={rereadContact}
           />
         ) : null}
         {moved ? (

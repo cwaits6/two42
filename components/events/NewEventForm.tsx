@@ -40,6 +40,9 @@ import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
 import { TellGroupField } from "@/components/events/TellGroupField";
 import { tellGroupHelp, tellGroupShown, tellGroupStartsOn } from "@/lib/events/tellGroup";
 import { ShowAsHostField } from "@/components/events/ShowAsHostField";
+import { GettingThereFields } from "@/components/events/GettingThereFields";
+import { NO_GETTING_THERE_DRAFT, valuesOf } from "@/components/events/gettingThereDraft";
+import type { ContactPerson } from "@/lib/events/gettingThere";
 import type { GroupReminders } from "@/lib/events/reminders";
 import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
 import { nextWholeHour } from "@/components/events/eventTimes";
@@ -88,6 +91,8 @@ interface NewEventFormProps {
   groupReminders: GroupReminders;
   /** Whether the church has Messages on; without it an event has no chat. */
   messagesOn: boolean;
+  /** Who can be the contact on the day; null when they couldn't be read. */
+  contactChoices: ContactPerson[] | null;
 }
 
 type FieldErrors = MeetingFieldErrors & {
@@ -110,6 +115,12 @@ function startHasPassed(start: string, timeZone: string, now: number): boolean {
   }
 }
 
+/** The four columns of a new event. The contact is left out when the choices couldn't be read. */
+function newEventGettingThere(draft: typeof NO_GETTING_THERE_DRAFT, choices: ContactPerson[] | null) {
+  const { contact_profile_id, ...texts } = valuesOf(draft, choices, null);
+  return choices ? { ...texts, contact_profile_id } : texts;
+}
+
 export function NewEventForm({
   groupId,
   groupName,
@@ -119,6 +130,7 @@ export function NewEventForm({
   groupSharing,
   groupReminders,
   messagesOn,
+  contactChoices,
 }: NewEventFormProps) {
   // Made here, so adding again after a dropped connection doesn't add a second event.
   const [eventId] = useState(() => crypto.randomUUID());
@@ -139,6 +151,7 @@ export function NewEventForm({
   const [recurrenceCount, setRecurrenceCount] = useState("4");
   const [recurrenceUntil, setRecurrenceUntil] = useState("");
   const [location, setLocation] = useState("");
+  const [gettingThere, setGettingThere] = useState(NO_GETTING_THERE_DRAFT);
   const [meetingUrl, setMeetingUrl] = useState("");
   const [meetingId, setMeetingId] = useState("");
   const [meetingPasscode, setMeetingPasscode] = useState("");
@@ -261,6 +274,8 @@ export function NewEventForm({
       title,
       description,
       location: nextLocation || null,
+      // Sent blank too, so adding again after a lost reply stores what the form holds now.
+      ...newEventGettingThere(gettingThere, contactChoices),
       start_time: localToUTCISO(startTime, timeZone),
       end_time: endTime ? localToUTCISO(endTime, timeZone) : null,
       group_id: groupId,
@@ -352,6 +367,13 @@ export function NewEventForm({
                 onChange={setLocation}
               />
             </div>
+
+            <GettingThereFields
+              value={gettingThere}
+              onChange={setGettingThere}
+              choices={contactChoices}
+              repeats={isRecurring}
+            />
 
             <EventTimeFields
               startTime={startTime}

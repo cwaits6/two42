@@ -11,6 +11,7 @@ import { CancelledEvent } from "./_components/CancelledEvent";
 import { NotesAndAnswers } from "./_components/NotesAndAnswers";
 import { eventAreas } from "./eventAreas";
 import { AnswerNotices } from "./_components/AnswerNotices";
+import { GettingThere } from "./_components/GettingThere";
 import { HostedBy } from "./_components/HostedBy";
 import { HostMessages } from "./_components/HostMessages";
 import { SendMessage } from "./_components/SendMessage";
@@ -76,6 +77,8 @@ import { byLastName, orderedHosts } from "@/lib/events/coHosts";
 import { getHostNotes } from "@/lib/events/hostNotesRead";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
+import { shownFields } from "@/lib/events/gettingThere";
+import { getGettingThere } from "@/lib/events/gettingThereRead";
 import { MESSAGE_PARAM, messageDate } from "@/lib/events/hostMessages";
 import { getEventMessages, getMessagePlace } from "@/lib/events/hostMessagesRead";
 import { getEventChatOpen } from "@/lib/messages/web";
@@ -339,9 +342,10 @@ export default async function EventDetailPage({
   const key = replyKey({ ...event, start_time: displayStartTime }, timeZone);
 
   // The event row came through RLS, so its org_id is the caller's own.
-  const [access, hosts, inChat, removals, restorable, hostNotes] = await Promise.all([
+  const [access, hosts, there, inChat, removals, restorable, hostNotes] = await Promise.all([
     getEventAccess(group, event.id),
     getEventHosts(group, event),
+    getGettingThere(group, event, key),
     getEventChatOpen(supabase, eventRaw.org_id, event.id),
     isCancelled ? getRemovals() : [],
     isCancelled ? getCancelledEvents(group.id) : [],
@@ -801,9 +805,11 @@ export default async function EventDetailPage({
   const hasSide = inChat || !hosts || hostedBy.length > 0 || !!answerNotices;
   const hasReplies =
     repliesFailed || (!!lists && (view === "host" || lists.going.count + lists.maybe.count + waiting.size > 0));
+  const hasThere = !!shownFields(there);
   const layout = eventAreas({
     about: !!event.description,
     map: !!event.location,
+    there: hasThere,
     side: hasSide,
     replies: hasReplies || hasMessages,
   });
@@ -885,6 +891,13 @@ export default async function EventDetailPage({
               <p className="max-w-[620px] break-words whitespace-pre-line font-serif text-[22px] font-normal leading-[1.5] tracking-tight text-foreground">
                 {event.description}
               </p>
+            </div>
+          )}
+
+          {/* Before the answer, so a phone shows it directly above "Are you going?". */}
+          {hasThere && (
+            <div className="mt-2 min-w-0 md:mt-0 md:[grid-area:there]">
+              <GettingThere there={there} />
             </div>
           )}
 
