@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.42.0](https://github.com/cwaits6/two42/compare/v0.41.0...v0.42.0) (2026-12-26)
+
+
+### Features
+
+* **directory:** let a church admin put a member without an account in a household ([#1462](https://github.com/cwaits6/two42/issues/1462)) ([13a75fc](https://github.com/cwaits6/two42/commit/13a75fc0941c505dcf9babbe14a0574a6b40d940))
+* **directory:** show hidden people by name to the groups they are in ([#1466](https://github.com/cwaits6/two42/issues/1466)) ([c112ce8](https://github.com/cwaits6/two42/commit/c112ce8125a8625a1580787c481263f6d646a878))
+* **directory:** show how long someone has been in the group, and when they joined two42 ([#1518](https://github.com/cwaits6/two42/issues/1518)) ([d5c4f19](https://github.com/cwaits6/two42/commit/d5c4f1980fecfd8d2a24c1e1b15436083aa0eedb))
+* **events:** add a note and host questions to an event answer ([#1464](https://github.com/cwaits6/two42/issues/1464)) ([f39982a](https://github.com/cwaits6/two42/commit/f39982a52e9cedc4f8811a34a45b37bbdfa8dc8d))
+* **events:** add a what-to-bring list to an event and assign jobs ([#1533](https://github.com/cwaits6/two42/issues/1533)) ([ef30d6f](https://github.com/cwaits6/two42/commit/ef30d6f3bd775f58833ff33defb2fb9b9b462568))
+* **events:** add an optional chat for an event ([#1481](https://github.com/cwaits6/two42/issues/1481)) ([567f492](https://github.com/cwaits6/two42/commit/567f49274fc9d5536448a4718fdbd24657649e5a))
+* **events:** add parking, entrance and day-of contact details to an event ([#1528](https://github.com/cwaits6/two42/issues/1528)) ([ed1f699](https://github.com/cwaits6/two42/commit/ed1f6995f14522de4713f9a3e84b94ea2edd3cdf))
+* **events:** answer an event for your whole household ([#1443](https://github.com/cwaits6/two42/issues/1443)) ([f5cd8a4](https://github.com/cwaits6/two42/commit/f5cd8a47b8738d4ff5dca5dfd517b5fd4a79b1df))
+* **events:** answer every date of a repeating event at once ([#1475](https://github.com/cwaits6/two42/issues/1475)) ([5b1295f](https://github.com/cwaits6/two42/commit/5b1295f020093f5707dbb9185fbd11fa849f3c87))
+* **events:** cancel an event and restore it before it starts ([#1487](https://github.com/cwaits6/two42/issues/1487)) ([837441b](https://github.com/cwaits6/two42/commit/837441bd514130d9f290e2548dab90b7f5ae7e4d))
+* **events:** count adults, kids and others coming when people answer ([#1456](https://github.com/cwaits6/two42/issues/1456)) ([d964638](https://github.com/cwaits6/two42/commit/d964638b3bc41c2a435c51180c0fc2c14491aae4))
+* **events:** let hosts send a message about an event ([#1489](https://github.com/cwaits6/two42/issues/1489)) ([8162e3e](https://github.com/cwaits6/two42/commit/8162e3ee32b72c26ce000000c1060412c23f756d))
+* **events:** let the person who made an event choose whether they show as a host ([#1497](https://github.com/cwaits6/two42/issues/1497)) ([eca0e6a](https://github.com/cwaits6/two42/commit/eca0e6a3d05c63798c15a6ed8a21f264a1388097))
+* **events:** limit spots at an event, with a waiting list and a reply-by date ([#1469](https://github.com/cwaits6/two42/issues/1469)) ([da283bd](https://github.com/cwaits6/two42/commit/da283bd44b12ce5eb57f34825d050725cbd79dba))
+* **events:** name an event's hosts and add co-hosts ([#1444](https://github.com/cwaits6/two42/issues/1444)) ([e2ada14](https://github.com/cwaits6/two42/commit/e2ada141967ea27d4a6db464fadfd6e4819981f3))
+* **events:** remind members who have not answered an event ([#1484](https://github.com/cwaits6/two42/issues/1484)) ([0f01b68](https://github.com/cwaits6/two42/commit/0f01b682be076965921cc3b5ff472f623a53aa08))
+* **events:** repeat an event every few weeks ([#1510](https://github.com/cwaits6/two42/issues/1510)) ([cfde045](https://github.com/cwaits6/two42/commit/cfde045315d30e54b3cbd78c0a69462f479313db))
+* **events:** show hosts every answer and let them hide who's coming ([#1461](https://github.com/cwaits6/two42/issues/1461)) ([096f7e0](https://github.com/cwaits6/two42/commit/096f7e09005b690dd63bacfccb23e4ee44ce4bc9))
+* **events:** tell attendees when an event changes or is cancelled ([#1492](https://github.com/cwaits6/two42/issues/1492)) ([6b96662](https://github.com/cwaits6/two42/commit/6b966624f43d234440ce84e65ba6db617f6536ed))
+* **events:** tell hosts when people answer their event ([#1486](https://github.com/cwaits6/two42/issues/1486)) ([a270623](https://github.com/cwaits6/two42/commit/a270623f60befa34c92b8752e2ea205078407a43))
+* **events:** tell the group about a new event ([#1498](https://github.com/cwaits6/two42/issues/1498)) ([93d96ce](https://github.com/cwaits6/two42/commit/93d96ce2a32a6f562452cd72d6f7cc1799d0bc3d))
+* **mobile:** send serving and Supper club notices to members' phones ([#1506](https://github.com/cwaits6/two42/issues/1506)) ([ca83f05](https://github.com/cwaits6/two42/commit/ca83f056e4eca90218519cb3d67164a972741ecf))
+* **supper-club:** show what hosting a supper means before members choose I can host ([#1493](https://github.com/cwaits6/two42/issues/1493)) ([43c4b15](https://github.com/cwaits6/two42/commit/43c4b155583b7af4ee2a03f491b47d4f4f373207))
+
+
+### Bug Fixes
+
+* **brand:** draw the brand mark from the wordmark's 42, like the app icon ([#1431](https://github.com/cwaits6/two42/issues/1431)) ([56a46f9](https://github.com/cwaits6/two42/commit/56a46f94f2a9be13fa3798c884cca56eb40487b8))
+* **brand:** draw the favicon from the wordmark's 42 ([#1432](https://github.com/cwaits6/two42/issues/1432)) ([549c6c5](https://github.com/cwaits6/two42/commit/549c6c5498b94d969bc9ab4064c21c76da31aada))
+* **directory:** show Son or Daughter in place of Child when a person's gender is set ([#1512](https://github.com/cwaits6/two42/issues/1512)) ([3443468](https://github.com/cwaits6/two42/commit/3443468f8b756781d04727e975f408a71967811f))
+* **email:** never send email to a made-up address ([#1478](https://github.com/cwaits6/two42/issues/1478)) ([8f7aa27](https://github.com/cwaits6/two42/commit/8f7aa274ad5040a00840cbff8a138892a2f995cd))
+* **events:** keep a member an event's co-host when they are linked to an account ([#1468](https://github.com/cwaits6/two42/issues/1468)) ([15428c3](https://github.com/cwaits6/two42/commit/15428c3b8b0d12a110bb23dab89af3e761d4eed0))
+* **events:** save a new time for one date of a repeating event ([#1480](https://github.com/cwaits6/two42/issues/1480)) ([e114dec](https://github.com/cwaits6/two42/commit/e114decc9cfdaa9a4d3a842a42e3e1c6cf35fcb6))
+* **messages:** say messages are end-to-end encrypted without naming OpenMLS ([#1476](https://github.com/cwaits6/two42/issues/1476)) ([0ce8276](https://github.com/cwaits6/two42/commit/0ce82769a0b5c17c9de5bb3610d599fb00937b88))
+* **messages:** shorten the encryption line on a chat's details page ([#1452](https://github.com/cwaits6/two42/issues/1452)) ([9fbdfea](https://github.com/cwaits6/two42/commit/9fbdfeaab06ba72cc0d7b58c81e4a98b4ed83a3c))
+* **messages:** turn on Messages backup and save the key in the iPhone app ([#1451](https://github.com/cwaits6/two42/issues/1451)) ([bac3c5b](https://github.com/cwaits6/two42/commit/bac3c5b603b9a39a4865ade7780d4ed45170a912))
+* **mobile:** keep the birthday when a member saves a contact in the iPhone app ([#1513](https://github.com/cwaits6/two42/issues/1513)) ([0565081](https://github.com/cwaits6/two42/commit/05650816237e60d02e4ff70c153fb87339715acb))
+* **mobile:** suggest addresses when typing an event's location in the iPhone app ([#1511](https://github.com/cwaits6/two42/issues/1511)) ([a6c1c41](https://github.com/cwaits6/two42/commit/a6c1c415b55f94765bcb05e4056471031d8035bd))
+
 ## [0.41.0](https://github.com/cwaits6/two42/compare/v0.40.0...v0.41.0) (2026-12-20)
 
 
