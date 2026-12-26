@@ -19,7 +19,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(103);
+select plan(105);
 
 do $$
 declare
@@ -611,10 +611,33 @@ select is(
   3::bigint, 'another church has one row in each of the three tables');
 select set_config('na.org_b_rows', pg_temp.church_rows('org_b'), true);
 
+-- An item a host gave the member in each group; in group two the account is on it too.
+with e as (
+  insert into public.events (org_id, group_id, title, start_time)
+  select pg_temp.id('org_a'), pg_temp.id(g), 'Potluck ' || g, now() + interval '3 days' from unnest(array['g1', 'g2']) g
+  returning id, group_id, org_id
+), i as (
+  insert into public.event_items (org_id, group_id, event_id, occurrence_date, name, needed)
+  select e.org_id, e.group_id, e.id, current_date + 3, 'Cleanup', 2 from e
+  returning id, group_id, org_id, event_id
+)
+insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id, note)
+select i.org_id, i.group_id, i.event_id, i.id, current_date + 3, pg_temp.id(w.who), w.who
+from i join (values ('g1', 'nell'), ('g2', 'nell'), ('g2', 'pat')) w (g, who) on pg_temp.id(w.g) = i.group_id;
+
 select is(pg_temp.try('owner_a', pg_temp.link_sql('g1', 'nell', 'pat', 'moves'), true), 'rows:1',
   'a church admin asks for the link');
 select is(pg_temp.try('owner_a', pg_temp.link_arm_sql('moves'), true), 'rows:1', 'its email leaves');
 select is(pg_temp.try('pat', pg_temp.confirm_sql('moves'), true), 'rows:1', 'the account holder confirms it');
+
+select is(
+  (select string_agg(g.name || ':' || s.note, ' ' order by g.name) from public.event_item_signups s
+    join public.groups g on g.id = s.group_id where s.profile_id = pg_temp.id('pat')),
+  (select string_agg(g.name || ':' || w.who, ' ' order by g.name) from (values ('g1', 'nell'), ('g2', 'pat')) w (g, who)
+    join public.groups g on g.id = pg_temp.id(w.g)),
+  'the item a host gave the member is the account''s, and where both were on one the account keeps its own');
+select is((select count(*) from public.event_item_signups where org_id = pg_temp.id('org_a')), 2::bigint,
+  'and no sign-up is left behind or doubled');
 
 select is(
   (select row(party_id, group_id, org_id)::text from public.supper_party_members

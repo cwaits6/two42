@@ -15,6 +15,7 @@ jest.mock("@/services", () => ({
   backend: {
     eventMessages: async () => ({ view: "received", rows: [] }),
     eventGettingThere: async () => ({ parking: null, entrance: null, accessibility: null, contact: null, contactId: null, phone: null }),
+    eventItems: async () => null,
     event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), setEveryDate: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(),
   },
 }));

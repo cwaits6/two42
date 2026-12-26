@@ -1,6 +1,6 @@
 ---
 title: Calendar
-description: See your groups' events, hear about new ones, reply to them, see what changed or is cancelled, read notes from hosts, get reminders, and subscribe from your own calendar app.
+description: See your groups' events, hear about new ones, reply to them, sign up for what's needed, see what changed or is cancelled, read notes from hosts, get reminders, and subscribe from your own calendar app.
 sources:
   - "app/calendar/**"
   - "app/g/[groupId]/calendar/**"
@@ -203,6 +203,39 @@ The answer then folds to show what you saved. Choose **Change answer** to open i
 
 **Head count** shows everyone who can see the event how many adults and kids are coming, others included, such as "14 adults · 6 kids" and "Includes 3 others coming". Only your household, the group's leaders, members with **Manage calendar** and the event's hosts see your household's own numbers.
 
+## Sign up for what's needed
+
+A host can add a list of things to bring and jobs to do. It shows on the event's page as **What's needed**, after **Who's coming**. Each item says how many it has and how many it needs, such as "1 of 2", or **Full**. Above the items the list says how many are still open, such as "3 still open", or "Everything is covered."
+
+1. On an item that isn't full, choose **Sign up**.
+2. If you're in a household, choose under **Who is signing up?**: your household's name, or **Just me**. It starts on your household.
+3. Add a note if you like under **Note (optional)**, such as what you're bringing. It is one line of up to 60 characters.
+4. Choose **Sign up**.
+
+- Your household counts once, however many of you come, and the list shows it by its name, such as "Smith Family". When another household in the group has the same name, the first names of its adults in the group follow, such as "Smith Family (Robert and Margaret)".
+- Everyone in your household who can [reply for it](#reply-for-your-household) can change the note with **Edit note** and take the household off with **Take us off**.
+- When your household is already on an item, **Sign up** puts you on it in your own name, and asks nothing. Once you're on it yourself too, it has no **Sign up** for you.
+- **Edit note** changes your note. **Take my name off** gives the item back, also when a host put you on it. The item is open again, and nobody is told.
+- If the last one is taken while you're signing up, the page says "That one just filled up."
+- You can sign up whatever you answered, or with no answer. Signing up doesn't change your answer.
+- On a repeating event a sign-up is for the date you opened. The same item on another date has its own sign-ups.
+
+When the hosts let members add their own items, the list has **Add item**. Enter the **Item or job**, choose who is signing up, and choose **Save**. The item needs one and you, or your household, are on it. You can change or delete it with **Edit** and **Delete item** while nobody else is on it.
+
+**Who you see on the list** follows **Who's coming**. When the hosts let the group see who's coming, you see every name and note. When they don't, you see how many each item has, your own sign-ups and your household's. Someone whose request to join is still waiting for approval sees no list.
+
+**When you answer Can't go**, your own sign-ups for that date come off, whoever in your household gave the answer. Your household's sign-up comes off when everyone in it who answered that date has answered **Can't go**; it stays while one of you is **Going** or **Maybe**, or while nobody has answered. Your own sign-ups for dates still to come also come off when you leave the group.
+
+The list can change until the date ends. After that, and while the event or date is cancelled, you can read it but not change it.
+
+### When a host gives you an item or a job
+
+A host can put you on an item. You're then told once, within about 5 minutes: a notification with the event's name and a line such as "Dana put you down for Cleanup on Sunday, January 10 at 6 PM.", or an email titled "You're down for Cleanup: Potluck Dinner".
+
+- It goes to your phone if you have the iPhone app with its notifications on, and you then get no email. If it can't reach your phone, you get the email. **Items and jobs a host gives you** in [Settings](/docs/use/settings#choose-your-notifications) has a **Push** and an **Email** switch for it, and both start on.
+- Tap the notification, or select **View event** in the email, to open the event on that date. If you can't do it, choose **Take my name off** there.
+- You get none when the host takes you off again before it goes, when the date is cancelled or deleted, or when you put yourself on an item as a host. An email that goes over the day's email limit goes out once the limit resets, and not after the date has ended.
+
 ## Hear about a new event
 
 When someone adds an event to one of your groups, they can tell the group. You then get one invitation, within about 5 minutes: a notification such as "New event: Potluck Dinner", or an email titled **New event:** with the event's name and date. The person who added the event gets none, and neither does someone who joins the group after it has started going out.
@@ -375,6 +408,7 @@ Notifications about events come to the phone once its notifications are on. Whil
 - An event's page shows **Event chat** when you're in the event's chat. Tap it to open the chat in **Messages**. See [Event chats](/docs/use/messages#event-chats).
 - An event's page shows **Hosted by**, as on the web. A host also has **Tell me about answers** there, as [on the web](#hear-about-answers-to-an-event-you-host).
 - An event's page shows **Getting there** directly above **Are you going?**, as [on the web](#getting-there). When the contact's number shows, **Call** and **Text** open the iPhone's Phone and Messages apps.
+- **What's needed** is under **Who's coming**, with the same **Sign up**, **Edit note**, **Take my name off** and **Add item**, as [on the web](#sign-up-for-whats-needed). An app version from before the list shows the event without it.
 - **Messages from hosts** is under **Who's coming**, as [on the web](#messages-from-hosts). A host has **Send a message** and **Sent messages** there instead.
 - A [note from a host](#when-an-event-changes) shows on the event's page, under the date and time, if you were sent one.
 - A cancelled event is marked **Cancelled** in every view, **Month** included, and **Remove from my calendar** is on its page.

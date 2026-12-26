@@ -124,6 +124,8 @@ describe("SettingsPage", () => {
         email_new_events: true,
         push_serving: false,
         push_supper_club: true,
+        push_item_assignments: false,
+        email_item_assignments: true,
       },
       error: null,
     };
@@ -137,7 +139,10 @@ describe("SettingsPage", () => {
       push_supper_club: true,
     });
     expect(card.props.initial).toMatchObject({ push_new_events: false, email_new_events: true });
-    expect(choicesColumns.split(", ")).toEqual(expect.arrayContaining(["push_new_events", "email_new_events"]));
+    expect(card.props.initial).toMatchObject({ push_item_assignments: false, email_item_assignments: true });
+    expect(choicesColumns.split(", ")).toEqual(
+      expect.arrayContaining(["push_new_events", "email_new_events", "push_item_assignments", "email_item_assignments"]),
+    );
   });
 
   it("says the switches couldn't be loaded rather than showing made-up ones", async () => {

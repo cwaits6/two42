@@ -163,7 +163,9 @@ select is(
       -- Writes a new household member as a child; it decides nothing about who is one.
       and p.proname <> 'records_add_suggested_child'
       -- Count a person with a profile as a kid at an event; they hide nobody.
-      and p.proname not in ('event_yes_people', 'event_series_yes_people')),
+      and p.proname not in ('event_yes_people', 'event_series_yes_people')
+      -- Names a household's adults on an event's list, as events count kids; it hides nobody.
+      and p.proname <> 'event_item_household'),
   0::bigint, 'no function but is_child_without_account() spells out the child rule');
 select is(
   (select count(*) from pg_policies

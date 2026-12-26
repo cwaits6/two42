@@ -267,6 +267,20 @@ begin
     select _org, m.id, _owner, true from public.event_messages m where m.event_id = _event;
   insert into public.event_invitations (org_id, event_id, added_by) values (_org, _event, _owner);
   insert into public.event_invitation_people (org_id, event_id, profile_id) values (_org, _event, _owner);
+  with item as (
+    insert into public.event_items (org_id, group_id, event_id, name, needed, added_by)
+    select _org, e.group_id, _event, _tag || ' item', 2, _owner from public.events e where e.id = _event
+    returning id, group_id
+  ), on_date as (
+    insert into public.event_item_dates (item_id, org_id, group_id, event_id, occurrence_date, name, needed)
+    select i.id, _org, i.group_id, _event, current_date + 7, _tag || ' item', 2 from item i
+  ), signup as (
+    insert into public.event_item_signups (org_id, group_id, event_id, item_id, occurrence_date, profile_id, signed_up_by)
+    select _org, i.group_id, _event, i.id, current_date + 7, _owner, _owner from item i
+    returning id
+  )
+  insert into public.event_item_notices (signup_id, org_id, recipient_id, host_id)
+  select s.id, _org, _owner, _owner from signup s;
   insert into public.usage_counts (org_id, usage_date, kind, pattern, total)
     values (_org, current_date, 'view', '/dashboard', 1);
   -- A published Supper club rotation with one table, one supper and its reply.
@@ -592,7 +606,9 @@ begin
                          'event_chat_people', 'event_answer_changes', 'event_answer_tells',
                          'event_messages', 'event_message_readers',
                          'event_invitations', 'event_invitation_people',
-                         'group_member_since', 'account_dates') then
+                         'group_member_since', 'account_dates',
+                         'event_items', 'event_item_dates', 'event_item_signups',
+                         'event_item_notices') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -611,7 +627,8 @@ begin
       -- event_answer_changes / event_answer_tells / event_messages /
       -- event_message_readers / event_invitations /
       -- event_invitation_people / group_member_since /
-      -- account_dates): a privilege denial is the intended,
+      -- account_dates / event_items / event_item_dates /
+      -- event_item_signups / event_item_notices): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.
