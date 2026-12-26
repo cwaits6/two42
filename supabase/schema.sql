@@ -9669,6 +9669,37 @@ $$;
 ALTER FUNCTION "public"."group_invites_revoke_is_final"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."group_member_dates"("_group_id" "uuid") RETURNS TABLE("profile_id" "uuid", "since_year" integer, "since_month" integer, "since_day" integer, "since_origin" "text", "changed_by" "uuid", "joined_year" integer, "joined_month" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select gm.profile_id,
+    s.since_year::integer, s.since_month::integer, s.since_day::integer,
+    case when v.leads then s.origin end,
+    case when v.leads then s.changed_by end,
+    case when v.leads then extract(year from a.account_created_at at time zone o.timezone)::integer end,
+    case when v.leads then extract(month from a.account_created_at at time zone o.timezone)::integer end
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  join public.organizations o on o.id = gm.org_id
+  cross join (select public.is_group_leader(_group_id) as leads) v
+  left join public.group_member_since s on s.group_member_id = gm.id and s.org_id = gm.org_id
+  left join public.account_dates a on a.profile_id = p.id and a.org_id = p.org_id
+  where gm.group_id = _group_id
+    and gm.org_id = public.app_request_org_id()
+    and public.is_group_member(_group_id)
+    and p.role <> 'pending'
+    and not p.is_unlisted;
+$$;
+
+
+ALTER FUNCTION "public"."group_member_dates"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."group_member_dates"("_group_id" "uuid") IS 'Member since for each person in one group, to that group''s members only: no rows for a caller who is pending or not in the group, a church admin included, and no row for a person who is pending or hidden from the directory. To the group''s leaders it adds how the date came about, who set or cleared it last, and the month and year the person got an account, in the church''s time zone and nothing finer. Caller from auth.uid(); org from app_request_org_id().';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."group_member_removed_leaves_funds"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -9849,6 +9880,38 @@ ALTER FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid"
 
 
 COMMENT ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") IS 'Sets the name, email and mobile phone of a member without an account. A person hidden from the directory keeps the email and phone they have, whatever is sent. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."group_members_fill_member_since"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _today date;
+begin
+  if tg_op = 'UPDATE' then
+    delete from public.group_member_since s
+    where s.group_member_id = new.id and s.org_id in (old.org_id, new.org_id);
+  end if;
+  if pg_catalog.current_setting('app.member_since_copy', true) = 'on' then
+    return null;
+  end if;
+  select (pg_catalog.now() at time zone o.timezone)::date into _today
+  from public.organizations o where o.id = new.org_id;
+  insert into public.group_member_since (group_member_id, group_id, org_id, since_year, since_month, since_day, origin)
+  values (new.id, new.group_id, new.org_id,
+          extract(year from _today), extract(month from _today), extract(day from _today), 'filled')
+  on conflict (group_member_id) do nothing;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."group_members_fill_member_since"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."group_members_fill_member_since"() IS 'Trigger: fills a new membership''s Member since with the church''s calendar day, in the membership''s own org_id, and starts it over when a membership row is moved to another group or person. Skipped while app.member_since_copy is on, which member_without_account_link_confirm() sets so a linked account takes the member''s date and not a new one. SECURITY DEFINER because no client role writes group_member_since.';
 
 
 
@@ -11241,6 +11304,91 @@ COMMENT ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uu
 
 
 
+CREATE OR REPLACE FUNCTION "public"."member_since_save"("_group_id" "uuid", "_profile_id" "uuid", "_year" integer DEFAULT NULL::integer, "_month" integer DEFAULT NULL::integer, "_day" integer DEFAULT NULL::integer) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_request_org_id();
+  _me uuid := auth.uid();
+  _member uuid;
+  _hidden boolean;
+  _today date;
+  _row public.group_member_since;
+begin
+  if _me is null or _org is null then
+    raise exception 'member since rejected: not allowed' using errcode = '42501';
+  end if;
+
+  select gm.id, p.is_unlisted into _member, _hidden
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.group_id = _group_id and gm.profile_id = _profile_id and gm.org_id = _org
+  for update of gm;
+  if not found
+     or not ((_profile_id = _me and public.is_group_member(_group_id))
+             or (public.is_group_leader(_group_id) and (_profile_id = _me or not _hidden))) then
+    raise exception 'member since rejected: not allowed' using errcode = '42501';
+  end if;
+
+  if _year is null and _month is null then
+    if _day is not null then
+      raise exception 'member since rejected: a month and a year are needed' using errcode = 'MS002';
+    end if;
+  else
+    if _year is null or _month is null
+       or _month not between 1 and 12 or _year not between 1900 and 2100 then
+      raise exception 'member since rejected: a month and a year are needed' using errcode = 'MS002';
+    end if;
+    if _day is not null and _day not between 1 and
+         extract(day from (pg_catalog.make_date(_year, _month, 1) + interval '1 month' - interval '1 day')) then
+      raise exception 'member since rejected: the day is not in that month' using errcode = 'MS003';
+    end if;
+    select (pg_catalog.now() at time zone o.timezone)::date into _today
+    from public.organizations o where o.id = _org;
+    if pg_catalog.make_date(_year, _month, coalesce(_day, 1)) > _today then
+      raise exception 'member since rejected: the date is in the future' using errcode = 'MS004';
+    end if;
+  end if;
+
+  select s.* into _row
+  from public.group_member_since s
+  where s.group_member_id = _member and s.org_id = _org;
+
+  -- Saving what is already there is not an edit: the row keeps who set it, or
+  -- that the database filled it in.
+  if _year is null then
+    if _row.group_member_id is null or _row.origin = 'cleared' then
+      return;
+    end if;
+  elsif _row.since_year = _year and _row.since_month = _month
+        and _row.since_day is not distinct from _day then
+    return;
+  end if;
+
+  insert into public.group_member_since as s
+    (group_member_id, group_id, org_id, since_year, since_month, since_day, origin, changed_by, changed_at)
+  values (_member, _group_id, _org, _year, _month, _day,
+          case when _year is null then 'cleared' else 'set' end, _me, pg_catalog.now())
+  on conflict (group_member_id) do update
+    set since_year = excluded.since_year,
+        since_month = excluded.since_month,
+        since_day = excluded.since_day,
+        origin = excluded.origin,
+        changed_by = excluded.changed_by,
+        changed_at = excluded.changed_at
+  where s.org_id = excluded.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_since_save"("_group_id" "uuid", "_profile_id" "uuid", "_year" integer, "_month" integer, "_day" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_since_save"("_group_id" "uuid", "_profile_id" "uuid", "_year" integer, "_month" integer, "_day" integer) IS 'Sets, changes or clears (a null year and month) one person''s Member since in one group. Allowed for the person themself while they are a member of the group and not pending, and for a leader of the group, on anyone in it who is not hidden from the directory. Nobody else: no church admin, permission or household arm. Saving what is already there writes nothing. Caller from auth.uid(); org from app_request_org_id(), and the membership must be in it. Raises 42501 (not allowed), MS002 (a month or a year is missing or out of range), MS003 (the day is not in the month) or MS004 (after the church''s today).';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."member_without_account_caller_holds_all_groups"("_org_id" "uuid", "_profile_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -11504,11 +11652,24 @@ begin
   end if;
   perform 1 from auth.users u where u.id = _member for update;
 
-  insert into public.group_members (org_id, group_id, profile_id, role, joined_at, added_by)
-  select _org, gm.group_id, _account, gm.role, gm.joined_at, gm.added_by
-  from public.group_members gm
-  where gm.org_id = _org and gm.profile_id = _member
-  on conflict on constraint group_members_group_profile_key do nothing;
+  -- A copied membership is not a new join: it takes the member's date, or none.
+  perform pg_catalog.set_config('app.member_since_copy', 'on', true);
+  with added as (
+    insert into public.group_members (org_id, group_id, profile_id, role, joined_at, added_by)
+    select _org, gm.group_id, _account, gm.role, gm.joined_at, gm.added_by
+    from public.group_members gm
+    where gm.org_id = _org and gm.profile_id = _member
+    on conflict on constraint group_members_group_profile_key do nothing
+    returning id, group_id
+  )
+  insert into public.group_member_since
+    (group_member_id, group_id, org_id, since_year, since_month, since_day, origin, changed_by, changed_at)
+  select a.id, a.group_id, _org, s.since_year, s.since_month, s.since_day, s.origin, s.changed_by, s.changed_at
+  from added a
+  join public.group_members mine
+    on mine.org_id = _org and mine.profile_id = _member and mine.group_id = a.group_id
+  join public.group_member_since s on s.group_member_id = mine.id and s.org_id = _org;
+  perform pg_catalog.set_config('app.member_since_copy', '', true);
 
   insert into public.group_member_labels (org_id, group_id, group_member_id, label_id, applied_at, applied_by)
   select _org, l.group_id, theirs.id, l.label_id, l.applied_at, l.applied_by
@@ -11662,7 +11823,7 @@ $$;
 ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text", "_household_id" "uuid") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows, event replies with their food needs and choices, co-host places except on an event the account made, and class teaching move to the account, keeping one row where both hold the same one, with the member''s Member since in each group the account was not already in, and the member without an account is deleted. The household and relationship move only to an account with no household, and only while _household_id, the household the account was shown, is still the member''s; otherwise the link completes without them. A household listing tied to the member becomes the account''s. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
 
 
 
@@ -12905,6 +13066,27 @@ COMMENT ON FUNCTION "public"."organizations_timezone_check"() IS 'Trigger functi
 
 
 
+CREATE OR REPLACE FUNCTION "public"."own_member_since"() RETURNS TABLE("group_id" "uuid", "since_year" integer, "since_month" integer, "since_day" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select gm.group_id, s.since_year::integer, s.since_month::integer, s.since_day::integer
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  left join public.group_member_since s on s.group_member_id = gm.id and s.org_id = gm.org_id
+  where gm.profile_id = auth.uid()
+    and gm.org_id = public.app_request_org_id()
+    and p.role <> 'pending';
+$$;
+
+
+ALTER FUNCTION "public"."own_member_since"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."own_member_since"() IS 'The caller''s own Member since in each of their groups, hidden from the directory or not. No rows for a pending caller. Caller from auth.uid(); org from app_request_org_id().';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") RETURNS TABLE("id" "uuid", "created_at" timestamp with time zone, "name" "text", "email" "text")
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -13282,6 +13464,26 @@ COMMENT ON FUNCTION "public"."profile_photo_version"("_key" "text") IS 'The stor
 
 
 
+CREATE OR REPLACE FUNCTION "public"."profiles_account_made"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  update public.account_dates a
+     set account_created_at = pg_catalog.now()
+   where a.profile_id = new.id and a.org_id = new.org_id;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_account_made"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profiles_account_made"() IS 'Trigger: when a member without an account gets one, has_login turning true, that moment becomes their account day. Scoped to the profile''s own org_id. SECURITY DEFINER because no client role writes account_dates.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."profiles_clear_words"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -13655,6 +13857,26 @@ ALTER FUNCTION "public"."profiles_settle_every_date"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."profiles_settle_every_date"() IS 'After a person is deleted, changes household, or becomes or stops being a child, settles the counts for every date they were behind, and ends words written for every date across two households. SECURITY DEFINER because it writes tables no member can. The org and both households are the profiles row''s own.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."profiles_start_account_dates"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.account_dates (profile_id, org_id, profile_created_at, account_created_at)
+  values (new.id, new.org_id, pg_catalog.now(), case when new.has_login then pg_catalog.now() end)
+  on conflict (profile_id) do nothing;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_start_account_dates"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."profiles_start_account_dates"() IS 'Trigger: writes the account_dates row of a new profile, in the profile''s own org_id, with an account day only when the person can sign in. SECURITY DEFINER because no client role writes that table.';
 
 
 
@@ -20136,6 +20358,29 @@ COMMENT ON COLUMN "public"."access_requests"."group_approved_at" IS 'When group_
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."account_dates" (
+    "profile_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_created_at" timestamp with time zone NOT NULL,
+    "account_created_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."account_dates" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."account_dates" IS 'When each person''s record and account were made. Written only by the two triggers on profiles, so nobody can edit either date. No client role reads or writes it: group_member_dates() gives a group''s leaders the month and year of account_created_at, and the person''s own data file holds profile_created_at.';
+
+
+
+COMMENT ON COLUMN "public"."account_dates"."profile_created_at" IS 'When the profiles row was made. For a member a leader added without an account, that is the day they were added.';
+
+
+
+COMMENT ON COLUMN "public"."account_dates"."account_created_at" IS 'When the person got an account: with the profile for someone who signed up, later for a member without an account who set one up. Null while the person has no account, and for an account whose day is not known.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."announcement_comment_push_sends" (
     "comment_id" "uuid" NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -21274,7 +21519,7 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "bio" "text",
     "approved_at" timestamp with time zone,
     "approved_by" "uuid",
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_at" timestamp with time zone,
     "first_name" "text",
     "last_name" "text",
     "preferred_name" "text",
@@ -21318,6 +21563,7 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     CONSTRAINT "profiles_birth_day_check" CHECK ((("birth_day" >= 1) AND ("birth_day" <= 31))),
     CONSTRAINT "profiles_birth_month_check" CHECK ((("birth_month" >= 1) AND ("birth_month" <= 12))),
     CONSTRAINT "profiles_birth_year_check" CHECK ((("birth_year" >= 1900) AND ("birth_year" <= 2100))),
+    CONSTRAINT "profiles_created_at_empty_check" CHECK (("created_at" IS NULL)),
     CONSTRAINT "profiles_gender_check" CHECK (("gender" = ANY (ARRAY['male'::"text", 'female'::"text"]))),
     CONSTRAINT "profiles_phonetic_first_name_check" CHECK (((("char_length"("phonetic_first_name") >= 1) AND ("char_length"("phonetic_first_name") <= 100)) AND ("phonetic_first_name" = "btrim"("phonetic_first_name")))),
     CONSTRAINT "profiles_phonetic_last_name_check" CHECK (((("char_length"("phonetic_last_name") >= 1) AND ("char_length"("phonetic_last_name") <= 100)) AND ("phonetic_last_name" = "btrim"("phonetic_last_name")))),
@@ -21334,6 +21580,10 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
 
 
 ALTER TABLE "public"."profiles" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."profiles"."created_at" IS 'Deprecated: holds no date. Use account_dates through group_member_dates(). Remove once no supported app version reads it.';
+
 
 
 COMMENT ON COLUMN "public"."profiles"."email_event_reminders" IS 'Deprecated: use notification_choices.email_reminders, which this mirrors. Remove once no supported app version reads or writes it.';
@@ -21681,6 +21931,49 @@ ALTER TABLE "public"."group_member_permissions" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."group_member_permissions" IS 'A permission a leader gave one member of their group. Leaving the group removes it. Leaders hold every permission without a row here, and a team can carry permissions for its members (team_permissions). Decide access only through has_group_permission().';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."group_member_since" (
+    "group_member_id" "uuid" NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "since_year" smallint,
+    "since_month" smallint,
+    "since_day" smallint,
+    "origin" "text" NOT NULL,
+    "changed_by" "uuid",
+    "changed_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "group_member_since_cleared_check" CHECK ((("origin" = 'cleared'::"text") = ("since_year" IS NULL))),
+    CONSTRAINT "group_member_since_day_check" CHECK (
+CASE
+    WHEN ("since_day" IS NULL) THEN true
+    WHEN ((("since_year" >= 1900) AND ("since_year" <= 2100)) AND (("since_month" >= 1) AND ("since_month" <= 12))) THEN (("since_day" >= 1) AND (("since_day")::numeric <= EXTRACT("day" FROM (("make_date"(("since_year")::integer, ("since_month")::integer, 1) + '1 mon'::interval) - '1 day'::interval))))
+    ELSE false
+END),
+    CONSTRAINT "group_member_since_month_check" CHECK ((("since_month" >= 1) AND ("since_month" <= 12))),
+    CONSTRAINT "group_member_since_month_year_check" CHECK ((("since_year" IS NULL) = ("since_month" IS NULL))),
+    CONSTRAINT "group_member_since_origin_check" CHECK (("origin" = ANY (ARRAY['filled'::"text", 'set'::"text", 'cleared'::"text"]))),
+    CONSTRAINT "group_member_since_year_check" CHECK ((("since_year" >= 1900) AND ("since_year" <= 2100)))
+);
+
+
+ALTER TABLE "public"."group_member_since" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."group_member_since" IS 'When a person started coming to one group. One row for each membership whose date was ever filled in, set or cleared, and none for a membership nobody touched. Gone with the membership, so leaving the group deletes it, and started over when a membership row is moved to another group or person. No client role reads or writes it: group_member_dates() and own_member_since() read it, member_since_save() writes it.';
+
+
+
+COMMENT ON COLUMN "public"."group_member_since"."since_day" IS 'Optional. A date with no day is a month and a year.';
+
+
+
+COMMENT ON COLUMN "public"."group_member_since"."origin" IS 'filled: the database wrote the day the person joined the group, and nobody has changed it. set: a person chose the date. cleared: a person took the date away, and the three date columns are null.';
+
+
+
+COMMENT ON COLUMN "public"."group_member_since"."changed_by" IS 'Who set or cleared the date last. Null for a filled row, and once that person is deleted.';
 
 
 
@@ -23490,6 +23783,11 @@ ALTER TABLE ONLY "public"."access_requests"
 
 
 
+ALTER TABLE ONLY "public"."account_dates"
+    ADD CONSTRAINT "account_dates_pkey" PRIMARY KEY ("profile_id");
+
+
+
 ALTER TABLE ONLY "public"."announcement_comment_push_sends"
     ADD CONSTRAINT "announcement_comment_push_sends_pkey" PRIMARY KEY ("comment_id");
 
@@ -24027,6 +24325,11 @@ ALTER TABLE ONLY "public"."group_member_labels"
 
 ALTER TABLE ONLY "public"."group_member_permissions"
     ADD CONSTRAINT "group_member_permissions_pkey" PRIMARY KEY ("group_id", "profile_id", "permission");
+
+
+
+ALTER TABLE ONLY "public"."group_member_since"
+    ADD CONSTRAINT "group_member_since_pkey" PRIMARY KEY ("group_member_id");
 
 
 
@@ -24679,6 +24982,10 @@ CREATE INDEX "access_requests_org_id_idx" ON "public"."access_requests" USING "b
 
 
 
+CREATE INDEX "account_dates_org_id_idx" ON "public"."account_dates" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "announcement_comment_push_sends_org_id_idx" ON "public"."announcement_comment_push_sends" USING "btree" ("org_id");
 
 
@@ -25292,6 +25599,18 @@ CREATE INDEX "group_member_labels_org_id_idx" ON "public"."group_member_labels" 
 
 
 CREATE INDEX "group_member_permissions_profile_idx" ON "public"."group_member_permissions" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "group_member_since_changed_by_idx" ON "public"."group_member_since" USING "btree" ("changed_by", "org_id");
+
+
+
+CREATE INDEX "group_member_since_group_idx" ON "public"."group_member_since" USING "btree" ("group_id", "org_id");
+
+
+
+CREATE INDEX "group_member_since_org_id_idx" ON "public"."group_member_since" USING "btree" ("org_id");
 
 
 
@@ -26236,6 +26555,10 @@ CREATE OR REPLACE TRIGGER "group_members_conversation_change" AFTER INSERT OR DE
 
 
 
+CREATE OR REPLACE TRIGGER "group_members_fill_member_since" AFTER INSERT ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_fill_member_since"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_members_keep_a_leader" BEFORE DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_keep_a_leader"();
 
 
@@ -26245,6 +26568,10 @@ CREATE OR REPLACE TRIGGER "group_members_leave_funds" AFTER DELETE OR UPDATE OF 
 
 
 CREATE OR REPLACE TRIGGER "group_members_leave_teams" AFTER DELETE OR UPDATE OF "group_id", "profile_id", "org_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_member_removed_leaves_teams"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_members_refill_member_since" AFTER UPDATE OF "group_id", "profile_id", "org_id" ON "public"."group_members" FOR EACH ROW WHEN ((("old"."group_id" IS DISTINCT FROM "new"."group_id") OR ("old"."profile_id" IS DISTINCT FROM "new"."profile_id") OR ("old"."org_id" IS DISTINCT FROM "new"."org_id"))) EXECUTE FUNCTION "public"."group_members_fill_member_since"();
 
 
 
@@ -26313,6 +26640,10 @@ CREATE OR REPLACE TRIGGER "organizations_timezone_check" BEFORE INSERT OR UPDATE
 
 
 CREATE OR REPLACE TRIGGER "organizations_zone_tell_event_chat" AFTER UPDATE OF "timezone" ON "public"."organizations" FOR EACH ROW WHEN (("old"."timezone" IS DISTINCT FROM "new"."timezone")) EXECUTE FUNCTION "public"."event_chat_zone_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_account_made" AFTER UPDATE OF "has_login" ON "public"."profiles" FOR EACH ROW WHEN (("new"."has_login" AND (NOT "old"."has_login"))) EXECUTE FUNCTION "public"."profiles_account_made"();
 
 
 
@@ -26393,6 +26724,10 @@ CREATE OR REPLACE TRIGGER "profiles_settle_every_date_on_update" AFTER UPDATE OF
 
 
 CREATE OR REPLACE TRIGGER "profiles_spots_on_update" AFTER UPDATE OF "role", "family_id" ON "public"."profiles" FOR EACH ROW WHEN (((("old"."role" = 'pending'::"text") IS DISTINCT FROM ("new"."role" = 'pending'::"text")) OR ("old"."family_id" IS DISTINCT FROM "new"."family_id"))) EXECUTE FUNCTION "public"."profiles_free_spots"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_start_account_dates" AFTER INSERT ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."profiles_start_account_dates"();
 
 
 
@@ -26706,6 +27041,16 @@ ALTER TABLE ONLY "public"."access_requests"
 
 ALTER TABLE ONLY "public"."access_requests"
     ADD CONSTRAINT "access_requests_reviewed_by_fkey" FOREIGN KEY ("reviewed_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."account_dates"
+    ADD CONSTRAINT "account_dates_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."account_dates"
+    ADD CONSTRAINT "account_dates_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -27671,6 +28016,21 @@ ALTER TABLE ONLY "public"."group_member_permissions"
 
 ALTER TABLE ONLY "public"."group_member_permissions"
     ADD CONSTRAINT "group_member_permissions_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."group_member_since"
+    ADD CONSTRAINT "group_member_since_changed_by_fkey" FOREIGN KEY ("changed_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("changed_by");
+
+
+
+ALTER TABLE ONLY "public"."group_member_since"
+    ADD CONSTRAINT "group_member_since_member_fkey" FOREIGN KEY ("group_member_id", "group_id", "org_id") REFERENCES "public"."group_members"("id", "group_id", "org_id") ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."group_member_since"
+    ADD CONSTRAINT "group_member_since_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -29741,6 +30101,9 @@ ALTER TABLE "public"."about_page" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."access_requests" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."account_dates" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."announcement_comment_push_sends" ENABLE ROW LEVEL SECURITY;
 
 
@@ -29918,6 +30281,9 @@ ALTER TABLE "public"."group_member_labels" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."group_member_permissions" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."group_member_since" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."group_members" ENABLE ROW LEVEL SECURITY;
 
 
@@ -29968,6 +30334,10 @@ CREATE POLICY "org isolation" ON "public"."about_page" AS RESTRICTIVE TO "authen
 
 
 CREATE POLICY "org isolation" ON "public"."access_requests" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."account_dates" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -30204,6 +30574,10 @@ CREATE POLICY "org isolation" ON "public"."group_member_labels" AS RESTRICTIVE T
 
 
 CREATE POLICY "org isolation" ON "public"."group_member_permissions" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."group_member_since" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -31847,6 +32221,12 @@ GRANT ALL ON FUNCTION "public"."group_invites_revoke_is_final"() TO "service_rol
 
 
 
+REVOKE ALL ON FUNCTION "public"."group_member_dates"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_member_dates"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."group_member_dates"("_group_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."group_member_removed_leaves_funds"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."group_member_removed_leaves_funds"() TO "service_role";
 
@@ -31866,6 +32246,11 @@ GRANT ALL ON FUNCTION "public"."group_member_without_account_rename"("_group_id"
 REVOKE ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."group_members_fill_member_since"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_members_fill_member_since"() TO "service_role";
 
 
 
@@ -32072,6 +32457,12 @@ GRANT ALL ON FUNCTION "public"."member_account_link_resolve"("_token_hash" "text
 REVOKE ALL ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_since_save"("_group_id" "uuid", "_profile_id" "uuid", "_year" integer, "_month" integer, "_day" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_since_save"("_group_id" "uuid", "_profile_id" "uuid", "_year" integer, "_month" integer, "_day" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_since_save"("_group_id" "uuid", "_profile_id" "uuid", "_year" integer, "_month" integer, "_day" integer) TO "service_role";
 
 
 
@@ -32303,6 +32694,12 @@ GRANT ALL ON FUNCTION "public"."organizations_timezone_check"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "public"."own_member_since"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."own_member_since"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."own_member_since"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."pending_group_access_requests"("_group_id" "uuid") TO "service_role";
@@ -32367,6 +32764,11 @@ GRANT ALL ON FUNCTION "public"."profile_photo_key"("_org" "uuid", "_profile" "uu
 REVOKE ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."profile_photo_version"("_key" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profiles_account_made"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_account_made"() TO "service_role";
 
 
 
@@ -32443,6 +32845,11 @@ GRANT ALL ON FUNCTION "public"."profiles_settle_counts"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."profiles_settle_every_date"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profiles_settle_every_date"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profiles_start_account_dates"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_start_account_dates"() TO "service_role";
 
 
 
@@ -33143,6 +33550,10 @@ GRANT ALL ON TABLE "public"."access_requests" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."account_dates" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."announcement_comment_push_sends" TO "service_role";
 
 
@@ -33751,6 +34162,10 @@ GRANT ALL ON TABLE "public"."group_member_labels" TO "service_role";
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."group_member_permissions" TO "authenticated";
 GRANT ALL ON TABLE "public"."group_member_permissions" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."group_member_since" TO "service_role";
 
 
 
