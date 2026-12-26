@@ -270,15 +270,17 @@ select throws_ok(
 reset role;
 
 -- Two sessions can't meet inside one transaction, so this proves a sign-up
--- holds its item's row until the transaction ends.
+-- holds its item's row until the transaction ends. The sign-up's foreign key
+-- takes a key-share lock on the same row, which makes nobody wait, so the mode
+-- is what counts.
+create extension if not exists pgrowlocks with schema extensions;
 create function pg_temp.holds(_event text, _item text) returns boolean language sql as $$
   select exists (
-    select 1 from public.event_items i
+    select 1
+    from public.event_items i
+    join extensions.pgrowlocks('public.event_items') l on l.locked_row = i.ctid
     where i.id = pg_temp.item(_event, _item)
-      and i.xmax <> 0
-      and exists (
-        select 1 from pg_locks l
-        where l.locktype = 'transactionid' and l.pid = pg_backend_pid() and l.granted and l.mode = 'ExclusiveLock'));
+      and 'For Update' = any(l.modes));
 $$;
 select ok(not pg_temp.holds('once', 'Cups'), 'an item nobody signed up for is not held');
 select is(pg_temp.take('sol', 'once', 'Cups'), '1', 'a sign-up for the last one needed');
@@ -691,6 +693,10 @@ select is(pg_temp.claim(), '', 'a claimed notice is not handed out twice');
 select pg_temp.free_claims();
 update public.notification_choices set push_item_assignments = false where profile_id = pg_temp.id('sue');
 select is(pg_temp.claim(), 'sue maker Cake weekly push=false email=true can_push=true', 'the person''s choices are read as they are now');
+select pg_temp.free_claims();
+update public.notification_choices set email_item_assignments = false where profile_id = pg_temp.id('sue');
+select is(pg_temp.claim(), 'sue maker Cake weekly push=false email=false can_push=true', 'with Email off too, both are handed over as off');
+update public.notification_choices set email_item_assignments = true where profile_id = pg_temp.id('sue');
 set local role service_role;
 select public.event_item_notices_mark(pg_temp.id('org_a'), array[pg_temp.signup('weekly', 'Cake', 'sue', 1)], 'emailed');
 reset role;
