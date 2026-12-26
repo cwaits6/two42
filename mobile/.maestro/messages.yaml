@@ -112,7 +112,27 @@ appId: app.two42.mobile
     id: "report-note"
 - inputText: "Please read this"
 - takeScreenshot: ${SHOT}-6b-report
-- tapOn: "Send"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Send"
+# Android's top bar draws no text button; the page's own Send report row sends it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # The keyboard covers the end of the form and the page can't scroll past it.
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "report-send"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "report-send"
 - extendedWaitUntil:
     visible: "Report sent"
     timeout: 30000
@@ -140,8 +160,7 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Unblock .*"
     timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "conversation-blocked"
@@ -153,8 +172,7 @@ appId: app.two42.mobile
     visible:
       id: "composer-input"
     timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000002"
@@ -291,10 +309,8 @@ appId: app.two42.mobile
     timeout: 30000
 - assertVisible: "End-to-end encrypted"
 - takeScreenshot: ${SHOT}-8-details
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 # The message written before the other person's phone had Messages waits on this phone.
 - tapOn:
     id: "messages-row-ce000000-0000-0000-0000-000000000003"
@@ -302,8 +318,7 @@ appId: app.two42.mobile
     visible: "Waiting for .* to open Messages"
     timeout: 30000
 - takeScreenshot: ${SHOT}-9-waiting
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
@@ -387,10 +402,8 @@ appId: app.two42.mobile
     timeout: 30000
 - assertNotVisible:
     id: "details-leave"
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 # The group's chat is in the Messages list too. A team's chat is checked in tabs.yaml:
 # this leader is on no team.
 - runFlow:
@@ -432,19 +445,37 @@ appId: app.two42.mobile
     id: "new-message-name"
 - inputText: "Sunday setup"
 - takeScreenshot: ${SHOT}-10-new-chat
-- tapOn: "Start"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Start"
+# Android's top bar draws no text button; the page's own Start chat row starts it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # The keyboard covers the end of the list and the page can't scroll past it.
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "new-message-start"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "new-message-start"
 - extendedWaitUntil:
     visible: "Messages are end-to-end encrypted"
     timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "Sunday setup.*"
     timeout: 30000
 # The list is every group's conversations, so it is the same after choosing a
 # group. Someone in two groups goes to the other one; someone in one chooses it again.
-- tapOn:
-    id: "group-chip"
+- runFlow: steps/open-switcher.yaml
 - extendedWaitUntil:
     visible: "Switch group"
     timeout: 30000
@@ -504,14 +535,7 @@ appId: app.two42.mobile
 # Settings › Messages backup turns backup on after Not now. The demo build has
 # no password app entry to save to, so the key is written down instead. The
 # conversation hides the tab bar, so the flow goes back to the Directory first.
-- repeat:
-    times: 4
-    while:
-      visible:
-        id: "BackButton"
-    commands:
-      - tapOn:
-          id: "BackButton"
+- runFlow: steps/back-to-tab.yaml
 - tapOn:
     id: "profile-button"
 - extendedWaitUntil:

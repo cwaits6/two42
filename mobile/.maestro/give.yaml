@@ -51,7 +51,7 @@ appId: app.two42.mobile
             id: "fund-name"
           timeout: 30000
       - takeScreenshot: ${SHOT}-give-3-add-fund
-      - tapOn: "Cancel"
+      - runFlow: steps/cancel-form.yaml
       - extendedWaitUntil:
           visible:
             id: "give-fund-.*"
@@ -75,10 +75,9 @@ appId: app.two42.mobile
             id: "fund-paused"
           timeout: 30000
       - takeScreenshot: ${SHOT}-give-5-review
-      - tapOn: "Cancel"
+      - runFlow: steps/cancel-form.yaml
       - extendedWaitUntil:
           visible:
             id: "hidden-fund-open-91000000-0000-0000-0000-000000000004"
           timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml

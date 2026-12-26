@@ -1,0 +1,15 @@
+# Closes what the iPhone shows as a sheet with Done at its top, such as the
+# profile menu. On Android the same screen is a page, closed with its back
+# button.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Done"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow: back.yaml

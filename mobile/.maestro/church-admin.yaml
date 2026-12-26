@@ -79,8 +79,7 @@ appId: app.two42.mobile
           timeout: 60000
       - takeScreenshot: ${SHOT}-4-join-requests
       # Requests opened from Home has the profile menu beneath it.
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "profile-church-admin"
@@ -101,7 +100,27 @@ appId: app.two42.mobile
           visible: "Invited \\(\\d+\\)"
           timeout: 30000
       - takeScreenshot: ${SHOT}-7-members
-      - tapOn: "Name or email"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "Name or email"
+      # Android's search is a button in the top bar that opens the search field.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - extendedWaitUntil:
+                visible:
+                  id: "search_button"
+                timeout: 30000
+            - tapOn:
+                id: "search_button"
+            - extendedWaitUntil:
+                visible:
+                  id: "search_src_text"
+                  focused: true
+                timeout: 30000
       - inputText: "Piper"
       - extendedWaitUntil:
           visible: "Piper Pendingly.*"
@@ -138,21 +157,84 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       # eraseText deletes only what is left of the cursor, and a tap lands mid-address.
-      - tapOn:
-          id: "profile-email"
-      - tapOn: "Clear text"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                id: "profile-email"
+            - tapOn: "Clear text"
+      # Android's keyboard covers the lower half of the page and the page does not move
+      # for it, so the field goes to the upper half first. The field has no clear button,
+      # and eraseText deletes only what is left of the cursor, so tap and erase until
+      # nothing is left.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - swipe:
+                start: 50%, 55%
+                end: 50%, 30%
+            - scrollUntilVisible:
+                element:
+                  id: "profile-email"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 100
+            - repeat:
+                times: 5
+                while:
+                  visible:
+                    id: "profile-email"
+                    text: ".+"
+                commands:
+                  - tapOn:
+                      id: "profile-email"
+                  - eraseText: 60
+            - assertVisible:
+                id: "profile-email"
+                focused: true
       - inputText: "piper.new@example.test"
       # A tap on the card's heading closes the keyboard, which otherwise covers Save profile.
       - tapOn: "Email"
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
-      - scrollUntilVisible:
-          element:
-            text: "Save profile"
-          direction: DOWN
-          timeout: 60000
-          visibilityPercentage: 100
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - extendedWaitUntil:
+                notVisible: "return"
+                timeout: 10000
+      # Android has no return key to watch; the field loses the focus with the keyboard.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - extendedWaitUntil:
+                notVisible:
+                  id: "profile-email"
+                  focused: true
+                timeout: 30000
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Save profile"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+      # The button is several screens down, and a loaded emulator takes longer over each.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Save profile"
+                direction: DOWN
+                timeout: 180000
+                visibilityPercentage: 100
       - tapOn: "Save profile"
       - extendedWaitUntil:
           visible: "Profile saved."
@@ -161,10 +243,31 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "piper.new@example.test"
           timeout: 30000
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible: "Piper Pendingly.*"
           timeout: 30000
       # The search bar's X is read "Close" or "Cancel", by iOS version.
-      - tapOn: "Close|Cancel"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "Close|Cancel"
+      # Android's X empties the search field, and closes it once it is empty.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "search_close_btn"
+            - extendedWaitUntil:
+                notVisible:
+                  id: "search_src_text"
+                  text: "Piper"
+                timeout: 30000
+            - tapOn:
+                id: "search_close_btn"
+            - extendedWaitUntil:
+                visible:
+                  id: "search_button"
+                timeout: 30000

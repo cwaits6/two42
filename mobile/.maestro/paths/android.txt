@@ -1,0 +1,3 @@
+# What only the Android run reads: a change to it is not a change to a flow.
+none|mobile/.maestro/run-android.sh
+none|mobile/.maestro/android-holds.txt

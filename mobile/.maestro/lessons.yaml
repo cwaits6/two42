@@ -29,7 +29,7 @@ appId: app.two42.mobile
             id: "lesson-title"
           timeout: 30000
       - takeScreenshot: ${SHOT}-lessons-1b-add-lesson
-      - tapOn: "Cancel"
+      - runFlow: steps/cancel-form.yaml
       - extendedWaitUntil:
           visible:
             id: "lessons-manage-series"
@@ -40,8 +40,7 @@ appId: app.two42.mobile
           visible: "Lessons grouped under one title and teacher\\."
           timeout: 30000
       - takeScreenshot: ${SHOT}-lessons-1c-series
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             text: "Needs summary.*"
@@ -86,14 +85,7 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-lessons-3-series
 # A wide window shows the lesson beside the list, so the way back is one screen shorter there.
-- repeat:
-    times: 4
-    while:
-      visible:
-        id: "BackButton"
-    commands:
-      - tapOn:
-          id: "BackButton"
+- runFlow: steps/back-to-tab.yaml
 - extendedWaitUntil:
     visible:
       id: "group-lessons"

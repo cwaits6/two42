@@ -75,8 +75,7 @@ appId: app.two42.mobile
             id: "people-notice"
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-approved
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "group-settings"
@@ -125,8 +124,7 @@ appId: app.two42.mobile
           commands:
             - swipe:
                 direction: DOWN
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "settings-labels"

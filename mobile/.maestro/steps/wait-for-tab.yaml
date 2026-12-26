@@ -1,0 +1,20 @@
+# Waits for a tab's first screen, by what only its top bar holds: the group
+# chip on the iPhone, the menu button on Android.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "menu-button"
+          timeout: 60000

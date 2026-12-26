@@ -109,8 +109,7 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
       - takeScreenshot: ${SHOT}-4-details-lower
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "settings-privacy"
@@ -127,8 +126,7 @@ appId: app.two42.mobile
           visible: "How people join saved."
           timeout: 30000
       - takeScreenshot: ${SHOT}-5-privacy
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "settings-permissions"

@@ -1,0 +1,26 @@
+# Goes back until no page has a back button, which is a tab's first screen: up
+# to four pages. The button is the one steps/back.yaml names for each phone.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - repeat:
+          times: 4
+          while:
+            visible:
+              id: "BackButton"
+          commands:
+            - tapOn:
+                id: "BackButton"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - repeat:
+          times: 4
+          while:
+            visible: "Navigate up"
+          commands:
+            - tapOn: "Navigate up"

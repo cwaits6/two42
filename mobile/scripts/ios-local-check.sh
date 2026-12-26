@@ -7,8 +7,9 @@
 # as a leader, at the default text size in light mode, and deletes it. With
 # no group named, the paths this branch changes against origin/main, committed
 # or not, choose them, by the same table as a pull request.
-# One check runs at a time on a Mac: IOS_CHECK_WAIT is how many seconds to wait
-# in line for another to finish, 0 when unset.
+# One phone check runs at a time on a Mac, this one or npm run android:check:
+# IOS_CHECK_WAIT is how many seconds to wait in line for another to finish, 0
+# when unset.
 # Needs Xcode, jq, and openjdk@21 from Homebrew. Screenshots land in
 # build/ios-check/run/screenshots.
 set -euo pipefail
@@ -38,17 +39,11 @@ fi
 
 cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
 
-# Every worktree shares the saved apps and the simulator names, so one check
-# runs at a time.
-# The kernel drops the lock when the check ends, so none is ever left behind.
-lock="$cache_root/two42-ios-check/lockfile"
-mkdir -p "$(dirname "$lock")"
+# One phone check runs at a time on a Mac, iPhone or Android, in any worktree
+# (scripts/phone-check-turn.sh): they share the saved apps and the device
+# names, and two at once slow each other.
 if [ -z "${IOS_CHECK_LOCKED:-}" ]; then
-  status=0
-  IOS_CHECK_LOCKED=1 /usr/bin/lockf -s -k -t "${IOS_CHECK_WAIT:-0}" "$lock" bash scripts/ios-local-check.sh "$@" || status=$?
-  # 75 is lockf's "already locked".
-  [ "$status" != 75 ] || echo "Another ios:check is running; wait for it to finish, or set IOS_CHECK_WAIT to the seconds to wait in line." >&2
-  exit "$status"
+  IOS_CHECK_LOCKED=1 exec scripts/phone-check-turn.sh "${IOS_CHECK_WAIT:-0}" bash scripts/ios-local-check.sh "$@"
 fi
 
 # Keep in step with MAESTRO_VERSION and MAESTRO_SHA256 in .github/workflows/mobile.yml.

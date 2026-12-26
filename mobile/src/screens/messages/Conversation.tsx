@@ -325,7 +325,7 @@ export function Conversation({
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
       keyboardVerticalOffset={headerHeight}
       style={pageStyles.page}
     >

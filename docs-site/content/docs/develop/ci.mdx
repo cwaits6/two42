@@ -5,6 +5,10 @@ sources:
   - "mobile/scripts/paths-changed.sh"
   - "mobile/scripts/sim-run-nightly.sh"
   - "mobile/scripts/paths-changed.test.sh"
+  - "mobile/.maestro/android-holds.txt"
+  - "mobile/.maestro/run-android.sh"
+  - "mobile/scripts/phone-check-turn.sh"
+  - "mobile/scripts/android-local-check.sh"
   - "scripts/ci/hold-watch/*.mjs"
   - "scripts/ci/expo-versions-prepare.mjs"
   - "scripts/ci/expo-versions-pr.mjs"
@@ -49,7 +53,7 @@ Every workflow with a required check starts on every pull request, whatever it c
 
 "PR closes its tickets" is skipped for pull requests opened by bots (Renovate and the release PR), and "Docs freshness" for the release PR. "MLS crate tests" and "MLS library for Android" are skipped unless the encryption library's files change.
 
-The macOS jobs are not required. GitHub's macOS runners are often short, so the nightly full simulator run on `main` is what catches a simulator failure. Fix one that ran and failed before merging.
+The macOS jobs and the Android emulator jobs are not required. GitHub's macOS runners are often short, so the nightly full simulator run on `main` is what catches a simulator failure. Fix one that ran and failed before merging.
 
 Playwright boundaries always starts, then decides by the changed paths whether to run the specs; when it does not, it skips them and passes.
 
@@ -91,6 +95,7 @@ No required check is in this list. A pull request does not wait on these, but fi
 | Job | Runs for a change to |
 | --- | --- |
 | iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow |
+| Android emulator jobs on Linux (`mobile.yml`) | `mobile/` or the workflow |
 | Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow |
 | ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
 
@@ -108,6 +113,45 @@ A pull request that changes only web files (`app/`, `components/`, `lib/`) or `d
 The rule is `mobile/scripts/paths-changed.sh`, and `mobile/scripts/paths-changed.test.sh` checks it against the paths each workflow names. Which simulator flows a change to `mobile/` runs is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "Which flows run when".
 
 The simulator smoke test is not a required check, but fix a failure before the pull request merges.
+
+## The Android emulator jobs
+
+"Mobile Android emulator flows" runs the phone app's flows on a Pixel 8 emulator, on a Linux runner. It takes no macOS runner. Its one result on a pull request is "Mobile Android emulator smoke test".
+
+It runs:
+
+- On a pull request that changes a file under `mobile/` or `.github/workflows/mobile.yml`, on every push: the flow groups the changed paths call for, the same ones the iPhone smoke test runs, in one job or three.
+- Nightly on `main`, with the full simulator run, and when the Mobile workflow is started by hand: every flow group, in three jobs.
+
+It never runs for the `ios-screenshots` label, for a push to `main`, or before a TestFlight build, and a TestFlight build never waits on it. For a pull request that changes no phone app path, no emulator starts and "Mobile Android emulator smoke test" is skipped.
+
+"Mobile Android emulator smoke test" is not a required check: a pull request can merge while it is red. Fix a failure that ran and failed before merging. A failed Android job is not filed on the simulator run issue; read it on the run page.
+
+The maintainer decides when it becomes a required check, and makes it one in the branch protection of `main`. It can become required when all of these hold:
+
+- It has passed on every run on `main` for 7 days in a row.
+- Those days hold at least 7 runs, one for each night.
+- No run passed only after a rerun.
+
+Some steps and some flow groups do not run on Android yet. `mobile/.maestro/android-holds.txt` lists each one with its reason, and the job prints the list at the start of its log. How the job chooses and runs flows is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "The Android emulator job".
+
+### The local phone checks
+
+On a Mac, `npm run ios:check` and `npm run android:check`, run in `mobile/`, make a pull request's smoke test before a push: the first on an iPhone simulator, the second on a Pixel 8 emulator. Each takes group names, `all`, or no name for the groups the branch's changes call for.
+
+One phone check runs at a time on a Mac, counted across every worktree. A check that finds another running prints one of these and stops:
+
+- "Another phone check is running. Wait for it to finish, or set how long to wait in line."
+- "Another phone check is still running after N minutes. Run this again when it finishes."
+
+Each check has a setting for how many seconds to wait in line, where 0 means do not wait:
+
+| Check | Setting | When unset |
+| --- | --- | --- |
+| `npm run ios:check` | `IOS_CHECK_WAIT` | 0: it stops at once |
+| `npm run android:check` | `ANDROID_CHECK_WAIT` | 3600: it waits up to 60 minutes |
+
+What each check needs is in `mobile/README.md`, under "Check it on the Simulator before pushing" and "Check it on the Android emulator before pushing".
 
 ## Held-back versions and their watchers
 

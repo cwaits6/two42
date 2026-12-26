@@ -77,14 +77,12 @@ appId: app.two42.mobile
     when:
       true: ${ROLE != 'leader'}
     commands:
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "serving-team-b0000000-0000-0000-0000-000000000001"
           timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "group-supper-club"
@@ -133,7 +131,7 @@ appId: app.two42.mobile
           id: "about-hosting-more"
       - waitForAnimationToEnd
       - takeScreenshot: ${SHOT}-5b-about-hosting-open
-      - tapOn: "Cancel"
+      - runFlow: steps/cancel-form.yaml
       - extendedWaitUntil:
           visible:
             id: "supper-sign-up"
@@ -173,7 +171,7 @@ appId: app.two42.mobile
           visible: "Choose the new date and time."
           timeout: 30000
       - takeScreenshot: ${SHOT}-8-move-date
-      - tapOn: "Cancel"
+      - runFlow: steps/cancel-form.yaml
 - runFlow:
     when:
       true: ${ROLE == 'admin'}

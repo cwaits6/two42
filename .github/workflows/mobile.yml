@@ -10,7 +10,8 @@ name: Mobile
 # the release version mobile/app.config.test.ts compares the app's with. On a
 # push to main it starts only for the paths below. The macOS job starts only
 # for a change to APP_PATHS in the app-changes job, on a pull request and on a
-# push to main alike.
+# push to main alike. The Android emulator job, on Linux, starts for the same
+# changes on a pull request, and never on a push to main.
 on:
   pull_request:
     branches: [main]
@@ -32,6 +33,10 @@ on:
   # largest-text repeats run nightly on main, on request, and before each
   # TestFlight build (called from mobile-testflight.yml), split across five
   # simulator jobs.
+  # The Android emulator runs the same flows a pull request's simulator check
+  # runs, in one job or three, and every flow group nightly and on request, in
+  # three. The ios-screenshots label, a push to main and a TestFlight build
+  # start none.
   # The second schedule runs only the watch job. GitHub starts this
   # repository's scheduled runs 7 to 20 hours late, so the watch runs often
   # and starts the night's full run itself once the night has begun (06:00
@@ -116,6 +121,19 @@ jobs:
       # The check that stops a simulator run whose JavaScript was not replaced.
       - name: Simulator bundle swap check
         run: scripts/ios-swap-bundle.test.sh
+
+      # Which flows the Android emulator runs, and what its list of skipped
+      # steps and held groups may hold; needs no emulator.
+      - name: Android flow selection
+        run: .maestro/run-android.test.sh
+
+      # The check that stops an emulator run whose JavaScript was not replaced.
+      - name: Android bundle swap check
+        run: scripts/android-swap-bundle.test.sh
+
+      # The one turn the two local phone checks share.
+      - name: Local phone check turn
+        run: scripts/phone-check-turn.test.sh
 
       # The full run's failure report, the watch, the TestFlight gate and the
       # retry of Mac jobs that never got a runner.
@@ -587,6 +605,232 @@ jobs:
           RESULT: ${{ needs.simulator.result }}
         run: |
           echo "simulator jobs: $RESULT"
+          [ "$RESULT" = success ]
+
+  # The same flows on an Android emulator, on Linux: a Pixel 8 (1080 x 2400 at
+  # 420 dpi) that mobile/.maestro/run-android.sh makes and deletes, running
+  # the demo APK. Advisory: nothing waits on it.
+  # - A pull request that changes the app, on every push: the flow groups the
+  #   changed paths call for, by the same table as the simulator job, each as
+  #   its pull request runs, once, at the default text size in light mode, in
+  #   one job or in the three parts app-changes counted. The android-result
+  #   job below is the one result for the pull request.
+  # - Nightly with the full simulator run, and on request: every flow group,
+  #   each as its pull request runs, in three parts.
+  # Never for the ios-screenshots label, a push to main, or a run called from
+  # TestFlight, which github.workflow tells from this workflow's own.
+  # mobile/.maestro/android-holds.txt lists the steps and groups Android
+  # leaves out; the flows step prints it first.
+  # Each job restores the APK saved for this native code and replaces only
+  # its JavaScript; with none saved it builds the APK with Gradle. The nightly
+  # run on main saves what pull requests restore, since no push to main builds
+  # one. A pull request with new native code builds in each of its jobs.
+  # A Gradle build with nothing restored takes about half an hour, the
+  # emulator's first boot a few minutes, and each flow may run 15 minutes
+  # twice; the limit is the simulator job's for a pull request.
+  android:
+    name: ${{ matrix.part != 0 && format('Mobile Android emulator flows, part {0} of 3', matrix.part) || 'Mobile Android emulator flows' }}
+    needs: [app-changes, nightly-due]
+    if: >-
+      !cancelled() && github.workflow == 'Mobile' &&
+      github.event.schedule != '41 */4 * * *' && !inputs.watch &&
+      (github.event.schedule != '17 6 * * *' || needs.nightly-due.outputs.due == 'true') && (
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+      needs.app-changes.outputs.app == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # 0 is one job with no part. A pull request's parts come from
+        # app-changes, as the simulator job's do; every other run has three,
+        # whose 3 is also in PART and in the name.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && needs.app-changes.outputs.parts || '[1, 2, 3]') }}
+    env:
+      PART: ${{ matrix.part != 0 && format('--shard {0}/3', matrix.part) || '' }}
+      # The simulator job's values: the same demo data, and no database.
+      EXPO_PUBLIC_DEMO_MODE: "1"
+      EXPO_PUBLIC_NO_KEYCHAIN: "1"
+      EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      EXPO_PUBLIC_API_URL: https://two42.io
+      # Part of the saved APK's cache key. Keep in step with recipe in
+      # mobile/scripts/android-demo-app.sh, which says when to raise it.
+      ANDROID_APP_RECIPE: "1"
+      # Keep in step with the simulator job and the two local checks.
+      MAESTRO_VERSION: cli-2.13.0
+      MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+    steps:
+      # The whole history, so the pull request's changed paths can be listed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      # The runner's own JDK 17, for Gradle, apksigner and Maestro alike.
+      - name: Use JDK 17
+        run: |
+          [ -x "$JAVA_HOME_17_X64/bin/java" ]
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >>"$GITHUB_ENV"
+
+      - run: npm ci
+
+      # run-devices.sh runs every flow when the changed list is missing or
+      # empty; without the added list it treats no file as new.
+      - name: List the paths the pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths"; then
+            cat "$RUNNER_TEMP/changed-paths"
+          else
+            rm -f "$RUNNER_TEMP/changed-paths"
+          fi
+          if ! git diff --name-only --no-renames --diff-filter=A "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/added-paths"; then
+            rm -f "$RUNNER_TEMP/added-paths"
+          fi
+
+      # Expo's hash of everything that shapes the native Android app, taken
+      # before the Android project is generated.
+      - name: Fingerprint the native code
+        id: fingerprint
+        run: |
+          hash=$(node_modules/.bin/fingerprint fingerprint:generate --platform android | jq -er .hash)
+          echo "native fingerprint: $hash"
+          echo "hash=$hash" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the APK built from this native code
+        id: apk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/android-app
+          key: android-app-${{ env.ANDROID_APP_RECIPE }}-${{ steps.fingerprint.outputs.hash }}
+
+      - name: Restore the Gradle caches
+        id: gradle
+        if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts') }}
+          restore-keys: gradle-
+
+      # Swaps this change's JavaScript into the restored APK, or builds one
+      # (scripts/android-demo-app.sh). $RUNNER_TEMP/android/built exists when
+      # Gradle ran.
+      - name: Make the demo APK
+        id: app
+        run: |
+          scripts/android-demo-app.sh "$RUNNER_TEMP/android-app" "$RUNNER_TEMP/android"
+          echo "Build path: $(cat "$RUNNER_TEMP/android/build-path.txt")" >>"$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/android/built" ]; then built=true; else built=false; fi
+          echo "built=$built" >>"$GITHUB_OUTPUT"
+
+      # Saved before the flows run, so a failed flow still leaves the caches
+      # warm. Each key is saved once; when parts that all built race to save
+      # one, the first wins and the others only warn.
+      - name: Save the Gradle caches
+        if: steps.app.outputs.built == 'true' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
+
+      - name: Save the APK
+        if: steps.app.outputs.built == 'true' && steps.apk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/android-app
+          key: ${{ steps.apk.outputs.cache-primary-key }}
+
+      # A hosted Linux runner has KVM, closed to the runner's user until this
+      # rule opens it; without it the emulator cannot start.
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # sdkmanager checks each package against the SHA in Google's repository
+      # manifest. run-android.sh --image names the one system image.
+      - name: Install the emulator and its system image
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install emulator platform-tools "$(.maestro/run-android.sh --image)" >/dev/null
+          "$sdkmanager" --list_installed
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
+      # run-android.sh prints the list of skipped steps and held groups first,
+      # stops a flow after 15 minutes, and tries a failed flow once more,
+      # naming it in the log and devices.txt.
+      - name: Run the emulator flows
+        env:
+          EVENT: ${{ github.event_name }}
+          # The lists the step above made, as the simulator job passes them.
+          CHANGED: ${{ runner.temp }}/changed-paths
+          ADDED: ${{ runner.temp }}/added-paths
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            # shellcheck disable=SC2086 # PART is empty or flags
+            .maestro/run-android.sh --changed "$CHANGED" --added "$ADDED" $PART \
+              "$RUNNER_TEMP/android/app-release.apk" "$RUNNER_TEMP/android-screens"
+          else
+            # shellcheck disable=SC2086
+            .maestro/run-android.sh --groups all $PART \
+              "$RUNNER_TEMP/android/app-release.apk" "$RUNNER_TEMP/android-screens"
+          fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android-screenshots${{ matrix.part != 0 && format('-{0}', matrix.part) || '' }}
+          path: ${{ runner.temp }}/android-screens
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The one result for a pull request's Android emulator check, whether it ran
+  # as one job or three: it fails unless every one passed. Skipped when no
+  # emulator job ran. Not a required check; the workflow starts on every pull
+  # request with no path filter, so it can become one without a change here.
+  android-result:
+    name: Mobile Android emulator smoke test
+    needs: [app-changes, android]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.android.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Report whether every emulator job passed
+        env:
+          RESULT: ${{ needs.android.result }}
+        run: |
+          echo "emulator jobs: $RESULT"
           [ "$RESULT" = success ]
 
   # A full run that fails, times out or is cancelled is reported, not

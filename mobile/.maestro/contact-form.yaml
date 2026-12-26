@@ -24,8 +24,7 @@ appId: app.two42.mobile
     file: contact-form-save.yaml
     env:
       SHOT: ${SHOT}-1-new-contact-birthday-no-year
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element: "Edit"
     direction: UP

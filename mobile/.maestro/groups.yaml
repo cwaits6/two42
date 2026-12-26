@@ -79,8 +79,7 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 10
       - takeScreenshot: ${SHOT}-6-about-saved
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "profile-button"
@@ -154,18 +153,13 @@ appId: app.two42.mobile
           visible: "Waiting for approval: Sample group"
           timeout: 30000
 - takeScreenshot: ${SHOT}-10-after-form
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000
-- tapOn: "Done"
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 10000
-- tapOn:
-    id: "group-chip"
+- runFlow: steps/close-sheet.yaml
+- runFlow: steps/wait-for-tab.yaml
+- runFlow: steps/open-switcher.yaml
 - extendedWaitUntil:
     visible: "Switch group"
     timeout: 30000

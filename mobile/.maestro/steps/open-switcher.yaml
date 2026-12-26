@@ -1,0 +1,27 @@
+# Opens Switch group from a tab's first screen: the group chip in the iPhone's
+# top bar, and on Android the menu button, then the switcher at the top of the
+# drawer.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "group-chip"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "menu-button"
+          timeout: 30000
+      - tapOn:
+          id: "menu-button"
+      - extendedWaitUntil:
+          visible:
+            id: "drawer-switch-group"
+          timeout: 30000
+      - tapOn:
+          id: "drawer-switch-group"

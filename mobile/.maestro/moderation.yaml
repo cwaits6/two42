@@ -150,8 +150,7 @@ appId: app.two42.mobile
     notVisible:
       id: "person-blocked"
     timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element:
       id: "directory-scope"
