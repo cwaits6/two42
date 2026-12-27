@@ -7,6 +7,11 @@ const card = (name: string, extra: Partial<NameCard> = {}): NameCard => ({ name,
 const cards = (count: number) => Array.from({ length: count }, (_, i) => card(`Person ${i + 1}`));
 const count = (html: string, part: string) => html.split(part).length - 1;
 const sheets = (body: string) => body.split("<section").slice(1);
+/** Each line of a kind as [x1, y1, x2, y2], in percent of the grid. */
+const linesOf = (sheet: string, name: string) =>
+  [...sheet.matchAll(new RegExp(`<line class="${name}" x1="([\\d.]+)%" y1="([\\d.]+)%" x2="([\\d.]+)%" y2="([\\d.]+)%"/>`, "g"))].map(
+    (match) => match.slice(1).map(Number),
+  );
 
 describe("nameCardsHtml", () => {
   it("folds eight cards to a sheet, with cut lines between and around them and a fold line on each", () => {
@@ -15,6 +20,24 @@ describe("nameCardsHtml", () => {
     expect(count(sheet, 'class="nc-card"')).toBe(8);
     expect(count(sheet, 'class="nc-cut"')).toBe(3 + 5);
     expect(count(sheet, 'class="nc-fold-line"')).toBe(8);
+  });
+
+  it("runs the cut lines along the cards' edges, the full length of the sheet", () => {
+    const [folded] = sheets(nameCardsHtml(cards(8), { style: "fold", photos: {} }).body);
+    const [front] = sheets(nameCardsHtml(cards(8), { style: "both-sides", photos: {} }).body);
+    for (const sheet of [folded, front]) {
+      expect(linesOf(sheet, "nc-cut")).toEqual([
+        ...[0, 50, 100].map((x) => [x, 0, x, 100]),
+        ...[0, 25, 50, 75, 100].map((y) => [0, y, 100, y]),
+      ]);
+    }
+  });
+
+  it("runs each fold line down the middle of its own card", () => {
+    const [full, last] = sheets(nameCardsHtml(cards(10), { style: "fold", photos: {} }).body);
+    const row = (top: number) => [25, 75].map((x) => [x, top, x, top + 25]);
+    expect(linesOf(full, "nc-fold-line")).toEqual([0, 25, 50, 75].flatMap(row));
+    expect(linesOf(last, "nc-fold-line")).toEqual(row(0));
   });
 
   it("draws the fold line in shorter dashes than the cut lines", () => {
