@@ -76,6 +76,7 @@ import { deleteOwnAccount, deletionReview, exportOwnData, noticeChoices, saveNot
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { createSupabaseAttendeeList } from "./attendeeList";
 import { contactList } from "./contactList";
+import { nameCards } from "./nameCards";
 import { groupContactsFile } from "./groupContacts";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import {
@@ -956,6 +957,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     searchMembersToAdd: (query) => searchMembersToAdd(client, query),
     groupContactsFile: (groupId) => groupContactsFile(client, groupId),
     contactList: (_viewer, groupId, groupIds, withPhotos) => contactList(client, groupId, groupIds, withPhotos),
+    nameCards: (_viewer, groupId, groupIds) => nameCards(client, groupId, groupIds),
     addMemberToHousehold: (profileId, relationship) => addMemberToHousehold(client, profileId, relationship),
     addHouseholdPerson: (householdId, person) => addHouseholdPerson(client, householdId, person),
     removeHouseholdPerson: (viewer, householdId, personId, firstName) =>
