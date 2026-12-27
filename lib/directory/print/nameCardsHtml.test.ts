@@ -74,6 +74,18 @@ describe("nameCardsHtml", () => {
     expect(rule(".nc-lines line")).toContain(" stroke: black; stroke-width: 1;");
   });
 
+  it("lays the lines over the cards, and starts each sheet on its own page with no blank one after the last", () => {
+    const { css } = nameCardsHtml(cards(1), { style: "fold", photos: {} });
+    const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector} {`)) ?? "";
+    expect(rule(".nc-grid")).toContain(" position: relative;");
+    expect(rule(".nc-lines")).toContain(" position: absolute; left: 0; top: 0;");
+    // The row heights leave room for this margin and no wider one.
+    expect(rule("@page")).toContain(` margin: ${CARD_LAYOUT.margin}pt;`);
+    expect(rule(".nc-sheet")).toContain(` padding: ${CARD_LAYOUT.sheetPad}pt;`);
+    expect(rule(".nc-sheet")).toContain(" break-after: page;");
+    expect(rule(".nc-sheet:last-child")).toContain(" break-after: auto;");
+  });
+
   it("puts each sheet in its style, which its sizes hang on", () => {
     const styles = (style: "fold" | "both-sides") =>
       sheets(nameCardsHtml(cards(1), { style, photos: {} }).body).map((s) => /class="([^"]*)"/.exec(s)?.[1]);
