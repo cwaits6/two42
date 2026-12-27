@@ -3243,6 +3243,35 @@ Blocking adds `viewer_blocked(_author, _viewer)`, which is security invoker:
 Proof: `supabase/tests/content_reports_suite.sql` and
 `supabase/tests/blocked_content_suite.sql`.
 
+## Household people count — a definer-function bypass surface
+
+`supabase/migrations/20270101110000_household_people_counts.sql`. The printed
+contact list shows a household's photo only when everyone in the household is
+on the list. The rows a member can read leave out a person who is hidden from
+the directory, pending or outside the member's groups, so the route cannot
+tell from them whether someone is missing.
+
+**`household_people_counts(_family_ids uuid[])`** returns one row for each
+given household the caller can read: its id and how many `profiles` rows it
+has, whatever their role, hide setting or groups. `SECURITY DEFINER` because
+it counts profiles the caller's own reads leave out.
+
+- **Org.** Resolved from `app_request_org_id()` only. The parameter only
+  narrows: a household of another church, or one the caller cannot read,
+  answers no row, the same as an id that does not exist.
+- **Who it answers.** A household passes the `family_units` read policy's own
+  test, `household_visible()` with the same arguments, so the function
+  answers for no household the caller could not already select. A pending
+  caller and an anonymous one get nothing.
+- **What it returns.** An id the caller sent and a number. Never a name, a
+  profile id, or which kind of person makes up the difference.
+- **What it writes.** Nothing; it is `stable`.
+- **Grants.** `revoke execute … from public, anon`; `grant execute … to
+  authenticated`. `set search_path = ''`, every name schema-qualified.
+- **Caller.** `app/api/groups/[groupId]/contact-list/route.ts`, on the
+  request client, for the households with a photo among the list's people.
+- **Proof.** `supabase/tests/household_people_counts_suite.sql`.
+
 ## App routes and pages (39 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |

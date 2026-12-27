@@ -19,6 +19,7 @@ export default function TabStack() {
       <Stack.Screen name="add-member" options={{ presentation: "modal" }} />
       <Stack.Screen name="add-without-account" options={{ presentation: "modal" }} />
       <Stack.Screen name="edit-member/[personId]" options={{ presentation: "modal" }} />
+      <Stack.Screen name="print" options={{ presentation: "modal" }} />
     </Stack>
   );
 }

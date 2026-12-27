@@ -11952,6 +11952,33 @@ COMMENT ON FUNCTION "public"."hidden_group_people"() IS 'The name and photo of e
 
 
 
+CREATE OR REPLACE FUNCTION "public"."household_people_counts"("_family_ids" "uuid"[]) RETURNS TABLE("family_id" "uuid", "people" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select f.id,
+    (select count(*)::integer from public.profiles p
+      where p.family_id = f.id and p.org_id = f.org_id)
+  from public.family_units f
+  where f.id = any (_family_ids)
+    and f.org_id = public.app_request_org_id()
+    and public.household_visible(
+          f.id,
+          public.is_admin(),
+          public.is_member(),
+          public.current_family_id(),
+          public.org_directory_visible(),
+          public.unlisted_household_ids());
+$$;
+
+
+ALTER FUNCTION "public"."household_people_counts"("_family_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."household_people_counts"("_family_ids" "uuid"[]) IS 'How many people with a profile each of the given households has, whatever their role, hide setting or groups: only a number, never a name or an id the caller did not send. Answers only for a household the caller can already read, by the family_units policy''s own test. Org resolved from auth.uid() only; the parameter only narrows.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."household_visible"("_family_id" "uuid", "_is_admin" boolean, "_is_member" boolean, "_own_family_id" "uuid", "_directory_open" boolean, "_hidden_family_ids" "uuid"[]) RETURNS boolean
     LANGUAGE "sql" STABLE
     AS $$
@@ -34421,6 +34448,12 @@ GRANT ALL ON FUNCTION "public"."has_reported_photo"("_r" "public"."content_repor
 REVOKE ALL ON FUNCTION "public"."hidden_group_people"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."hidden_group_people"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."hidden_group_people"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."household_people_counts"("_family_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."household_people_counts"("_family_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."household_people_counts"("_family_ids" "uuid"[]) TO "service_role";
 
 
 

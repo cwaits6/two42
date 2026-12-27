@@ -216,6 +216,7 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 - Short settings-style lists use `RowGroup` and `Row`.
 - Search is the header's search bar (`headerSearchBarOptions`), never a text field in the page: Directory, Prayer, Lessons and church admin Members.
 - The Directory's search bar shows on Members and Households only, and one typed query applies to whichever of the two is showing. Under the view switcher, Members has a segmented control for **All**, **Male** and **Female** with counts, and a **Filter** button when one group is shown and it has teams or labels. Filter opens a sheet sized to its content with **Teams** and **Labels** as rows that check, **Clear filters** and **Done**; the button reads "2 selected" while a filter is on.
+- The Directory's **…** (More) button is a native menu with **Save everyone to my contacts** and, in the iPhone app only, **Print**. **Print** opens a modal with **Done**: **What to print**, **Groups** and **Photos** as rows that check, one **Print** button, and its messages on the page, never in an alert. It makes `Contact list.pdf` with `expo-print` as a temporary file, hands it to the system share sheet, and removes the file when the sheet closes.
 
 **Controls**
 - On or off is a switch. Two to four views of one list are a segmented control. Dates and times use the native date picker.

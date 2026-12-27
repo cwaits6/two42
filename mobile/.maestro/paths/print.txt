@@ -1,0 +1,6 @@
+# The directory flow opens the print screen from the More menu.
+directory|mobile/src/screens/print/*
+directory|mobile/src/data/contactList*
+directory|mobile/src/shared/contactList*
+directory|mobile/src/shared/printFlow*
+directory|mobile/src/ui/shareTempFile*

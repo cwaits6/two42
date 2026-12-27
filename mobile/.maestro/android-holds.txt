@@ -2,3 +2,4 @@
 # explains the lines and prints them on every run.
 
 skip|events.yaml|address-suggestions|The event form suggests addresses on the iPhone only; Android's Location is a plain field, where the flow types the address.
+skip|directory.yaml|print|Print is on the iPhone only: it makes its PDF with a module only the iPhone app has.

@@ -79,6 +79,14 @@ async function openNotice() {
 }
 
 describe("SaveEveryoneMenu", () => {
+  it("offers Print after Save everyone, as a link to the group's print screen", async () => {
+    await act(async () => button("More").click());
+    const items = Array.from(document.querySelectorAll("[role=menuitem]"));
+    expect(items.map((el) => el.textContent)).toEqual(["Save everyone to my contacts", "Print"]);
+    expect(items[1].getAttribute("href")).toBe(`/g/${GROUP}/print`);
+    expect(requests).toEqual([]);
+  });
+
   it("shows the duplicate notice before any file is made", async () => {
     await openNotice();
     expect(document.body.textContent).toContain(DUPLICATE_NOTICE);
