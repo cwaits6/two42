@@ -76,11 +76,15 @@ appId: app.two42.mobile
           timeout: 30000
       - scrollUntilVisible:
           element:
-            id: "cover-description"
+            id: "cover-pick"
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      # The scroll can stop with the button under the header, where a tap misses it.
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 60%"
       - assertVisible:
           id: "cover-description"
           text: "A red canoe on a lake with hills behind it"
@@ -133,6 +137,10 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      # The scroll can stop with the button under the header, where a tap misses it.
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 60%"
       - tapOn: "Remove cover photo"
       - extendedWaitUntil:
           visible: "Add cover photo"
