@@ -377,8 +377,12 @@ describe("PrintScreen", () => {
         expect(document.querySelector(".print-root img")).not.toBeNull();
         expect(message()).toBe("Making the contact list…");
 
-        await act(async () => window.dispatchEvent(new Event("afterprint")));
-        await act(async () => drawn());
+        // In one act, so the drawing ends before React has cleaned up the dropped print.
+        await act(async () => {
+          window.dispatchEvent(new Event("afterprint"));
+          drawn();
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        });
         await settle();
         expect(message()).toBe("");
         expect(printButton().disabled).toBe(false);

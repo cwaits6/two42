@@ -139,12 +139,13 @@ export function PrintScreen({ groupId, groups }: { groupId: string; groups: { id
   useEffect(() => {
     if (!printing) return;
     // The person can also print from the keyboard before the dialog opens here, so closing it ends the wait too.
+    let dropped = false;
     const drop = () => {
+      dropped = true;
       setPrinting(null);
       setStatus("idle");
     };
     window.addEventListener("afterprint", drop);
-    let dropped = false;
     const frame = requestAnimationFrame(async () => {
       await photosDrawn();
       if (dropped) return;
