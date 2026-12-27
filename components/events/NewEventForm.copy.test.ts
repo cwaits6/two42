@@ -441,6 +441,32 @@ describe("NewEventForm for a copy", () => {
     expect(named("event_item_add")).toHaveLength(2);
   });
 
+  it("gives questions and choices new ids in each form opened from the same page, and keeps them for a retry", async () => {
+    const copy = copyOf();
+    const savedIds = () =>
+      named("event_add_and_tell").map((args) =>
+        (args._questions as { id: string; choices: { id: string }[] }[]).flatMap((q) => [q.id, ...q.choices.map((c) => c.id)]),
+      );
+    failures = { event_add_and_tell: { code: "" } };
+    const first = await mount(copy);
+    // The server draws the form too, so an id made here must not be in it.
+    expect(first.input("q9").value).toBe("Meal");
+    expect(first.input("c9").value).toBe("Fish");
+    await first.type("start_time", "2027-01-08");
+    await first.submit();
+    failures = {};
+    await first.submit();
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+    const second = await mount(copy);
+    await second.type("start_time", "2027-01-15");
+    await second.submit();
+    const [failed, retried, again] = savedIds();
+    expect(failed).toHaveLength(3);
+    expect(retried).toEqual(failed);
+    expect(new Set([...failed, ...again, "q9", "c9", "c8"]).size).toBe(9);
+  });
+
   it("takes no second save until the items and the photo are stored", async () => {
     let release = () => {};
     itemHeld = new Promise((done) => (release = done));

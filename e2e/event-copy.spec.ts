@@ -247,6 +247,22 @@ test.describe("the person who made a past event, at 1280", () => {
     expect(stored(SUPPER)).toBe(before);
   });
 
+  test("copies it again after the browser's Back", async ({ page }) => {
+    await openCopy(page, SUPPER);
+    const ids: string[] = [];
+    for (const days of [27, 28]) {
+      await time(page, "Start time").getByLabel("Date").fill(day(days));
+      ids.push(await saved(page));
+      await expect(page.getByRole("heading", { name: "Autumn supper", level: 1 })).toBeVisible();
+      await page.goBack();
+      await expect(time(page, "Start time").getByLabel("Date")).toHaveValue("");
+    }
+    expect(ids[1]).not.toBe(ids[0]);
+    for (const id of ids) {
+      expect(sql(`select prompt from public.event_questions where event_id = '${id}'`)).toBe("Which soup?");
+    }
+  });
+
   test("makes nothing by leaving the form", async ({ page }) => {
     const held = count("Autumn supper");
     await openCopy(page, SUPPER);

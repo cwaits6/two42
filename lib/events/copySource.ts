@@ -27,6 +27,7 @@ export interface EventCopySource {
   showAsHost: boolean;
   membersAddItems: boolean;
   coHosts: CoHost[];
+  /** With the first event's ids, which the form replaces when it saves. */
   questions: EventQuestion[];
   items: CopiedItem[];
   /** `src` is a signed link to the first event's file, whose bytes the form then holds. */
@@ -101,7 +102,7 @@ export async function getEventCopy(
     showAsHost: root.created_by === viewer.id ? root.show_maker_as_host : true,
     membersAddItems: root.members_add_items,
     coHosts: copiedCoHosts(hosts, viewer.id),
-    questions: questionsFrom(asks.data as QuestionRow[]).map(withNewIds),
+    questions: questionsFrom(asks.data as QuestionRow[]),
     items: list.items.map(({ id, name, needed, is_every_date }) => ({ id, name, needed, everyDate: is_every_date })),
     cover: stored && src ? { src, shape: stored.shape, description: stored.description } : null,
     contactChoices,
@@ -109,13 +110,6 @@ export async function getEventCopy(
     settings,
   };
 }
-
-/** The save refuses a question id another event holds. Made on the server, so the form's first render matches. */
-const withNewIds = (question: EventQuestion): EventQuestion => ({
-  ...question,
-  id: crypto.randomUUID(),
-  choices: question.choices.map((choice) => ({ ...choice, id: crypto.randomUUID() })),
-});
 
 /** The date of a repeating event the page showed, as that page finds it. */
 async function seriesDate(

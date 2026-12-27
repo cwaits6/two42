@@ -182,13 +182,10 @@ describe("getEventCopy", () => {
     expect(itemsAsked).toHaveBeenCalledWith(ID, "2026-06-05");
   });
 
-  it("gives the questions and their choices new ids and keeps the rest", async () => {
-    const [question] = (await opened()).questions;
-    expect(question).toMatchObject({ kind: "choice", prompt: "Meal" });
-    expect(question.choices.map((c) => c.label)).toEqual(["Fish", "Soup"]);
-    const ids = [question.id, ...question.choices.map((c) => c.id)];
-    expect(new Set(ids).size).toBe(3);
-    for (const id of ids) expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  it("hands over the questions and their choices as they are, for the form to give new ids", async () => {
+    expect((await opened()).questions).toEqual([
+      { id: "q1", kind: "choice", prompt: "Meal", is_required: true, choices: [{ id: "c1", label: "Fish" }, { id: "c2", label: "Soup" }] },
+    ]);
   });
 
   it("reads no answer, sign-up or message", async () => {

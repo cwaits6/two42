@@ -157,6 +157,15 @@ function startingCover(copy: NewEventFormProps["copy"]): CoverDraft<File> {
   return { photo: { picked: copy.photo, shape: copy.cover.shape }, description: copy.cover.description ?? "" };
 }
 
+/** A new id for each copied question and choice, by the one it has on the first event. */
+const newIdsFor = (questions: EventQuestion[]) =>
+  new Map(questions.flatMap((q) => [q, ...q.choices]).map(({ id }) => [id, crypto.randomUUID() as string]));
+
+const withNewIds = (questions: EventQuestion[], ids: Map<string, string>): EventQuestion[] => {
+  const renew = <T extends { id: string }>(row: T): T => ({ ...row, id: ids.get(row.id) ?? row.id });
+  return questions.map((q) => ({ ...renew(q), choices: q.choices.map(renew) }));
+};
+
 /** The four columns of a new event. The contact is left out when the choices couldn't be read. */
 function newEventGettingThere(draft: typeof NO_GETTING_THERE_DRAFT, choices: ContactPerson[] | null) {
   const { contact_profile_id, ...texts } = valuesOf(draft, choices, null);
@@ -186,6 +195,9 @@ export function NewEventForm({
   const [headCounts, setHeadCounts] = useState(() => (from ? headCountSettings(from) : NO_HEAD_COUNT_SETTINGS));
   const [spots, setSpots] = useState(() => ({ ...NO_SPOT_DRAFT, limit: String(from?.spot_limit ?? "") }));
   const [questions, setQuestions] = useState<EventQuestion[]>(copy?.questions ?? []);
+  // The save refuses an id another event holds. Made for each form, since the browser's Back opens a new form on
+  // the same page data, and left out of what is drawn, since the server draws the form too.
+  const [copiedIds] = useState(() => newIdsFor(copy?.questions ?? []));
   const [asksFoodNeeds, setAsksFoodNeeds] = useState(from?.ask_food_needs ?? false);
   const [emptyQuestions, setEmptyQuestions] = useState<Record<string, string>>({});
   const [isRecurring, setIsRecurring] = useState(!!from?.recurrence_frequency);
@@ -362,7 +374,7 @@ export function NewEventForm({
       reminder_days_before: reminderDays,
       ...sharingColumns(ownSharing),
     };
-    const { _questions } = questionArgs(isRsvpEnabled ? questions : [], []);
+    const { _questions } = questionArgs(isRsvpEnabled ? withNewIds(questions, copiedIds) : [], []);
     // The start can have passed since the form last drew; the server refuses it as well.
     const startsLater = isStillToStart(event.start_time);
     const { error } = await supabase.rpc("event_add_and_tell", {
