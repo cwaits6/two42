@@ -216,10 +216,19 @@ export function EditEventForm({
   const [cover, setCover] = useState(() => coverDraftOf<File>(loadedCover));
   // A failed save may still have landed, so the next one sends the words even if they look unchanged.
   const [unsureCover, setUnsureCover] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
   if (event !== readCover) {
     setReadCover(event);
     const stored = coverOf(event);
-    if (coverChange(cover, loadedCover).kind === "none") setCover(coverDraftOf<File>(stored));
+    if (cover.photo === "stored" && stored?.url !== loadedCover?.url) {
+      // The words on the form are about a photo another host has changed or removed, so the form shows the event's present one.
+      setCover(coverDraftOf<File>(stored));
+      setUnsureCover(false);
+      // An open question holds the save it was asked about, words included.
+      setIsAsking(false);
+    } else if (coverChange(cover, loadedCover).kind === "none") {
+      setCover(coverDraftOf<File>(stored));
+    }
     setLoadedCover(stored);
   }
   const [startTime, setStartTime] = useState(loaded.start);
@@ -276,7 +285,6 @@ export function EditEventForm({
   const [loading, setLoading] = useState(false);
   /** The save the host is asked about; it stays while the question closes. */
   const [asking, setAsking] = useState<{ save: Save; requestId: string } | null>(null);
-  const [isAsking, setIsAsking] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>("all");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);

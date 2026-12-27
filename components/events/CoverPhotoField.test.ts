@@ -122,6 +122,14 @@ describe("CoverPhotoField", () => {
     expect(document.activeElement).toBe(button("Add cover photo"));
   });
 
+  it("reads the description for the preview, and skips a preview without one", async () => {
+    await mount({ photo: "stored", description: " An oak " }, { src: "signed", shape: "card" });
+    expect(container.querySelector("img")!.getAttribute("alt")).toBe("An oak");
+    await act(async () => root.unmount());
+    await mount({ photo: "stored", description: "" }, { src: "signed", shape: "card" });
+    expect(container.querySelector("img")!.getAttribute("alt")).toBe("");
+  });
+
   it("changes nothing when the crop step is cancelled", async () => {
     await mount({ photo: "stored", description: "An oak" }, { src: "signed", shape: "card" });
     await pick();

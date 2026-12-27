@@ -347,6 +347,23 @@ describe("the events coming up", () => {
     expect(outside).toMatch(/^start_time\.lt\.[^,]+,start_time\.gt\.[^,]+$/);
     expect(which).toContain("series_occurrence_date.gte.");
   });
+
+  it("give a date saved on its own its event's cover photo, whether that event is listed or read apart", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+    const cover = { cover_photo_url: "u", cover_photo_shape: "card", cover_photo_description: "An invitation" };
+    const none = { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null };
+    const root = { ...event, ...cover, start_time: at(1), end_time: null } as Event;
+    const moved = { ...event, ...none, id: "x1", series_id: "e1", series_occurrence_date: at(4), start_time: at(5), end_time: null } as Event;
+    const listed = async (...events: Result[]) => createSupabaseBackend(recordingClient({ events }).client).upcomingEvents(viewer, "g1");
+
+    const together = await listed(ok([root, moved]), ok([]));
+    expect(together.map((e) => e.id)).toEqual(["e1", "x1"]);
+    expect(together[1]).toMatchObject(cover);
+    const apart = await listed(ok([moved]), ok([]), ok([{ id: "e1", ...cover }]));
+    expect(apart.map((e) => e.id)).toEqual(["x1"]);
+    expect(apart[0]).toMatchObject(cover);
+  });
 });
 
 /** A row read without these passes for an event that is on, and no type says so. */

@@ -11,6 +11,9 @@ export async function drawCrop(img: HTMLImageElement, area: SourceArea, size: Fr
   canvas.height = size.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is unavailable");
+  // JPEG has no transparency, and a canvas saves what is clear as black.
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, size.width, size.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, area.sx, area.sy, area.width, area.height, 0, 0, size.width, size.height);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));

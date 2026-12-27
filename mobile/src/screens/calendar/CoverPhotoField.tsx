@@ -43,6 +43,7 @@ export function CoverPhotoField({
   const link = usePhotoLink(value.photo === "stored" ? stored?.url : null);
   const has = value.photo !== "none";
   const uri = picked?.picked.uri ?? link;
+  const words = value.description.trim();
   const shape = picked?.shape ?? stored?.shape ?? "wide";
 
   async function pick() {
@@ -64,7 +65,11 @@ export function CoverPhotoField({
         <Image
           source={{ uri }}
           contentFit="cover"
-          accessible={false}
+          accessible={!!words}
+          accessibilityElementsHidden={!words}
+          importantForAccessibility={words ? "yes" : "no-hide-descendants"}
+          accessibilityRole="image"
+          accessibilityLabel={words || undefined}
           style={[styles.preview, { aspectRatio: SHAPE_RATIO[shape] }, shape === "wide" ? styles.wide : styles.card]}
           testID={`cover-preview-${shape}`}
         />

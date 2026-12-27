@@ -127,6 +127,14 @@ describe("the field", () => {
     expect(screen.getByRole("button", { name: "Add cover photo" })).toBeTruthy();
   });
 
+  it("reads the description for the preview, and has VoiceOver skip a preview without one", async () => {
+    await render(<Form from={stored} />);
+    expect(screen.getByRole("image", { name: "An invitation" })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), " ");
+    expect(screen.queryByTestId("cover-preview-card")).toBeNull();
+    expect(screen.getByTestId("cover-preview-card", { includeHiddenElements: true }).props.accessible).toBe(false);
+  });
+
   it("does nothing when no photo is picked, and says when one can't be read", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     pick.mockResolvedValue(null);

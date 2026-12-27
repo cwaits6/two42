@@ -493,7 +493,7 @@ function EventFormBody({
   }
 
   /** Stores the photo's words when they are all that changed about it; null once done, or the refusal, and then nothing else saves. */
-  async function saveCoverWords(change: Plan["cover"]): Promise<{ ok: false; message: string } | null> {
+  async function saveCoverWords(change: Plan["cover"]): Promise<{ ok: false; message: string; stale?: boolean } | null> {
     if (!event || !storedCover || !(change?.kind === "description" || (change?.kind === "none" && unsureCover))) return null;
     const description = cover.description.trim() || null;
     const result = await backend.describeCoverPhoto(viewer, group.groupId, event.id, storedCover.url, description);
@@ -509,6 +509,7 @@ function EventFormBody({
       setStoredCover(theirs);
       setCover(coverDraftOf<CroppedPhoto>(theirs));
       setUnsureCover(false);
+      return { ...result, stale: true };
     }
     return result;
   }

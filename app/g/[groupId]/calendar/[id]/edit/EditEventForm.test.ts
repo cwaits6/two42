@@ -211,12 +211,12 @@ async function mount(shown: Event = event, canDelete = true, asks: Questions | n
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted = { root, container };
-  const render = (coHosts: { id: string; person: null }[] | null, questions: Questions | null = asks) =>
+  const render = (coHosts: { id: string; person: null }[] | null, questions: Questions | null = asks, current: Event = shown) =>
     act(async () =>
       root.render(
         createElement(EditEventForm, {
           groupId: "g1",
-          event: shown,
+          event: current,
           timeZone: "America/Chicago",
           groupSharing: { joinDetails: false, notes: true, location: true },
           groupRemindersOff: false,
@@ -1577,6 +1577,64 @@ describe("EditEventForm cover photo", () => {
     landed = [{ id: "e1" }];
     await submit();
     expect(coverWrites()).toEqual([{ cover_photo_description: "An oak" }]);
+  });
+
+  const THEIRS = { ...PHOTO, cover_photo_url: "https://x/theirs.jpg", cover_photo_description: "A lake" } as Event;
+  const NO_PHOTO = { ...event, cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null } as Event;
+  const wordsShown = () => mounted!.container.querySelector<HTMLTextAreaElement>("#cover_photo_description")?.value;
+
+  it.each([
+    ["changed", THEIRS, "A lake"],
+    ["removed", NO_PHOTO, undefined],
+  ])("shows the event's present photo once another host has %s the one its words were about", async (_name, now, words) => {
+    refuseCover(null);
+    const { submit, render } = await mount(PHOTO);
+    await describeIt("An elm");
+    await submit();
+    expect(said).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    await render([], undefined, now);
+    expect(wordsShown()).toBe(words);
+    expect(button("Remove cover photo") === undefined).toBe(words === undefined);
+    update.mockReset();
+    landed = [{ id: "e1" }];
+    await submit();
+    expect(coverWrites()).toEqual([]);
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it("closes the question about people when the photo its words were about is gone", async () => {
+    checkTell.mockResolvedValue("ask");
+    refuseCover(null);
+    const { container, submit, render } = await mount(PHOTO);
+    await describeIt("An elm");
+    const place = container.querySelector<HTMLInputElement>("#location")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(place, "The hall");
+    await act(async () => place.dispatchEvent(new Event("input", { bubbles: true })));
+    await submit();
+    const save = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Save changes") as HTMLElement;
+    await act(async () => save.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await render([], undefined, NO_PHOTO);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(actAndTell).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newly picked photo, and a removal, when another host has changed the photo", async () => {
+    const { container, submit, render } = await mount(PHOTO);
+    await pickPhoto(container);
+    await render([], undefined, THEIRS);
+    await submit();
+    expect(coverWrites()).toEqual([expect.objectContaining({ cover_photo_url: "https://x/new.jpg", cover_photo_description: "An oak" })]);
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+
+    update.mockReset();
+    const again = await mount(PHOTO);
+    await press("Remove cover photo");
+    await again.render([], undefined, THEIRS);
+    await again.submit();
+    expect(coverWrites()).toEqual([expect.objectContaining({ cover_photo_url: null })]);
   });
 
   it("has no control for a date saved on its own, or while one date is edited", async () => {

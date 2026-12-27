@@ -52,7 +52,7 @@ export function CoverPhotoField({
         // eslint-disable-next-line @next/next/no-img-element -- a local object URL or a signed link
         <img
           src={src}
-          alt=""
+          alt={value.description.trim()}
           className={cn(
             "rounded-xl border border-border object-cover",
             shape === "wide" ? "aspect-video w-full max-w-sm" : "aspect-[5/7] w-44",

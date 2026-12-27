@@ -1890,6 +1890,32 @@ describe("Cover photo", () => {
     expect(backend.saveEvent).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["changed", { cover_photo_url: "theirs", cover_photo_description: "Theirs" }, "Theirs"],
+    ["removed", { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null }, undefined],
+    ["left alone", {}, "Mine"],
+  ])("closes the question about people only when another host has changed the photo (%s)", async (_name, theirs, words) => {
+    const shown = { ...withPhoto, start_time: "2099-03-04T01:00:00.000Z", end_time: null } as EditableEvent;
+    jest.mocked(backend.eventForEdit).mockResolvedValueOnce(shown);
+    jest.mocked(backend.describeCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't save the event. Try again." });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...shown, ...theirs } as EditableEvent);
+    await fireEvent.changeText(screen.getByTestId("event-location"), "Library");
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), "Mine");
+    await press("Save");
+    const dismissed = onDismissed();
+    await pressSheet("tell-confirm");
+    expect(backend.actAndTell).not.toHaveBeenCalled();
+    if (words === "Mine") {
+      expect(screen.getByTestId("tell-failure")).toBeTruthy();
+      return;
+    }
+    expect(screen.queryByTestId("tell-sheet")).toBeNull();
+    await dismissSheet(dismissed);
+    expect(screen.getByTestId("event-save-failure")).toBeTruthy();
+    expect(screen.queryByLabelText("Photo description")?.props.value).toBe(words);
+  });
+
   it("follows a save that tells people, and one alert says both when neither fully worked", async () => {
     jest.mocked(backend.eventForEdit).mockResolvedValue({ ...withPhoto, start_time: "2099-03-04T01:00:00.000Z", end_time: null });
     jest.mocked(backend.actAndTell).mockResolvedValue({ ok: true, missed: true });
