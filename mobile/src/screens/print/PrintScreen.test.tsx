@@ -280,11 +280,27 @@ describe("Name cards", () => {
     expect(screen.getByText("Making the contact list…")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("print-button"));
     expect(readCards).toHaveBeenCalledTimes(1);
+    for (const id of ["print-style-fold", "print-style-both-sides"])
+      expect(screen.getByTestId(id).props.accessibilityState.disabled).toBe(true);
     await act(async () => answer({ ok: true, cards: CARDS }));
     await waitFor(() => expect(printOff()).toBe(false));
     expect(screen.queryByTestId("print-message")).toBeNull();
     expect(selected("print-what-name-cards")).toBe(true);
     expect(selected("print-style-both-sides")).toBe(true);
+  });
+
+  it("stops saying so once the PDF is made, while the share sheet is still open", async () => {
+    let close: (shown: boolean) => void = () => {};
+    makeCards.mockImplementation((_cards, _style, onMade) => {
+      onMade?.();
+      return new Promise((resolve) => (close = resolve));
+    });
+    await showNameCards();
+    await fireEvent.press(screen.getByTestId("print-button"));
+    await waitFor(() => expect(makeCards).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText("Making the contact list…")).toBeNull());
+    await act(async () => close(true));
+    expect(screen.queryByTestId("print-message")).toBeNull();
   });
 
   it("makes no PDF with no one to make a card for, and says so in its own words only while it is chosen", async () => {

@@ -7,7 +7,7 @@ import type { NameCard } from "@/shared/nameCards";
 import { nameCardsDocument, printNameCards } from "./printNameCards";
 
 const mockDisk = new Set<string>();
-const mockPhotos = { failing: new Set<string>(), widths: [] as number[], shrunk: 0 };
+const mockPhotos = { failing: new Set<string>(), widths: [] as number[], shrunk: 0, linkOf: new Map<string, string>() };
 
 jest.mock("expo-file-system", () => {
   function File(first: string | { path: string }, name?: string) {
@@ -29,7 +29,10 @@ jest.mock("expo-file-system", () => {
   }
   File.downloadFileAsync = async (url: string, to: { uri: string }) => {
     if (mockPhotos.failing.has(url)) throw new Error(`no photo at ${url}`);
+    // The real downloader refuses to write over a file.
+    if (mockDisk.has(to.uri)) throw new Error("Destination already exists");
     mockDisk.add(to.uri);
+    mockPhotos.linkOf.set(to.uri, url);
     return to;
   };
   return {
@@ -53,16 +56,20 @@ jest.mock("expo-file-system", () => {
 jest.mock("expo-image-manipulator", () => ({
   SaveFormat: { JPEG: "jpeg" },
   ImageManipulator: {
-    manipulate: () => ({
+    manipulate: (source: string) => ({
       resize: ({ width }: { width: number }) => void mockPhotos.widths.push(width),
-      renderAsync: async () => ({
-        saveAsync: async () => {
-          mockPhotos.shrunk += 1;
-          const uri = `CACHE/ImageManipulator/${mockPhotos.shrunk}.jpg`;
-          mockDisk.add(uri);
-          return { uri, base64: "/9j/4AAQ" };
-        },
-      }),
+      renderAsync: async () => {
+        const link = mockPhotos.linkOf.get(source);
+        if (!link || !mockDisk.has(source)) throw new Error("No image there");
+        return {
+          saveAsync: async () => {
+            mockPhotos.shrunk += 1;
+            const uri = `CACHE/ImageManipulator/${mockPhotos.shrunk}.jpg`;
+            mockDisk.add(uri);
+            return { uri, base64: btoa(link) };
+          },
+        };
+      },
     }),
   },
 }));
@@ -95,6 +102,7 @@ beforeEach(() => {
   mockPhotos.failing.clear();
   mockPhotos.widths = [];
   mockPhotos.shrunk = 0;
+  mockPhotos.linkOf.clear();
   printToFile.mockImplementation(async () => {
     mockDisk.add("PRINT/made.pdf");
     return { uri: "PRINT/made.pdf", numberOfPages: 1 };
@@ -140,6 +148,18 @@ it("prints the cards in the order given, eight to a folded sheet, with a photo, 
   ]);
   expect(html.match(/<img class="nc-photo"/g)).toHaveLength(9);
   expect(html.match(/<line class="nc-fold-line"/g)).toHaveLength(9);
+});
+
+it("puts each person's own photo on their card, when every link ends in the same file name", async () => {
+  const link = (n: number) => `https://photos.example/${n}/photo.jpg`;
+  const people = Array.from({ length: 9 }, (_, i) => card(i + 1, { photo: link(i + 1) }));
+  const printed = (await nameCardsDocument(people, "fold")).split('<div class="nc-card">').slice(1, 10);
+  expect(
+    printed.map((html) => [
+      /class="nc-name"[^>]*>([^<]*)</.exec(html)?.[1],
+      atob(/<img class="nc-photo"[^>]* src="data:image\/jpeg;base64,([^"]*)"/.exec(html)?.[1] ?? ""),
+    ]),
+  ).toEqual(people.map((person) => [person.name, person.photo]));
 });
 
 it("prints on both sides as a sheet of photos, then the names in swapped columns, on a part-filled sheet too", async () => {
@@ -191,4 +211,13 @@ it("lays each sheet on one Letter page, with equal sides and every cut line insi
   expect((595 - across) / 2).toBeGreaterThanOrEqual(18);
   expect(top).toBeGreaterThanOrEqual(18);
   expect(792 - top - rows * tall).toBeGreaterThanOrEqual(18);
+});
+
+it("leaves no page or body margin to move the sheets", async () => {
+  const html = await nameCardsDocument(cards(1), "fold");
+  // The last page rule wins over the shared one.
+  expect([...html.matchAll(/@page \{ ([^}]*)\}/g)].at(-1)![1]).toMatch(/(^|; )margin: 0;/);
+  const body = /html, body \{ ([^}]*)\}/.exec(html)?.[1];
+  expect(body).toMatch(/(^|; )margin: 0;/);
+  expect(body).toMatch(/(^|; )padding: 0;/);
 });

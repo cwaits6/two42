@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logWarn } from "@/log";
 
 import { nameCards } from "./nameCards";
+import { createSupabaseBackend } from "./supabaseBackend";
+import type { Viewer } from "./types";
 
 jest.mock("@/config", () => ({ webUrl: (p: string) => `https://two42.io${p}` }));
 jest.mock("@/log", () => ({ logWarn: jest.fn(), logError: jest.fn() }));
@@ -31,6 +33,15 @@ it("reads the checked groups' cards as the member, in the order given", async ()
   const [url, init] = fetchMock.mock.calls[0];
   expect(url).toBe(`https://two42.io/api/groups/${GROUP}/name-cards?groups=${GROUP},${GROUP_B}`);
   expect(init?.headers).toEqual({ Authorization: "Bearer tok", "x-two42-cancelled-events": "1" });
+});
+
+it("asks for every checked group through the app's backend", async () => {
+  const fetchMock = respond(200, JSON.stringify({ cards: CARDS }));
+  const backend = createSupabaseBackend(webClient("tok"));
+  expect(await backend.nameCards({ userId: "u1" } as Viewer, GROUP, [GROUP, GROUP_B])).toEqual({ ok: true, cards: CARDS });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    `https://two42.io/api/groups/${GROUP}/name-cards?groups=${GROUP},${GROUP_B}`,
+  ]);
 });
 
 it("gives no cards as no cards", async () => {
