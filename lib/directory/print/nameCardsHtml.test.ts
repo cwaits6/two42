@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import type { NameCard } from "./nameCards";
+import { CARD_LAYOUT, nameCardsHtml, textSizes } from "./nameCardsHtml";
+
+const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
+const card = (name: string, extra: Partial<NameCard> = {}): NameCard => ({ name, initials: "AB", photo: null, groups: [], ...extra });
+const cards = (count: number) => Array.from({ length: count }, (_, i) => card(`Person ${i + 1}`));
+const count = (html: string, part: string) => html.split(part).length - 1;
+const sheets = (body: string) => body.split("<section").slice(1);
+
+describe("nameCardsHtml", () => {
+  it("folds eight cards to a sheet, with cut lines between and around them and a fold line on each", () => {
+    const [sheet, ...rest] = sheets(nameCardsHtml(cards(8), { style: "fold", photos: {} }).body);
+    expect(rest).toEqual([]);
+    expect(count(sheet, 'class="nc-card"')).toBe(8);
+    expect(count(sheet, 'class="nc-cut"')).toBe(3 + 5);
+    expect(count(sheet, 'class="nc-fold-line"')).toBe(8);
+  });
+
+  it("draws the fold line in shorter dashes than the cut lines", () => {
+    const { css } = nameCardsHtml(cards(1), { style: "fold", photos: {} });
+    const dash = (name: string) => Number(new RegExp(`\\.${name} \\{ stroke-dasharray: (\\d+)`).exec(css)?.[1]);
+    expect(dash("nc-fold-line")).toBeLessThan(dash("nc-cut") / 2);
+  });
+
+  it("keeps every slot of a last sheet that is not full, with no fold line on an empty one", () => {
+    const [, last] = sheets(nameCardsHtml(cards(9), { style: "fold", photos: {} }).body);
+    expect(count(last, 'class="nc-card"')).toBe(8);
+    expect(count(last, 'class="nc-cut"')).toBe(8);
+    expect(count(last, 'class="nc-fold-line"')).toBe(1);
+  });
+
+  it("prints a sheet of photos, then its names with the columns swapped, for both sides", () => {
+    const all = sheets(nameCardsHtml(cards(9), { style: "both-sides", photos: {} }).body);
+    expect(all).toHaveLength(4);
+    const [front, back, , lastBack] = all;
+    expect(count(front, "nc-photo")).toBe(8);
+    expect(front).not.toContain("Person");
+    expect(count(front, 'class="nc-cut"')).toBe(8);
+    expect(front + back).not.toContain("nc-fold-line");
+    expect(count(back, "nc-photo")).toBe(0);
+    expect(back.match(/Person \d/g)?.slice(0, 4)).toEqual(["Person 2", "Person 1", "Person 4", "Person 3"]);
+    // The ninth is first on its front, so second on its back.
+    expect(lastBack).toMatch(/<div class="nc-card"><\/div><div class="nc-card">.*Person 9/);
+  });
+
+  it("shows the photo made on this device, and initials for none or for one that did not load", () => {
+    const people = [card("Ada", { photo: "a" }), card("Ben", { photo: "b", initials: "BC" }), card("Cy", { initials: "CD" })];
+    const { body } = nameCardsHtml(people, { style: "fold", photos: { a: JPEG, c: "https://elsewhere.example/x" } });
+    expect(body.match(/<img[^>]*>/g)).toEqual([`<img class="nc-photo" alt="" src="${JPEG}">`]);
+    expect(body).toContain('<span class="nc-photo">BC</span>');
+    expect(body).toContain('<span class="nc-photo">CD</span>');
+  });
+
+  it("escapes everything a person entered", () => {
+    const { body } = nameCardsHtml([card("<b>Ada</b>", { initials: "<&", groups: ['"A" & <i>B</i>'] })], { style: "fold", photos: {} });
+    expect(body).not.toMatch(/<b>|<i>/);
+    expect(body).toContain("&lt;b&gt;Ada&lt;/b&gt;");
+    expect(body).toContain("&quot;A&quot; &amp; &lt;i&gt;B&lt;/i&gt;");
+  });
+
+  it("fits the photos in their halves and four rows on Letter", () => {
+    const { photo, cardHeight, cardWidth, margin, sheetPad } = CARD_LAYOUT;
+    expect(photo.fold).toBe(1.75 * 72);
+    expect(photo["both-sides"]).toBe(2.375 * 72);
+    expect(photo.fold).toBeLessThan(cardWidth / 2);
+    expect(photo["both-sides"]).toBeLessThan(cardHeight);
+    expect(4 * cardHeight + 2 * sheetPad + 2 * margin).toBeLessThan(11 * 72);
+    // A4 is the narrower paper.
+    expect(2 * cardWidth + 2 * sheetPad + 2 * margin).toBeLessThan(8.27 * 72);
+  });
+});
+
+describe("textSizes", () => {
+  it("prints a long name and many groups smaller, and leaves short ones alone", () => {
+    const groups = Array.from({ length: 12 }, (_, i) => `Wednesday Evening Group ${i}`);
+    expect(textSizes(card("Ada Barnes"), "fold").name).toBe(CARD_LAYOUT.name.fold);
+    expect(textSizes(card("Bartholomew Featherstonehaugh"), "fold").name).toBeLessThan(CARD_LAYOUT.name.fold);
+    expect(textSizes(card("Ada Barnes", { groups }), "fold").groups).toBeLessThan(CARD_LAYOUT.groups.fold);
+  });
+});

@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: () => Promise.resolve(re
 vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logged.push(args) }));
 vi.mock("@/lib/supabase/fetchAll", () => ({ PAGE_SIZE: 2 }));
 
-const { idChunks, readGroupDirectory } = await import("./groupDirectoryRead");
+const { idChunks, readGroupDirectory, readGroupPeople, readListedPeople } = await import("./groupDirectoryRead");
 
 const read = (groupIds: string[]) => readGroupDirectory({ groupIds, caller: "contact-list" });
 
@@ -117,5 +117,28 @@ describe("readGroupDirectory", () => {
 
   it("reads ids in parts of one hundred", () => {
     expect(idChunks(Array.from({ length: 250 }, (_, i) => i)).map((part) => part.length)).toEqual([100, 100, 50]);
+  });
+});
+
+describe("readGroupPeople", () => {
+  const people = () => readGroupPeople({ groupIds: ["g1"], caller: "name-cards", columns: "name-and-photo" });
+
+  it("reads the rosters and the name and photo alone, and no household", async () => {
+    const read = await people();
+    expect(read?.rosters.get("g1")).toEqual(["hidden", "p1", "p2"]);
+    expect(read?.people.map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(selected.profiles_directory).toBe("id, first_name, last_name, preferred_name, suffix, avatar_url");
+    expect(reads.families_directory_full).toBeUndefined();
+  });
+
+  it.each(["group_members", "profiles_directory"])("gives no one when a %s read fails", async (table) => {
+    failOn[table] = 1;
+    expect(await people()).toBeNull();
+    expect(logged).toEqual([[expect.any(String), { code: "500" }, { route: "/api/groups/[groupId]/name-cards", step: table }]]);
+  });
+
+  it("asks for nothing when there is no one to read", async () => {
+    expect(await readListedPeople({ ids: [], caller: "name-cards", columns: "name-and-photo" })).toEqual([]);
+    expect(reads.profiles_directory).toBeUndefined();
   });
 });

@@ -224,4 +224,130 @@ describe("PrintScreen", () => {
       expect(message()).toBe("");
     });
   });
+
+  describe("name cards", () => {
+    const HIDDEN_LINE = "Includes people who hide their details from the directory, with only their name and photo.";
+    const card = { name: "Ada Barnes", initials: "AB", photo: null as string | null, groups: [] };
+    const cardsReply = (cards: unknown[]) => () => Promise.resolve(Response.json({ cards }));
+    const choose = (name: string) => act(async () => radio(name).click());
+    const describedBy = (name: string) => document.getElementById(radio(name).getAttribute("aria-describedby")!)?.textContent;
+    const text = () => document.body.textContent ?? "";
+
+    it("say they include hidden people, and the contact list does not", async () => {
+      expect(text()).not.toContain(HIDDEN_LINE);
+      await choose("Name cards");
+      expect(text()).toContain(HIDDEN_LINE);
+      await choose("Contact list");
+      expect(text()).not.toContain(HIDDEN_LINE);
+    });
+
+    it("have no photos choice, which comes back as it was with the contact list", async () => {
+      await choose("Without photos");
+      await choose("Name cards");
+      expect(text()).not.toMatch(/With photos|Without photos/);
+      await choose("Contact list");
+      expect(radio("Without photos").checked).toBe(true);
+    });
+
+    it("start with Fold in half, each style with its help", async () => {
+      await choose("Name cards");
+      expect(radio("Fold in half").checked).toBe(true);
+      expect(radio("Print on both sides").checked).toBe(false);
+      expect(describedBy("Fold in half")).toBe("Cut along the long dashed lines, then fold each card in half.");
+      expect(describedBy("Print on both sides")).toBe("Set your printer to print on both sides, flipping on the long edge.");
+    });
+
+    it("print in the chosen style, for the checked groups", async () => {
+      reply = cardsReply([card]);
+      await choose("Name cards");
+      await act(async () => printButton().click());
+      await settle();
+      expect(requests).toEqual([`/api/groups/${GROUP}/name-cards?groups=${GROUP}`]);
+      expect(prints).toBe(1);
+      expect(document.querySelectorAll(".print-root .nc-fold")).toHaveLength(1);
+
+      await act(async () => window.dispatchEvent(new Event("afterprint")));
+      expect(document.querySelector(".print-root")).toBeNull();
+      expect(message()).toBe("");
+      await choose("Print on both sides");
+      await act(async () => printButton().click());
+      await settle();
+      expect(document.querySelectorAll(".print-root .nc-both-sides")).toHaveLength(2);
+      expect(prints).toBe(2);
+    });
+
+    it("have their own message for no one, dropped when the format changes, and open no dialog", async () => {
+      reply = cardsReply([]);
+      await choose("Name cards");
+      await act(async () => printButton().click());
+      await settle();
+      expect(message()).toBe("There's no one in these groups to make cards for.");
+      expect(prints).toBe(0);
+      await choose("Contact list");
+      expect(message()).toBe("");
+    });
+
+    it("use the contact list's messages for making, a failed read and no connection, and print nothing", async () => {
+      await choose("Name cards");
+      let answer: (response: Response) => void = () => {};
+      reply = () => new Promise((resolve) => (answer = resolve));
+      await act(async () => printButton().click());
+      expect(message()).toBe("Making the contact list…");
+      await act(async () => answer(new Response("no", { status: 500 })));
+      await settle();
+      expect(message()).toBe("Couldn't make the contact list. Try again.");
+      reply = () => Promise.reject(new TypeError("Failed to fetch"));
+      await act(async () => printButton().click());
+      await settle();
+      expect(message()).toBe("Couldn't make the contact list. Check your connection and try again.");
+      expect(prints).toBe(0);
+      expect(radio("Name cards").checked).toBe(true);
+    });
+
+    it("wait for every photo to load or fail before the dialog opens, and print initials for a failed one", async () => {
+      const waiting = new Map<string, { onload: (() => void) | null; onerror: (() => void) | null }>();
+      class HeldImage {
+        naturalWidth = 400;
+        naturalHeight = 400;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(link: string) {
+          waiting.set(link, this);
+        }
+      }
+      vi.stubGlobal("Image", HeldImage);
+      const widths: number[] = [];
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+        widths.push(this.width);
+        return { drawImage: () => {} };
+      } as unknown as HTMLCanvasElement["getContext"]);
+      vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/4AAQ");
+      let drawn: () => void = () => {};
+      Object.defineProperty(HTMLImageElement.prototype, "decode", {
+        configurable: true,
+        value: () => new Promise<void>((resolve) => (drawn = resolve)),
+      });
+      try {
+        reply = cardsReply([{ ...card, photo: "ada" }, { ...card, name: "Cy Dale", initials: "CD", photo: "cy" }]);
+        await choose("Name cards");
+        await act(async () => printButton().click());
+        await settle();
+        await act(async () => waiting.get("ada")!.onload!());
+        await settle();
+        expect(prints).toBe(0);
+        await act(async () => waiting.get("cy")!.onerror!());
+        await settle();
+        expect(prints).toBe(0);
+        await act(async () => drawn());
+        await settle();
+        expect(prints).toBe(1);
+        // Never made larger than it is stored.
+        expect(widths).toEqual([400]);
+        expect(document.querySelectorAll(".print-root img")).toHaveLength(1);
+        expect(document.querySelector(".print-root span.nc-photo")?.textContent).toBe("CD");
+      } finally {
+        delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+      }
+    });
+  });
 });
