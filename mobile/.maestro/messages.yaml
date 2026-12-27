@@ -112,27 +112,7 @@ appId: app.two42.mobile
     id: "report-note"
 - inputText: "Please read this"
 - takeScreenshot: ${SHOT}-6b-report
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn: "Send"
-# Android's top bar draws no text button; the page's own Send report row sends it.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      # The keyboard covers the end of the form and the page can't scroll past it.
-      - hideKeyboard
-      - scrollUntilVisible:
-          element:
-            id: "report-send"
-          direction: DOWN
-          timeout: 30000
-          visibilityPercentage: 100
-          centerElement: true
-      - tapOn:
-          id: "report-send"
+- tapOn: "Send"
 - extendedWaitUntil:
     visible: "Report sent"
     timeout: 30000
@@ -445,27 +425,7 @@ appId: app.two42.mobile
     id: "new-message-name"
 - inputText: "Sunday setup"
 - takeScreenshot: ${SHOT}-10-new-chat
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn: "Start"
-# Android's top bar draws no text button; the page's own Start chat row starts it.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      # The keyboard covers the end of the list and the page can't scroll past it.
-      - hideKeyboard
-      - scrollUntilVisible:
-          element:
-            id: "new-message-start"
-          direction: DOWN
-          timeout: 30000
-          visibilityPercentage: 100
-          centerElement: true
-      - tapOn:
-          id: "new-message-start"
+- tapOn: "Start"
 - extendedWaitUntil:
     visible: "Messages are end-to-end encrypted"
     timeout: 30000

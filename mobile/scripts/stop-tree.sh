@@ -1,0 +1,43 @@
+# Sourced by the phone check scripts, so that stopping one by its process id
+# stops everything it started. bash acts on a signal only once the command in
+# front of it ends, and a signal to one process reaches none of its children.
+# shellcheck shell=bash
+
+# Stops PID and every process under it, parents first, so that none starts
+# more work, and returns once they have all gone. Each gets a minute to clean
+# up after itself.
+stop_tree() {
+  local pids pid left
+  pids=$(ps -A -o pid=,ppid= | awk -v root="$1" '
+    { under[$2] = under[$2] " " $1; if ($1 == root) queue[n = 1] = root }
+    END {
+      for (i = 1; i <= n; i++) {
+        print queue[i]
+        count = split(under[queue[i]], found, " ")
+        for (j = 1; j <= count; j++) queue[++n] = found[j]
+      }
+    }')
+  for pid in $pids; do kill -TERM "$pid" 2>/dev/null || true; done
+  for _ in $(seq 1 300); do
+    left=
+    for pid in $pids; do
+      if kill -0 "$pid" 2>/dev/null; then left="$left $pid"; fi
+    done
+    [ -n "$left" ] || return 0
+    sleep 0.2
+  done
+  for pid in $left; do kill -9 "$pid" 2>/dev/null || true; done
+}
+
+# Waits for the background job PID and returns its status. When this script is
+# told to stop meanwhile, the job is stopped first and this script then ends
+# with the signal's status. Start the job with "<&0", or it reads no input.
+wait_or_stop() {
+  local status=0
+  trap 'trap "" HUP INT TERM; stop_tree '"$1"'; exit 129' HUP
+  trap 'trap "" HUP INT TERM; stop_tree '"$1"'; exit 130' INT
+  trap 'trap "" HUP INT TERM; stop_tree '"$1"'; exit 143' TERM
+  wait "$1" || status=$?
+  trap - HUP INT TERM
+  return "$status"
+}

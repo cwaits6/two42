@@ -363,6 +363,24 @@ code=0
 check "the retry fails when GitHub refuses every re-run" 1 "$code"
 rm "$FIX/post.fail"
 
+fresh retry-beside-android
+run_json 211 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-211.json"
+attempt 211 1
+full_jobs 211 <<JOBS
+2111|$(part 1 3)|cancelled||macos-26|0
+2112|$(part 2 3)|cancelled||macos-26|0
+2113|$(part 3 3)|success|r3|macos-26|9
+2114|Mobile Android emulator flows, part 2 of 3|failure|r4|ubuntu-latest|9
+2115|Mobile Android emulator smoke test|failure|r5|ubuntu-latest|1
+JOBS
+annotation 2111 "$NOT_ACQUIRED"
+annotation 2112 "$NOT_ACQUIRED"
+out=$("$HERE/sim-run-retry.sh" 211)
+check "a failed Android job does not split the re-run of the never-started Mac jobs" \
+  "api -X POST repos/owner/repo/actions/runs/211/rerun-failed-jobs" "$(cat "$FIX/writes")"
+check "the retry says which Android jobs it runs again with them" 1 \
+  "$(grep -c '^- Mobile Android emulator flows, part 2 of 3$' <<<"$out" || true)"
+
 fresh retry-fork-pull-request
 run_json 207 pull_request completed failure 2026-12-08T06:00:00Z feature sha207 >"$FIX/run-207.json"
 attempt 207 1

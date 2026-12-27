@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs again the Mac jobs of a finished workflow run that GitHub never gave a
-# runner, and nothing else. Such a job is cancelled with no step and no runner
+# runner, and nothing else but the run's failed Android jobs, when the re-run
+# takes them along. Such a job is cancelled with no step and no runner
 # name, on a macos label, and its check run carries GitHub's annotation "The
 # job was not acquired by Runner". A job cancelled by a newer push looks the
 # same in the jobs list, so the annotation is what decides; a job that ran and
@@ -28,6 +29,10 @@ NOT_ACQUIRED="was not acquired by Runner"
 # The job in .github/workflows/mobile.yml that only repeats the simulator
 # jobs' result, so its failure is not a failure of its own.
 RESULT_JOB="Mobile iOS simulator smoke test"
+# How the workflow's Android jobs start. They never keep the Mac jobs from
+# being run again together, since GitHub refuses single re-runs at the same
+# time; "Re-run failed jobs" then runs a failed Android job again too.
+ANDROID_JOBS="Mobile Android emulator"
 
 list_only=false
 if [ "${1:-}" = --never-started ]; then
@@ -116,14 +121,19 @@ EOF
 fi
 
 # Anything else that did not pass, apart from the job that repeats the
-# simulator jobs' result.
-others=$(awk -F'\t' -v result="$RESULT_JOB" '
+# simulator jobs' result and the Android jobs.
+others=$(awk -F'\t' -v result="$RESULT_JOB" -v android="$ANDROID_JOBS" '
   NR == FNR { skip[$1] = 1; next }
-  !($1 in skip) && index($4, result) == 0 { print $4 }' <(echo "$never") <(echo "$jobs"))
+  !($1 in skip) && index($4, result) == 0 && index($4, android) == 0 { print $4 }' <(echo "$never") <(echo "$jobs"))
 
 echo "run $run_id: attempt $attempt of $MAX_ATTEMPTS left these without a Mac; running them again:"
 echo "$names"
 if [ -z "$others" ]; then
+  android=$(cut -f4 <<<"$jobs" | grep -F -- "$ANDROID_JOBS" | sed 's/^/- /' || true)
+  if [ -n "$android" ]; then
+    echo "these Android jobs ran and did not pass, and are run again with them:"
+    echo "$android"
+  fi
   write api -X POST "repos/$GH_REPO/actions/runs/$run_id/rerun-failed-jobs"
 else
   # "Re-run failed jobs" would also run again the jobs that ran and did not

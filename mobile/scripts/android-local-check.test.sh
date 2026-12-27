@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks what npm run android:check and npm run ios:check do before they build
 # anything: an unknown group, a missing tool and a turn someone else holds
-# each stop them. Uses stand-ins for the Android SDK and the JDK and a lock
+# each stop them. Then what android:check runs, says and ends with after its
+# build, and that stopping it stops the flows. Uses stand-ins for the Android SDK and the JDK and a lock
 # file of its own, so it builds nothing and starts no device.
 # Usage: android-local-check.test.sh
 set -euo pipefail
@@ -23,7 +24,7 @@ check() {
 # A copy, so a check that wrongly goes on finds stand-ins and not the build.
 mkdir -p "$tmp/app/scripts" "$tmp/cache" "$tmp/app/node_modules"
 cp -R "$HERE/../.maestro" "$tmp/app/.maestro"
-cp "$HERE/android-local-check.sh" "$HERE/ios-local-check.sh" "$HERE/phone-check-turn.sh" "$tmp/app/scripts/"
+cp "$HERE/android-local-check.sh" "$HERE/ios-local-check.sh" "$HERE/phone-check-turn.sh" "$HERE/stop-tree.sh" "$tmp/app/scripts/"
 for file in scripts/android-demo-app.sh scripts/ios-swap-bundle.sh; do
   printf '%s\n' '#!/usr/bin/env bash' "echo built >>'$tmp/built'" 'exit 1' >"$tmp/app/$file"
   chmod +x "$tmp/app/$file"
@@ -108,6 +109,62 @@ JAVA=11.0.2 missing "an old JDK is named before the turn" "a JDK 17"
 rm -rf "${tmp:?}/sdk/${image//;//}"
 missing "no system image is named before the turn" "the emulator system image $image"
 release
+
+# From here the stand-in build succeeds, and so do or do not the flows: the
+# stand-in runner notes its arguments and ends with FLOWS, or waits to be
+# stopped when FLOWS is "wait". Its other uses, before the build, are real.
+tools
+printf '%s\n' '#!/usr/bin/env bash' 'echo "a stand-in build" >"$2/build-path.txt"; : >"$2/app-release.apk"' \
+  >"$tmp/app/scripts/android-demo-app.sh"
+mv "$tmp/app/.maestro/run-android.sh" "$tmp/app/.maestro/real-run-android.sh"
+cat >"$tmp/app/.maestro/run-android.sh" <<'RUNNER'
+#!/usr/bin/env bash
+case " $* " in *" --image "* | *" --dry-run "*) exec "$(dirname "$0")/real-run-android.sh" "$@" ;; esac
+echo "$ANDROID_PREFIX $*" >"$STAND_IN/runner"
+[ "$FLOWS" = wait ] || exit "$FLOWS"
+trap 'sleep 1; echo cleaned >"$STAND_IN/cleaned"; exit 143' TERM
+sleep 60 &
+wait
+RUNNER
+chmod +x "$tmp/app/.maestro/run-android.sh"
+export STAND_IN="$tmp"
+git() { command git -C "$tmp/app" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
+printf '%s\n' build node_modules >"$tmp/app/.gitignore"
+git init -q
+git add -A
+git commit -qm base
+git update-ref refs/remotes/origin/main HEAD
+mkdir -p "$tmp/app/src"
+: >"$tmp/app/src/added.ts"
+
+out=build/android-check
+FLOWS=0 run android-local-check.sh events people
+check "the named groups are run, in the folder the check prints" \
+  "android-check --groups events people $out/app/app-release.apk $out/run" "$(cat "$tmp/runner")"
+check "flows that pass pass the check" "0 result: passed Screenshots: $out/run/screenshots" \
+  "$status $(tail -n 2 "$tmp/out" | tr '\n' ' ' | sed 's/ $//')"
+FLOWS=1 run android-local-check.sh events
+check "flows that fail fail the check" "1 result: failed; Maestro's output is in $out/run Screenshots: $out/run/screenshots" \
+  "$status $(tail -n 2 "$tmp/out" | tr '\n' ' ' | sed 's/ $//')"
+FLOWS=0 run android-local-check.sh
+check "with no group named, the changed paths choose" \
+  "android-check --changed $out/changed-paths --added $out/added-paths $out/app/app-release.apk $out/run" "$(cat "$tmp/runner")"
+check "a file not committed yet is a changed and an added path" "src/added.ts src/added.ts" \
+  "$(cat "$tmp/app/$out/changed-paths") $(cat "$tmp/app/$out/added-paths")"
+
+rm -f "$tmp/runner" "$tmp/cleaned"
+FLOWS=wait ANDROID_HOME="$tmp/sdk" JAVA_HOME="$tmp/jdk" XDG_CACHE_HOME="$tmp/cache" PHONE_CHECK_LOCK="$tmp/other-lock" \
+  "$tmp/app/scripts/android-local-check.sh" tabs >"$tmp/out" 2>&1 &
+stopped=$!
+for _ in $(seq 1 200); do
+  [ ! -s "$tmp/runner" ] || break
+  sleep 0.1
+done
+kill -TERM "$(pgrep -P "$stopped" -f '^bash scripts/android-local-check.sh')"
+status=0
+wait "$stopped" || status=$?
+check "stopping the check itself, below its turn, stops the flows and waits for their cleanup" "143 cleaned" \
+  "$status $(cat "$tmp/cleaned" 2>/dev/null || echo "not cleaned")"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

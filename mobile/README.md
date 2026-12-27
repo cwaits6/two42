@@ -425,9 +425,9 @@ app, with the same demo data and no database, and takes no macOS runner.
 - **What it leaves out.** `.maestro/android-holds.txt` is the one list, and
   the job prints it first on every run:
   - `skip|FLOW.yaml|ID|reason` — steps of a flow that run on the iPhone only,
-    because they need something Android does not have yet: push
-    notifications, a link from an email opening the app, or **Add to
-    calendar**. The steps sit in a `platform: iOS` block under a
+    because the Android app does not have what they check. Today those are
+    the address suggestions in the event form and **Print** in the Directory.
+    The steps sit in a `platform: iOS` block under a
     `# android-skip: ID` line; the rest of the flow runs.
   - `hold|GROUP|reason` — a group that does not run on Android, because a
     screen it checks is wrong there and the fix is more than a test label.
@@ -611,8 +611,9 @@ each other, and a slow device is what makes a flow fail. A second check
 stops at once with "Another phone check is running. Wait for it to finish, or
 set how long to wait in line." Set `IOS_CHECK_WAIT=<seconds>` to wait in line
 that long; a wait that runs out stops with "Another phone check is still
-running after N minutes. Run this again when it finishes." The turn is free
-the moment a check ends or is killed (`scripts/phone-check-turn.sh`).
+running after N minutes. Run this again when it finishes." Stopping a check,
+by Ctrl+C or by its process id, stops everything it started, and the turn is
+free once that has ended (`scripts/phone-check-turn.sh`).
 
 It needs:
 

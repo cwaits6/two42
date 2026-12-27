@@ -63,12 +63,48 @@ take 1
 check "a wait that runs out says how long it waited" \
   "75 Another phone check is still running after 1 minutes. Run this again when it finishes." "$status $(cat "$tmp/out")"
 release
-hold 30
-kill -9 "$holder" "$(cat "$tmp/holding")" 2>/dev/null || true
-wait "$holder" 2>/dev/null || true
-holder=
+
+# A check that cleans up when it is stopped, as the emulator's run does, below
+# a script that has no trap. Its process ids are in $tmp/holding.
+cat >"$tmp/cleans-up.sh" <<'CHECK'
+trap 'sleep 1; echo cleaned >"$1/cleaned"; exit 143' TERM
+echo "$PPID $$" >"$1/holding.partial"
+mv "$1/holding.partial" "$1/holding"
+sleep 60 &
+wait
+CHECK
+# Stops only the process a person started, with SIGNAL.
+stop_only_the_top() {
+  rm -f "$tmp/holding" "$tmp/cleaned"
+  "$HERE/phone-check-turn.sh" 0 bash -c "bash '$tmp/cleans-up.sh' '$tmp'; echo went on >>'$tmp/cleaned'" &
+  holder=$!
+  for _ in $(seq 1 100); do
+    [ ! -s "$tmp/holding" ] || break
+    sleep 0.1
+  done
+  kill "-$1" "$holder"
+  top=0
+  wait "$holder" 2>/dev/null || top=$?
+  holder=
+}
+left() {
+  local pid
+  for pid in $(cat "$tmp/holding"); do
+    if kill -0 "$pid" 2>/dev/null; then printf 'running '; fi
+  done
+}
+stop_only_the_top TERM
+check "stopping a check by its process id lets everything under it clean up and end first" \
+  "143 cleaned " "$top $(cat "$tmp/cleaned") $(left)"
 take 0
-check "a killed check frees the turn" "0 ran" "$status $(cat "$tmp/out")"
+check "a stopped check frees the turn" "0 ran" "$status $(cat "$tmp/out")"
+
+stop_only_the_top KILL
+take 0
+check "the turn stays taken while a check killed outright is being stopped" "75 $FIRST" "$status $(cat "$tmp/out")"
+take 20
+check "a check killed outright frees the turn once everything under it has ended" \
+  "0 ran cleaned " "$status $(cat "$tmp/out") $(cat "$tmp/cleaned") $(left)"
 
 status=0
 "$HERE/phone-check-turn.sh" soon true >"$tmp/out" 2>&1 || status=$?

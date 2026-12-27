@@ -213,7 +213,9 @@ flow_pid=
 
 # Stops this run's emulator and deletes its definition.
 cleanup() {
-  trap - EXIT INT TERM
+  # A second signal must not end the cleanup half-way.
+  trap '' HUP INT TERM
+  trap - EXIT
   [ -z "$flow_pid" ] || kill "$flow_pid" 2>/dev/null || true
   if [ -n "$serial" ]; then
     "$adb" -s "$serial" emu kill >/dev/null 2>&1 || true
@@ -229,6 +231,7 @@ cleanup() {
   rm -rf "$ANDROID_AVD_HOME"
 }
 trap 'status=$?; cleanup; exit "$status"' EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 

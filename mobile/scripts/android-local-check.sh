@@ -57,6 +57,9 @@ if [ -z "${ANDROID_CHECK_LOCKED:-}" ]; then
   ANDROID_CHECK_LOCKED=1 exec scripts/phone-check-turn.sh "${ANDROID_CHECK_WAIT:-3600}" bash scripts/android-local-check.sh "$@"
 fi
 
+# shellcheck source=mobile/scripts/stop-tree.sh
+. scripts/stop-tree.sh
+
 cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
 
 # Keep in step with MAESTRO_VERSION and MAESTRO_SHA256 in .github/workflows/mobile.yml.
@@ -89,7 +92,8 @@ step "npm ci"
 out=build/android-check
 rm -rf "$out"
 mkdir -p "$out/app"
-scripts/android-demo-app.sh "$cache_root/two42-android-check" "$out/app"
+scripts/android-demo-app.sh "$cache_root/two42-android-check" "$out/app" <&0 &
+wait_or_stop $!
 path=$(cat "$out/app/build-path.txt")
 step "$([ -f "$out/app/built" ] && echo "native build" || echo "bundle swap")"
 
@@ -114,7 +118,8 @@ else
 fi
 
 failed=0
-ANDROID_PREFIX=android-check .maestro/run-android.sh "${selection[@]}" "$out/app/app-release.apk" "$out/run" || failed=1
+ANDROID_PREFIX=android-check .maestro/run-android.sh "${selection[@]}" "$out/app/app-release.apk" "$out/run" <&0 &
+wait_or_stop $! || failed=1
 step "emulator flows"
 
 total=$(($(date +%s) - started))

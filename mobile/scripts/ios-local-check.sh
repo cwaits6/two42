@@ -46,6 +46,9 @@ if [ -z "${IOS_CHECK_LOCKED:-}" ]; then
   IOS_CHECK_LOCKED=1 exec scripts/phone-check-turn.sh "${IOS_CHECK_WAIT:-0}" bash scripts/ios-local-check.sh "$@"
 fi
 
+# shellcheck source=mobile/scripts/stop-tree.sh
+. scripts/stop-tree.sh
+
 # Keep in step with MAESTRO_VERSION and MAESTRO_SHA256 in .github/workflows/mobile.yml.
 maestro_version=cli-2.13.0
 maestro_sha256=ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
@@ -147,7 +150,8 @@ else
 fi
 
 failed=0
-SIM_PREFIX=ios-check .maestro/run-devices.sh "${selection[@]}" "$out/app/two42.app" "$out/run" || failed=1
+SIM_PREFIX=ios-check .maestro/run-devices.sh "${selection[@]}" "$out/app/two42.app" "$out/run" <&0 &
+wait_or_stop $! || failed=1
 step "simulator flows"
 
 total=$(($(date +%s) - started))

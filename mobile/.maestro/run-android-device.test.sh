@@ -32,14 +32,30 @@ mkdir -p "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" "$ANDROID_HOME/
 : >"$tmp/app.apk"
 export STAND_IN="$tmp"
 
-# A phone that has booted, of the size SIZE. "emu kill" ends the emulator.
+# A phone that has booted, of the size SIZE and density DENSITY. "emu kill"
+# ends the run's own emulator. $tmp/others lists emulators running before it,
+# "serial name" a line; killing one takes it off the list.
+: >"$tmp/others"
 cat >"$ANDROID_HOME/platform-tools/adb" <<'ADB'
 #!/usr/bin/env bash
+other=$(grep "^$2 " "$STAND_IN/others" || true)
 case "$*" in
-  *"emu kill"*) kill "$(cat "$STAND_IN/emulator.pid")" ;;
+  devices)
+    echo "List of devices attached"
+    sed 's/ .*/	device/' "$STAND_IN/others"
+    ;;
+  *"emu avd name"*) printf '%s\r\nOK\r\n' "${other#* }" ;;
+  *"emu kill"*)
+    if [ -n "$other" ]; then
+      grep -vxF "$other" "$STAND_IN/others" >"$STAND_IN/others.left"
+      mv "$STAND_IN/others.left" "$STAND_IN/others"
+    else
+      kill "$(cat "$STAND_IN/emulator.pid")"
+    fi
+    ;;
   *"getprop sys.boot_completed"*) echo 1 ;;
   *"wm size"*) echo "Physical size: ${SIZE:-1080x2400}" ;;
-  *"wm density"*) echo "Physical density: 420" ;;
+  *"wm density"*) echo "Physical density: ${DENSITY:-420}" ;;
   *" install "*) exit "${INSTALL_STATUS:-0}" ;;
 esac
 ADB
@@ -105,6 +121,15 @@ check "a flow that leaves no screenshots fails the run" "1 2" "$status $(said 'f
 SIZE=1080x2340 MAESTRO="0" run
 check "another size of phone fails the run before any flow" "1 0" "$status $(tries)"
 clean "after a wrong size"
+
+DENSITY=480 MAESTRO="0" run
+check "another density of phone fails the run before any flow" "1 0" "$status $(tries)"
+
+printf '%s\n' 'emulator-5554 Pixel_8_API_33' 'emulator-5556 ci-pixel-8' >"$tmp/others"
+MAESTRO="0" run
+check "an emulator a killed run left is stopped, and a builder's own is not" "0 emulator-5554 Pixel_8_API_33" \
+  "$status $(cat "$tmp/others")"
+: >"$tmp/others"
 
 INSTALL_STATUS=1 MAESTRO="0" run
 check "an APK that does not install fails the run before any flow" "1 0" "$status $(tries)"
