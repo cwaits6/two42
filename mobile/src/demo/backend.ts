@@ -90,6 +90,7 @@ import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving
 import { createDemoCancelledEvents } from "./cancelledEvents";
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoAnswerNotices } from "./answerNotices";
+import { createDemoAttendeeList } from "./attendeeList";
 import { createDemoHostMessages } from "./hostMessages";
 import { createDemoEventItems, type SeededItem } from "./eventItems";
 import { createDemoEventHosts } from "./eventHosts";
@@ -1532,6 +1533,10 @@ export function createDemoBackend(): Backend {
     manages: async (viewer, event) => (await eventHosts.eventAccess(viewer, event.group_id, event.id)).canEdit,
     switches: account.noticeChoices,
   });
+  const detailOn = async (event: Event, date: string) => {
+    const viewer = await backend.viewer();
+    return viewer && backend.event(viewer, event.group_id, event.id, event.recurrence_frequency ? `${date}T12:00:00Z` : null);
+  };
   const hostMessages = createDemoHostMessages({
     events,
     // The seed has no messages from hosts; this one is for the member and a child of theirs.
@@ -1552,10 +1557,7 @@ export function createDemoBackend(): Backend {
       },
     ],
     me: () => me().id,
-    detail: async (event, date) => {
-      const viewer = await backend.viewer();
-      return viewer && backend.event(viewer, event.group_id, event.id, event.recurrence_frequency ? `${date}T12:00:00Z` : null);
-    },
+    detail: detailOn,
     signsIn: memberSignsIn,
     household: (id) => {
       const home = profileOf(id).family_id;
@@ -1719,6 +1721,7 @@ export function createDemoBackend(): Backend {
     ...eventHosts,
     ...answerNotices,
     ...hostMessages,
+    ...createDemoAttendeeList({ events, detail: detailOn }),
     ...eventItems.backend,
     ...createDemoEventLocations(),
     eventGettingThere: gettingThere.eventGettingThere,

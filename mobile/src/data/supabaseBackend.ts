@@ -73,6 +73,7 @@ import {
 } from "./announcementResponses";
 import { deleteOwnAccount, deletionReview, exportOwnData, noticeChoices, saveNoticeChoice, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
+import { createSupabaseAttendeeList } from "./attendeeList";
 import { contactList } from "./contactList";
 import { groupContactsFile } from "./groupContacts";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -1062,6 +1063,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseEventHosts(client),
     ...createSupabaseAnswerNotices(client),
     ...createSupabaseHostMessages(client),
+    ...createSupabaseAttendeeList(client),
     ...createSupabaseEventItems(client),
     ...createSupabaseEventLocations(client),
     ...createSupabaseGettingThere(client),

@@ -14,6 +14,7 @@ import { AnswerNotices } from "./_components/AnswerNotices";
 import { GettingThere } from "./_components/GettingThere";
 import { HostedBy } from "./_components/HostedBy";
 import { HostMessages } from "./_components/HostMessages";
+import { AttendeeListActions } from "./_components/AttendeeListActions";
 import { SendMessage } from "./_components/SendMessage";
 import { WhatsNeeded } from "./_components/WhatsNeeded";
 import { HostNotes } from "./_components/HostNotes";
@@ -63,7 +64,7 @@ import {
   type HeadCountSettings,
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
-import { everyDateRow, isWaiting, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
+import { isWaiting, REPLY_COLUMNS, replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
 import { getSpotsRead } from "@/lib/events/eventSpots";
 import {
   dateSpots,
@@ -75,6 +76,7 @@ import {
   type WaitingList,
 } from "@/lib/events/spots";
 import { byLastName, orderedHosts } from "@/lib/events/coHosts";
+import { answersForDate, namedOutsideGroup } from "@/lib/events/hostLists";
 import { getHostNotes } from "@/lib/events/hostNotesRead";
 import { getAnswerNotices } from "@/lib/events/answerNoticesRead";
 import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
@@ -661,16 +663,7 @@ export default async function EventDetailPage({
     waitingIds = householdIds.filter((personId) => isWaiting(forDate.get(personId)));
     // With a limit, only a date's own row says whether a person has a spot.
     const everyStatuses = spotSettings.spot_limit == null ? everyDate?.statuses : undefined;
-    const answers = repliesForDate(
-      [
-        ...forDate.values(),
-        ...householdIds.flatMap((personId) => {
-          const status = everyStatuses?.[personId];
-          return status ? [everyDateRow(key.eventId, personId, status)] : [];
-        }),
-      ],
-      key,
-    );
+    const answers = answersForDate(forDate, key, householdIds, everyStatuses);
     fromSeriesIds = householdIds.filter((personId) => answers.get(personId)?.from_series);
     // Going by an every-date answer on a date with no rows yet, which the database's counts leave out.
     const unfilledGoing = [...answers].filter(([id, row]) => row.status === "yes" && !forDate.has(id)).length;
@@ -699,7 +692,7 @@ export default async function EventDetailPage({
       const size = spotsRead.spots?.[0]?.waiting ?? 0;
       waiting = { size, entries: [] };
     } else {
-      const others = (left ?? []).map(({ is_unlisted, ...p }) => ({ ...p, family_id: is_unlisted ? null : p.family_id }));
+      const others = namedOutsideGroup(left ?? []);
       namedPeople = [...members, ...others];
       const all = attendeeLists(answers, members, others);
       const shown = view === "host" ? all : { ...all, no: { count: 0, people: [] }, noReply: { count: 0, people: [] } };
@@ -829,6 +822,14 @@ export default async function EventDetailPage({
       dateLabel={messageDate(displayStartTime, timeZone)}
       hasWaitingList={waiting.size > 0}
     />
+  );
+
+  // Beside Send a message, above the lists they copy; a page that couldn't read the replies has none.
+  const hostActions = sendMessage && (
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      {sendMessage}
+      <AttendeeListActions key={`${event.id}:${key.date}`} groupId={group.id} eventId={event.id} date={key.date} />
+    </div>
   );
 
   return (
@@ -973,7 +974,7 @@ export default async function EventDetailPage({
             <div className="flex min-w-0 flex-col gap-4 md:[grid-area:replies]">
               {hasReplies && (lists && !repliesFailed ? (
                 <div className="rounded-2xl border border-border bg-card p-6">
-                  <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} action={sendMessage} />
+                  <AttendeeStrip lists={lists} waiting={waiting} view={view} householdCounts={householdCounts} totals={totals} questions={asks.questions} details={hostDetails} action={hostActions} />
                   {view === "host" && (
                     <NotesAndAnswers asks={asks} details={hostDetails} lists={lists} waiting={waiting} everyone={namedPeople} />
                   )}

@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers, download and print the attendee list and send a message to the people of an event, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -45,6 +45,12 @@ sources:
   - "lib/events/chat.ts"
   - "lib/events/coHosts.ts"
   - "lib/events/attendees.ts"
+  - "lib/events/attendeeList/**"
+  - "app/api/groups/[groupId]/events/[eventId]/attendee-list/route.ts"
+  - "app/g/[groupId]/calendar/[id]/_components/AttendeeListActions.tsx"
+  - "app/g/[groupId]/calendar/[id]/_components/attendeeListFlow.ts"
+  - "mobile/src/data/attendeeList.ts"
+  - "mobile/src/screens/calendar/DownloadAttendeeList.tsx"
   - "lib/events/answerNotices.ts"
   - "lib/events/answerNoticesRead.ts"
   - "lib/events/hostMessages.ts"
@@ -350,6 +356,36 @@ Everyone who sees the attendee list also sees what people said with their answer
 
 Someone can write a note while answering only for others in their household. Their note is listed, but they aren't under **Who's coming** and aren't counted. Members who aren't hosts, and a church admin who isn't in the group, see none of this.
 
+### Download or print the attendee list
+
+Everyone who sees the full attendee list can take a copy of it. On the event's page, the two buttons are with **Who's coming**, beside **Send a message**:
+
+- **Download attendee list** gives a CSV file for a spreadsheet, named for the event and its date, such as "attendee-list-fall-picnic-2026-10-04.csv".
+- **Print attendee list** opens your browser's print dialog, where you can print or save a PDF. The pages are Letter size.
+
+Both have the people of all five lists, **Going**, **Maybe**, **Can't go**, **No reply yet** and **Waiting list**, for the one date the page shows. On a repeating event, open another date for its list. Each copy is made from the answers as they are when you choose the button. You can make one before, during or after the event, and while it is cancelled.
+
+The two copies hold different things:
+
+| | CSV file | Printed list |
+| --- | --- | --- |
+| Name, household and answer | Yes | Yes, with a box to tick beside each name |
+| Others coming and childcare, when the event asks | Yes, once for each household | Yes, once for each household |
+| Notes to the hosts, food needs and answers to questions | Yes | No |
+| Sign-ups under [**What's needed**](#whats-needed) | Yes, once for each household | No |
+
+The printed list leaves those out because other people can read it at the door. Neither copy has an email address, a phone number, a postal address or a birthday.
+
+- When two households on the list have the same name, the adults' first names follow it, such as "Smith Family (Robert and Margaret)".
+- Members who [hide their details from the directory](/docs/use/directory#hide-my-details-from-the-directory) are listed by name with no household. Their first name isn't added to a household's name.
+- Someone you can't see by name on the page isn't named in either copy. The counts on the printed list still include them.
+- The file can end with rows that have an empty **Answer**: someone who left a note, a short answer or a sign-up but is on none of the five lists, such as a person who left the group.
+- If part of the list can't be read, you get no copy, and the page says "Couldn't make the attendee list. Try again."
+
+Downloading or printing tells nobody and changes no answer. two42 keeps no copy and no record of it, so keep the file and the paper somewhere safe: a later change to an answer, or a deleted account, doesn't reach them.
+
+A member who isn't a host has neither button, and neither does a church admin who isn't a host of the event. An event that doesn't **Ask for RSVPs** has no list to copy.
+
 ### Hear about answers
 
 Everyone who can edit an event is told when someone answers it: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. Each of them chooses **Each answer**, **Once a day** or **Off** under **Tell me about answers** on the event's page. It starts on **Once a day**, and one host's choice doesn't change another's.
@@ -536,7 +572,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 - With **Repeats** on, **Every** is a row with a number field at its right, directly above **How often**. The line that says the result, such as "Repeats every 2 weeks", is under the two rows.
 - **Location** suggests addresses as you type, as on the web. Tap a suggestion to fill in its full address, which you can then change. What is in the field is what saves, so you can type "Room 242" and ignore the list. If suggestions aren't available, the field still takes what you type, and saving doesn't wait for them. Saving the event itself needs a network connection.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
-- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
+- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message). **Download attendee list** is below **Send a message** and opens the share sheet with the [same file](#download-or-print-the-attendee-list). Print the list from the web.
 - **What's needed** is on an event's page, with the same **Add item**, **Edit**, **Delete item**, **Assign someone**, **Remove** and **Let members add their own items** as [here](#whats-needed).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.
