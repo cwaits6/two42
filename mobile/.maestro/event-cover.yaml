@@ -113,6 +113,17 @@ appId: app.two42.mobile
           notVisible: "Save photo"
           timeout: 30000
       # The description stays with a changed photo.
+      # The Card photo is taller, and can push it behind Android's bottom bar.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "cover-description"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
       - assertVisible:
           id: "cover-description"
           text: "A red canoe on a lake with hills behind it"

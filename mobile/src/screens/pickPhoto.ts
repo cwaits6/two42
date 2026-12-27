@@ -2,7 +2,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 
 import { DEMO_MODE } from "@/config";
-import { demoMessagePhoto } from "@/demo/photos";
+import { demoPickedPhoto } from "@/demo/photos";
 import { AVATAR_EDGE } from "@/shared/avatarCrop";
 import type { Frame, SourceArea } from "@/shared/photoCrop";
 
@@ -55,7 +55,7 @@ export async function pickPhoto(): Promise<PickedPhoto | null> {
   let uri: string | undefined;
   if (DEMO_MODE) {
     // The demo build's simulator runs can't drive the system picker, so it gives the bundled photo.
-    uri = demoMessagePhoto()?.uri;
+    uri = demoPickedPhoto();
   } else {
     const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: "images", quality: 1, exif: false });
     uri = picked.canceled ? undefined : picked.assets[0]?.uri;

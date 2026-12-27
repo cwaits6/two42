@@ -15,7 +15,7 @@ jest.mock("expo-image-manipulator", () => {
 });
 jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock("@/config", () => ({ DEMO_MODE: false }));
-jest.mock("@/demo/photos", () => ({ demoMessagePhoto: () => null }));
+jest.mock("@/demo/photos", () => ({ demoPickedPhoto: () => undefined }));
 
 const launch = jest.mocked(launchImageLibraryAsync);
 

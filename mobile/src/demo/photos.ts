@@ -1,4 +1,5 @@
-import { Image } from "react-native";
+import Constants from "expo-constants";
+import { Image, Platform } from "react-native";
 
 import { DEMO_PEOPLE } from "./seedPeople";
 
@@ -50,4 +51,14 @@ const MESSAGE_PHOTO = require("../../assets/demo/photo-1.jpg");
 export function demoMessagePhoto(): { uri: string; w: number; h: number } | null {
   const uri = Image.resolveAssetSource(MESSAGE_PHOTO)?.uri;
   return uri ? { uri, w: 1200, h: 900 } : null;
+}
+
+/**
+ * The same picture as one picked from the library, by an address that image tools can open. An Android release
+ * build names a bundled picture by its resource alone, which only an image on a screen can use.
+ */
+export function demoPickedPhoto(): string | undefined {
+  const uri = demoMessagePhoto()?.uri;
+  if (!uri || Platform.OS !== "android" || uri.includes(":")) return uri;
+  return `android.resource://${Constants.expoConfig?.android?.package}/drawable/${uri}`;
 }

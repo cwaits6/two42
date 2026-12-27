@@ -102,6 +102,16 @@ appId: app.two42.mobile
           id: "event-every"
       - eraseText: 3
       - inputText: "2"
+      # The line is the last under Repeats, where Android's keyboard can cover it.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Repeats every 2 weeks"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
       - assertVisible: "Repeats every 2 weeks"
       - takeScreenshot: ${SHOT}-2-add-event-every
       # Left without saving, so the event added below has one date. A number pad has no key that closes it.
