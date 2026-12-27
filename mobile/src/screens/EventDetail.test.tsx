@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Alert, Linking } from "react-native";
+import { createElement, type ComponentType } from "react";
+import { ActionSheetIOS, Alert, Linking } from "react-native";
 
 import type { EventDetail as EventDetailRead } from "@/data/backend";
 import type { Event, GroupMembership, ReplySummary, RsvpStatus, Viewer } from "@/data/types";
@@ -19,7 +20,7 @@ jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {} }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: () => {}, useNavigation: () => ({}), useLocalSearchParams: () => ({ groupId: "g1" }) }));
 jest.mock("./calendar/EventManage", () => ({ EventManage: (props: object) => mockManage(props) }));
 
 const mockPush = jest.fn();
@@ -109,6 +110,31 @@ describe("how an event repeats", () => {
     shown({ recurrence_frequency: null, recurrence_interval: 1, series_id: "s1", series_occurrence_date: start });
     await show();
     expect(screen.getByText("Repeats weekly")).toBeTruthy();
+  });
+});
+
+describe("Make a copy", () => {
+  it.each([
+    [false, ["Edit event", "Make a copy", "Cancel event", "Delete event", "Close"]],
+    [true, ["Edit event", "Cancel event", "Delete event", "Close"]],
+  ])("is in the menu unless the date shown was deleted (%s)", async (isDateGone, options) => {
+    const { EventManage } = jest.requireActual<{ EventManage: ComponentType<object> }>("./calendar/EventManage");
+    mockManage.mockImplementation(((props: object) => createElement(EventManage, props)) as never);
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
+    readEvent.mockResolvedValue({ ...detail(null), access: { canEdit: true, canDelete: true }, isDateGone });
+    jest.mocked(backend.answerNotices).mockResolvedValue(null);
+    try {
+      await render(
+        <GroupContext.Provider value={{ viewer, group: { ...group, permissions: ["calendar"] } }}>
+          <EventDetail eventId="potluck" occurrence={null} manage="inline" />
+        </GroupContext.Provider>,
+      );
+      await fireEvent.press(await screen.findByTestId("event-actions"));
+      expect(sheet.mock.calls[0][0].options).toEqual(options);
+    } finally {
+      mockManage.mockImplementation(() => null);
+      sheet.mockRestore();
+    }
   });
 });
 

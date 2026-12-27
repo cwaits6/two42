@@ -26,6 +26,8 @@ export interface CopyTimes {
   clock: string;
   /** From the start to the end by the clock on the wall; null for no end. */
   minutes: number | null;
+  /** The days a multi-day event runs from its first to its last; 0 for one shorter than a day, overnight or not. */
+  days: number;
   /** The end once the host has set one that no longer follows the start. */
   end: ClockTime | null;
 }
@@ -50,7 +52,9 @@ export function copyTimes(event: Pick<Event, "start_time" | "end_time">, timeZon
   const onTheWall = event.end_time ? minutesBetween(start, split(isoToLocalInput(event.end_time, timeZone))) : 0;
   // An end in an hour the clocks repeat can read as before its start.
   const minutes = onTheWall > 0 ? onTheWall : length;
-  return { date: "", clock: start.clock, minutes: minutes > 0 ? minutes : null, end: null };
+  const lastDay = at({ date: ANY_DAY, clock: start.clock }).plus({ minutes }).startOf("day");
+  const days = minutes < DAY_MINUTES ? 0 : lastDay.diff(at({ date: ANY_DAY, clock: "00:00" }), "days").days;
+  return { date: "", clock: start.clock, minutes: minutes > 0 ? minutes : null, days, end: null };
 }
 
 /** The end as the form shows it. Its date is empty until the start has one. */
@@ -69,9 +73,9 @@ export function withCopyEnd(times: CopyTimes, change: Partial<ClockTime>): CopyT
   const next = { ...shown, ...change };
   // With no date yet, a new time of day moves the end, which still gets its date from the start.
   if (!times.date && !next.date && !times.end && times.clock && next.clock) {
-    const days = Math.floor((times.minutes ?? 0) / DAY_MINUTES) * DAY_MINUTES;
     const past = minutesBetween({ date: ANY_DAY, clock: times.clock }, { date: ANY_DAY, clock: next.clock });
-    return { ...times, minutes: days + (past > 0 ? past : past + DAY_MINUTES) };
+    // Counted from the copied days and not the last end, which a time still being typed may have moved.
+    return { ...times, minutes: (times.days || (past > 0 ? 0 : 1)) * DAY_MINUTES + past };
   }
   if (!next.date && !next.clock) return { ...times, minutes: null, end: null };
   return { ...times, end: next };
@@ -125,9 +129,11 @@ export function itemsToAdd(saved: Event, items: readonly CopiedItem[], timeZone:
   }
   const kept = repeats ? items.filter((item) => item.everyDate) : [];
   if (kept.length === 0) return null;
+  // A copy of a cancelled event is on.
+  const on = { ...saved, is_cancelled: false, date_cancelled_at: null, cancel_hidden: false, event_cancelled_at: null, event_cancel_shown_until: null };
   // Longer than the longest step the form offers, 12 years.
   const horizon = DateTime.fromJSDate(now).plus({ years: 13 }).toJSDate();
-  const open = expandOccurrences(saved, timeZone, undefined, horizon, now).find(isOpen);
+  const open = expandOccurrences(on, timeZone, undefined, horizon, now).find(isOpen);
   return open
     ? { date: dayKey(open.start_time, timeZone), items: kept.map(({ name, needed }) => ({ name, needed, everyDate: true })) }
     : null;

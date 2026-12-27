@@ -201,6 +201,11 @@ describe("getEventCopy", () => {
     expect((await opened("me")).showAsHost).toBe(true);
   });
 
+  it("says when the church has Messages off", async () => {
+    messages = { data: { messages_enabled: false }, error: null };
+    expect((await opened()).messagesOn).toBe(false);
+  });
+
   it("copies an event whose maker's account is gone", async () => {
     rows[ID] = { ...EVENT, created_by: null };
     hosts = { maker: null, makerShown: false, coHosts: [host("a")] };
@@ -234,6 +239,13 @@ describe("getEventCopy", () => {
   it("finds that date from the event's own link to it", async () => {
     weekly();
     dates = { data: [MOVED], error: null };
+    expect((await opened("me", ID, SECOND)).event.title).toBe("Picnic");
+  });
+
+  it("finds that date by the day it was first on, once the event no longer falls on it", async () => {
+    // The event moved from Fridays to Saturdays.
+    rows[ID] = { ...EVENT, start_time: "2026-06-06T23:00:00.000Z", end_time: null, recurrence_frequency: "weekly", recurrence_end_mode: "never" };
+    dates = { data: [{ ...MOVED, series_occurrence_date: "2026-06-13T23:00:00.000Z", series_home_date: "2026-06-12" }], error: null };
     expect((await opened("me", ID, SECOND)).event.title).toBe("Picnic");
   });
 

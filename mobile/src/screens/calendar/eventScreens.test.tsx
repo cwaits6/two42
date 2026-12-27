@@ -1980,6 +1980,7 @@ describe("Make a copy", () => {
     cover_photo_shape: "wide",
     cover_photo_description: "A long table",
   } as EditableEvent;
+  const weekly = { recurrence_frequency: "weekly", recurrence_end_mode: "never" };
   const question: EventQuestion = { id: "q1", kind: "short_answer", prompt: "Allergies", is_required: false, choices: [] };
   const item = (name: string, needed: number, is_every_date = false) => ({ id: name, name, needed, is_every_date });
   const added = () => jest.mocked(backend.addEvent).mock.calls[0][2];
@@ -2057,6 +2058,35 @@ describe("Make a copy", () => {
     expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
     const texts = screen.getAllByText(/^(Show me as a host|Co-hosts|Person1 Last1|What’s needed|Chili|2 needed|You can change this list.*|Send a reminder)$/).map((node) => node.props.children);
     expect(texts).toEqual(["Show me as a host", "Co-hosts", "Person1 Last1", "What’s needed", "Chili", "2 needed", "You can change this list on the event’s page after you save.", "Send a reminder"]);
+  });
+
+  it("copies the date the page showed", async () => {
+    reads({ ...series, start_time: occurrence } as EditableEvent);
+    await open(leader, { groupId: "g1", copyOf: "s1", occurrence });
+    expect(backend.event).toHaveBeenCalledWith(viewer, "g1", "s1", occurrence);
+  });
+
+  it("keeps the list of a copied event that was cancelled", async () => {
+    jest.spyOn(Date, "now").mockReturnValue(new Date("2027-03-20T18:00:00Z").getTime());
+    jest.useFakeTimers({ now: new Date("2027-03-20T18:00:00Z"), doNotFake: ["setTimeout", "setInterval", "setImmediate", "nextTick", "queueMicrotask"] });
+    try {
+      reads({ ...source, ...weekly, event_cancelled_at: "2027-02-01T00:00:00Z" } as EditableEvent);
+      await openCopy();
+      await chooseDay("event-start", "Monday, March 15, 2027");
+      await save();
+      expect(jest.mocked(backend.addEventItem).mock.calls).toEqual([[added().id, "2027-03-22", { name: "Chili", needed: 2, everyDate: true }]]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("asks before closing when a co-host was removed", async () => {
+    const alert = answerAlert("Keep editing");
+    await openCopy();
+    await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+    await fireEvent.press(screen.getByLabelText("Cancel"));
+    expect(alert).toHaveBeenCalledWith("Leave without saving?", expect.anything(), expect.anything());
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it("asks for a date and adds nothing without one, and closes untouched without a question", async () => {
@@ -2140,6 +2170,17 @@ describe("Make a copy", () => {
     expect(screen.getByLabelText(/Contact on the day, No contact/)).toBeTruthy();
   });
 
+  it("sets a contact who is only a co-host after the co-hosts", async () => {
+    jest.mocked(backend.eventGettingThere).mockResolvedValue({ parking: null, entrance: null, accessibility: null, contact: null, contactId: "p1", phone: null });
+    await openCopy();
+    await chooseDay("event-start", "Monday, March 1, 2027");
+    await save();
+    expect(added().contact_profile_id).toBeNull();
+    expect(jest.mocked(backend.saveGettingThere).mock.calls).toEqual([[viewer, "g1", added().id, { contact_profile_id: "p1" }]]);
+    const [contactAt] = jest.mocked(backend.saveGettingThere).mock.invocationCallOrder;
+    expect(contactAt).toBeGreaterThan(Math.max(...jest.mocked(backend.addCoHost).mock.invocationCallOrder));
+  });
+
   it("shows the load error when a part couldn't be read, and no form for a deleted date", async () => {
     jest.mocked(backend.eventItems).mockRejectedValue(new ReadError("ref-1"));
     await openCopy();
@@ -2167,6 +2208,10 @@ describe("Make a copy", () => {
       await openCopy();
       await fireEvent.press(screen.getByTestId("event-save"));
       expect(screen.getByTestId("event-start-error").props.children).toBe("Choose a date.");
+      // It waits for a photo on its way to the crop step.
+      jest.mocked(pickPhoto).mockReturnValue(new Promise(() => {}));
+      await fireEvent.press(screen.getByLabelText("Change cover photo"));
+      expect(screen.getByTestId("event-save").props.accessibilityState).toMatchObject({ disabled: true });
     } finally {
       Platform.OS = os;
     }

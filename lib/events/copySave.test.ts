@@ -11,6 +11,8 @@ const REFUSED = { code: "42501" };
 
 let calls: [string, unknown][];
 let contactRows: object[];
+/** What the contact's write was filtered on. */
+let filters: [string, unknown][];
 /** What each named part answers; a part left out is stored. */
 let failures: Record<string, Failure>;
 /** The new event's list, and the items stored although their answer was lost. */
@@ -26,7 +28,13 @@ const supabase = {
     },
     update: (change: unknown) => {
       calls.push([table, change]);
-      const chain = { eq: () => chain, select: async () => ({ data: contactRows, error: null }) };
+      const chain = {
+        eq: (column: string, value: unknown) => {
+          filters.push([column, value]);
+          return chain;
+        },
+        select: async () => ({ data: contactRows, error: null }),
+      };
       return chain;
     },
   }),
@@ -51,6 +59,7 @@ const added = () => calls.filter(([fn]) => fn === "event_item_add").map(([, args
 
 beforeEach(() => {
   calls = [];
+  filters = [];
   contactRows = [{ id: "new" }];
   failures = {};
   list = [];
@@ -70,6 +79,11 @@ describe("saveCopiedParts", () => {
       ["event_item_add", { _event_id: "new", _date: "2027-01-08", _name: "Cake", _needed: 2, _every_date: false }],
       ["event_item_add", { _event_id: "new", _date: "2027-01-08", _name: "Cups", _needed: 2, _every_date: false }],
     ]);
+  });
+
+  it("changes the contact of the new event and no other", async () => {
+    await save();
+    expect(filters.sort()).toEqual([["group_id", "g1"], ["id", "new"]]);
   });
 
   it("writes nothing for a copy with none of them", async () => {

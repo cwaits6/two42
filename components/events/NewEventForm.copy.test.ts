@@ -15,6 +15,9 @@ import type { Event } from "@/lib/types";
 type Failure = { code: string } | null;
 let calls: { fn: string; args: Record<string, unknown> }[];
 let failures: Record<string, Failure>;
+/** Holds back the answer to adding an item. */
+let itemHeld: Promise<void> | null;
+let members: string[];
 const push = vi.fn();
 const { uploadImage, toast } = vi.hoisted(() => ({
   uploadImage: vi.fn(),
@@ -40,6 +43,7 @@ vi.mock("@/lib/supabase/client", () => ({
     auth: { getUser: async () => ({ data: { user: { id: "me" } } }) },
     rpc: async (fn: string, args: Record<string, unknown>) => {
       calls.push({ fn, args });
+      if (fn === "event_item_add") await itemHeld;
       return { data: null, error: failures[fn] ?? null };
     },
     from: (table: string) => {
@@ -54,7 +58,7 @@ vi.mock("@/lib/supabase/client", () => ({
         eq: () => read,
         in: () => read,
         order: () => read,
-        range: async (start: number) => ({ data: start ? [] : [{ profiles: person("late") }], error: null }),
+        range: async (start: number) => ({ data: start ? [] : members.map((id) => ({ profiles: person(id) })), error: null }),
       };
       return { insert: write, update: write, ...read };
     },
@@ -205,6 +209,8 @@ const chosen = (container: HTMLElement) => [...container.querySelectorAll('[aria
 beforeEach(() => {
   calls = [];
   failures = {};
+  itemHeld = null;
+  members = ["late"];
   vi.clearAllMocks();
   uploadImage.mockImplementation(async (_file: File, _type: string, path: string) => `https://x/${path}.jpg`);
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true })));
@@ -388,6 +394,14 @@ describe("NewEventForm for a copy", () => {
     expect(named("event_hosts").map((row) => row.profile_id)).toEqual(["b", "late"]);
   });
 
+  it("offers whoever made the first event as a co-host, and not the person making the copy", async () => {
+    members = ["me", "maker"];
+    const { container, press } = await mount(copyOf());
+    await press("Add co-host");
+    const offered = [...container.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")).filter((name) => name?.startsWith("Add "));
+    expect(offered).toEqual(["Add maker Bell"]);
+  });
+
   it("sets a contact who is only a co-host after the co-hosts", async () => {
     const { type, submit } = await mount(copyOf({ contact_profile_id: "a" }));
     await type("start_time", "2027-01-08");
@@ -425,6 +439,25 @@ describe("NewEventForm for a copy", () => {
     const [first, second] = named("event_add_and_tell").map((args) => (args._event as { id: string }).id);
     expect(second).toBe(first);
     expect(named("event_item_add")).toHaveLength(2);
+  });
+
+  it("takes no second save until the items and the photo are stored", async () => {
+    let release = () => {};
+    itemHeld = new Promise((done) => (release = done));
+    let stored: (url: string) => void = () => {};
+    uploadImage.mockImplementation(() => new Promise((done) => (stored = done)));
+    const { container, type, submit } = await mount(copyOf());
+    const button = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await type("start_time", "2027-01-08");
+    await submit();
+    expect(named("event_item_add")).toHaveLength(1);
+    expect(button.disabled).toBe(true);
+    await act(async () => release());
+    expect(named("event_item_add")).toHaveLength(2);
+    expect(uploadImage).toHaveBeenCalled();
+    expect(button.disabled).toBe(true);
+    await act(async () => stored("https://x/a.jpg"));
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("opens the new event and says what wasn't copied, for a part and for the photo", async () => {

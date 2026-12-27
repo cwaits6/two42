@@ -71,6 +71,26 @@ describe("the times of a copy", () => {
     expect(copyEndValue(withCopyStart(withCopyEnd(supper, { clock: "01:00" }), { date: "2027-01-08" }))).toBe("2027-01-09T01:00");
   });
 
+  it("keeps the last day of an event over days when its end time changes first", () => {
+    const end = (from: ReturnType<typeof times>, ...clocks: string[]) =>
+      copyEndValue(withCopyStart(clocks.reduce((held, clock) => withCopyEnd(held, { clock }), from), { date: "2027-10-08" }));
+    // Friday 18:00 to Sunday 12:00.
+    const retreat = times("2026-06-05T22:00:00.000Z", "2026-06-07T16:00:00.000Z");
+    expect(end(retreat, "19:00")).toBe("2027-10-10T19:00");
+    expect(end(retreat, "11:00")).toBe("2027-10-10T11:00");
+    // Monday 19:00 to Tuesday 20:00.
+    const long = times("2026-06-08T23:00:00.000Z", "2026-06-10T00:00:00.000Z");
+    expect(end(long, "18:00")).toBe("2027-10-09T18:00");
+    expect(end(long, "18:00", "21:00")).toBe("2027-10-09T21:00");
+  });
+
+  it("ends a shorter event at the first such time after its start, whatever was typed on the way", () => {
+    const typed = ["19:00", "01:00", "22:30"].reduce((held, clock) => withCopyEnd(held, { clock }), supper);
+    expect(copyEndValue(withCopyStart(typed, { date: "2027-01-08" }))).toBe("2027-01-08T22:30");
+    const overnight = times("2026-06-05T23:00:00.000Z", "2026-06-06T05:00:00.000Z");
+    expect(copyEndValue(withCopyStart(withCopyEnd(overnight, { clock: "02:00" }), { date: "2027-01-08" }))).toBe("2027-01-09T02:00");
+  });
+
   it("has no end once the host clears it", () => {
     const chosen = withCopyStart(supper, { date: "2027-01-08" });
     expect(copyEndValue(withCopyEnd(withCopyEnd(chosen, { date: "" }), { clock: "" }))).toBe("");
@@ -139,6 +159,12 @@ describe("itemsToAdd", () => {
   it("adds the every-date items from the first date still to end, and leaves out the rest", () => {
     expect(listed(add({ ...WEEKLY, start_time: "2026-05-29T23:00:00.000Z" }))).toEqual(["2026-06-12", "Chips true", "Cups true"]);
     expect(add({ ...WEEKLY, start_time: "2026-05-29T23:00:00.000Z" }, [item("Cake", false)])).toBeNull();
+  });
+
+  it("adds them to a copy of a cancelled event, which is on", () => {
+    const marks = { is_cancelled: true, cancel_hidden: true, event_cancelled_at: "2026-06-01T00:00:00.000Z" };
+    const over = { ...WEEKLY, ...marks, start_time: "2026-05-29T23:00:00.000Z" };
+    expect(listed(add(over))).toEqual(["2026-06-12", "Chips true", "Cups true"]);
   });
 
   it("adds none once every date has ended", () => {
