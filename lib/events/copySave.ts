@@ -50,7 +50,7 @@ export async function saveCopiedParts(
     const { error } = await supabase.rpc("event_members_add_items_set", { _event_id: event.id, _on: true });
     check("event_members_add_items_set", error);
   }
-  let added = 0;
+  const added: string[] = [];
   for (const item of items?.items ?? []) {
     const date = items!.date;
     const { error } = await supabase.rpc("event_item_add", {
@@ -61,14 +61,16 @@ export async function saveCopiedParts(
       _every_date: item.everyDate,
     });
     if (error?.code === DATE_ENDED) break;
-    if (!error || (!error.code && (await itemCount(supabase, event.id, date)) === added + 1)) added += 1;
+    const landed =
+      !error || (!error.code && (await namedCount(supabase, event.id, date, item.name)) === added.filter((n) => n === item.name).length + 1);
+    if (landed) added.push(item.name);
     else check("event_item_add", error);
   }
   return complete;
 }
 
-/** An add makes a new item each time, so one whose answer was lost is looked for and never sent again. Null when the list couldn't be read. */
-async function itemCount(supabase: BrowserClient, eventId: string, date: string): Promise<number | null> {
+/** An add makes a new item each time, so one whose answer was lost is looked for and never sent again. By name, since others can add to the list meanwhile. Null when the list couldn't be read. */
+async function namedCount(supabase: BrowserClient, eventId: string, date: string, name: string): Promise<number | null> {
   const { data, error } = await supabase.rpc("event_items_list", { _event_id: eventId, _date: date });
-  return error || !data ? null : (data as unknown as EventItemList).items.length;
+  return error || !data ? null : (data as unknown as EventItemList).items.filter((item) => item.name === name).length;
 }

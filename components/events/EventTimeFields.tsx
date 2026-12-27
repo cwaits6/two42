@@ -144,6 +144,7 @@ function DateAndTime({
           className="text-lg"
           value={value.clock}
           onChange={(e) => onChange({ clock: e.target.value })}
+          {...invalid}
         />
       </div>
       <FieldError fieldId={id} message={error} />

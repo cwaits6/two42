@@ -39,7 +39,7 @@ const supabase = {
     },
   }),
   rpc: async (fn: string, args: { _name: string }) => {
-    if (fn === "event_items_list") return listFails ? { data: null, error: LOST } : { data: { items: list }, error: null };
+    if (fn === "event_items_list") return listFails ? { data: null, error: LOST } : { data: { items: list.map((name) => ({ name })) }, error: null };
     calls.push([fn, args]);
     const error = failures[fn === "event_item_add" ? args._name : fn] ?? null;
     if (fn === "event_item_add" && (!error || landed.includes(args._name))) list.push(args._name);
@@ -121,6 +121,12 @@ describe("saveCopiedParts", () => {
     listFails = true;
     landed = ["Cake"];
     list = [];
+    expect(await save()).toBe(false);
+  });
+
+  it("doesn't take someone else's item for one that was lost", async () => {
+    failures = { Cake: LOST };
+    list = ["Napkins"];
     expect(await save()).toBe(false);
   });
 

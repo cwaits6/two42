@@ -138,7 +138,7 @@ describe("saveCopiedParts", () => {
       if (!answers[item.name] || landed.includes(item.name)) list.push(item.name);
       return answers[item.name] ?? { ok: true };
     },
-    eventItems: async () => ({ items: list }),
+    eventItems: async () => ({ items: list.map((name) => ({ name })) }),
   } as unknown as Backend;
   const save = (over: Partial<CopiedParts> = {}) => saveCopiedParts(backend, viewer, "g1", "new", { ...PARTS, ...over });
 
@@ -178,6 +178,12 @@ describe("saveCopiedParts", () => {
 
   it("says so when the item itself was lost", async () => {
     answers = { Cake: LOST };
+    expect(await save()).toBe(false);
+  });
+
+  it("doesn't take someone else's item for one that was lost", async () => {
+    answers = { Cake: LOST };
+    list = ["Napkins"];
     expect(await save()).toBe(false);
   });
 

@@ -111,14 +111,16 @@ export async function saveCopiedParts(
   if (contactId && !(await backend.saveGettingThere(viewer, groupId, eventId, { contact_profile_id: contactId })).ok) complete = false;
   if (membersAddItems && !(await backend.setMembersAddItems(eventId, true)).ok) complete = false;
   if (!items) return complete;
-  let added = 0;
+  const added: string[] = [];
   for (const item of items.items) {
     const result = await backend.addEventItem(eventId, items.date, item);
     if (!result.ok && result.code === DATE_ENDED) break;
     // An add makes a new item each time, so one whose answer was lost is looked for and never sent again.
+    // By name, since others can add to the list meanwhile.
+    const named = () => added.filter((name) => name === item.name).length;
     const landed =
-      result.ok || (!result.code && (await backend.eventItems(eventId, items.date).catch(() => null))?.items.length === added + 1);
-    if (landed) added += 1;
+      result.ok || (!result.code && (await backend.eventItems(eventId, items.date).catch(() => null))?.items.filter(({ name }) => name === item.name).length === named() + 1);
+    if (landed) added.push(item.name);
     else complete = false;
   }
   return complete;

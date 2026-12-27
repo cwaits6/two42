@@ -77,7 +77,7 @@ export function ChooseDay({
           ) : null}
         </View>
       </AdaptiveRow>
-      {open ? (
+      {open && !disabled ? (
         <View style={styles.month} testID={`${testID}-month`}>
           <PeriodNav title={month.title} unit="month" onStep={(by) => setAnchor(step(anchor, "month", by))} onToday={() => setAnchor(today)} />
           <DayGrid

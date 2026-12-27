@@ -161,6 +161,17 @@ describe("itemsToAdd", () => {
     expect(add({ ...WEEKLY, start_time: "2026-05-29T23:00:00.000Z" }, [item("Cake", false)])).toBeNull();
   });
 
+  it("adds them from a date that started before now and is still open", () => {
+    const over = {
+      recurrence_frequency: "daily",
+      recurrence_end_mode: "count",
+      recurrence_count: 3,
+      start_time: "2026-06-05T12:00:00.000Z",
+      end_time: "2026-06-08T13:00:00.000Z",
+    } as const;
+    expect(add(over)?.date).toBe("2026-06-07");
+  });
+
   it("adds them to a copy of a cancelled event, which is on", () => {
     const marks = { is_cancelled: true, cancel_hidden: true, event_cancelled_at: "2026-06-01T00:00:00.000Z" };
     const over = { ...WEEKLY, ...marks, start_time: "2026-05-29T23:00:00.000Z" };

@@ -134,7 +134,9 @@ export function itemsToAdd(saved: Event, items: readonly CopiedItem[], timeZone:
   const on = { ...saved, is_cancelled: false, date_cancelled_at: null, cancel_hidden: false, event_cancelled_at: null, event_cancel_shown_until: null };
   // Longer than the longest step the form offers, 12 years.
   const horizon = DateTime.fromJSDate(now).plus({ years: 13 }).toJSDate();
-  const open = expandOccurrences(on, timeZone, undefined, horizon, now).find(isOpen);
+  // A date longer than the step between dates can have started before now and still be open.
+  const length = saved.end_time ? Date.parse(saved.end_time) - Date.parse(saved.start_time) : DEFAULT_EVENT_DURATION_MS;
+  const open = expandOccurrences(on, timeZone, undefined, horizon, new Date(now.getTime() - length)).find(isOpen);
   return open
     ? { date: dayKey(open.start_time, timeZone), items: kept.map(({ name, needed }) => ({ name, needed, everyDate: true })) }
     : null;

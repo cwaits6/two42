@@ -394,7 +394,7 @@ export function NewEventForm({
     // Who may store the photo is read from the event, so the event comes first.
     const photo = coverChange(cover, null);
     const saved = photo.kind === "photo" ? await saveCoverPhoto(supabase, { id: eventId, groupId }, photo) : { ok: true };
-    setLoading(false);
+    // Save stays held while the page changes: a second one would add the copied items again.
     if (copied) toast.success("Event added.");
     else toast.warning(NOT_ALL_COPIED);
     if (!saved.ok) toast.error(COVER_UPLOAD_FAILED);

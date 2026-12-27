@@ -484,6 +484,8 @@ describe("NewEventForm for a copy", () => {
     expect(button.disabled).toBe(true);
     await act(async () => stored("https://x/a.jpg"));
     expect(push).toHaveBeenCalledTimes(1);
+    // The page hasn't changed yet.
+    expect(button.disabled).toBe(true);
   });
 
   it("opens the new event and says what wasn't copied, for a part and for the photo", async () => {
