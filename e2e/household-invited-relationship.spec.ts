@@ -128,7 +128,7 @@ test("the directory shows each person's relationship", async ({ browser, baseURL
   const household = sql(`select ${ISAACS};`);
   await page.goto(`/directory/families?family=${household}`);
   await expect(page.getByRole("heading", { name: "Seedly" })).toBeVisible();
-  const person = (name: string) => page.getByRole("main").getByRole("button", { name: new RegExp(name) });
+  const person = (name: string) => page.getByRole("main").getByRole("button", { name });
   await expect(person(ROWAN.name)).toContainText("Spouse");
   await expect(person(ROBIN.name)).toContainText("Other");
   await context.close();
