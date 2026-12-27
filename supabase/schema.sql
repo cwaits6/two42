@@ -175,6 +175,26 @@ COMMENT ON FUNCTION "public"."app_request_org_id"() IS 'Org of the calling princ
 
 
 
+CREATE OR REPLACE FUNCTION "public"."can_answer_team_requests"("_team_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.teams t
+    join public.team_request_approvers(t.id) a on a = auth.uid()
+    where t.id = _team_id and t.org_id = public.app_current_org_id()
+  );
+$$;
+
+
+ALTER FUNCTION "public"."can_answer_team_requests"("_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_answer_team_requests"("_team_id" "uuid") IS 'True when the caller (auth.uid()) can approve or decline a request to join the team, by team_request_approvers(). False for a team of another church.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) RETURNS boolean
     LANGUAGE "sql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -19210,6 +19230,69 @@ COMMENT ON FUNCTION "public"."rsvps_settle_counts"() IS 'After an answer leaves 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."sees_team_dates"("_team_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.teams t
+    where t.id = _team_id
+      and t.org_id = public.app_current_org_id()
+      and (
+        public.has_group_permission(t.group_id, 'teams')
+        or exists (
+          select 1 from public.team_members tm
+          join public.profiles p on p.id = tm.profile_id and p.org_id = tm.org_id
+          where tm.team_id = t.id and tm.org_id = t.org_id
+            and tm.profile_id = auth.uid() and p.role <> 'pending')
+      )
+  );
+$$;
+
+
+ALTER FUNCTION "public"."sees_team_dates"("_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."sees_team_dates"("_team_id" "uuid") IS 'True when the caller (auth.uid()) may see the team''s serving dates: they are on the team and not pending, or hold the teams permission in its group (leaders included). Nothing for a church admin by that role, and nothing depends on whether sign-ups are on. Org resolved from auth.uid().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."serving_menu_groups"() RETURNS SETOF "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select gm.group_id
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.profile_id = auth.uid()
+    and gm.org_id = public.app_current_org_id()
+    and p.role <> 'pending'
+    and (
+      public.has_group_permission(gm.group_id, 'teams')
+      or exists (
+        select 1 from public.teams t
+        where t.group_id = gm.group_id and t.org_id = gm.org_id
+          and (
+            t.join_requests_open
+            or exists (
+              select 1 from public.team_members tm
+              where tm.team_id = t.id and tm.org_id = t.org_id and tm.profile_id = gm.profile_id)
+            or exists (
+              select 1 from public.team_join_requests r
+              where r.team_id = t.id and r.org_id = t.org_id
+                and r.profile_id = gm.profile_id and r.status = 'pending')
+          ))
+    );
+$$;
+
+
+ALTER FUNCTION "public"."serving_menu_groups"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."serving_menu_groups"() IS 'The caller''s groups whose menu shows Serving: they hold the teams permission there (leaders included), are on one of its teams, one of its teams takes requests, or a request of theirs waits. Org and caller resolved from auth.uid().';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) RETURNS TABLE("team_id" "uuid", "profile_id" "uuid", "email" "text", "first_name" "text", "preferred_name" "text", "has_login" boolean, "email_on" boolean, "push_on" boolean, "was_pushed" boolean)
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -19915,6 +19998,47 @@ ALTER FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attende
 
 
 COMMENT ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) IS 'Replaces who is serving on a date a leader filled. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false), the date must carry assigned_by, and every attendee must be a non-pending person on the team in that org. Raises SV002, SV003 (sign-ups off), SV004 (actor not allowed, or an attendee off the team), SV005 (the person signed up themselves) or SV006 (the date has passed or is no longer one of the team''s dates).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."serving_team_access"("_group_id" "uuid") RETURNS TABLE("team_id" "uuid", "signups_on" boolean, "sees_dates" boolean, "can_answer" boolean, "on_team" boolean, "request_asked_at" timestamp with time zone, "can_open" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select t.id,
+         f.signups_on,
+         f.sees_dates,
+         f.can_answer,
+         f.on_team,
+         f.asked_at,
+         -- A team with something to read opens for the whole group too; that
+         -- arm goes here.
+         f.signups_on or f.on_team or f.edits or t.join_requests_open or f.asked_at is not null
+  from public.teams t
+  cross join lateral (
+    select coalesce((
+             select s.enabled from public.serving_team_settings s
+             where s.team_id = t.id and s.org_id = t.org_id), false) as signups_on,
+           public.sees_team_dates(t.id) as sees_dates,
+           public.can_answer_team_requests(t.id) as can_answer,
+           exists (
+             select 1 from public.team_members tm
+             where tm.team_id = t.id and tm.org_id = t.org_id and tm.profile_id = auth.uid()) as on_team,
+           public.is_team_lead(t.id) or public.has_group_permission(t.group_id, 'teams') as edits,
+           (select r.created_at from public.team_join_requests r
+             where r.team_id = t.id and r.org_id = t.org_id
+               and r.profile_id = auth.uid() and r.status = 'pending') as asked_at
+  ) f
+  where t.group_id = _group_id
+    and t.org_id = public.app_current_org_id()
+    and public.is_group_member(_group_id);
+$$;
+
+
+ALTER FUNCTION "public"."serving_team_access"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."serving_team_access"("_group_id" "uuid") IS 'One row for each team of a group the caller is an approved member of: whether sign-ups are on, whether the caller sees its dates, can answer its requests, is on it, when their own waiting request was made, and whether they can open its page. The page opens when sign-ups are on, the caller is on the team or can edit it, the team takes requests, or their own request waits. Org resolved from auth.uid(); no rows for anyone else.';
 
 
 
@@ -21504,6 +21628,430 @@ COMMENT ON FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) I
 
 
 
+CREATE OR REPLACE FUNCTION "public"."team_join_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[] DEFAULT '{}'::"uuid"[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _open text[] := array['due', 'pushing', 'no_push', 'waiting'];
+  _notices jsonb;
+begin
+  -- What should no longer go is dropped unsent.
+  delete from public.team_join_notices n
+  using public.team_join_requests r
+  where n.org_id = _org_id and n.state = any (_open)
+    and r.id = n.request_id and r.org_id = _org_id
+    and (
+      not exists (
+        select 1 from public.profiles p
+        where p.id = n.recipient_id and p.org_id = _org_id and p.has_login and p.role <> 'pending')
+      or (n.kind = 'asked' and (
+            r.status <> 'pending'
+            or n.recipient_id not in (select a from public.team_request_approvers(r.team_id) a)
+            -- A pending asker's request is hidden until they are approved.
+            or not exists (
+              select 1 from public.profiles p
+              where p.id = r.profile_id and p.org_id = _org_id and p.role <> 'pending')))
+      or (n.kind = 'approved' and not exists (
+            select 1 from public.team_members tm
+            where tm.team_id = r.team_id and tm.org_id = _org_id and tm.profile_id = n.recipient_id))
+      or (n.kind = 'declined' and not exists (
+            select 1 from public.teams t
+            join public.group_members gm on gm.group_id = t.group_id and gm.org_id = t.org_id
+            where t.id = r.team_id and t.org_id = _org_id and gm.profile_id = n.recipient_id))
+      -- One day of tries; an email that waits for the daily limit is not a try.
+      or (n.state <> 'waiting' and n.created_at + interval '1 day' < pg_catalog.now()));
+
+  with page as (
+    select n.id, n.state as was
+    from public.team_join_notices n
+    where n.org_id = _org_id
+      and n.id <> all (_skip)
+      and (
+        (n.state in ('due', 'no_push')
+          and (n.claimed_at is null or n.claimed_at < pg_catalog.now() - interval '10 minutes'))
+        or (n.state = 'waiting' and n.email_after <= pg_catalog.now()
+          and (n.claimed_at is null or n.claimed_at < pg_catalog.now() - interval '10 minutes'))
+        -- A firing stopped with the push under way: it may have gone.
+        or (n.state = 'pushing' and n.claimed_at < pg_catalog.now() - interval '10 minutes'))
+    order by n.created_at, n.id
+    limit _limit
+    -- Two firings at once never take the same notice.
+    for update of n skip locked
+  ),
+  claimed as (
+    update public.team_join_notices n
+       set claimed_at = pg_catalog.now(),
+           state = case when n.state = 'pushing' then 'no_push' else n.state end
+      from page g
+     where n.org_id = _org_id and n.id = g.id
+    returning n.id, n.request_id, n.kind, n.recipient_id, n.created_at, g.was
+  )
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id', c.id,
+      'kind', c.kind,
+      'recipient_id', p.id,
+      'email', p.email,
+      'push_on', coalesce(h.push_team_requests, true),
+      'email_on', c.kind = 'approved' and coalesce(h.email_team_requests, true),
+      'can_push', c.was = 'due',
+      'waited', c.was = 'waiting',
+      'team_id', t.id,
+      'team_name', t.name,
+      'group_id', g.id,
+      'group_name', g.name,
+      'asker_first_name', asker.first_name,
+      'asker_last_name', asker.last_name,
+      'asker_preferred_name', asker.preferred_name
+    ) order by c.created_at, c.id)
+    into _notices
+  from claimed c
+  join public.team_join_requests r on r.id = c.request_id and r.org_id = _org_id
+  join public.teams t on t.id = r.team_id and t.org_id = _org_id
+  join public.groups g on g.id = t.group_id and g.org_id = _org_id
+  join public.profiles p on p.id = c.recipient_id and p.org_id = _org_id
+  join public.profiles asker on asker.id = r.profile_id and asker.org_id = _org_id
+  left join public.notification_choices h on h.profile_id = p.id and h.org_id = _org_id;
+
+  return coalesce(_notices, '[]'::jsonb);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) IS 'Hands a firing the next notices about requests to join a team in one church, with each person''s choices and the team as it is now. First drops those that should no longer go: the recipient is pending or has no account; for asked, the request no longer waits, its asker is pending, or the recipient can no longer answer; for approved, the person is off the team again; for declined, the person left the group; or a day of tries ran out. Tenant anchor: _org_id, matched on every row. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_notices_mark"("_org_id" "uuid", "_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  update public.team_join_notices n
+     set state = _state,
+         email_after = _email_after,
+         claimed_at = case when _state = 'pushing' then pg_catalog.now() end
+   where n.org_id = _org_id and n.id = any (_ids);
+$$;
+
+
+ALTER FUNCTION "public"."team_join_notices_mark"("_org_id" "uuid", "_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_notices_mark"("_org_id" "uuid", "_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) IS 'Writes down what became of these notices. Tenant anchor: the _org_id predicate. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_notices_prune"("_org_id" "uuid") RETURNS integer
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _n integer;
+begin
+  delete from public.team_join_notices n
+  where n.org_id = _org_id and n.created_at < pg_catalog.now() - interval '35 days';
+  get diagnostics _n = row_count;
+  return _n;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_notices_prune"("_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_notices_prune"("_org_id" "uuid") IS 'Deletes one church''s notices about requests to join a team made over 35 days ago. Tenant anchor: the _org_id predicate. service_role only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_request_answer"("_request_id" "uuid", "_approve" boolean) RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid;
+  _team uuid;
+  _group uuid;
+  _asker uuid;
+begin
+  if _approve is null then
+    raise exception 'say approve or decline' using errcode = '22004';
+  end if;
+  select p.org_id into _org
+  from public.profiles p
+  where p.id = _me and p.role <> 'pending';
+
+  select r.team_id, r.profile_id into _team, _asker
+  from public.team_join_requests r
+  where r.id = _request_id and r.org_id = _org and r.status = 'pending';
+  if not found then
+    raise exception 'the request is not waiting' using errcode = 'TJ004';
+  end if;
+  select t.group_id into _group
+  from public.teams t
+  where t.id = _team and t.org_id = _org
+  for share;
+  -- The lock a seat on the team takes, so a permission given to the team
+  -- meanwhile is seen by the check below.
+  perform pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('public.team_permissions:team:' || _team::text, 0));
+  perform 1 from public.group_members gm
+  where gm.group_id = _group and gm.org_id = _org and gm.profile_id = _asker
+  for key share;
+  -- The first answer counts: a second one waits here, then finds nothing waiting.
+  perform 1 from public.team_join_requests r
+  where r.id = _request_id and r.org_id = _org and r.status = 'pending'
+  for update;
+  if not found
+    or not public.can_answer_team_requests(_team)
+    or not exists (
+      select 1 from public.profiles p
+      where p.id = _asker and p.org_id = _org and p.role <> 'pending') then
+    raise exception 'the request is not waiting' using errcode = 'TJ004';
+  end if;
+
+  if _approve then
+    -- team_join_requests_on_seat() marks the request and owes the notice.
+    insert into public.team_members (org_id, team_id, profile_id, is_leader, assigned_by)
+    values (_org, _team, _asker, false, _me)
+    on conflict (profile_id, team_id) do nothing;
+    update public.team_join_requests r
+       set status = 'approved', answered_at = pg_catalog.now(), answered_by = _me
+     where r.id = _request_id and r.org_id = _org and r.status = 'pending';
+    return 'approved';
+  end if;
+
+  update public.team_join_requests r
+     set status = 'declined', answered_at = pg_catalog.now(), answered_by = _me
+   where r.id = _request_id and r.org_id = _org;
+  if _asker <> _me then
+    insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
+    values (_org, _request_id, 'declined', _asker)
+    on conflict (request_id, kind, recipient_id) do nothing;
+  end if;
+  return 'declined';
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_request_answer"("_request_id" "uuid", "_approve" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_request_answer"("_request_id" "uuid", "_approve" boolean) IS 'Approves or declines a waiting request, and returns which. The caller is one of team_request_approvers() at that moment; a request that is gone, answered, of another church, not theirs to answer, or whose asker is pending is TJ004. Approving seats the person as a member, never a lead, and the trigger on team_members marks the request. Declining owes the asker a notice unless they declined it themselves. Tenant anchor: auth.uid()''s own profile; the request is read by id and that org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_request_ask"("_team_id" "uuid") RETURNS timestamp with time zone
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid;
+  _group uuid;
+  _open boolean;
+  _id uuid;
+  _asked timestamptz;
+begin
+  select p.org_id into _org
+  from public.profiles p
+  where p.id = _me and p.role <> 'pending';
+  -- Held until the end: the team cannot move or stop taking requests meanwhile.
+  select t.group_id, t.join_requests_open into _group, _open
+  from public.teams t
+  where t.id = _team_id and t.org_id = _org
+  for share;
+  if not found then
+    raise exception 'no such team' using errcode = 'TJ001';
+  end if;
+  -- Held against a seat on the team being given at this moment: that waits,
+  -- then finds this request and approves it.
+  perform 1 from public.group_members gm
+  where gm.group_id = _group and gm.org_id = _org and gm.profile_id = _me
+  for update;
+  if not found then
+    raise exception 'no such team' using errcode = 'TJ001';
+  end if;
+  if exists (
+    select 1 from public.team_members tm
+    where tm.team_id = _team_id and tm.org_id = _org and tm.profile_id = _me) then
+    raise exception 'already on the team' using errcode = 'TJ003';
+  end if;
+  if not _open then
+    raise exception 'the team is not taking requests' using errcode = 'TJ002';
+  end if;
+
+  insert into public.team_join_requests (org_id, team_id, profile_id)
+  values (_org, _team_id, _me)
+  on conflict (team_id, profile_id) where status = 'pending' do nothing
+  returning id, created_at into _id, _asked;
+  -- A second ask leaves the first as it is and tells nobody again.
+  if _id is null then
+    select r.created_at into _asked
+    from public.team_join_requests r
+    where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me and r.status = 'pending';
+    return _asked;
+  end if;
+
+  insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
+  select _org, _id, 'asked', p.id
+  from public.team_request_approvers(_team_id) a
+  join public.profiles p on p.id = a and p.org_id = _org and p.has_login
+  where a <> _me;
+  return _asked;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_request_ask"("_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_request_ask"("_team_id" "uuid") IS 'The caller asks to join a team. They are an approved member of the team''s group (TJ001, also for a team of another church), not on the team (TJ003), and the team takes requests (TJ002). Asking twice leaves one request and tells nobody again. Returns when the waiting request was made. Owes a notice to each person who can answer, except the caller. Tenant anchor: auth.uid()''s own profile; the team and every row written carry that org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_request_cancel"("_team_id" "uuid", "_asked_at" timestamp with time zone) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.app_current_org_id();
+  _n integer;
+begin
+  delete from public.team_join_requests r
+  where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me and r.status = 'pending'
+    and r.created_at = _asked_at;
+  get diagnostics _n = row_count;
+  -- Only the request the caller saw: an older answered one must not turn a
+  -- repeated cancel into a refusal.
+  if _n = 0 and exists (
+    select 1 from public.team_join_requests r
+    where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me
+      and r.created_at = _asked_at) then
+    raise exception 'the request was already answered' using errcode = 'TJ005';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_request_cancel"("_team_id" "uuid", "_asked_at" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_request_cancel"("_team_id" "uuid", "_asked_at" timestamp with time zone) IS 'Deletes the caller''s own waiting request for a team that was made at _asked_at, the one the caller''s screen shows, with the notices it owes; a newer request stays. TJ005 when that request was answered; cancelling again is no error. Tenant anchor: auth.uid()''s own profile.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_requests_left_group"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op = 'UPDATE'
+    and (old.group_id, old.profile_id, old.org_id) is not distinct from (new.group_id, new.profile_id, new.org_id) then
+    return null;
+  end if;
+  delete from public.team_join_requests r
+  using public.teams t
+  where t.id = r.team_id and t.org_id = r.org_id
+    and t.group_id = old.group_id
+    and r.org_id = old.org_id
+    and r.profile_id = old.profile_id
+    and r.status = 'pending';
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_requests_left_group"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_requests_left_group"() IS 'Trigger on group_members, after someone leaves a group: deletes their waiting requests for its teams. Answered ones stay. SECURITY DEFINER because no client writes team_join_requests; every row is matched on the membership''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_requests_on_seat"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _id uuid;
+begin
+  if tg_op = 'UPDATE'
+    and (old.team_id, old.profile_id, old.org_id) is not distinct from (new.team_id, new.profile_id, new.org_id) then
+    return null;
+  end if;
+  update public.team_join_requests r
+     set status = 'approved',
+         answered_at = pg_catalog.now(),
+         answered_by = (select p.id from public.profiles p where p.id = _me and p.org_id = new.org_id)
+   where r.team_id = new.team_id and r.org_id = new.org_id
+     and r.profile_id = new.profile_id and r.status = 'pending'
+  returning r.id into _id;
+  if _id is not null and _me is distinct from new.profile_id then
+    insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
+    values (new.org_id, _id, 'approved', new.profile_id)
+    on conflict (request_id, kind, recipient_id) do nothing;
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_requests_on_seat"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_requests_on_seat"() IS 'Trigger on team_members, after a seat is given or moved to another team or person by any path: approves that person''s waiting request for the team, with who gave the seat, and owes them the approved notice unless they seated themselves. SECURITY DEFINER because no client writes team_join_requests; every row is matched on the seat''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_requests_team_moved"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  delete from public.team_join_requests r
+  where r.team_id = new.id and r.org_id = new.org_id and r.status = 'pending';
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_requests_team_moved"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_requests_team_moved"() IS 'Trigger on teams, after a team moves to another group: deletes its waiting requests. SECURITY DEFINER because no client writes team_join_requests; every row is matched on the team''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_join_requests_waiting"("_group_id" "uuid") RETURNS TABLE("request_id" "uuid", "team_id" "uuid", "profile_id" "uuid", "asked_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select r.id, r.team_id, r.profile_id, r.created_at
+  from public.team_join_requests r
+  join public.teams t on t.id = r.team_id and t.org_id = r.org_id
+  join public.profiles p on p.id = r.profile_id and p.org_id = r.org_id
+  where t.group_id = _group_id
+    and r.org_id = public.app_current_org_id()
+    and r.status = 'pending'
+    and p.role <> 'pending'
+    and public.can_answer_team_requests(t.id)
+  order by r.created_at, r.id;
+$$;
+
+
+ALTER FUNCTION "public"."team_join_requests_waiting"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_join_requests_waiting"("_group_id" "uuid") IS 'The waiting requests of a group''s teams that the caller can answer, oldest first, without those of a pending person. Org and caller resolved from auth.uid(); the group is only a filter.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."team_member_requires_group_membership"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -21581,6 +22129,137 @@ ALTER FUNCTION "public"."team_permissions_hold_team"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."team_permissions_hold_team"() IS 'Trigger on team_permissions: takes the team''s advisory lock before a permission is given, the lock team_member_requires_group_membership() takes shared for a seat. Reads and writes no table.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_request_approvers"("_team_id" "uuid") RETURNS SETOF "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select p.id
+  from public.teams t
+  join public.group_members gm on gm.group_id = t.group_id and gm.org_id = t.org_id
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  cross join lateral (
+    select exists (
+             select 1 from public.team_permissions tp
+             where tp.team_id = t.id and tp.org_id = t.org_id) as gives_permissions,
+           exists (
+             select 1 from public.group_settings gs
+             where gs.prayer_team_id = t.id and gs.org_id = t.org_id) as is_prayer_team
+  ) k
+  where t.id = _team_id
+    and p.role <> 'pending'
+    and (
+      gm.role = 'leader'
+      or (not k.gives_permissions and exists (
+            select 1 from public.team_members tm
+            where tm.team_id = t.id and tm.org_id = t.org_id and tm.profile_id = p.id and tm.is_leader))
+      or (not k.gives_permissions and not k.is_prayer_team and (
+            exists (
+              select 1 from public.group_member_permissions a
+              where a.group_id = t.group_id and a.org_id = t.org_id
+                and a.profile_id = p.id and a.permission = 'teams')
+            or exists (
+              select 1 from public.team_permissions tp
+              join public.team_members tm on tm.team_id = tp.team_id and tm.org_id = tp.org_id
+              where tp.group_id = t.group_id and tp.org_id = t.org_id
+                and tp.permission = 'teams' and tm.profile_id = p.id)))
+    );
+$$;
+
+
+ALTER FUNCTION "public"."team_request_approvers"("_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_request_approvers"("_team_id" "uuid") IS 'The people who can approve or decline a request to join the team, none of them pending: the leaders of its group; its leads, unless the team gives permissions; and the people with the teams permission, unless the team gives permissions or is the group''s prayer team. Never a church admin by that role. Tenant anchor: the teams row, with every row matched on its org_id. Not for clients: the functions here and the send job ask it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_requests_readable"("_team_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.can_answer_team_requests(_team_id)
+    and exists (
+      select 1 from public.profiles p
+      where p.id = _profile_id and p.org_id = public.app_current_org_id() and p.role <> 'pending'
+    );
+$$;
+
+
+ALTER FUNCTION "public"."team_requests_readable"("_team_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_requests_readable"("_team_id" "uuid", "_profile_id" "uuid") IS 'The read policy''s rule for a waiting request: the caller can answer for the team, and the person who asked is in the caller''s org and not pending.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."team_requests_set"("_team_id" "uuid", "_on" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid;
+  _group uuid;
+begin
+  if _on is null then
+    raise exception 'say on or off' using errcode = '22004';
+  end if;
+  select p.org_id into _org
+  from public.profiles p
+  where p.id = auth.uid() and p.role <> 'pending';
+  select t.group_id into _group
+  from public.teams t
+  where t.id = _team_id and t.org_id = _org
+  for update;
+  if not found or not (public.is_team_lead(_team_id) or public.has_group_permission(_group, 'teams')) then
+    raise exception 'only a team lead or someone who manages teams sets whether people can ask to join'
+      using errcode = '42501';
+  end if;
+
+  update public.teams t set join_requests_open = _on where t.id = _team_id and t.org_id = _org;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_requests_set"("_team_id" "uuid", "_on" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_requests_set"("_team_id" "uuid", "_on" boolean) IS 'Turns "People can ask to join" on or off for a team. For a lead of the team or someone with the teams permission in its group, leaders included (42501, also for a team of another church). Tenant anchor: auth.uid()''s own profile; the team must be in that org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."teams_guard_join_requests"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- A job on the service key has no caller to check.
+  if auth.uid() is null then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if not new.join_requests_open then
+      return new;
+    end if;
+  elsif new.join_requests_open is not distinct from old.join_requests_open then
+    return new;
+  end if;
+  if new.org_id is distinct from public.app_current_org_id()
+    or not (public.is_team_lead(new.id) or public.has_group_permission(new.group_id, 'teams')) then
+    raise exception 'only a team lead or someone who manages teams sets whether people can ask to join'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."teams_guard_join_requests"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."teams_guard_join_requests"() IS 'Trigger on teams: only a lead of the team or someone with the teams permission in its group (leaders included) turns join_requests_open on or off (42501). A church admin gets nothing from that role. A caller with no auth.uid(), a job on the service key, passes.';
 
 
 
@@ -24023,7 +24702,9 @@ CREATE TABLE IF NOT EXISTS "public"."notification_choices" (
     "push_serving" boolean DEFAULT true NOT NULL,
     "push_supper_club" boolean DEFAULT true NOT NULL,
     "push_item_assignments" boolean DEFAULT true NOT NULL,
-    "email_item_assignments" boolean DEFAULT true NOT NULL
+    "email_item_assignments" boolean DEFAULT true NOT NULL,
+    "push_team_requests" boolean DEFAULT true NOT NULL,
+    "email_team_requests" boolean DEFAULT true NOT NULL
 );
 
 
@@ -24047,6 +24728,14 @@ COMMENT ON COLUMN "public"."notification_choices"."push_item_assignments" IS 'Pu
 
 
 COMMENT ON COLUMN "public"."notification_choices"."email_item_assignments" IS 'Email for the notice that a host put the person down for an item or a job, sent only when no push reached the person.';
+
+
+
+COMMENT ON COLUMN "public"."notification_choices"."push_team_requests" IS 'Push for the three notices about a request to join a team: someone asked, the person''s own request was approved, or it was declined. On every phone of the person. Nothing mirrors it, and register_push_device() never writes it.';
+
+
+
+COMMENT ON COLUMN "public"."notification_choices"."email_team_requests" IS 'Email for the notice that the person''s request to join a team was approved, sent only when no push reached the person. The other two notices never go by email.';
 
 
 
@@ -25400,6 +26089,69 @@ COMMENT ON COLUMN "public"."suppers"."length_minutes" IS 'How long the supper la
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."team_join_notices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "kind" "text" NOT NULL,
+    "recipient_id" "uuid" NOT NULL,
+    "state" "text" DEFAULT 'due'::"text" NOT NULL,
+    "claimed_at" timestamp with time zone,
+    "email_after" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "team_join_notices_kind_check" CHECK (("kind" = ANY (ARRAY['asked'::"text", 'approved'::"text", 'declined'::"text"]))),
+    CONSTRAINT "team_join_notices_state_check" CHECK (("state" = ANY (ARRAY['due'::"text", 'pushing'::"text", 'pushed'::"text", 'no_push'::"text", 'waiting'::"text", 'emailed'::"text", 'none'::"text"])))
+);
+
+
+ALTER TABLE "public"."team_join_notices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."team_join_notices" IS 'One push, or for an approval one push or email, owed to recipient_id about a request to join a team. asked: to each person who could answer when the request was made. approved and declined: to the person who asked. Written by the functions and triggers of this file, sent and settled by send-announcement-pushes on the service key, and gone with the request. No client role reads or writes it.';
+
+
+
+COMMENT ON COLUMN "public"."team_join_notices"."state" IS 'due: nothing tried yet. pushing: written just before a push goes, so a firing that stops there never pushes again. pushed and emailed: it went. no_push: a push reached nobody or its result is unknown, so only the email is left, and only an approval has one. waiting: the email waits for the daily limit, until email_after. none: nothing is left to send.';
+
+
+
+COMMENT ON COLUMN "public"."team_join_notices"."claimed_at" IS 'Set while a firing is working on the row; a claim older than 10 minutes is taken again.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."team_join_requests" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "team_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "answered_at" timestamp with time zone,
+    "answered_by" "uuid",
+    CONSTRAINT "team_join_requests_answered_check" CHECK ((("status" = 'pending'::"text") = ("answered_at" IS NULL))),
+    CONSTRAINT "team_join_requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'declined'::"text"])))
+);
+
+
+ALTER TABLE "public"."team_join_requests" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."team_join_requests" IS 'One person''s request to join one team. Waiting until someone who can add to the team answers, or the person is added another way; a cancelled request is deleted. An answered one is kept until the team, its group or the person is deleted. Written only by the functions and triggers of this file.';
+
+
+
+COMMENT ON COLUMN "public"."team_join_requests"."status" IS 'pending while it waits, then approved or declined. A person has at most one pending request for a team.';
+
+
+
+COMMENT ON COLUMN "public"."team_join_requests"."answered_at" IS 'When it was approved or declined; null while it waits.';
+
+
+
+COMMENT ON COLUMN "public"."team_join_requests"."answered_by" IS 'Who answered. Null while it waits, when a job added the person, and once that person''s account is deleted. No client role reads it.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."team_members" (
     "profile_id" "uuid" NOT NULL,
     "team_id" "uuid" NOT NULL,
@@ -25448,6 +26200,7 @@ CREATE TABLE IF NOT EXISTS "public"."teams" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "group_id" "uuid" NOT NULL,
     "chat_enabled" boolean DEFAULT true NOT NULL,
+    "join_requests_open" boolean DEFAULT false NOT NULL,
     CONSTRAINT "teams_name_not_blank" CHECK (("btrim"("name") <> ''::"text"))
 );
 
@@ -25464,6 +26217,10 @@ COMMENT ON COLUMN "public"."teams"."group_id" IS 'The group this team belongs to
 
 
 COMMENT ON COLUMN "public"."teams"."chat_enabled" IS 'The team''s chat switch. A team lead sets it through team_chat_set(), since the update policy on teams admits no team lead.';
+
+
+
+COMMENT ON COLUMN "public"."teams"."join_requests_open" IS 'Whether members of the group who are not on the team can ask to join it. Set through team_requests_set(); teams_guard_join_requests() refuses anyone else, since the update policy on teams also admits a church admin.';
 
 
 
@@ -26677,6 +27434,26 @@ ALTER TABLE ONLY "public"."suppers"
 
 ALTER TABLE ONLY "public"."suppers"
     ADD CONSTRAINT "suppers_table_date_unique" UNIQUE ("table_id", "rotation_date_id");
+
+
+
+ALTER TABLE ONLY "public"."team_join_notices"
+    ADD CONSTRAINT "team_join_notices_once_key" UNIQUE ("request_id", "kind", "recipient_id");
+
+
+
+ALTER TABLE ONLY "public"."team_join_notices"
+    ADD CONSTRAINT "team_join_notices_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."team_join_requests"
+    ADD CONSTRAINT "team_join_requests_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."team_join_requests"
+    ADD CONSTRAINT "team_join_requests_pkey" PRIMARY KEY ("id");
 
 
 
@@ -28066,6 +28843,38 @@ CREATE INDEX "suppers_table_rotation_idx" ON "public"."suppers" USING "btree" ("
 
 
 
+CREATE INDEX "team_join_notices_org_id_idx" ON "public"."team_join_notices" USING "btree" ("org_id", "created_at");
+
+
+
+CREATE INDEX "team_join_notices_recipient_idx" ON "public"."team_join_notices" USING "btree" ("recipient_id", "org_id");
+
+
+
+CREATE INDEX "team_join_notices_request_idx" ON "public"."team_join_notices" USING "btree" ("request_id", "org_id");
+
+
+
+CREATE INDEX "team_join_requests_answered_by_idx" ON "public"."team_join_requests" USING "btree" ("answered_by", "org_id");
+
+
+
+CREATE INDEX "team_join_requests_org_id_idx" ON "public"."team_join_requests" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "team_join_requests_profile_idx" ON "public"."team_join_requests" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "team_join_requests_team_idx" ON "public"."team_join_requests" USING "btree" ("team_id", "org_id");
+
+
+
+CREATE UNIQUE INDEX "team_join_requests_waiting_key" ON "public"."team_join_requests" USING "btree" ("team_id", "profile_id") WHERE ("status" = 'pending'::"text");
+
+
+
 CREATE INDEX "team_members_org_id_idx" ON "public"."team_members" USING "btree" ("org_id");
 
 
@@ -28424,6 +29233,10 @@ CREATE OR REPLACE TRIGGER "group_members_clear_event_contact" AFTER DELETE OR UP
 
 
 CREATE OR REPLACE TRIGGER "group_members_conversation_change" AFTER INSERT OR DELETE OR UPDATE OF "group_id", "profile_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_membership_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_members_drop_team_requests" AFTER DELETE OR UPDATE OF "group_id", "profile_id", "org_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."team_join_requests_left_group"();
 
 
 
@@ -28835,6 +29648,10 @@ CREATE OR REPLACE TRIGGER "suppers_guard" BEFORE UPDATE ON "public"."suppers" FO
 
 
 
+CREATE OR REPLACE TRIGGER "team_members_answer_join_request" AFTER INSERT OR UPDATE OF "team_id", "profile_id", "org_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."team_join_requests_on_seat"();
+
+
+
 CREATE OR REPLACE TRIGGER "team_members_clear_event_contact" AFTER DELETE OR UPDATE OF "team_id", "profile_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."event_contact_follow_hosts"();
 
 
@@ -28880,6 +29697,14 @@ CREATE OR REPLACE TRIGGER "team_permissions_tell_event_chat" AFTER INSERT OR DEL
 
 
 CREATE OR REPLACE TRIGGER "teams_conversation" AFTER INSERT ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_for_group_or_team"();
+
+
+
+CREATE OR REPLACE TRIGGER "teams_drop_requests_on_move" AFTER UPDATE OF "group_id" ON "public"."teams" FOR EACH ROW WHEN (("old"."group_id" IS DISTINCT FROM "new"."group_id")) EXECUTE FUNCTION "public"."team_join_requests_team_moved"();
+
+
+
+CREATE OR REPLACE TRIGGER "teams_guard_join_requests" BEFORE INSERT OR UPDATE OF "join_requests_open" ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."teams_guard_join_requests"();
 
 
 
@@ -31004,6 +31829,41 @@ ALTER TABLE ONLY "public"."suppers"
 
 
 
+ALTER TABLE ONLY "public"."team_join_notices"
+    ADD CONSTRAINT "team_join_notices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."team_join_notices"
+    ADD CONSTRAINT "team_join_notices_recipient_fkey" FOREIGN KEY ("recipient_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."team_join_notices"
+    ADD CONSTRAINT "team_join_notices_request_fkey" FOREIGN KEY ("request_id", "org_id") REFERENCES "public"."team_join_requests"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."team_join_requests"
+    ADD CONSTRAINT "team_join_requests_answered_by_fkey" FOREIGN KEY ("answered_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("answered_by");
+
+
+
+ALTER TABLE ONLY "public"."team_join_requests"
+    ADD CONSTRAINT "team_join_requests_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."team_join_requests"
+    ADD CONSTRAINT "team_join_requests_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."team_join_requests"
+    ADD CONSTRAINT "team_join_requests_team_fkey" FOREIGN KEY ("team_id", "org_id") REFERENCES "public"."teams"("id", "org_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."team_members"
     ADD CONSTRAINT "team_members_assigned_by_fkey" FOREIGN KEY ("assigned_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
 
@@ -31180,6 +32040,10 @@ CREATE POLICY "Announcement managers can update announcements" ON "public"."anno
 
 
 CREATE POLICY "Anon can read public settings" ON "public"."site_settings" FOR SELECT TO "authenticated", "anon" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "is_public"));
+
+
+
+CREATE POLICY "Askers read their own requests, approvers read waiting ones" ON "public"."team_join_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR (("status" = 'pending'::"text") AND "public"."team_requests_readable"("team_id", "profile_id")))));
 
 
 
@@ -31372,18 +32236,6 @@ CREATE POLICY "Group members can view question choices" ON "public"."event_quest
 
 
 CREATE POLICY "Group members can view series" ON "public"."lecture_series" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id")));
-
-
-
-CREATE POLICY "Group members can view serving settings" ON "public"."serving_team_settings" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."is_group_member"("t"."group_id"))))));
-
-
-
-CREATE POLICY "Group members can view serving signups" ON "public"."serving_signups" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_signups"."team_id") AND ("t"."org_id" = "serving_signups"."org_id") AND "public"."is_group_member"("t"."group_id"))))));
 
 
 
@@ -32044,6 +32896,16 @@ CREATE POLICY "Team managers can delete serving settings" ON "public"."serving_t
 
 
 CREATE POLICY "Team managers can update team members" ON "public"."team_members" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_change_team_members"("team_id", true))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_change_team_members"("team_id", true)));
+
+
+
+CREATE POLICY "Team members and team managers can view serving settings" ON "public"."serving_team_settings" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."sees_team_dates"("team_id")));
+
+
+
+CREATE POLICY "Team members, team managers and people on a date view signups" ON "public"."serving_signups" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."sees_team_dates"("team_id") OR ("public"."is_serving_signup_attendee"("id") AND (EXISTS ( SELECT 1
+   FROM "public"."teams" "t"
+  WHERE (("t"."id" = "serving_signups"."team_id") AND ("t"."org_id" = "serving_signups"."org_id") AND "public"."is_group_member"("t"."group_id"))))))));
 
 
 
@@ -32877,6 +33739,14 @@ CREATE POLICY "org isolation" ON "public"."suppers" AS RESTRICTIVE TO "authentic
 
 
 
+CREATE POLICY "org isolation" ON "public"."team_join_notices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."team_join_requests" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."team_members" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -33071,6 +33941,12 @@ ALTER TABLE "public"."supper_tables" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."suppers" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."team_join_notices" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."team_join_requests" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."team_members" ENABLE ROW LEVEL SECURITY;
 
 
@@ -33116,6 +33992,12 @@ GRANT ALL ON FUNCTION "public"."app_reads_cancelled_events"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "anon";
 GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."can_answer_team_requests"("_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_answer_team_requests"("_team_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_answer_team_requests"("_team_id" "uuid") TO "service_role";
 
 
 
@@ -35465,6 +36347,18 @@ GRANT ALL ON FUNCTION "public"."rsvps_settle_counts"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."sees_team_dates"("_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."sees_team_dates"("_team_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."sees_team_dates"("_team_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."serving_menu_groups"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."serving_menu_groups"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."serving_menu_groups"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."serving_reminder_claim"("_org_id" "uuid", "_send_date" "date", "_service_date" "date", "_team_ids" "uuid"[]) TO "service_role";
 
@@ -35501,6 +36395,12 @@ GRANT ALL ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_ser
 REVOKE ALL ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."serving_team_access"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."serving_team_access"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."serving_team_access"("_group_id" "uuid") TO "service_role";
 
 
 
@@ -35699,6 +36599,60 @@ GRANT ALL ON FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean)
 
 
 
+REVOKE ALL ON FUNCTION "public"."team_join_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_notices_claim"("_org_id" "uuid", "_limit" integer, "_skip" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_notices_mark"("_org_id" "uuid", "_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_notices_mark"("_org_id" "uuid", "_ids" "uuid"[], "_state" "text", "_email_after" timestamp with time zone) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_notices_prune"("_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_notices_prune"("_org_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_request_answer"("_request_id" "uuid", "_approve" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_request_answer"("_request_id" "uuid", "_approve" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_join_request_answer"("_request_id" "uuid", "_approve" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_request_ask"("_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_request_ask"("_team_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_join_request_ask"("_team_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_request_cancel"("_team_id" "uuid", "_asked_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_request_cancel"("_team_id" "uuid", "_asked_at" timestamp with time zone) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_join_request_cancel"("_team_id" "uuid", "_asked_at" timestamp with time zone) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_requests_left_group"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_requests_left_group"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_requests_on_seat"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_requests_on_seat"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_requests_team_moved"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_requests_team_moved"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_join_requests_waiting"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_join_requests_waiting"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_join_requests_waiting"("_group_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."team_member_requires_group_membership"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."team_member_requires_group_membership"() TO "service_role";
 
@@ -35711,6 +36665,28 @@ GRANT ALL ON FUNCTION "public"."team_moved_prunes_members"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."team_permissions_hold_team"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."team_permissions_hold_team"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_request_approvers"("_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_request_approvers"("_team_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_requests_readable"("_team_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_requests_readable"("_team_id" "uuid", "_profile_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_requests_readable"("_team_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_requests_set"("_team_id" "uuid", "_on" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_requests_set"("_team_id" "uuid", "_on" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_requests_set"("_team_id" "uuid", "_on" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."teams_guard_join_requests"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."teams_guard_join_requests"() TO "service_role";
 
 
 
@@ -36581,6 +37557,14 @@ GRANT UPDATE("email_item_assignments") ON TABLE "public"."notification_choices" 
 
 
 
+GRANT UPDATE("push_team_requests") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
+GRANT UPDATE("email_team_requests") ON TABLE "public"."notification_choices" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."org_domain_worker_events" TO "service_role";
 
 
@@ -37117,6 +38101,42 @@ GRANT UPDATE("host_unavailable") ON TABLE "public"."suppers" TO "authenticated";
 
 
 GRANT UPDATE("length_minutes") ON TABLE "public"."suppers" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."team_join_notices" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."team_join_requests" TO "service_role";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."team_join_requests" TO "authenticated";
+
+
+
+GRANT SELECT("org_id") ON TABLE "public"."team_join_requests" TO "authenticated";
+
+
+
+GRANT SELECT("team_id") ON TABLE "public"."team_join_requests" TO "authenticated";
+
+
+
+GRANT SELECT("profile_id") ON TABLE "public"."team_join_requests" TO "authenticated";
+
+
+
+GRANT SELECT("status") ON TABLE "public"."team_join_requests" TO "authenticated";
+
+
+
+GRANT SELECT("created_at") ON TABLE "public"."team_join_requests" TO "authenticated";
+
+
+
+GRANT SELECT("answered_at") ON TABLE "public"."team_join_requests" TO "authenticated";
 
 
 
