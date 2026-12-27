@@ -1030,7 +1030,7 @@ the app runs, so the table needs no other package and no rebuild.
 | A tab | `<NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />` |
 
 Android's toolbar takes an image, not a symbol name, and leaves out a button
-that has none. So the app draws each toolbar icon from the font before the
+that has neither an image nor words. So the app draws each toolbar icon from the font before the
 first screen shows, three tries, and tries again after 10 seconds, 1 minute
 and 5 minutes and each time the app comes back to the front. Until an icon is
 drawn, and when it can't be, the toolbar shows the image of that icon that

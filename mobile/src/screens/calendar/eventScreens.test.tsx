@@ -2198,20 +2198,17 @@ describe("Make a copy", () => {
     expect(screen.queryByTestId("event-title")).toBeNull();
   });
 
-  it("has a Save at the end of the form on Android, whose top bar shows no words", async () => {
-    await openCopy();
-    expect(screen.queryByTestId("event-save")).toBeNull();
-    await screen.unmount();
+  it("has one Save on Android too, in the top bar, which waits for a photo being picked", async () => {
     const os = Platform.OS;
     Platform.OS = "android";
     try {
       await openCopy();
-      await fireEvent.press(screen.getByTestId("event-save"));
+      expect(screen.getAllByText("Save")).toHaveLength(1);
+      await save();
       expect(screen.getByTestId("event-start-error").props.children).toBe("Choose a date.");
-      // It waits for a photo on its way to the crop step.
       jest.mocked(pickPhoto).mockReturnValue(new Promise(() => {}));
       await fireEvent.press(screen.getByLabelText("Change cover photo"));
-      expect(screen.getByTestId("event-save").props.accessibilityState).toMatchObject({ disabled: true });
+      expect(screen.getByLabelText("Save")).toBeDisabled();
     } finally {
       Platform.OS = os;
     }
