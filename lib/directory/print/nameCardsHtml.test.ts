@@ -59,6 +59,28 @@ describe("nameCardsHtml", () => {
     expect(body).toContain("&quot;A&quot; &amp; &lt;i&gt;B&lt;/i&gt;");
   });
 
+  it("sizes the grid, the halves and each style's photo, and draws the lines in black", () => {
+    const { css } = nameCardsHtml(cards(1), { style: "fold", photos: {} });
+    const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector} {`)) ?? "";
+    const { photo, cardHeight } = CARD_LAYOUT;
+    expect(rule(".nc-grid")).toContain(" display: grid; grid-template-columns: repeat(2, 50%);");
+    expect(rule(".nc-grid")).toContain(` grid-template-rows: repeat(4, ${cardHeight}pt);`);
+    expect(rule(".nc-card")).toContain(" display: flex;");
+    expect(rule(".nc-half")).toContain(" width: 100%;");
+    expect(rule(".nc-fold .nc-half")).toContain(" width: 50%;");
+    expect(rule(".nc-fold .nc-photo")).toContain(` width: ${photo.fold}pt; height: ${photo.fold}pt;`);
+    expect(rule(".nc-both-sides .nc-photo")).toContain(` width: ${photo["both-sides"]}pt; height: ${photo["both-sides"]}pt;`);
+    expect(rule(".nc-lines")).toContain(" width: 100%; height: 100%;");
+    expect(rule(".nc-lines line")).toContain(" stroke: black; stroke-width: 1;");
+  });
+
+  it("puts each sheet in its style, which its sizes hang on", () => {
+    const styles = (style: "fold" | "both-sides") =>
+      sheets(nameCardsHtml(cards(1), { style, photos: {} }).body).map((s) => /class="([^"]*)"/.exec(s)?.[1]);
+    expect(styles("fold")).toEqual(["nc-sheet nc-fold"]);
+    expect(styles("both-sides")).toEqual(["nc-sheet nc-both-sides", "nc-sheet nc-both-sides"]);
+  });
+
   it("fits the photos in their halves and four rows on Letter", () => {
     const { photo, cardHeight, cardWidth, margin, sheetPad } = CARD_LAYOUT;
     expect(photo.fold).toBe(1.75 * 72);

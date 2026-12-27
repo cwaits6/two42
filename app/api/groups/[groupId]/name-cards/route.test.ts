@@ -155,6 +155,12 @@ describe("GET /api/groups/[groupId]/name-cards", () => {
     await refused(await get(), 409);
   });
 
+  it("makes no cards when the viewer is missing from one of two rosters, though in both groups again by the end", async () => {
+    recheck.groups = [GROUP, GROUP_B];
+    listed.value = { ...(listed.value as object), rosters: new Map([[GROUP, ["viewer", "p1"]], [GROUP_B, []]]) };
+    await refused(await get(`?groups=${GROUP},${GROUP_B}`), 409);
+  });
+
   it("links no photo that can't be signed", async () => {
     unsignable.add("ada");
     expect((await cardsOf(await get()))[0]).toMatchObject({ initials: "AB", photo: null });

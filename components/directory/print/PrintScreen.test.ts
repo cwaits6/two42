@@ -349,5 +349,50 @@ describe("PrintScreen", () => {
         delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
       }
     });
+
+    it("can be printed again after a print from the keyboard closes while the photos are drawn", async () => {
+      // jsdom loads no images, so the photo is made at once and only its drawing is held.
+      class LoadedImage {
+        naturalWidth = 400;
+        naturalHeight = 400;
+        onload: (() => void) | null = null;
+        set src(_link: string) {
+          setTimeout(() => this.onload?.(), 0);
+        }
+      }
+      vi.stubGlobal("Image", LoadedImage);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as unknown as null);
+      vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/4AAQ");
+      let drawn: () => void = () => {};
+      Object.defineProperty(HTMLImageElement.prototype, "decode", {
+        configurable: true,
+        value: () => new Promise<void>((resolve) => (drawn = resolve)),
+      });
+      try {
+        reply = cardsReply([{ ...card, photo: "ada" }]);
+        await choose("Name cards");
+        await act(async () => printButton().click());
+        await settle();
+        await settle();
+        expect(document.querySelector(".print-root img")).not.toBeNull();
+        expect(message()).toBe("Making the contact list…");
+
+        await act(async () => window.dispatchEvent(new Event("afterprint")));
+        await act(async () => drawn());
+        await settle();
+        expect(message()).toBe("");
+        expect(printButton().disabled).toBe(false);
+        expect(prints).toBe(0);
+
+        await act(async () => printButton().click());
+        await settle();
+        await settle();
+        await act(async () => drawn());
+        await settle();
+        expect(prints).toBe(1);
+      } finally {
+        delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+      }
+    });
   });
 });

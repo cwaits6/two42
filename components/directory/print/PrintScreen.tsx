@@ -138,7 +138,11 @@ export function PrintScreen({ groupId, groups }: { groupId: string; groups: { id
   // printed or cancelled; some browsers return from print() before then, so it is not dropped here.
   useEffect(() => {
     if (!printing) return;
-    const drop = () => setPrinting(null);
+    // The person can also print from the keyboard before the dialog opens here, so closing it ends the wait too.
+    const drop = () => {
+      setPrinting(null);
+      setStatus("idle");
+    };
     window.addEventListener("afterprint", drop);
     let dropped = false;
     const frame = requestAnimationFrame(async () => {
