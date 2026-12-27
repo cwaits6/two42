@@ -265,7 +265,7 @@ select is(pg_temp.queued('weekly'), 'a', 'and lists its file too');
 
 select pg_temp.event('leaving', false, 'g3');
 select pg_temp.store('leaving', 'a');
-select pg_temp.owner_wrote(pg_temp.set_photo('leaving', 'a'));
+select is(pg_temp.owner_wrote(pg_temp.set_photo('leaving', 'a')), 'ok', 'an event in a group about to go has a photo');
 delete from public.groups where id = pg_temp.fx('g3');
 select is(pg_temp.queued('leaving'), 'a', 'deleting the group lists its events'' files');
 
@@ -296,8 +296,8 @@ set local role none;
 select is(pg_temp.queued('stays'), 'lost', 'it stays listed until its file is gone');
 
 -- ── A church being deleted ──────────────────────────────────────────────────
-select pg_temp.owner_wrote(format('update public.events set cover_photo_url = %L, cover_photo_shape = ''wide'' where id = %L',
-  'http://127.0.0.1:54321/storage/v1/object/public/event-images/' || pg_temp.key('theirs', 'lost', 'other'), pg_temp.fx('theirs')));
+select is(pg_temp.owner_wrote(format('update public.events set cover_photo_url = %L, cover_photo_shape = ''wide'' where id = %L',
+  'http://127.0.0.1:54321/storage/v1/object/public/event-images/' || pg_temp.key('theirs', 'lost', 'other'), pg_temp.fx('theirs'))), 'ok', 'an event in a church about to go has a photo');
 delete from public.storage_cleanup_pending where org_id = pg_temp.fx('other');
 delete from auth.users where id = pg_temp.fx('sue');
 select lives_ok(format('delete from public.organizations where id = %L', pg_temp.fx('other')), 'a church with an event photo can be deleted');
