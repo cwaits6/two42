@@ -9,9 +9,9 @@ const count = (html: string, part: string) => html.split(part).length - 1;
 const sheets = (body: string) => body.split("<section").slice(1);
 /** Each line of a kind as [x1, y1, x2, y2], in percent of the grid. */
 const linesOf = (sheet: string, name: string) =>
-  [...sheet.matchAll(new RegExp(`<line class="${name}" x1="([\\d.]+)%" y1="([\\d.]+)%" x2="([\\d.]+)%" y2="([\\d.]+)%"/>`, "g"))].map(
-    (match) => match.slice(1).map(Number),
-  );
+  [...sheet.matchAll(/<line class="([^"]*)" x1="([\d.]+)%" y1="([\d.]+)%" x2="([\d.]+)%" y2="([\d.]+)%"\/>/g)]
+    .filter((match) => match[1] === name)
+    .map((match) => match.slice(2).map(Number));
 
 describe("nameCardsHtml", () => {
   it("folds eight cards to a sheet, with cut lines between and around them and a fold line on each", () => {
@@ -42,8 +42,9 @@ describe("nameCardsHtml", () => {
 
   it("draws the fold line in shorter dashes than the cut lines", () => {
     const { css } = nameCardsHtml(cards(1), { style: "fold", photos: {} });
-    const dash = (name: string) => Number(new RegExp(`\\.${name} \\{ stroke-dasharray: (\\d+)`).exec(css)?.[1]);
-    expect(dash("nc-fold-line")).toBeLessThan(dash("nc-cut") / 2);
+    const fold = Number(/\.nc-fold-line \{ stroke-dasharray: (\d+)/.exec(css)?.[1]);
+    const cut = Number(/\.nc-cut \{ stroke-dasharray: (\d+)/.exec(css)?.[1]);
+    expect(fold).toBeLessThan(cut / 2);
   });
 
   it("keeps every slot of a last sheet that is not full, with no fold line on an empty one", () => {
@@ -107,6 +108,13 @@ describe("nameCardsHtml", () => {
     expect(rule(".nc-sheet")).toContain(` padding: ${CARD_LAYOUT.sheetPad}pt;`);
     expect(rule(".nc-sheet")).toContain(" break-after: page;");
     expect(rule(".nc-sheet:last-child")).toContain(" break-after: auto;");
+  });
+
+  it("prints upright, on whichever paper the print dialog has", () => {
+    for (const style of ["fold", "both-sides"] as const) {
+      const { css } = nameCardsHtml(cards(1), { style, photos: {} });
+      expect(css.match(/@page[^}]*}/g)).toEqual([`@page { size: portrait; margin: ${CARD_LAYOUT.margin}pt; }`]);
+    }
   });
 
   it("puts each sheet in its style, which its sizes hang on", () => {
