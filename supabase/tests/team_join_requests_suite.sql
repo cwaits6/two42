@@ -322,9 +322,10 @@ create function pg_temp.menu(_who text, _grp text default 'grp') returns text la
 $$;
 
 select is(pg_temp.access('ned', 'greeters'), 'f f f f t t', 'the person who waits still opens the team''s page');
+-- No team takes requests now, so only the waiting request keeps Serving in the menu.
+update public.teams set join_requests_open = false where id in (pg_temp.id('prayer'), pg_temp.id('keys'));
 select is(pg_temp.menu('ned'), '1', 'and keeps Serving in the menu');
 select is(pg_temp.cancel('ned', 'greeters'), '1', 'and can cancel');
-update public.teams set join_requests_open = false where id in (pg_temp.id('prayer'), pg_temp.id('keys'));
 select is(pg_temp.access('ned', 'greeters'), 'f f f f f f',
   'with sign-ups and the setting off and no request, a member who is not on the team cannot open it');
 select is(pg_temp.menu('ned'), '0', 'and with no team that takes requests has no Serving in the menu');
