@@ -193,6 +193,25 @@ describe("readAttendeeList", () => {
     }
   });
 
+  it("takes nothing from another event on the same day", async () => {
+    const rows = (rest: (event: string) => Row) =>
+      ["e2", "e1"].map((event) => ({ event_id: event, org_id: "o1", occurrence_date: DAY, profile_id: "ann", question_id: `q-${event}`, ...rest(event) }));
+    tables.event_questions = rows((event) => ({ id: `q-${event}`, prompt: `Question ${event}`, kind: "short_answer", is_required: false, position: 0, event_question_choices: [] }));
+    tables.event_answer_notes = rows((event) => ({ note: `note ${event}` }));
+    tables.event_short_answers = rows((event) => ({ answer: `answer ${event}` }));
+    tables.event_choice_answers = rows((event) => ({ choice_id: `choice ${event}` }));
+    tables.events = [
+      { ...EVENT, id: "x2", title: "Book club", series_id: "e2", series_occurrence_date: EVENT.start_time, start_time: "2026-10-04T20:00:00Z" },
+    ];
+    const { read } = await made(SERIES);
+    expect(read.title).toBe("Picnic");
+    expect(new Date(read.start).toISOString()).toBe("2026-10-04T16:00:00.000Z");
+    expect(read.asks.questions.map((q) => q.id)).toEqual(["q-e1"]);
+    expect(read.details.notes.map((n) => n.note)).toEqual(["note e1"]);
+    expect(read.details.shortAnswers.map((a) => a.answer)).toEqual(["answer e1"]);
+    expect(read.details.choices.map((c) => c.choice_id)).toEqual(["choice e1"]);
+  });
+
   it("takes a date edited on its own from its own row, its answers and what it asks from the series", async () => {
     const row = { ...EVENT, id: "x1", title: "Picnic indoors", series_id: "e1", series_occurrence_date: "2026-10-11T16:00:00Z", start_time: "2026-10-12T20:00:00Z", ask_food_needs: false } as Event;
     tables.events = [SERIES as unknown as Row];
