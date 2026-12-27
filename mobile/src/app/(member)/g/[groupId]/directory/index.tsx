@@ -1,6 +1,6 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppState, StyleSheet, View } from "react-native";
+import { AppState, Platform, StyleSheet, View } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -23,7 +23,8 @@ import { managedGroup, PersonMemberActions } from "@/screens/groupSettings/Membe
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
-import { SAVE_EVERYONE, useSaveEveryone } from "@/screens/saveEveryone";
+import { directoryMoreItems } from "@/screens/print/moreItems";
+import { useSaveEveryone } from "@/screens/saveEveryone";
 import { directoryOpenPath, paneDates, scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useGroupDates } from "@/screens/useGroupDates";
@@ -296,7 +297,10 @@ export default function Directory() {
             : undefined
         }
         // The file is the group's whatever the scope control shows.
-        more={[{ label: SAVE_EVERYONE, onPress: saveEveryone }]}
+        more={directoryMoreItems(Platform.OS, {
+          saveEveryone,
+          print: () => router.push(`/g/${group.groupId}/directory/print` as Href),
+        })}
       />
       {searches ? (
         <Stack.SearchBar

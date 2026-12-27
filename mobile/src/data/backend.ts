@@ -42,6 +42,7 @@ import type { SupperBackend } from "./supperBackend";
 import type { SupperLeaderBackend } from "./supperLeaderBackend";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
+import type { ContactListRead } from "./contactList";
 import type { GroupContactsFile } from "./groupContacts";
 import type { LinkBackend } from "./links";
 import type { MessagesBackend } from "./messages/types";
@@ -199,6 +200,8 @@ export type Backend = {
   directoryGroups(viewer: Viewer): Promise<DiscoverableGroup[]>;
   /** One contact file of everyone the member can see in the group's directory, for the share sheet. */
   groupContactsFile(groupId: string): Promise<GroupContactsFile>;
+  /** The printed contact list of the checked groups, made once from the directory as it is now. */
+  contactList(viewer: Viewer, groupId: string, groupIds: string[], withPhotos: boolean): Promise<ContactListRead>;
   /** Signed links for stored photo values; a value that can't be signed is left out. */
   photoLinks(stored: string[]): Promise<Map<string, string>>;
   uploadOwnPhoto(viewer: Viewer, jpeg: ArrayBuffer): Promise<WriteResult>;

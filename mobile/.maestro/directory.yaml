@@ -1,5 +1,5 @@
 # Signs in to the demo build as a seeded member and walks the Directory's
-# filters and entries, the page of someone who hides their details, then the
+# filters and entries, the print screen, the page of someone who hides their details, then the
 # household and profile pages that edit them, taking a screenshot of each.
 # SHOT names the screenshots.
 appId: app.two42.mobile
@@ -31,6 +31,33 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1b-save-everyone
 - tapOn: "Cancel"
 - assertNotVisible: "People already in your contacts will be added again.*"
+# Print: the More menu's second item opens the print screen; with no group checked it asks for one.
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Print"
+    timeout: 10000
+- tapOn: "Print"
+- extendedWaitUntil:
+    visible:
+      id: "print-button"
+    timeout: 30000
+- assertVisible: "Contact list"
+- assertVisible: "With photos"
+- takeScreenshot: ${SHOT}-1c-print
+- tapOn:
+    id: "print-group-c0000000-0000-0000-0000-00000000000a"
+- extendedWaitUntil:
+    visible: "Choose at least one group\\."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-1d-print-no-group
+- tapOn:
+    id: "print-group-c0000000-0000-0000-0000-00000000000a"
+- assertNotVisible: "Choose at least one group\\."
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "directory-filter"
+    timeout: 30000
 - tapOn: "Female \\([0-9]+\\)"
 - takeScreenshot: ${SHOT}-2-gender
 - tapOn: "All \\([0-9]+\\)"
