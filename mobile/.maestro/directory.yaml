@@ -61,11 +61,11 @@ appId: app.two42.mobile
 - assertVisible:
     id: "print-style-fold"
     selected: true
-- assertVisible: "Cut along the long dashed lines, then fold each card in half\\."
+- assertVisible: "Fold in half, Cut along the long dashed lines, then fold each card in half\\."
 - assertNotVisible: "With photos"
 - takeScreenshot: ${SHOT}-1e-print-name-cards
 - scrollUntilVisible:
-    element: "Set your printer to print on both sides, flipping on the long edge\\."
+    element: "Print on both sides, Set your printer to print on both sides, flipping on the long edge\\."
     direction: DOWN
     timeout: 30000
     visibilityPercentage: 100

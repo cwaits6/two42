@@ -27,7 +27,7 @@ import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { useWide } from "@/ui/ListDetail";
-import { RowGroup } from "@/ui/Row";
+import { RowGroup, rowAccessibilityLabel } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
@@ -75,8 +75,7 @@ function Choice({
     <Pressable
       testID={testID}
       accessibilityRole={kind}
-      accessibilityLabel={label}
-      accessibilityHint={detail}
+      accessibilityLabel={rowAccessibilityLabel(label, null, detail)}
       accessibilityState={kind === "checkbox" ? { checked: chosen, disabled } : { selected: chosen, disabled }}
       disabled={disabled}
       onPress={onPress}

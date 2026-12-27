@@ -234,6 +234,13 @@ describe("Name cards", () => {
     expect(screen.getAllByRole("checkbox").map((row) => row.props.accessibilityLabel)).toEqual(["Group A", "Group B"]);
   });
 
+  it("reads a style's help with its name", async () => {
+    await showNameCards();
+    expect(screen.getByTestId("print-style-fold").props.accessibilityLabel).toBe(
+      "Fold in half, Cut along the long dashed lines, then fold each card in half.",
+    );
+  });
+
   it("brings the photo choice back as it was with Contact list", async () => {
     await show();
     await fireEvent.press(screen.getByTestId("print-without-photos"));
