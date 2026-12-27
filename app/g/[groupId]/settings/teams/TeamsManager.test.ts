@@ -112,4 +112,22 @@ describe("Edit team and People can ask to join", () => {
     expect(toast.error).toHaveBeenCalledWith("Couldn't change People can ask to join. Try again.");
     expect(toast.success).not.toHaveBeenCalled();
   });
+
+  it("writes Team chat again on a retry that puts it back after only the other switch failed", async () => {
+    const chatSwitch = () => {
+      const label = [...document.querySelectorAll("label")].find((l) => l.textContent === "Team chat")!;
+      return document.getElementById(label.getAttribute("for")!) as HTMLInputElement;
+    };
+    rpc.mockImplementationOnce(async () => ({ error: null })).mockImplementationOnce(async () => ({ error: { code: "57014" } }));
+    await openEdit();
+    await act(async () => chatSwitch().click());
+    await act(async () => requestsSwitch().click());
+    await save();
+    await act(async () => chatSwitch().click());
+    await save();
+    expect(rpc.mock.calls.filter(([fn]) => fn === "team_chat_set").map(([, args]) => args)).toEqual([
+      { _team_id: "t1", _on: false },
+      { _team_id: "t1", _on: true },
+    ]);
+  });
 });

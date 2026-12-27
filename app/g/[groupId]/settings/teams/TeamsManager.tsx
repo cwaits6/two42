@@ -287,6 +287,8 @@ export function TeamsManager({
           loadTeams();
           return;
         }
+        // Saved even if the next write fails: a retry compares against what is stored now.
+        setEditing({ ...editing, chat_enabled: form.chat_enabled });
       }
       // Written only by team_requests_set(), which decides who may set it.
       if (form.join_requests_open !== (editing.join_requests_open ?? false)) {
