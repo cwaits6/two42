@@ -196,3 +196,12 @@ describe("itemsToAdd", () => {
     expect(neededLabel(2)).toBe("2 needed");
   });
 });
+
+describe("the days of a copy", () => {
+  it("counts them again from a new start time", () => {
+    // Jan 1 19:00 to Jan 3 08:00 in New York; from 09:00 the same length ends on Jan 2.
+    const nights = times("2027-01-02T00:00:00.000Z", "2027-01-03T13:00:00.000Z");
+    const moved = withCopyEnd(withCopyStart(nights, { clock: "09:00" }), { clock: "23:00" });
+    expect(copyEndValue(withCopyStart(moved, { date: "2028-01-07" }))).toBe("2028-01-08T23:00");
+  });
+});

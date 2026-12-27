@@ -60,7 +60,7 @@ export async function getEventCopy(
   const supabase = await createClient();
   const readRow = async (id: string) => {
     const { data, error } = await supabase.from("events").select("*").eq("id", id).eq("group_id", group.id).maybeSingle();
-    if (error) logError("Failed to load the event to copy", error, { route: "/g/[groupId]/calendar/new", ids: { event: id } });
+    if (error) logError("Failed to load the event to copy", error, { ids: { event: id } });
     return { row: data as (Event & { members_add_items: boolean }) | null, failed: !!error };
   };
   const asked = await readRow(eventId);
@@ -87,9 +87,9 @@ export async function getEventCopy(
     getGroupSettings(supabase, viewer.orgId, group.id).catch(() => null),
     stored ? mintSignedUrl(stored.url) : null,
   ]);
-  if (asks.error) logError("Failed to load the questions to copy", asks.error, { route: "/g/[groupId]/calendar/new", ids: { event: root.id } });
+  if (asks.error) logError("Failed to load the questions to copy", asks.error, { ids: { event: root.id } });
   if (messages.error || !messages.data) {
-    logError("Failed to load the Messages setting for a copy", messages.error ?? { code: "no_rows" }, { route: "/g/[groupId]/calendar/new" });
+    logError("Failed to load the Messages setting for a copy", messages.error ?? { code: "no_rows" });
   }
   if (!hosts || asks.error || !list || list === "failed" || !contactChoices || !messages.data || !settings || (stored && !src)) {
     return "failed";
@@ -132,7 +132,7 @@ async function seriesDate(
       .range(from, to),
   );
   if (error) {
-    logError("Failed to load the dates of the event to copy", error, { route: "/g/[groupId]/calendar/new", ids: { event: series.id } });
+    logError("Failed to load the dates of the event to copy", error, { ids: { event: series.id } });
     return "failed";
   }
   const start = occurrence && !isNaN(Date.parse(occurrence)) ? new Date(occurrence).toISOString() : series.start_time;

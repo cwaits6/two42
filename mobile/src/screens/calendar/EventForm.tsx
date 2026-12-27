@@ -640,6 +640,7 @@ function EventFormBody({
       contactId: contactId && !chosenContact(contactId, hostChoices ?? []) ? contactId : null,
       membersAddItems: source.membersAddItems,
       items: itemsToAdd({ ...source.event, ...row }, source.items, zone, new Date()),
+      itemsLater: (rest) => itemsToAdd({ ...source.event, ...row }, rest, zone, new Date()),
     });
     const coverFailure = await saveCover(coverChange(cover, null), newId);
     const said = [copied ? null : NOT_ALL_COPIED, coverFailure].filter(Boolean).join(" ");

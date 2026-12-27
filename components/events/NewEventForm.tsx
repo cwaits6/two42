@@ -413,6 +413,7 @@ export function NewEventForm({
         contactId: contactId && !chosenContact(contactId, groupHosts ?? []) ? contactId : null,
         membersAddItems: !!copy?.membersAddItems,
         items: itemsToAdd({ ...copy!.event, ...event }, copy?.items ?? [], timeZone, new Date()),
+        itemsLater: (rest) => itemsToAdd({ ...copy!.event, ...event }, rest, timeZone, new Date()),
       },
     );
   };

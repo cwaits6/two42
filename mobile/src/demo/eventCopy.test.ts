@@ -26,7 +26,7 @@ describe("a copy in the demo", () => {
     const row = { ...newEventRow(values, group.groupId, ZONE, copy.messagesOn, copy.contactChoices), id };
     for (let i = 0; i < 2; i += 1) expect(await backend.addEvent(viewer, group, row, copy.questions, false)).toEqual({ ok: true, id });
     const items = itemsToAdd({ ...copy.event, ...row }, copy.items, ZONE, new Date());
-    expect(await saveCopiedParts(backend, viewer, group.groupId, id, { coHostIds: [], contactId: null, membersAddItems: true, items })).toBe(true);
+    expect(await saveCopiedParts(backend, viewer, group.groupId, id, { coHostIds: [], contactId: null, membersAddItems: true, items, itemsLater: () => null })).toBe(true);
 
     const made = (await backend.eventsBetween(viewer, group.groupId, new Date("2035-01-01"), new Date("2035-02-01"))).filter((e) => e.title === "Harvest Dinner");
     expect(made.map((e) => e.id)).toEqual([id]);

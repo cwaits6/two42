@@ -19,6 +19,8 @@ let failures: Record<string, Failure>;
 let list: string[];
 let landed: string[];
 let listFails: boolean;
+/** Where the items go once their date is refused; by default it hasn't ended. */
+let later: CopiedParts["itemsLater"];
 
 const supabase = {
   from: (table: string) => ({
@@ -39,7 +41,7 @@ const supabase = {
     },
   }),
   rpc: async (fn: string, args: { _name: string }) => {
-    if (fn === "event_items_list") return listFails ? { data: null, error: LOST } : { data: { items: list.map((name) => ({ name })) }, error: null };
+    if (fn === "event_items_list") return listFails ? { data: null, error: LOST } : { data: { items: list.map((name) => ({ name, needed: 2, is_member_added: false })) }, error: null };
     calls.push([fn, args]);
     const error = failures[fn === "event_item_add" ? args._name : fn] ?? null;
     if (fn === "event_item_add" && (!error || landed.includes(args._name))) list.push(args._name);
@@ -53,6 +55,7 @@ const PARTS: CopiedParts = {
   contactId: "a",
   membersAddItems: true,
   items: { date: "2027-01-08", items: [item("Chips", true), item("Cake"), item("Cups")] },
+  itemsLater: (rest) => later(rest),
 };
 const save = (over: Partial<CopiedParts> = {}) => saveCopiedParts(supabase, { id: "new", groupId: "g1" }, { ...PARTS, ...over });
 const added = () => calls.filter(([fn]) => fn === "event_item_add").map(([, args]) => (args as { _name: string })._name);
@@ -65,6 +68,7 @@ beforeEach(() => {
   list = [];
   landed = [];
   listFails = false;
+  later = (rest) => ({ date: "2027-01-08", items: rest });
 });
 
 describe("saveCopiedParts", () => {
@@ -132,7 +136,21 @@ describe("saveCopiedParts", () => {
 
   it("takes a date that ended while saving as the rule and not a failure", async () => {
     failures = { Cake: { code: "IT003" } };
+    later = () => null;
     expect(await save()).toBe(true);
+    expect(added()).toEqual(["Chips", "Cake"]);
+  });
+
+  it("moves the items left to the next date when theirs ended", async () => {
+    failures = { Chips: { code: "IT003" } };
+    later = () => ({ date: "2027-01-15", items: [item("Cups", true)] });
+    expect(await save()).toBe(true);
+    expect(calls.filter(([fn]) => fn === "event_item_add").map(([, args]) => (args as { _date: string })._date)).toEqual(["2027-01-08", "2027-01-15"]);
+  });
+
+  it("says so when a date that hasn't ended is refused", async () => {
+    failures = { Cake: { code: "IT003" } };
+    expect(await save()).toBe(false);
     expect(added()).toEqual(["Chips", "Cake"]);
   });
 });

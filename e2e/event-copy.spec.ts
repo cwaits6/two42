@@ -188,17 +188,19 @@ test.afterAll(async ({ browser, baseURL }) => {
 });
 
 for (const [who, may] of [["leadsB", true], ["householdPrimary", true], ["oneGroup", false], ["spouse", false]] as [PersonaKey, boolean][]) {
-  test(`${PERSONAS[who].name} ${may ? "can copy" : "can't copy"} an event`, async ({ browser, baseURL }) => {
-    const { context, page } = await openAs(browser, baseURL!, who);
-    for (const id of [SUPPER, WEEKLY, CANCELLED]) {
-      await page.goto(eventUrl(id));
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await expect(copyLink(page)).toHaveCount(may ? 1 : 0);
-    }
-    await page.goto(copyUrl(SUPPER));
-    await expect(page.getByRole("heading", { name: may ? "Add event" : "Page not found", level: 1 })).toBeVisible();
-    await expect(page.getByLabel("Title")).toHaveCount(may ? 1 : 0);
-    await context.close();
+  test.describe(PERSONAS[who].name, () => {
+    test.use({ persona: who });
+
+    test(may ? "can copy an event" : "can't copy an event", async ({ page }) => {
+      for (const id of [SUPPER, WEEKLY, CANCELLED]) {
+        await page.goto(eventUrl(id));
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect(copyLink(page)).toHaveCount(may ? 1 : 0);
+      }
+      await page.goto(copyUrl(SUPPER));
+      await expect(page.getByRole("heading", { name: may ? "Add event" : "Page not found", level: 1 })).toBeVisible();
+      await expect(page.getByLabel("Title")).toHaveCount(may ? 1 : 0);
+    });
   });
 }
 
@@ -376,20 +378,22 @@ test.describe("a member with Manage calendar, at 390", () => {
   });
 });
 
-test("deleting the first event leaves the copy's photo", async ({ browser, baseURL }) => {
-  const { context, page } = await openAs(browser, baseURL!, "leadsB");
-  await page.goto(copyUrl(SUPPER));
-  await time(page, "Start time").getByLabel("Date").fill(day(26));
-  const id = await saved(page);
-  await page.goto(`${eventUrl(SUPPER)}/edit`);
-  await page.getByRole("button", { name: "Delete event" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete event" }).click();
-  await page.waitForURL((url) => url.pathname === `/g/${GROUP_B}/calendar`);
-  await expect.poll(() => files(SUPPER)).toEqual([]);
-  expect(files(id)).toHaveLength(1);
-  await page.goto(eventUrl(id));
-  const photo = page.getByRole("img", { name: "A long table" });
-  await expect(photo).toBeVisible();
-  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-  await context.close();
+test.describe("a leader deleting the first event", () => {
+  test.use({ persona: "leadsB" });
+
+  test("deleting the first event leaves the copy's photo", async ({ page }) => {
+    await page.goto(copyUrl(SUPPER));
+    await time(page, "Start time").getByLabel("Date").fill(day(26));
+    const id = await saved(page);
+    await page.goto(`${eventUrl(SUPPER)}/edit`);
+    await page.getByRole("button", { name: "Delete event" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete event" }).click();
+    await page.waitForURL((url) => url.pathname === `/g/${GROUP_B}/calendar`);
+    await expect.poll(() => files(SUPPER)).toEqual([]);
+    expect(files(id)).toHaveLength(1);
+    await page.goto(eventUrl(id));
+    const photo = page.getByRole("img", { name: "A long table" });
+    await expect(photo).toBeVisible();
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  });
 });

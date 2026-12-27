@@ -227,7 +227,8 @@ export function withCopiedEnd(values: EventFormValues, change: Partial<ClockTime
   if (!copied) return values;
   if (!change.date || change.clock || copyEnd(copied).clock) return withCopied(values, withCopyEnd(copied, change));
   const [date, clock] = addHour(`${change.date}T${copied.clock}`).split("T");
-  return withCopied(values, withCopyEnd(copied, { date, clock }));
+  // Past midnight only on the start's own day; any other day chosen is kept.
+  return withCopied(values, withCopyEnd(copied, { date: change.date === copied.date ? date : change.date, clock }));
 }
 
 /** A new start moves an end that still sits at its suggested hour, or one the new start passed. */

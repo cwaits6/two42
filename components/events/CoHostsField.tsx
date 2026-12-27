@@ -70,7 +70,7 @@ export function CoHostsField({ groupId, makerId, coHosts, onAdd, onRemove, canCh
     ]);
     const error = membersError ?? hidden.error;
     if (error) {
-      logError("Failed to load the group's members", error, { route: "/g/[groupId]/calendar" });
+      logError("Failed to load the group's members", error);
       setPeopleFailed(true);
       return;
     }

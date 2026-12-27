@@ -43,6 +43,8 @@ const DAY_MINUTES = 24 * 60;
 const ANY_DAY = "2001-01-01";
 const at = ({ date, clock }: ClockTime) => DateTime.fromISO(`${date}T${clock}`, { zone: "utc" });
 const minutesBetween = (from: ClockTime, to: ClockTime) => at(to).diff(at(from), "minutes").minutes;
+const daysSpanned = (clock: string, minutes: number): number =>
+  minutes < DAY_MINUTES ? 0 : Math.floor((minutesBetween({ date: ANY_DAY, clock: "00:00" }, { date: ANY_DAY, clock }) + minutes) / DAY_MINUTES);
 const split = (local: string): ClockTime => ({ date: local.slice(0, 10), clock: local.slice(11, 16) });
 const joined = ({ date, clock }: ClockTime) => (date && clock ? `${date}T${clock}` : "");
 
@@ -52,9 +54,7 @@ export function copyTimes(event: Pick<Event, "start_time" | "end_time">, timeZon
   const onTheWall = event.end_time ? minutesBetween(start, split(isoToLocalInput(event.end_time, timeZone))) : 0;
   // An end in an hour the clocks repeat can read as before its start.
   const minutes = onTheWall > 0 ? onTheWall : length;
-  const lastDay = at({ date: ANY_DAY, clock: start.clock }).plus({ minutes }).startOf("day");
-  const days = minutes < DAY_MINUTES ? 0 : lastDay.diff(at({ date: ANY_DAY, clock: "00:00" }), "days").days;
-  return { date: "", clock: start.clock, minutes: minutes > 0 ? minutes : null, days, end: null };
+  return { date: "", clock: start.clock, minutes: minutes > 0 ? minutes : null, days: daysSpanned(start.clock, minutes), end: null };
 }
 
 /** The end as the form shows it. Its date is empty until the start has one. */
@@ -66,7 +66,11 @@ export function copyEnd(times: CopyTimes): ClockTime {
 }
 
 /** An end the host set stays where it is; any other keeps its distance from the start. */
-export const withCopyStart = (times: CopyTimes, change: Partial<ClockTime>): CopyTimes => ({ ...times, ...change });
+export function withCopyStart(times: CopyTimes, change: Partial<ClockTime>): CopyTimes {
+  const next = { ...times, ...change };
+  // The length stays, so a new time of day can change how many days it runs across.
+  return change.clock && next.minutes !== null ? { ...next, days: daysSpanned(change.clock, next.minutes) } : next;
+}
 
 export function withCopyEnd(times: CopyTimes, change: Partial<ClockTime>): CopyTimes {
   const shown = copyEnd(times);
@@ -119,7 +123,7 @@ export interface ItemsToAdd {
  * What the new event's list takes. A date's list can't change once the date has ended: an every-date item
  * then goes on from the first date still to end, and any other item belongs to the first date or to none.
  */
-export function itemsToAdd(saved: Event, items: readonly CopiedItem[], timeZone: string, now: Date): ItemsToAdd | null {
+export function itemsToAdd(saved: Event, items: readonly Omit<CopiedItem, "id">[], timeZone: string, now: Date): ItemsToAdd | null {
   const isOpen = ({ start_time, end_time }: Pick<Event, "start_time" | "end_time">) =>
     (end_time ? Date.parse(end_time) : Date.parse(start_time) + DEFAULT_EVENT_DURATION_MS) > now.getTime();
   const repeats = !!saved.recurrence_frequency;
@@ -140,3 +144,6 @@ export function itemsToAdd(saved: Event, items: readonly CopiedItem[], timeZone:
     ? { date: dayKey(open.start_time, timeZone), items: kept.map(({ name, needed }) => ({ name, needed, everyDate: true })) }
     : null;
 }
+
+/** Where the items still to add go once the database has refused their date. */
+export type ItemsLater = (rest: ItemsToAdd["items"]) => ItemsToAdd | null;

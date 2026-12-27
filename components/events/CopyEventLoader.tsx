@@ -42,7 +42,7 @@ export function CopyEventLoader({ copy, ...form }: FormProps & { copy: EventCopy
       },
       (error) => {
         if (stale) return;
-        logError("Failed to load the cover photo to copy", error, { route: "/g/[groupId]/calendar/new" });
+        logError("Failed to load the cover photo to copy", error);
         setPhoto("failed");
       },
     );

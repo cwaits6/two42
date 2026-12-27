@@ -123,7 +123,10 @@ describe("saveCopiedParts", () => {
     contactId: "a",
     membersAddItems: true,
     items: { date: "2027-01-08", items: ["Chips", "Cake", "Cups"].map((name) => ({ name, needed: 2, everyDate: name === "Chips" })) },
+    itemsLater: (rest) => later(rest),
   };
+  /** By default the refused date hasn't ended. */
+  let later: CopiedParts["itemsLater"];
   let calls: string[];
   let list: string[];
   let answers: Record<string, object>;
@@ -138,11 +141,12 @@ describe("saveCopiedParts", () => {
       if (!answers[item.name] || landed.includes(item.name)) list.push(item.name);
       return answers[item.name] ?? { ok: true };
     },
-    eventItems: async () => ({ items: list.map((name) => ({ name })) }),
+    eventItems: async () => ({ items: list.map((name) => ({ name, needed: 2, is_member_added: false })) }),
   } as unknown as Backend;
   const save = (over: Partial<CopiedParts> = {}) => saveCopiedParts(backend, viewer, "g1", "new", { ...PARTS, ...over });
 
   beforeEach(() => {
+    later = (rest) => ({ date: "2027-01-08", items: rest });
     calls = [];
     list = [];
     answers = {};
@@ -189,7 +193,20 @@ describe("saveCopiedParts", () => {
 
   it("takes a date that ended while saving as the rule and not a failure", async () => {
     answers = { Cake: { ...LOST, code: "IT003" } };
+    later = () => null;
     expect(await save()).toBe(true);
     expect(calls.at(-1)).toContain("Cake");
+  });
+
+  it("moves the items left to the next date when theirs ended", async () => {
+    answers = { Chips: { ...LOST, code: "IT003" } };
+    later = () => ({ date: "2027-01-15", items: [{ name: "Cups", needed: 2, everyDate: true }] });
+    expect(await save()).toBe(true);
+    expect(calls.at(-1)).toBe("item 2027-01-15 Cups 2 true");
+  });
+
+  it("says so when a date that hasn't ended is refused", async () => {
+    answers = { Cake: { ...LOST, code: "IT003" } };
+    expect(await save()).toBe(false);
   });
 });
