@@ -191,6 +191,10 @@ export interface Event {
   accessibility: string | null;
   /** The host to reach on the day; their number is read through event_contact_phone() only. */
   contact_profile_id: string | null;
+  // The cover photo. On the event's own row only: a date saved on its own shows its event's.
+  cover_photo_url: string | null;
+  cover_photo_shape: string | null;
+  cover_photo_description: string | null;
   created_at: string;
   // Recurrence metadata (Apple/ICS style — one row per series, expanded at render time)
   recurrence_frequency: "daily" | "weekly" | "monthly" | "yearly" | null;

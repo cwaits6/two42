@@ -22,6 +22,7 @@ import { readAnswerDetails, readFormEventIds, saveAnswer } from "./eventDetails"
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { createSupabaseCancelledEvents, readRemovals, withCancelledSeries } from "./cancelledEvents";
+import { attachCovers, createSupabaseCoverPhoto } from "./coverPhoto";
 import { eventDate, hasDateToCome, isFirstDateDeleted } from "./eventDate";
 import { readEventsBetween } from "./eventRange";
 import { readListSpots, readSpots } from "./eventSpots";
@@ -73,6 +74,7 @@ import {
 } from "./announcementResponses";
 import { deleteOwnAccount, deletionReview, exportOwnData, noticeChoices, saveNoticeChoice, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
+import { createSupabaseAttendeeList } from "./attendeeList";
 import { contactList } from "./contactList";
 import { groupContactsFile } from "./groupContacts";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -127,7 +129,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READ_PAGE = 500;
 
 const EVENT_COLUMNS =
-  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, series_home_date, is_cancelled, date_cancelled_at, cancel_placeholder, cancel_hidden, event_cancelled_at, event_cancel_shown_until, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, chat_enabled, spot_limit, reply_by";
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, show_attendee_list, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, series_home_date, is_cancelled, date_cancelled_at, cancel_placeholder, cancel_hidden, event_cancelled_at, event_cancel_shown_until, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, chat_enabled, spot_limit, reply_by, cover_photo_url, cover_photo_shape, cover_photo_description";
 
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
@@ -449,7 +451,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     const [recent, older, removals] = await Promise.all([readRecent(), readOlder(), readRemovals(client, viewer)]);
     const error = recent.error ?? older.error;
     if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
-    const rows = await withCancelledSeries(client, EVENT_COLUMNS, viewer, groupId, [...older.data, ...recent.data]);
+    const held = await withCancelledSeries(client, EVENT_COLUMNS, viewer, groupId, [...older.data, ...recent.data]);
+    const rows = await attachCovers(client, viewer, groupId, held);
     return { rows, removals, now, yearAhead };
   }
 
@@ -658,7 +661,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const answersEveryDate = !!root?.recurrence_frequency && root.is_rsvp_enabled && !root.event_cancelled_at;
       if (event.series_id && root) {
         // A date edited on its own keeps its series' meeting details, whether the group sees who's coming and what
-        // its answers are asked for.
+        // its answers are asked for, and shows its series' cover photo.
         event = {
           ...event,
           meeting_url: root.meeting_url,
@@ -674,6 +677,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           ask_food_needs: root.ask_food_needs,
           spot_limit: root.spot_limit,
           reply_by: root.reply_by,
+          cover_photo_url: root.cover_photo_url,
+          cover_photo_shape: root.cover_photo_shape,
+          cover_photo_description: root.cover_photo_description,
         };
       }
       const state = dateState(event, event.start_time);
@@ -1058,10 +1064,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseSupperLeader(client),
     ...createSupabaseEventWrites(client),
     ...createSupabaseEventTell(client),
+    ...createSupabaseCoverPhoto(client),
     ...createSupabaseCancelledEvents(client),
     ...createSupabaseEventHosts(client),
     ...createSupabaseAnswerNotices(client),
     ...createSupabaseHostMessages(client),
+    ...createSupabaseAttendeeList(client),
     ...createSupabaseEventItems(client),
     ...createSupabaseEventLocations(client),
     ...createSupabaseGettingThere(client),

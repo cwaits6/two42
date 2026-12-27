@@ -102,6 +102,8 @@ function from(table: string) {
       return chain;
     },
     maybeSingle: () => {
+      if (table === "organizations") return Promise.resolve({ data: { timezone: "America/New_York" }, error: null });
+      if (table === "groups") return Promise.resolve({ data: { name: "Grace" }, error: null });
       const data = table === "events" && id ? (events[id] ?? null) : null;
       return Promise.resolve({ data, error: null });
     },
@@ -117,6 +119,7 @@ function from(table: string) {
         return chain;
       }
       if (columns === "id, family_id, relationship") return Promise.resolve(kin);
+      if (table === "families_directory_full") return Promise.resolve({ data: ids.map((f) => ({ id: f, family_name: f })), error: null });
       namesAsked = ids;
       return Promise.resolve(profiles);
     },
@@ -197,6 +200,7 @@ vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/events/EventAnswer", () => ({ EventAnswer: function EventAnswer() { return null; } }));
 vi.mock("./_components/AttendeeStrip", () => ({ AttendeeStrip: () => null }));
 vi.mock("./_components/SendMessage", () => ({ SendMessage: () => null }));
+vi.mock("./_components/AttendeeListActions", () => ({ AttendeeListActions: () => null }));
 vi.mock("./_components/HostMessages", () => ({ HostMessages: () => null }));
 vi.mock("./_components/WhatsNeeded", () => ({ WhatsNeeded: () => null }));
 vi.mock("./_components/NotesAndAnswers", () => ({ NotesAndAnswers: () => null }));
@@ -210,9 +214,11 @@ const { ErrorState } = await import("@/components/states/ErrorState");
 const { EventAnswer } = await import("@/components/events/EventAnswer");
 const { AttendeeStrip } = await import("./_components/AttendeeStrip");
 const { SendMessage } = await import("./_components/SendMessage");
+const { AttendeeListActions } = await import("./_components/AttendeeListActions");
 const { HostMessages } = await import("./_components/HostMessages");
 const { WhatsNeeded } = await import("./_components/WhatsNeeded");
 const { CancelledEvent } = await import("./_components/CancelledEvent");
+const { CoverPhoto } = await import("@/components/events/CoverPhoto");
 const { SubscribeToEventButton } = await import("@/components/events/SubscribeToEventButton");
 const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock");
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
@@ -225,6 +231,12 @@ const { EventMap } = await import("@/components/events/EventMap");
 const { ChatEntry } = await import("@/components/messages/ChatEntry");
 const { PageHeader } = await import("@/components/layout/PageHeader");
 const { default: EventDetailPage } = await import("./page");
+
+/** What a host is given above the lists: Send a message, then the two copies of the list. */
+function hostActions(elements: ReactElement[]): ReactElement<Record<string, unknown>>[] {
+  const strip = elements.find((e) => e.type === AttendeeStrip)?.props as { action?: ReactNode } | undefined;
+  return flatten(strip?.action).slice(1) as ReactElement<Record<string, unknown>>[];
+}
 
 function flatten(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
   if (Array.isArray(node)) {
@@ -1246,13 +1258,12 @@ describe("EventDetailPage messages from hosts", () => {
   const MESSAGE = "33333333-3333-4333-8333-333333333333";
   const ROW = { id: "m1", body: "Hi", sent_at: UPCOMING };
   /** The button, which goes above the lists of who's coming. */
-  const action = (els: ReactElement[]) =>
-    (els.find((e) => e.type === AttendeeStrip)?.props as { action?: ReactElement<Record<string, unknown>> | false }).action;
+  const action = (els: ReactElement[]) => hostActions(els)[0];
 
   it("gives only a host the button, above who's coming", async () => {
-    expect(action(await render())).toBe(false);
+    expect(action(await render())).toBeUndefined();
     access = { canManage: true, canDelete: false };
-    const button = action(await render()) as ReactElement<Record<string, unknown>>;
+    const button = action(await render());
     expect(button.type).toBe(SendMessage);
     expect(button.props).toMatchObject({ eventId: "e1", title: "Supper", date: dayKey(UPCOMING, "America/New_York"), hasWaitingList: false });
   });
@@ -1277,14 +1288,14 @@ describe("EventDetailPage messages from hosts", () => {
   it("keeps the button after the date", async () => {
     access = { canManage: true, canDelete: false };
     events.e1 = { ...EVENT, start_time: new Date(Date.now() - 86400000).toISOString() };
-    expect((action(await render()) as ReactElement).type).toBe(SendMessage);
+    expect(action(await render()).type).toBe(SendMessage);
   });
 
   it("has no button on a repeating event whose first date is gone", async () => {
     access = { canManage: true, canDelete: false };
     expect(action(await render("s1"))).toMatchObject({ type: SendMessage });
     edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time, is_cancelled: true }], error: null };
-    expect(action(await render("s1"))).toBe(false);
+    expect(action(await render("s1"))).toBeUndefined();
   });
 
   it("asks about the date the page shows, a moved one under its own id", async () => {
@@ -1433,8 +1444,7 @@ describe("EventDetailPage of a cancelled event", () => {
 
   it("keeps the button and the messages, for a whole event and for one date", async () => {
     const MESSAGE_ROW = { id: "m1", body: "Hi", sent_at: UPCOMING };
-    const messageButton = (elements: ReactElement[]) =>
-      (elements.find((e) => e.type === AttendeeStrip)?.props as { action?: ReactElement<Record<string, unknown>> | false } | undefined)?.action;
+    const messageButton = (elements: ReactElement[]) => hostActions(elements)[0];
     const types = (elements: ReactElement[]) => elements.map((e) => e.type);
     events.e1 = { ...EVENT, event_cancelled_at: ago };
     edited = { data: [placeholder], error: null };
@@ -1455,8 +1465,7 @@ describe("EventDetailPage of a cancelled event", () => {
   it("keeps the button on a repeating event whose first date is cancelled", async () => {
     access = { canManage: true, canDelete: false };
     edited = { data: [{ ...placeholder, series_occurrence_date: SERIES.start_time, start_time: SERIES.start_time }], error: null };
-    const strip = (await render("s1")).find((e) => e.type === AttendeeStrip);
-    expect(strip?.props).toMatchObject({ action: { type: SendMessage } });
+    expect(hostActions(await render("s1"))[0]).toMatchObject({ type: SendMessage });
   });
 
   it("shows a member the removal alone, and a host what the database still lets them restore", async () => {
@@ -1537,5 +1546,133 @@ describe("EventDetailPage of a cancelled event", () => {
     edited = { data: [events.x1], error: null };
     await expect(render("x1")).rejects.toThrow("not found");
     await expect(render("s1", SUNDAY)).rejects.toThrow("not found");
+  });
+});
+
+describe("EventDetailPage attendee list to download and print", () => {
+  const FIRST_DAY = dayKey(SERIES.start_time, "America/New_York");
+  const actionOf = async (id = "e1", occurrence?: string) => hostActions(await render(id, occurrence))[1];
+
+  beforeEach(() => {
+    access = { canManage: true, canDelete: false };
+  });
+
+  it("gives a host the actions after Send a message, for the date the page shows", async () => {
+    expect(await actionOf()).toMatchObject({ type: AttendeeListActions, props: { groupId: "g1", eventId: "e1", date: dayKey(UPCOMING, "America/New_York") } });
+    expect((await actionOf("s1"))?.props).toMatchObject({ eventId: "s1", date: FIRST_DAY });
+    expect((await actionOf("s1", SUNDAY))?.props).toMatchObject({ eventId: "s1", date: SUNDAY_DAY });
+    expect((await actionOf("x1"))?.props).toMatchObject({ eventId: "x1", date: SUNDAY_DAY });
+  });
+
+  it("gives a member who is not a host none", async () => {
+    access = { canManage: false, canDelete: false };
+    expect(await actionOf()).toBeUndefined();
+  });
+
+  it("has none when the replies can't be read, though Send a message stays", async () => {
+    rsvps = { data: null, error: FAILED };
+    const types = await renderedTypes();
+    expect(types).toContain(SendMessage);
+    expect(types).not.toContain(AttendeeListActions);
+  });
+
+  it("has none on an event that takes no RSVPs, or one whose first date is deleted", async () => {
+    events.e1 = { ...EVENT, is_rsvp_enabled: false };
+    expect(await renderedTypes()).not.toContain(AttendeeListActions);
+    edited = { data: [{ id: "x1", series_occurrence_date: SERIES.start_time, is_cancelled: true }], error: null };
+    expect(await actionOf("s1")).toBeUndefined();
+  });
+
+  it("stays on a date that has ended", async () => {
+    events.e1 = { ...EVENT, start_time: new Date(Date.now() - 86400000).toISOString() };
+    expect((await actionOf())?.type).toBe(AttendeeListActions);
+  });
+
+  // The page and the lists read the same answers here, each its own way.
+  it.each([
+    ["an event with one date", "e1", "e1", dayKey(UPCOMING, "America/New_York")],
+    ["one date of a repeating event", "s1", "s1", FIRST_DAY],
+    ["a date edited on its own", "x1", "s1", SUNDAY_DAY],
+  ])("holds the people the page shows under each answer, for %s", async (_what, id, root, day) => {
+    const { readAttendeeList } = await import("@/lib/events/attendeeList/read");
+    const who = (name: string, family_id: string | null = null) => ({ ...PERSON, id: name, first_name: name, last_name: name, family_id });
+    const said = (user_id: string, status: string, waiting_order: number | null = null) => ({
+      event_id: root, user_id, status, occurrence_date: day, waiting_order, from_series: false,
+    });
+    people = { data: ["ann", "bob", "cat", "dan", "eve", "fay", "gus"].map((n) => who(n, "bob dan".includes(n) ? "f1" : null)), error: null };
+    profiles = { data: [{ ...who("left", "f2"), is_unlisted: false }], error: null };
+    household = { data: ["u1", "gus"], error: null };
+    hostReads.my_household_every_date = { data: [{ event_id: "s1", profile_id: "gus", first_name: "gus", status: "yes" }], error: null };
+    hostReads.event_items_list = { data: { items: [], signups: [] }, error: null };
+    rsvps = {
+      data: [said("ann", "yes"), said("bob", "yes"), said("cat", "maybe"), said("dan", "yes"), said("eve", "yes", 3), said("left", "no"), said("ghost", "yes")],
+      error: null,
+    };
+    const strip = (await render(id)).find((e) => e.type === AttendeeStrip)?.props as {
+      lists: AttendeeLists;
+      waiting: { size: number; entries: { people: { id: string }[] }[] };
+    };
+    const made = await readAttendeeList({ orgId: "o1", event: events[id] as never, date: day, viewerId: "u1" });
+    if (made === "gone" || made === "failed") throw new Error(made);
+    const inFile = (list: string) => made.listing.entries.filter((e) => e.list === list).flatMap((e) => e.people.map((p) => p.id)).sort();
+    for (const [list, { count, people: named }] of Object.entries(strip.lists)) {
+      expect([list, inFile(list)]).toEqual([list, named.map((p) => p.id).sort()]);
+      expect(made.read.lists[list as keyof AttendeeLists].count).toBe(count);
+    }
+    expect(inFile("waiting")).toEqual(strip.waiting.entries.flatMap((e) => e.people.map((p) => p.id)));
+    expect(made.read.waiting.size).toBe(strip.waiting.size);
+    // Someone the nightly fill has not reached is Going by their answer for every date.
+    expect(inFile("going").includes("gus")).toBe(id !== "e1");
+  });
+});
+
+describe("the cover photo", () => {
+  const WIDE = { cover_photo_url: "w.jpg", cover_photo_shape: "wide", cover_photo_description: "A field" };
+  const CARD = { cover_photo_url: "c.jpg", cover_photo_shape: "card", cover_photo_description: null };
+  const classOf = (e?: ReactElement) => (e?.props as { className?: string } | undefined)?.className ?? "";
+  const cells = (elements: ReactElement[]) => elements.filter((e) => classOf(e).includes("[grid-area:"));
+  const photoOf = (elements: ReactElement[]) => elements.find((e) => e.type === CoverPhoto);
+  const gridOf = (elements: ReactElement[]) =>
+    (elements.find((e) => "--areas-three" in ((e.props as { style?: object }).style ?? {}))!.props as { style: Record<string, string> }).style;
+
+  it("puts a Wide photo first, in the left column with the answer beside it", async () => {
+    events.e1 = { ...EVENT, ...WIDE };
+    const elements = await render();
+    expect(photoOf(elements)!.props).toMatchObject({ title: "Supper", cover: { src: "signed:w.jpg", shape: "wide", description: "A field" } });
+    expect(cells(elements)[0]).toBe(photoOf(elements));
+    expect(classOf(photoOf(elements))).toContain("md:[grid-area:photo]");
+    expect(gridOf(elements)["--areas-three"]).toMatch(/^"photo answer answer" "details answer answer"/);
+  });
+
+  it("puts a Card at the left of the details, first on a phone, with no row of its own", async () => {
+    events.e1 = { ...EVENT, ...CARD };
+    const elements = await render();
+    const [details] = cells(elements);
+    expect(classOf(details)).toMatch(/flex-col.*\[grid-area:details\].*@3xl:flex-row/);
+    const children = (details.props as { children: ReactElement[] }).children;
+    expect(children[0]).toBe(photoOf(elements));
+    expect(classOf(photoOf(elements))).toBe("shrink-0 @3xl:w-56");
+    expect(gridOf(elements)["--areas-three"]).not.toContain("photo");
+  });
+
+  it("leaves the page as it is without one", async () => {
+    const elements = await render();
+    expect(photoOf(elements)).toBeUndefined();
+    expect(classOf(cells(elements)[0])).toBe("min-w-0 md:[grid-area:details]");
+    expect(gridOf(elements)["--areas-three"]).not.toContain("photo");
+  });
+
+  it("shows the event's photo on every date, one saved on its own too", async () => {
+    events.s1 = { ...SERIES, ...WIDE };
+    expect(photoOf(await render("s1", SUNDAY))!.props).toMatchObject({ cover: { src: "signed:w.jpg" } });
+    expect(photoOf(await render("x1"))!.props).toMatchObject({ cover: { src: "signed:w.jpg" } });
+  });
+
+  it("shows it on a cancelled event, which has no way to Edit", async () => {
+    access = { canManage: true, canDelete: true };
+    events.e1 = { ...EVENT, ...WIDE, is_cancelled: false, event_cancelled_at: new Date().toISOString() };
+    const elements = await render();
+    expect(photoOf(elements)).toBeDefined();
+    expect((elements.find((e) => e.type === PageHeader)!.props as { actions: unknown }).actions).toBeFalsy();
   });
 });

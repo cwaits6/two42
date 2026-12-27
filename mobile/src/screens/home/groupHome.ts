@@ -9,6 +9,7 @@ import { announcementParagraphs } from "@/shared/announcementText";
 import { dateState, isCancelledDate, type Removal } from "@/shared/cancelled";
 import { cancelledNotices } from "@/shared/cancelledNotices";
 import { celebrationSections } from "@/shared/celebrations";
+import { coverOf, type Cover } from "@/shared/coverPhoto";
 import { scopeFamilies, scopeMembers } from "@/shared/directoryScope";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/shared/meetings";
 import { displayName } from "@/shared/names";
@@ -85,6 +86,7 @@ export type WeekRow = {
   /** Shown only on one-time, monthly and yearly events. */
   place: string | null;
   serving: boolean;
+  cover: Cover | null;
   open: HomeOpen;
   /** Set when the event asks for a reply here. */
   reply: WeekReply | null;
@@ -402,6 +404,7 @@ export function weekRows(
         time: formatEventTime(o.start_time, zone),
         place: quiet ? null : o.location,
         serving: myDates.has(day) && earliestListed.get(day) === o,
+        cover: coverOf(o),
         open: occurrenceOpen(groupId, o),
         reply: !quiet && o.is_rsvp_enabled ? dateReply(o, anchors, rsvps, formEventIds, spotsRead, ctx) : null,
       },
@@ -423,6 +426,7 @@ export function weekRows(
         time: null,
         place: null,
         serving: true,
+        cover: null,
         open: { app: `/g/${groupId}/group/serving/${s.team_id}`, anchored: true },
         reply: null,
       },

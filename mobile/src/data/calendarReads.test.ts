@@ -140,6 +140,18 @@ describe("an event's replies", () => {
     expect(calls).toContainEqual({ table: "event_reply_counts", method: "rpc", args: [{ _event_id: "e1", _date: "2099-02-28" }] });
   });
 
+  it("shows a date edited on its own with its series' cover photo", async () => {
+    const cover = { cover_photo_url: "u", cover_photo_shape: "card", cover_photo_description: "An invitation" };
+    const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: "2099-03-08T00:00:00Z" } as Event;
+    const { client, calls } = recordingClient({
+      events: [ok(moved), ok({ ...event, ...cover }), ok(event)],
+      groups: [ok({ name: "Tuesday group" })],
+      event_reply_counts: [ok({ going: 1, maybe: 0 })],
+    });
+    expect((await createSupabaseBackend(client).event(viewer, "g1", "x1", null))?.event).toMatchObject(cover);
+    expect(eventColumns(calls)[0]).toEqual(expect.arrayContaining(Object.keys(cover)));
+  });
+
   it("takes the setting of a date edited on its own from its series", async () => {
     const moved = { ...event, id: "x1", series_id: "e1", series_occurrence_date: "2099-03-08T00:00:00Z" } as Event;
     const { client, calls } = recordingClient({
@@ -334,6 +346,23 @@ describe("the events coming up", () => {
     const [outside, which] = calls.filter((call) => call.method === "or").map((call) => String(call.args[0]));
     expect(outside).toMatch(/^start_time\.lt\.[^,]+,start_time\.gt\.[^,]+$/);
     expect(which).toContain("series_occurrence_date.gte.");
+  });
+
+  it("give a date saved on its own its event's cover photo, whether that event is listed or read apart", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+    const cover = { cover_photo_url: "u", cover_photo_shape: "card", cover_photo_description: "An invitation" };
+    const none = { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null };
+    const root = { ...event, ...cover, start_time: at(1), end_time: null } as Event;
+    const moved = { ...event, ...none, id: "x1", series_id: "e1", series_occurrence_date: at(4), start_time: at(5), end_time: null } as Event;
+    const listed = async (...events: Result[]) => createSupabaseBackend(recordingClient({ events }).client).upcomingEvents(viewer, "g1");
+
+    const together = await listed(ok([root, moved]), ok([]));
+    expect(together.map((e) => e.id)).toEqual(["e1", "x1"]);
+    expect(together[1]).toMatchObject(cover);
+    const apart = await listed(ok([moved]), ok([]), ok([{ id: "e1", ...cover }]));
+    expect(apart.map((e) => e.id)).toEqual(["x1"]);
+    expect(apart[0]).toMatchObject(cover);
   });
 });
 

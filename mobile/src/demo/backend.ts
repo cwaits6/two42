@@ -5,6 +5,7 @@ import type { AuthEvent, AuthPort } from "@/auth/session";
 import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend, WriteResult } from "@/data/backend";
 import { NOT_CANCELLED } from "@/data/cancelledEvents";
+import { withCovers } from "@/data/coverPhoto";
 import { eventDate, hasDateToCome, isFirstDateDeleted } from "@/data/eventDate";
 import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
@@ -90,12 +91,14 @@ import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving
 import { createDemoCancelledEvents } from "./cancelledEvents";
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoAnswerNotices } from "./answerNotices";
+import { createDemoAttendeeList } from "./attendeeList";
 import { createDemoHostMessages } from "./hostMessages";
 import { createDemoEventItems, type SeededItem } from "./eventItems";
 import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
 import { createDemoEveryDate } from "./everyDate";
 import { createDemoEventLocations } from "./eventLocations";
+import { createDemoCoverPhoto, demoCover } from "./coverPhoto";
 import { createDemoEventTell } from "./eventTell";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoGettingThere } from "./gettingThere";
@@ -159,6 +162,9 @@ function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" 
     chat_enabled: false,
     spot_limit: null,
     reply_by: null,
+    cover_photo_url: null,
+    cover_photo_shape: null,
+    cover_photo_description: null,
     ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   };
@@ -185,6 +191,7 @@ function seedEvents(): Event[] {
       group_id: GROUP_B,
       title: "Sunday Class",
       description: "Teaching hour before the service.",
+      ...demoCover("e0000000-0000-0000-0000-000000000002", "card", null),
       location: "Room 242",
       start_time: weekday(6, "09:30"),
       end_time: weekday(6, "10:30"),
@@ -279,6 +286,7 @@ function seedEvents(): Event[] {
       end_time: daysFromToday(5, "12:00"),
       spot_limit: 3,
       reply_by: daysFromToday(4, "17:00"),
+      ...demoCover(CANOE, "wide", "A red canoe on a lake with hills behind it"),
     }),
     event({
       id: CRAFTS,
@@ -1532,6 +1540,10 @@ export function createDemoBackend(): Backend {
     manages: async (viewer, event) => (await eventHosts.eventAccess(viewer, event.group_id, event.id)).canEdit,
     switches: account.noticeChoices,
   });
+  const detailOn = async (event: Event, date: string) => {
+    const viewer = await backend.viewer();
+    return viewer && backend.event(viewer, event.group_id, event.id, event.recurrence_frequency ? `${date}T12:00:00Z` : null);
+  };
   const hostMessages = createDemoHostMessages({
     events,
     // The seed has no messages from hosts; this one is for the member and a child of theirs.
@@ -1552,10 +1564,7 @@ export function createDemoBackend(): Backend {
       },
     ],
     me: () => me().id,
-    detail: async (event, date) => {
-      const viewer = await backend.viewer();
-      return viewer && backend.event(viewer, event.group_id, event.id, event.recurrence_frequency ? `${date}T12:00:00Z` : null);
-    },
+    detail: detailOn,
     signsIn: memberSignsIn,
     household: (id) => {
       const home = profileOf(id).family_id;
@@ -1628,6 +1637,9 @@ export function createDemoBackend(): Backend {
     },
   });
   const eventWrites = createDemoEventWrites(events, eventMakers, eventAnswers, ZONE, eventMakerHidden, gettingThere.keep);
+  const coverPhoto = createDemoCoverPhoto(events, ZONE);
+  /** The group's rows as they are read, each date with its event's cover photo. */
+  const rowsOf = (groupId: string) => withCovers(events.filter((e) => e.group_id === groupId));
   const eventTell = createDemoEventTell({
     events,
     zone: ZONE,
@@ -1715,10 +1727,12 @@ export function createDemoBackend(): Backend {
     ...announcementResponses,
     ...eventWrites,
     ...eventTell,
+    ...coverPhoto.backend,
     ...cancels.backend,
     ...eventHosts,
     ...answerNotices,
     ...hostMessages,
+    ...createDemoAttendeeList({ events, detail: detailOn }),
     ...eventItems.backend,
     ...createDemoEventLocations(),
     eventGettingThere: gettingThere.eventGettingThere,
@@ -1992,7 +2006,7 @@ export function createDemoBackend(): Backend {
     async upcomingEvents(viewer, groupId, endedGraceMs) {
       const end = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000);
       const dates = currentAndUpcomingEvents(
-        events.filter((e) => e.group_id === groupId),
+        rowsOf(groupId),
         ZONE,
         new Date(),
         end,
@@ -2004,7 +2018,7 @@ export function createDemoBackend(): Backend {
 
     async homeDates(viewer, groupId, endedGraceMs) {
       const now = new Date();
-      const rows = events.filter((e) => e.group_id === groupId);
+      const rows = rowsOf(groupId);
       return {
         events: currentAndUpcomingEvents(rows, ZONE, now, new Date(now.getTime() + 120 * 24 * 60 * 60 * 1000), endedGraceMs),
         notices: cancelledNotices(rows, cancels.removals(viewer), { now, timeZone: ZONE }),
@@ -2043,6 +2057,9 @@ export function createDemoBackend(): Backend {
             ask_food_needs: series.ask_food_needs,
             spot_limit: series.spot_limit,
             reply_by: series.reply_by,
+            cover_photo_url: series.cover_photo_url,
+            cover_photo_shape: series.cover_photo_shape,
+            cover_photo_description: series.cover_photo_description,
           }
         : shown;
       const mine = replies.get(viewer.userId)?.get(replyId(shown)) ?? null;
@@ -2501,7 +2518,7 @@ export function createDemoBackend(): Backend {
       ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
     },
 
-    photoLinks: async (stored) => demoPhotoLinks(stored),
+    photoLinks: async (stored) => new Map([...demoPhotoLinks(stored), ...coverPhoto.links(stored)]),
 
     async uploadOwnPhoto(viewer) {
       const stored = `https://demo.invalid/storage/v1/object/public/avatars/${ORG}/profiles/${viewer.userId}/avatar.jpg`;
@@ -2621,7 +2638,7 @@ export function createDemoBackend(): Backend {
       const anniversary = daysAhead(4);
       const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
       return {
-        events: events.filter((e) => e.group_id === groupId),
+        events: rowsOf(groupId),
         removals: cancels.removals(viewer),
         rsvps: replyRows(viewer.userId),
         formEventIds: formEventIds([groupId]),

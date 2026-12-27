@@ -13,6 +13,7 @@ import type { ReplyRow } from "@/shared/replies";
 import { CalendarList } from "./CalendarList";
 
 let mockFocus: (() => void) | null = null;
+jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: () => null, usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({
   useRouter: jest.fn(),
   useIsFocused: jest.fn(() => true),

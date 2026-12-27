@@ -7688,6 +7688,46 @@ COMMENT ON FUNCTION "public"."event_open_dates"("_event_id" "uuid") IS 'Internal
 
 
 
+CREATE OR REPLACE FUNCTION "public"."event_photo_queue_cleanup"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op = 'UPDATE' then
+    -- Only the file this event named. Another host's new photo may be in the
+    -- folder already, uploaded and not yet saved on the event.
+    insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+    select o.id, 'event-images', s.name
+    from public.organizations o
+    join storage.objects s
+      on s.bucket_id = 'event-images'
+     and s.name = pg_catalog.split_part(old.cover_photo_url, '/event-images/', 2)
+     and s.name like o.id::text || '/events/' || old.id::text || '/%'
+    where o.id = old.org_id
+    on conflict (bucket, object_key) do nothing;
+    return null;
+  end if;
+
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select o.id, 'event-images', s.name
+  from public.organizations o
+  join storage.objects s
+    on s.bucket_id = 'event-images'
+   and s.name like o.id::text || '/events/' || old.id::text || '/%'
+  where o.id = old.org_id
+  on conflict (bucket, object_key) do nothing;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."event_photo_queue_cleanup"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."event_photo_queue_cleanup"() IS 'Trigger on events: lists the file a changed or removed cover photo leaves behind, or every file under <org_id>/events/<event id>/ before the event is deleted, in storage_cleanup_pending, unless the church itself is being deleted. Never runs for the row of one date. Tenant anchor: the event row''s own org_id, which is also the key prefix.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."event_place_answers"("_event_id" "uuid", "_occurrence_date" "date") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -20081,6 +20121,17 @@ CREATE OR REPLACE FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "
         where r.org_id = _org_id
           and r.id = public.conversation_id_or_null((storage.foldername(o.name))[3])
           and r.reporter_id is not null)
+    union all
+    select _org_id, 'event-images', o.name
+    from storage.objects o
+    where o.bucket_id = 'event-images'
+      and o.name like _org_id::text || '/events/%'
+      and o.created_at < pg_catalog.now() - interval '1 day'
+      and not exists (
+        select 1 from public.events e
+        where e.org_id = _org_id
+          and e.id::text = (storage.foldername(o.name))[3]
+          and pg_catalog.split_part(e.cover_photo_url, '/event-images/', 2) = o.name)
     on conflict (bucket, object_key) do nothing
   ),
   gone as (
@@ -20099,7 +20150,7 @@ $$;
 ALTER FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") IS 'Queues each of the church''s stored report photos whose report is gone or has no reporter, then deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many it deleted. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it for every church, suspended ones included, with an org id from its organizations row.';
+COMMENT ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") IS 'Queues each of the church''s stored report photos whose report is gone or has no reporter, and each stored event photo over a day old that no event names, then deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many it deleted. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it for every church, suspended ones included, with an org id from its organizations row.';
 
 
 
@@ -22981,8 +23032,16 @@ CREATE TABLE IF NOT EXISTS "public"."events" (
     "accessibility" "text",
     "contact_profile_id" "uuid",
     "members_add_items" boolean DEFAULT false NOT NULL,
+    "cover_photo_url" "text",
+    "cover_photo_shape" "text",
+    "cover_photo_description" "text",
     CONSTRAINT "events_cancel_marks_need_cancel" CHECK ((("date_cancelled_at" IS NOT NULL) OR (NOT ("cancel_placeholder" OR "cancel_hidden")))),
     CONSTRAINT "events_cancel_shown_until_needs_cancel" CHECK ((("event_cancelled_at" IS NOT NULL) OR ("event_cancel_shown_until" IS NULL))),
+    CONSTRAINT "events_cover_photo_description_check" CHECK ((("char_length"("cover_photo_description") <= 300) AND ("cover_photo_description" ~ '\S'::"text"))),
+    CONSTRAINT "events_cover_photo_on_root" CHECK ((("series_id" IS NULL) OR ("num_nonnulls"("cover_photo_url", "cover_photo_shape", "cover_photo_description") = 0))),
+    CONSTRAINT "events_cover_photo_own_folder" CHECK (("cover_photo_url" ~ (((('^https?://[^/?#]{1,255}/storage/v1/object/public/event-images/'::"text" || ("org_id")::"text") || '/events/'::"text") || ("id")::"text") || '/[A-Za-z0-9_-]{1,64}\.jpg$'::"text"))),
+    CONSTRAINT "events_cover_photo_shape_check" CHECK (("cover_photo_shape" = ANY (ARRAY['wide'::"text", 'card'::"text"]))),
+    CONSTRAINT "events_cover_photo_whole" CHECK (((("cover_photo_url" IS NULL) = ("cover_photo_shape" IS NULL)) AND (("cover_photo_description" IS NULL) OR ("cover_photo_url" IS NOT NULL)))),
     CONSTRAINT "events_date_cancelled_is_cancelled" CHECK ((("date_cancelled_at" IS NULL) OR "is_cancelled")),
     CONSTRAINT "events_getting_there_on_root" CHECK ((("series_id" IS NULL) OR ("num_nonnulls"("parking", "entrance", "accessibility", "contact_profile_id") = 0))),
     CONSTRAINT "events_is_cancelled_exception_only" CHECK (((NOT "is_cancelled") OR (("series_id" IS NOT NULL) AND ("series_occurrence_date" IS NOT NULL)))),
@@ -23118,6 +23177,18 @@ COMMENT ON COLUMN "public"."events"."contact_profile_id" IS 'The host to reach o
 
 
 COMMENT ON COLUMN "public"."events"."members_add_items" IS 'Whether members of the group can add their own items to the event''s list. Set on the one-time event or the series, through event_members_add_items_set() only. Never read it from a date edited on its own, which always holds the default.';
+
+
+
+COMMENT ON COLUMN "public"."events"."cover_photo_url" IS 'The cover photo as the public-address string of a file in the private event-images bucket, <org_id>/events/<event id>/<random name>.jpg. Never fetched directly: a client signs the key in it. Null with no cover photo, and always null on the row of one date of a repeating event, which shows its event''s photo.';
+
+
+
+COMMENT ON COLUMN "public"."events"."cover_photo_shape" IS 'The shape the cover photo was cropped to: wide is 16 by 9, card is 5 by 7 and upright. Set and cleared with cover_photo_url.';
+
+
+
+COMMENT ON COLUMN "public"."events"."cover_photo_description" IS 'What the cover photo shows, for people who use a screen reader; at most 300 characters. Null when the host wrote none. Cleared with the photo.';
 
 
 
@@ -24937,7 +25008,7 @@ CREATE TABLE IF NOT EXISTS "public"."storage_cleanup_pending" (
     "bucket" "text" NOT NULL,
     "object_key" "text" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
-    CONSTRAINT "storage_cleanup_pending_bucket_check" CHECK (("bucket" = ANY (ARRAY['message-photos'::"text", 'report-photos'::"text"]))),
+    CONSTRAINT "storage_cleanup_pending_bucket_check" CHECK (("bucket" = ANY (ARRAY['message-photos'::"text", 'report-photos'::"text", 'event-images'::"text"]))),
     CONSTRAINT "storage_cleanup_pending_key_in_org" CHECK (("object_key" ~~ (("org_id")::"text" || '/%'::"text")))
 );
 
@@ -24945,7 +25016,7 @@ CREATE TABLE IF NOT EXISTS "public"."storage_cleanup_pending" (
 ALTER TABLE "public"."storage_cleanup_pending" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."storage_cleanup_pending" IS 'A stored file nobody can use any more, waiting to be removed from Storage: a message photo or a report photo. Written by delete_person() and by the triggers that run when a conversation or a report is deleted; a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone or replaced by a newer one. Service role only.';
+COMMENT ON TABLE "public"."storage_cleanup_pending" IS 'A stored file nobody can use any more, waiting to be removed from Storage: a message photo, a report photo or an event''s cover photo. Written by delete_person() and by the triggers that run when a conversation, a report or an event is deleted or an event''s cover photo is changed or removed; a row goes once Storage confirms the file removed, by the web app or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone or replaced by a newer one. Service role only.';
 
 
 
@@ -28257,6 +28328,14 @@ CREATE OR REPLACE TRIGGER "events_message_steps" AFTER UPDATE ON "public"."event
 
 
 CREATE OR REPLACE TRIGGER "events_pause_answer_tells" AFTER UPDATE OF "is_rsvp_enabled" ON "public"."events" FOR EACH ROW WHEN (("old"."is_rsvp_enabled" AND (NOT "new"."is_rsvp_enabled"))) EXECUTE FUNCTION "public"."event_answer_tells_pause"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_queue_changed_photo" AFTER UPDATE OF "cover_photo_url" ON "public"."events" FOR EACH ROW WHEN ((("old"."cover_photo_url" IS NOT NULL) AND ("old"."cover_photo_url" IS DISTINCT FROM "new"."cover_photo_url"))) EXECUTE FUNCTION "public"."event_photo_queue_cleanup"();
+
+
+
+CREATE OR REPLACE TRIGGER "events_queue_photos_on_delete" BEFORE DELETE ON "public"."events" FOR EACH ROW WHEN (("old"."series_id" IS NULL)) EXECUTE FUNCTION "public"."event_photo_queue_cleanup"();
 
 
 
@@ -33974,6 +34053,11 @@ GRANT ALL ON FUNCTION "public"."event_notices_prune"("_org_id" "uuid", "_before"
 
 REVOKE ALL ON FUNCTION "public"."event_open_dates"("_event_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."event_open_dates"("_event_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."event_photo_queue_cleanup"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."event_photo_queue_cleanup"() TO "service_role";
 
 
 

@@ -154,10 +154,28 @@ describe("loadHomeCards", () => {
     const { thisWeek, cards } = await loadOrFail(client, [A, B]);
 
     expect(thisWeek).toEqual([
-      { event: { id: "soon", title: "Event soon", start_time: "2026-10-12T18:00:00Z", location: "Room 1" }, groupId: "b" },
+      { event: { id: "soon", title: "Event soon", start_time: "2026-10-12T18:00:00Z", location: "Room 1" }, groupId: "b", coverRow: { id: "soon", series_id: null } },
     ]);
     expect(cards[0].announcementCount).toBe(0);
     expect(cards[0].prayerCount).toBe(0);
+  });
+
+  it("hands on an event's cover photo, and a date saved on its own with the event that holds its photo", async () => {
+    const photo = { cover_photo_url: "u", cover_photo_shape: "card", cover_photo_description: "An invitation" };
+    const none = { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null };
+    const moved = { ...event("moved", "2026-10-13T18:00:00Z"), ...none, series_id: "series", series_occurrence_date: "2026-10-12T18:00:00Z" };
+    const { client } = makeClient({
+      events: { data: [{ ...event("once", "2026-10-12T18:00:00Z"), ...photo }, moved], error: null },
+      announcements: { data: [], error: null },
+      prayer_wall: { data: [], error: null },
+    });
+
+    const { thisWeek } = await loadOrFail(client, [A]);
+
+    expect(thisWeek.map((row) => row.coverRow)).toEqual([
+      { id: "once", series_id: null, ...photo },
+      { id: "moved", series_id: "series", ...none },
+    ]);
   });
 
   it("drops the old day of a date moved into the past, which it reads by that day", async () => {

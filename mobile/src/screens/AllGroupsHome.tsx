@@ -150,6 +150,7 @@ export function AllGroupsHome() {
                 key={`${group.groupId}:${event.id}:${event.start_time}`}
                 event={event}
                 groupName={group.name}
+                showCover
                 zone={zone}
                 onPress={() => openEvent(group.groupId, event)}
               />

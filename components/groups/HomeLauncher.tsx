@@ -2,14 +2,18 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ErrorState } from "@/components/states/ErrorState";
+import { CoverThumb } from "@/components/events/CoverThumb";
 import { NoticeCard } from "@/components/groups/home/NoticeCard";
 import { HomeGreeting } from "@/components/groups/HomeGreeting";
 import { createClient } from "@/lib/supabase/server";
 import { groupPath, type ActiveGroup } from "@/lib/groups/active";
 import { loadHomeCards, type HomeCard, type HomeEvent } from "@/lib/groups/home";
+import { eventRootId } from "@/lib/events/coHosts";
+import { getCovers } from "@/lib/events/coverPhotoReads";
 import { getRemovals } from "@/lib/events/cancelledEvents";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { formatEventTime, formatInZone } from "@/lib/time/zone";
+import { cn } from "@/lib/utils";
 
 // Every time below is the org's wall clock: `timeZone` is the org zone the
 // component resolves once per request.
@@ -93,6 +97,7 @@ export async function HomeLauncher({
   const supabase = await createClient();
   const [timeZone, removals] = await Promise.all([getOrgTimeZone(), getRemovals()]);
   const home = await loadHomeCards(supabase, { orgId, groups: memberships, timeZone, removals });
+  const covers = await getCovers(home?.thisWeek.map((row) => row.coverRow) ?? [], memberships.map((g) => g.id));
   const cards = home
     ? home.cards.map((card) => ({ group: card.group, activity: card }))
     : memberships.map((group) => ({ group, activity: null }));
@@ -144,13 +149,11 @@ export async function HomeLauncher({
               <p className="font-sans text-base text-muted-foreground">Nothing on the calendar this week.</p>
             ) : (
               <ul>
-                {home.thisWeek.map(({ event, groupId }) => {
+                {home.thisWeek.map(({ event, groupId, coverRow }) => {
                   const group = groupNames.get(groupId);
-                  return (
-                    <li
-                      key={`${event.id}-${event.start_time}`}
-                      className="border-t border-border py-4 first:border-0 first:pt-0"
-                    >
+                  const cover = covers[eventRootId(coverRow)];
+                  const text = (
+                    <>
                       <div className="font-sans text-base text-muted-foreground">
                         {weekRowLabel(event, timeZone)}
                       </div>
@@ -173,6 +176,24 @@ export async function HomeLauncher({
                             </span>
                           )}
                         </div>
+                      )}
+                    </>
+                  );
+                  return (
+                    <li
+                      key={`${event.id}-${event.start_time}`}
+                      className={cn(
+                        "border-t border-border py-4 first:border-0 first:pt-0",
+                        cover && "flex items-start justify-between gap-3",
+                      )}
+                    >
+                      {cover ? (
+                        <>
+                          <div className="min-w-0">{text}</div>
+                          <CoverThumb cover={cover} className="h-12" />
+                        </>
+                      ) : (
+                        text
                       )}
                     </li>
                   );

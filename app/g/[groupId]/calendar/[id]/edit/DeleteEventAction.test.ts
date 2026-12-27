@@ -16,6 +16,8 @@ const writes = vi.hoisted(() => ({
 }));
 vi.mock("./deleteEvent", () => writes);
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+const cleanUpEventPhotos = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/events/coverPhotoActions", () => ({ cleanUpEventPhotos }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
@@ -119,6 +121,32 @@ describe("deleting an event", () => {
     await press("This date only", dialog());
     expect(writes.cancelMovedDate).toHaveBeenCalledWith(expect.anything(), "row1", "g1");
     expect(actAndTell).not.toHaveBeenCalled();
+  });
+
+  it("has the event's photo files removed once every date is deleted, told or not", async () => {
+    await open();
+    await press("All dates", dialog());
+    await press("Delete all dates", dialog());
+    expect(cleanUpEventPhotos).toHaveBeenCalledOnce();
+    await act(async () => root.unmount());
+    checkTell.mockResolvedValue("nobody");
+    await open({ ...series, recurrence_frequency: null } as Event, null);
+    await press("Delete event", dialog());
+    expect(writes.deleteEvent).toHaveBeenCalledOnce();
+    expect(cleanUpEventPhotos).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes no photo with one date, or when the delete fails", async () => {
+    await open();
+    await press("This date only", dialog());
+    await act(async () => root.unmount());
+    await open({ ...series, id: "x1", series_id: "s1", recurrence_frequency: null } as Event, null);
+    await press("Delete event", dialog());
+    await act(async () => root.unmount());
+    actAndTell.mockResolvedValue({ ok: false, code: "42501" });
+    await open({ ...series, recurrence_frequency: null } as Event, null);
+    await press("Delete event", dialog());
+    expect(cleanUpEventPhotos).not.toHaveBeenCalled();
   });
 
   it("stays open when the delete fails", async () => {

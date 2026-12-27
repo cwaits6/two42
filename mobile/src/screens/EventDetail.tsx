@@ -10,6 +10,7 @@ import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyCha
 import { backend } from "@/services";
 import { CANCELLED_ANSWER } from "@/shared/cancelled";
 import { eventRootId } from "@/shared/coHosts";
+import { coverOf } from "@/shared/coverPhoto";
 import { askedCounts } from "@/shared/headCounts";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { refusedDateLine, type EveryDateStatus } from "@/shared/everyDate";
@@ -32,7 +33,9 @@ import { CancelledCard } from "./calendar/CancelledCard";
 import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
 import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
+import { CoverPhoto } from "./calendar/CoverPhoto";
 import { isSeries } from "./calendar/eventFormRows";
+import { DownloadAttendeeList } from "./calendar/DownloadAttendeeList";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { GettingThere } from "./calendar/GettingThere";
@@ -293,6 +296,14 @@ function EventDate({
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
       <SendMessageButton key={`${eventRootId(event)}|${sentDate(event, date)}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
     ) : null;
+  // Only with the replies: a host whose page couldn't read them has no list to copy.
+  const hostActions = sendMessage ? (
+    <View style={styles.actions}>
+      {sendMessage}
+      <DownloadAttendeeList key={`${event.id}|${date}`} groupId={group.groupId} eventId={event.id} date={date} />
+    </View>
+  ) : null;
+  const cover = coverOf(event);
   const options = cancelOptions(event, detail.hasDateToCome, shownDate, now);
   const manageEvent = (placement: "header" | "inline") => (
     <EventManage
@@ -306,13 +317,14 @@ function EventDate({
   );
   const whosComing = replies ? (
     <>
-      <WhosComing replies={replies} viewer={viewer} action={sendMessage} />
+      <WhosComing replies={replies} viewer={viewer} action={hostActions} />
       <NotesAndAnswers replies={replies} viewer={viewer} />
     </>
   ) : null;
   return (
     <View style={styles.stack}>
       {manage === "header" ? manageEvent("header") : null}
+      {cover ? <CoverPhoto key={cover.url} cover={cover} /> : null}
       <View style={styles.head}>
         <View style={styles.eyebrowRow}>
           <Text variant="eyebrow" color={colors.marigoldText} style={styles.eyebrow}>
@@ -483,6 +495,7 @@ const RepliesUnavailable = () => (
 const styles = StyleSheet.create({
   stack: { gap: space.lg },
   head: { gap: space.xs },
+  actions: { gap: space.sm },
   eyebrowRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
   eyebrow: { flex: 1 },
 });

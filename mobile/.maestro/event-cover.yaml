@@ -1,0 +1,157 @@
+# Signs in to the demo build as EMAIL and works through an event's cover photo.
+# ROLE is "leader" or "member". Home and the List show Canoe Trip's Wide photo
+# small, read with its description, and Sunday Class's Card photo whole.
+# Canoe Trip's page shows the photo and opens it larger. The leader, who hosts
+# it, then changes the photo: the demo picks a landscape picture, so the crop
+# step starts on Wide, and it is saved as Card. The leader then removes the
+# photo. The member sees the photo and no way to change it. SHOT names the
+# screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- scrollUntilVisible:
+    element:
+      text: ".*Canoe Trip.*A red canoe on a lake with hills behind it"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-1-home
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: ".*Canoe Trip.*A red canoe on a lake with hills behind it"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-2-list
+- tapOn: ".*Canoe Trip.*"
+- extendedWaitUntil:
+    visible: "View cover photo"
+    timeout: 30000
+- assertVisible: "A red canoe on a lake with hills behind it"
+- takeScreenshot: ${SHOT}-3-event-wide
+- tapOn: "View cover photo"
+- extendedWaitUntil:
+    visible:
+      id: "photo-viewer-close"
+    timeout: 30000
+- assertVisible:
+    id: "photo-viewer-photo"
+- takeScreenshot: ${SHOT}-4-larger
+- tapOn:
+    id: "photo-viewer-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "photo-viewer-close"
+    timeout: 30000
+- assertVisible: "View cover photo"
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible: "Event actions"
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - tapOn: "Event actions"
+      - extendedWaitUntil:
+          visible: "Edit event"
+          timeout: 10000
+      - tapOn: "Edit event"
+      - extendedWaitUntil:
+          visible:
+            id: "event-title"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "cover-pick"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      # The scroll can stop with the button under the header, where a tap misses it.
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 60%"
+      - assertVisible:
+          id: "cover-description"
+          text: "A red canoe on a lake with hills behind it"
+      - assertVisible: "Remove cover photo"
+      - takeScreenshot: ${SHOT}-5-field
+      - tapOn: "Change cover photo"
+      - extendedWaitUntil:
+          visible:
+            id: "cover-crop-wide"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-crop-wide
+      - tapOn: "Card"
+      - extendedWaitUntil:
+          visible:
+            id: "cover-crop-card"
+          timeout: 10000
+      # A drag moves the photo under the frame.
+      - swipe:
+          from:
+            id: "cover-crop-card"
+          direction: LEFT
+          duration: 600
+      - takeScreenshot: ${SHOT}-7-crop-card
+      - tapOn: "Save photo"
+      - extendedWaitUntil:
+          notVisible: "Save photo"
+          timeout: 30000
+      # The description stays with a changed photo.
+      - assertVisible:
+          id: "cover-description"
+          text: "A red canoe on a lake with hills behind it"
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "View cover photo"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-8-event-card
+      - tapOn: "Event actions"
+      - extendedWaitUntil:
+          visible: "Edit event"
+          timeout: 10000
+      - tapOn: "Edit event"
+      - extendedWaitUntil:
+          visible:
+            id: "event-title"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Remove cover photo"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      # The scroll can stop with the button under the header, where a tap misses it.
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 60%"
+      - tapOn: "Remove cover photo"
+      - extendedWaitUntil:
+          visible: "Add cover photo"
+          timeout: 10000
+      - assertNotVisible: "Photo description"
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "Event actions"
+          timeout: 30000
+      - extendedWaitUntil:
+          notVisible: "View cover photo"
+          timeout: 30000
+      - assertVisible: "Canoe Trip"
+      - takeScreenshot: ${SHOT}-9-event-no-photo

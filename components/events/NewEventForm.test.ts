@@ -39,8 +39,41 @@ vi.mock("@/lib/supabase/client", () => ({
       expect(fn).toBe("event_add_and_tell");
       return insert(args._event, args._questions, args._tell_group);
     },
+    from: () => ({
+      update: (change: unknown) => {
+        coverWrite(change);
+        return writing;
+      },
+    }),
   }),
 }));
+
+// The crop step has its own test; this stands in for a crop to a Card.
+const { uploadImage } = vi.hoisted(() => ({ uploadImage: vi.fn() }));
+vi.mock("@/lib/storage/upload", () => ({ uploadImage }));
+vi.mock("@/components/events/CoverPhotoCropStep", () => ({
+  CoverPhotoCropStep: ({ onSave, onClosed }: { onSave: (file: File, shape: string) => void; onClosed: () => void }) =>
+    createElement("button", {
+      type: "button",
+      id: "crop",
+      onClick: () => {
+        onSave(new File(["crop"], "cover.jpg"), "card");
+        onClosed();
+      },
+    }),
+}));
+async function pickPhoto(container: HTMLElement) {
+  URL.createObjectURL = () => "blob:cropped";
+  URL.revokeObjectURL = () => {};
+  const field = container.querySelector<HTMLInputElement>('[data-testid="cover-photo-input"]')!;
+  Object.defineProperty(field, "files", { configurable: true, value: [new File(["x"], "p.png")] });
+  await act(async () => field.dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => container.querySelector<HTMLElement>("#crop")!.click());
+}
+/** What a write of the cover photo lands on. */
+let covered: { data: object[]; error: { code: string } | null };
+const coverWrite = vi.fn();
+const writing = { eq: () => writing, select: async () => covered };
 
 const { NewEventForm } = await import("./NewEventForm");
 
@@ -50,6 +83,11 @@ beforeEach(() => {
   contactChoices = HOSTS;
   push.mockReset();
   insert.mockReset();
+  coverWrite.mockReset();
+  covered = { data: [{ id: "new" }], error: null };
+  uploadImage.mockReset().mockImplementation(async (_file: File, _type: string, path: string) => `https://x/${path}.jpg`);
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true })));
+  vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
 });
 
@@ -248,6 +286,52 @@ describe("NewEventForm", () => {
     expect(insert).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(input("end_time"));
     expect(input("end_time").getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
+describe("NewEventForm cover photo", () => {
+  beforeEach(() => insert.mockResolvedValue({ error: null }));
+
+  it("stores the photo once the event is added, with its shape and description", async () => {
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await pickPhoto(mounted!.container);
+    const words = mounted!.container.querySelector<HTMLTextAreaElement>("#cover_photo_description")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(words, " An oak ");
+    await act(async () => words.dispatchEvent(new Event("input", { bubbles: true })));
+    await submit();
+    const id = insert.mock.calls[0][0].id;
+    expect(insert.mock.calls[0][0]).not.toHaveProperty("cover_photo_url");
+    expect(insert.mock.invocationCallOrder[0]).toBeLessThan(uploadImage.mock.invocationCallOrder[0]);
+    expect(uploadImage.mock.calls[0][2]).toMatch(new RegExp(`^events/${id}/`));
+    expect(coverWrite).toHaveBeenCalledExactlyOnceWith({
+      cover_photo_url: `https://x/${uploadImage.mock.calls[0][2]}.jpg`,
+      cover_photo_shape: "card",
+      cover_photo_description: "An oak",
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("adds the event without the photo when the upload fails, and says so", async () => {
+    uploadImage.mockRejectedValue(new Error("offline"));
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await pickPhoto(mounted!.container);
+    await submit();
+    expect(coverWrite).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Event added.");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't upload the photo. Try again.");
+    expect(push).toHaveBeenCalledWith(`/g/g1/calendar/${insert.mock.calls[0][0].id}`);
+  });
+
+  it("uploads nothing when the event itself isn't added", async () => {
+    insert.mockResolvedValue({ error: { code: "42501" } });
+    const { type, submit } = await mount();
+    await type("title", "Supper");
+    await pickPhoto(mounted!.container);
+    await submit();
+    expect(uploadImage).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

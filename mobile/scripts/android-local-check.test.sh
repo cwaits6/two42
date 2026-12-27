@@ -2,8 +2,10 @@
 # Checks what npm run android:check and npm run ios:check do before they build
 # anything: an unknown group, a missing tool and a turn someone else holds
 # each stop them. Then what android:check runs, says and ends with after its
-# build, and that stopping it stops the flows. Uses stand-ins for the Android SDK and the JDK and a lock
-# file of its own, so it builds nothing and starts no device.
+# build, that stopping it stops the build or the flows, and that ios:check
+# fails when its flows do. Uses stand-ins for the Android SDK, the JDK and the
+# Mac's own tools and a lock file of its own, so it builds nothing and starts
+# no device.
 # Usage: android-local-check.test.sh
 set -euo pipefail
 
@@ -114,14 +116,23 @@ release
 # stand-in runner notes its arguments and ends with FLOWS, or waits to be
 # stopped when FLOWS is "wait". Its other uses, before the build, are real.
 tools
-printf '%s\n' '#!/usr/bin/env bash' 'echo "a stand-in build" >"$2/build-path.txt"; : >"$2/app-release.apk"' \
-  >"$tmp/app/scripts/android-demo-app.sh"
+cat >"$tmp/app/scripts/android-demo-app.sh" <<'BUILD'
+#!/usr/bin/env bash
+echo "a stand-in build" >"$2/build-path.txt"
+: >"$2/app-release.apk"
+[ "${BUILD:-}" = wait ] || exit 0
+echo building >"$STAND_IN/started"
+trap 'sleep 1; echo cleaned >"$STAND_IN/cleaned"; exit 143' TERM
+sleep 60 &
+wait
+BUILD
 mv "$tmp/app/.maestro/run-android.sh" "$tmp/app/.maestro/real-run-android.sh"
 cat >"$tmp/app/.maestro/run-android.sh" <<'RUNNER'
 #!/usr/bin/env bash
 case " $* " in *" --image "* | *" --dry-run "*) exec "$(dirname "$0")/real-run-android.sh" "$@" ;; esac
 echo "$ANDROID_PREFIX $*" >"$STAND_IN/runner"
 [ "$FLOWS" = wait ] || exit "$FLOWS"
+echo flows >"$STAND_IN/started"
 trap 'sleep 1; echo cleaned >"$STAND_IN/cleaned"; exit 143' TERM
 sleep 60 &
 wait
@@ -152,19 +163,50 @@ check "with no group named, the changed paths choose" \
 check "a file not committed yet is a changed and an added path" "src/added.ts src/added.ts" \
   "$(cat "$tmp/app/$out/changed-paths") $(cat "$tmp/app/$out/added-paths")"
 
-rm -f "$tmp/runner" "$tmp/cleaned"
-FLOWS=wait ANDROID_HOME="$tmp/sdk" JAVA_HOME="$tmp/jdk" XDG_CACHE_HOME="$tmp/cache" PHONE_CHECK_LOCK="$tmp/other-lock" \
-  "$tmp/app/scripts/android-local-check.sh" tabs >"$tmp/out" 2>&1 &
-stopped=$!
-for _ in $(seq 1 200); do
-  [ ! -s "$tmp/runner" ] || break
-  sleep 0.1
-done
-kill -TERM "$(pgrep -P "$stopped" -f '^bash scripts/android-local-check.sh')"
-status=0
-wait "$stopped" || status=$?
-check "stopping the check itself, below its turn, stops the flows and waits for their cleanup" "143 cleaned" \
-  "$status $(cat "$tmp/cleaned" 2>/dev/null || echo "not cleaned")"
+# Stops the check itself, below its turn, once its build or its flows have started.
+stop_inner() {
+  rm -f "$tmp/started" "$tmp/cleaned"
+  ANDROID_HOME="$tmp/sdk" JAVA_HOME="$tmp/jdk" XDG_CACHE_HOME="$tmp/cache" PHONE_CHECK_LOCK="$tmp/other-lock" \
+    "$tmp/app/scripts/android-local-check.sh" tabs >"$tmp/out" 2>&1 &
+  local stopped=$!
+  for _ in $(seq 1 200); do
+    [ ! -s "$tmp/started" ] || break
+    sleep 0.1
+  done
+  kill -TERM "$(pgrep -P "$stopped" -f '^bash scripts/android-local-check.sh')"
+  status=0
+  wait "$stopped" || status=$?
+}
+FLOWS=wait stop_inner
+check "stopping the check itself, below its turn, stops the flows and waits for their cleanup" "143 flows cleaned" \
+  "$status $(cat "$tmp/started") $(cat "$tmp/cleaned" 2>/dev/null || echo "not cleaned")"
+BUILD=wait FLOWS=0 stop_inner
+check "stopping it during the build stops the build and waits for its cleanup" "143 building cleaned" \
+  "$status $(cat "$tmp/started") $(cat "$tmp/cleaned" 2>/dev/null || echo "not cleaned")"
+
+# ios:check past its build: a saved app, a swap that works and a stand-in
+# run-devices.sh that ends with FLOWS.
+mkdir -p "$tmp/bin" "$tmp/app/node_modules/.bin" "$tmp/cache/two42-ios-check/1-X1-abc/two42.app"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "Build version X1"' >"$tmp/bin/xcodebuild"
+printf '%s\n' '#!/usr/bin/env bash' "echo '{\"devices\":{}}'" >"$tmp/bin/xcrun"
+printf '%s\n' '#!/usr/bin/env bash' 'cp -R "$1" "$2"' >"$tmp/bin/ditto"
+printf '%s\n' '#!/usr/bin/env bash' "echo '{\"hash\":\"abc\"}'" >"$tmp/app/node_modules/.bin/fingerprint"
+printf '%s\n' '#!/usr/bin/env bash' >"$tmp/app/scripts/ios-swap-bundle.sh"
+: >"$tmp/cache/two42-ios-check/1-X1-abc/two42.app/two42"
+: >"$tmp/cache/two42-ios-check/1-X1-abc/two42.app/Info.plist"
+mv "$tmp/app/.maestro/run-devices.sh" "$tmp/app/.maestro/real-run-devices.sh"
+cat >"$tmp/app/.maestro/run-devices.sh" <<'RUNNER'
+#!/usr/bin/env bash
+case " $* " in *" --dry-run "*) exec "$(dirname "$0")/real-run-devices.sh" "$@" ;; esac
+exit "$FLOWS"
+RUNNER
+chmod +x "$tmp/bin"/* "$tmp/app/node_modules/.bin/fingerprint" "$tmp/app/.maestro/run-devices.sh" \
+  "$tmp/cache/two42-ios-check/1-X1-abc/two42.app/two42"
+ios_result() { echo "$status $(tail -n 2 "$tmp/out" | head -n 1)"; }
+FLOWS=0 PATH="$tmp/bin:$PATH" run ios-local-check.sh tabs
+check "ios:check passes when its flows pass" "0 result: passed" "$(ios_result)"
+FLOWS=1 PATH="$tmp/bin:$PATH" run ios-local-check.sh tabs
+check "ios:check fails when its flows fail" "1 result: failed; Maestro's output is in build/ios-check/run" "$(ios_result)"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

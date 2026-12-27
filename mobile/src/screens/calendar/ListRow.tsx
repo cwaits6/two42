@@ -1,12 +1,14 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { Event, RsvpStatus } from "@/data/types";
-import { eventSummary } from "@/screens/EventRow";
+import { describedRowLabel, eventSummary } from "@/screens/EventRow";
 import { isCancelledOccurrence } from "@/shared/cancelledNotices";
+import { coverOf } from "@/shared/coverPhoto";
 import type { EveryDateStatus } from "@/shared/everyDate";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { CancelledLabel } from "@/ui/CancelledLabel";
 import { Card, styles as cardStyles } from "@/ui/Card";
+import { CoverThumb } from "@/ui/CoverThumb";
 import { Text } from "@/ui/Text";
 
 import { AnswerPlace, SpotFacts } from "./AnswerStatus";
@@ -49,20 +51,26 @@ export function ListRow({
   testID?: string;
 }) {
   const summary = eventSummary(event, zone);
+  const line = groupName ? `${groupName} · ${summary}` : summary;
+  const cover = coverOf(event);
   return (
     <Card style={[styles.card, selected && cardStyles.selected]} testID={testID}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={describedRowLabel({ event, line })}
         accessibilityHint="Opens the event"
         accessibilityState={{ selected: !!selected }}
         onPress={onPress}
         style={({ pressed }) => [styles.open, pressed && cardStyles.pressed]}
       >
-        {isCancelledOccurrence(event) ? <CancelledLabel /> : null}
-        <Text variant="bodyStrong">{event.title}</Text>
-        <Text variant="callout" color={colors.muted}>
-          {groupName ? `${groupName} · ${summary}` : summary}
-        </Text>
+        <View style={styles.text}>
+          {isCancelledOccurrence(event) ? <CancelledLabel /> : null}
+          <Text variant="bodyStrong">{event.title}</Text>
+          <Text variant="callout" color={colors.muted}>
+            {line}
+          </Text>
+        </View>
+        {cover ? <CoverThumb cover={cover} /> : null}
       </Pressable>
       {reply ? (
         <View style={styles.reply}>
@@ -90,7 +98,8 @@ export function ListRow({
 
 const styles = StyleSheet.create({
   card: { padding: 0, gap: 0, overflow: "hidden" },
-  open: { minHeight: MIN_TARGET, padding: space.lg, gap: 2, justifyContent: "center" },
+  open: { minHeight: MIN_TARGET, padding: space.lg, flexDirection: "row", alignItems: "center", gap: space.md },
+  text: { flex: 1, gap: 2 },
   reply: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.lg },
   every: { paddingTop: space.md },
 });

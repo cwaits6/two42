@@ -11,6 +11,8 @@ export interface PhotoViewerImage {
   src: string
   /** What the photo shows, e.g. "Photo of Sam Mockingham". */
   alt: string
+  /** The viewer's name when the photo has no `alt`, which leaves the photo itself unread. */
+  title?: string
 }
 
 interface PhotoViewerProps {
@@ -46,7 +48,7 @@ function PhotoViewerFrame({ images, startIndex }: { images: PhotoViewerImage[]; 
           : undefined
       }
     >
-      <DialogPrimitive.Title className="sr-only">{image.alt}</DialogPrimitive.Title>
+      <DialogPrimitive.Title className="sr-only">{image.title ?? image.alt}</DialogPrimitive.Title>
       <DialogPrimitive.Close className={cn(control, "absolute top-3 right-3")}>
         <XIcon aria-hidden="true" />
         <span className="sr-only">Close</span>

@@ -21,6 +21,7 @@ import { getEventAccess, getEventHosts } from "@/lib/events/hosts";
 import { eventRootId } from "@/lib/events/coHosts";
 import { getContactChoices, getGettingThereValues } from "@/lib/events/gettingThereRead";
 import { QUESTION_COLUMNS, questionsFrom, type QuestionRow } from "@/lib/events/questions";
+import { mintSignedUrl } from "@/lib/storage/read";
 import { getMessagesOn } from "@/lib/messages/web";
 import { logError } from "@/lib/log";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -72,7 +73,7 @@ export default async function EditEventPage({
 
   // The event row came through RLS, so its org_id is the caller's own. The
   // form still works without the group's settings: it follows them unnamed.
-  const [settings, hosts, questions, messagesOn, user, gettingThere, contactChoices] = await Promise.all([
+  const [settings, hosts, questions, messagesOn, user, gettingThere, contactChoices, coverSrc] = await Promise.all([
     getGroupSettings(supabase, event.org_id, group.id).catch(() => null),
     // One date's form doesn't show them: they belong to the series.
     event.series_id ? null : getEventHosts(group, event),
@@ -89,6 +90,8 @@ export default async function EditEventPage({
           contact_profile_id: event.contact_profile_id,
         },
     getContactChoices(group.id, eventRootId(event)),
+    // One date's form has no control for it: the photo is the whole event's.
+    event.series_id ? null : mintSignedUrl(event.cover_photo_url),
   ]);
   // Only the person who made the event chooses, and on the whole event.
   const showAsHost =
@@ -118,6 +121,7 @@ export default async function EditEventPage({
         messagesOn={messagesOn}
         gettingThere={gettingThere}
         contactChoices={contactChoices}
+        coverSrc={coverSrc}
       />
     </Suspense>
   );

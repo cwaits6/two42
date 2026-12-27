@@ -11,6 +11,7 @@ import { dayKey } from "@/shared/zone";
 
 import { ReadError } from "./backend";
 import { readRemovals } from "./cancelledEvents";
+import { withCovers } from "./coverPhoto";
 import { readFormEventIds } from "./eventDetails";
 import { readSpots } from "./eventSpots";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, Event, PrayerBoard, PrayerWallRow, Viewer } from "./types";
@@ -175,12 +176,12 @@ export async function readGroupHome(
     if (!loaded) return null;
     const held = new Set(loaded.filter((e) => !e.series_id).map((e) => e.id));
     const missing = [...new Set(loaded.flatMap((e) => (e.series_id && !held.has(e.series_id) ? [e.series_id] : [])))];
-    if (missing.length === 0) return loaded;
+    if (missing.length === 0) return withCovers(loaded);
     const anchors = await rows<Event>(
       "events",
       client.from("events").select(eventColumns).eq("org_id", viewer.orgId).eq("group_id", groupId).in("id", missing),
     );
-    return anchors ? [...loaded, ...anchors] : null;
+    return anchors ? withCovers([...loaded, ...anchors]) : null;
   }
 
   async function countLessons(): Promise<number> {

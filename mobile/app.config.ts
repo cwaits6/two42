@@ -4,7 +4,7 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 // palette's values are repeated here; app.config.test.ts fails when they differ.
 const PAPER = { light: "#F4EEE2", dark: "#0A0A0B" };
 const CLAY = "#B85C38";
-const PHOTOS_PERMISSION = "two42 uses the photos you choose as your profile photo or in Messages.";
+const PHOTOS_PERMISSION = "two42 uses the photos you choose as your profile photo, as an event's cover photo or in Messages.";
 // The note it describes is written on iPhone only once the app has the contacts-notes entitlement.
 const CONTACTS_PERMISSION =
   "two42 adds people you choose to your contacts. When you save someone, two42 adds a short note to that new contact saying it was added from two42, on what date, and which group and church the person is in. two42 never reads your existing contacts or their notes.";
@@ -115,7 +115,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: IS_DEV_VARIANT ? "two42 Dev" : "two42",
   slug: "two42",
   scheme: IS_DEV_VARIANT ? "two42-dev" : "two42",
-  version: "0.41.0", // x-release-please-version
+  version: "0.42.0", // x-release-please-version
   orientation: "default",
   icon: "./assets/icon.png",
   userInterfaceStyle: "automatic",

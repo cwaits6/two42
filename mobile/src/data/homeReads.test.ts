@@ -174,6 +174,21 @@ describe("readGroupHome", () => {
     );
   });
 
+  it("gives a date edited on its own its event's cover photo, whether that event is in the window or read apart", async () => {
+    const cover = { cover_photo_url: "u", cover_photo_shape: "wide", cover_photo_description: "A red canoe" };
+    const none = { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null };
+    const root = { id: "s1", series_id: null, ...cover };
+    const moved = { id: "x1", series_id: "s1", ...none };
+    for (const isInWindow of [true, false]) {
+      const { client } = stubClient((table, _select, calls) => {
+        if (table !== "events") return {};
+        if (calls.some(([m]) => m === "in")) return { data: [root] };
+        return { data: isInWindow ? [root, moved] : [moved] };
+      });
+      expect((await read(client)).events?.find((e) => e.id === "x1")).toEqual({ ...moved, ...cover });
+    }
+  });
+
   it("reads the roster and the viewer's replies a page at a time, so a large group keeps every row", async () => {
     let rosterPages = 0;
     let replyPages = 0;

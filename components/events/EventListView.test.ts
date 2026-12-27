@@ -6,6 +6,7 @@ import { expandOccurrences } from "@/lib/recurrence";
 import type { ReplyRow } from "@/lib/events/replies";
 import { NO_SPOTS_READ, spotsLine, type DateSpots, type SpotSettings, type SpotsRead } from "@/lib/events/spots";
 import type { MeetingDetails } from "@/lib/meetings";
+import type { CoversById } from "@/lib/events/coverPhotoReads";
 import { NO_EVERY_DATE_READ, type EveryDateRead } from "@/lib/events/everyDateReads";
 import type { Event } from "@/lib/types";
 
@@ -91,6 +92,7 @@ async function mount(
   spotsRead: SpotsRead = NO_SPOTS_READ,
   everyDateRead: EveryDateRead = NO_EVERY_DATE_READ,
   canManage = false,
+  covers: CoversById = {},
 ) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -105,6 +107,7 @@ async function mount(
         formEventIds,
         everyDateRead,
         spotsRead,
+        covers,
         readAt: "2031-10-01T00:00:00Z",
         userId: "me",
         createHref,
@@ -354,5 +357,29 @@ describe("EventListView with a cancelled date", () => {
     const { container } = await mount([], [dates[0], cancelled], null, new Map(), [], NO_SPOTS_READ, NO_EVERY_DATE_READ, true);
     const edits = Array.from(container.querySelectorAll('a[href*="/edit"]')).map((a) => a.getAttribute("href"));
     expect(edits).toEqual([expect.stringContaining(`/g/b/calendar/${SUNDAYS.id}/edit`)]);
+  });
+});
+
+describe("EventListView cover photos", () => {
+  const COVERS: CoversById = { "sunday-class": { src: "signed", shape: "card", description: "An oak" } };
+  const withCovers = (events: Event[], covers: CoversById) =>
+    mount([], events, null, new Map(), [], NO_SPOTS_READ, NO_EVERY_DATE_READ, false, covers);
+  const images = () => [...mounted!.container.querySelectorAll("img")];
+
+  it("shows the event's photo and reads its description on every date, one saved on its own too", async () => {
+    const moved = { ...dates[1], id: "moved", series_id: "sunday-class", recurrence_frequency: null } as Event;
+    await withCovers([dates[0], moved], COVERS);
+    expect(images().map((img) => [img.getAttribute("src"), img.alt])).toEqual([
+      ["signed", "An oak"],
+      ["signed", "An oak"],
+    ]);
+  });
+
+  it("is no taller than the date beside it, and adds nothing to an event without one", async () => {
+    await withCovers([dates[0], { ...dates[1], id: "plain" } as Event], COVERS);
+    const [img] = images();
+    expect(images()).toHaveLength(1);
+    expect(img.className).toContain("h-16");
+    expect(img.previousElementSibling!.className).toContain("h-16");
   });
 });

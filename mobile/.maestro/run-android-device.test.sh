@@ -50,6 +50,7 @@ case "$*" in
       grep -vxF "$other" "$STAND_IN/others" >"$STAND_IN/others.left"
       mv "$STAND_IN/others.left" "$STAND_IN/others"
     else
+      [ -z "${SLOW_KILL:-}" ] || { : >"$STAND_IN/killing"; sleep 2; }
       kill "$(cat "$STAND_IN/emulator.pid")"
     fi
     ;;
@@ -144,17 +145,22 @@ rm "$tmp/maestro/checks/android/tabs.sh"
 
 rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
 : >"$tmp/tries"
-HANG=1 MAESTRO="0" "$tmp/maestro/run-android.sh" --groups tabs "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 &
+HANG=1 SLOW_KILL=1 MAESTRO="0" "$tmp/maestro/run-android.sh" --groups tabs "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 &
 stopped=$!
 for _ in $(seq 1 100); do
   [ ! -s "$tmp/tries" ] || break
   sleep 0.1
 done
 kill -TERM "$stopped"
+for _ in $(seq 1 100); do
+  [ ! -e "$tmp/killing" ] || break
+  sleep 0.1
+done
+kill -TERM "$stopped"
 status=0
 wait "$stopped" || status=$?
-check "a stopped run ends with the signal's status" 143 "$status"
-clean "after a stop"
+check "a run told twice to stop ends with the signal's status" 143 "$status"
+clean "after a second stop during the cleanup"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

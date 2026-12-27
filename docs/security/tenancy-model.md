@@ -1638,16 +1638,21 @@ each of the person's message photos and report photos to
 the target's own profile, a before-delete trigger on `conversations` does the
 same for every file under a conversation that is deleted with its group or
 team, and one on `reported_messages` for every photo of a report that is
-deleted. The table is org-owned with the restrictive
+deleted. `event_photo_queue_cleanup()` writes an event's cover photo when the
+event stops using it: the old one when it is changed or removed, and every file
+in the event's folder when the event itself, not one of its dates, is deleted.
+The table is org-owned with the restrictive
 isolation policy and no permissive policy: no client role reads or writes it,
 and a check constraint keeps each key under its row's `org_id` prefix.
 
 A row goes only once Storage confirms its file removed:
-`removeMessagePhotoObjects()` and `removeReportPhotoObjects()` delete the rows
-of the files they removed, and the nightly `clean-up-expired-data` job removes
+`removeMessagePhotoObjects()`, `removeReportPhotoObjects()` and, right after a
+host saves or deletes, `removePendingEventPhotos()` delete the rows of the files
+they removed, and the nightly `clean-up-expired-data` job removes
 the rest per church and per bucket, a suspended church included, at most 1,000
 keys per call and never a key outside `<org_id>/messages/` in `message-photos`
-or `<org_id>/reports/` in `report-photos`, and deletes the rows Storage
+`<org_id>/reports/` in `report-photos` or `<org_id>/events/` in `event-images`,
+and deletes the rows Storage
 confirmed. Because `remove()` reports only the files it removed,
 the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
 the church's rows whose file is already gone, for example one its uploader
@@ -1658,7 +1663,8 @@ queues every stored report photo of the church whose report is gone or has no
 reporter: Storage's uploader checks the upload policy in a savepoint it rolls
 back, so the lock `report_photo_uploadable()` takes is released before the
 file's row is written, and a photo can land after the deletion that listed the
-report's files. When that call fails
+report's files. It also queues every event photo over a day old that no event
+names, which is an upload whose save never finished. When that call fails
 the job removes nothing for that church in that run. Every one of those service-role chains filters on `org_id`; see
 [`service-role-inventory.md`](service-role-inventory.md), "Pending file
 removals".
@@ -1699,9 +1705,12 @@ must deny the row, not raise `22P02`). On the app side, every key is built
 by `lib/storage/paths.ts` and every upload/delete goes through
 `lib/storage/upload.ts`, which resolves the org once per call via
 `resolveRequestOrgId()` and prefixes it — call sites pass relative paths and
-structurally cannot omit the org. The one server-side delete, with no session to
-resolve an org from, is `removeAvatarObjects()` in `lib/storage/delete.ts`, which
+structurally cannot omit the org. The server-side delete with no session to
+resolve an org from is `removeAvatarObjects()` in `lib/storage/delete.ts`, which
 takes the org from a validated anchor and refuses a key under another org.
+The phone app uploads event photos directly, with the key built by
+`orgObjectPath()`, and the bucket's host-only write policies check its org, kind
+and event.
 `supabase/tests/storage_tenancy_suite.sql`
 proves the isolation (cross-org read/insert/update/delete all denied, with
 own-org positive controls) and pins the policy shape structurally.
@@ -1711,7 +1720,10 @@ not only its org: `profiles.avatar_url` must sit under
 `<org_id>/profiles/<id>/`, `family_units.photo_url` under
 `<org_id>/families/<id>/` and `family_members.avatar_url` under
 `<org_id>/family-members/<id>/`, as a public `avatars` URL with one plain file
-segment. Without this a member could point their profile at another member's
+segment. `events.cover_photo_url` is held the same way, by a check constraint, to
+`<org_id>/events/<id>/` in `event-images`, and only the event's own row can hold
+one, never one of its dates (`20270101130000_event_cover_photo.sql`,
+`supabase/tests/event_cover_photo_suite.sql`). Without this a member could point their profile at another member's
 photo in the same church. `BEFORE` triggers check every new value, from every
 writer (request client, service role, `records_apply_copy()`), and refuse with
 `23514`; an unchanged value is not checked, so a row still holding an older

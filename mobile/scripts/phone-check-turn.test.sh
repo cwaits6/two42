@@ -58,6 +58,13 @@ take 20
 check "a second check that waits runs after the first ends" "0 ran" "$status $(cat "$tmp/out")"
 release
 
+# A check can leave a daemon running, as adb's is, which must not keep the turn.
+"$HERE/phone-check-turn.sh" 0 bash -c "sleep 60 >/dev/null 2>&1 & echo \$! >'$tmp/daemon'"
+take 0
+check "a check that has ended frees the turn at once, though a daemon it started still runs" "0 ran running" \
+  "$status $(cat "$tmp/out") $(kill -0 "$(cat "$tmp/daemon")" 2>/dev/null && echo running)"
+kill "$(cat "$tmp/daemon")" 2>/dev/null || true
+
 hold 30
 take 1
 check "a wait that runs out says how long it waited" \

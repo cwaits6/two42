@@ -13,6 +13,7 @@ const groups: GroupMembership[] = [
 const viewer = { userId: "me", orgId: "o1", firstName: "Henry", preferredName: null, lastName: "Mockingham", timeZone: "America/New_York" } as Viewer;
 
 const mockPush = jest.fn();
+jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: (stored: string | null) => (stored ? `signed:${stored}` : null), usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn() }) }));
 jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));
@@ -75,6 +76,17 @@ describe("All groups Home", () => {
     await show();
     expect(screen.getByText("Group A")).toBeTruthy();
     expect(screen.queryByText(/prayer request/)).toBeNull();
+  });
+
+  it("shows an event's cover photo this week, its description read with the row", async () => {
+    const start = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const plain = { id: "e1", title: "Game night", location: null, start_time: start, end_time: null, series_id: null } as Event;
+    const canoe = { ...plain, id: "e2", title: "Canoe trip", cover_photo_url: "u", cover_photo_shape: "wide", cover_photo_description: "A red canoe" } as Event;
+    jest.mocked(backend.homeDates).mockImplementation(async (_viewer, groupId) => ({ events: groupId === "b" ? [plain, canoe] : [], notices: [] }));
+    await show();
+    expect(screen.getByText("Game night")).toBeTruthy();
+    expect(screen.getAllByTestId(/^cover-thumb-/, { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.getByLabelText(/Canoe trip.*, A red canoe$/)).toBeTruthy();
   });
 
   it("says which events are cancelled, and opens one in its own group", async () => {

@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers and send a message to the people of an event, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers, download and print the attendee list and send a message to the people of an event, how to add a cover photo, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -45,6 +45,12 @@ sources:
   - "lib/events/chat.ts"
   - "lib/events/coHosts.ts"
   - "lib/events/attendees.ts"
+  - "lib/events/attendeeList/**"
+  - "app/api/groups/[groupId]/events/[eventId]/attendee-list/route.ts"
+  - "app/g/[groupId]/calendar/[id]/_components/AttendeeListActions.tsx"
+  - "app/g/[groupId]/calendar/[id]/_components/attendeeListFlow.ts"
+  - "mobile/src/data/attendeeList.ts"
+  - "mobile/src/screens/calendar/DownloadAttendeeList.tsx"
   - "lib/events/answerNotices.ts"
   - "lib/events/answerNoticesRead.ts"
   - "lib/events/hostMessages.ts"
@@ -81,6 +87,16 @@ sources:
   - "mobile/src/screens/calendar/TellSheet.tsx"
   - "mobile/src/data/eventTell.ts"
   - "supabase/migrations/20270101100000_event_items.sql"
+  - "supabase/migrations/20270101130000_event_cover_photo.sql"
+  - "components/events/CoverPhotoField.tsx"
+  - "components/events/CoverPhotoCropStep.tsx"
+  - "components/ui/PhotoCropDialog.tsx"
+  - "lib/events/coverPhoto.ts"
+  - "lib/events/coverPhotoActions.ts"
+  - "app/api/events/photos/clean-up/route.ts"
+  - "mobile/src/screens/calendar/CoverPhotoField.tsx"
+  - "mobile/src/screens/calendar/CoverPhotoCrop.tsx"
+  - "mobile/src/data/coverPhoto.ts"
   - "lib/events/items.ts"
   - "lib/events/itemActions.ts"
   - "lib/events/itemsRead.ts"
@@ -110,7 +126,7 @@ Every event time is entered and shown in the church's time zone, set by a church
 ## Add an event
 
 1. Choose **Add event**. It is on the Calendar page and on the group's Home. If you lead more than one group shown on the calendar, choose the group under **Add to**. If you lead one, you can also choose a date on the calendar to start an event on it.
-2. Enter a **Title**, and if you like a **Description** and a **Location**. Under **Location** you can say how to get there: **Parking**, **Entrance**, **Accessibility** and **Contact on the day**. See [Getting there](#getting-there).
+2. Enter a **Title**, and if you like a **Description**, a [cover photo](#cover-photo) and a **Location**. Under **Location** you can say how to get there: **Parking**, **Entrance**, **Accessibility** and **Contact on the day**. See [Getting there](#getting-there).
 3. Set the **Start time** and, if you like, the **End time**.
 4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts). To ask about meals, supplies or allergies, see [Ask questions](#ask-questions). To take only so many people, or to stop replies before the event, see [Limit spots](#limit-spots) and [Set a date to reply by](#set-a-date-to-reply-by). To let the people coming talk to each other, see [Give an event a chat](#give-an-event-a-chat).
 5. Leave **Show me as a host** on to be named under **Hosted by** on the event's page, or turn it off. It is on for a new event, and shows whether **Ask for RSVPs** is on or off. See [Show me as a host](#show-me-as-a-host).
@@ -120,6 +136,25 @@ Every event time is entered and shown in the church's time zone, set by a church
 9. Choose **Save event**.
 
 Fields marked \* are required: **Title** and **Start time**. Editing an event asks for the same two.
+
+### Cover photo
+
+An event can have one cover photo. It shows at the top of the event's page, and small beside the event in **List** and on Home. Any host of the event can add, change or remove it: the person who made it, a co-host, a leader of the group or a member with **Manage calendar**. Only members of the event's group see it.
+
+1. On **Add event** or **Edit event**, choose **Add cover photo** and pick a picture.
+2. Under **Shape**, choose **Wide**, a landscape picture of 16 by 9, or **Card**, an upright picture of 5 by 7 like an invitation card. It starts on the shape closest to your picture.
+3. Drag the photo to move it, and zoom with the slider or by pinching. Changing the shape starts the crop again.
+4. Choose **Save photo**. It is stored when you save the event.
+5. If you like, fill in **Photo description**, up to 300 characters. A screen reader reads it wherever the photo shows. Without one, a screen reader skips the photo. If the picture holds words, such as an invitation, put them here.
+
+- **Change cover photo** takes a new picture and keeps the description for you to edit. A saved photo keeps its shape, so to use the other shape, change the photo.
+- **Remove cover photo** takes the photo and its description off the event when you save.
+- When you change or remove the photo, or delete the event, its old file is deleted.
+- A repeating event has one cover photo, and every date shows it. To change it from one of its dates, choose **Every date** on the form. A date saved on its own shows the same photo and has no control for it, and deleting one date leaves the photo.
+- A [cancelled event](#cancel-an-event) still shows its photo. Restore the event to change it.
+- If the photo can't be uploaded, the rest of the event is saved and "Couldn't upload the photo. Try again." shows. An event that already had a photo keeps it, with its shape and description. If a removal fails, the event keeps its photo and "Couldn't remove the photo. Try again." shows.
+- The photo stays with the event if the person who added it leaves the group or deletes their account.
+- **Month** and **Week**, emails, notifications and subscribed calendars don't show it.
 
 ### Getting there
 
@@ -350,6 +385,36 @@ Everyone who sees the attendee list also sees what people said with their answer
 
 Someone can write a note while answering only for others in their household. Their note is listed, but they aren't under **Who's coming** and aren't counted. Members who aren't hosts, and a church admin who isn't in the group, see none of this.
 
+### Download or print the attendee list
+
+Everyone who sees the full attendee list can take a copy of it. On the event's page, the two buttons are with **Who's coming**, beside **Send a message**:
+
+- **Download attendee list** gives a CSV file for a spreadsheet, named for the event and its date, such as "attendee-list-fall-picnic-2026-10-04.csv".
+- **Print attendee list** opens your browser's print dialog, where you can print or save a PDF. The pages are Letter size.
+
+Both have the people of all five lists, **Going**, **Maybe**, **Can't go**, **No reply yet** and **Waiting list**, for the one date the page shows. On a repeating event, open another date for its list. Each copy is made from the answers as they are when you choose the button. You can make one before, during or after the event, and while it is cancelled.
+
+The two copies hold different things:
+
+| | CSV file | Printed list |
+| --- | --- | --- |
+| Name, household and answer | Yes | Yes, with a box to tick beside each name |
+| Others coming and childcare, when the event asks | Yes, once for each household | Yes, once for each household |
+| Notes to the hosts, food needs and answers to questions | Yes | No |
+| Sign-ups under [**What's needed**](#whats-needed) | Yes, once for each household | No |
+
+The printed list leaves those out because other people can read it at the door. Neither copy has an email address, a phone number, a postal address or a birthday.
+
+- When two households on the list have the same name, the adults' first names follow it, such as "Smith Family (Robert and Margaret)".
+- Members who [hide their details from the directory](/docs/use/directory#hide-my-details-from-the-directory) are listed by name with no household. Their first name isn't added to a household's name.
+- Someone you can't see by name on the page isn't named in either copy. The counts on the printed list still include them.
+- The file can end with rows that have an empty **Answer**: someone who left a note, a short answer or a sign-up but is on none of the five lists, such as a person who left the group.
+- If part of the list can't be read, you get no copy, and the page says "Couldn't make the attendee list. Try again."
+
+Downloading or printing tells nobody and changes no answer. two42 keeps no copy and no record of it, so keep the file and the paper somewhere safe: a later change to an answer, or a deleted account, doesn't reach them.
+
+A member who isn't a host has neither button, and neither does a church admin who isn't a host of the event. An event that doesn't **Ask for RSVPs** has no list to copy.
+
 ### Hear about answers
 
 Everyone who can edit an event is told when someone answers it: leaders, members with **Manage calendar**, the person who made the event and its co-hosts. Each of them chooses **Each answer**, **Once a day** or **Off** under **Tell me about answers** on the event's page. It starts on **Once a day**, and one host's choice doesn't change another's.
@@ -536,7 +601,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 - With **Repeats** on, **Every** is a row with a number field at its right, directly above **How often**. The line that says the result, such as "Repeats every 2 weeks", is under the two rows.
 - **Location** suggests addresses as you type, as on the web. Tap a suggestion to fill in its full address, which you can then change. What is in the field is what saves, so you can type "Room 242" and ignore the list. If suggestions aren't available, the field still takes what you type, and saving doesn't wait for them. Saving the event itself needs a network connection.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
-- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message).
+- An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message). **Download attendee list** is below **Send a message** and opens the share sheet with the [same file](#download-or-print-the-attendee-list). Print the list from the web.
 - **What's needed** is on an event's page, with the same **Add item**, **Edit**, **Delete item**, **Assign someone**, **Remove** and **Let members add their own items** as [here](#whats-needed).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.
 - **Co-hosts** is on the edit form, with the same **Add co-host** and **x**. The app asks **This date only** or **Every date** when you tap **Save**, so the form opened from a date of a repeating event shows **Co-hosts**, and a change there applies to every date. A date already saved on its own doesn't show it.

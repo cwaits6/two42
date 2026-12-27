@@ -10,6 +10,7 @@ import type { ReplyKey } from "@/shared/replies";
 import { tellCheck, type Tell, type TellCheck, type TellQuestion } from "@/shared/tell";
 
 import { ReadError, type WriteResult } from "./backend";
+import { cleanUpEventPhotos } from "./coverPhoto";
 import { callWeb, field, text, type WebAnswer } from "./householdWrites";
 import type { Viewer } from "./types";
 
@@ -64,6 +65,7 @@ export function createSupabaseEventTell(client: SupabaseClient): EventTellBacken
         return { ok: false, message: failed };
       }
       if (answer !== "signedOut" && answer.status === 200 && field(answer.body, "ok") === true) {
+        if (action === "delete" && !date) cleanUpEventPhotos(client);
         return { ok: true, missed: field(answer.body, "missed") === true };
       }
       const code = answer === "signedOut" ? null : text(field(answer.body, "code"));

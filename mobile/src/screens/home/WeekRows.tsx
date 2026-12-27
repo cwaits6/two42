@@ -5,12 +5,12 @@ import { AnswerPlace, SpotFacts } from "@/screens/calendar/AnswerStatus";
 import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
+import { CoverThumb } from "@/ui/CoverThumb";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
 import type { CelebrationRow, HomeOpen, WeekReply, WeekRow } from "./groupHome";
 import { ReplyButtons } from "./ReplyButtons";
-import {  } from "@/ui/Icon";
 
 /** The key a row's reply is saved and matched under. */
 export const replyId = (reply: Pick<WeekReply, "eventId" | "date">) => `${reply.eventId}|${reply.date}`;
@@ -34,18 +34,21 @@ function WeekRowCard({
     <Card testID={`home-week-${row.key}`}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[`${row.weekday} ${row.day}`, row.title, detail].filter(Boolean).join(", ")}
+        accessibilityLabel={[`${row.weekday} ${row.day}`, row.title, detail, row.cover?.description].filter(Boolean).join(", ")}
         accessibilityHint={row.time === null ? "Opens the team’s serving dates" : "Opens the event"}
         onPress={() => onOpen(row.open)}
         style={({ pressed }) => [styles.row, adaptiveRowStyle(stacked), pressed && styles.pressed]}
       >
-        <View style={styles.tile}>
-          <Text variant="eyebrow" color={colors.clayText} maxFontSizeMultiplier={1.3}>
-            {row.weekday.toUpperCase()}
-          </Text>
-          <Text variant="heading" maxFontSizeMultiplier={1.3}>
-            {row.day}
-          </Text>
+        <View style={styles.leading}>
+          <View style={styles.tile}>
+            <Text variant="eyebrow" color={colors.clayText} maxFontSizeMultiplier={1.3}>
+              {row.weekday.toUpperCase()}
+            </Text>
+            <Text variant="heading" maxFontSizeMultiplier={1.3}>
+              {row.day}
+            </Text>
+          </View>
+          {stacked && row.cover ? <CoverThumb cover={row.cover} /> : null}
         </View>
         <View style={styles.text}>
           <Text variant="bodyStrong">{row.title}</Text>
@@ -61,6 +64,7 @@ function WeekRowCard({
             </Text>
           ) : null}
         </View>
+        {!stacked && row.cover ? <CoverThumb cover={row.cover} /> : null}
       </Pressable>
       {reply ? (
         <>
@@ -127,6 +131,7 @@ export function WeekRows({
 const styles = StyleSheet.create({
   row: { gap: space.md, minHeight: MIN_TARGET },
   pressed: { opacity: 0.7 },
+  leading: { flexDirection: "row", alignItems: "center", gap: space.md },
   tile: {
     minWidth: 52,
     paddingVertical: space.xs,

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ActiveGroup } from "@/lib/groups/active";
 import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
@@ -17,6 +18,7 @@ vi.mock("@/lib/groups/home", () => ({
   loadHomeCards: (...args: Parameters<typeof loadHomeCards>) => loadHomeCards(...args),
 }));
 
+vi.mock("@/lib/storage/read", () => ({ mintSignedUrls: async (urls: string[]) => urls.map((url) => `signed:${url}`) }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 
 const { ErrorState } = await import("@/components/states/ErrorState");
@@ -139,6 +141,25 @@ describe("HomeLauncher", () => {
 
     removals = [{ event_id: "e1", occurrence_date: null }];
     expect(texts(await render()).join("")).not.toContain(title);
+  });
+
+  it("shows a small cover photo on this week's rows, and leaves a row without one as it was", async () => {
+    const event = (id: string) => ({ id, title: `Event ${id}`, start_time: "2026-10-12T18:00:00Z", location: null });
+    const none = { series_id: null, cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null };
+    loadHomeCards.mockResolvedValue({
+      notices: [],
+      cards: [],
+      thisWeek: [
+        { event: event("e1"), groupId: "a", coverRow: { ...none, id: "e1", cover_photo_url: "1", cover_photo_shape: "card", cover_photo_description: "An oak" } },
+        { event: event("e2"), groupId: "a", coverRow: { ...none, id: "e2" } },
+      ],
+    });
+    const html = renderToStaticMarkup(await render());
+    const [first, second] = html.split("<li").slice(1);
+    expect(first).toMatch(/<img[^>]*src="signed:1"[^>]*alt="An oak"/);
+    expect(first).toContain("h-12");
+    expect(second).not.toContain("<img");
+    expect(second).toMatch(/^ class="border-t border-border py-4 first:border-0 first:pt-0"><div/);
   });
 
   it("greets without a stand-in name when there is none", async () => {
