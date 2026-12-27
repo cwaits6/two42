@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks what run-android.sh does with its emulator and its flows, with
 # stand-ins for adb, emulator and maestro, so it needs no Android SDK and
-# starts no emulator: what passes and fails a run, the one retry, and that no
-# emulator or definition is left behind. Which flows it chooses is
-# run-android.test.sh's.
+# starts no emulator: what passes and fails a run, the one retry, that every
+# run --dry-run lists is made with its own flow and role, and that no emulator
+# or definition is left behind. Which flows it chooses is run-android.test.sh's.
 # Usage: run-android-device.test.sh
 set -euo pipefail
 
@@ -65,17 +65,23 @@ cat >"$ANDROID_HOME/emulator/emulator" <<'EMULATOR'
 echo $$ >"$STAND_IN/emulator.pid"
 exec sleep 120
 EMULATOR
-# Ends with the next status in MAESTRO, and leaves a screenshot unless NO_SHOT is set.
+# Ends with the next status in MAESTRO, and leaves a screenshot named for the
+# run unless NO_SHOT is set. $tmp/tries has "FLOW KEY=VALUE..." for each call.
 cat >"$tmp/bin/maestro" <<'MAESTRO'
 #!/usr/bin/env bash
+pairs= shot=
 while [ $# -gt 0 ]; do
-  [ "$1" != --test-output-dir ] || dir=$2
+  case "$1" in
+    --test-output-dir) dir=$2; shift ;;
+    -e) pairs="$pairs $2"; case "$2" in SHOT=*) shot=${2#SHOT=} ;; esac; shift ;;
+    *) flow=$1 ;;
+  esac
   shift
 done
-echo ran >>"$STAND_IN/tries"
+echo "$(basename "$flow")$pairs" >>"$STAND_IN/tries"
 if [ -z "${NO_SHOT:-}" ]; then
   mkdir -p "$dir/run/takeScreenshot"
-  : >"$dir/run/takeScreenshot/shot.png"
+  : >"$dir/run/takeScreenshot/$shot.png"
 fi
 [ -z "${HANG:-}" ] || exec sleep 60
 set -- $MAESTRO
@@ -85,12 +91,13 @@ MAESTRO
 chmod +x "$ANDROID_HOME/platform-tools/adb" "$ANDROID_HOME/emulator/emulator" "$tmp/bin/maestro"
 export PATH="$tmp/bin:$PATH"
 
-# Runs the tab flow with the stand-ins: the exit status in $status.
+# Runs the tab flow and the groups in GROUPS_TOO with the stand-ins: the exit
+# status in $status.
 run() {
   rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
   : >"$tmp/tries"
   status=0
-  "$tmp/maestro/run-android.sh" --groups tabs "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
+  "$tmp/maestro/run-android.sh" --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
 }
 tries() { grep -c . "$tmp/tries" || true; }
 said() { grep -cF -- "$1" "$tmp/out/devices.txt" || true; }
@@ -103,7 +110,7 @@ clean() {
 
 MAESTRO="0" run
 check "a flow that passes passes the run" "0 1" "$status $(tries)"
-check "its screenshot is kept" yes "$([ -f "$tmp/out/screenshots/shot.png" ] && echo yes || echo no)"
+check "its screenshot is kept" yes "$([ -f "$tmp/out/screenshots/pixel-8-default.png" ] && echo yes || echo no)"
 clean "after a pass"
 
 MAESTRO="1 0" run
@@ -113,11 +120,26 @@ check "the retry is named" 1 "$(said 'pixel-8-default: retrying')"
 MAESTRO="1 1" run
 check "a flow that fails twice fails the run" "1 2" "$status $(tries)"
 check "the failed flow is named each time" 2 "$(said 'pixel-8-default: flow failed')"
-check "a failed flow's screenshots are kept" yes "$([ -f "$tmp/out/screenshots/shot.png" ] && echo yes || echo no)"
+check "a failed flow's screenshots are kept" yes "$([ -f "$tmp/out/screenshots/pixel-8-default.png" ] && echo yes || echo no)"
 clean "after a failure"
 
 MAESTRO="0 0" NO_SHOT=1 run
 check "a flow that leaves no screenshots fails the run" "1 2" "$status $(said 'flow passed but left no screenshots')"
+
+# The church admin group makes several runs of several flows, as two roles.
+listed=$("$tmp/maestro/run-android.sh" --groups church-admin --dry-run 2>/dev/null |
+  awk '{ line = $3 " SHOT=" $1; for (i = 4; i <= NF; i++) line = line " " $i; print line }')
+check "the church admin group is five runs with the tab flow" 5 "$(grep -c . <<<"$listed" || true)"
+GROUPS_TOO=church-admin MAESTRO="0 0 0 0 0" run
+check "every listed run is made, with its own flow, name, role and account" "0 $listed" "$status $(cat "$tmp/tries")"
+check "every run's screenshot is kept" "$(sed 's/.* SHOT=\([^ ]*\).*/\1.png/' <<<"$listed" | sort)" \
+  "$(ls "$tmp/out/screenshots" | sort)"
+
+GROUPS_TOO=church-admin MAESTRO="1 1 1 0 0 0 0" run
+check "a flow that fails twice fails the run when later flows pass, one on its second try" 1 "$status"
+check "each retry has the flow and role of its first try, and the other flows still run" \
+  "$(awk 'NR <= 2 { print } { print }' <<<"$listed")" "$(cat "$tmp/tries")"
+clean "after a failure among several flows"
 
 SIZE=1080x2340 MAESTRO="0" run
 check "another size of phone fails the run before any flow" "1 0" "$status $(tries)"
