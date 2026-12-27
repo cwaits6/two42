@@ -50,12 +50,15 @@ appId: app.two42.mobile
           visible: ".*attendee-list-canoe-trip-.*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-1b-share-sheet
-      - tapOn: "Close"
+      # The share sheet has no close button; a tap above it closes it.
+      - tapOn:
+          point: "50%,37%"
       - extendedWaitUntil:
-          visible:
-            id: "event-send-message"
-          timeout: 30000
-      - assertVisible: "Download attendee list"
+          notVisible: ".*attendee-list-canoe-trip-.*"
+          timeout: 10000
+      - extendedWaitUntil:
+          visible: "Download attendee list"
+          timeout: 10000
       - tapOn:
           id: "event-send-message"
       - extendedWaitUntil:
