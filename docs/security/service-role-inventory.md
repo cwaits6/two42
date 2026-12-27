@@ -3375,7 +3375,7 @@ it counts profiles the caller's own reads leave out.
 
 ## Team couple households — a definer-function bypass surface
 
-`supabase/migrations/20270101140000_household_relationships.sql`. A team's
+`supabase/migrations/20270101150000_household_relationships.sql`. A team's
 page asks "Also add {name}?" about a spouse, which it can name only when the
 household has exactly two people stored as Primary or Spouse. The rows the
 viewer can read leave out hidden and pending people and people outside the

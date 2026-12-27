@@ -575,7 +575,7 @@ left.
 who it answers.
 A team's page has the same problem when it asks about a spouse: the household
 may hold a third Primary or Spouse the viewer can't see.
-`team_couple_households()` (`20270101140000_household_relationships.sql`)
+`team_couple_households()` (`20270101150000_household_relationships.sql`)
 returns, to someone who may add people to the team, the ids of the group's
 households with exactly two such people, and only households with one the
 caller can already read. It gives no name and no count.

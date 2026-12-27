@@ -108,7 +108,7 @@ begin
     select s
       from supabase_migrations.schema_migrations m,
            unnest(m.statements) with ordinality as u(s, i)
-     where m.version = '20270101140000'
+     where m.version = '20270101150000'
        and s ~* '^\s*do\s'
      order by i
   loop
