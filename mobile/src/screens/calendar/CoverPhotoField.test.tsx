@@ -18,6 +18,7 @@ const landscape = { uri: "file:///l.jpg", width: 1600, height: 900 };
 const upright = { uri: "file:///u.jpg", width: 900, height: 1200 };
 const stored: Cover = { url: "stored", shape: "card", description: "An invitation" };
 
+const picking = jest.fn();
 const changed = jest.fn((_next: CoverDraft<CroppedPhoto>) => {});
 const last = () => changed.mock.lastCall?.[0];
 function Form({ from }: { from: Cover | null }) {
@@ -31,6 +32,7 @@ function Form({ from }: { from: Cover | null }) {
       }}
       stored={from}
       disabled={false}
+      onPicking={picking}
     />
   );
 }
@@ -140,6 +142,7 @@ describe("the field", () => {
     pick.mockResolvedValue(null);
     await render(<Form from={null} />);
     await press("Add cover photo");
+    expect(picking.mock.calls).toEqual([[true], [false]]);
     expect(screen.queryByTestId("cover-crop")).toBeNull();
     expect(alert).not.toHaveBeenCalled();
     pick.mockRejectedValue(new Error("no"));

@@ -56,7 +56,7 @@ function picture(width: number, height: number) {
   const buffer = Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height, 0x90))),
+    chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height))),
     chunk("IEND", Buffer.alloc(0)),
   ]);
   return { name: "picked.png", mimeType: "image/png", buffer };

@@ -362,6 +362,8 @@ function EventFormBody({
   const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
+  // A save before the picked photo reaches the crop step would leave it out.
+  const [pickingCover, setPickingCover] = useState(false);
   const coverChanged = coverChange(cover, storedCover).kind !== "none";
   const dirty = coverChanged || JSON.stringify(values) !== JSON.stringify(initial);
 
@@ -663,7 +665,7 @@ function EventFormBody({
   }
 
   function save() {
-    if (pending) return;
+    if (pending || pickingCover) return;
     if (!event) return void add();
     if (!series || !occurrence) return void saveEvery();
     const found = editEventErrors(values, null);
@@ -700,7 +702,7 @@ function EventFormBody({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" disabled={pending} onPress={save}>
+        <Stack.Toolbar.Button variant="done" disabled={pending || pickingCover} onPress={save}>
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
@@ -733,7 +735,7 @@ function EventFormBody({
             multiline
             testID="event-description"
           />
-          {moved ? null : <CoverPhotoField value={cover} onChange={setCover} stored={storedCover} disabled={pending} />}
+          {moved ? null : <CoverPhotoField value={cover} onChange={setCover} stored={storedCover} disabled={pending} onPicking={setPickingCover} />}
           <LocationField
             value={values.location}
             onChangeText={(text) => set("location", text)}

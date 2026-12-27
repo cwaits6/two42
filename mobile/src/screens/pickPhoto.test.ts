@@ -22,6 +22,7 @@ const launch = jest.mocked(launchImageLibraryAsync);
 beforeEach(() => {
   mockCalls.length = 0;
   mockSave.mockReset();
+  jest.mocked(ImageManipulator.manipulate).mockClear();
 });
 
 describe("base64Bytes", () => {
@@ -41,7 +42,7 @@ describe("pickPhoto", () => {
   it("is null when nothing is picked", async () => {
     launch.mockResolvedValue({ canceled: true, assets: null });
     expect(await pickPhoto()).toBeNull();
-    expect(ImageManipulator.manipulate).toHaveBeenCalledTimes(1);
+    expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
   });
 });
 

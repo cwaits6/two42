@@ -30,12 +30,15 @@ export function CoverPhotoField({
   onChange,
   stored,
   disabled,
+  onPicking,
 }: {
   value: CoverDraft<CroppedPhoto>;
   onChange: (next: CoverDraft<CroppedPhoto>) => void;
   /** The photo the event has. */
   stored: Cover | null;
   disabled: boolean;
+  /** True while a picked photo is being read, before the crop step shows it. */
+  onPicking: (picking: boolean) => void;
 }) {
   const [picking, setPicking] = useState(false);
   const [cropping, setCropping] = useState<PickedPhoto | null>(null);
@@ -48,6 +51,7 @@ export function CoverPhotoField({
 
   async function pick() {
     setPicking(true);
+    onPicking(true);
     try {
       const photo = await pickPhoto();
       if (photo) setCropping(photo);
@@ -56,6 +60,7 @@ export function CoverPhotoField({
       Alert.alert(curly(COVER_UPLOAD_FAILED));
     } finally {
       setPicking(false);
+      onPicking(false);
     }
   }
 

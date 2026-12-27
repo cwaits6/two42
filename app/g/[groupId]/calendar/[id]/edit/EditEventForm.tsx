@@ -374,7 +374,8 @@ export function EditEventForm({
     const saved = await saveCoverDescription(supabase, { id: eventId, groupId }, loadedCover.url, description);
     setUnsureCover(!saved.ok);
     if (saved.ok) {
-      setLoadedCover({ ...loadedCover, description });
+      // A read may have brought another photo while this was saving.
+      setLoadedCover((current) => (current?.url === loadedCover.url ? { ...current, description } : current));
       return null;
     }
     // Another host may have changed the photo; a new read brings theirs.
