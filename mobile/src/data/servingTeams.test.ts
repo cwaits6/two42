@@ -39,7 +39,20 @@ function stubClient(results: Record<string, Result[]>, rpc?: Result, hidden?: Hi
       calls.push(call);
       return query(call);
     },
-    rpc: jest.fn((name: string) => (name === HIDDEN_RPC ? hiddenRpc(hidden) : Promise.resolve(rpc ?? ok(null)))),
+    rpc: jest.fn((name: string) => {
+      if (name === HIDDEN_RPC) return hiddenRpc(hidden);
+      if (name !== "team_join_requests_waiting") return Promise.resolve(rpc ?? ok(null));
+      // Filtered and paged as the API would.
+      let rows = ((rpc ?? ok([])).data ?? []) as { team_id: string }[];
+      let page: unknown[] = [];
+      const read = {
+        eq: (_: string, team: string) => ((rows = rows.filter((r) => r.team_id === team)), read),
+        order: () => read,
+        range: (from: number, to: number) => ((page = rows.slice(from, to + 1)), read),
+        then: (resolve: (r: Result) => void) => resolve(rpc?.error ? rpc : ok(page)),
+      };
+      return read;
+    }),
     auth: { getSession: async () => ({ data: { session: { access_token: "token" } }, error: null }) },
   } as unknown as SupabaseClient;
   return { client, calls };

@@ -292,8 +292,9 @@ describe("Add team and Edit team", () => {
     await withGroup(<TeamForm />);
     await fireEvent(await screen.findByLabelText("People can ask to join"), "valueChange", true);
     await fireEvent.press(screen.getByLabelText("Save"));
-    expect(await screen.findByText("Couldn't change People can ask to join. Try again.")).toBeTruthy();
+    expect(await screen.findByText("The other settings were saved. Couldn't change People can ask to join. Try again.")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("People can ask to join").props.value).toBe(true);
   });
 
   it("gives Manage teams no Delete team on the prayer team", async () => {
@@ -427,6 +428,20 @@ describe("Team settings", () => {
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(await screen.findByText("Couldn't save the team settings. Try again.")).toBeTruthy();
     expect(b.servingSetTeamRequests).not.toHaveBeenCalled();
+  });
+
+  it("keeps the switch on when the server stored it and only the answer was lost", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+    b.servingSetTeamRequests.mockRejectedValue(new Error("offline"));
+    await withGroup(<TeamSettingsForm />);
+    const requests = await screen.findByLabelText("People can ask to join");
+    b.servingTeamRequestsOpen.mockResolvedValue(true);
+    await fireEvent(requests, "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("People can ask to join").props.value).toBe(true);
   });
 
   it.each([

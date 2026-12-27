@@ -321,10 +321,10 @@ describe("ServingSchedulePage and who sees the team's dates", () => {
     const asking = { ...offTeam, teams: { ...SINGLES.teams, join_requests_open: true } };
     expect((await render({ team_members: ROSTER }, asking, OUTSIDER)).propsOf(AskToJoin)).toEqual({
       teamId: "team",
-      askedAt: null,
+      request: { askedAt: null },
     });
     const off = await render({ team_members: ROSTER }, { ...asking, serving_team_settings: null }, { ...OUTSIDER, signups_on: false });
-    expect(off.propsOf(AskToJoin)).toEqual({ teamId: "team", askedAt: null });
+    expect(off.propsOf(AskToJoin)).toEqual({ teamId: "team", request: { askedAt: null } });
     expect(off.propsOf(ServingSchedule)).toBeUndefined();
   });
 
@@ -335,7 +335,7 @@ describe("ServingSchedulePage and who sees the team's dates", () => {
       signups_on: false,
       request_asked_at: "2026-11-01T12:00:00Z",
     });
-    expect(propsOf(AskToJoin)).toEqual({ teamId: "team", askedAt: "2026-11-01T12:00:00Z" });
+    expect(propsOf(AskToJoin)).toEqual({ teamId: "team", request: { askedAt: "2026-11-01T12:00:00Z" } });
     expect(fake.readsOf("serving_signups")).toHaveLength(0);
   });
 
@@ -401,7 +401,13 @@ describe("ServingSchedulePage and the requests to join the team", () => {
     team_members: ROSTER,
     serving_signups: [],
     serving_team_note: note,
-    team_join_requests_waiting: waiting,
+    // The page asks the function for one team's rows.
+    team_join_requests_waiting: Array.isArray(waiting)
+      ? (calls: [string, ...unknown[]][]) =>
+          (waiting as typeof WAITING).filter((row) =>
+            calls.every(([method, column, value]) => method !== "eq" || column !== "team_id" || row.team_id === value),
+          )
+      : waiting,
     profiles: [{ id: "isaac", first_name: "Isaac", last_name: "Seedly", preferred_name: null, suffix: null, avatar_url: "isaac.jpg" }],
     hidden_group_people: [hiddenPerson("hana")],
   });

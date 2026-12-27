@@ -120,6 +120,8 @@ function SettingsFields({
   const saving = useRef(false);
   // Set when a chat change went unanswered and the server couldn't be asked which value it has.
   const chatUnknown = useRef(false);
+  // The same for People can ask to join.
+  const requestsUnknown = useRef(false);
   // What the server last stored, so a later save keeps a value the form no longer shows.
   const stored = useRef<Pick<ServingTeamSettings, "window_weeks" | "send_hour"> | null>(settings);
   const weeksInput = useRef<TextInputInstance>(null);
@@ -167,8 +169,16 @@ function SettingsFields({
       chatUnknown.current = false;
     }
     // Written only by the server's function, which decides who may set it.
-    const asks = result.ok && requests ? requestsChange(initial, draft) : null;
-    const asksSaved = asks === null || (await backend.servingSetTeamRequests(teamId, asks).catch(() => ({ ok: false }))).ok;
+    const asks = !result.ok || !requests ? null : requestsUnknown.current ? draft.requests : requestsChange(initial, draft);
+    let asksHas: boolean | null = null;
+    let asksSaved = asks === null || (await backend.servingSetTeamRequests(teamId, asks).catch(() => ({ ok: false }))).ok;
+    if (asks !== null && !asksSaved) {
+      asksHas = await backend.servingTeamRequestsOpen(viewer, teamId).catch(() => null);
+      asksSaved = asksHas === asks;
+      requestsUnknown.current = asksHas === null;
+    } else if (asks !== null) {
+      requestsUnknown.current = false;
+    }
     saving.current = false;
     setBusy(false);
     if (result.ok) stored.current = { window_weeks: input.window_weeks, send_hour: input.send_hour };
@@ -183,7 +193,7 @@ function SettingsFields({
       const landed = {
         ...draft,
         teamChat: chatSaved ? draft.teamChat : (has ?? initial.teamChat),
-        requests: asksSaved ? draft.requests : initial.requests,
+        requests: asksSaved ? draft.requests : (asksHas ?? initial.requests),
       };
       setInitial(landed);
       setDraft(landed);

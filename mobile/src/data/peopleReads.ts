@@ -45,7 +45,9 @@ function fail(what: string, error: unknown, route: string, step: string): never 
  * teams' own order. The server returns only the requests they can answer, so everyone else gets none.
  */
 async function readWaitingTeamRequests(client: SupabaseClient, viewer: Viewer, group: GroupMembership, route: string): Promise<TeamRequestCount[]> {
-  const waiting = await client.rpc("team_join_requests_waiting", { _group_id: group.groupId });
+  const waiting = await fetchAll(
+    (from, to) => client.rpc("team_join_requests_waiting", { _group_id: group.groupId }).order("request_id").range(from, to) as PromiseLike<Page>,
+  );
   if (waiting.error) fail("To do team requests read failed", waiting.error, route, "team_join_requests_waiting");
   const counts = new Map<string, number>();
   for (const row of (waiting.data ?? []) as { team_id: string }[]) counts.set(row.team_id, (counts.get(row.team_id) ?? 0) + 1);

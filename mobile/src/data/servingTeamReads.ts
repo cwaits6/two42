@@ -192,11 +192,16 @@ export async function readTeamRequests(
   group: GroupMembership,
   teamId: string,
 ): Promise<TeamRequest[]> {
-  const { data, error } = await client.rpc("team_join_requests_waiting", { _group_id: group.groupId });
-  if (error) fail("Team requests read failed", error, TEAM_ROUTE, "team_join_requests_waiting");
-  const waiting = ((data ?? []) as { request_id: string; team_id: string; profile_id: string; asked_at: string }[]).filter(
-    (row) => row.team_id === teamId,
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .rpc("team_join_requests_waiting", { _group_id: group.groupId })
+      .eq("team_id", teamId)
+      .order("asked_at")
+      .order("request_id")
+      .range(from, to),
   );
+  if (error) fail("Team requests read failed", error, TEAM_ROUTE, "team_join_requests_waiting");
+  const waiting = (data ?? []) as { request_id: string; profile_id: string; asked_at: string }[];
   if (waiting.length === 0) return [];
   const ids = waiting.map((row) => row.profile_id);
   const [askers, hiddenPeople] = await Promise.all([

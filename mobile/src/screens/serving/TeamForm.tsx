@@ -10,7 +10,6 @@ import { publishServingChange } from "@/member/servingChanges";
 import { DEFAULT_LABEL_COLOR, pickedColor } from "@/screens/groupSettings/labelColor";
 import { backend } from "@/services";
 import { membersText } from "@/shared/deleteTeamCopy";
-import { failureMessage } from "@/shared/errorCopy";
 import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -25,6 +24,7 @@ import { Text } from "@/ui/Text";
 import { ICON_CHOICES, iconChoice } from "./iconChoices";
 import { canDeleteTeam, nextTeamOrder } from "./teamManage";
 import { teamsPageNotice } from "./teamNotices";
+import { TEAM_REQUESTS_NOT_CHANGED } from "./teamSettingsDraft";
 import { TeamDot } from "./TeamList";
 
 const ROUTE = "/g/[groupId]/group/serving/team-edit";
@@ -109,7 +109,7 @@ function TeamFields({
 }) {
   const { group } = useGroup();
   const router = useRouter();
-  const [initial] = useState(() => teamForm(team));
+  const [initial, setInitial] = useState(() => teamForm(team));
   const [form, setForm] = useState<TeamFormInput>(initial);
   const [requestsWere, setRequestsWere] = useState(team?.join_requests_open ?? false);
   const [requests, setRequests] = useState(requestsWere);
@@ -166,8 +166,14 @@ function TeamFields({
         if (!saved.ok || !team || requests === requestsWere) return saved;
         // Written only by the server's function, which decides who may set it.
         const set = await backend.servingSetTeamRequests(team.id, requests).catch(() => ({ ok: false, message: "" }));
-        if (set.ok) setRequestsWere(requests);
-        return set.ok ? saved : { ok: false, message: failureMessage(`change ${TEAM_REQUEST_COPY.setting}`) };
+        if (set.ok) {
+          setRequestsWere(requests);
+          return saved;
+        }
+        // The team did save: it is the new baseline, and only the switch is left to try again.
+        setInitial(form);
+        publishServingChange();
+        return { ok: false, message: TEAM_REQUESTS_NOT_CHANGED };
       },
       team ? "Couldn't save the team. Try again." : "Couldn't add the team. Try again.",
     );

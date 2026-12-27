@@ -351,6 +351,18 @@ Deno.test("no email is started when the firing has too little time left for one,
   assertEquals(idle.calls, []);
 });
 
+Deno.test("a refused push is tried again when the email that would stand in for it could not start", async () => {
+  const db = database({ ann: {} });
+  const sender = senderOf();
+  await firing(db, pusherOf({ ann: "refused" }), sender, { remainingMs: () => 15_000 });
+  assertEquals(db.states(), { ann: "due" });
+  db.later();
+  const pusher = pusherOf();
+  await firing(db, pusher, sender);
+  assertEquals([pusher.pushes.length, sender.sent.length], [1, 0]);
+  assertEquals(db.states(), { ann: "pushed" });
+});
+
 Deno.test("a push whose receipt says it reached nobody is followed by the email for an approval only", async () => {
   const db = database({ ann: {}, bob: { email_on: false }, cal: {}, lee: { kind: "asked" }, dan: { kind: "declined" } });
   const pusher = pusherOf();

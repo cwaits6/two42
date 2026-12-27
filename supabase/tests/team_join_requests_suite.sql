@@ -323,6 +323,8 @@ select is(pg_temp.cancel('ned', 'greeters', now() - interval '1 day'), 'TJ005', 
 
 -- ── The setting turned off while a request waits ────────────────────────────
 select is(pg_temp.ask('ned', 'greeters'), '1', 'ned asks a third time');
+select is(pg_temp.cancel('ned', 'greeters', now() - interval '2 days'), '1', 'a cancel for an earlier request is no error');
+select isnt(pg_temp.waiting('ned', 'greeters'), null, 'and leaves the newer one waiting');
 select is(pg_temp.set_open('ava', 'greeters', false), '1', 'the setting is turned off');
 select is((select status from public.team_join_requests where id = pg_temp.waiting('ned', 'greeters')), 'pending', 'the request still waits');
 select is(pg_temp.ask('oli', 'greeters'), 'TJ002', 'no new request can start');
@@ -391,6 +393,19 @@ select is(
   (select status || ' ' || (answered_by is null)::text from public.team_join_requests where id = pg_temp.id('req_quin')),
   'approved true', 'a seat given with no caller approves the request, with no answerer');
 select is(pg_temp.owed(pg_temp.id('req_quin'), 'approved'), 'quin', 'and still owes the notice');
+
+-- A seat moved from another team is a seat given too.
+select is(pg_temp.ask('ned', 'greeters'), '1', 'ned asks while holding no seat');
+insert into ids select 'req_moved', pg_temp.waiting('ned', 'greeters');
+insert into public.team_members (org_id, team_id, profile_id)
+  select org_id, id, pg_temp.id('ned') from public.teams where id = pg_temp.id('ushers');
+update public.team_members set team_id = pg_temp.id('greeters')
+  where team_id = pg_temp.id('ushers') and profile_id = pg_temp.id('ned');
+select is((select status from public.team_join_requests where id = pg_temp.id('req_moved')), 'approved',
+  'moving their seat to the team approves the request');
+select is(pg_temp.owed(pg_temp.id('req_moved'), 'approved'), 'ned', 'and owes the approved notice');
+delete from public.team_members where team_id = pg_temp.id('greeters') and profile_id = pg_temp.id('ned');
+delete from public.team_join_requests where id = pg_temp.id('req_moved');
 
 -- ── A person who becomes able to answer ─────────────────────────────────────
 select is(pg_temp.ask('ruth', 'greeters'), '1', 'ruth asks');

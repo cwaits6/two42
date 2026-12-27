@@ -536,8 +536,8 @@ export function createDemoServingStore(
       return { ok: true, message: "" };
     },
 
-    async servingCancelRequest(teamId) {
-      requests = requests.filter((r) => !(r.team_id === teamId && r.profile_id === me()));
+    async servingCancelRequest(teamId, askedAt) {
+      requests = requests.filter((r) => !(r.team_id === teamId && r.profile_id === me() && r.asked_at === askedAt));
       return { ok: true, message: TEAM_REQUEST_COPY.cancelled };
     },
 

@@ -99,7 +99,7 @@ export default async function ServingSchedulePage({
 
   if (!user) redirect("/login");
 
-  const [{ data: profile }, { data: team }, { data: settings }, messagesOn, accessRead] =
+  const [{ data: profile }, { data: team }, { data: settings, error: settingsError }, messagesOn, accessRead] =
     await Promise.all([
       supabase
         .from("profiles")
@@ -138,6 +138,8 @@ export default async function ServingSchedulePage({
   const access = ((accessRead.data ?? []) as TeamAccess[]).find((row) => row.team_id === teamId);
   if (!access?.can_open) redirect(servingHref);
   const signupsOn = access.signups_on;
+  // Unread settings would show the default dates in place of the team's own.
+  if (settingsError) logError("team serving settings read failed", settingsError, { route: "/g/[groupId]/serving/[teamId]" });
 
   const managesTeams = can(group, "teams");
 
@@ -183,15 +185,19 @@ export default async function ServingSchedulePage({
   let joinRequests: TeamJoinRequestRow[] | null = [];
   let askers: { id: string; profile_id: string; asked_at: string }[] = [];
   if (access.can_answer) {
-    const { data: waitingRows, error: waitingError } = await supabase.rpc("team_join_requests_waiting", {
-      _group_id: group.id,
-    });
+    const { data: waitingRows, error: waitingError } = await fetchAll((from, to) =>
+      supabase
+        .rpc("team_join_requests_waiting", { _group_id: group.id })
+        .eq("team_id", teamId)
+        .order("asked_at")
+        .order("request_id")
+        .range(from, to)
+    );
     if (waitingError) {
       logError("team join requests read failed", waitingError, { route: "/g/[groupId]/serving/[teamId]" });
       joinRequests = null;
     } else {
-      askers = ((waitingRows ?? []) as { request_id: string; team_id: string; profile_id: string; asked_at: string }[])
-        .filter((row) => row.team_id === teamId)
+      askers = ((waitingRows ?? []) as { request_id: string; profile_id: string; asked_at: string }[])
         .map((row) => ({ id: row.request_id, profile_id: row.profile_id, asked_at: row.asked_at }));
     }
   }
@@ -409,7 +415,7 @@ export default async function ServingSchedulePage({
   ]);
   const signups = readList(signupRead, "upcoming serving signups");
   const pastSignupRows = readList(pastSignupRead, "past serving signups");
-  const scheduleUnavailable = !signups || !pastSignupRows || !hiddenPeople;
+  const scheduleUnavailable = !!settingsError || !signups || !pastSignupRows || !hiddenPeople;
 
   const toEntry = (s: NonNullable<typeof signups>[number]): ScheduleEntry => {
     const rows = fillProfiles(
@@ -520,7 +526,7 @@ export default async function ServingSchedulePage({
             </div>
           )}
 
-          {offersAsk && <AskToJoin teamId={teamId} askedAt={askedAt} />}
+          {offersAsk && <AskToJoin teamId={teamId} request={{ askedAt }} />}
         </div>
 
         {/* The team's chat is its members' only, the same people the server delivers it to. */}

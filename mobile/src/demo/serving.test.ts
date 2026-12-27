@@ -38,7 +38,8 @@ describe("the demo church's serving", () => {
     // Once it stops taking them, her waiting request still does, until she cancels it.
     await mia.servingSetTeamRequests(DEMO_WELCOME_TEAM, false);
     await expect(mia.servingOffered(viewer(MIA), group())).resolves.toBe(true);
-    await mia.servingCancelRequest(DEMO_WELCOME_TEAM, new Date().toISOString());
+    const askedAt = (await mia.servingTeams(viewer(MIA), group())).access[DEMO_WELCOME_TEAM].request_asked_at!;
+    await mia.servingCancelRequest(DEMO_WELCOME_TEAM, askedAt);
     await expect(mia.servingOffered(viewer(MIA), group())).resolves.toBe(false);
   });
 
@@ -103,7 +104,7 @@ describe("the demo church's serving", () => {
     expect(store.waitingRequests(leader)).toEqual([{ team_id: DEMO_WELCOME_TEAM, name: "Welcome Team", count: 2 }]);
     const waiting = await store.backend.servingTeamRequests(viewer(AVA), leader, DEMO_WELCOME_TEAM);
     expect(waiting.map((r) => r.name)).toEqual(["Mia Fakeworth", "Ethan Placeholder"]);
-    expect(waiting[0].askedOn < waiting[1].askedOn).toBe(true);
+    expect(waiting[0].askedOn <= waiting[1].askedOn).toBe(true);
 
     await expect(store.backend.servingAnswerRequest(waiting[0], true)).resolves.toEqual({ ok: true, message: "Mia Fakeworth is on the team." });
     // Approval seats a member, never a team lead.

@@ -298,7 +298,8 @@ export async function runTeamRequestNotices(
             settle(notice, { state: "due", later: true });
           } else {
             // Without an address this settles as none, which is every other outcome of the two push-only kinds.
-            const settled = await emailRule(org, notice, outcome !== undefined && outcome !== "unsent");
+            const pushTried = outcome !== undefined && outcome !== "unsent" && outcome !== "refused";
+            const settled = await emailRule(org, notice, pushTried);
             if (settled.state === "emailed") sent++;
             settle(notice, settled);
           }

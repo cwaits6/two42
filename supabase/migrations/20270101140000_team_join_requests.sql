@@ -314,7 +314,8 @@ declare
   _n integer;
 begin
   delete from public.team_join_requests r
-  where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me and r.status = 'pending';
+  where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me and r.status = 'pending'
+    and r.created_at = _asked_at;
   get diagnostics _n = row_count;
   -- Only the request the caller saw: an older answered one must not turn a
   -- repeated cancel into a refusal.
@@ -405,6 +406,10 @@ declare
   _me uuid := auth.uid();
   _id uuid;
 begin
+  if tg_op = 'UPDATE'
+    and (old.team_id, old.profile_id, old.org_id) is not distinct from (new.team_id, new.profile_id, new.org_id) then
+    return null;
+  end if;
   update public.team_join_requests r
      set status = 'approved',
          answered_at = pg_catalog.now(),
@@ -422,7 +427,7 @@ end;
 $$;
 
 create trigger team_members_answer_join_request
-  after insert on public.team_members
+  after insert or update of team_id, profile_id, org_id on public.team_members
   for each row execute function public.team_join_requests_on_seat();
 
 create function public.team_join_requests_left_group() returns trigger
@@ -768,11 +773,11 @@ comment on function public.team_requests_readable(uuid, uuid) is
 comment on function public.team_join_request_ask(uuid) is
   'The caller asks to join a team. They are an approved member of the team''s group (TJ001, also for a team of another church), not on the team (TJ003), and the team takes requests (TJ002). Asking twice leaves one request and tells nobody again. Returns when the waiting request was made. Owes a notice to each person who can answer, except the caller. Tenant anchor: auth.uid()''s own profile; the team and every row written carry that org_id.';
 comment on function public.team_join_request_cancel(uuid, timestamptz) is
-  'Deletes the caller''s own waiting request for a team, with the notices it owes. TJ005 when none waits and the one made at _asked_at, the request the caller''s screen shows, was answered; cancelling again is no error. Tenant anchor: auth.uid()''s own profile.';
+  'Deletes the caller''s own waiting request for a team that was made at _asked_at, the one the caller''s screen shows, with the notices it owes; a newer request stays. TJ005 when that request was answered; cancelling again is no error. Tenant anchor: auth.uid()''s own profile.';
 comment on function public.team_join_request_answer(uuid, boolean) is
   'Approves or declines a waiting request, and returns which. The caller is one of team_request_approvers() at that moment; a request that is gone, answered, of another church, not theirs to answer, or whose asker is pending is TJ004. Approving seats the person as a member, never a lead, and the trigger on team_members marks the request. Declining owes the asker a notice unless they declined it themselves. Tenant anchor: auth.uid()''s own profile; the request is read by id and that org.';
 comment on function public.team_join_requests_on_seat() is
-  'Trigger on team_members, after a seat is given by any path: approves that person''s waiting request for the team, with who gave the seat, and owes them the approved notice unless they seated themselves. SECURITY DEFINER because no client writes team_join_requests; every row is matched on the seat''s own org_id.';
+  'Trigger on team_members, after a seat is given or moved to another team or person by any path: approves that person''s waiting request for the team, with who gave the seat, and owes them the approved notice unless they seated themselves. SECURITY DEFINER because no client writes team_join_requests; every row is matched on the seat''s own org_id.';
 comment on function public.team_join_requests_left_group() is
   'Trigger on group_members, after someone leaves a group: deletes their waiting requests for its teams. Answered ones stay. SECURITY DEFINER because no client writes team_join_requests; every row is matched on the membership''s own org_id.';
 comment on function public.team_join_requests_team_moved() is

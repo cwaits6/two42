@@ -36,7 +36,7 @@ async function mount(askedAt: string | null) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root.render(createElement(AskToJoin, { teamId: "t1", askedAt })));
+  await act(async () => root.render(createElement(AskToJoin, { teamId: "t1", request: { askedAt } })));
 }
 
 const button = (name: string) =>
@@ -106,7 +106,15 @@ describe("AskToJoin", () => {
 
   it("takes an answer that arrives with a refresh", async () => {
     await mount(ASKED);
-    await act(async () => root.render(createElement(AskToJoin, { teamId: "t1", askedAt: null })));
+    await act(async () => root.render(createElement(AskToJoin, { teamId: "t1", request: { askedAt: null } })));
+    expect(button("Ask to join")).toBeDefined();
+  });
+
+  it("takes an answer that was given before the first refresh", async () => {
+    await mount(null);
+    await click("Ask to join");
+    // The page read no waiting request both before the ask and after it.
+    await act(async () => root.render(createElement(AskToJoin, { teamId: "t1", request: { askedAt: null } })));
     expect(button("Ask to join")).toBeDefined();
   });
 

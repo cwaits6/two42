@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { TeamRequestCount } from "@/lib/groups/groupHome";
 import { logError } from "@/lib/log";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 
 /**
  * How many requests to join wait on each team of the group, for the viewer to
@@ -10,13 +11,15 @@ import { logError } from "@/lib/log";
  */
 export async function getWaitingTeamRequests(groupId: string): Promise<TeamRequestCount[] | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("team_join_requests_waiting", { _group_id: groupId });
+  const { data, error } = await fetchAll((from, to) =>
+    supabase.rpc("team_join_requests_waiting", { _group_id: groupId }).order("request_id").range(from, to),
+  );
   if (error) {
     logError("Failed to load waiting team requests", error, { ids: { group: groupId } });
     return null;
   }
   const counts = new Map<string, number>();
-  for (const row of data ?? []) counts.set(row.team_id, (counts.get(row.team_id) ?? 0) + 1);
+  for (const row of (data ?? []) as { team_id: string }[]) counts.set(row.team_id, (counts.get(row.team_id) ?? 0) + 1);
   if (counts.size === 0) return [];
 
   const { data: teams, error: teamsError } = await supabase

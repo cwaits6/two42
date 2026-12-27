@@ -895,7 +895,7 @@ answered, and a read of every column is refused. **No client role writes
 either table**: `team_join_request_ask()`, `team_join_request_cancel()` and
 `team_join_request_answer()` are the writers, with three triggers: a seat given
 on `team_members` by any path approves the request that waits, and leaving the
-group or the team moving to another group deletes it.
+group or the team moving to another group deletes the waiting request.
 
 Who can answer is one function, `team_request_approvers(_team_id)`, which reads
 the church from the `teams` row: the group's leaders; the team's leads unless

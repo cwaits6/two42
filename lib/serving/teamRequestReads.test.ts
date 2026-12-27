@@ -5,7 +5,16 @@ const FAILED: Result = { data: null, error: { code: "57014", message: "timeout" 
 
 let waiting: Result;
 let teams: Result;
-const rpc = vi.fn<(fn: string, args: unknown) => Promise<Result>>(async () => waiting);
+const rpc = vi.fn((fn: string, args: unknown) => {
+  void fn;
+  void args;
+  const chain = {
+    order: () => chain,
+    range: async (from: number, to: number) =>
+      waiting.error ? waiting : { data: (waiting.data as unknown[]).slice(from, to + 1), error: null },
+  };
+  return chain;
+});
 const reads: unknown[][] = [];
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({

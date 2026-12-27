@@ -9,22 +9,25 @@ import { TEAM_REQUEST_COPY, askFailure, cancelFailure } from "@/lib/serving/team
 
 interface AskToJoinProps {
   teamId: string;
-  /** When the person made the request that waits for an answer; null when none does. */
-  askedAt: string | null;
+  /**
+   * When the person made the request that waits for an answer; null when none does. An object, so
+   * each server render is told apart even when it holds the time the last one did.
+   */
+  request: { askedAt: string | null };
 }
 
 /**
  * Ask to join for a person who can ask, then Request sent with Cancel request
  * until someone answers. The functions it calls decide who may ask.
  */
-export function AskToJoin({ teamId, askedAt }: AskToJoinProps) {
-  const [sentAt, setSentAt] = useState(askedAt);
+export function AskToJoin({ teamId, request }: AskToJoinProps) {
+  const [sentAt, setSentAt] = useState(request.askedAt);
   // A refresh can bring an answer; take it unless a call of this person's own is under way.
-  const [askedAtProp, setAskedAtProp] = useState(askedAt);
+  const [seen, setSeen] = useState(request);
   const [busy, setBusy] = useState(false);
-  if (askedAt !== askedAtProp) {
-    setAskedAtProp(askedAt);
-    if (!busy) setSentAt(askedAt);
+  if (request !== seen) {
+    setSeen(request);
+    if (!busy) setSentAt(request.askedAt);
   }
   const router = useRouter();
   const supabase = createClient();
