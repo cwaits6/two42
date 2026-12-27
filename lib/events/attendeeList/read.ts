@@ -51,7 +51,7 @@ export async function readAttendeeList({
   const failed = (reads: Record<string, { error: unknown }>): boolean => {
     const broken = Object.entries(reads).filter(([, { error }]) => error);
     for (const [step, { error }] of broken) {
-      logError("Attendee list read failed", error, { route: "/api/groups/[groupId]/events/[eventId]/attendee-list", step, ids: { event: event.id } });
+      logError("Attendee list read failed", error, { step, ids: { event: event.id } });
     }
     return broken.length > 0;
   };
@@ -97,7 +97,7 @@ export async function readAttendeeList({
   ]);
   if (failed({ organizations: orgRead, groups: groupRead, edited_dates: datedRead, series: seriesRead })) return "failed";
   if (!orgRead.data || !groupRead.data || !seriesRead.data) {
-    logError("Attendee list read failed", { code: "no_rows" }, { route: "/api/groups/[groupId]/events/[eventId]/attendee-list", step: "event_place", ids: { event: event.id } });
+    logError("Attendee list read failed", { code: "no_rows" }, { step: "event_place", ids: { event: event.id } });
     return "failed";
   }
   const timeZone = orgRead.data.timezone;
