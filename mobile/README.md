@@ -512,7 +512,9 @@ A Mac job GitHub cancels before its first step ran, because no runner took
 it, is run again automatically by `.github/workflows/mac-job-retry.yml`
 (`scripts/sim-run-retry.sh`), up to three attempts a run. If the third
 attempt still gets no Mac, it is reported on the simulator run issue below.
-A job that ran and failed is never run again automatically.
+A job that ran and failed is never run again automatically, with one
+exception: a failed Android job goes along when the only other jobs to run
+again are such Mac jobs, and the retry's log names it.
 
 A published release builds for TestFlight only after a full run of the
 release commit has passed, every part and the checks job.
