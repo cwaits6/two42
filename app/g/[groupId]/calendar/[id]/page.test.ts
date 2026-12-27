@@ -1504,7 +1504,7 @@ describe("EventDetailPage of a cancelled event", () => {
 
   it("says a date after the four weeks is cancelled too", async () => {
     events.s1 = { ...SERIES, ...WHOLE };
-    expect(blockOf(await render("s1", new Date(Date.parse(SUNDAY) + 10 * 7 * DAY).toISOString()))).toMatchObject({ subject: { target: "series" } });
+    expect(blockOf(await render("s1", addRecurrenceInterval(SUNDAY, "weekly", 10, "America/New_York")))).toMatchObject({ subject: { target: "series" } });
   });
 
   it("leaves a date that started before the cancel as it was, without Edit or every date", async () => {

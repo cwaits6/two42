@@ -128,6 +128,8 @@ describe("GET /api/groups/[groupId]/contact-list", () => {
   });
 
   it("makes no list when the viewer left a chosen group while it was read", async () => {
+    // Added back by the closing read, so only the roster shows it.
+    recheck.groups = [GROUP, GROUP_B];
     directory.value = {
       ...(directory.value as object),
       rosters: new Map([

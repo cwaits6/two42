@@ -1,16 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
-import { getOptionalUser } from "@/lib/supabase/current-user";
-import { getGroupMemberships } from "@/lib/groups/server";
-import { isUuid, resolveActiveGroup } from "@/lib/groups/active";
 import { getRequestBranding } from "@/lib/branding";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { mintSignedUrls } from "@/lib/storage/read";
 import { churchDay } from "@/lib/directory/contactDetails";
 import { idChunks, readGroupDirectory } from "@/lib/directory/groupDirectoryRead";
+import { PRINT_FAILED, chosenGroups, onEveryRoster, refuseIfLeft } from "@/lib/directory/print/chosenGroups";
 import { buildContactList, printedDate, type ContactList } from "@/lib/directory/print/contactList";
 import { logError } from "@/lib/log";
-
-const FAILED = "Couldn't make the contact list";
 
 const noStore = { "Cache-Control": "private, no-store" };
 
@@ -22,35 +18,14 @@ const noStore = { "Cache-Control": "private, no-store" };
  */
 export async function GET(request: Request, { params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = await params;
-  const user = await getOptionalUser();
-  if (!user) return new Response("Unauthorized", { status: 401 });
-  if (!isUuid(groupId)) return new Response("Not found", { status: 404 });
-
-  let memberships;
-  try {
-    memberships = await getGroupMemberships();
-  } catch (err) {
-    logError("Contact list membership read failed", err, { route: "/api/groups/[groupId]/contact-list", step: "memberships" });
-    return new Response(FAILED, { status: 500 });
-  }
-  // The same 404 as the group's pages for a group the viewer isn't in, so it doesn't confirm the group exists.
-  if (!resolveActiveGroup({ urlGroupId: groupId, memberships })) return new Response("Not found", { status: 404 });
-
-  const query = new URL(request.url).searchParams;
-  const chosenIds = [...new Set((query.get("groups") ?? "").split(",").filter(Boolean))];
-  if (chosenIds.length === 0) return new Response("Choose at least one group", { status: 400 });
-  // A group the viewer has left since the print screen opened: nothing prints, so no checked group silently drops out.
-  const groups = memberships.filter((m) => chosenIds.includes(m.id));
-  if (groups.length !== chosenIds.length) return new Response(FAILED, { status: 409 });
-  const withPhotos = query.get("photos") !== "0";
+  const chosen = await chosenGroups(request, groupId, "contact-list");
+  if ("refusal" in chosen) return chosen.refusal;
+  const { groups, viewerId } = chosen;
+  const withPhotos = new URL(request.url).searchParams.get("photos") !== "0";
 
   const directory = await readGroupDirectory({ groupIds: groups.map((g) => g.id), caller: "contact-list" });
-  if (!directory) return new Response(FAILED, { status: 500 });
-  // RLS shows a group's roster to its members only, with no error for anyone else, so the viewer
-  // missing from a roster means they left mid-read and that roster is not the group's.
-  for (const roster of directory.rosters.values()) {
-    if (!roster.includes(user.id)) return new Response(FAILED, { status: 409 });
-  }
+  if (!directory) return new Response(PRINT_FAILED, { status: 500 });
+  if (!onEveryRoster(directory.rosters, viewerId)) return new Response(PRINT_FAILED, { status: 409 });
 
   const supabase = await createClient();
   const counts = new Map<string, number>();
@@ -62,7 +37,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
     const failed = parts.find((r) => r.error);
     if (failed) {
       logError("Contact list household count failed", failed.error, { route: "/api/groups/[groupId]/contact-list", step: "household_people_counts" });
-      return new Response(FAILED, { status: 500 });
+      return new Response(PRINT_FAILED, { status: 500 });
     }
     for (const row of parts.flatMap((r) => r.data ?? [])) counts.set(row.family_id, row.people);
 
@@ -75,7 +50,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
     const unread = again.find((r) => r.error);
     if (unread) {
       logError("Contact list household recheck failed", unread.error, { route: "/api/groups/[groupId]/contact-list", step: "profiles_directory" });
-      return new Response(FAILED, { status: 500 });
+      return new Response(PRINT_FAILED, { status: 500 });
     }
     const still = new Map(again.flatMap((r) => r.data ?? []).map((p) => [p.id, p.family_id]));
     for (const person of members) {
@@ -83,18 +58,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
     }
   }
 
-  // A viewer removed partway through a roster's pages reads the later ones as empty, so the
-  // memberships are read again once everything else is.
-  const { data: current, error: currentError } = await supabase
-    .from("group_members")
-    .select("group_id")
-    .eq("profile_id", user.id)
-    .in("group_id", chosenIds);
-  if (currentError) {
-    logError("Contact list membership recheck failed", currentError, { route: "/api/groups/[groupId]/contact-list", step: "group_members" });
-    return new Response(FAILED, { status: 500 });
-  }
-  if ((current ?? []).length !== chosenIds.length) return new Response(FAILED, { status: 409 });
+  const left = await refuseIfLeft(chosen, "contact-list");
+  if (left) return left;
 
   const [branding, timeZone] = await Promise.all([getRequestBranding(), getOrgTimeZone()]);
   const list: ContactList = buildContactList({
