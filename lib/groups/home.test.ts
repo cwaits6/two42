@@ -154,7 +154,7 @@ describe("loadHomeCards", () => {
     const { thisWeek, cards } = await loadOrFail(client, [A, B]);
 
     expect(thisWeek).toEqual([
-      { event: { id: "soon", title: "Event soon", start_time: "2026-10-12T18:00:00Z", location: "Room 1" }, groupId: "b" },
+      { event: { id: "soon", title: "Event soon", start_time: "2026-10-12T18:00:00Z", location: "Room 1" }, groupId: "b", coverRow: { id: "soon", series_id: null } },
     ]);
     expect(cards[0].announcementCount).toBe(0);
     expect(cards[0].prayerCount).toBe(0);

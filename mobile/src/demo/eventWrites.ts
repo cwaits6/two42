@@ -64,6 +64,9 @@ export function createDemoEventWrites(
     chat_enabled: false,
     spot_limit: null,
     reply_by: null,
+    cover_photo_url: null,
+    cover_photo_shape: null,
+    cover_photo_description: null,
     ...NO_HEAD_COUNT_SETTINGS,
     ...fields,
   });

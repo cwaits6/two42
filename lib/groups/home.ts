@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { ActiveGroup } from "@/lib/groups/active";
 import type { Removal } from "@/lib/events/cancelled";
+import type { CoverRow } from "@/lib/events/coverPhotoReads";
 import { cancelledNotices } from "@/lib/events/cancelledNotices";
 import { occurrenceHref, type HomeNotice } from "@/lib/groups/groupHome";
 import { expandUpcomingEvents } from "@/lib/recurrence";
@@ -21,6 +22,8 @@ export type HomeCard = {
 export type ThisWeekRow = {
   event: HomeEvent;
   groupId: string;
+  /** Where the event's cover photo is read from. */
+  coverRow: CoverRow;
 };
 
 export type HomeData = {
@@ -109,7 +112,7 @@ export async function loadHomeCards(
       const start = new Date(e.start_time).getTime();
       return start >= now.getTime() && start < weekEnd;
     })
-    .map((e) => ({ event: toHomeEvent(e), groupId: e.group_id }));
+    .map((e) => ({ event: toHomeEvent(e), groupId: e.group_id, coverRow: toCoverRow(e) }));
 
   const announcementCounts = countBy((announcements.data ?? []) as { group_id: string }[]);
   const prayerCounts = countBy((prayers.data ?? []) as { group_id: string | null }[]);
@@ -139,6 +142,16 @@ function countBy(rows: { group_id: string | null }[]): Map<string, number> {
     counts.set(row.group_id, (counts.get(row.group_id) ?? 0) + 1);
   }
   return counts;
+}
+
+function toCoverRow(event: Event): CoverRow {
+  return {
+    id: event.id,
+    series_id: event.series_id,
+    cover_photo_url: event.cover_photo_url,
+    cover_photo_shape: event.cover_photo_shape,
+    cover_photo_description: event.cover_photo_description,
+  };
 }
 
 function toHomeEvent(event: Event): HomeEvent {

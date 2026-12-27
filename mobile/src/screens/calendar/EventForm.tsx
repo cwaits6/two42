@@ -9,10 +9,12 @@ import type { EventFormSettings, EventQuestionsRead } from "@/data/eventWrites";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
+import type { CroppedPhoto } from "@/screens/pickPhoto";
 import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
+import { coverChange, coverDraftOf, coverOf, type CoverChange } from "@/shared/coverPhoto";
 import { failureMessage } from "@/shared/errorCopy";
 import { gettingThereChange, NO_GETTING_THERE, type ContactPerson, type GettingThereValues } from "@/shared/gettingThere";
 import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
@@ -42,6 +44,7 @@ import { Text } from "@/ui/Text";
 
 import { canManageCalendar } from "./canManageCalendar";
 import { CoHosts } from "./CoHosts";
+import { CoverPhotoField } from "./CoverPhotoField";
 import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
@@ -82,6 +85,8 @@ type Plan = {
   before: Pick<EditableEvent, "start_time" | "end_time" | "location">;
   change: EventUpdate;
   asksQuestions: boolean;
+  /** What to do with the cover photo, which belongs to the whole event; null when this save leaves it alone. */
+  cover: CoverChange<CroppedPhoto> | null;
   /** What failed, in the words of failureMessage(). */
   failed: string;
   /** Saves it and tells nobody. */
@@ -332,6 +337,10 @@ function EventFormBody({
   const [contactChoices, setContactChoices] = useState(loadedChoices);
   // The columns a failed save sent, which may be stored all the same.
   const [unsureThere, setUnsureThere] = useState<(keyof GettingThereValues)[]>([]);
+  const [storedCover, setStoredCover] = useState(() => coverOf(event));
+  const [cover, setCover] = useState(() => coverDraftOf<CroppedPhoto>(storedCover));
+  // A failed save of the photo's words may still have landed, so the next one sends them even if they look unchanged.
+  const [unsureCover, setUnsureCover] = useState(false);
   // Whether the host chose a contact that isn't stored yet. A ref: a reread finishes after later choices.
   const contactChosen = useRef(false);
   const [sharingTouched, setSharingTouched] = useState(false);
@@ -353,7 +362,8 @@ function EventFormBody({
   const tellSheet = useTellSheet(viewer);
   const [coHostPending, setCoHostPending] = useState(false);
   const pending = saving || coHostPending;
-  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const coverChanged = coverChange(cover, storedCover).kind !== "none";
+  const dirty = coverChanged || JSON.stringify(values) !== JSON.stringify(initial);
 
   // A swipe down would close the sheet without asking; with changes to lose, only Cancel closes it.
   useEffect(() => {
@@ -482,6 +492,37 @@ function EventFormBody({
     return null;
   }
 
+  /** Stores the photo's words when they are all that changed about it; null once done, or the refusal, and then nothing else saves. */
+  async function saveCoverWords(change: Plan["cover"]): Promise<{ ok: false; message: string } | null> {
+    if (!event || !storedCover || !(change?.kind === "description" || (change?.kind === "none" && unsureCover))) return null;
+    const description = cover.description.trim() || null;
+    const result = await backend.describeCoverPhoto(viewer, group.groupId, event.id, storedCover.url, description);
+    setUnsureCover(!result.ok);
+    if (result.ok) {
+      setStoredCover({ ...storedCover, description });
+      return null;
+    }
+    // Another host may have changed the photo since; the form then shows theirs, or no save could ever work.
+    const found = await backend.eventForEdit(viewer, group.groupId, event.id).catch(() => null);
+    const theirs = coverOf(found);
+    if (found && theirs?.url !== storedCover.url) {
+      setStoredCover(theirs);
+      setCover(coverDraftOf<CroppedPhoto>(theirs));
+      setUnsureCover(false);
+    }
+    return result;
+  }
+
+  /** Stores or removes the photo once the event is saved; what to say when it didn't work, and the event then has the photo it had. */
+  async function saveCover(change: Plan["cover"], rootId: string): Promise<string | null> {
+    if (change?.kind !== "photo" && change?.kind !== "remove") return null;
+    const result =
+      change.kind === "photo"
+        ? await backend.saveCoverPhoto(viewer, group.groupId, rootId, { jpeg: change.picked.jpeg, shape: change.shape }, change.description)
+        : await backend.removeCoverPhoto(viewer, group.groupId, rootId);
+    return result.ok ? null : result.message;
+  }
+
   function cancel() {
     if (!dirty) {
       router.back();
@@ -498,9 +539,18 @@ function EventFormBody({
     back();
   }
 
-  async function finish(result: { ok: true } | { ok: false; message: string }) {
+  /** The event is saved: closes the form, first saying what else didn't work. */
+  function closeSaying(...problems: (string | null)[]) {
+    const said = problems.filter(Boolean).join(" ");
+    if (!said) return close();
+    Alert.alert(curly(said), undefined, [{ text: "OK", onPress: close }], { cancelable: false });
+  }
+
+  async function finish(result: { ok: true } | { ok: false; message: string }, change: Plan["cover"], rootId: string) {
+    // Who may store the photo is read from the event, so the event comes first.
+    const coverFailure = result.ok ? await saveCover(change, rootId) : null;
     setSaving(false);
-    if (result.ok) close();
+    if (result.ok) closeSaying(coverFailure);
     else setFailure(result.message);
   }
 
@@ -528,6 +578,8 @@ function EventFormBody({
         // The server refuses a start that has passed as well.
         tellGroupAt(Date.now()).on,
       ),
+      coverChange(cover, null),
+      newId,
     );
   }
 
@@ -545,10 +597,10 @@ function EventFormBody({
     const change: EventUpdate = { ...resentFacts(plan.before, sent), ...plan.change };
     const question: TellQuestion = { action: "change", eventId: event.id, date: plan.date, change };
     if (!(sent.length > 0 || needsQuestion(plan.before, change)) || (await backend.checkTell(viewer, question)) !== "ask") {
-      const refusal = (await saveThere()) ?? (plan.asksQuestions ? await saveQuestions() : null);
+      const refusal = (await saveThere()) ?? (await saveCoverWords(plan.cover)) ?? (plan.asksQuestions ? await saveQuestions() : null);
       const result = refusal ?? (await plan.silently(change));
       if (!refusal) holdSent(result.ok, change);
-      await finish(result);
+      await finish(result, plan.cover, event.id);
       return;
     }
     setSaving(false);
@@ -562,13 +614,15 @@ function EventFormBody({
       async run(tell) {
         setFailure(null);
         const failed = failureMessage(plan.failed);
-        const refusal: { ok: false; message: string; stale?: boolean } | null = (await saveThere()) ?? (plan.asksQuestions ? await saveQuestions() : null);
+        const refusal: { ok: false; message: string; stale?: boolean } | null =
+          (await saveThere()) ?? (await saveCoverWords(plan.cover)) ?? (plan.asksQuestions ? await saveQuestions() : null);
         const result = refusal ?? (tell ? await backend.actAndTell(viewer, question, tell, failed) : await plan.silently(change));
         if (!refusal) holdSent(result.ok, change);
         // Anything but a plain failure means the event changed since, so trying again from the sheet can't work.
         if (!result.ok) return result.message === failed && !(refusal && refusal.stale) ? { failure: failed } : { after: () => setFailure(result.message) };
-        if (!("missed" in result && result.missed)) return { after: close };
-        return { after: () => Alert.alert(curly(SAVED_NOT_ALL_TOLD), undefined, [{ text: "OK", onPress: close }], { cancelable: false }) };
+        const notAllTold = "missed" in result && result.missed ? SAVED_NOT_ALL_TOLD : null;
+        const coverFailure = await saveCover(plan.cover, event.id);
+        return { after: () => closeSaying(notAllTold, coverFailure) };
       },
     });
   }
@@ -587,6 +641,7 @@ function EventFormBody({
       before: event,
       change,
       asksQuestions: true,
+      cover: moved ? null : coverChange(cover, storedCover),
       failed: "save the event",
       silently: (saved) => backend.saveEvent(viewer, group.groupId, event.id, saved),
     });
@@ -600,6 +655,7 @@ function EventFormBody({
       before: { start_time: occurrence, end_time: occurrenceEndTime(event, occurrence), location: event.location },
       change: dateOnlyUpdate(event, occurrence, values, zone),
       asksQuestions: false,
+      cover: null,
       failed: "save this date",
       silently: (change) => backend.saveEventDate(viewer, event.id, date, change),
     });
@@ -612,7 +668,7 @@ function EventFormBody({
     const found = editEventErrors(values, null);
     setErrors(found);
     if (hasErrors(found)) return;
-    const left = everyDateOnlyChanges(event, values, initial, sharingTouched) ? ` ${everyDateOnlyLine(hasHostSwitch)}` : "";
+    const left = everyDateOnlyChanges(event, values, initial, sharingTouched, coverChanged) ? ` ${everyDateOnlyLine(hasHostSwitch)}` : "";
     showActionSheet(
       {
         title: "Repeating event",
@@ -676,6 +732,7 @@ function EventFormBody({
             multiline
             testID="event-description"
           />
+          {moved ? null : <CoverPhotoField value={cover} onChange={setCover} stored={storedCover} disabled={pending} />}
           <LocationField
             value={values.location}
             onChangeText={(text) => set("location", text)}

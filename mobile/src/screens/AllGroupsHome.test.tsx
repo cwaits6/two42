@@ -13,6 +13,7 @@ const groups: GroupMembership[] = [
 const viewer = { userId: "me", orgId: "o1", firstName: "Henry", preferredName: null, lastName: "Mockingham", timeZone: "America/New_York" } as Viewer;
 
 const mockPush = jest.fn();
+jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: () => null, usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn() }) }));
 jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));

@@ -22,7 +22,7 @@ jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/screens/AllGroupsHome", () => ({ AllGroupsHome: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }));
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
-jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: () => "signed", usePhotoLink: () => null }));
 jest.mock("@/services", () => ({
   backend: {
     groupHome: jest.fn(),
@@ -159,6 +159,14 @@ describe("one group's Home", () => {
     await show(reads());
     expect(await screen.findByText("Greeters needs you")).toBeTruthy();
     expect(screen.getByText("No upcoming events.")).toBeTruthy();
+  });
+
+  it("shows an event's cover photo small on its row, read with the row, and leaves a row without one as it was", async () => {
+    const photo = { cover_photo_url: "u", cover_photo_shape: "card", cover_photo_description: "An invitation" };
+    await show(reads({ events: [{ ...potluck, ...photo }, { ...potluck, id: "plain", title: "Plain Dinner" }] }));
+    expect(screen.getAllByTestId("cover-thumb-card", { includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.getByLabelText(/Potluck Dinner, .*Fellowship Hall, An invitation$/)).toBeTruthy();
+    expect(screen.getByLabelText(/Plain Dinner, .*Fellowship Hall$/)).toBeTruthy();
   });
 
   it("replies from a This week row, shows the answer, and tells the event's page", async () => {

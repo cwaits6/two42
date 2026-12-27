@@ -44,8 +44,10 @@ import { HomePrayerCard } from "@/components/groups/home/HomePrayerCard";
 import { NoticeCard } from "@/components/groups/home/NoticeCard";
 import { NextSupperCard } from "@/components/groups/home/NextSupperCard";
 import { StartingNowPanel } from "@/components/groups/home/StartingNowPanel";
+import { CoverThumb } from "@/components/events/CoverThumb";
 import { RsvpControl } from "@/components/events/RsvpControl";
 import { dayKey } from "@/lib/time/zone";
+import { getCovers, type CoversById, type ShownCover } from "@/lib/events/coverPhotoReads";
 import { getRemovals } from "@/lib/events/cancelledEvents";
 import { getFormEventIds } from "@/lib/events/openingForm";
 import { getSpotsRead } from "@/lib/events/eventSpots";
@@ -123,6 +125,9 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
   ]);
   const home = buildGroupHome({ ...reads, formEventIds, removals, spotsRead }, context);
   const href = (path: string) => groupPath(group.id, path);
+  const coverIds = new Set(home.weekRows?.map((row) => row.coverId));
+  // The events read above holds the series of every date in it.
+  const covers = await getCovers((reads.events ?? []).filter((e) => coverIds.has(e.id)), [group.id]);
 
   // Its own card, never a row in This week: suppers stay off the group's events and calendar.
   const supperCard =
@@ -216,7 +221,7 @@ export async function GroupDashboard({ group }: { group: ActiveGroup }) {
           )}
         >
           {showWeek && (
-            <ThisWeek home={home} userId={user.id} isLeader={isLeader} href={href} />
+            <ThisWeek home={home} covers={covers} userId={user.id} isLeader={isLeader} href={href} />
           )}
 
           {(showNew || showPrayer) && (
@@ -384,11 +389,13 @@ function ServingAsk({ card }: { card: ServingCard }) {
 
 function ThisWeek({
   home,
+  covers,
   userId,
   isLeader,
   href,
 }: {
   home: GroupHome;
+  covers: CoversById;
   userId: string;
   isLeader: boolean;
   href: (path: string) => string;
@@ -406,7 +413,7 @@ function ThisWeek({
         {hasRows && (
           <ul className={cn(CARD, "p-1")}>
             {rows.map((row) => (
-              <WeekListRow key={row.key} row={row} userId={userId} />
+              <WeekListRow key={row.key} row={row} cover={row.coverId ? covers[row.coverId] : undefined} userId={userId} />
             ))}
             {celebrations.map((row) => (
               <CelebrationListRow key={row.kind} row={row} />
@@ -422,7 +429,7 @@ function ThisWeek({
   );
 }
 
-function WeekListRow({ row, userId }: { row: WeekRow; userId: string }) {
+function WeekListRow({ row, cover, userId }: { row: WeekRow; cover?: ShownCover; userId: string }) {
   return (
     <li>
       <Link href={row.href} className={ROW}>
@@ -440,6 +447,7 @@ function WeekListRow({ row, userId }: { row: WeekRow; userId: string }) {
             )}
           </span>
         </span>
+        {cover && <CoverThumb cover={cover} className="h-12" />}
         <RowChevron />
       </Link>
       {row.reply && (

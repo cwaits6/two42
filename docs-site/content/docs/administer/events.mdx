@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers, download and print the attendee list and send a message to the people of an event, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers, download and print the attendee list and send a message to the people of an event, how to add a cover photo, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -87,6 +87,16 @@ sources:
   - "mobile/src/screens/calendar/TellSheet.tsx"
   - "mobile/src/data/eventTell.ts"
   - "supabase/migrations/20270101100000_event_items.sql"
+  - "supabase/migrations/20270101130000_event_cover_photo.sql"
+  - "components/events/CoverPhotoField.tsx"
+  - "components/events/CoverPhotoCropStep.tsx"
+  - "components/ui/PhotoCropDialog.tsx"
+  - "lib/events/coverPhoto.ts"
+  - "lib/events/coverPhotoActions.ts"
+  - "app/api/events/photos/clean-up/route.ts"
+  - "mobile/src/screens/calendar/CoverPhotoField.tsx"
+  - "mobile/src/screens/calendar/CoverPhotoCrop.tsx"
+  - "mobile/src/data/coverPhoto.ts"
   - "lib/events/items.ts"
   - "lib/events/itemActions.ts"
   - "lib/events/itemsRead.ts"
@@ -116,7 +126,7 @@ Every event time is entered and shown in the church's time zone, set by a church
 ## Add an event
 
 1. Choose **Add event**. It is on the Calendar page and on the group's Home. If you lead more than one group shown on the calendar, choose the group under **Add to**. If you lead one, you can also choose a date on the calendar to start an event on it.
-2. Enter a **Title**, and if you like a **Description** and a **Location**. Under **Location** you can say how to get there: **Parking**, **Entrance**, **Accessibility** and **Contact on the day**. See [Getting there](#getting-there).
+2. Enter a **Title**, and if you like a **Description**, a [cover photo](#cover-photo) and a **Location**. Under **Location** you can say how to get there: **Parking**, **Entrance**, **Accessibility** and **Contact on the day**. See [Getting there](#getting-there).
 3. Set the **Start time** and, if you like, the **End time**.
 4. Turn on **Ask for RSVPs** to let members answer. **Let the group see who's coming** then shows below it, on for a new event. Turn it off and members see how many people are going, not who. See [Attendee list](#attendee-list). To plan food, seats or childcare, see [Ask for head counts](#ask-for-head-counts). To ask about meals, supplies or allergies, see [Ask questions](#ask-questions). To take only so many people, or to stop replies before the event, see [Limit spots](#limit-spots) and [Set a date to reply by](#set-a-date-to-reply-by). To let the people coming talk to each other, see [Give an event a chat](#give-an-event-a-chat).
 5. Leave **Show me as a host** on to be named under **Hosted by** on the event's page, or turn it off. It is on for a new event, and shows whether **Ask for RSVPs** is on or off. See [Show me as a host](#show-me-as-a-host).
@@ -126,6 +136,25 @@ Every event time is entered and shown in the church's time zone, set by a church
 9. Choose **Save event**.
 
 Fields marked \* are required: **Title** and **Start time**. Editing an event asks for the same two.
+
+### Cover photo
+
+An event can have one cover photo. It shows at the top of the event's page, and small beside the event in **List** and on Home. Any host of the event can add, change or remove it: the person who made it, a co-host, a leader of the group or a member with **Manage calendar**. Only members of the event's group see it.
+
+1. On **Add event** or **Edit event**, choose **Add cover photo** and pick a picture.
+2. Under **Shape**, choose **Wide**, a landscape picture of 16 by 9, or **Card**, an upright picture of 5 by 7 like an invitation card. It starts on the shape closest to your picture.
+3. Drag the photo to move it, and zoom with the slider or by pinching. Changing the shape starts the crop again.
+4. Choose **Save photo**. It is stored when you save the event.
+5. If you like, fill in **Photo description**, up to 300 characters. A screen reader reads it wherever the photo shows. Without one, a screen reader skips the photo. If the picture holds words, such as an invitation, put them here.
+
+- **Change cover photo** takes a new picture and keeps the description for you to edit. A saved photo keeps its shape, so to use the other shape, change the photo.
+- **Remove cover photo** takes the photo and its description off the event when you save.
+- When you change or remove the photo, or delete the event, its old file is deleted.
+- A repeating event has one cover photo, and every date shows it. To change it from one of its dates, choose **Every date** on the form. A date saved on its own shows the same photo and has no control for it, and deleting one date leaves the photo.
+- A [cancelled event](#cancel-an-event) still shows its photo. Restore the event to change it.
+- If the photo can't be uploaded, the rest of the event is saved and "Couldn't upload the photo. Try again." shows. An event that already had a photo keeps it, with its shape and description. If a removal fails, the event keeps its photo and "Couldn't remove the photo. Try again." shows.
+- The photo stays with the event if the person who added it leaves the group or deletes their account.
+- **Month** and **Week**, emails, notifications and subscribed calendars don't show it.
 
 ### Getting there
 

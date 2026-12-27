@@ -218,6 +218,7 @@ const { AttendeeListActions } = await import("./_components/AttendeeListActions"
 const { HostMessages } = await import("./_components/HostMessages");
 const { WhatsNeeded } = await import("./_components/WhatsNeeded");
 const { CancelledEvent } = await import("./_components/CancelledEvent");
+const { CoverPhoto } = await import("@/components/events/CoverPhoto");
 const { SubscribeToEventButton } = await import("@/components/events/SubscribeToEventButton");
 const { JoinMeetingBlock } = await import("@/components/events/JoinMeetingBlock");
 const { NotesAndAnswers } = await import("./_components/NotesAndAnswers");
@@ -1622,5 +1623,56 @@ describe("EventDetailPage attendee list to download and print", () => {
     expect(made.read.waiting.size).toBe(strip.waiting.size);
     // Someone the nightly fill has not reached is Going by their answer for every date.
     expect(inFile("going").includes("gus")).toBe(id !== "e1");
+  });
+});
+
+describe("the cover photo", () => {
+  const WIDE = { cover_photo_url: "w.jpg", cover_photo_shape: "wide", cover_photo_description: "A field" };
+  const CARD = { cover_photo_url: "c.jpg", cover_photo_shape: "card", cover_photo_description: null };
+  const classOf = (e?: ReactElement) => (e?.props as { className?: string } | undefined)?.className ?? "";
+  const cells = (elements: ReactElement[]) => elements.filter((e) => classOf(e).includes("[grid-area:"));
+  const photoOf = (elements: ReactElement[]) => elements.find((e) => e.type === CoverPhoto);
+  const gridOf = (elements: ReactElement[]) =>
+    (elements.find((e) => "--areas-three" in ((e.props as { style?: object }).style ?? {}))!.props as { style: Record<string, string> }).style;
+
+  it("puts a Wide photo first, in the left column with the answer beside it", async () => {
+    events.e1 = { ...EVENT, ...WIDE };
+    const elements = await render();
+    expect(photoOf(elements)!.props).toMatchObject({ title: "Supper", cover: { src: "signed:w.jpg", shape: "wide", description: "A field" } });
+    expect(cells(elements)[0]).toBe(photoOf(elements));
+    expect(classOf(photoOf(elements))).toContain("md:[grid-area:photo]");
+    expect(gridOf(elements)["--areas-three"]).toMatch(/^"photo answer answer" "details answer answer"/);
+  });
+
+  it("puts a Card at the left of the details, first on a phone, with no row of its own", async () => {
+    events.e1 = { ...EVENT, ...CARD };
+    const elements = await render();
+    const [details] = cells(elements);
+    expect(classOf(details)).toMatch(/flex-col.*\[grid-area:details\].*@3xl:flex-row/);
+    const children = (details.props as { children: ReactElement[] }).children;
+    expect(children[0]).toBe(photoOf(elements));
+    expect(classOf(photoOf(elements))).toBe("shrink-0 @3xl:w-56");
+    expect(gridOf(elements)["--areas-three"]).not.toContain("photo");
+  });
+
+  it("leaves the page as it is without one", async () => {
+    const elements = await render();
+    expect(photoOf(elements)).toBeUndefined();
+    expect(classOf(cells(elements)[0])).toBe("min-w-0 md:[grid-area:details]");
+    expect(gridOf(elements)["--areas-three"]).not.toContain("photo");
+  });
+
+  it("shows the event's photo on every date, one saved on its own too", async () => {
+    events.s1 = { ...SERIES, ...WIDE };
+    expect(photoOf(await render("s1", SUNDAY))!.props).toMatchObject({ cover: { src: "signed:w.jpg" } });
+    expect(photoOf(await render("x1"))!.props).toMatchObject({ cover: { src: "signed:w.jpg" } });
+  });
+
+  it("shows it on a cancelled event, which has no way to Edit", async () => {
+    access = { canManage: true, canDelete: true };
+    events.e1 = { ...EVENT, ...WIDE, is_cancelled: false, event_cancelled_at: new Date().toISOString() };
+    const elements = await render();
+    expect(photoOf(elements)).toBeDefined();
+    expect((elements.find((e) => e.type === PageHeader)!.props as { actions: unknown }).actions).toBeFalsy();
   });
 });

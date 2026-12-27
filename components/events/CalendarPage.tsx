@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import type { Event } from "@/lib/types";
 import { getCancelledEvents, getRemovals } from "@/lib/events/cancelledEvents";
+import { getCovers } from "@/lib/events/coverPhotoReads";
 import { getFormEventIds } from "@/lib/events/openingForm";
 import { getEveryDateRead } from "@/lib/events/everyDateReads";
 import { getSpotsRead } from "@/lib/events/eventSpots";
@@ -91,7 +92,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
 
   const allEvents = (allEventsRaw ?? []) as Event[];
   const managed = new Set(groups.filter((g) => g.canManage).map((g) => g.id));
-  const [everyDateRead, spotsRead] = await Promise.all([
+  const [everyDateRead, spotsRead, covers] = await Promise.all([
     getEveryDateRead(allEvents),
     // List draws no spots on a cancelled date, and leaves out one already under way.
     getSpotsRead(allEvents.filter((e) => !e.event_cancelled_at), {
@@ -101,6 +102,11 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
       now,
       isHost: (eventId) => managed.has(allEvents.find((e) => e.id === eventId)?.group_id ?? "") || null,
     }),
+    // List shows only what is still to start; Week and Month show no photo.
+    getCovers(
+      allEvents.filter((e) => e.series_id || e.recurrence_frequency || Date.parse(e.start_time) >= now.getTime()),
+      groups.map((g) => g.id),
+    ),
   ]);
 
   return (
@@ -115,6 +121,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
         formEventIds={formEventIds}
         everyDateRead={everyDateRead}
         spotsRead={spotsRead}
+        covers={covers}
         readAt={now.toISOString()}
         userId={user.id}
         timeZone={timeZone}

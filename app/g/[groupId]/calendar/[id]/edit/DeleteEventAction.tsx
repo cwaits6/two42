@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { failureMessage } from "@/lib/errorCopy";
 import { groupPath } from "@/lib/groups/active";
+import { cleanUpEventPhotos } from "@/lib/events/coverPhotoActions";
 import { DONE_NOT_ALL_TOLD, type Tell } from "@/lib/events/tell";
 import { actAndTell } from "@/lib/events/tellActions";
 import { countUpcomingOccurrences } from "@/lib/recurrence";
@@ -52,7 +53,8 @@ export function DeleteEventAction({
     tell: Tell | null,
     silently: () => Promise<boolean>,
     thing: string,
-    done: string
+    done: string,
+    isWholeEvent = false
   ) => {
     const result = tell
       ? await actAndTell({ action: "delete", ...subject }, tell)
@@ -61,6 +63,8 @@ export function DeleteEventAction({
       toast.error(failureMessage(`delete ${thing}`));
       return;
     }
+    // Its cover photo's file went to the clean-up with it.
+    if (isWholeEvent) void cleanUpEventPhotos();
     if (result.missed) toast.warning(DONE_NOT_ALL_TOLD);
     else toast.success(done);
     router.push(groupPath(groupId, "/calendar"));
@@ -78,7 +82,7 @@ export function DeleteEventAction({
   const deleteAll = (tell: Tell | null) =>
     isMovedDate(event)
       ? run(allSubject, tell, () => cancelMovedDate(supabase, event.id, groupId), "this date", "Date deleted.")
-      : run(allSubject, tell, () => deleteEvent(supabase, event.id, groupId), "the event", "Event deleted.");
+      : run(allSubject, tell, () => deleteEvent(supabase, event.id, groupId), "the event", "Event deleted.", true);
 
   return (
     <>

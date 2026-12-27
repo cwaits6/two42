@@ -32,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Event } from "@/lib/types";
+import type { CoversById } from "@/lib/events/coverPhotoReads";
 import type { EveryDateRead } from "@/lib/events/everyDateReads";
 import type { ReplyRow } from "@/lib/events/replies";
 import type { SpotsRead } from "@/lib/events/spots";
@@ -60,6 +61,8 @@ interface EventsPageClientProps {
   formEventIds: readonly string[] | null;
   everyDateRead: EveryDateRead;
   spotsRead: SpotsRead;
+  /** The cover photos List shows, by event id. */
+  covers?: CoversById;
   readAt: string;
   userId: string;
   /** The org's zone, resolved by the server; every view formats in it. */
@@ -89,6 +92,7 @@ export function EventsPageClient({
   formEventIds,
   everyDateRead,
   spotsRead,
+  covers,
   readAt,
   userId,
   timeZone,
@@ -348,6 +352,7 @@ export function EventsPageClient({
           formEventIds={formEventIds}
           everyDateRead={everyDateRead}
           spotsRead={spotsRead}
+          covers={covers}
           readAt={readAt}
           userId={userId}
           createHref={listCreateHref}

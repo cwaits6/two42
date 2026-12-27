@@ -1,0 +1,4 @@
+# An event's cover photo: small on Home and in the List, on the event's page and
+# larger; a host changes it, choosing its shape, and removes it.
+pr|event-cover-leader|event-cover.yaml|leader
+full|event-cover-member|event-cover.yaml|member

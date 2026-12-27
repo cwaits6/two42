@@ -120,6 +120,29 @@ vi.mock("@/lib/supabase/client", () => {
   };
 });
 
+// The crop step has its own test; this stands in for a crop to a Card.
+const { uploadImage } = vi.hoisted(() => ({ uploadImage: vi.fn() }));
+vi.mock("@/lib/storage/upload", () => ({ uploadImage }));
+vi.mock("@/components/events/CoverPhotoCropStep", () => ({
+  CoverPhotoCropStep: ({ onSave, onClosed }: { onSave: (file: File, shape: string) => void; onClosed: () => void }) =>
+    createElement("button", {
+      type: "button",
+      id: "crop",
+      onClick: () => {
+        onSave(new File(["crop"], "cover.jpg"), "card");
+        onClosed();
+      },
+    }),
+}));
+async function pickPhoto(container: HTMLElement) {
+  URL.createObjectURL = () => "blob:cropped";
+  URL.revokeObjectURL = () => {};
+  const field = container.querySelector<HTMLInputElement>('[data-testid="cover-photo-input"]')!;
+  Object.defineProperty(field, "files", { configurable: true, value: [new File(["x"], "p.png")] });
+  await act(async () => field.dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => container.querySelector<HTMLElement>("#crop")!.click());
+}
+
 const { EditEventForm } = await import("./EditEventForm");
 
 // A one-off event that kept only its location out, leaving the rest to the group.
@@ -1423,5 +1446,152 @@ describe("EditEventForm getting there", () => {
     await submit();
     expect(update).toHaveBeenCalledOnce();
     expect(update.mock.calls[0][0]).not.toHaveProperty("parking");
+  });
+});
+
+describe("EditEventForm cover photo", () => {
+  const PHOTO = { ...event, cover_photo_url: "https://x/old.jpg", cover_photo_shape: "wide", cover_photo_description: "An oak" } as Event;
+  const fetched = vi.fn();
+  const button = (label: string) => [...mounted!.container.querySelectorAll("button")].find((b) => b.textContent === label);
+  const press = (label: string) => act(async () => button(label)!.click());
+  const describeIt = async (value: string) => {
+    const words = mounted!.container.querySelector<HTMLTextAreaElement>("#cover_photo_description")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(words, value);
+    await act(async () => words.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const coverWrites = () => update.mock.calls.map(([row]) => row).filter((row) => "cover_photo_description" in row);
+  /** Lets the event's own save land and refuses the one that changes the photo. */
+  const refuseCover = (error: { code: string } | null) =>
+    update.mockImplementation((row: object) => {
+      const isCover = "cover_photo_description" in row;
+      landed = isCover ? [] : [{ id: "e1" }];
+      writeError = isCover ? error : null;
+    });
+
+  beforeEach(() => {
+    uploadImage.mockReset().mockResolvedValue("https://x/new.jpg");
+    fetched.mockReset().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetched);
+  });
+
+  it("writes nothing about the photo when it wasn't touched", async () => {
+    const { submit } = await mount(PHOTO);
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    expect(Object.keys(update.mock.calls[0][0]).filter((key) => key.startsWith("cover_photo"))).toEqual([]);
+    expect(uploadImage).not.toHaveBeenCalled();
+  });
+
+  it("changes the photo after the event is saved, keeping its words, and has the old file removed", async () => {
+    const { container, submit } = await mount(PHOTO);
+    await pickPhoto(container);
+    await submit();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[0][0]).toMatchObject({ title: "Supper" });
+    expect(update.mock.calls[1][0]).toEqual({
+      cover_photo_url: "https://x/new.jpg",
+      cover_photo_shape: "card",
+      cover_photo_description: "An oak",
+    });
+    expect(fetched).toHaveBeenCalledWith("/api/events/photos/clean-up", expect.objectContaining({ method: "POST" }));
+    expect(said).not.toHaveBeenCalled();
+  });
+
+  it("does the same for a change that tells people", async () => {
+    checkTell.mockResolvedValue("ask");
+    const { container, submit } = await mount(PHOTO);
+    await pickPhoto(container);
+    const place = container.querySelector<HTMLInputElement>("#location")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(place, "The hall");
+    await act(async () => place.dispatchEvent(new Event("input", { bubbles: true })));
+    await submit();
+    expect(uploadImage).not.toHaveBeenCalled();
+    const save = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Save changes") as HTMLElement;
+    await act(async () => save.click());
+    expect(actAndTell).toHaveBeenCalledOnce();
+    expect(JSON.stringify(actAndTell.mock.calls[0][0])).not.toContain("cover_photo");
+    expect(coverWrites()).toHaveLength(1);
+  });
+
+  it("keeps the present photo when the upload fails, and says so", async () => {
+    uploadImage.mockRejectedValue(new Error("offline"));
+    const { container, submit } = await mount(PHOTO);
+    await pickPhoto(container);
+    await describeIt("An elm");
+    await submit();
+    expect(coverWrites()).toEqual([]);
+    expect(said).toHaveBeenCalledExactlyOnceWith("Couldn't upload the photo. Try again.");
+    expect(replace).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["is refused", { code: "57014" }],
+    ["lands on no row", null],
+  ])("says so when the write of a new photo %s", async (_name, error) => {
+    refuseCover(error);
+    const { container, submit } = await mount(PHOTO);
+    await pickPhoto(container);
+    await submit();
+    expect(said).toHaveBeenCalledExactlyOnceWith("Couldn't upload the photo. Try again.");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("removes the photo and its words in one write", async () => {
+    const { submit } = await mount(PHOTO);
+    await press("Remove cover photo");
+    await submit();
+    expect(coverWrites()).toEqual([{ cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null }]);
+    expect(fetched).toHaveBeenCalledOnce();
+  });
+
+  it("removes no file when the removal fails, and says so", async () => {
+    refuseCover({ code: "57014" });
+    const { submit } = await mount(PHOTO);
+    await press("Remove cover photo");
+    await submit();
+    expect(said).toHaveBeenCalledExactlyOnceWith("Couldn't remove the photo. Try again.");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("saves the words alone before the event, only for the photo they are about", async () => {
+    const { submit } = await mount(PHOTO);
+    await describeIt("");
+    await submit();
+    expect(update.mock.calls.map(([row]) => row)).toEqual([{ cover_photo_description: null }, expect.objectContaining({ title: "Supper" })]);
+    expect(filters).toContainEqual(["cover_photo_url", "https://x/old.jpg"]);
+    expect(uploadImage).not.toHaveBeenCalled();
+  });
+
+  it("stays on the form when the words can't be saved, and sends them again", async () => {
+    refuseCover({ code: "57014" });
+    const { submit } = await mount(PHOTO);
+    await describeIt("An elm");
+    await submit();
+    expect(said).toHaveBeenCalledOnce();
+    expect(replace).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
+    // The first write may have landed, so going back to the first words is sent too.
+    await describeIt("An oak");
+    update.mockReset();
+    writeError = null;
+    landed = [{ id: "e1" }];
+    await submit();
+    expect(coverWrites()).toEqual([{ cover_photo_description: "An oak" }]);
+  });
+
+  it("has no control for a date saved on its own, or while one date is edited", async () => {
+    await mount({ ...event, series_id: "s1", series_occurrence_date: event.start_time } as Event);
+    expect(button("Add cover photo")).toBeUndefined();
+    act(() => mounted!.root.unmount());
+    mounted!.container.remove();
+
+    search = new URLSearchParams(`occurrence=${encodeURIComponent(event.start_time)}`);
+    const { container, submit } = await mount({ ...PHOTO, recurrence_frequency: "weekly", recurrence_interval: 1 } as Event);
+    await pickPhoto(container);
+    await pickScope(container, "This date only");
+    expect(button("Change cover photo")).toBeUndefined();
+    await submit();
+    expect(uploadImage).not.toHaveBeenCalled();
+    expect(coverWrites()).toEqual([]);
   });
 });

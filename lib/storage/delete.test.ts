@@ -6,10 +6,22 @@ const from = vi.fn((bucket: string) => {
   return { remove };
 });
 const cleared: Array<{ filters: Array<[string, unknown]>; keys: string[] }> = [];
+/** The rows a read of the waiting files finds, and how it was asked. */
+const waiting = { rows: [] as { object_key: string }[], error: null as { message: string } | null, asked: [] as unknown[][] };
 const clearError = { current: null as { message: string } | null };
 function table(name: string) {
   const filters: Array<[string, unknown]> = [];
+  let ordered: unknown[] = [];
   const chain = {
+    select: () => chain,
+    order: (...args: unknown[]) => {
+      ordered = args;
+      return chain;
+    },
+    limit: async (count: number) => {
+      waiting.asked.push([name, ...filters, ordered, count]);
+      return { data: waiting.error ? null : waiting.rows, error: waiting.error };
+    },
     delete: () => chain,
     eq: (column: string, value: unknown) => {
       filters.push([column, value]);
@@ -27,7 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 
-const { removeAvatarObjects, removeMessagePhotoObjects, removeReportPhotoObjects, REMOVE_BATCH } = await import("./delete");
+const { removeAvatarObjects, removeMessagePhotoObjects, removePendingEventPhotos, removeReportPhotoObjects, REMOVE_BATCH } = await import("./delete");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const ORG = "a0000000-0000-4000-8000-000000000001";
@@ -202,5 +214,42 @@ describe("removeReportPhotoObjects", () => {
     ];
     expect(await removeReportPhotoObjects(ORG, [...refused, ours])).toEqual(refused);
     expect(remove).toHaveBeenCalledWith([ours]);
+  });
+});
+
+describe("removePendingEventPhotos", () => {
+  const EVENT = "e0000000-0000-4000-8000-000000000005";
+  const key = (org: string, file: string, kind = "events") => `${org}/${kind}/${EVENT}/${file}.jpg`;
+
+  beforeEach(() => {
+    waiting.rows = [];
+    waiting.error = null;
+    waiting.asked = [];
+  });
+
+  it("removes the church's waiting event photos, newest first, and clears their rows", async () => {
+    const keys = [key(ORG, "b"), key(ORG, "a")];
+    waiting.rows = keys.map((object_key) => ({ object_key }));
+    expect(await removePendingEventPhotos(ORG)).toEqual([]);
+    expect(waiting.asked).toEqual([
+      ["storage_cleanup_pending", ["org_id", ORG], ["bucket", "event-images"], ["created_at", { ascending: false }], 100],
+    ]);
+    expect(from).toHaveBeenCalledWith("event-images");
+    expect(remove).toHaveBeenCalledWith(keys);
+    expect(cleared.map((row) => row.keys)).toEqual([keys]);
+  });
+
+  it("refuses a key outside the church's events", async () => {
+    const refused = [key(OTHER, "a"), key(ORG, "a", "profiles")];
+    waiting.rows = [...refused, key(ORG, "a")].map((object_key) => ({ object_key }));
+    expect(await removePendingEventPhotos(ORG)).toEqual(refused);
+    expect(remove).toHaveBeenCalledWith([key(ORG, "a")]);
+  });
+
+  it("removes nothing when nothing waits or the read fails", async () => {
+    expect(await removePendingEventPhotos(ORG)).toEqual([]);
+    waiting.error = { message: "down" };
+    expect(await removePendingEventPhotos(ORG)).toEqual([]);
+    expect(remove).not.toHaveBeenCalled();
   });
 });

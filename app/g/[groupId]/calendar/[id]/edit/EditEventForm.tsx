@@ -22,12 +22,22 @@ import { GoogleMapsScript } from "@/components/GoogleMapsScript";
 import { EventTimeFields } from "@/components/events/EventTimeFields";
 import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
+import { CoverPhotoField } from "@/components/events/CoverPhotoField";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { HeadCountFields } from "@/components/events/HeadCountFields";
 import { QuestionsSection } from "@/components/events/QuestionsSection";
 import { ReminderField } from "@/components/events/ReminderField";
 import { SpotFields } from "@/components/events/SpotFields";
 import { spotColumns, spotDraftOf, spotErrors } from "@/lib/events/spots";
+import {
+  COVER_REMOVE_FAILED,
+  COVER_UPLOAD_FAILED,
+  coverChange,
+  coverDraftOf,
+  coverOf,
+  type CoverChange,
+} from "@/lib/events/coverPhoto";
+import { removeCoverPhoto, saveCoverDescription, saveCoverPhoto } from "@/lib/events/coverPhotoActions";
 import { EventChatField } from "@/components/events/EventChatField";
 import { chatColumn, chatShown } from "@/lib/events/chat";
 import { ShowAttendeesField } from "@/components/events/ShowAttendeesField";
@@ -87,6 +97,8 @@ interface Save {
   date: string | null;
   change: Record<string, unknown>;
   asksQuestions: boolean;
+  /** What to do with the cover photo, which belongs to the whole event. */
+  cover: CoverChange<File>;
   /** Where to go once it is saved. */
   next: string;
 }
@@ -129,6 +141,7 @@ export function EditEventForm({
   messagesOn,
   gettingThere: storedGettingThere,
   contactChoices,
+  coverSrc = null,
 }: {
   groupId: string;
   event: Event;
@@ -154,6 +167,8 @@ export function EditEventForm({
   gettingThere: GettingThereValues | null;
   /** The event's hosts, who can be its contact on the day; null when they couldn't be read. */
   contactChoices: ContactPerson[] | null;
+  /** A signed link for the event's cover photo; null when it has none or the link couldn't be made. */
+  coverSrc?: string | null;
 }) {
   const eventId = event.id;
   const router = useRouter();
@@ -195,6 +210,17 @@ export function EditEventForm({
     setReadGettingThere(storedGettingThere);
     setLoadedGettingThere(storedGettingThere);
     setGettingThere(draftAfterRead(gettingThere, loadedGettingThere, storedGettingThere, contactChosen));
+  }
+  const [loadedCover, setLoadedCover] = useState(() => coverOf(event));
+  const [readCover, setReadCover] = useState(event);
+  const [cover, setCover] = useState(() => coverDraftOf<File>(loadedCover));
+  // A failed save may still have landed, so the next one sends the words even if they look unchanged.
+  const [unsureCover, setUnsureCover] = useState(false);
+  if (event !== readCover) {
+    setReadCover(event);
+    const stored = coverOf(event);
+    if (coverChange(cover, loadedCover).kind === "none") setCover(coverDraftOf<File>(stored));
+    setLoadedCover(stored);
   }
   const [startTime, setStartTime] = useState(loaded.start);
   const [shownEnd] = useState(() => (isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start)));
@@ -333,6 +359,31 @@ export function EditEventForm({
     return { code: error?.code };
   };
 
+  /** Saves the photo's words when they are all that changed. The failed save's code when it didn't. */
+  const saveDescription = async (change: CoverChange<File>): Promise<{ code?: string } | null> => {
+    if (!loadedCover || !(change.kind === "description" || (change.kind === "none" && unsureCover))) return null;
+    const description = cover.description.trim() || null;
+    const saved = await saveCoverDescription(supabase, { id: eventId, groupId }, loadedCover.url, description);
+    setUnsureCover(!saved.ok);
+    if (saved.ok) {
+      setLoadedCover({ ...loadedCover, description });
+      return null;
+    }
+    // Another host may have changed the photo; a new read brings theirs.
+    if (!cancelRefusal(saved.code)) router.refresh();
+    return { code: saved.code };
+  };
+
+  /** Stores or removes the photo once the event is saved. What to tell the host when it didn't work; the event then has the photo it had. */
+  const saveCover = async (change: CoverChange<File>): Promise<string | null> => {
+    if (change.kind !== "photo" && change.kind !== "remove") return null;
+    const target = { id: eventId, groupId };
+    const saved =
+      change.kind === "photo" ? await saveCoverPhoto(supabase, target, change) : await removeCoverPhoto(supabase, target);
+    if (saved.ok) return null;
+    return cancelRefusal(saved.code) ?? (change.kind === "photo" ? COVER_UPLOAD_FAILED : COVER_REMOVE_FAILED);
+  };
+
   const deleteAnswered = async (id: string): Promise<boolean> => {
     const { data, error } = await supabase
       .from("event_questions")
@@ -416,6 +467,7 @@ export function EditEventForm({
         date: dayKey(occurrenceISO, timeZone),
         change: { ...both, ...oneDateTimes({ start: startTime, end: endTime }, loaded, shownEnd, timeZone, event, occurrenceISO) },
         asksQuestions: false,
+        cover: { kind: "none" },
         next: calendarHref,
       };
       before = { ...before, start_time: occurrenceISO, end_time: occurrenceEndTime(event, occurrenceISO) };
@@ -455,6 +507,7 @@ export function EditEventForm({
               }),
         },
         asksQuestions,
+        cover: event.series_id ? { kind: "none" } : coverChange(cover, loadedCover),
         next,
       };
     }
@@ -482,6 +535,8 @@ export function EditEventForm({
     if (failedQuestions) return failed(failedQuestions.code);
     const failedGettingThere = await saveGettingThere();
     if (failedGettingThere) return failed(failedGettingThere.code);
+    const failedDescription = save.date || event.series_id ? null : await saveDescription(save.cover);
+    if (failedDescription) return failed(failedDescription.code);
 
     let missed = false;
     setSent((held) => sentFacts(held, save.change));
@@ -514,10 +569,12 @@ export function EditEventForm({
       }
     }
 
+    const coverFailed = await saveCover(save.cover);
     setSent([]);
     setIsAsking(false);
     if (missed) toast.warning(SAVED_NOT_ALL_TOLD);
     else toast.success(save.date ? "Date saved." : "Event saved.");
+    if (coverFailed) toast.error(coverFailed);
     if (save.date) {
       router.push(save.next);
       return;
@@ -604,6 +661,14 @@ export function EditEventForm({
               <Label htmlFor="description" className="text-lg">Description</Label>
               <Textarea id="description" name="description" rows={4} defaultValue={event.description || ""} className="text-lg" />
             </div>
+
+            {!editsOneDate && (
+              <CoverPhotoField
+                value={cover}
+                onChange={setCover}
+                stored={loadedCover && { src: coverSrc, shape: loadedCover.shape }}
+              />
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="location" className="text-lg">Location</Label>

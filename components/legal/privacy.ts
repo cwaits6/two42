@@ -44,7 +44,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-25",
+  lastUpdated: "2026-12-26",
   sections: [
     {
       heading: "What this policy covers",
@@ -85,7 +85,7 @@ export const PRIVACY: LegalDocument = {
           "If you turn on Messages backup in the iPhone app: one backup of the messages your phone can open, locked on your phone with your Messages key before it is sent. The key stays on your phone and wherever you choose to save it, such as your password app; it is never sent to two42. two42 keeps the locked backup, when it was last updated, and, for one hour, the time of each try at restoring it, so it can allow only five tries an hour.",
           "If you use the phone app with notifications allowed: each phone's notification address, whether it is an iPhone or an Android phone, its switch for message notifications, and when the phone last used the app.",
           "Which notices you want by push and by email.",
-          "What leaders add for a group: events, announcements, lessons, the group's about page, and funds with their payment handles, such as a Venmo or PayPal name. two42 does not process payments; a gift happens in the payment app.",
+          "What leaders and hosts add for a group: events, with their cover photos and the descriptions of those photos, announcements, lessons, the group's about page, and funds with their payment handles, such as a Venmo or PayPal name. two42 does not process payments; a gift happens in the payment app.",
           "Requests to join the church or a group, invitations, and feedback you send.",
           "If your church connects the software it keeps its records in, such as Rock RMS: which person in your church's records is you, once a church admin confirms it, and the key the church uses to reach its records, stored encrypted. To suggest a match, two42 reads names, email addresses and birthdays from your church's records and keeps none of them. two42 writes to your church's records only as described next.",
           "If your church turns on sending new people to its records, and you tick Share my details with your church's office when you set up your account or your profile, two42 sends your first and last name, sign-in email and phone (your mobile, or your home phone if you have no mobile) to your church's records once, for the church office to review. It sends nothing else and nothing about your household, and it sends nothing if you leave the box unticked or you are already linked to your church's records. two42 keeps whether and when it sent them, and never changes anything already in your church's records. What happens next is up to your church.",

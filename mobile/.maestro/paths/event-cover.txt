@@ -1,0 +1,11 @@
+# An event's cover photo: the form field, the crop step, the event page's photo
+# and the small one on rows. The events flow opens the form and the page too.
+# Exact names: a new .ios or .native file must still run every group.
+events event-cover|mobile/src/screens/calendar/CoverPhoto.tsx
+events event-cover|mobile/src/screens/calendar/CoverPhotoField.tsx
+events event-cover|mobile/src/screens/calendar/CoverPhotoCrop.tsx
+events event-cover|mobile/src/ui/CoverThumb.tsx
+events event-cover|mobile/src/shared/coverPhoto.ts
+events event-cover|mobile/src/shared/photoCrop.ts
+events event-cover|mobile/src/data/coverPhoto*
+events event-cover|mobile/src/demo/coverPhoto*

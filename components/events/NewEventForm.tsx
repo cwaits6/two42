@@ -25,6 +25,7 @@ import { GoogleMapsScript } from "@/components/GoogleMapsScript";
 import { EventTimeFields } from "@/components/events/EventTimeFields";
 import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
+import { CoverPhotoField } from "@/components/events/CoverPhotoField";
 import { CalendarSharingFields } from "@/components/events/CalendarSharingFields";
 import { HeadCountFields } from "@/components/events/HeadCountFields";
 import { QuestionsSection } from "@/components/events/QuestionsSection";
@@ -33,6 +34,8 @@ import { NO_HEAD_COUNT_SETTINGS } from "@/lib/events/headCounts";
 import { questionArgs, questionErrors, stillEmpty, type EventQuestion } from "@/lib/events/questions";
 import { SpotFields } from "@/components/events/SpotFields";
 import { NO_SPOT_DRAFT, spotColumns, spotErrors } from "@/lib/events/spots";
+import { COVER_UPLOAD_FAILED, coverChange, coverDraftOf } from "@/lib/events/coverPhoto";
+import { saveCoverPhoto } from "@/lib/events/coverPhotoActions";
 import { EventChatField } from "@/components/events/EventChatField";
 import { chatColumn, chatShown } from "@/lib/events/chat";
 import { EVERY_ERROR, EVERY_LABEL, EVERY_START, everyNumber, repeatsLine } from "@/lib/events/repeatEvery";
@@ -150,6 +153,7 @@ export function NewEventForm({
   const [recurrenceEndMode, setRecurrenceEndMode] = useState<RecurrenceEndMode>("never");
   const [recurrenceCount, setRecurrenceCount] = useState("4");
   const [recurrenceUntil, setRecurrenceUntil] = useState("");
+  const [cover, setCover] = useState(() => coverDraftOf<File>(null));
   const [location, setLocation] = useState("");
   const [gettingThere, setGettingThere] = useState(NO_GETTING_THERE_DRAFT);
   const [meetingUrl, setMeetingUrl] = useState("");
@@ -313,15 +317,20 @@ export function NewEventForm({
       _questions,
       _tell_group: startsLater && tellGroup.on,
     });
-    setLoading(false);
 
     if (error) {
+      setLoading(false);
       logError("Failed to add an event", error, { ids: { group: groupId } });
       toast.error(failureMessage("add the event"));
       return;
     }
 
+    // Who may store the photo is read from the event, so the event comes first.
+    const photo = coverChange(cover, null);
+    const saved = photo.kind === "photo" ? await saveCoverPhoto(supabase, { id: eventId, groupId }, photo) : { ok: true };
+    setLoading(false);
     toast.success("Event added.");
+    if (!saved.ok) toast.error(COVER_UPLOAD_FAILED);
     router.push(groupPath(groupId, `/calendar/${eventId}`));
   };
 
@@ -357,6 +366,8 @@ export function NewEventForm({
               <Label htmlFor="description" className="text-lg">Description</Label>
               <Textarea id="description" name="description" rows={4} className="text-lg" />
             </div>
+
+            <CoverPhotoField value={cover} onChange={setCover} />
 
             <div className="space-y-2">
               <Label htmlFor="location" className="text-lg">Location</Label>
