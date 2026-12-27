@@ -1,0 +1,10 @@
+# Make a copy of an event: the read, the date with nothing chosen yet, the items
+# shown in the form and what is stored after the event. The events flow opens
+# the same form.
+# Exact names: a new .ios or .native file must still run every group.
+events event-copy|mobile/src/screens/calendar/ChooseDay.tsx
+events event-copy|mobile/src/screens/calendar/CopiedItems.tsx
+events event-copy|mobile/src/screens/calendar/copyNotice.ts
+events event-copy|mobile/src/shared/copyEvent.ts
+events event-copy|mobile/src/data/eventCopy*
+events event-copy|mobile/src/demo/eventCopy*

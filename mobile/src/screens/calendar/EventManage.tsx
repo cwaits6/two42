@@ -9,6 +9,7 @@ import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { cancelLabel } from "@/shared/cancelled";
+import { MAKE_A_COPY } from "@/shared/copyEvent";
 import { everyDateText } from "@/shared/deleteEventCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { countUpcomingOccurrences } from "@/shared/recurrence";
@@ -30,6 +31,14 @@ export function editHref(routeGroupId: string, event: Pick<Event, "id" | "group_
   return {
     pathname: "/g/[groupId]/calendar/edit/[eventId]",
     params: { groupId: routeGroupId, eventId: event.id, in: event.group_id, ...(date ? { occurrence: date } : {}) },
+  } as Href;
+}
+
+/** Where Make a copy opens: a date of a series carries the date shown, any other row is copied on its own. */
+export function copyHref(routeGroupId: string, event: Pick<Event, "id" | "group_id" | "start_time" | "recurrence_frequency" | "series_id">): Href {
+  return {
+    pathname: "/g/[groupId]/calendar/new",
+    params: { groupId: routeGroupId, in: event.group_id, copy: event.id, ...(isSeries(event) ? { occurrence: event.start_time } : {}) },
   } as Href;
 }
 
@@ -92,6 +101,7 @@ export function deleteStep(
 /**
  * Edit event, the cancel actions and Delete event for whoever can manage the group's calendar or made
  * this event, and all but Delete event for a co-host, each while it can be done; nothing when none can.
+ * Make a copy is only for whoever can add events to the group.
  * A `…` menu in the header on the event's own page, or a `…`
  * button beside the event shown next to the calendar.
  */
@@ -100,6 +110,7 @@ export function EventManage({
   occurrence,
   access,
   hasDateToCome,
+  isDateGone = false,
   onCancel,
   placement,
 }: {
@@ -108,6 +119,8 @@ export function EventManage({
   access: EventAccess;
   /** The event has a date that hasn't started, so all of it can be cancelled. */
   hasDateToCome: boolean;
+  /** The date shown was deleted, so there is nothing to copy. */
+  isDateGone?: boolean;
   /** Asks for the cancel; left out while another is being saved. */
   onCancel?: CancelAsk;
   placement: "header" | "inline";
@@ -144,6 +157,9 @@ export function EventManage({
 
   const actions: { label: string; icon: ToolbarIconName; destructive?: boolean; run: () => void }[] = [
     ...(editable ? [{ label: "Edit event", icon: "edit" as const, run: edit }] : []),
+    ...(manages && !isDateGone
+      ? [{ label: MAKE_A_COPY, icon: "copy" as const, run: () => router.push(copyHref(routeGroupId ?? group.groupId, event)) }]
+      : []),
     ...(onCancel
       ? cancels.map((target) => ({
           label: cancelLabel(target),

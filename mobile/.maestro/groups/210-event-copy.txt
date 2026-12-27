@@ -1,0 +1,3 @@
+# Make a copy of an event: the form starts filled in with no date, asks for one,
+# and the save opens the new event's page. Only people who add events have it.
+pr|event-copy-leader|event-copy.yaml|leader

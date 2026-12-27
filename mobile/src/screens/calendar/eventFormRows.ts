@@ -1,8 +1,10 @@
 import { DateTime } from "luxon";
 
 import type { EditableEvent, SharingColumns } from "@/data/eventColumns";
+import type { EventCopySource } from "@/data/eventCopy";
 import type { Event } from "@/data/types";
 import { eventSharing, hasOwnSharing, SHARE_ALL, sharingColumns, type CalendarSharing } from "@/shared/calendarSharing";
+import { CHOOSE_DATE, copyContactChoices, copyEnd, copyEndValue, copyStartValue, copyTimes, withCopyEnd, withCopyStart, type ClockTime, type CopyTimes } from "@/shared/copyEvent";
 import { addHour, isValidEndTime } from "@/shared/datetimeLocal";
 import { chatColumn, type EventChatForm } from "@/shared/eventChat";
 import type { GroupReminders } from "@/shared/eventReminders";
@@ -32,7 +34,7 @@ export const END_MODE_LABELS: Record<RecurrenceEndMode, string> = {
   until: "On a date",
 };
 
-/** The form as typed. Times are datetime-local values on the church's clock, as on the web. */
+/** The form as typed. Times are datetime-local values on the church's clock, as on the web; "" for none. */
 export type EventFormValues = {
   title: string;
   description: string;
@@ -44,6 +46,8 @@ export type EventFormValues = {
   contactId: string | null;
   start: string;
   end: string;
+  /** What a copy's start and end are made from, whose times of day are known before its dates; none on any other form. */
+  copied?: CopyTimes;
   rsvp: boolean;
   /** The group sees who's coming, not only how many. */
   showAttendees: boolean;
@@ -74,6 +78,7 @@ export type EventFormValues = {
 
 export type EventFormErrors = {
   title?: string;
+  start_time?: string;
   end_time?: string;
   recurrence_interval?: string;
   recurrence_count?: string;
@@ -189,6 +194,43 @@ export function editEventValues(
   };
 }
 
+/** What Add event starts with as a copy: the first event's settings, with every date left empty. */
+export function copyEventValues(copy: EventCopySource, zone: string): EventFormValues {
+  const { event, there } = copy;
+  const copied = copyTimes(event, zone);
+  const contact = chosenContact(there.contact_profile_id, copyContactChoices(copy.contactChoices, copy.coHosts));
+  return {
+    ...editEventValues(event, { start: "", end: "" }, copy.settings.sharing, zone, copy.questions, { ...there, contact_profile_id: contact }),
+    start: "",
+    end: "",
+    copied,
+    showAsHost: copy.showAsHost,
+    chat: event.chat_enabled && copy.messagesOn,
+    spots: { limit: spotDraftOf(event, zone).limit, replyBy: "" },
+  };
+}
+
+const withCopied = (values: EventFormValues, copied: CopyTimes): EventFormValues => ({
+  ...values,
+  copied,
+  start: copyStartValue(copied),
+  end: copyEndValue(copied),
+});
+
+/** A copy's start with a new date, time of day or both; an end the host hasn't set follows it. */
+export const withCopiedStart = (values: EventFormValues, change: Partial<ClockTime>): EventFormValues =>
+  values.copied ? withCopied(values, withCopyStart(values.copied, change)) : values;
+
+/** The same for its end. A day chosen where there was no time of day either ends an hour after the start's. */
+export function withCopiedEnd(values: EventFormValues, change: Partial<ClockTime>): EventFormValues {
+  const { copied } = values;
+  if (!copied) return values;
+  if (!change.date || change.clock || copyEnd(copied).clock) return withCopied(values, withCopyEnd(copied, change));
+  const [date, clock] = addHour(`${change.date}T${copied.clock}`).split("T");
+  // Past midnight only on the start's own day; any other day chosen is kept.
+  return withCopied(values, withCopyEnd(copied, { date: change.date === copied.date ? date : change.date, clock }));
+}
+
 /** A new start moves an end that still sits at its suggested hour, or one the new start passed. */
 export function withStart(values: EventFormValues, start: string, editing: boolean): EventFormValues {
   const suggested = addHour(values.start);
@@ -196,16 +238,20 @@ export function withStart(values: EventFormValues, start: string, editing: boole
   return { ...values, start, end: follows ? addHour(start) : values.end };
 }
 
-/** The reply-by a form starts with once it is turned on: a day before the start, or an hour when that has passed. */
+/** The reply-by a form starts with once it is turned on: a day before the start, or an hour when that has passed. Before the start has a date, the next whole hour. */
 export function firstReplyBy(start: string, zone: string, now = new Date()): string {
+  if (!start) return nextWholeHour(zone, now);
   const at = DateTime.fromISO(start, { zone: "utc" });
   const local = (value: DateTime) => value.toFormat("yyyy-MM-dd'T'HH:mm");
   const dayBefore = local(at.minus({ days: 1 }));
   return Date.parse(localToUTCISO(dayBefore, zone)) > now.getTime() ? dayBefore : local(at.minus({ hours: 1 }));
 }
 
+/** Stands in for a start still to choose, so the other fields are checked all the same. */
+const ANY_LATER_START = "9999-12-31T00:00:00.000Z";
+
 const newSpotForm = (values: EventFormValues, zone: string) => ({
-  startAt: localToUTCISO(values.start, zone),
+  startAt: values.start ? localToUTCISO(values.start, zone) : ANY_LATER_START,
   repeats: values.repeats,
   asks: values.rsvp,
   timeZone: zone,
@@ -216,6 +262,7 @@ const newSpotForm = (values: EventFormValues, zone: string) => ({
 export function newEventErrors(values: EventFormValues, zone: string): EventFormErrors {
   const found: EventFormErrors = {};
   if (!values.title.trim()) found.title = "Enter a title.";
+  if (!values.start) found.start_time = CHOOSE_DATE;
   if (!isValidEndTime(values.start, values.end)) found.end_time = "Enter an end time after the start time.";
   if (values.repeats && everyNumber(values.every) === null) found.recurrence_interval = EVERY_ERROR;
   const count = Number(values.count);

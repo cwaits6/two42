@@ -7,6 +7,7 @@ import { formatEventDate } from "@/shared/zone";
 import { ReadError, type WriteResult } from "./backend";
 
 const ROUTE = "/g/[groupId]/calendar/[id]";
+const ADD = "event_item_add";
 /** The database's own answers to a change, each with a line of its own to show. */
 const REFUSALS = new Set(["IT001", "IT002", "IT003", "IT004"]);
 
@@ -15,6 +16,9 @@ export const itemDayLabel = (day: string): string => formatEventDate(`${day}T12:
 
 /** A host's item, or with `forHousehold` and `note` a member's own, which they are signed up on. */
 export type NewEventItem = { name: string; needed: number; everyDate: boolean; forHousehold?: boolean; note?: string };
+
+/** A refused add with the database's code; none when no answer came, and the item may then have been added. */
+export type ItemAdded = { ok: true } | { ok: false; message: string; code?: string };
 
 export type EventItemChange = { name: string; needed: number; everyDate: boolean };
 
@@ -25,7 +29,7 @@ export type EventItemChange = { name: string; needed: number; everyDate: boolean
 export type EventItemsBackend = {
   /** Null when the list isn't this person's to see. */
   eventItems(eventId: string, date: string): Promise<EventItemList | null>;
-  addEventItem(eventId: string, date: string, item: NewEventItem): Promise<WriteResult>;
+  addEventItem(eventId: string, date: string, item: NewEventItem): Promise<ItemAdded>;
   changeEventItem(itemId: string, date: string, change: EventItemChange): Promise<WriteResult>;
   /** `seen` is how many sign-ups the person was told the delete takes; more than that and nothing is deleted. */
   deleteEventItem(itemId: string, date: string, everyDate: boolean, seen: number): Promise<WriteResult>;
@@ -47,7 +51,7 @@ export function createSupabaseEventItems(client: SupabaseClient): EventItemsBack
     return data as T;
   }
 
-  async function write(step: string, args: Record<string, unknown>, ids: Record<string, string>): Promise<WriteResult> {
+  async function write(step: string, args: Record<string, unknown>, ids: Record<string, string>): Promise<ItemAdded> {
     const { error } = await client.rpc(step, args).then(
       (result) => result,
       (thrown: unknown) => ({ error: thrown }),
@@ -56,7 +60,7 @@ export function createSupabaseEventItems(client: SupabaseClient): EventItemsBack
     const refusal = error as ItemError;
     // A refusal is the database's answer, not a fault.
     if (!REFUSALS.has(refusal.code ?? "")) logError("Event items write failed", error, { route: ROUTE, step, ids });
-    return { ok: false, message: itemRefusal(refusal, itemDayLabel) };
+    return { ok: false, message: itemRefusal(refusal, itemDayLabel), ...(step === ADD && refusal.code ? { code: refusal.code } : {}) };
   }
 
   return {
@@ -66,7 +70,7 @@ export function createSupabaseEventItems(client: SupabaseClient): EventItemsBack
 
     addEventItem: (eventId, date, item) =>
       write(
-        "event_item_add",
+        ADD,
         {
           _event_id: eventId,
           _date: date,

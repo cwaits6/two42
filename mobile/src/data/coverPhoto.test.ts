@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { CANCELLED_EDIT } from "@/shared/cancelled";
 
+import { ReadError } from "./backend";
 import { attachCovers, createSupabaseCoverPhoto, withCovers } from "./coverPhoto";
 import { createSupabaseEventTell } from "./eventTell";
 import { createSupabaseEventWrites } from "./eventWrites";
@@ -9,6 +10,11 @@ import { ok, recordingClient, refused, respond, type Answer } from "./testing/re
 import type { Event, Viewer } from "./types";
 
 jest.mock("expo-crypto", () => ({ randomUUID: () => "11111111-2222-3333-4444-555555555555" }));
+const mockDownload = jest.fn();
+jest.mock("expo-file-system", () => ({
+  Paths: { cache: "cache" },
+  File: Object.assign(function (this: { path: string }, folder: string, name: string) { this.path = `${folder}/${name}`; }, { downloadFileAsync: (...args: unknown[]) => mockDownload(...args) }),
+}));
 jest.mock("@/config", () => ({ webUrl: (path: string) => `https://web.test${path}` }));
 const mockLogs: unknown[][] = [];
 jest.mock("@/log", () => ({
@@ -210,5 +216,27 @@ describe("a date saved on its own", () => {
     expect(held.queries.events).toBeUndefined();
     const rows = [row("d2", "s2")];
     expect(await attachCovers(recordingClient({ events: refused }).client, viewer, "g1", rows)).toEqual(rows);
+  });
+});
+
+describe("downloading a stored cover photo", () => {
+  const signing = (signed: object) => {
+    const { client, covers } = setup();
+    Object.assign(client, { storage: { from: () => ({ createSignedUrls: async () => signed }) } });
+    return covers;
+  };
+  const link = { data: [{ path: KEY, signedUrl: "https://signed/a", error: null }], error: null };
+
+  it("gives the photo's own bytes and a file to show", async () => {
+    mockDownload.mockResolvedValue({ uri: "file:///c.jpg", arrayBuffer: async () => jpeg });
+    expect(await signing(link).coverFile(publicUrl(KEY))).toEqual({ uri: "file:///c.jpg", jpeg });
+    expect(mockDownload).toHaveBeenCalledWith("https://signed/a", { path: "cache/cover-11111111-2222-3333-4444-555555555555.jpg" });
+  });
+
+  it("throws when the link or the download fails, and logs no address", async () => {
+    await expect(signing({ data: null, error: { code: "500" } }).coverFile(publicUrl(KEY))).rejects.toThrow(ReadError);
+    mockDownload.mockRejectedValue(new Error("offline"));
+    await expect(signing(link).coverFile(publicUrl(KEY))).rejects.toThrow(ReadError);
+    expect(JSON.stringify(mockLogs.map((args) => args[2]))).not.toContain("http");
   });
 });

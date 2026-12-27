@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "expo-crypto";
+import { File, Paths } from "expo-file-system";
 
 import { logError, logWarn } from "@/log";
 import { cancelRefusal } from "@/shared/cancelled";
@@ -7,9 +8,10 @@ import { COVER_REMOVE_FAILED, COVER_UPLOAD_FAILED, type CoverColumns, type Cover
 import { failureMessage } from "@/shared/errorCopy";
 import { orgObjectPath, relObjectPath } from "@/shared/storagePaths";
 
-import type { WriteResult } from "./backend";
+import { ReadError, type WriteResult } from "./backend";
 import { cancelledSaveLine } from "./cancelledEvents";
 import { callWeb, field } from "./householdWrites";
+import { signStoredPhotos } from "./photos";
 import type { Event, Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/calendar";
@@ -30,6 +32,8 @@ export type CoverPhotoBackend = {
     photo: { jpeg: ArrayBuffer; shape: CoverShape },
     description: string | null,
   ): Promise<WriteResult>;
+  /** A stored photo's own bytes with a file to show, for a new event to start from; throws ReadError when it couldn't be downloaded. */
+  coverFile(storedUrl: string): Promise<{ uri: string; jpeg: ArrayBuffer }>;
   /** Changes the description of the photo the form showed; refused when another host has changed or removed it. */
   describeCoverPhoto(viewer: Viewer, groupId: string, rootEventId: string, storedUrl: string, description: string | null): Promise<WriteResult>;
   removeCoverPhoto(viewer: Viewer, groupId: string, rootEventId: string): Promise<WriteResult>;
@@ -108,6 +112,18 @@ export async function saveCoverPhoto(
   );
 }
 
+export async function coverFile(client: SupabaseClient, storedUrl: string): Promise<{ uri: string; jpeg: ArrayBuffer }> {
+  const step = "download_cover";
+  const link = (await signStoredPhotos(client, [storedUrl])).get(storedUrl);
+  if (!link) throw new ReadError(logError("Cover photo download failed", { code: "no_link" }, { route: "/g/[groupId]/calendar/new", step }));
+  try {
+    const file = await File.downloadFileAsync(link, new File(Paths.cache, `cover-${randomUUID()}.jpg`));
+    return { uri: file.uri, jpeg: await file.arrayBuffer() };
+  } catch (error) {
+    throw new ReadError(logError("Cover photo download failed", error, { route: "/g/[groupId]/calendar/new", step }));
+  }
+}
+
 export async function describeCoverPhoto(
   client: SupabaseClient,
   viewer: Viewer,
@@ -172,6 +188,7 @@ export async function attachCovers(client: SupabaseClient, viewer: Viewer, group
 export function createSupabaseCoverPhoto(client: SupabaseClient): CoverPhotoBackend {
   return {
     saveCoverPhoto: (viewer, groupId, eventId, photo, description) => saveCoverPhoto(client, viewer, groupId, eventId, photo, description),
+    coverFile: (storedUrl) => coverFile(client, storedUrl),
     describeCoverPhoto: (viewer, groupId, eventId, storedUrl, description) =>
       describeCoverPhoto(client, viewer, groupId, eventId, storedUrl, description),
     removeCoverPhoto: (viewer, groupId, eventId) =>

@@ -558,6 +558,13 @@ then reads those people's households again and withholds the photo if one has
 left.
 `supabase/tests/household_people_counts_suite.sql` proves what it counts and
 who it answers.
+Printed name cards do include hidden people, through `hidden_group_people()` on
+the member's own access. The name-cards route reads names and photos only, never
+a household, and answers with each person's name, initials, photo link and which
+of the chosen groups they are in, with no mark of who is hidden. Hidden people
+are added in that route alone, so the contact list and "Save everyone" never
+receive them. `e2e/name-cards.spec.ts` proves both, and that a group the member
+is not in is refused.
 Member since and Joined two42 follow the group, not the directory scope
 (`20270101080000_member_since.sql`). `group_member_since` and `account_dates`
 are closed to every client role. `group_member_dates()` returns one group's

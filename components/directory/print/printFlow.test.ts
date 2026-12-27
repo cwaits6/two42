@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   canPrint,
   contactListPath,
+  nameCardsMessage,
+  nameCardsPath,
   printMessage,
   readContactList,
+  readNameCards,
 } from "./printFlow";
 
 const GROUP = "11111111-1111-4111-8111-111111111111";
@@ -60,5 +63,27 @@ describe("readContactList", () => {
 
   it("is the connection message when no answer came", async () => {
     expect(await readContactList(GROUP, [GROUP], true, answering(new TypeError("Failed to fetch")))).toEqual({ status: "offline" });
+  });
+});
+
+describe("name cards", () => {
+  it("have their own sentence for no one to print, and the contact list's for the rest", () => {
+    expect(nameCardsMessage("empty", 1)).toEqual({ text: "There's no one in these groups to make cards for.", kind: "note" });
+    for (const status of ["idle", "making", "failed", "offline"] as const) {
+      expect(nameCardsMessage(status, 1)).toEqual(printMessage(status, 1));
+    }
+    expect(nameCardsMessage("empty", 0)).toEqual(printMessage("empty", 0));
+  });
+
+  it("are read from their own route, with the contact list's outcomes", async () => {
+    const card = { name: "Ada Barnes", initials: "AB", photo: null, groups: [] };
+    expect(nameCardsPath(GROUP, ["a", "b"])).toBe(`/api/groups/${GROUP}/name-cards?groups=a,b`);
+    const read = (answer: Response | Error) => readNameCards(GROUP, [GROUP], answering(answer));
+    expect(await read(Response.json({ cards: [card] }))).toEqual({ status: "ready", cards: [card] });
+    expect(await read(Response.json({ cards: [] }))).toEqual({ status: "empty" });
+    expect(await read(Response.json({}))).toEqual({ status: "failed" });
+    expect(await read(new Response("<html>Sign in</html>"))).toEqual({ status: "failed" });
+    expect(await read(new Response("no", { status: 409 }))).toEqual({ status: "failed" });
+    expect(await read(new TypeError("Failed to fetch"))).toEqual({ status: "offline" });
   });
 });
