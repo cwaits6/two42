@@ -33,6 +33,7 @@ import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
 import { canManageCalendar } from "./calendar/canManageCalendar";
 import { useEventChanges } from "./calendar/eventChanges";
 import { isSeries } from "./calendar/eventFormRows";
+import { DownloadAttendeeList } from "./calendar/DownloadAttendeeList";
 import { EventAnswer } from "./calendar/EventAnswer";
 import { EventManage } from "./calendar/EventManage";
 import { GettingThere } from "./calendar/GettingThere";
@@ -293,6 +294,13 @@ function EventDate({
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
       <SendMessageButton key={`${eventRootId(event)}|${sentDate(event, date)}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
     ) : null;
+  // Only with the replies: a host whose page couldn't read them has no list to copy.
+  const hostActions = sendMessage ? (
+    <View style={styles.actions}>
+      {sendMessage}
+      <DownloadAttendeeList key={`${event.id}|${date}`} groupId={group.groupId} eventId={event.id} date={date} />
+    </View>
+  ) : null;
   const options = cancelOptions(event, detail.hasDateToCome, shownDate, now);
   const manageEvent = (placement: "header" | "inline") => (
     <EventManage
@@ -306,7 +314,7 @@ function EventDate({
   );
   const whosComing = replies ? (
     <>
-      <WhosComing replies={replies} viewer={viewer} action={sendMessage} />
+      <WhosComing replies={replies} viewer={viewer} action={hostActions} />
       <NotesAndAnswers replies={replies} viewer={viewer} />
     </>
   ) : null;
@@ -483,6 +491,7 @@ const RepliesUnavailable = () => (
 const styles = StyleSheet.create({
   stack: { gap: space.lg },
   head: { gap: space.xs },
+  actions: { gap: space.sm },
   eyebrowRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
   eyebrow: { flex: 1 },
 });

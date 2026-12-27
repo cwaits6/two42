@@ -2,8 +2,9 @@
 # event's hosts. ROLE is "leader" or "member". The leader hosts Canoe Trip,
 # which has a waiting list: the form counts who gets the message, says Everyone
 # includes the list, asks before a written message is lost and sends it, and
-# the page shows the result and the message under Sent messages. The leader then
-# cancels the event, and the button and the message stay. The member was
+# the page shows the result and the message under Sent messages. Before that,
+# the attendee list downloads into the share sheet. The leader then
+# cancels the event, and the buttons and the message stay. The member was
 # sent one about Potluck Dinner: the page shows it whole with who it is for, and
 # has no button. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -40,7 +41,21 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      - assertVisible: "Download attendee list"
+      - assertNotVisible: "Print attendee list"
       - takeScreenshot: ${SHOT}-1-button
+      - tapOn:
+          id: "event-download-list"
+      - extendedWaitUntil:
+          visible: ".*attendee-list-canoe-trip-.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-1b-share-sheet
+      - tapOn: "Close"
+      - extendedWaitUntil:
+          visible:
+            id: "event-send-message"
+          timeout: 30000
+      - assertVisible: "Download attendee list"
       - tapOn:
           id: "event-send-message"
       - extendedWaitUntil:
@@ -103,6 +118,7 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      - assertVisible: "Download attendee list"
       - takeScreenshot: ${SHOT}-6-cancelled-button
       - scrollUntilVisible:
           element:
@@ -140,4 +156,5 @@ appId: app.two42.mobile
       - assertVisible: "This is for you and Jack."
       - assertNotVisible:
           id: "event-send-message"
+      - assertNotVisible: "Download attendee list"
       - takeScreenshot: ${SHOT}-1-messages-from-hosts

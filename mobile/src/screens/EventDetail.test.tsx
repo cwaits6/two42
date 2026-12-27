@@ -14,7 +14,7 @@ import type { EventQuestion } from "@/shared/questions";
 import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
-jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), hostMessagePlace: jest.fn(), locationMap: jest.fn(), eventGettingThere: jest.fn(), eventItems: jest.fn(), itemSignUpCount: jest.fn(), deleteEventItem: jest.fn(), removeItemSignUp: jest.fn(), setMembersAddItems: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn(), setHouseholdReply: jest.fn(), saveAnswer: jest.fn(), eventChat: jest.fn(), hostNotes: jest.fn(), answerNotices: jest.fn(), changeCancelled: jest.fn(), checkTell: jest.fn(), actAndTell: jest.fn(), eventMessages: jest.fn(), attendeeList: jest.fn(), hostMessagePlace: jest.fn(), locationMap: jest.fn(), eventGettingThere: jest.fn(), eventItems: jest.fn(), itemSignUpCount: jest.fn(), deleteEventItem: jest.fn(), removeItemSignUp: jest.fn(), setMembersAddItems: jest.fn() } }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
@@ -187,6 +187,28 @@ describe("messages from hosts", () => {
   const sender = { first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null };
   const received = { id: "m1", body: "Bring a chair\nThanks", sent_at: start, ...sender, is_own: false, about_names: ["Sam"] };
   const forHost = (over: Partial<EventDetailRead> = {}) => ({ ...detail(null), access: { canEdit: true, canDelete: false }, ...over });
+
+  it("gives a host the attendee list to download below Send a message, for the date shown, and no print", async () => {
+    readEvent.mockResolvedValue(forHost());
+    await show();
+    const buttons = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel);
+    expect(buttons.indexOf("Download attendee list")).toBe(buttons.indexOf("Send a message") + 1);
+    expect(screen.queryByText("Print attendee list")).toBeNull();
+    jest.mocked(backend.attendeeList).mockReturnValue(new Promise(() => {}));
+    await fireEvent.press(screen.getByTestId("event-download-list"));
+    expect(backend.attendeeList).toHaveBeenCalledWith("g1", "potluck", date);
+  });
+
+  it.each([
+    ["a member who is not a host", detail(null)],
+    ["a host whose replies couldn't be read", forHost({ replies: "unavailable" })],
+    ["a host of an event that takes no RSVPs", forHost({ event: { ...event, is_rsvp_enabled: false }, replies: null })],
+    ["a host of a date that is gone", forHost({ isDateGone: true })],
+  ])("gives %s no attendee list to download", async (_who, read) => {
+    readEvent.mockResolvedValue(read);
+    await show();
+    expect(screen.queryByTestId("event-download-list")).toBeNull();
+  });
 
   it("shows a member the ones sent to them, and no button", async () => {
     readEvent.mockResolvedValue(detail(null));
@@ -1161,6 +1183,7 @@ describe("a cancelled event's page", () => {
     eventMessages.mockResolvedValue({ view: "sent", rows: [{ ...row, choice: "going", people: 1 }] });
     await showTo(leader, read({ access: { canEdit: true, canDelete: false } }));
     expect(screen.getByTestId("event-send-message")).toBeTruthy();
+    expect(screen.getByTestId("event-download-list")).toBeTruthy();
     expect(await screen.findByText("Sent messages")).toBeTruthy();
     await screen.unmount();
     await showTo(leader, read({ access: { canEdit: true, canDelete: false }, replies: "unavailable" }));
