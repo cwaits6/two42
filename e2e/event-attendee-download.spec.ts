@@ -174,6 +174,13 @@ test.describe("the group's leader", () => {
     await expect(paper).toContainText("Others coming: 1 adult, 2 kids");
     await expect(paper).not.toContainText("Lasagna");
     await expect(paper).not.toContainText("José");
+    // Counted first: the list leaves the page once it is printed.
+    const pages = await paper.locator(".al-page").count();
+    // Asked for A4 with margins, only the list's own page rule gives Letter with none added.
+    const pdf = await page.pdf({ format: "A4", margin: { top: "1in", right: "1in", bottom: "1in", left: "1in" }, preferCSSPageSize: true });
+    const sheets = pdf.toString("latin1").match(/\/MediaBox ?\[[^\]]*\]/g) ?? [];
+    expect(sheets).toHaveLength(pages);
+    for (const sheet of sheets) expect(sheet).toMatch(/\[0 0 612 792\]/);
   });
 
   test("still gets both lists of a cancelled date", async ({ page }) => {

@@ -71,6 +71,8 @@ describe("AttendeeListActions", () => {
     const printed = document.querySelector("body > .print-root");
     expect(printed?.textContent).toContain("Ada Barnes");
     expect(printed?.querySelector("button")).toBeNull();
+    // Each page is drawn at Letter size with its margins inside it.
+    expect(printed?.querySelector("style")?.textContent).toContain("@page { size: letter; margin: 0; }");
     await act(async () => window.dispatchEvent(new Event("afterprint")));
     expect(document.querySelector(".print-root")).toBeNull();
     expect(message()).toBe("");

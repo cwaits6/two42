@@ -14,14 +14,22 @@ let asked: Record<string, unknown>;
 let everyDate: unknown;
 let everyDateAsked: number;
 
+/** The page from row `from`. Rows the order leaves tied come the other way round on every second page, as the database may give them. */
+function inOrder(rows: Row[], columns: string[], from: number): Row[] {
+  const tied = Math.floor(from / 1000) % 2 ? [...rows].reverse() : [...rows];
+  const compare = (a: unknown, b: unknown) => (a === b ? 0 : String(a ?? "") < String(b ?? "") ? -1 : 1);
+  return tied.sort((a, b) => columns.reduce((so, column) => so || compare(a[column], b[column]), 0));
+}
+
 /** One answer in pages of a thousand, as the API gives it. */
 function query(step: string, rows: Row[], read?: (typeof reads)[number]) {
   let found = rows;
   let window: [number, number] = [0, 999];
+  const columns: string[] = [];
   const answer = () =>
     fails?.step === step && (!fails.columns || fails.columns === read?.columns)
       ? { data: null, error: { code: "57014" } }
-      : { data: found.slice(window[0], Math.min(window[1] + 1, window[0] + 1000)), error: null };
+      : { data: inOrder(found, columns, window[0]).slice(window[0], Math.min(window[1] + 1, window[0] + 1000)), error: null };
   const chain = {
     eq: (column: string, value: unknown) => {
       if (read) read.filters[column] = value;
@@ -34,7 +42,10 @@ function query(step: string, rows: Row[], read?: (typeof reads)[number]) {
       return chain;
     },
     or: () => chain,
-    order: () => chain,
+    order: (column: string) => {
+      columns.push(column);
+      return chain;
+    },
     range: (from: number, to: number) => {
       window = [from, to];
       return chain;
@@ -84,7 +95,7 @@ const EVENT = {
   ask_head_counts: true, allow_others: true, others_limit: 3, ask_childcare: false, ask_food_needs: true, ...MARKS,
 } as unknown as Event;
 const SERIES = { ...EVENT, recurrence_frequency: "weekly" } as Event;
-const said = (user_id: string, date = DAY, status = "yes") => ({ event_id: "e1", user_id, status, occurrence_date: date, waiting_order: null, from_series: false });
+const said = (user_id: string, date = DAY, status = "yes") => ({ id: `${user_id} ${date}`, event_id: "e1", user_id, status, occurrence_date: date, waiting_order: null, from_series: false });
 
 const make = (event = EVENT, date = DAY, now = NOW) => readAttendeeList({ orgId: "o1", event, date, viewerId: "ann", now });
 async function made(...args: Parameters<typeof make>) {
@@ -128,6 +139,20 @@ describe("readAttendeeList", () => {
     expect(answer.read).toMatchObject({ title: "Picnic", groupName: "Young Couples", timeZone: "America/New_York" });
   });
 
+  it.each([
+    ["note to the hosts", "event_answer_notes", { note: "Can't make it" }],
+    ["short answer", "event_short_answers", { question_id: "q1", answer: "By car" }],
+  ])("names someone outside the group who gave only a %s", async (_what, table, given) => {
+    tables.rsvps = [said("ann")];
+    tables.event_questions = [
+      { id: "q1", org_id: "o1", event_id: "e1", prompt: "How will you come?", kind: "short_answer", is_required: false, position: 0, event_question_choices: [] },
+    ];
+    tables[table] = [{ id: "a1", org_id: "o1", event_id: "e1", occurrence_date: DAY, profile_id: "left", ...given }];
+    const answer = await made();
+    expect(namesOf(answer, "going")).toEqual(["Ann"]);
+    expect(namesOf(answer, null)).toEqual(["Left"]);
+  });
+
   it("limits every table to the person's own church, and reads no address, phone or birthday", async () => {
     tables.events = [{ ...EVENT, id: "x1", series_id: "e1", series_occurrence_date: "2026-10-11T16:00:00Z" }];
     await made(SERIES);
@@ -165,9 +190,48 @@ describe("readAttendeeList", () => {
     tables.profiles = outside;
     tables.rsvps = [...many.slice(0, 1500), ...outside].map((p) => said(p.id));
     const answer = await made();
-    expect(answer.listing.entries.flatMap((e) => e.people)).toHaveLength(3700);
+    const named = answer.listing.entries.flatMap((e) => e.people.map((p) => p.id));
+    expect(named).toHaveLength(3700);
+    expect(new Set(named).size).toBe(3700);
     expect(answer.read.lists.going.count).toBe(2700);
     expect(Math.max(...reads.map((r) => r.in))).toBe(100);
+  });
+
+  it("reads every answer once when there are more than a page of each", async () => {
+    const ids = Array.from({ length: 1500 }, (_, i) => `p${i}`);
+    const answer = (id: string) => ({ id: `a-${id}`, org_id: "o1", event_id: "e1", occurrence_date: DAY, profile_id: id, question_id: "q1" });
+    // Half under a household and half under one person, as the counts come.
+    const holders = ids.map((id, i) => (i % 2 ? { family_id: `f-${id}`, profile_id: null } : { family_id: null, profile_id: id }));
+    tables.event_answer_notes = ids.map((id) => ({ ...answer(id), note: `note ${id}` }));
+    tables.event_short_answers = ids.map((id) => ({ ...answer(id), answer: `answer ${id}` }));
+    tables.event_choice_answers = ids.map((id) => ({ ...answer(id), choice_id: "c1" }));
+    functions.event_group_people = ids.map((id) => person(id, id, "Many"));
+    functions.event_food_needs = ids.map((id) => ({ profile_id: id, food_needs: "Nuts" }));
+    // Over a page on each side, so either id alone leaves a page of ties.
+    const sets = [...holders, ...holders.map((h) => ({ family_id: h.family_id && `${h.family_id}b`, profile_id: h.profile_id && `${h.profile_id}b` }))];
+    functions.event_attendee_counts = sets.map((h) => ({ ...h, others_adults: 1, others_kids: 0, childcare_kids: 0, waiting_order: null }));
+    functions.event_attendee_choices = holders.flatMap((h) => ["c1", "c2", "c3"].map((choice_id) => ({ ...h, choice_id, people: 1 })));
+
+    const { read } = await made();
+    const { notes, shortAnswers, choices, foodNeeds, others } = read.details;
+    for (const [what, rows, given] of [
+      ["notes", notes, tables.event_answer_notes],
+      ["short answers", shortAnswers, tables.event_short_answers],
+      ["choices", choices, tables.event_choice_answers],
+      ["food needs", foodNeeds, functions.event_food_needs],
+      ["counts", read.counts, functions.event_attendee_counts],
+      ["others' choices", others, functions.event_attendee_choices],
+    ] as [string, readonly unknown[], Row[]][]) {
+      expect(rows.length, what).toBe(given.length);
+      expect(new Set(rows).size, what).toBe(given.length);
+    }
+  });
+
+  it("finds a date edited on its own past the first page of them", async () => {
+    const edited = (i: number, date: string) => ({ ...EVENT, id: `x${1000 + i}`, title: `Edited ${i}`, series_id: "e1", series_occurrence_date: date, start_time: date });
+    tables.events = Array.from({ length: 1500 }, (_, i) => edited(i, new Date(Date.UTC(2027, 0, 1 + i, 17)).toISOString()));
+    tables.events[1499] = edited(1499, "2026-10-11T16:00:00Z");
+    expect((await made(SERIES, "2026-10-11")).read.title).toBe("Edited 1499");
   });
 
   it("gives two dates of a repeating event two lists", async () => {
