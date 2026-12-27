@@ -89,17 +89,13 @@ appId: app.two42.mobile
       - assertVisible:
           id: "notice-push_team_requests"
       - takeScreenshot: ${SHOT}-1-notifications
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible: "My profile"
           timeout: 10000
       # The profile menu is a sheet over the tab; Done returns to Home.
       - tapOn: "Done"
-      - extendedWaitUntil:
-          visible:
-            id: "group-chip"
-          timeout: 30000
+      - runFlow: steps/wait-for-tab.yaml
 - runFlow:
     when:
       true: ${ROLE == 'admin'}
@@ -187,6 +183,7 @@ appId: app.two42.mobile
           timeout: 30000
       - tapOn:
           id: "teams-menu-b0000000-0000-0000-0000-000000000002"
+      - runFlow: steps/more-choices.yaml
       - tapOn: "Edit"
       - extendedWaitUntil:
           visible:
