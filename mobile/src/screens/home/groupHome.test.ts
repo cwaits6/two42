@@ -58,6 +58,9 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     chat_enabled: false,
     spot_limit: null,
     reply_by: null,
+    cover_photo_url: null,
+    cover_photo_shape: null,
+    cover_photo_description: null,
     ...NO_HEAD_COUNT_SETTINGS,
     ...NOT_CANCELLED,
     ...over,
@@ -809,6 +812,16 @@ describe("a quiet or failed page", () => {
     const home = buildGroupHome(reads({ hasOpenPrayer: null, openPrayers: [open] }), ctx());
     expect(home.prayerFailed).toBe(false);
     expect(home.prayer).toBe(open);
+  });
+});
+
+describe("a This week row's cover photo", () => {
+  const photo = { cover_photo_url: "u", cover_photo_shape: "card", cover_photo_description: "An invitation" };
+
+  it("is the event's own, and none on an event without one", () => {
+    const events = [event({ id: "a", start_time: "2026-11-05T14:00:00Z", ...photo }), event({ id: "b", start_time: "2026-11-05T15:00:00Z" })];
+    const rows = buildGroupHome(reads({ events }), ctx()).weekRows ?? [];
+    expect(rows.map((row) => row.cover)).toEqual([{ url: "u", shape: "card", description: "An invitation" }, null]);
   });
 });
 

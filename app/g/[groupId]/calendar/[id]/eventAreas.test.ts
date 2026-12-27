@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventAreas } from "./eventAreas";
 
-const NOTHING = { about: false, map: false, there: false, side: false, replies: false };
+const NOTHING = { photo: false, about: false, map: false, there: false, side: false, replies: false };
 const areas = (parts: Partial<typeof NOTHING>) => eventAreas({ ...NOTHING, ...parts }) as Record<string, string>;
 
 describe("eventAreas", () => {
@@ -48,6 +48,14 @@ describe("eventAreas", () => {
       "--areas-two": '"details answer" "there there"',
       "--areas-three": '"details answer answer" "there there there"',
       "--rows": "1fr auto",
+    });
+  });
+
+  it("puts a Wide photo first in the left column, with the answer beside it and all below it", () => {
+    expect(areas({ photo: true, about: true, side: true, replies: true })).toEqual({
+      "--areas-two": '"photo answer" "details answer" "about answer" "replies side"',
+      "--areas-three": '"photo answer answer" "details answer answer" "about answer answer" "replies replies side"',
+      "--rows": "auto auto 1fr auto",
     });
   });
 

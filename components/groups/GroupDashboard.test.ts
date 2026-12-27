@@ -82,6 +82,10 @@ vi.mock("@/lib/messages/web", async (importOriginal) => ({
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "user-1" }) }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => zone }));
 vi.mock("@/lib/prayer/keys", () => ({ loadPrayerKeys: () => prayerKeys }));
+vi.mock("@/lib/storage/read", () => ({
+  mintSignedUrl: async (url: string | null) => url,
+  mintSignedUrls: async (urls: (string | null)[]) => urls.map((url) => url && `signed:${url}`),
+}));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/events/RsvpControl", () => ({ RsvpControl: () => null }));
 vi.mock("@/components/groups/home/StartingNowPanel", () => ({ StartingNowPanel: () => null }));
@@ -830,5 +834,30 @@ describe("GroupDashboard's failed reads", () => {
 
     expect(failedSections(tree)).toContain(thing);
     expect(texts(tree).join("")).toContain("To do");
+  });
+});
+
+describe("GroupDashboard cover photos", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the event's photo in This week, on a date saved on its own too", async () => {
+    const photo = { cover_photo_url: "1", cover_photo_shape: "card", cover_photo_description: "An oak" };
+    const moved = {
+      ...weeklyEvent,
+      id: "x1",
+      start_time: "2026-11-09T00:30:00Z",
+      recurrence_frequency: null,
+      series_id: "e1",
+      series_occurrence_date: "2026-11-08T14:30:00Z",
+    };
+    reads.events = { data: [{ ...weeklyEvent, ...photo }, moved, oneTimeEvent], error: null };
+    const images = propsOf<{ src: string; alt: string; className: string }>(await render(), "img").filter((i) => i.src.startsWith("signed:"));
+    expect(images.map(({ src, alt }) => ({ src, alt }))).toEqual([{ src: "signed:1", alt: "An oak" }]);
+    expect(images[0].className).toContain("h-12");
   });
 });

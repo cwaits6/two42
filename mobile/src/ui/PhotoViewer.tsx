@@ -34,8 +34,8 @@ import {
 export type ViewerPhoto = {
   /** The stored value from the row; the viewer signs it the way every other photo is signed. */
   stored: string;
-  /** What the photo shows, read by VoiceOver, e.g. "Photo of Henry Mockingham". */
-  label: string;
+  /** What the photo shows, read by VoiceOver, e.g. "Photo of Henry Mockingham". VoiceOver skips a photo without one. */
+  label?: string | null;
 };
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -142,9 +142,11 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
                 recyclingKey={photo.stored}
                 contentFit="contain"
                 onLoad={(e) => natural.set({ width: e.source.width, height: e.source.height })}
-                accessible
+                accessible={!!photo.label}
+                accessibilityElementsHidden={!photo.label}
+                importantForAccessibility={photo.label ? "yes" : "no-hide-descendants"}
                 accessibilityRole="image"
-                accessibilityLabel={photo.label}
+                accessibilityLabel={photo.label ?? undefined}
                 style={StyleSheet.absoluteFill}
               />
             ) : (

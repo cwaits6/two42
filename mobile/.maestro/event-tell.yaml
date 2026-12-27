@@ -35,8 +35,16 @@ appId: app.two42.mobile
 - tapOn: "Edit event"
 - extendedWaitUntil:
     visible:
-      id: "event-location"
+      id: "event-title"
     timeout: 30000
+# The cover photo's field comes before the location.
+- scrollUntilVisible:
+    element:
+      id: "event-location"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "event-location"
 - eraseText: 60

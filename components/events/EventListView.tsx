@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
 import { CalendarToolbar } from "@/components/events/CalendarToolbar";
+import { CoverThumb } from "@/components/events/CoverThumb";
 import { EveryDateControl } from "@/components/events/EveryDateControl";
 import { RsvpControl } from "@/components/events/RsvpControl";
 import { EmptyState } from "@/components/states/EmptyState";
@@ -15,6 +16,8 @@ import { groupTextColor } from "@/lib/groups/settings";
 import { formatEventDate, formatEventRange, formatInZone } from "@/lib/time/zone";
 import { notesWithMeeting, type MeetingDetails } from "@/lib/meetings";
 import type { CalendarGroup } from "@/components/events/EventsPageClient";
+import { eventRootId } from "@/lib/events/coHosts";
+import type { CoversById } from "@/lib/events/coverPhotoReads";
 import { everyDateStatuses } from "@/lib/events/everyDate";
 import { CANCELLED_LABEL } from "@/lib/events/cancelled";
 import { isCancelledOccurrence } from "@/lib/events/cancelledNotices";
@@ -37,6 +40,8 @@ interface EventListViewProps {
   everyDateRead: EveryDateRead;
   /** The spots and waiting positions of every date the list can show. */
   spotsRead: SpotsRead;
+  /** The events' cover photos, by event id. */
+  covers?: CoversById;
   /** When the page was read, which decides whether replies have closed. */
   readAt: string;
   userId: string;
@@ -56,6 +61,7 @@ export function EventListView({
   formEventIds,
   everyDateRead,
   spotsRead,
+  covers = {},
   readAt,
   userId,
   createHref,
@@ -129,6 +135,17 @@ export function EventListView({
           const rows = key && everyOwn && series.spot_limit == null ? [...replies, everyDateRow(key.eventId, userId, everyOwn)] : replies;
           const reply = key && { key, row: replyFor(rows, key, userId) };
 
+          const cover = covers[eventRootId(event)];
+          const dateTile = (
+            <div
+              className="shrink-0 flex h-16 w-16 flex-col items-center justify-center rounded-2xl shadow-sm"
+              style={{ background: color, color: textColor }}
+            >
+              <span className="text-base font-bold tracking-widest leading-none">{month}</span>
+              <span className="text-2xl font-bold font-display leading-tight">{dayNum}</span>
+            </div>
+          );
+
           return (
             <div
               key={`${event.id}-${event.start_time}`}
@@ -140,13 +157,14 @@ export function EventListView({
               />
 
               <div className="flex flex-col gap-4 md:flex-row md:items-start">
-                <div
-                  className="shrink-0 flex h-16 w-16 flex-col items-center justify-center rounded-2xl shadow-sm"
-                  style={{ background: color, color: textColor }}
-                >
-                  <span className="text-base font-bold tracking-widest leading-none">{month}</span>
-                  <span className="text-2xl font-bold font-display leading-tight">{dayNum}</span>
-                </div>
+                {cover ? (
+                  <div className="flex shrink-0 gap-3">
+                    {dateTile}
+                    <CoverThumb cover={cover} className="h-16" />
+                  </div>
+                ) : (
+                  dateTile
+                )}
 
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">

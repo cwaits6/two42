@@ -12,6 +12,8 @@ import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE, type CoHost } 
 import type { EventQuestion } from "@/shared/questions";
 import { CANCELLED_EDIT } from "@/shared/cancelled";
 
+import { cropToJpeg, pickPhoto } from "@/screens/pickPhoto";
+
 import { EventFormScreen } from "./EventForm";
 import { editHref, EventManage } from "./EventManage";
 
@@ -44,6 +46,7 @@ jest.mock("expo-router", () => {
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+jest.mock("@/screens/pickPhoto", () => ({ pickPhoto: jest.fn(), cropToJpeg: jest.fn() }));
 jest.mock("@expo/ui/community/datetime-picker", () => {
   const { View } = jest.requireActual("react-native");
   return { __esModule: true, default: (props: object) => <View {...props} /> };
@@ -76,6 +79,9 @@ jest.mock("@/services", () => ({
     eventGettingThere: jest.fn(),
     eventContactChoices: jest.fn(),
     saveGettingThere: jest.fn(),
+    saveCoverPhoto: jest.fn(),
+    describeCoverPhoto: jest.fn(),
+    removeCoverPhoto: jest.fn(),
   },
 }));
 
@@ -123,6 +129,8 @@ const series = {
 } as EditableEvent;
 const oneOff = { ...series, id: "e1", recurrence_frequency: null, recurrence_end_mode: null, recurrence_count: null } as EditableEvent;
 const occurrence = "2027-03-18T01:00:00.000Z";
+
+const jpeg = new ArrayBuffer(4);
 
 const host = (i: number): CoHost => ({
   id: `p${i}`,
@@ -195,6 +203,11 @@ beforeEach(() => {
   jest.mocked(backend.eventContactChoices).mockResolvedValue([]);
   jest.mocked(backend.saveGettingThere).mockResolvedValue({ ok: true });
   jest.mocked(backend.actAndTell).mockResolvedValue({ ok: true, missed: false });
+  jest.mocked(backend.saveCoverPhoto).mockResolvedValue({ ok: true });
+  jest.mocked(backend.describeCoverPhoto).mockResolvedValue({ ok: true });
+  jest.mocked(backend.removeCoverPhoto).mockResolvedValue({ ok: true });
+  jest.mocked(pickPhoto).mockResolvedValue({ uri: "file:///p.jpg", width: 1600, height: 900 });
+  jest.mocked(cropToJpeg).mockResolvedValue({ uri: "file:///c.jpg", jpeg });
   jest.mocked(backend.suggestLocations).mockResolvedValue([]);
   jest.mocked(backend.locationAddress).mockResolvedValue(null);
 });
@@ -456,7 +469,7 @@ describe("Edit event", () => {
     await fireEvent.changeText(screen.getByLabelText("Meeting link"), "https://example.zoom.us/j/1");
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toBe(
-      "You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date. Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
+      "You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date. Changes to the cover photo, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
     );
   });
 
@@ -466,7 +479,7 @@ describe("Edit event", () => {
     await fireEvent(screen.getByLabelText("Ask for head counts"), "valueChange", true);
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[0][0].message).toMatch(
-      / Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
+      / Changes to the cover photo, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
     );
     expect(jest.mocked(backend.saveEventDate).mock.calls[0][3]).not.toHaveProperty("ask_head_counts");
     expect(backend.saveEvent).not.toHaveBeenCalled();
@@ -1305,7 +1318,7 @@ describe("Tell the group", () => {
 
 describe("Show me as a host", () => {
   const NEW_LINE =
-    " Changes to who can see who’s coming, whether you show as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.";
+    " Changes to the cover photo, who can see who’s coming, whether you show as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.";
   const mine = { ...series, created_by: "u1", show_maker_as_host: true } as EditableEvent;
   const field = () => screen.queryByTestId("event-show-as-host");
 
@@ -1429,7 +1442,7 @@ describe("Show me as a host", () => {
     await fireEvent.changeText(screen.getByLabelText("Meeting link"), "https://example.zoom.us/j/1");
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(sheet.mock.calls[1][0].message).toMatch(
-      / Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
+      / Changes to the cover photo, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date\.$/,
     );
   });
 });
@@ -1771,5 +1784,179 @@ describe("Getting there on the form", () => {
     await fireEvent.changeText(screen.getByTestId("event-parking"), "Street");
     await fireEvent.press(screen.getByLabelText("Save"));
     expect(backend.saveGettingThere).toHaveBeenCalledWith(viewer, "g1", "e1", { parking: "Street" });
+  });
+});
+
+describe("Cover photo", () => {
+  const UPLOAD_FAILED = "Couldn’t upload the photo. Try again.";
+  const withPhoto = { ...oneOff, cover_photo_url: "stored", cover_photo_shape: "card", cover_photo_description: "An invitation" } as EditableEvent;
+  const order = () =>
+    (["describeCoverPhoto", "saveEvent", "actAndTell", "addEvent", "saveCoverPhoto", "removeCoverPhoto"] as const)
+      .flatMap((name) => jest.mocked(backend[name] as jest.Mock).mock.invocationCallOrder.map((at) => ({ name, at })))
+      .sort((a, b) => a.at - b.at)
+      .map(({ name }) => name);
+  const press = async (name: string) => {
+    await fireEvent.press(screen.getByLabelText(name));
+    await act(async () => {});
+  };
+  async function choosePhoto(button: string) {
+    await press(button);
+    await press("Save photo");
+  }
+
+  it("is uploaded once the event is added, under the new event's id", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await choosePhoto("Add cover photo");
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), " A table ");
+    await press("Save");
+    expect(order()).toEqual(["addEvent", "saveCoverPhoto"]);
+    const id = jest.mocked(backend.addEvent).mock.calls[0][2].id;
+    expect(backend.saveCoverPhoto).toHaveBeenCalledWith(viewer, "g1", id, { jpeg, shape: "wide" }, "A table");
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("leaves the event added when the upload fails, and says so before it closes", async () => {
+    jest.mocked(backend.saveCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't upload the photo. Try again." });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await choosePhoto("Add cover photo");
+    await press("Save");
+    expect(alert.mock.calls[0][0]).toBe(UPLOAD_FAILED);
+    expect(mockBack).not.toHaveBeenCalled();
+    await act(async () => alert.mock.calls[0][2]?.[0].onPress?.());
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(backend.addEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("uploads nothing when the event isn't added", async () => {
+    jest.mocked(backend.addEvent).mockResolvedValue({ ok: false, message: "Couldn't add the event. Try again." });
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await choosePhoto("Add cover photo");
+    await press("Save");
+    expect(backend.saveCoverPhoto).not.toHaveBeenCalled();
+  });
+
+  it("is changed after the event is saved, keeping its words", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(withPhoto);
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await choosePhoto("Change cover photo");
+    await press("Save");
+    expect(order()).toEqual(["saveEvent", "saveCoverPhoto"]);
+    expect(backend.saveCoverPhoto).toHaveBeenCalledWith(viewer, "g1", "e1", { jpeg, shape: "wide" }, "An invitation");
+    expect(jest.mocked(backend.saveEvent).mock.calls[0][3]).not.toHaveProperty("cover_photo_url");
+  });
+
+  it("is removed after the event is saved, and a failure says so", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(withPhoto);
+    jest.mocked(backend.removeCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't remove the photo. Try again." });
+    const alert = answerAlert("OK");
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await press("Remove cover photo");
+    await press("Save");
+    expect(order()).toEqual(["saveEvent", "removeCoverPhoto"]);
+    expect(alert.mock.calls[0][0]).toBe("Couldn’t remove the photo. Try again.");
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves changed words alone before the event, and nothing else when that fails", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(withPhoto);
+    jest.mocked(backend.describeCoverPhoto).mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), "A card with flowers");
+    await press("Save");
+    expect(order()).toEqual(["describeCoverPhoto"]);
+    expect(screen.getByText("Couldn't save the event. Try again.")).toBeTruthy();
+    // It may have landed, so changing the words back still sends them.
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), "An invitation");
+    await press("Save");
+    expect(jest.mocked(backend.describeCoverPhoto).mock.calls[1].slice(1)).toEqual(["g1", "e1", "stored", "An invitation"]);
+    expect(order()).toEqual(["describeCoverPhoto", "describeCoverPhoto", "saveEvent"]);
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("shows another host's photo once its words couldn't be saved over it", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValueOnce(withPhoto);
+    jest.mocked(backend.describeCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't save the event. Try again." });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...withPhoto, cover_photo_url: "theirs", cover_photo_description: "Theirs" });
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), "Mine");
+    await press("Save");
+    expect(screen.getByLabelText("Photo description").props.value).toBe("Theirs");
+    await press("Save");
+    expect(backend.describeCoverPhoto).toHaveBeenCalledTimes(1);
+    expect(backend.saveEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["changed", { cover_photo_url: "theirs", cover_photo_description: "Theirs" }, "Theirs"],
+    ["removed", { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null }, undefined],
+    ["left alone", {}, "Mine"],
+  ])("closes the question about people only when another host has changed the photo (%s)", async (_name, theirs, words) => {
+    const shown = { ...withPhoto, start_time: "2099-03-04T01:00:00.000Z", end_time: null } as EditableEvent;
+    jest.mocked(backend.eventForEdit).mockResolvedValueOnce(shown);
+    jest.mocked(backend.describeCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't save the event. Try again." });
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...shown, ...theirs } as EditableEvent);
+    await fireEvent.changeText(screen.getByTestId("event-location"), "Library");
+    await fireEvent.changeText(screen.getByLabelText("Photo description"), "Mine");
+    await press("Save");
+    const dismissed = onDismissed();
+    await pressSheet("tell-confirm");
+    expect(backend.actAndTell).not.toHaveBeenCalled();
+    if (words === "Mine") {
+      expect(screen.getByTestId("tell-failure")).toBeTruthy();
+      return;
+    }
+    expect(screen.queryByTestId("tell-sheet")).toBeNull();
+    await dismissSheet(dismissed);
+    expect(screen.getByTestId("event-save-failure")).toBeTruthy();
+    expect(screen.queryByLabelText("Photo description")?.props.value).toBe(words);
+  });
+
+  it("follows a save that tells people, and one alert says both when neither fully worked", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...withPhoto, start_time: "2099-03-04T01:00:00.000Z", end_time: null });
+    jest.mocked(backend.actAndTell).mockResolvedValue({ ok: true, missed: true });
+    jest.mocked(backend.saveCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't upload the photo. Try again." });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await fireEvent.changeText(screen.getByTestId("event-location"), "Library");
+    await choosePhoto("Change cover photo");
+    await press("Save");
+    const dismissed = onDismissed();
+    await pressSheet("tell-confirm");
+    await dismissSheet(dismissed);
+    expect(order()).toEqual(["actAndTell", "saveCoverPhoto"]);
+    expect(alert.mock.calls[0][0]).toContain(UPLOAD_FAILED);
+    expect(alert.mock.calls[0][0]).not.toBe(UPLOAD_FAILED);
+  });
+
+  it("isn't saved with This date only, which says so", async () => {
+    const sheet = chooseFromSheet("This date only");
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...withPhoto, ...{ recurrence_frequency: "weekly", id: "s1" } } as EditableEvent);
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await press("Remove cover photo");
+    await press("Save");
+    expect(sheet.mock.calls[0][0].message).toContain("Changes to the cover photo,");
+    expect(backend.saveEventDate).toHaveBeenCalled();
+    expect(backend.removeCoverPhoto).not.toHaveBeenCalled();
+  });
+
+  it("isn't offered for a date saved on its own", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue({ ...oneOff, series_id: "s1", series_occurrence_date: occurrence } as EditableEvent);
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    expect(screen.queryByLabelText("Add cover photo")).toBeNull();
+  });
+
+  it("asks before Cancel throws a removal away", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(withPhoto);
+    const alert = answerAlert("Keep editing");
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    await press("Remove cover photo");
+    await press("Cancel");
+    expect(alert).toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });

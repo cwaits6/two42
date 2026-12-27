@@ -50,11 +50,9 @@ appId: app.two42.mobile
 - tapOn:
     id: "tell-confirm"
 - extendedWaitUntil:
-    visible: "This event is cancelled."
+    visible: "Event cancelled."
     timeout: 30000
 - assertVisible: "Cancelled"
-- assertVisible: "Restore event"
-- assertNotVisible: "Are you going."
 - takeScreenshot: ${SHOT}-3-event-cancelled
 - tapOn: "Event actions"
 - extendedWaitUntil:
@@ -64,11 +62,25 @@ appId: app.two42.mobile
 - assertNotVisible: "Cancel event"
 - takeScreenshot: ${SHOT}-4-menu-cancelled
 # A tap outside the menu closes it, and also reaches what is under it: here, the event's date.
+# The cover photo above the date would open larger.
 - tapOn:
-    point: "20%,26%"
+    point: "20%,51%"
 - extendedWaitUntil:
     notVisible: "Delete event"
     timeout: 10000
+# The cover photo pushes the card with the buttons down the page.
+- scrollUntilVisible:
+    element: "Restore event"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+# The scroll can stop with the card under the header.
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 60%"
+- assertVisible: "This event is cancelled."
+- assertNotVisible: "Are you going."
 - runFlow:
     file: open-tab.yaml
     env:
@@ -122,8 +134,7 @@ appId: app.two42.mobile
 - tapOn:
     id: "cancelled-event-Canoe Trip"
 - extendedWaitUntil:
-    visible:
-      id: "event-restore"
+    visible: "Event actions"
     timeout: 30000
 - scrollUntilVisible:
     element:
@@ -132,6 +143,10 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
+# The scroll can stop with the button under the header, where a tap misses it.
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 60%"
 - assertVisible: "Remove from my calendar"
 - tapOn:
     id: "event-restore"
@@ -145,11 +160,11 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-8-restore-question
 - tapOn:
     id: "tell-confirm"
-# The line that says so is under the date, above the buttons.
 - extendedWaitUntil:
-    visible:
-      id: "event-reply-yes"
+    notVisible:
+      id: "tell-sheet"
     timeout: 30000
+# The line that says so is under the date, above the buttons.
 - scrollUntilVisible:
     element: "Event restored."
     direction: UP
@@ -198,8 +213,15 @@ appId: app.two42.mobile
 - tapOn:
     id: "tell-confirm"
 - extendedWaitUntil:
-    visible: "Date cancelled."
+    notVisible:
+      id: "tell-sheet"
     timeout: 30000
+# Sunday Class's tall cover photo leaves this line at the bottom of the screen.
+- scrollUntilVisible:
+    element: "Date cancelled."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 # Clear of the tab bar, which would take the tap.
 - scrollUntilVisible:
     element:
@@ -208,6 +230,10 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
+# The scroll can stop with the button under the header, where a tap misses it.
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 60%"
 - assertVisible: "This date is cancelled."
 - assertVisible: "Restore this date"
 - takeScreenshot: ${SHOT}-11-date-cancelled

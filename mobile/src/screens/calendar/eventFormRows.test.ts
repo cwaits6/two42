@@ -55,6 +55,9 @@ const series: EditableEvent = {
   chat_enabled: false,
   spot_limit: null,
   reply_by: null,
+  cover_photo_url: null,
+  cover_photo_shape: null,
+  cover_photo_description: null,
   ...NO_HEAD_COUNT_SETTINGS,
   calendar_meeting_details: null,
   calendar_event_notes: null,
@@ -390,21 +393,21 @@ describe("Edit event", () => {
   it("says when This date only would leave changes behind", () => {
     const loaded = loadedTimes(series, occurrence, ZONE);
     const initial = editEventValues(series, loaded, null, ZONE);
-    expect(everyDateOnlyChanges(series, { ...initial, title: "Other" }, initial, false)).toBe(false);
-    expect(everyDateOnlyChanges(series, { ...initial, start: "2027-03-18T18:00", end: "2027-03-18T19:00" }, initial, false)).toBe(false);
-    expect(everyDateOnlyChanges(series, { ...initial, showAttendees: false }, initial, false)).toBe(true);
-    expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false)).toBe(true);
-    expect(everyDateOnlyChanges(series, initial, initial, true)).toBe(true);
-    expect(everyDateOnlyChanges(series, { ...initial, headCounts: { ...initial.headCounts, ask_head_counts: true } }, initial, false)).toBe(true);
-    expect(everyDateOnlyChanges(series, { ...initial, showAsHost: false }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, title: "Other" }, initial, false, false)).toBe(false);
+    expect(everyDateOnlyChanges(series, { ...initial, start: "2027-03-18T18:00", end: "2027-03-18T19:00" }, initial, false, false)).toBe(false);
+    expect(everyDateOnlyChanges(series, { ...initial, showAttendees: false }, initial, false, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, initial, initial, true, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, headCounts: { ...initial.headCounts, ask_head_counts: true } }, initial, false, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, showAsHost: false }, initial, false, false)).toBe(true);
   });
 
   it("names whether you show as a host only to the person who has the switch", () => {
     expect(everyDateOnlyLine(false)).toBe(
-      "Changes to who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
+      "Changes to the cover photo, who can see who’s coming, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
     );
     expect(everyDateOnlyLine(true)).toBe(
-      "Changes to who can see who’s coming, whether you show as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
+      "Changes to the cover photo, who can see who’s coming, whether you show as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.",
     );
   });
 });
@@ -483,9 +486,9 @@ describe("questions and food needs", () => {
     const loaded = loadedTimes(series, null, ZONE);
     const initial = editEventValues({ ...series, ask_food_needs: true }, loaded, null, ZONE, [question]);
     expect([initial.foodNeeds, initial.questions]).toEqual([true, [question]]);
-    expect(everyDateOnlyChanges(series, initial, initial, false)).toBe(false);
-    expect(everyDateOnlyChanges(series, { ...initial, foodNeeds: false }, initial, false)).toBe(true);
-    expect(everyDateOnlyChanges(series, { ...initial, questions: [{ ...question, prompt: "Bring" }] }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, initial, initial, false, false)).toBe(false);
+    expect(everyDateOnlyChanges(series, { ...initial, foodNeeds: false }, initial, false, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, questions: [{ ...question, prompt: "Bring" }] }, initial, false, false)).toBe(true);
   });
 });
 
@@ -532,7 +535,7 @@ describe("a spot limit and a reply-by date", () => {
     expect(eventUpdate(oneOff, values, loaded, ZONE, false)).toMatchObject({ spot_limit: 8, reply_by: oneOff.reply_by });
     const oneDate = dateOnlyUpdate(series, "2027-03-18T01:00:00.000Z", values, ZONE);
     for (const column of ["spot_limit", "reply_by"]) expect(oneDate).not.toHaveProperty(column);
-    expect(everyDateOnlyChanges(series, { ...values, spots: { ...values.spots, limit: "9" } }, values, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...values, spots: { ...values.spots, limit: "9" } }, values, false, false)).toBe(true);
   });
 
   it("suggest a reply-by date before the start", () => {

@@ -20,6 +20,7 @@ import { hiddenDirectoryRow, type HiddenPerson } from "@/lib/people/hiddenPeople
 import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import { expandUpcomingEvents } from "@/lib/recurrence";
 import { dateState, type Removal } from "@/lib/events/cancelled";
+import { eventRootId } from "@/lib/events/coHosts";
 import { cancelledNotices } from "@/lib/events/cancelledNotices";
 import { opensForm, withGoingPicked } from "@/lib/events/questions";
 import { isWaiting, replyFor, replyKey } from "@/lib/events/replies";
@@ -157,6 +158,8 @@ export type WeekRow = {
   place: string | null;
   serving: boolean;
   href: string;
+  /** The event whose cover photo the row shows; null on a serving date with no event. */
+  coverId: string | null;
   /** Set when the event asks for a reply here. */
   reply: {
     eventId: string;
@@ -479,6 +482,7 @@ export function weekRows(
         place: quiet ? null : o.location,
         serving: myDates.has(day) && earliestListed.get(day) === o,
         href: occurrenceHref(groupId, o),
+        coverId: eventRootId(o),
         reply:
           !quiet && o.is_rsvp_enabled ? dateReply(o, anchors, rsvps, formEventIds, spotsRead, ctx) : null,
       },
@@ -501,6 +505,7 @@ export function weekRows(
         place: null,
         serving: true,
         href: groupPath(groupId, `/serving/${s.team_id}`),
+        coverId: null,
         reply: null,
       },
     });

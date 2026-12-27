@@ -14,6 +14,7 @@ let cancelled: CancelledEventRow[] = [];
 let mockGroups: GroupMembership[] = [];
 let mockAll = false;
 
+jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: () => null, usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useIsFocused: () => true,

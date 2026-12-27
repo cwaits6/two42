@@ -518,7 +518,7 @@ export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id"
   !!event.recurrence_frequency && !event.series_id;
 
 /**
- * What changes for this date only would leave behind: who sees who's coming, whether the maker shows
+ * What changes for this date only would leave behind: the cover photo, who sees who's coming, whether the maker shows
  * as a host, online meeting, reminder, calendar subscriptions, head counts, spot limit, questions and
  * food needs are saved only for every date.
  */
@@ -527,8 +527,10 @@ export function everyDateOnlyChanges(
   values: EventFormValues,
   initial: EventFormValues,
   sharingTouched: boolean,
+  coverChanged: boolean,
 ): boolean {
   return (
+    coverChanged ||
     values.meetingUrl !== (event.meeting_url ?? "") ||
     values.meetingId !== (event.meeting_id ?? "") ||
     values.passcode !== (event.meeting_passcode ?? "") ||
@@ -547,4 +549,4 @@ export function everyDateOnlyChanges(
 
 /** What the "Repeating event" choice says is left behind; `hasSwitch` is the person who made the event. */
 export const everyDateOnlyLine = (hasSwitch: boolean) =>
-  `Changes to who can see who’s coming, ${hasSwitch ? "whether you show as a host, " : ""}online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.`;
+  `Changes to the cover photo, who can see who’s coming, ${hasSwitch ? "whether you show as a host, " : ""}online meeting, reminder, calendar subscriptions, head counts, spot limit, questions or food needs are saved only for every date.`;

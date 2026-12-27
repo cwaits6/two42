@@ -72,6 +72,10 @@ export interface Event {
   spot_limit: number | null;
   /** When replies close; null for none, and on a repeating event. */
   reply_by: string | null;
+  /** The cover photo, all three null without one. A date edited on its own holds its series' once it is read. */
+  cover_photo_url: string | null;
+  cover_photo_shape: string | null;
+  cover_photo_description: string | null;
 }
 
 export interface Rsvp {

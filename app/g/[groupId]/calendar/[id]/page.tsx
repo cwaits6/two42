@@ -4,11 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { mintSignedUrls } from "@/lib/storage/read";
 import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
 import { EventAnswer, type EveryDateProps } from "@/components/events/EventAnswer";
+import { CoverPhoto } from "@/components/events/CoverPhoto";
 import { EventMap } from "@/components/events/EventMap";
 import { SubscribeToEventButton } from "@/components/events/SubscribeToEventButton";
 import { AttendeeStrip } from "./_components/AttendeeStrip";
 import { CancelledEvent } from "./_components/CancelledEvent";
 import { NotesAndAnswers } from "./_components/NotesAndAnswers";
+import { cn } from "@/lib/utils";
 import { eventAreas } from "./eventAreas";
 import { AnswerNotices } from "./_components/AnswerNotices";
 import { GettingThere } from "./_components/GettingThere";
@@ -41,6 +43,7 @@ import {
 } from "@/lib/events/answerDetails";
 import { CANCELLED_LABEL, dateState, isCancelledDate, isRemoved } from "@/lib/events/cancelled";
 import { getCancelledEvents, getRemovals } from "@/lib/events/cancelledEvents";
+import { COVER_COLUMNS, getCovers, type CoverRow } from "@/lib/events/coverPhotoReads";
 import { nextComingDate } from "@/lib/events/comingDates";
 import { everyDateStatuses } from "@/lib/events/everyDate";
 import { getEveryDateSaved } from "@/lib/events/everyDateReads";
@@ -361,6 +364,9 @@ export default async function EventDetailPage({
   const canManage = access !== "failed" && access.canManage;
   const answerNotices = canManage && user ? await getAnswerNotices(event, user.id, timeZone) : null;
 
+  // A date saved on its own shows its event's photo.
+  let coverSource: CoverRow = event;
+
   // The meeting, whether the group sees who's coming and what a Going answer is
   // asked for live on the series; a moved date's own row holds none of them.
   let meetingSource: MeetingFields = event;
@@ -375,12 +381,13 @@ export default async function EventDetailPage({
     const { data: series, error: seriesError } = await supabase
       .from("events")
       .select(
-        "meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency, is_rsvp_enabled"
+        `meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, show_attendee_list, ask_head_counts, allow_others, others_limit, ask_childcare, ask_food_needs, spot_limit, reply_by, recurrence_frequency, is_rsvp_enabled, ${COVER_COLUMNS}`
       )
       .eq("id", event.series_id)
       .eq("group_id", group.id)
       .maybeSingle();
     if (series) {
+      coverSource = { ...series, id: event.series_id, series_id: null };
       meetingSource = series;
       settings = series;
       spotSettings = { ...series, id: event.series_id, is_rsvp_enabled: event.is_rsvp_enabled };
@@ -799,6 +806,11 @@ export default async function EventDetailPage({
     />
   );
 
+  // With the series' row unread there is nothing to show, and that is logged above.
+  const covers = coverSource.series_id ? {} : await getCovers([coverSource], [group.id]);
+  const cover = covers[coverSource.id];
+  const isCard = cover?.shape === "card";
+
   const hostedBy = hosts ? orderedHosts(hosts) : [];
   const hasSide = inChat || !hosts || hostedBy.length > 0 || !!answerNotices;
   const hasReplies =
@@ -807,6 +819,7 @@ export default async function EventDetailPage({
   const hasItems = items === "failed" || showsList(items);
   const hasWide = hasReplies || hasMessages || hasItems;
   const layout = eventAreas({
+    photo: !!cover && !isCard,
     about: !!event.description,
     map: !!event.location,
     there: hasThere,
@@ -830,6 +843,33 @@ export default async function EventDetailPage({
       {sendMessage}
       <AttendeeListActions key={`${event.id}:${key.date}`} groupId={group.id} eventId={event.id} date={key.date} />
     </div>
+  );
+
+  const details = (
+    <>
+      {upcomingLabel && (
+        <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-brand-bg-light px-3 py-1.5">
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-accent" />
+          <span className="font-sans text-base font-bold text-brand-accent-text">
+            {diffDays <= 1 ? upcomingLabel : `This week · ${upcomingLabel.toLowerCase()}`}
+          </span>
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-6 border-t border-b border-border py-5 sm:grid-cols-2 md:grid-cols-1",
+          // Beside a Card photo there is room for one column.
+          !isCard && "@3xl:grid-cols-2",
+          event.location && (isCard ? "max-md:@xl:grid-cols-3" : "max-md:@xl:grid-cols-3 @4xl:grid-cols-3"),
+        )}
+      >
+        <MetaCell label="Date" value={shortDate} sub={shortYear} />
+        <MetaCell label="Time" value={startLabel} sub={endLabel ? `Until ${endLabel}` : null} />
+        {event.location && <MetaCell label="Where" value={event.location} sub={null} />}
+      </div>
+      <HostNotes notes={hostNotes} timeZone={timeZone} />
+    </>
   );
 
   return (
@@ -866,27 +906,18 @@ export default async function EventDetailPage({
           style={layout}
           className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 md:gap-6 md:[grid-template-areas:var(--areas-two)] md:[grid-template-rows:var(--rows)] @3xl:grid-cols-[minmax(0,1fr)_6rem_15rem] @3xl:gap-8 @3xl:[grid-template-areas:var(--areas-three)]"
         >
-          <div className="min-w-0 md:[grid-area:details]">
-            {upcomingLabel && (
-              <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-brand-bg-light px-3 py-1.5">
-                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-accent" />
-                <span className="font-sans text-base font-bold text-brand-accent-text">
-                  {diffDays <= 1 ? upcomingLabel : `This week · ${upcomingLabel.toLowerCase()}`}
-                </span>
-              </div>
-            )}
+          {cover && !isCard && (
+            <CoverPhoto cover={cover} title={event.title} className="min-w-0 md:[grid-area:photo]" />
+          )}
 
-            <div
-              className={`grid grid-cols-1 gap-6 border-t border-b border-border py-5 sm:grid-cols-2 md:grid-cols-1 @3xl:grid-cols-2 ${
-                event.location ? "max-md:@xl:grid-cols-3 @4xl:grid-cols-3" : ""
-              }`}
-            >
-              <MetaCell label="Date" value={shortDate} sub={shortYear} />
-              <MetaCell label="Time" value={startLabel} sub={endLabel ? `Until ${endLabel}` : null} />
-              {event.location && <MetaCell label="Where" value={event.location} sub={null} />}
+          {cover && isCard ? (
+            <div className="flex min-w-0 flex-col gap-5 md:[grid-area:details] @3xl:flex-row @3xl:items-start @3xl:gap-8">
+              <CoverPhoto cover={cover} title={event.title} className="shrink-0 @3xl:w-56" />
+              <div className="min-w-0 flex-1">{details}</div>
             </div>
-            <HostNotes notes={hostNotes} timeZone={timeZone} />
-          </div>
+          ) : (
+            <div className="min-w-0 md:[grid-area:details]">{details}</div>
+          )}
 
           {event.description && (
             <div className="mt-4 min-w-0 md:mt-0 md:[grid-area:about]">

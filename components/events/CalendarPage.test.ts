@@ -49,6 +49,7 @@ vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_
 vi.mock("@/lib/groups/server", () => ({ requireActiveGroup: async () => group, getGroupMemberships: async () => [group] }));
 vi.mock("@/components/events/EventCalendarView", () => ({ EventCalendarView: () => null }));
 vi.mock("@/components/events/EventWeekView", () => ({ EventWeekView: () => null }));
+vi.mock("@/lib/storage/read", () => ({ mintSignedUrls: async (urls: string[]) => urls.map((url) => `signed:${url}`) }));
 // A phone opens the calendar in List.
 vi.mock("@/components/events/useIsPhone", () => ({ useIsPhone: () => true }));
 
@@ -72,7 +73,7 @@ const potluck = {
 };
 
 let root: Root | null = null;
-async function show(): Promise<{ text: string; off: (string | undefined)[] }> {
+async function show(): Promise<{ text: string; off: (string | undefined)[]; photos: string[][] }> {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -80,6 +81,11 @@ async function show(): Promise<{ text: string; off: (string | undefined)[] }> {
   await act(async () => root!.render(page));
   return {
     text: container.textContent ?? "",
+    photos: Array.from(container.querySelectorAll<HTMLImageElement>('img[src^="signed:"]')).map((img) => [
+      img.closest("div.relative")?.querySelector("a")?.textContent ?? "",
+      img.getAttribute("src")!,
+      img.alt,
+    ]),
     off: Array.from(container.querySelectorAll<HTMLButtonElement>('[role="group"] button'))
       .filter((b) => b.disabled)
       .map((b) => b.textContent?.trim()),
@@ -131,6 +137,28 @@ describe("CalendarPage", () => {
         `and(recurrence_frequency.not.is.null,start_time.lte.${ahead},or(recurrence_until.is.null,recurrence_until.gte.${ago})),` +
         `series_occurrence_date.gte.${ago}`,
     ]);
+  });
+
+  it("shows a repeating event's cover photo on its dates and on one saved on its own, however long ago it began", async () => {
+    const weekly = {
+      ...potluck,
+      start_time: "2026-10-03T22:30:00Z",
+      recurrence_frequency: "weekly",
+      recurrence_interval: 1,
+      recurrence_end_mode: "count",
+      recurrence_count: 7,
+      cover_photo_url: "table",
+      cover_photo_shape: "wide",
+      cover_photo_description: "A long table",
+    };
+    const none = { cover_photo_url: null, cover_photo_shape: null, cover_photo_description: null };
+    const moved = { ...potluck, ...none, id: "x1", title: "Moved potluck", series_id: "e1", series_occurrence_date: `${DAY}T22:30:00Z`, start_time: "2026-11-08T22:30:00Z" };
+    reads.events = [weekly];
+    const photo = (title: string) => [title, "signed:table", "A long table"];
+    expect((await show()).photos).toEqual([photo("Fall potluck"), photo("Fall potluck")]);
+    await act(async () => root?.unmount());
+    reads.events = [weekly, moved];
+    expect((await show()).photos).toEqual([photo("Moved potluck"), photo("Fall potluck")]);
   });
 
   it("offers every date on a repeating event, with what the household said for it", async () => {

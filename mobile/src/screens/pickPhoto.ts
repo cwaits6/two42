@@ -1,7 +1,10 @@
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 
+import { DEMO_MODE } from "@/config";
+import { demoMessagePhoto } from "@/demo/photos";
 import { AVATAR_EDGE } from "@/shared/avatarCrop";
+import type { Frame, SourceArea } from "@/shared/photoCrop";
 
 /** The bytes of base64 text. */
 export function base64Bytes(base64: string): ArrayBuffer {
@@ -33,4 +36,55 @@ export async function pickSquareJpeg(): Promise<ArrayBuffer | null> {
   const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.9, base64: true });
   if (!saved.base64) throw new Error("photo has no data");
   return base64Bytes(saved.base64);
+}
+
+/** A picked photo, turned the right way up. */
+export type PickedPhoto = { uri: string; width: number; height: number };
+
+/** A cropped JPEG: its file to show, and its bytes to upload. */
+export type CroppedPhoto = { uri: string; jpeg: ArrayBuffer };
+
+/** Longer edge kept of a picked photo: enough to zoom in on, without holding a camera's full size in memory. */
+const PICKED_EDGE = 4096;
+
+/**
+ * A photo the member chooses from their library, not cropped; null when they cancel. It is drawn once before its
+ * size is read, since a photo taken sideways reports the size it was stored in and not the one it shows in.
+ */
+export async function pickPhoto(): Promise<PickedPhoto | null> {
+  let uri: string | undefined;
+  if (DEMO_MODE) {
+    // The demo build's simulator runs can't drive the system picker, so it gives the bundled photo.
+    uri = demoMessagePhoto()?.uri;
+  } else {
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: "images", quality: 1, exif: false });
+    uri = picked.canceled ? undefined : picked.assets[0]?.uri;
+  }
+  if (!uri) return null;
+  const image = await ImageManipulator.manipulate(uri, { maxWidth: PICKED_EDGE, maxHeight: PICKED_EDGE }).renderAsync();
+  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.95 });
+  return { uri: saved.uri, width: saved.width, height: saved.height };
+}
+
+/** The part of a picked photo in `area`, as a JPEG of `size` and at most `maxBytes`. */
+export async function cropToJpeg(photo: PickedPhoto, area: SourceArea, size: Frame, maxBytes: number): Promise<CroppedPhoto> {
+  // Whole pixels inside the photo: a rounding error past its edge fails the crop.
+  const originX = Math.min(Math.max(0, Math.round(area.sx)), photo.width - 1);
+  const originY = Math.min(Math.max(0, Math.round(area.sy)), photo.height - 1);
+  const image = await ImageManipulator.manipulate(photo.uri)
+    .crop({
+      originX,
+      originY,
+      width: Math.max(1, Math.min(Math.round(area.width), photo.width - originX)),
+      height: Math.max(1, Math.min(Math.round(area.height), photo.height - originY)),
+    })
+    .resize(size)
+    .renderAsync();
+  for (const compress of [0.85, 0.7, 0.5, 0.3]) {
+    const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress, base64: true });
+    if (!saved.base64) throw new Error("photo has no data");
+    const jpeg = base64Bytes(saved.base64);
+    if (jpeg.byteLength <= maxBytes) return { uri: saved.uri, jpeg };
+  }
+  throw new Error("photo is too large");
 }
