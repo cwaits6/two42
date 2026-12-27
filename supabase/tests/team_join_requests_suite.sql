@@ -19,7 +19,7 @@ create function pg_temp.id(_name text) returns uuid language sql stable as $$ se
 -- ava leads; Prayer is the group's prayer team that pia leads; Keys gives a
 -- permission and kit leads it; Ushers takes no requests and uma leads it.
 -- mgr holds Manage teams. adm is a church admin in the group with no other
--- role. mem, ned, oli, quin and ruth are members on no team. pen is pending.
+-- role. mem, ned, oli, quin, ruth and tia are members on no team. pen is pending.
 -- hal is in the church, in another group. far is in org B.
 do $$
 declare
@@ -33,7 +33,7 @@ begin
   insert into public.groups (org_id, name) values (org_a, 'Group H') returning id into grp_h;
   insert into public.groups (org_id, name) values (org_b, 'Group B') returning id into grp_b;
   insert into ids values ('grp', grp), ('grp_h', grp_h), ('grp_b', grp_b);
-  foreach who in array array['lea', 'ava', 'pia', 'kit', 'uma', 'mgr', 'adm', 'mem', 'ned', 'oli', 'quin', 'ruth', 'pen', 'hal', 'far'] loop
+  foreach who in array array['lea', 'ava', 'pia', 'kit', 'uma', 'mgr', 'adm', 'mem', 'ned', 'oli', 'quin', 'ruth', 'tia', 'pen', 'hal', 'far'] loop
     _id := gen_random_uuid();
     _org := case who when 'far' then org_b else org_a end;
     _grp := case who when 'far' then grp_b when 'hal' then grp_h else grp end;
@@ -102,8 +102,10 @@ end $$;
 create function pg_temp.ask(_who text, _team text) returns text language sql as $$
   select pg_temp.run_as(_who, format('select public.team_join_request_ask(%L)', pg_temp.id(_team)));
 $$;
-create function pg_temp.cancel(_who text, _team text) returns text language sql as $$
-  select pg_temp.run_as(_who, format('select public.team_join_request_cancel(%L)', pg_temp.id(_team)));
+-- _asked is when the request on the person's screen was made: now(), for one
+-- made in this transaction.
+create function pg_temp.cancel(_who text, _team text, _asked timestamptz default now()) returns text language sql as $$
+  select pg_temp.run_as(_who, format('select public.team_join_request_cancel(%L, %L)', pg_temp.id(_team), _asked));
 $$;
 -- The waiting request of a person for a team.
 create function pg_temp.waiting(_who text, _team text) returns uuid language sql stable as $$
@@ -133,7 +135,7 @@ select ok(
   not has_function_privilege('anon', sig, 'execute') and has_function_privilege('authenticated', sig, 'execute'),
   'only a signed-in person may execute ' || sig)
 from unnest(array['public.team_requests_set(uuid, boolean)', 'public.team_join_request_ask(uuid)',
-  'public.team_join_request_cancel(uuid)', 'public.team_join_request_answer(uuid, boolean)',
+  'public.team_join_request_cancel(uuid, timestamp with time zone)', 'public.team_join_request_answer(uuid, boolean)',
   'public.serving_team_access(uuid)', 'public.serving_menu_groups()', 'public.team_join_requests_waiting(uuid)']) sig;
 select ok(
   not has_function_privilege('anon', sig, 'execute') and not has_function_privilege('authenticated', sig, 'execute')
@@ -278,7 +280,12 @@ select is(pg_temp.answer('mgr', pg_temp.id('req_ned'), false), 'declined', 'some
 select is((select count(*) from public.team_members where team_id = pg_temp.id('greeters') and profile_id = pg_temp.id('ned')),
   0::bigint, 'a declined person is not on the team');
 select is(pg_temp.owed(pg_temp.id('req_ned'), 'declined'), 'ned', 'and is owed the declined notice');
-select is(pg_temp.ask('ned', 'greeters'), '1', 'they ask again at once');
+update public.team_join_requests set created_at = now() - interval '1 day', answered_at = now() - interval '1 hour'
+  where id = pg_temp.id('req_ned');
+select is(pg_temp.read_as('ned', format('select public.team_join_request_ask(%L) = now()', pg_temp.id('greeters'))), 'true',
+  'they ask again at once, and are told when the request was made');
+select is(pg_temp.read_as('ned', format('select public.team_join_request_ask(%L) = now()', pg_temp.id('greeters'))), 'true',
+  'as they are when they ask twice');
 select isnt(pg_temp.waiting('ned', 'greeters'), pg_temp.id('req_ned'), 'which is a new request');
 select is(pg_temp.owed(pg_temp.waiting('ned', 'greeters'), 'asked'), 'ava lea mgr', 'with its own notices');
 
@@ -292,7 +299,8 @@ select is((select count(*) from public.team_join_requests where id = pg_temp.id(
 select is((select count(*) from public.team_join_notices where request_id = pg_temp.id('req_ned2')), 0::bigint,
   'with the notices it owed, so nobody is told');
 select is((select count(*) from public.team_join_requests where id = pg_temp.id('req_ned')), 1::bigint, 'the answered one before it is kept');
-select is(pg_temp.cancel('ned', 'greeters'), 'TJ005', 'cancelling when the request was already answered says so');
+select is(pg_temp.cancel('ned', 'greeters'), '1', 'cancelling it again is no error, though an older request was answered');
+select is(pg_temp.cancel('ned', 'greeters', now() - interval '1 day'), 'TJ005', 'cancelling the request that was answered says so');
 
 -- ── The setting turned off while a request waits ────────────────────────────
 select is(pg_temp.ask('ned', 'greeters'), '1', 'ned asks a third time');
@@ -389,6 +397,33 @@ select is(pg_temp.sees('lea', 'greeters'), '1', 'the leader still does');
 delete from public.team_permissions where team_id = pg_temp.id('greeters');
 select is(pg_temp.sees('ava', 'greeters'), '1', 'and the lead does again when the permission is taken away');
 
+-- Manage teams given by a team counts as much as Manage teams given to a person.
+do $$
+declare _org uuid := pg_temp.id('org_a'); _office uuid;
+begin
+  insert into public.teams (org_id, group_id, name) values (_org, pg_temp.id('grp'), 'Office') returning id into _office;
+  insert into ids values ('office', _office);
+  insert into public.team_permissions (org_id, team_id, group_id, permission) values (_org, _office, pg_temp.id('grp'), 'teams');
+  insert into public.team_members (org_id, team_id, profile_id) values (_org, _office, pg_temp.id('tia'));
+end $$;
+update public.teams set join_requests_open = true where id = pg_temp.id('prayer');
+select is(pg_temp.ask('ned', 'greeters'), '1', 'ned asks Greeters');
+select is(pg_temp.ask('ned', 'prayer'), '1', 'and the prayer team');
+select is(pg_temp.owed(pg_temp.waiting('ned', 'greeters'), 'asked'), 'ava lea mgr tia',
+  'a person whose team gives Manage teams is owed the notice too');
+select is(pg_temp.owed(pg_temp.waiting('ned', 'prayer'), 'asked'), 'lea pia', 'but not for the prayer team');
+select is(pg_temp.sees('tia', 'greeters'), '2', 'they see the requests for Greeters');
+select is(pg_temp.access('tia', 'greeters'), 'f t t f f t', 'and are told they can answer');
+select is(pg_temp.read_as('tia', format('select count(*) from public.team_join_requests_waiting(%L)', pg_temp.id('grp'))), '2',
+  'with both to answer, and none of the prayer team''s');
+select is(pg_temp.sees('tia', 'prayer'), '0', 'they see no request for the prayer team');
+select is(pg_temp.answer('tia', pg_temp.waiting('ned', 'prayer'), true), 'TJ004', 'and cannot answer for it');
+select is(pg_temp.answer('tia', pg_temp.waiting('ned', 'greeters'), false), 'declined', 'they answer for Greeters');
+select is(pg_temp.cancel('ned', 'prayer'), '1', 'ned cancels the other');
+update public.teams set join_requests_open = false where id = pg_temp.id('prayer');
+delete from public.team_permissions where team_id = pg_temp.id('office');
+select is(pg_temp.sees('tia', 'greeters'), '0', 'and see none once their team no longer gives Manage teams');
+
 -- ── What ends a request without an answer ───────────────────────────────────
 -- ruth's request waits; ned holds a declined one.
 delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('ruth');
@@ -467,12 +502,10 @@ select is(pg_temp.ask('oli', 'ushers'), 'TJ002', 'Ushers still takes none');
 select is(pg_temp.set_open('uma', 'ushers', true), '1', 'until its lead turns the setting on');
 select is(pg_temp.ask('ned', 'ushers'), '1', 'ned asks Ushers');
 select is(pg_temp.cancel('ned', 'ushers'), '1', 'and cancels before any notice goes');
-delete from public.team_join_notices where kind = 'asked';
-select is(pg_temp.claim(), 'declined:ned', 'the declined notice goes to the person who asked');
+select is(pg_temp.claim(), 'declined:ned', 'the declined notice goes to the person who asked, and nobody is told they asked');
 select is(pg_temp.claim(), '-', 'once');
 select is(pg_temp.ask('ned', 'greeters'), '1', 'ned asks again');
 select is(pg_temp.answer('lea', pg_temp.waiting('ned', 'greeters'), false), 'declined', 'and is declined again');
-delete from public.team_join_notices where kind = 'asked' or state <> 'due';
 delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('ned');
 select is(pg_temp.claim(), '-', 'a declined notice is dropped when the person left the group');
 
@@ -485,6 +518,57 @@ select is(pg_temp.claim(), 'asked:ava asked:mgr', 'a notice a day old is dropped
 update public.team_join_notices set created_at = now() - interval '36 days';
 select is(public.team_join_notices_prune(pg_temp.id('org_b')), 0, 'the sweep of another church deletes none of them');
 select is(public.team_join_notices_prune(pg_temp.id('org_a')), 2, 'the sweep deletes the church''s old notices');
+
+-- What a firing is handed, as "kind:recipient push_on can_push waited".
+create function pg_temp.handed() returns text language sql as $$
+  select coalesce(string_agg(concat_ws(' ', n ->> 'kind' || ':' || i.name, n ->> 'push_on', n ->> 'can_push', n ->> 'waited'),
+      ', ' order by n ->> 'kind', i.name), '-')
+  from jsonb_array_elements(public.team_join_notices_claim(pg_temp.id('org_a'), 50)) n
+  join ids i on i.id = (n ->> 'recipient_id')::uuid;
+$$;
+create function pg_temp.notices(_request uuid) returns bigint language sql stable as $$
+  select count(*) from public.team_join_notices where request_id = _request;
+$$;
+
+-- Push off, for a person who can answer and for the person who asked.
+select is(pg_temp.cancel('ned', 'greeters'), '1', 'ned cancels');
+select is(pg_temp.ask('ned', 'greeters'), '1', 'and asks');
+insert into ids select 'req_ned5', pg_temp.waiting('ned', 'greeters');
+update public.notification_choices set push_team_requests = false where profile_id in (pg_temp.id('lea'), pg_temp.id('ned'));
+select is(pg_temp.handed(), 'asked:ava true true false, asked:lea false true false, asked:mgr true true false',
+  'a firing is told whose Push for team requests is off');
+
+-- Answered before a firing: the people who could answer are no longer told.
+update public.team_join_notices set claimed_at = null;
+select is(pg_temp.answer('lea', pg_temp.id('req_ned5'), true), 'approved', 'the leader approves before the notices go');
+select is(pg_temp.handed(), 'approved:ned false true false', 'only the approved notice is left, with ned''s Push off');
+select is(pg_temp.notices(pg_temp.id('req_ned5')), 1::bigint, 'and the others are dropped');
+
+-- A push is handed out once, also when a firing stops part way.
+select public.team_join_notices_mark(pg_temp.id('org_a'),
+  array(select id from public.team_join_notices where request_id = pg_temp.id('req_ned5')), 'pushing');
+select is(pg_temp.handed(), '-', 'a push under way is not handed out');
+update public.team_join_notices set claimed_at = now() - interval '11 minutes' where request_id = pg_temp.id('req_ned5');
+select is(pg_temp.handed(), 'approved:ned false false false', 'one left under way is handed out later, not to push again');
+select is((select state from public.team_join_notices where request_id = pg_temp.id('req_ned5')), 'no_push', 'and is marked so');
+select public.team_join_notices_mark(pg_temp.id('org_a'),
+  array(select id from public.team_join_notices where request_id = pg_temp.id('req_ned5')), 'waiting', now() - interval '1 minute');
+select is(pg_temp.handed(), 'approved:ned false false true', 'nor is a notice whose email waited');
+
+-- A person who is pending again is told nothing about their own request.
+update public.team_join_notices set state = 'due', claimed_at = null where request_id = pg_temp.id('req_ned5');
+update public.profiles set role = 'pending' where id = pg_temp.id('ned');
+select is(pg_temp.handed(), '-', 'an approved notice does not go to a pending person');
+select is(pg_temp.notices(pg_temp.id('req_ned5')), 0::bigint, 'and is dropped');
+update public.profiles set role = 'member' where id = pg_temp.id('ned');
+delete from public.team_members where team_id = pg_temp.id('greeters') and profile_id = pg_temp.id('ned');
+select is(pg_temp.ask('ned', 'greeters'), '1', 'ned, off the team, asks');
+insert into ids select 'req_ned6', pg_temp.waiting('ned', 'greeters');
+select is(pg_temp.answer('lea', pg_temp.id('req_ned6'), false), 'declined', 'and is declined');
+update public.profiles set role = 'pending' where id = pg_temp.id('ned');
+select is(pg_temp.handed(), '-', 'nor does a declined notice');
+select is(pg_temp.notices(pg_temp.id('req_ned6')), 0::bigint, 'which is dropped too');
+update public.profiles set role = 'member' where id = pg_temp.id('ned');
 
 -- ── What is kept ────────────────────────────────────────────────────────────
 -- The person who answered deletes their account.

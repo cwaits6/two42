@@ -175,8 +175,8 @@ export default async function ServingSchedulePage({
   // show except to someone who can turn them on.
   const showDates = access.sees_dates && (signupsOn || canManageServing);
   const canSignUp = isMember || isTeamLead || managesTeams;
-  const waiting = !!access.request_asked_at && !isMember;
-  const offersAsk = waiting || canAsk(team.join_requests_open, access);
+  const askedAt = isMember ? null : access.request_asked_at;
+  const offersAsk = !!askedAt || canAsk(team.join_requests_open, access);
 
   // The requests that wait, oldest first, for the people who can answer them.
   // Null when they could not be read.
@@ -520,7 +520,7 @@ export default async function ServingSchedulePage({
             </div>
           )}
 
-          {offersAsk && <AskToJoin teamId={teamId} waiting={waiting} />}
+          {offersAsk && <AskToJoin teamId={teamId} askedAt={askedAt} />}
         </div>
 
         {/* The team's chat is its members' only, the same people the server delivers it to. */}

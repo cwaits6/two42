@@ -1055,7 +1055,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingSetTeamRequests: (teamId, on) => setTeamRequests(client, teamId, on),
     servingTeamRequests: (viewer, group, teamId) => readTeamRequests(client, viewer, group, teamId),
     servingAskToJoin: (teamId) => askToJoin(client, teamId),
-    servingCancelRequest: (teamId) => cancelRequest(client, teamId),
+    servingCancelRequest: (teamId, askedAt) => cancelRequest(client, teamId, askedAt),
     servingAnswerRequest: (request, approve) => answerRequest(client, request, approve),
     servingEmailReach: (teamId) => readEmailReach(client, teamId),
     servingTeamNote: (viewer, _group, teamId) => readTeamNote(client, viewer, teamId),

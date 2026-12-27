@@ -198,8 +198,8 @@ export type ServingBackend = {
   /** The requests to join the team that the viewer can answer, oldest first; throws when they can't be read. */
   servingTeamRequests(viewer: Viewer, group: GroupMembership, teamId: string): Promise<TeamRequest[]>;
   servingAskToJoin(teamId: string): Promise<ServingWriteResult>;
-  /** Cancels the viewer's own waiting request. */
-  servingCancelRequest(teamId: string): Promise<ServingWriteResult>;
+  /** Cancels the viewer's own waiting request. `askedAt` is the one on screen, so cancelling it twice is no error. */
+  servingCancelRequest(teamId: string, askedAt: string): Promise<ServingWriteResult>;
   servingAnswerRequest(request: { id: string; name: string }, approve: boolean): Promise<TeamRequestAnswer>;
   /** How many people the open dates reach, by push or email; null when that couldn't be read. */
   servingEmailReach(teamId: string): Promise<number | null>;

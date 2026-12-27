@@ -462,10 +462,11 @@ describe("requests to join a team", () => {
 
   it("cancels the viewer's own request through the server's function", async () => {
     const { client } = stubClient({});
-    expect(await cancelRequest(client, "t1")).toEqual({ ok: true, message: "Request cancelled." });
-    expect(client.rpc).toHaveBeenCalledWith("team_join_request_cancel", { _team_id: "t1" });
-    expect(await cancelRequest(stubClient({}, refusal("TJ005")).client, "t1")).toEqual({ ok: false, message: "Your request was already answered." });
-    expect(await cancelRequest(stubClient({}, failed).client, "t1")).toEqual({ ok: false, message: "Couldn't cancel your request. Try again." });
+    const ASKED = "2026-11-03T15:00:00.123456+00:00";
+    expect(await cancelRequest(client, "t1", ASKED)).toEqual({ ok: true, message: "Request cancelled." });
+    expect(client.rpc).toHaveBeenCalledWith("team_join_request_cancel", { _team_id: "t1", _asked_at: ASKED });
+    expect(await cancelRequest(stubClient({}, refusal("TJ005")).client, "t1", ASKED)).toEqual({ ok: false, message: "Your request was already answered." });
+    expect(await cancelRequest(stubClient({}, failed).client, "t1", ASKED)).toEqual({ ok: false, message: "Couldn't cancel your request. Try again." });
   });
 
   it("approves and declines through the server's function, in the web's words", async () => {

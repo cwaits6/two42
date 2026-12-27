@@ -9,50 +9,51 @@ import { TEAM_REQUEST_COPY, askFailure, cancelFailure } from "@/lib/serving/team
 
 interface AskToJoinProps {
   teamId: string;
-  /** The person's own request waits for an answer. */
-  waiting: boolean;
+  /** When the person made the request that waits for an answer; null when none does. */
+  askedAt: string | null;
 }
 
 /**
  * Ask to join for a person who can ask, then Request sent with Cancel request
  * until someone answers. The functions it calls decide who may ask.
  */
-export function AskToJoin({ teamId, waiting }: AskToJoinProps) {
-  const [sent, setSent] = useState(waiting);
+export function AskToJoin({ teamId, askedAt }: AskToJoinProps) {
+  const [sentAt, setSentAt] = useState(askedAt);
   // A refresh can bring an answer; take it unless a call of this person's own is under way.
-  const [waitingProp, setWaitingProp] = useState(waiting);
+  const [askedAtProp, setAskedAtProp] = useState(askedAt);
   const [busy, setBusy] = useState(false);
-  if (waiting !== waitingProp) {
-    setWaitingProp(waiting);
-    if (!busy) setSent(waiting);
+  if (askedAt !== askedAtProp) {
+    setAskedAtProp(askedAt);
+    if (!busy) setSentAt(askedAt);
   }
   const router = useRouter();
   const supabase = createClient();
 
   async function ask() {
     setBusy(true);
-    const { error } = await supabase.rpc("team_join_request_ask", { _team_id: teamId });
+    const { data, error } = await supabase.rpc("team_join_request_ask", { _team_id: teamId });
     setBusy(false);
     if (error) toast.error(askFailure(error));
-    else setSent(true);
+    else setSentAt(data);
     // Also after a refusal: the page may no longer offer the button.
     router.refresh();
   }
 
   async function cancel() {
+    if (!sentAt) return;
     setBusy(true);
-    const { error } = await supabase.rpc("team_join_request_cancel", { _team_id: teamId });
+    const { error } = await supabase.rpc("team_join_request_cancel", { _team_id: teamId, _asked_at: sentAt });
     setBusy(false);
     if (error) {
       toast.error(cancelFailure(error));
     } else {
-      setSent(false);
+      setSentAt(null);
       toast.success(TEAM_REQUEST_COPY.cancelled);
     }
     router.refresh();
   }
 
-  if (sent) {
+  if (sentAt) {
     return (
       <section
         aria-labelledby="team-request-heading"

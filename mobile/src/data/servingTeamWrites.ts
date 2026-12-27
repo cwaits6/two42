@@ -129,8 +129,8 @@ export async function askToJoin(client: SupabaseClient, teamId: string): Promise
   return done("");
 }
 
-export async function cancelRequest(client: SupabaseClient, teamId: string): Promise<ServingWriteResult> {
-  const { error } = await client.rpc("team_join_request_cancel", { _team_id: teamId });
+export async function cancelRequest(client: SupabaseClient, teamId: string, askedAt: string): Promise<ServingWriteResult> {
+  const { error } = await client.rpc("team_join_request_cancel", { _team_id: teamId, _asked_at: askedAt });
   if (error) {
     logError("Cancel request failed", error, { route: TEAM_ROUTE, step: "team_join_request_cancel" });
     return refused(cancelFailure(error));

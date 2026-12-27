@@ -321,10 +321,10 @@ describe("ServingSchedulePage and who sees the team's dates", () => {
     const asking = { ...offTeam, teams: { ...SINGLES.teams, join_requests_open: true } };
     expect((await render({ team_members: ROSTER }, asking, OUTSIDER)).propsOf(AskToJoin)).toEqual({
       teamId: "team",
-      waiting: false,
+      askedAt: null,
     });
     const off = await render({ team_members: ROSTER }, { ...asking, serving_team_settings: null }, { ...OUTSIDER, signups_on: false });
-    expect(off.propsOf(AskToJoin)).toEqual({ teamId: "team", waiting: false });
+    expect(off.propsOf(AskToJoin)).toEqual({ teamId: "team", askedAt: null });
     expect(off.propsOf(ServingSchedule)).toBeUndefined();
   });
 
@@ -335,7 +335,7 @@ describe("ServingSchedulePage and who sees the team's dates", () => {
       signups_on: false,
       request_asked_at: "2026-11-01T12:00:00Z",
     });
-    expect(propsOf(AskToJoin)).toEqual({ teamId: "team", waiting: true });
+    expect(propsOf(AskToJoin)).toEqual({ teamId: "team", askedAt: "2026-11-01T12:00:00Z" });
     expect(fake.readsOf("serving_signups")).toHaveLength(0);
   });
 

@@ -245,7 +245,7 @@ create policy "org isolation" on public.team_join_notices
 -- Each takes the team row, then the person's seat in the group, then the
 -- request, the order a seat on the team is given in, so none waits on another
 -- in a circle.
-create function public.team_join_request_ask(_team_id uuid) returns void
+create function public.team_join_request_ask(_team_id uuid) returns timestamptz
   language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -254,6 +254,7 @@ declare
   _group uuid;
   _open boolean;
   _id uuid;
+  _asked timestamptz;
 begin
   select p.org_id into _org
   from public.profiles p
@@ -286,10 +287,13 @@ begin
   insert into public.team_join_requests (org_id, team_id, profile_id)
   values (_org, _team_id, _me)
   on conflict (team_id, profile_id) where status = 'pending' do nothing
-  returning id into _id;
+  returning id, created_at into _id, _asked;
   -- A second ask leaves the first as it is and tells nobody again.
   if _id is null then
-    return;
+    select r.created_at into _asked
+    from public.team_join_requests r
+    where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me and r.status = 'pending';
+    return _asked;
   end if;
 
   insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
@@ -297,10 +301,11 @@ begin
   from public.team_request_approvers(_team_id) a
   join public.profiles p on p.id = a and p.org_id = _org and p.has_login
   where a <> _me;
+  return _asked;
 end;
 $$;
 
-create function public.team_join_request_cancel(_team_id uuid) returns void
+create function public.team_join_request_cancel(_team_id uuid, _asked_at timestamptz) returns void
   language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -311,9 +316,12 @@ begin
   delete from public.team_join_requests r
   where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me and r.status = 'pending';
   get diagnostics _n = row_count;
+  -- Only the request the caller saw: an older answered one must not turn a
+  -- repeated cancel into a refusal.
   if _n = 0 and exists (
     select 1 from public.team_join_requests r
-    where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me) then
+    where r.team_id = _team_id and r.org_id = _org and r.profile_id = _me
+      and r.created_at = _asked_at) then
     raise exception 'the request was already answered' using errcode = 'TJ005';
   end if;
 end;
@@ -729,7 +737,7 @@ revoke execute on function public.team_requests_set(uuid, boolean) from public, 
 revoke execute on function public.can_answer_team_requests(uuid) from public, anon;
 revoke execute on function public.team_requests_readable(uuid, uuid) from public, anon;
 revoke execute on function public.team_join_request_ask(uuid) from public, anon;
-revoke execute on function public.team_join_request_cancel(uuid) from public, anon;
+revoke execute on function public.team_join_request_cancel(uuid, timestamptz) from public, anon;
 revoke execute on function public.team_join_request_answer(uuid, boolean) from public, anon;
 revoke execute on function public.sees_team_dates(uuid) from public, anon;
 revoke execute on function public.serving_team_access(uuid) from public, anon;
@@ -739,7 +747,7 @@ grant execute on function public.team_requests_set(uuid, boolean) to authenticat
 grant execute on function public.can_answer_team_requests(uuid) to authenticated;
 grant execute on function public.team_requests_readable(uuid, uuid) to authenticated;
 grant execute on function public.team_join_request_ask(uuid) to authenticated;
-grant execute on function public.team_join_request_cancel(uuid) to authenticated;
+grant execute on function public.team_join_request_cancel(uuid, timestamptz) to authenticated;
 grant execute on function public.team_join_request_answer(uuid, boolean) to authenticated;
 grant execute on function public.sees_team_dates(uuid) to authenticated;
 grant execute on function public.serving_team_access(uuid) to authenticated;
@@ -758,9 +766,9 @@ comment on function public.can_answer_team_requests(uuid) is
 comment on function public.team_requests_readable(uuid, uuid) is
   'The read policy''s rule for a waiting request: the caller can answer for the team, and the person who asked is in the caller''s org and not pending.';
 comment on function public.team_join_request_ask(uuid) is
-  'The caller asks to join a team. They are an approved member of the team''s group (TJ001, also for a team of another church), not on the team (TJ003), and the team takes requests (TJ002). Asking twice leaves one request and tells nobody again. Owes a notice to each person who can answer, except the caller. Tenant anchor: auth.uid()''s own profile; the team and every row written carry that org_id.';
-comment on function public.team_join_request_cancel(uuid) is
-  'Deletes the caller''s own waiting request for a team, with the notices it owes. TJ005 when none waits and one was answered. Tenant anchor: auth.uid()''s own profile.';
+  'The caller asks to join a team. They are an approved member of the team''s group (TJ001, also for a team of another church), not on the team (TJ003), and the team takes requests (TJ002). Asking twice leaves one request and tells nobody again. Returns when the waiting request was made. Owes a notice to each person who can answer, except the caller. Tenant anchor: auth.uid()''s own profile; the team and every row written carry that org_id.';
+comment on function public.team_join_request_cancel(uuid, timestamptz) is
+  'Deletes the caller''s own waiting request for a team, with the notices it owes. TJ005 when none waits and the one made at _asked_at, the request the caller''s screen shows, was answered; cancelling again is no error. Tenant anchor: auth.uid()''s own profile.';
 comment on function public.team_join_request_answer(uuid, boolean) is
   'Approves or declines a waiting request, and returns which. The caller is one of team_request_approvers() at that moment; a request that is gone, answered, of another church, not theirs to answer, or whose asker is pending is TJ004. Approving seats the person as a member, never a lead, and the trigger on team_members marks the request. Declining owes the asker a notice unless they declined it themselves. Tenant anchor: auth.uid()''s own profile; the request is read by id and that org.';
 comment on function public.team_join_requests_on_seat() is

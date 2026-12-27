@@ -6,6 +6,7 @@ import type { ServingTeam, ServingTeamRead } from "@/data/servingBackend";
 import type { TeamAccess } from "@/shared/teamRequests";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
+import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
 
 import { sheetOutcome, sheetRequest } from "./sheet";
@@ -423,7 +424,7 @@ describe("a team for someone who is not on it", () => {
       .mockResolvedValue(outside({}, { join_requests_open: true }));
     await renderTeam();
     await fireEvent.press(await screen.findByText("Cancel request"));
-    expect(cancelRequest).toHaveBeenCalledWith("t1");
+    expect(cancelRequest).toHaveBeenCalledWith("t1", "2026-11-04T15:00:00Z");
     expect(await screen.findByText("Request cancelled.")).toBeTruthy();
     expect(await screen.findByText("Ask to join")).toBeTruthy();
     expect(mockReplace).not.toHaveBeenCalled();
@@ -454,6 +455,7 @@ describe("a team for someone who is not on it", () => {
     );
     await fireEvent.press(await screen.findByText("Cancel request"));
     await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    expect(onClosed).toHaveBeenCalledWith({ ok: true, message: "Request cancelled." });
   });
 
   it("stays, saying the team isn't open, when a page opened from the list is closed to the viewer", async () => {
@@ -477,6 +479,7 @@ describe("a team for someone who is not on it", () => {
       </GroupContext.Provider>,
     );
     await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    expect(onClosed).toHaveBeenCalledWith(null);
     expect(screen.queryByText("This team isn’t open to you.")).toBeNull();
   });
 });
@@ -553,6 +556,15 @@ describe("the requests to join a team", () => {
     expect(screen.getByText("Sun, Nov 8")).toBeTruthy();
     await fireEvent.press(screen.getByText("Try again"));
     expect(await screen.findByText("Asked to join")).toBeTruthy();
+  });
+
+  it("drops the request of a person added to the team another way", async () => {
+    await renderTeam();
+    expect(await screen.findByLabelText("Approve Isaac Seedly")).toBeTruthy();
+    requests.mockResolvedValue([WAITING[1]]);
+    await act(async () => publishServingChange());
+    await waitFor(() => expect(screen.queryByLabelText("Approve Isaac Seedly")).toBeNull());
+    expect(screen.getByLabelText("Approve Ruth Fixtureton")).toBeTruthy();
   });
 
   it("offers a team lead no Ask to join on their own team, even while it takes requests", async () => {

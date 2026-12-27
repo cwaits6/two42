@@ -2587,7 +2587,7 @@ writes `team_join_requests` or reads `team_join_notices`, so every write goes
 through a function below. All are `set search_path = ''` and schema-qualified,
 and no parameter names an org.
 
-**`team_join_request_ask(_team_id)`**, **`team_join_request_cancel(_team_id)`**
+**`team_join_request_ask(_team_id)`**, **`team_join_request_cancel(_team_id, _asked_at)`**
 and **`team_join_request_answer(_request_id, _approve)`** — EXECUTE:
 `authenticated`. `SECURITY DEFINER`.
 
@@ -2599,7 +2599,8 @@ and **`team_join_request_answer(_request_id, _approve)`** — EXECUTE:
   first row and owes nothing more. It owes an `asked` notice to each of
   `team_request_approvers()` except the caller.
 - **Cancel:** deletes only the caller's own pending row for the team; `TJ005`
-  when none waits and one was answered.
+  when none waits and the one made at `_asked_at` was answered. `_asked_at` only
+  picks the answer the caller is given, never what is deleted.
 - **Answer:** the caller is one of `team_request_approvers()` when they answer,
   so a change to the team applies to a request that already waits. A request
   that is gone, answered, another church's, not theirs to answer, or whose asker

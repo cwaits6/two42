@@ -38,7 +38,7 @@ describe("the demo church's serving", () => {
     // Once it stops taking them, her waiting request still does, until she cancels it.
     await mia.servingSetTeamRequests(DEMO_WELCOME_TEAM, false);
     await expect(mia.servingOffered(viewer(MIA), group())).resolves.toBe(true);
-    await mia.servingCancelRequest(DEMO_WELCOME_TEAM);
+    await mia.servingCancelRequest(DEMO_WELCOME_TEAM, new Date().toISOString());
     await expect(mia.servingOffered(viewer(MIA), group())).resolves.toBe(false);
   });
 
@@ -85,7 +85,7 @@ describe("the demo church's serving", () => {
     // With the setting off the person still opens the page, and can cancel.
     await serving.servingSetTeamRequests(welcome, false);
     expect((await serving.servingTeam(viewer(HENRY), group(), welcome))?.access.request_asked_at).not.toBeNull();
-    await expect(serving.servingCancelRequest(welcome)).resolves.toEqual({ ok: true, message: "Request cancelled." });
+    await expect(serving.servingCancelRequest(welcome, waiting.request_asked_at!)).resolves.toEqual({ ok: true, message: "Request cancelled." });
     await expect(serving.servingTeam(viewer(HENRY), group(), welcome)).resolves.toBeNull();
   });
 

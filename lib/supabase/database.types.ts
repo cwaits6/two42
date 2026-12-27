@@ -6770,10 +6770,10 @@ isOneToOne: false
 { Args: { "_approve": boolean,"_request_id": string }; Returns: string
                            },
 "team_join_request_ask":
-{ Args: { "_team_id": string }; Returns: undefined
+{ Args: { "_team_id": string }; Returns: string
                            },
 "team_join_request_cancel":
-{ Args: { "_team_id": string }; Returns: undefined
+{ Args: { "_asked_at": string,"_team_id": string }; Returns: undefined
                            },
 "team_join_requests_waiting":
 { Args: { "_group_id": string }; Returns: {

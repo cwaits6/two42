@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useState } from "react";
 
 import { useGroup } from "@/member/GroupContext";
+import { servingListNotice } from "@/screens/serving/teamNotices";
 import { TeamSchedule } from "@/screens/serving/TeamSchedule";
 import { Screen } from "@/ui/Screen";
 
@@ -20,7 +21,10 @@ export default function ServingTeam() {
           reread={pulls}
           onRefreshing={setRefreshing}
           closes={fallback === "serving"}
-          onClosed={() => router.replace(`/g/${group.groupId}/group/serving` as Href)}
+          onClosed={(notice) => {
+            if (notice) servingListNotice.leave(notice);
+            router.replace(`/g/${group.groupId}/group/serving` as Href);
+          }}
         />
       </Screen>
     </>

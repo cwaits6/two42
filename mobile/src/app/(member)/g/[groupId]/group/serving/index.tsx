@@ -1,10 +1,12 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 
-import { managesTeams } from "@/data/servingBackend";
+import { managesTeams, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
+import { Notice } from "@/screens/serving/Notice";
 import { servingList } from "@/screens/serving/servingList";
 import { TeamList } from "@/screens/serving/TeamList";
+import { servingListNotice } from "@/screens/serving/teamNotices";
 import { TeamSchedule } from "@/screens/serving/TeamSchedule";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -31,13 +33,22 @@ export default function Serving() {
   };
   const selection = useSelection<string>((teamId) => `/g/${group.groupId}/group/serving/${teamId}` as Href);
 
+  // A cancelled request can close its team's page; the words land here, until another team is opened.
+  const [notice, setNotice] = useState<ServingWriteResult | null>(null);
+  const open = (teamId: string) => {
+    setNotice(null);
+    selection.open(teamId);
+  };
+
   // A date taken or cancelled on a team's own screen changes that team's line here.
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
       if (shown.current) refresh();
       shown.current = true;
-    }, [refresh]),
+      const left = servingListNotice.take();
+      if (left) setNotice(left);
+    }, [refresh, setNotice]),
   );
 
   const list = state.status === "ready" ? servingList(state.data, manages) : null;
@@ -50,6 +61,7 @@ export default function Serving() {
         <Text variant="callout" color={colors.muted}>
           Sign up to serve, and see who is on each team.
         </Text>
+        <Notice result={notice} />
         {state.status === "loading" ? <Loading label="Loading the teams" /> : null}
         {state.status === "failed" ? <Failed what="serving teams" reference={state.reference} onRetry={reload} /> : null}
         {none ? (
@@ -71,11 +83,20 @@ export default function Serving() {
           <ListDetail
             wide={selection.wide}
             placeholder="Choose a team to see its dates."
-            list={<TeamList list={list} selected={selection.selected} onOpen={selection.open} />}
+            list={<TeamList list={list} selected={selection.selected} onOpen={open} />}
             detail={
               selection.selected ? (
                 <DetailPane>
-                  <TeamSchedule key={selection.selected} teamId={selection.selected} onChanged={refresh} reread={pulls} />
+                  <TeamSchedule
+                    key={selection.selected}
+                    teamId={selection.selected}
+                    onChanged={refresh}
+                    reread={pulls}
+                    onClosed={(left) => {
+                      setNotice(left);
+                      selection.clear();
+                    }}
+                  />
                 </DetailPane>
               ) : null
             }

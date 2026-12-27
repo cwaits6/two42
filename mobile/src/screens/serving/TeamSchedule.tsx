@@ -89,8 +89,8 @@ export function TeamSchedule({
   onRefreshing?: (refreshing: boolean) => void;
   /** Opened by something that may be out of date, such as a notification: a page that is not open leaves at once. */
   closes?: boolean;
-  /** Told when the page is not open to the viewer and should leave: with `closes`, or once they cancel their own request. */
-  onClosed?: () => void;
+  /** Told when the page is not open to the viewer and should leave: with `closes`, or once they cancel their own request, with the words to show where they land. */
+  onClosed?: (notice: ServingWriteResult | null) => void;
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
@@ -116,14 +116,14 @@ export function TeamSchedule({
   const [busy, setBusy] = useState(false);
 
   // The request was this person's only way in when the team has since stopped taking them.
-  const cancelled = useRef(false);
+  const cancelled = useRef<ServingWriteResult | null>(null);
   const shut = state.status === "ready" && !state.data;
   const leave = useRef(onClosed);
   useEffect(() => {
     leave.current = onClosed;
   });
   useEffect(() => {
-    if (shut && (closes || cancelled.current)) leave.current?.();
+    if (shut && (closes || cancelled.current)) leave.current?.(cancelled.current);
   }, [shut, closes]);
 
   // Team settings and the roster are for a team lead or anyone with Manage teams; the prayer
@@ -244,14 +244,17 @@ export function TeamSchedule({
   const common = { teamId, today: read.today, userId: viewer.userId };
 
   async function ask() {
+    cancelled.current = null;
     await run(backend.servingAskToJoin(teamId).catch(() => ({ ok: false, message: TEAM_REQUEST_COPY.askFailed })));
   }
 
   async function cancelRequest() {
+    const askedAt = read.access.request_asked_at;
+    if (!askedAt) return;
     setBusy(true);
-    const result = await backend.servingCancelRequest(teamId).catch(() => ({ ok: false, message: TEAM_REQUEST_COPY.cancelFailed }));
+    const result = await backend.servingCancelRequest(teamId, askedAt).catch(() => ({ ok: false, message: TEAM_REQUEST_COPY.cancelFailed }));
     setBusy(false);
-    cancelled.current = result.ok;
+    cancelled.current = result.ok ? result : null;
     onAnswer.current(result);
   }
 

@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { TeamRequest, TeamRequestAnswer } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
+import { useServingChanges } from "@/member/servingChanges";
 import { backend } from "@/services";
 import { formatServingDate } from "@/shared/servingDates";
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
@@ -44,6 +45,8 @@ export function TeamRequests({
     pulled.current = reread;
     refresh();
   });
+  // Adding the person under Team members approves their request on the server.
+  useServingChanges(refresh);
   const [answered, setAnswered] = useState<readonly string[]>([]);
   // One answer at a time: a second started meanwhile would re-enable the first's row.
   const [busy, setBusy] = useState(false);
