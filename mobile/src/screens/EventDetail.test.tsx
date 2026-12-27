@@ -11,6 +11,7 @@ import { NO_DETAILS, type AnswerAsks } from "@/shared/answerDetails";
 import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
 
+import { leaveCopyNotice } from "./calendar/copyNotice";
 import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
@@ -1444,4 +1445,16 @@ describe("Getting there on an event's page", () => {
     expect(before('"hosted-by"', '"getting-there"')).toBe(true);
     expect(before('"getting-there"', "WHERE")).toBe(true);
   });
+});
+
+it("says once what a copy's save couldn't store", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  readEvent.mockResolvedValue(detail(null));
+  leaveCopyNotice("potluck", "Event added, but not everything was copied. Check the event's page.");
+  await show();
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledWith("Event added, but not everything was copied. Check the event’s page.", undefined, [{ text: "OK" }]);
+  await screen.unmount();
+  await show();
+  expect(alert).toHaveBeenCalledTimes(1);
 });

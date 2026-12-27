@@ -1,25 +1,29 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { ActionSheetIOS, Alert } from "react-native";
+import { ActionSheetIOS, Alert, Platform } from "react-native";
 
 import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import { ReadError } from "@/data/backend";
 import type { EditableEvent } from "@/data/eventColumns";
+import type { EventDetail } from "@/data/backend";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP } from "@/shared/attendees";
 import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE, type CoHost } from "@/shared/coHosts";
+import type { EventItemList } from "@/shared/eventItems";
 import type { EventQuestion } from "@/shared/questions";
 import { CANCELLED_EDIT } from "@/shared/cancelled";
 
 import { cropToJpeg, pickPhoto } from "@/screens/pickPhoto";
 
 import { EventFormScreen } from "./EventForm";
+import { takeCopyNotice } from "./copyNotice";
 import { editHref, EventManage } from "./EventManage";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockDismissTo = jest.fn();
+const mockReplace = jest.fn();
 let mockFocused = true;
 let mockGroups: GroupMembership[] = [];
 
@@ -37,7 +41,7 @@ jest.mock("expo-router", () => {
   });
   return {
     Stack: { Screen: () => null, Toolbar },
-    useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: mockDismissTo }),
+    useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: mockDismissTo, replace: mockReplace }),
     useNavigation: () => ({ setOptions: jest.fn(), isFocused: () => mockFocused }),
     useLocalSearchParams: () => ({ groupId: "g1" }),
     useIsFocused: () => true,
@@ -82,6 +86,11 @@ jest.mock("@/services", () => ({
     saveCoverPhoto: jest.fn(),
     describeCoverPhoto: jest.fn(),
     removeCoverPhoto: jest.fn(),
+    event: jest.fn(),
+    eventItems: jest.fn(),
+    coverFile: jest.fn(),
+    addEventItem: jest.fn(),
+    setMembersAddItems: jest.fn(),
   },
 }));
 
@@ -1958,5 +1967,208 @@ describe("Cover photo", () => {
     await press("Cancel");
     expect(alert).toHaveBeenCalled();
     expect(mockBack).not.toHaveBeenCalled();
+  });
+});
+
+describe("Make a copy", () => {
+  const source = {
+    ...oneOff,
+    title: "Harvest Dinner",
+    created_by: "p0",
+    show_maker_as_host: false,
+    cover_photo_url: "https://x/a.jpg",
+    cover_photo_shape: "wide",
+    cover_photo_description: "A long table",
+  } as EditableEvent;
+  const question: EventQuestion = { id: "q1", kind: "short_answer", prompt: "Allergies", is_required: false, choices: [] };
+  const item = (name: string, needed: number, is_every_date = false) => ({ id: name, name, needed, is_every_date });
+  const added = () => jest.mocked(backend.addEvent).mock.calls[0][2];
+
+  function reads(event: EditableEvent = source, detail: Partial<EventDetail> = {}) {
+    jest.mocked(backend.event).mockResolvedValue({ event, hosts: { maker: host(0), makerShown: false, coHosts: [host(1), host(2)] }, ...detail } as EventDetail);
+    jest.mocked(backend.eventForEdit).mockResolvedValue(event);
+    jest.mocked(backend.eventQuestions).mockResolvedValue({ asked: [question], answeredIds: ["q1"] });
+    jest.mocked(backend.eventItems).mockResolvedValue({ members_add_items: true, items: [item("Chili", 2, true), item("Cake", 1)] } as unknown as EventItemList);
+    jest.mocked(backend.eventContactChoices).mockResolvedValue([host(5).person!]);
+    jest.mocked(backend.coverFile).mockResolvedValue({ uri: "file:///a.jpg", jpeg });
+  }
+  const openCopy = () => open(leader, { groupId: "g1", copyOf: "e1" });
+  async function chooseDay(testID: string, day: string) {
+    await fireEvent.press(screen.getByTestId(testID));
+    // The month on screen is the test's own, 2027-03.
+    await fireEvent.press(screen.getByLabelText(day));
+  }
+  const save = async () => {
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await act(async () => {});
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Date, "now").mockReturnValue(new Date("2027-03-01T18:00:00Z").getTime());
+    jest.mocked(backend.addEventItem).mockResolvedValue({ ok: true });
+    jest.mocked(backend.setMembersAddItems).mockResolvedValue({ ok: true });
+    reads();
+  });
+
+  const menu = (group: GroupMembership, props: Partial<Parameters<typeof EventManage>[0]> = {}) =>
+    render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventManage event={oneOff} occurrence={null} access={{ canEdit: true, canDelete: false }} hasDateToCome placement="inline" {...props} />
+      </GroupContext.Provider>,
+    );
+  const options = async () => {
+    const sheet = chooseFromSheet("Cancel");
+    await fireEvent.press(screen.getByTestId("event-actions"));
+    return sheet.mock.calls.at(-1)![0].options;
+  };
+
+  it("is directly after Edit event for someone who can add events, and not for a co-host", async () => {
+    await menu(manager);
+    expect(await options()).toEqual(["Edit event", "Make a copy", "Delete event", "Cancel"]);
+    await screen.unmount();
+    await menu(member);
+    expect(await options()).toEqual(["Edit event", "Cancel"]);
+  });
+
+  it("is first on a cancelled event, and gone when the date shown was deleted", async () => {
+    await menu(leader, { event: { ...oneOff, event_cancelled_at: "2026-12-01T00:00:00Z" } });
+    expect(await options()).toEqual(["Make a copy", "Delete event", "Cancel"]);
+    await screen.unmount();
+    await menu(leader, { event: series, isDateGone: true });
+    expect(await options()).not.toContain("Make a copy");
+  });
+
+  it("opens Add event with the date shown of a repeating event", async () => {
+    await menu(leader, { event: { ...series, start_time: occurrence } });
+    chooseFromSheet("Make a copy");
+    await fireEvent.press(screen.getByTestId("event-actions"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/[groupId]/calendar/new", params: { groupId: "g1", in: "g1", copy: "s1", occurrence } });
+  });
+
+  it("fills in the form, with no date", async () => {
+    await openCopy();
+    expect(backend.event).toHaveBeenCalledWith(viewer, "g1", "e1", null);
+    expect(screen.getByTestId("event-title").props.value).toBe("Harvest Dinner");
+    expect(screen.getByLabelText("Start time, No date")).toBeTruthy();
+    expect(screen.getByLabelText("End time, No date")).toBeTruthy();
+    expect(screen.getByLabelText(SHOW_AS_HOST_LABEL).props.value).toBe(true);
+    expect(screen.getByLabelText("Reply by").props.value).toBe(false);
+    expect(screen.getByTestId("cover-preview-wide")).toBeTruthy();
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(true);
+    const texts = screen.getAllByText(/^(Show me as a host|Co-hosts|Person1 Last1|What’s needed|Chili|2 needed|You can change this list.*|Send a reminder)$/).map((node) => node.props.children);
+    expect(texts).toEqual(["Show me as a host", "Co-hosts", "Person1 Last1", "What’s needed", "Chili", "2 needed", "You can change this list on the event’s page after you save.", "Send a reminder"]);
+  });
+
+  it("asks for a date and adds nothing without one, and closes untouched without a question", async () => {
+    const alert = answerAlert("Keep editing");
+    await openCopy();
+    await save();
+    expect(screen.getByTestId("event-start-error").props.children).toBe("Choose a date.");
+    expect(backend.addEvent).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Cancel"));
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("saves the event, then its co-hosts, items and photo, and opens its page", async () => {
+    await openCopy();
+    await save();
+    await chooseDay("event-start", "Monday, March 1, 2027");
+    expect(screen.queryByTestId("event-start-error")).toBeNull();
+    expect(screen.queryByText("No date")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+    await save();
+    const { id } = added();
+    expect(added()).toMatchObject({ title: "Harvest Dinner", start_time: "2027-03-02T01:00:00.000Z", end_time: "2027-03-02T02:30:00.000Z" });
+    const [asked] = jest.mocked(backend.addEvent).mock.calls[0][3];
+    expect(asked).toMatchObject({ prompt: "Allergies" });
+    expect(asked.id).not.toBe("q1");
+    expect(jest.mocked(backend.addCoHost).mock.calls).toEqual([[viewer, "g1", id, "p2"]]);
+    expect(backend.setMembersAddItems).toHaveBeenCalledWith(id, true);
+    expect(jest.mocked(backend.addEventItem).mock.calls).toEqual([
+      [id, "2027-03-01", { name: "Chili", needed: 2, everyDate: false }],
+      [id, "2027-03-01", { name: "Cake", needed: 1, everyDate: false }],
+    ]);
+    expect(backend.saveCoverPhoto).toHaveBeenCalledWith(viewer, "g1", id, { jpeg, shape: "wide" }, "A long table");
+    expect(mockReplace).toHaveBeenCalledWith(`/g/g1/calendar/${id}`);
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(takeCopyNotice(id)).toBeNull();
+  });
+
+  it("leaves one notice for the new page when an item and the photo weren't copied", async () => {
+    jest.mocked(backend.addEventItem).mockResolvedValue({ ok: false, message: "No", code: "42501" });
+    jest.mocked(backend.saveCoverPhoto).mockResolvedValue({ ok: false, message: "Couldn't upload the photo. Try again." });
+    await openCopy();
+    await chooseDay("event-start", "Monday, March 1, 2027");
+    await save();
+    expect(takeCopyNotice(added().id)).toBe("Event added, but not everything was copied. Check the event's page. Couldn't upload the photo. Try again.");
+    expect(mockReplace).toHaveBeenCalled();
+  });
+
+  it("stays on the form after a failed save, and tries again as the same event", async () => {
+    jest.mocked(backend.addEvent).mockResolvedValueOnce({ ok: false, message: "Couldn't add the event. Try again." });
+    await openCopy();
+    await chooseDay("event-start", "Monday, March 1, 2027");
+    await save();
+    expect(screen.getByText("Couldn't add the event. Try again.")).toBeTruthy();
+    expect(backend.addEventItem).not.toHaveBeenCalled();
+    await save();
+    const [first, again] = jest.mocked(backend.addEvent).mock.calls.map((call) => call[2].id);
+    expect(again).toBe(first);
+    expect(backend.addEventItem).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows Repeat until with no date, and its error until one is chosen", async () => {
+    reads({ ...source, recurrence_frequency: "weekly", recurrence_end_mode: "until", recurrence_until: "2027-06-01T00:00:00.000Z" } as EditableEvent);
+    await openCopy();
+    expect(screen.getByLabelText("Repeat until, No date")).toBeTruthy();
+    expect(screen.getByTestId("tell-group-switch").props.value).toBe(false);
+    await chooseDay("event-start", "Monday, March 1, 2027");
+    await save();
+    expect(screen.getByText("Enter the date the event stops repeating.")).toBeTruthy();
+    await chooseDay("event-until", "Monday, March 29, 2027");
+    await save();
+    expect(added()).toMatchObject({ recurrence_end_mode: "until", recurrence_until: "2027-03-30T00:00:00.000Z" });
+    expect(jest.mocked(backend.addEventItem).mock.calls.map((call) => call[2].everyDate)).toEqual([true, false]);
+  });
+
+  it("sets No contact when the co-host who is the contact is removed", async () => {
+    jest.mocked(backend.eventGettingThere).mockResolvedValue({ parking: null, entrance: null, accessibility: null, contact: null, contactId: "p1", phone: null });
+    await openCopy();
+    expect(screen.getByLabelText(/Contact on the day, Person1 Last1/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Remove Person1 Last1"));
+    expect(screen.getByLabelText(/Contact on the day, No contact/)).toBeTruthy();
+  });
+
+  it("shows the load error when a part couldn't be read, and no form for a deleted date", async () => {
+    jest.mocked(backend.eventItems).mockRejectedValue(new ReadError("ref-1"));
+    await openCopy();
+    expect(screen.queryByTestId("event-title")).toBeNull();
+    expect(screen.getByLabelText("Try again")).toBeTruthy();
+    await screen.unmount();
+    reads(source, { isDateGone: true });
+    await openCopy();
+    expect(screen.getByText("This event isn’t on the calendar any more.")).toBeTruthy();
+  });
+
+  it("is refused to someone who can't add events, without reading the event", async () => {
+    await open(member, { groupId: "g1", copyOf: "e1" });
+    expect(backend.event).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("event-title")).toBeNull();
+  });
+
+  it("has a Save at the end of the form on Android, whose top bar shows no words", async () => {
+    await openCopy();
+    expect(screen.queryByTestId("event-save")).toBeNull();
+    await screen.unmount();
+    const os = Platform.OS;
+    Platform.OS = "android";
+    try {
+      await openCopy();
+      await fireEvent.press(screen.getByTestId("event-save"));
+      expect(screen.getByTestId("event-start-error").props.children).toBe("Choose a date.");
+    } finally {
+      Platform.OS = os;
+    }
   });
 });

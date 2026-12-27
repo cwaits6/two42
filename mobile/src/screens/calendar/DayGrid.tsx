@@ -24,10 +24,12 @@ type Props = {
   markColor: Color;
   /** A day's own dot color, by "YYYY-MM-DD", where the calendar shows more than one group; else `markColor`. */
   markColors?: ReadonlyMap<string, Color>;
+  /** What a screen reader says for a day; left out, its date and how many events it has. */
+  labelOf?: (day: DateTime) => string;
 };
 
 /** Seven columns of days, in the order `days` gives them; a dot under a day that has events. */
-export function DayGrid({ days, counts, selectedKey, today, onSelect, month, markColor, markColors }: Props) {
+export function DayGrid({ days, counts, selectedKey, today, onSelect, month, markColor, markColors, labelOf }: Props) {
   const stacked = useStacked();
   const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
   return (
@@ -57,7 +59,7 @@ export function DayGrid({ days, counts, selectedKey, today, onSelect, month, mar
                 key={key}
                 day={day}
                 weekday={month === undefined ? weekdayName(day, stacked) : null}
-                label={dayLabel(day, count, today)}
+                label={labelOf ? labelOf(day) : dayLabel(day, count, today)}
                 marked={count > 0}
                 selected={key === selectedKey}
                 isToday={day.hasSame(today, "day")}

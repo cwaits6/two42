@@ -1,0 +1,119 @@
+# Signs in to the demo build as EMAIL, a leader, and copies Harvest Dinner,
+# which has a list of what's needed. The form opens filled in with "No date",
+# refuses a save without one, and keeps the time of day and the length once a
+# day is chosen. The save opens the new event's page with the same list and no
+# sign-ups. ROLE is not used. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: ".*Harvest Dinner.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: ".*Harvest Dinner.*"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- tapOn: "Event actions"
+- extendedWaitUntil:
+    visible: "Make a copy"
+    timeout: 10000
+- assertVisible: "Edit event"
+- takeScreenshot: ${SHOT}-1-menu
+- tapOn: "Make a copy"
+- extendedWaitUntil:
+    visible:
+      id: "event-title"
+      text: "Harvest Dinner"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-form
+- scrollUntilVisible:
+    element:
+      id: "event-start"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Start time, No date"
+- assertVisible: "End time, No date"
+- takeScreenshot: ${SHOT}-3-no-date
+# From the end of the form, a save without a date comes back to where it is missing.
+- scrollUntilVisible:
+    element:
+      id: "tell-group-switch"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Choose a date."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-4-date-error
+- tapOn:
+    id: "event-start"
+- extendedWaitUntil:
+    visible:
+      id: "event-start-month"
+    timeout: 10000
+# The 20th of next month is after today, whatever today is.
+- tapOn: "Next month"
+- scrollUntilVisible:
+    element:
+      text: ".* 20, 20.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-5-choose-day
+- tapOn: ".* 20, 20.*"
+- extendedWaitUntil:
+    notVisible: "Start time, No date"
+    timeout: 10000
+- assertNotVisible: "End time, No date"
+- assertNotVisible: "Choose a date."
+# The month closes, which can leave the dates above the screen.
+- scrollUntilVisible:
+    element:
+      text: "Contact on the day.*"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-6-date-chosen
+- scrollUntilVisible:
+    element:
+      text: "You can change this list on the event.s page after you save."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Setup crew, 3 needed"
+- takeScreenshot: ${SHOT}-7-items
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Event actions"
+    timeout: 30000
+- assertNotVisible: "Event added, but not everything was copied.*"
+- assertVisible: "Harvest Dinner"
+- takeScreenshot: ${SHOT}-8-new-event
+- scrollUntilVisible:
+    element:
+      text: "Setup crew"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "0 of 3"
+- takeScreenshot: ${SHOT}-9-new-list

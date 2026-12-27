@@ -1,6 +1,6 @@
 ---
 title: Events
-description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers, download and print the attendee list and send a message to the people of an event, how to add a cover photo, how to list what's needed and assign jobs, and how repeating events, online meetings and reminders work.
+description: Who adds, edits, cancels and deletes a group's events, how to restore one, how to tell the group about a new event and people about a change, how to add co-hosts, choose whether you show as a host and give an event a chat, how hosts hear about answers, download and print the attendee list and send a message to the people of an event, how to add a cover photo, how to list what's needed and assign jobs, how to make a new event from a past one, and how repeating events, online meetings and reminders work.
 sources:
   - "app/g/[groupId]/calendar/new/**"
   - "app/g/[groupId]/calendar/[id]/edit/**"
@@ -105,6 +105,15 @@ sources:
   - "app/g/[groupId]/calendar/[id]/_components/AssignDialog.tsx"
   - "mobile/src/data/eventItems.ts"
   - "mobile/src/shared/eventItems.ts"
+  - "components/events/CopyEventLoader.tsx"
+  - "components/events/CopiedItems.tsx"
+  - "components/events/CoHostsField.tsx"
+  - "lib/events/copyEvent.ts"
+  - "lib/events/copySource.ts"
+  - "lib/events/copySave.ts"
+  - "mobile/src/data/eventCopy.ts"
+  - "mobile/src/screens/calendar/ChooseDay.tsx"
+  - "mobile/src/screens/calendar/CopiedItems.tsx"
 ---
 
 ## Who adds, edits, cancels and deletes events
@@ -302,6 +311,33 @@ Each message goes to a person's phone first, and by email only when it can't rea
 If the group's **Send event reminders** is off, the field says "Event reminders are off for this group." and neither message goes out, whatever the event says. Each member can also stop either message in their own Settings. See [Settings](/docs/use/settings).
 
 Reminders are sent by a scheduled job; see [Edge functions](/docs/run/edge-functions).
+
+## Make a copy
+
+To hold the same kind of event again, start from the last one. **Make a copy** is on an event's page beside **Edit event**, for a leader and for a member with **Manage calendar**. A co-host without **Manage calendar** doesn't have it. It is there for an event still to come, a past one and a cancelled one.
+
+1. Open the event and choose **Make a copy**. **Add event** opens with the event's details filled in, for the same group.
+2. Set the date under **Start time**. The date of the end fills in with it, so the event keeps its length. An event with no end time stays without one.
+3. Change anything else you like, and choose **Save event**. The new event's page opens.
+
+Nothing is saved until you choose **Save event**, and the first event stays as it is. If you save without a date, the form says "Choose a date."
+
+| Filled in | What to know |
+|---|---|
+| Title, description, location, [getting there](#getting-there), RSVP settings, [questions](#ask-questions), [reminder](#set-a-reminder), [online meeting](#add-an-online-meeting) and [calendar subscriptions](#choose-what-calendar-apps-get) | As on the first event. |
+| [Cover photo](#cover-photo) | The new event gets a photo of its own. Changing or deleting one event's photo leaves the other's. |
+| [Co-hosts](#co-hosts) | The form shows them, and you can add or remove some before you save. The person who made the first event isn't added. |
+| [What's needed](#whats-needed) | The same items with the number needed, and no sign-ups. "You can change this list on the event's page after you save." |
+| **Contact on the day** | Kept if they can host the new event. Otherwise it starts on **No contact**. |
+| [Show me as a host](#show-me-as-a-host) | As it was if you made the first event too. Otherwise it starts on. |
+
+**Reply by** and, for an event that repeats until a date, **Repeat until** start empty. [Tell the group](#tell-the-group-about-a-new-event) starts as it does for any new event. Answers, notes, the waiting list, sign-ups and messages are never copied, and a copy of a cancelled event is on.
+
+From a date of a repeating event, the form has that date's own title, description, location, times and **Ask for RSVPs**, with **Repeats** on as for the whole event. Turn **Repeats** off to make an event for one date. If the new event repeats, an item for every date stays on every date, and an item for one date is on the first date only.
+
+The list of a date can't change once the date has ended. If you choose a date in the past, items for that date are left out.
+
+If a co-host, the contact or an item couldn't be copied, the event is still added and two42 says "Event added, but not everything was copied. Check the event's page."
 
 ## Edit an event
 
@@ -601,6 +637,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Leade
 - With **Repeats** on, **Every** is a row with a number field at its right, directly above **How often**. The line that says the result, such as "Repeats every 2 weeks", is under the two rows.
 - **Location** suggests addresses as you type, as on the web. Tap a suggestion to fill in its full address, which you can then change. What is in the field is what saves, so you can type "Room 242" and ignore the list. If suggestions aren't available, the field still takes what you type, and saving doesn't wait for them. Saving the event itself needs a network connection.
 - An event's **…** button has **Edit event**, **Cancel event** and **Delete event**. For a repeating event **Edit event** and **Delete event** ask **This date only** or **Every date** (**All dates** when deleting), as on the web, and a date also has **Cancel this date**. A co-host has all but **Delete event**. Each asks whether to [tell people](#tell-people-about-a-change), with the same switch and note as here, and so does **Save** when you changed the start, the end or the location. **Restore event** or **Restore this date** is on a cancelled event's page, and **Cancelled events** is under **Subscribe** on the calendar.
+- **…** also has [**Make a copy**](#make-a-copy), directly after **Edit event**, and first on a cancelled event. **Start time**, **End time** and **Repeat until** show **No date** until you choose one: tap it to choose the day from a month. **Save** opens the new event's page.
 - An event's page shows hosts the same [attendee list](#attendee-list), the same [notes and answers](#see-notes-and-answers), the same [**Tell me about answers**](#hear-about-answers), and the same [**Send a message** and **Sent messages**](#send-a-message). **Download attendee list** is below **Send a message** and opens the share sheet with the [same file](#download-or-print-the-attendee-list). Print the list from the web.
 - **What's needed** is on an event's page, with the same **Add item**, **Edit**, **Delete item**, **Assign someone**, **Remove** and **Let members add their own items** as [here](#whats-needed).
 - **Limit spots**, **Questions** and **Ask about food needs** show on the form opened from a date of a repeating event, since the app asks which dates to save at the end. Choose **Every date** to save a change to them. A date already saved on its own doesn't show them.

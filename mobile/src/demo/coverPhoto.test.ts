@@ -27,3 +27,17 @@ describe("the demo's cover photos", () => {
     expect(events[0].cover_photo_description).toBe("x");
   });
 });
+
+describe("a cover photo downloaded for a copy", () => {
+  it("shows the first event's picture as the copy's own file", async () => {
+    const first = { ...event, cover_photo_url: null } as Event;
+    const events = [first, { ...first, id: "e2" } as Event];
+    const { backend, links } = createDemoCoverPhoto(events, "America/New_York");
+    await backend.saveCoverPhoto(viewer, "g1", "e1", { jpeg: new Uint8Array([1, 2, 3]).buffer, shape: "wide" }, null);
+    const { uri, jpeg } = await backend.coverFile(events[0].cover_photo_url!);
+    await backend.saveCoverPhoto(viewer, "g1", "e2", { jpeg, shape: "wide" }, null);
+    expect(events[1].cover_photo_url).not.toBe(events[0].cover_photo_url);
+    expect(links([events[1].cover_photo_url!]).get(events[1].cover_photo_url!)).toBe(uri);
+    await expect(backend.coverFile("https://x/none.jpg")).rejects.toThrow();
+  });
+});

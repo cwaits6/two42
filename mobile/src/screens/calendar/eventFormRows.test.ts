@@ -1,11 +1,14 @@
 import { NOT_CANCELLED } from "@/data/cancelledEvents";
 import type { EditableEvent } from "@/data/eventColumns";
+import type { EventCopySource } from "@/data/eventCopy";
 import type { Event } from "@/data/types";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
+import { CHOOSE_DATE } from "@/shared/copyEvent";
 import { REPLY_BY_ERROR, SPOT_LIMIT_ERROR } from "@/shared/spots";
 
 import {
   cancelledDateRow,
+  copyEventValues,
   dateOnlyUpdate,
   editEventErrors,
   editEventValues,
@@ -18,6 +21,8 @@ import {
   newEventErrors,
   newEventRow,
   newEventValues,
+  withCopiedEnd,
+  withCopiedStart,
   withStart,
   type EventFormValues,
 } from "./eventFormRows";
@@ -576,5 +581,151 @@ describe("parking, entrance, accessibility and the contact on the day", () => {
     expect(gettingThereOf(form({ contactId: "p1" }), [ann]).contact_profile_id).toBe("p1");
     expect(gettingThereOf(form({ contactId: "p1" }), []).contact_profile_id).toBeNull();
     expect(gettingThereOf(form({ contactId: null }), null, "p1").contact_profile_id).toBe("p1");
+  });
+});
+
+describe("a copy", () => {
+  // What a copy does with every column the form reads, so a new one stops the typecheck until someone decides.
+  const COLUMNS = {
+    title: "copied",
+    description: "copied",
+    location: "copied",
+    is_rsvp_enabled: "copied",
+    show_attendee_list: "copied",
+    show_maker_as_host: "copied",
+    chat_enabled: "copied",
+    ask_head_counts: "copied",
+    allow_others: "copied",
+    others_limit: "copied",
+    ask_childcare: "copied",
+    ask_food_needs: "copied",
+    spot_limit: "copied",
+    recurrence_frequency: "copied",
+    recurrence_interval: "copied",
+    recurrence_end_mode: "copied",
+    recurrence_count: "copied",
+    meeting_url: "copied",
+    meeting_id: "copied",
+    meeting_passcode: "copied",
+    meeting_show_on_dashboard: "copied",
+    meeting_lead_minutes: "copied",
+    reminder_days_before: "copied",
+    calendar_meeting_details: "copied",
+    calendar_event_notes: "copied",
+    calendar_event_location: "copied",
+    // Stored as the new event's own file, once the event exists.
+    cover_photo_url: "apart",
+    cover_photo_shape: "apart",
+    cover_photo_description: "apart",
+    group_id: "fresh",
+    calendar_id: "fresh",
+    created_by: "fresh",
+    start_time: "date",
+    end_time: "date",
+    reply_by: "date",
+    recurrence_until: "date",
+    id: "system",
+    series_id: "system",
+    series_occurrence_date: "system",
+    series_home_date: "system",
+    is_cancelled: "system",
+    date_cancelled_at: "system",
+    cancel_placeholder: "system",
+    cancel_hidden: "system",
+    event_cancelled_at: "system",
+    event_cancel_shown_until: "system",
+  } as const satisfies Record<keyof EditableEvent, "copied" | "apart" | "fresh" | "date" | "system">;
+  /** Every setting on something other than what a new event starts with. */
+  const FULL: EditableEvent = {
+    ...series,
+    is_rsvp_enabled: true,
+    show_attendee_list: false,
+    show_maker_as_host: false,
+    ask_head_counts: true,
+    allow_others: true,
+    others_limit: 3,
+    ask_childcare: true,
+    ask_food_needs: true,
+    spot_limit: 12,
+    reply_by: "2027-03-01T00:00:00.000Z",
+    recurrence_frequency: "monthly",
+    recurrence_interval: 2,
+    recurrence_end_mode: "count",
+    recurrence_count: 7,
+    recurrence_until: null,
+    meeting_id: "123",
+    meeting_passcode: "456",
+    meeting_show_on_dashboard: false,
+    meeting_lead_minutes: 30,
+    reminder_days_before: 7,
+    calendar_meeting_details: false,
+    calendar_event_notes: false,
+    calendar_event_location: false,
+    event_cancelled_at: "2027-01-01T00:00:00.000Z",
+  };
+  const THERE = { parking: "Street", entrance: "Side door", accessibility: "A ramp", contact_profile_id: "leader" };
+  const person = (id: string) => ({ id, first_name: id, last_name: null, preferred_name: null, suffix: null, avatar_url: null });
+  const copyOf = (event: Partial<EditableEvent> = {}, over: Partial<EventCopySource> = {}): EventCopySource => ({
+    event: { ...FULL, ...event },
+    showAsHost: false,
+    membersAddItems: false,
+    there: THERE,
+    coHosts: [{ id: "a", person: person("a") }],
+    questions: [],
+    items: [],
+    cover: null,
+    contactChoices: [person("leader")],
+    messagesOn: true,
+    settings: { sharing: { joinDetails: true, notes: true, location: true }, reminders: REMINDERS },
+    ...over,
+  });
+  const start = (event?: Partial<EditableEvent>, over?: Partial<EventCopySource>) => copyEventValues(copyOf(event, over), ZONE);
+  const ONCE = { recurrence_frequency: null, recurrence_interval: 1, recurrence_end_mode: null, recurrence_count: null } as const;
+
+  it("adds an event with every setting of the first one", () => {
+    const row = newEventRow(withCopiedStart(start(), { date: "2028-01-07" }), "g1", ZONE, true, [person("leader")]);
+    const copied = Object.entries(COLUMNS).filter(([column, kind]) => kind === "copied" && column !== "chat_enabled");
+    expect(row).toMatchObject(Object.fromEntries(copied.map(([column]) => [column, FULL[column as keyof EditableEvent]])));
+    expect(row).toMatchObject({ ...THERE, reply_by: null, recurrence_until: null });
+    for (const [column, kind] of Object.entries(COLUMNS)) if (kind === "system") expect(row).not.toHaveProperty(column);
+  });
+
+  it("has no date until one is chosen, and then keeps the times and the length", () => {
+    const values = start();
+    expect([values.start, values.end, values.until, values.spots.replyBy]).toEqual(["", "", "", ""]);
+    expect(newEventErrors(values, ZONE)).toEqual({ start_time: CHOOSE_DATE });
+    const chosen = withCopiedStart(values, { date: "2028-01-07" });
+    expect([chosen.start, chosen.end]).toEqual(["2028-01-07T19:00", "2028-01-07T20:30"]);
+    expect(newEventErrors(chosen, ZONE)).toEqual({});
+  });
+
+  it("leaves the end empty for an event with none, and ends a day chosen for it an hour after the start's time", () => {
+    const chosen = withCopiedStart(start({ end_time: null }), { date: "2028-01-07" });
+    expect(chosen.end).toBe("");
+    expect(newEventRow(chosen, "g1", ZONE).end_time).toBeNull();
+    expect(withCopiedEnd(chosen, { date: "2028-01-07" }).end).toBe("2028-01-07T20:00");
+    expect(withCopiedEnd(withCopiedStart(start(), { date: "2028-01-07" }), { date: "2028-01-08", clock: "09:00" }).end).toBe("2028-01-08T09:00");
+  });
+
+  it("asks for the date it stops repeating", () => {
+    const values = start({ recurrence_end_mode: "until", recurrence_until: "2028-01-01T00:00:00.000Z" });
+    expect(newEventErrors(values, ZONE).recurrence_until).toBe("Enter the date the event stops repeating.");
+  });
+
+  it("copies the chat for one date only, and while Messages is on", () => {
+    const chat = (event: Partial<EditableEvent>, messagesOn: boolean) =>
+      newEventRow(withCopiedStart(start({ chat_enabled: true, show_attendee_list: true, ...event }, { messagesOn }), { date: "2028-01-07" }), "g1", ZONE, messagesOn).chat_enabled;
+    expect(chat(ONCE, true)).toBe(true);
+    expect(chat(ONCE, false)).toBeUndefined();
+    expect(chat({}, true)).toBeUndefined();
+  });
+
+  it("keeps a contact who can host, a co-host in the form among them, and no one else", () => {
+    const contact = (id: string) => start({}, { there: { ...THERE, contact_profile_id: id } }).contactId;
+    expect([contact("leader"), contact("a"), contact("maker")]).toEqual(["leader", "a", null]);
+  });
+
+  it("starts a reply-by date on the next whole hour while the event has no date", () => {
+    expect(firstReplyBy("", ZONE, new Date("2027-03-01T15:20:00Z"))).toBe("2027-03-01T10:00");
   });
 });

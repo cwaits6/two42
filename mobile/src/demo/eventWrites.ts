@@ -123,10 +123,14 @@ export function createDemoEventWrites(
     async addEvent(viewer, group, event, questions, _tellGroup) {
       const [{ show_maker_as_host: shown, parking, entrance, accessibility, contact_profile_id, ...row }, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
-      events.push(created);
+      // The same id again, after a lost answer, changes the event it added.
+      const held = events.findIndex((e) => e.id === created.id);
+      if (held >= 0) events[held] = created;
+      else events.push(created);
       keepGettingThere(created.id, { parking, entrance, accessibility, contact_profile_id });
       makers.set(created.id, viewer.userId);
       if (shown === false) makerHidden.add(created.id);
+      else makerHidden.delete(created.id);
       keepSharing(created.id, own);
       answers.saveQuestions(created.id, questions);
       return { ok: true, id: created.id };

@@ -28,8 +28,9 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { hasMeeting, notesWithMeeting, type MeetingFields } from "@/lib/meetings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Pencil } from "lucide-react";
+import { Copy, Pencil } from "lucide-react";
 import { groupPath, isUuid } from "@/lib/groups/active";
+import { can } from "@/lib/groups/permissions";
 import { requireActiveGroup } from "@/lib/groups/server";
 import type { Event, RsvpStatus } from "@/lib/types";
 import { attendeeLists, type AttendeeList, type AttendeeLists, type AttendeePerson } from "@/lib/events/attendees";
@@ -87,6 +88,7 @@ import { shownFields } from "@/lib/events/gettingThere";
 import { getGettingThere } from "@/lib/events/gettingThereRead";
 import { MESSAGE_PARAM, messageDate } from "@/lib/events/hostMessages";
 import { getEventMessages, getMessagePlace } from "@/lib/events/hostMessagesRead";
+import { MAKE_A_COPY } from "@/lib/events/copyEvent";
 import { showsList } from "@/lib/events/items";
 import { getEventItems } from "@/lib/events/itemsRead";
 import { getEventChatOpen } from "@/lib/messages/web";
@@ -753,6 +755,12 @@ export default async function EventDetailPage({
       : `/calendar/${id}/edit`
   );
 
+  // A repeating event is copied as the date shown here has it.
+  const copyDate = event.recurrence_frequency && !event.series_id ? `&occurrence=${encodeURIComponent(displayStartTime)}` : "";
+  const copyHref = groupPath(group.id, `/calendar/new?copy=${event.id}${copyDate}`);
+  const canEdit = canManage && !isCancelled && !event.event_cancelled_at;
+  const canCopy = can(group, "calendar") && dateHeld;
+
   // Upcoming pill: whole calendar days until the event, by the org's calendar.
   const diffMs =
     Date.parse(dayKey(displayStartTime, timeZone)) - Date.parse(dayKey(new Date().toISOString(), timeZone));
@@ -891,11 +899,21 @@ export default async function EventDetailPage({
         backHref={groupPath(group.id, "/calendar")}
         backLabel="Back to Calendar"
         actions={
-          canManage && !isCancelled && !event.event_cancelled_at && (
-            <Button variant="outline" nativeButton={false} render={<Link href={editHref} />}>
-              <Pencil aria-hidden="true" />
-              Edit event
-            </Button>
+          (canEdit || canCopy) && (
+            <>
+              {canEdit && (
+                <Button variant="outline" nativeButton={false} render={<Link href={editHref} />}>
+                  <Pencil aria-hidden="true" />
+                  Edit event
+                </Button>
+              )}
+              {canCopy && (
+                <Button variant="outline" nativeButton={false} render={<Link href={copyHref} />}>
+                  <Copy aria-hidden="true" />
+                  {MAKE_A_COPY}
+                </Button>
+              )}
+            </>
           )
         }
       />

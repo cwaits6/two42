@@ -1,10 +1,11 @@
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import { Alert, Platform, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
 import { ReadError, type WriteResult } from "@/data/backend";
+import { readEventCopy, saveCopiedParts, type EventCopySource } from "@/data/eventCopy";
 import type { EventFormSettings, EventQuestionsRead } from "@/data/eventWrites";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -14,9 +15,10 @@ import { backend } from "@/services";
 import { SHOW_ATTENDEES_HELP, SHOW_ATTENDEES_LABEL } from "@/shared/attendees";
 import { SHOW_AS_HOST_HELP, SHOW_AS_HOST_LABEL, WHOLE_EVENT_LINE } from "@/shared/coHosts";
 import { SHARE_ALL, sharingSummary, type CalendarSharing } from "@/shared/calendarSharing";
-import { coverChange, coverDraftOf, coverOf, type CoverChange } from "@/shared/coverPhoto";
+import { copyContactChoices, copyEnd, itemsToAdd, NOT_ALL_COPIED } from "@/shared/copyEvent";
+import { coverChange, coverDraftOf, coverOf, type CoverChange, type CoverDraft } from "@/shared/coverPhoto";
 import { failureMessage } from "@/shared/errorCopy";
-import { gettingThereChange, NO_GETTING_THERE, type ContactPerson, type GettingThereValues } from "@/shared/gettingThere";
+import { chosenContact, gettingThereChange, NO_GETTING_THERE, type ContactPerson, type GettingThereValues } from "@/shared/gettingThere";
 import { chatShown, EVENT_CHAT_HELP, EVENT_CHAT_LABEL, EVENT_CHAT_NEEDS_NAMES, EVENT_CHAT_OFF_HELP } from "@/shared/eventChat";
 import { REMINDER_DAYS, reminderLabel, REPLY_BY_REMINDER_HELP } from "@/shared/eventReminders";
 import { zoneName } from "@/shared/eventTimes";
@@ -43,12 +45,16 @@ import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 import { canManageCalendar } from "./canManageCalendar";
-import { CoHosts } from "./CoHosts";
+import { ChooseDay } from "./ChooseDay";
+import { CoHosts, HeldCoHosts } from "./CoHosts";
+import { CopiedItems } from "./CopiedItems";
+import { leaveCopyNotice } from "./copyNotice";
 import { CoverPhotoField } from "./CoverPhotoField";
 import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
 import {
   chatForm,
+  copyEventValues,
   dateOnlyUpdate,
   editEventErrors,
   editEventValues,
@@ -67,8 +73,11 @@ import {
   type EventFormErrors,
   type EventFormValues,
   type EventUpdate,
+  type NewEvent,
   type RecurrenceEndMode,
   type RecurrenceFrequency,
+  withCopiedEnd,
+  withCopiedStart,
   withStart,
 } from "./eventFormRows";
 import { GettingThereFields } from "./GettingThereFields";
@@ -184,15 +193,26 @@ function EveryRow({
   );
 }
 
-/** Add event, or Edit event when `eventId` is given; `groupId` is the group the event belongs to. */
+/** An event's page from a form opened on the calendar of `routeGroupId`, which may show several groups. */
+function eventPage(routeGroupId: string | undefined, groupId: string, eventId: string): string {
+  const base = `/g/${routeGroupId ?? groupId}/calendar`;
+  return !routeGroupId || groupId === routeGroupId ? `${base}/${eventId}` : `${base}/in/${groupId}/${eventId}`;
+}
+
+/**
+ * Add event, or Edit event when `eventId` is given; `groupId` is the group the event belongs to. `copyOf` is the
+ * event a new one starts from.
+ */
 export function EventFormScreen({
   groupId,
   eventId,
+  copyOf,
   occurrence,
   date,
 }: {
   groupId: string;
   eventId?: string;
+  copyOf?: string;
   occurrence?: string | null;
   date?: string | null;
 }) {
@@ -212,6 +232,20 @@ export function EventFormScreen({
           ? await backend.eventAccess(viewer, groupId, eventId)
           : { canEdit: false, canDelete: false };
       if (!access.canEdit) return null;
+      if (copyOf) {
+        const copy = await readEventCopy(backend, viewer, groupId, { eventId: copyOf, occurrence: occurrence ?? null }, randomUUID);
+        if (!copy) return "gone" as const;
+        return {
+          settings: copy.settings,
+          event: null,
+          questions: { asked: copy.questions, answeredIds: [] },
+          messagesOn: copy.messagesOn,
+          canDelete: true,
+          there: null,
+          contactChoices: copy.contactChoices,
+          copy,
+        };
+      }
       if (eventId && (await backend.editIsCancelled(viewer, groupId, eventId, occurrence ?? null))) return "cancelled" as const;
       const [settings, event, questions, messagesOn] = await Promise.all([
         backend.eventFormSettings(viewer, groupId),
@@ -229,9 +263,9 @@ export function EventFormScreen({
           throw error;
         }),
       ]);
-      return { settings, event, questions, messagesOn, canDelete: access.canDelete, there, contactChoices };
+      return { settings, event, questions, messagesOn, canDelete: access.canDelete, there, contactChoices, copy: null };
     },
-    [groupId, eventId ?? "", occurrence ?? "", manages, !!group],
+    [groupId, eventId ?? "", copyOf ?? "", occurrence ?? "", manages, !!group],
     eventId ? "/g/[groupId]/calendar/[id]/edit" : "/g/[groupId]/calendar/new",
   );
 
@@ -239,8 +273,7 @@ export function EventFormScreen({
   const isCancelled = state.status === "ready" && state.data === "cancelled";
   useEffect(() => {
     if (!isCancelled || !eventId) return;
-    const base = `/g/${routeGroupId ?? groupId}/calendar`;
-    const page = !routeGroupId || groupId === routeGroupId ? `${base}/${eventId}` : `${base}/in/${groupId}/${eventId}`;
+    const page = eventPage(routeGroupId, groupId, eventId);
     router.dismissTo((occurrence ? `${page}?occurrence=${encodeURIComponent(occurrence)}` : page) as Href);
     // The page beneath may have been read before the cancel.
     publishEventChange("marked");
@@ -264,16 +297,17 @@ export function EventFormScreen({
   if (state.status === "failed") return waiting(<Failed what="the event" reference={state.reference} onRetry={reload} />);
   const loaded = state.data;
   if (!loaded || loaded === "cancelled") return waiting(<Empty message={refused} />);
-  if (eventId && !loaded.event) return waiting(<Empty message="This event isn’t on the calendar any more." />);
+  if (loaded === "gone" || (eventId && !loaded.event)) return waiting(<Empty message="This event isn’t on the calendar any more." />);
   // A date of a series is edited from its series' row; any other row ignores the date it was opened for.
   const forDate = loaded.event && isSeries(loaded.event) ? (occurrence ?? null) : null;
   return (
     <EventFormBody
-      key={`${groupId}|${eventId ?? "new"}|${forDate ?? ""}`}
+      key={`${groupId}|${eventId ?? `new ${copyOf ?? ""}`}|${forDate ?? ""}`}
       title={title}
       group={group}
       settings={loaded.settings}
       event={loaded.event}
+      copy={loaded.copy}
       questions={loaded.questions}
       there={loaded.there ? { ...pickValues(loaded.there), contact_profile_id: loaded.there.contactId } : NO_GETTING_THERE}
       contactChoices={loaded.contactChoices}
@@ -290,6 +324,7 @@ function EventFormBody({
   group,
   settings,
   event,
+  copy,
   questions: loadedQuestions,
   there,
   contactChoices: loadedChoices,
@@ -302,6 +337,8 @@ function EventFormBody({
   group: GroupMembership;
   settings: EventFormSettings;
   event: EditableEvent | null;
+  /** What a new event starts from; null on any other form. */
+  copy: EventCopySource | null;
   questions: EventQuestionsRead | { reference: string };
   /** "Getting there" as stored on the event or its series. */
   there: GettingThereValues;
@@ -318,6 +355,7 @@ function EventFormBody({
   const router = useRouter();
   const navigation = useNavigation();
   const back = useBackWhileOpen();
+  const { groupId: routeGroupId } = useLocalSearchParams<{ groupId: string }>();
   const [loadedAt] = useState(() => (event ? loadedTimes(event, occurrence, zone) : null));
   // Made here, so adding again after a dropped connection doesn't add a second event.
   const [newId] = useState(randomUUID);
@@ -329,16 +367,27 @@ function EventFormBody({
   const [initial, setInitial] = useState<EventFormValues>(() =>
     event && loadedAt
       ? editEventValues(event, loadedAt, settings.sharing, zone, "asked" in loadedQuestions ? loadedQuestions.asked : [], there)
-      : newEventValues(zone, settings.reminders, date),
+      : copy
+        ? copyEventValues(copy, zone)
+        : newEventValues(zone, settings.reminders, date),
   );
   const [values, setValues] = useState(initial);
   // What is stored, which a save that went on to fail has already changed.
   const [storedThere, setStoredThere] = useState(there);
-  const [contactChoices, setContactChoices] = useState(loadedChoices);
+  const [hostChoices, setContactChoices] = useState(loadedChoices);
+  // A copy's co-hosts, held until it is saved.
+  const [coHosts, setCoHosts] = useState(copy?.coHosts ?? []);
+  const contactChoices = copy && hostChoices ? copyContactChoices(hostChoices, coHosts) : hostChoices;
   // The columns a failed save sent, which may be stored all the same.
   const [unsureThere, setUnsureThere] = useState<(keyof GettingThereValues)[]>([]);
   const [storedCover, setStoredCover] = useState(() => coverOf(event));
-  const [cover, setCover] = useState(() => coverDraftOf<CroppedPhoto>(storedCover));
+  // A copied photo is held as one just picked, so saving stores it as the new event's own file.
+  const [firstCover] = useState((): CoverDraft<CroppedPhoto> =>
+    copy?.cover
+      ? { photo: { picked: copy.cover.photo, shape: copy.cover.shape }, description: copy.cover.description }
+      : coverDraftOf<CroppedPhoto>(storedCover),
+  );
+  const [cover, setCover] = useState(firstCover);
   // A failed save of the photo's words may still have landed, so the next one sends them even if they look unchanged.
   const [unsureCover, setUnsureCover] = useState(false);
   // Whether the host chose a contact that isn't stored yet. A ref: a reread finishes after later choices.
@@ -354,6 +403,8 @@ function EventFormBody({
   }, []);
   const scroller = useRef<ScrollViewInstance>(null);
   const detailsTop = useRef(0);
+  const timesTop = useRef(0);
+  const repeatsTop = useRef(0);
   const [failure, setFailure] = useState<string | null>(null);
   // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
   const [sent, setSent] = useState<SentFacts>([]);
@@ -364,8 +415,11 @@ function EventFormBody({
   const pending = saving || coHostPending;
   // A save before the picked photo reaches the crop step would leave it out.
   const [pickingCover, setPickingCover] = useState(false);
-  const coverChanged = coverChange(cover, storedCover).kind !== "none";
-  const dirty = coverChanged || JSON.stringify(values) !== JSON.stringify(initial);
+  const coverChanged = copy
+    ? cover.photo !== firstCover.photo || cover.description !== firstCover.description
+    : coverChange(cover, storedCover).kind !== "none";
+  const coHostsChanged = !!copy && coHosts.map((h) => h.id).join() !== copy.coHosts.map((h) => h.id).join();
+  const dirty = coverChanged || coHostsChanged || JSON.stringify(values) !== JSON.stringify(initial);
 
   // A swipe down would close the sheet without asking; with changes to lose, only Cancel closes it.
   useEffect(() => {
@@ -390,6 +444,19 @@ function EventFormBody({
     setValues((held) => ({ ...held, ...change }));
   };
   const setStart = (start: string) => setValues((held) => withStart(held, start, editing));
+  const setCopiedStart = (change: Partial<{ date: string; clock: string }>) => {
+    setValues((held) => withCopiedStart(held, change));
+    if (change.date) setErrors((held) => ({ ...held, start_time: undefined, end_time: undefined }));
+  };
+  const setCopiedEnd = (change: Partial<{ date: string; clock: string }>) => {
+    setValues((held) => withCopiedEnd(held, change));
+    setErrors((held) => ({ ...held, end_time: undefined }));
+  };
+  const changeCoHosts = (next: typeof coHosts) => {
+    setCoHosts(next);
+    const choices = copyContactChoices(hostChoices ?? [], next);
+    setValues((held) => ({ ...held, contactId: chosenContact(held.contactId, choices) }));
+  };
   const setSharing = (own: CalendarSharing | null) => {
     set("ownSharing", own);
     setSharingTouched(true);
@@ -561,29 +628,49 @@ function EventFormBody({
     tellGroupShown({
       choice: values.tellGroup,
       startsOn: tellGroupStartsOn({ repeats: values.repeats, frequency: values.frequency, interval: everyNumber(values.every) }),
-      startPassed: !(new Date(localToUTCISO(values.start, zone)).getTime() > at),
+      startPassed: values.start !== "" && !(new Date(localToUTCISO(values.start, zone)).getTime() > at),
     });
   const tellGroup = tellGroupAt(now);
+
+  /** The copy is saved: stores what it holds beside the event itself, then opens its page, which says what didn't work. */
+  async function finishCopy(source: EventCopySource, row: Omit<NewEvent, "id">) {
+    const contactId = chosenContact(values.contactId, contactChoices ?? []);
+    const copied = await saveCopiedParts(backend, viewer, group.groupId, newId, {
+      coHostIds: coHosts.map((h) => h.id),
+      contactId: contactId && !chosenContact(contactId, hostChoices ?? []) ? contactId : null,
+      membersAddItems: source.membersAddItems,
+      items: itemsToAdd({ ...source.event, ...row }, source.items, zone, new Date()),
+    });
+    const coverFailure = await saveCover(coverChange(cover, null), newId);
+    const said = [copied ? null : NOT_ALL_COPIED, coverFailure].filter(Boolean).join(" ");
+    if (said) leaveCopyNotice(newId, said);
+    setSaving(false);
+    publishEventChange("saved");
+    // The host may have left the form while it saved.
+    if (navigation.isFocused()) router.replace(eventPage(routeGroupId, group.groupId, newId) as Href);
+  }
 
   async function add() {
     const found = newEventErrors(values, zone);
     setErrors(found);
     const emptyFields = checkQuestions();
+    // A copy starts with no dates, and the host who missed one is likely far below it.
+    const missed = found.start_time ? timesTop : found.recurrence_until ? repeatsTop : null;
+    if (missed) scroller.current?.scrollTo({ y: Math.max(0, missed.current - HEADER_ROOM), animated: true });
     if (hasErrors(found) || emptyFields) return;
     setSaving(true);
     setFailure(null);
-    await finish(
-      await backend.addEvent(
-        viewer,
-        group,
-        { ...newEventRow(values, group.groupId, zone, messagesOn, contactChoices), id: newId },
-        values.rsvp ? values.questions : [],
-        // The server refuses a start that has passed as well.
-        tellGroupAt(Date.now()).on,
-      ),
-      coverChange(cover, null),
-      newId,
+    const row = { ...newEventRow(values, group.groupId, zone, messagesOn, hostChoices), id: newId };
+    const result = await backend.addEvent(
+      viewer,
+      group,
+      row,
+      values.rsvp ? values.questions : [],
+      // The server refuses a start that has passed as well.
+      tellGroupAt(Date.now()).on,
     );
+    if (copy && result.ok) await finishCopy(copy, row);
+    else await finish(result, coverChange(cover, null), newId);
   }
 
   /** Keeps what a failed save sent, so the next save sends it again. */
@@ -688,6 +775,7 @@ function EventFormBody({
 
   const asDate = (local: string) => new Date(localToUTCISO(local, zone));
   const fromDate = (picked: Date) => isoToLocalInput(picked.toISOString(), zone);
+  const clockTime = (local: string) => ({ date: local.slice(0, 10), clock: local.slice(11, 16) });
   const everyTyped = everyNumber(values.every);
   const repeatsWords = everyTyped === null ? null : repeatsLine(values.frequency, everyTyped);
   const hasMeetingText = !!(values.meetingUrl.trim() || values.meetingId.trim());
@@ -747,38 +835,67 @@ function EventFormBody({
           <GettingThereFields value={values} onChange={changeThere} choices={contactChoices} repeats={repeating || moved} disabled={saving} />
         </Card>
 
-        <Card>
+        <Card onLayout={(event) => (timesTop.current = event.nativeEvent.layout.y)}>
           {/* The pickers show and set the church's clock, so the values are the event's own wall-clock times. */}
-          <AdaptiveRow style={styles.picker}>
-            <Text variant="bodyStrong" style={adaptiveText}>
-              Start time
-            </Text>
-            <DatePicker
+          {values.copied && !values.start ? (
+            <ChooseDay
+              label="Start time"
+              zone={zone}
+              clock={values.copied.clock}
+              onClock={(clock) => setCopiedStart({ clock })}
+              onDay={(date) => setCopiedStart({ date })}
+              disabled={saving}
               testID="event-start"
-              accessibilityLabel="Start time"
-              value={asDate(values.start)}
-              mode="datetime"
-              display="compact"
-              timeZoneName={zone}
-              disabled={saving}
-              onValueChange={(_e, picked) => setStart(fromDate(picked))}
             />
-          </AdaptiveRow>
-          <AdaptiveRow style={styles.picker}>
-            <Text variant="bodyStrong" style={adaptiveText}>
-              End time
+          ) : (
+            <AdaptiveRow style={styles.picker}>
+              <Text variant="bodyStrong" style={adaptiveText}>
+                Start time
+              </Text>
+              <DatePicker
+                testID="event-start"
+                accessibilityLabel="Start time"
+                value={asDate(values.start)}
+                mode="datetime"
+                display="compact"
+                timeZoneName={zone}
+                disabled={saving}
+                onValueChange={(_e, picked) => (values.copied ? setCopiedStart(clockTime(fromDate(picked))) : setStart(fromDate(picked)))}
+              />
+            </AdaptiveRow>
+          )}
+          {errors.start_time ? (
+            <Text variant="caption" color={colors.danger} accessibilityRole="alert" testID="event-start-error">
+              {errors.start_time}
             </Text>
-            <DatePicker
-              testID="event-end"
-              accessibilityLabel="End time"
-              value={asDate(values.end || values.start)}
-              mode="datetime"
-              display="compact"
-              timeZoneName={zone}
+          ) : null}
+          {values.copied && !values.end ? (
+            <ChooseDay
+              label="End time"
+              zone={zone}
+              clock={copyEnd(values.copied).clock}
+              onClock={(clock) => setCopiedEnd({ clock })}
+              onDay={(date) => setCopiedEnd({ date })}
               disabled={saving}
-              onValueChange={(_e, picked) => set("end", fromDate(picked))}
+              testID="event-end"
             />
-          </AdaptiveRow>
+          ) : (
+            <AdaptiveRow style={styles.picker}>
+              <Text variant="bodyStrong" style={adaptiveText}>
+                End time
+              </Text>
+              <DatePicker
+                testID="event-end"
+                accessibilityLabel="End time"
+                value={asDate(values.end || values.start)}
+                mode="datetime"
+                display="compact"
+                timeZoneName={zone}
+                disabled={saving}
+                onValueChange={(_e, picked) => (values.copied ? setCopiedEnd(clockTime(fromDate(picked))) : set("end", fromDate(picked)))}
+              />
+            </AdaptiveRow>
+          )}
           {errors.end_time ? (
             <Text variant="caption" color={colors.danger} accessibilityRole="alert">
               {errors.end_time}
@@ -890,6 +1007,12 @@ function EventFormBody({
             onWritten={rereadContact}
           />
         ) : null}
+        {copy ? (
+          <>
+            <HeldCoHosts viewer={viewer} groupId={group.groupId} coHosts={coHosts} onChange={changeCoHosts} disabled={saving} />
+            <CopiedItems items={copy.items} />
+          </>
+        ) : null}
         {moved ? (
           <Text variant="callout" color={colors.muted}>
             {WHOLE_EVENT_LINE}
@@ -918,7 +1041,7 @@ function EventFormBody({
         ) : null}
 
         {editing ? null : (
-          <Card>
+          <Card onLayout={(event) => (repeatsTop.current = event.nativeEvent.layout.y)}>
             <SwitchRow
               label="Repeats"
               detail="Repeat this event on a schedule."
@@ -958,7 +1081,7 @@ function EventFormBody({
                       choose<RecurrenceEndMode>("Ends", END_MODE_LABELS, (mode) => {
                         set("endMode", mode);
                         // The picker always holds a date, so it starts at the first event's.
-                        if (mode === "until") setValues((held) => (held.until ? held : { ...held, until: held.start }));
+                        if (mode === "until" && !copy) setValues((held) => (held.until ? held : { ...held, until: held.start }));
                       })
                     }
                     testID="event-ends"
@@ -975,23 +1098,33 @@ function EventFormBody({
                     testID="event-count"
                   />
                 ) : null}
-                {values.endMode === "until" && values.until ? (
+                {values.endMode === "until" ? (
                   <>
-                    <AdaptiveRow style={styles.picker}>
-                      <Text variant="bodyStrong" style={adaptiveText}>
-                        Repeat until
-                      </Text>
-                      <DatePicker
-                        testID="event-until"
-                        accessibilityLabel="Repeat until"
-                        value={asDate(values.until)}
-                        mode="datetime"
-                        display="compact"
-                        timeZoneName={zone}
+                    {values.until ? (
+                      <AdaptiveRow style={styles.picker}>
+                        <Text variant="bodyStrong" style={adaptiveText}>
+                          Repeat until
+                        </Text>
+                        <DatePicker
+                          testID="event-until"
+                          accessibilityLabel="Repeat until"
+                          value={asDate(values.until)}
+                          mode="datetime"
+                          display="compact"
+                          timeZoneName={zone}
+                          disabled={saving}
+                          onValueChange={(_e, picked) => set("until", fromDate(picked))}
+                        />
+                      </AdaptiveRow>
+                    ) : (
+                      <ChooseDay
+                        label="Repeat until"
+                        zone={zone}
+                        onDay={(date) => set("until", `${date}T${values.copied?.clock ?? "00:00"}`)}
                         disabled={saving}
-                        onValueChange={(_e, picked) => set("until", fromDate(picked))}
+                        testID="event-until"
                       />
-                    </AdaptiveRow>
+                    )}
                     {errors.recurrence_until ? (
                       <Text variant="caption" color={colors.danger} accessibilityRole="alert">
                         {errors.recurrence_until}
@@ -1104,6 +1237,8 @@ function EventFormBody({
             />
           </Card>
         )}
+        {/* Android's top bar drops a button that has words and no image, so Save goes at the end there. */}
+        {Platform.OS === "android" ? <Button label="Save" disabled={pending || pickingCover} busy={saving} onPress={save} testID="event-save" /> : null}
         <View style={styles.end} />
       </Screen>
     </>
