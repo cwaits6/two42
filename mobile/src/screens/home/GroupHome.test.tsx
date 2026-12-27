@@ -91,6 +91,9 @@ function event(over: Partial<Event> & { id: string; start_time: string }): Event
     ask_food_needs: false,
     spot_limit: null,
     reply_by: null,
+    cover_photo_url: null,
+    cover_photo_shape: null,
+    cover_photo_description: null,
     ...NOT_CANCELLED,
     ...over,
   };
