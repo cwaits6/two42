@@ -106,11 +106,14 @@ export async function POST(request: Request) {
   // listing changes nothing for someone already in the household, who may be
   // its only Primary.
   const alreadyIn = profile.family_id !== null;
-  const relationship =
-    alreadyIn && member.relationship === "primary" ? profile.relationship : listingRelationship(member);
+  // The stored value is left unwritten, so a change made since the read survives.
+  const keepsRelationship = alreadyIn && member.relationship === "primary";
   const link = service
     .from("profiles")
-    .update({ family_id: invite.family_id, relationship })
+    .update({
+      family_id: invite.family_id,
+      ...(keepsRelationship ? {} : { relationship: listingRelationship(member) }),
+    })
     .eq("id", user.id)
     .eq("org_id", invite.org_id);
   const { data: linked, error: linkError } = await (

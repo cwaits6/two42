@@ -439,13 +439,20 @@ export function createDemoServingStore(
         .filter((p) => !onTeam.has(p.id) && !deleted.has(p.id))
         .map((p) => rosterPerson(p.id))
         .sort(byName);
+      const coupleHousehold = (id: string) => {
+        const { family_id, relationship } = people.household(id);
+        return !deleted.has(id) && ["primary", "spouse"].includes(relationship) ? family_id : null;
+      };
       const couples = new Map<string, number>();
       for (const p of DEMO_PEOPLE) {
-        const { family_id, relationship } = people.household(p.id);
-        if (deleted.has(p.id) || !family_id || !["primary", "spouse"].includes(relationship)) continue;
-        couples.set(family_id, (couples.get(family_id) ?? 0) + 1);
+        const familyId = coupleHousehold(p.id);
+        if (familyId) couples.set(familyId, (couples.get(familyId) ?? 0) + 1);
       }
-      const coupleHouseholds = [...couples].filter(([, count]) => count === 2).map(([familyId]) => familyId);
+      // Only households reached through the team's group, as the server answers.
+      const inTeamGroup = new Set(groupMembers(group.groupId).map((p) => coupleHousehold(p.id)));
+      const coupleHouseholds = [...couples]
+        .filter(([familyId, count]) => count === 2 && inTeamGroup.has(familyId))
+        .map(([familyId]) => familyId);
       return { members, candidates, coupleHouseholds, hiddenCount: 0 };
     },
 

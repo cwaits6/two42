@@ -270,6 +270,10 @@ describe("running the demo church's teams", () => {
     const ruths = DEMO_PEOPLE.find((p) => p.id === RUTH)!.family_id;
     expect(ruths).toBeTruthy();
     expect(coupleHouseholds).not.toContain(ruths);
+    // Zoe and Caleb are a couple, but neither is in the team's group.
+    const zoes = DEMO_PEOPLE.find((p) => p.first_name === "Zoe" && p.last_name === "Dummyfield")!.family_id;
+    expect(zoes).toBeTruthy();
+    expect(coupleHouseholds).not.toContain(zoes);
   });
 
   it("lists team leads first and changes who leads", async () => {

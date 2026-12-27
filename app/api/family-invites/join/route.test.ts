@@ -172,7 +172,7 @@ describe("POST /api/family-invites/join", () => {
       });
 
       expect((await post()).status).toBe(200);
-      expect(updates()[0].payload).toEqual({ family_id: "fam-1", relationship });
+      expect(updates()[0].payload).toEqual({ family_id: "fam-1" });
     },
   );
 

@@ -189,9 +189,10 @@ export async function POST(request: Request) {
 
     // Written with the household: a new account starts as Primary, which would
     // give the person a Primary's rights in it.
+    const relationship = listingRelationship(listing);
     const { data: linked, error: profileError } = await service
       .from("profiles")
-      .update({ family_id: invite.family_id, relationship: listingRelationship(listing) })
+      .update({ family_id: invite.family_id, relationship })
       .eq("id", userId)
       .eq("org_id", orgId)
       .select("id");
@@ -224,6 +225,22 @@ export async function POST(request: Request) {
         route: "/api/auth/setup-account",
         ids: { ...ids, invite: invite.id },
       });
+      // Without the listing, its relationship is not this person's to keep.
+      if (relationship !== "other") {
+        const { data: reset, error: resetError } = await service
+          .from("profiles")
+          .update({ relationship: "other" })
+          .eq("id", userId)
+          .eq("org_id", orgId)
+          .select("id");
+        if (resetError || !reset || reset.length === 0) {
+          logError("Setup account: resetting the household relationship failed", resetError, {
+            route: "/api/auth/setup-account",
+            ids: { ...ids, invite: invite.id },
+          });
+          return false;
+        }
+      }
     }
 
     const { data: accepted, error: acceptError } = await service
