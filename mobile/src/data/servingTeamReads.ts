@@ -100,7 +100,7 @@ export async function readTeamRoster(
   group: GroupMembership,
   teamId: string,
 ): Promise<TeamRosterRead> {
-  const [members, groupRows, hiddenPeople] = await Promise.all([
+  const [members, groupRows, couples, hiddenPeople] = await Promise.all([
     fetchAll((from, to) =>
       client
         .from("team_members")
@@ -119,11 +119,16 @@ export async function readTeamRoster(
         .order("profile_id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      client.rpc("team_couple_households", { _team_id: teamId }).order("family_id").range(from, to),
+    ),
     fetchHiddenPeople(client),
   ]);
   if (members.error) fail("Team roster read failed", members.error, TEAM_ROUTE, "team_members");
   if (groupRows.error) fail("Team roster group read failed", groupRows.error, TEAM_ROUTE, "group_members");
   if (hiddenPeople.error) fail("Team roster read failed", hiddenPeople.error, TEAM_ROUTE, "hidden_group_people");
+  // The roster works without it, and no spouse question is asked.
+  if (couples.error) logWarn("Team couples read failed", couples.error, { route: TEAM_ROUTE, step: "team_couple_households" });
   const hidden = hiddenById(hiddenPeople.data);
 
   const onTeam = new Set<string>();
@@ -147,7 +152,8 @@ export async function readTeamRoster(
   }
   rosterMembers.sort((a, b) => (a.is_leader !== b.is_leader ? (a.is_leader ? -1 : 1) : byName(a, b)));
   candidates.sort(byName);
-  return { members: rosterMembers, candidates, hiddenCount };
+  const coupleHouseholds = ((couples.data ?? []) as { family_id: string }[]).map((row) => row.family_id);
+  return { members: rosterMembers, candidates, coupleHouseholds, hiddenCount };
 }
 
 export async function readTeamSettings(client: SupabaseClient, viewer: Viewer, teamId: string): Promise<ServingTeamSettings | null> {

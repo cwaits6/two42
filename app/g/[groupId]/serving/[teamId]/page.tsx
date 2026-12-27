@@ -202,28 +202,37 @@ export default async function ServingSchedulePage({
     }
   }
 
-  const [{ data: memberRead, error: memberError }, { data: groupRead, error: groupError }, hiddenPeople] =
-    await Promise.all([
-      fetchAll((from, to) =>
-        supabase
-          .from("team_members")
-          .select(`profile_id, is_leader, ${ROSTER_PROFILE}`)
-          .eq("team_id", teamId)
-          .order("profile_id")
-          .range(from, to)
-      ),
-      canManageRoster
-        ? fetchAll((from, to) =>
-            supabase
-              .from("group_members")
-              .select(`profile_id, ${ROSTER_PROFILE}`)
-              .eq("group_id", group.id)
-              .order("profile_id")
-              .range(from, to)
-          )
-        : Promise.resolve({ data: [], error: null }),
-      readHiddenPeople(),
-    ]);
+  const [
+    { data: memberRead, error: memberError },
+    { data: groupRead, error: groupError },
+    { data: coupleRead, error: coupleError },
+    hiddenPeople,
+  ] = await Promise.all([
+    fetchAll((from, to) =>
+      supabase
+        .from("team_members")
+        .select(`profile_id, is_leader, ${ROSTER_PROFILE}`)
+        .eq("team_id", teamId)
+        .order("profile_id")
+        .range(from, to)
+    ),
+    canManageRoster
+      ? fetchAll((from, to) =>
+          supabase
+            .from("group_members")
+            .select(`profile_id, ${ROSTER_PROFILE}`)
+            .eq("group_id", group.id)
+            .order("profile_id")
+            .range(from, to)
+        )
+      : Promise.resolve({ data: [], error: null }),
+    canManageRoster
+      ? fetchAll((from, to) =>
+          supabase.rpc("team_couple_households", { _team_id: teamId }).order("family_id").range(from, to)
+        )
+      : Promise.resolve({ data: [], error: null }),
+    readHiddenPeople(),
+  ]);
   const hidden = hiddenById(hiddenPeople ?? []);
   // The to-one embeds read as arrays in the inferred type.
   const memberRows = fillProfiles(
@@ -239,6 +248,9 @@ export default async function ServingSchedulePage({
   const rosterUnavailable = !!(memberError || groupError) || !hiddenPeople;
   if (memberError) logError("team roster read failed", memberError, { route: "/g/[groupId]/serving/[teamId]" });
   if (groupError) logError("team roster group read failed", groupError, { route: "/g/[groupId]/serving/[teamId]" });
+  // Unread, no spouse question is asked: adding one person beats naming the wrong one.
+  if (coupleError) logError("team couples read failed", coupleError, { route: "/g/[groupId]/serving/[teamId]" });
+  const coupleHouseholds = ((coupleRead ?? []) as { family_id: string }[]).map((row) => row.family_id);
 
   // How many people the open dates reach, by push or by email. Only the
   // server knows who has a phone or an address; null when it could not say,
@@ -617,6 +629,7 @@ export default async function ServingSchedulePage({
                 groupName={group.name}
                 members={rosterMembers}
                 candidates={rosterCandidates}
+                coupleHouseholds={coupleHouseholds}
                 isPrayerTeam={prayerTeam?.id === teamId}
                 givesPermissions={givesPermissions === true}
                 hiddenCount={rosterHiddenCount}

@@ -158,6 +158,31 @@ describe("ServingSchedulePage for someone who fills the team's dates", () => {
   });
 });
 
+describe("ServingSchedulePage and the households with a couple", () => {
+  afterEach(() => vi.mocked(logError).mockClear());
+
+  it("hands the roster every household the database names, past one page", async () => {
+    const { fake, propsOf } = await render({
+      team_members: ROSTER,
+      serving_signups: [],
+      team_couple_households: rowsOf(1001, (i) => ({ family_id: `f${i}` })),
+    });
+    expect(propsOf(TeamRoster)?.coupleHouseholds).toHaveLength(1001);
+    expect(orderOf(fake.readsOf("team_couple_households")[0])).toEqual(["family_id"]);
+  });
+
+  it("keeps the roster and names no household when the read fails, and logs it", async () => {
+    const { propsOf } = await render({
+      team_members: ROSTER,
+      serving_signups: [],
+      team_couple_households: { error: { code: "XX000", message: "boom" } },
+    });
+    expect(propsOf(TeamRoster)).toMatchObject({ coupleHouseholds: [] });
+    expect((propsOf(TeamRoster) as { members: unknown[] }).members).toHaveLength(3);
+    expect(logError).toHaveBeenCalledWith("team couples read failed", expect.anything(), { route: "/g/[groupId]/serving/[teamId]" });
+  });
+});
+
 describe("ServingSchedulePage for a member", () => {
   afterEach(() => Object.assign(viewer, { role: "leader", permissions: ["teams"] }));
 
@@ -171,6 +196,7 @@ describe("ServingSchedulePage for a member", () => {
       ["kid", false],
     ]);
     expect(fake.readsOf("group_members")).toHaveLength(0);
+    expect(fake.readsOf("team_couple_households")).toHaveLength(0);
     expect(propsOf(TeamRoster)).toBeUndefined();
     const schedule = propsOf(ServingSchedule) as { teamMembers?: unknown; groupMembers?: unknown };
     expect(schedule.teamMembers).toBeUndefined();

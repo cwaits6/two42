@@ -573,6 +573,13 @@ then reads those people's households again and withholds the photo if one has
 left.
 `supabase/tests/household_people_counts_suite.sql` proves what it counts and
 who it answers.
+A team's page has the same problem when it asks about a spouse: the household
+may hold a third Primary or Spouse the viewer can't see.
+`team_couple_households()` (`20270101140000_household_relationships.sql`)
+returns, to someone who may add people to the team, the ids of the group's
+households with exactly two such people, and only households with one the
+caller can already read. It gives no name and no count.
+`supabase/tests/team_couple_households_suite.sql` proves both.
 Printed name cards do include hidden people, through `hidden_group_people()` on
 the member's own access. The name-cards route reads names and photos only, never
 a household, and answers with each person's name, initials, photo link and which

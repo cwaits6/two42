@@ -12,7 +12,7 @@ import { copyInFullAfterMove } from "@/lib/integrations/records/householdMove";
  * household assigned) to their own household. Uses the service client to
  * bypass RLS since regular members can't update another profile's family_id.
  *
- * Body: { profile_id: string }
+ * Body: { profile_id: string, relationship: string }
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -57,7 +57,8 @@ export async function POST(request: Request) {
   }
 
   const validRelationships = ["primary", "spouse", "child", "parent", "sibling", "other"];
-  if (relationship && !validRelationships.includes(relationship as string)) {
+  // Required: left out, the person would keep the Primary every account starts as.
+  if (typeof relationship !== "string" || !validRelationships.includes(relationship)) {
     return NextResponse.json({ error: "Invalid relationship value." }, { status: 400 });
   }
 
@@ -111,10 +112,7 @@ export async function POST(request: Request) {
   const service = await createServiceClient();
   const { data: updated, error } = await service
     .from("profiles")
-    .update({
-      family_id: currentProfile.family_id,
-      ...(relationship ? { relationship } : {}),
-    })
+    .update({ family_id: currentProfile.family_id, relationship })
     .eq("id", profile_id)
     .eq("org_id", currentProfile.org_id)
     .is("family_id", null)
@@ -142,6 +140,6 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
-    data: { profile_id, family_id: currentProfile.family_id, relationship: relationship ?? null },
+    data: { profile_id, family_id: currentProfile.family_id, relationship },
   });
 }

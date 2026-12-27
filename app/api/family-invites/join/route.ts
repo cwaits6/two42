@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { householdInviteVerdict } from "@/app/join/family/[token]/joinVerdict";
 import { isUuid } from "@/lib/groups/active";
+import { listingRelationship } from "@/lib/households/listingRelationship";
 import { copyInFullAfterMove } from "@/lib/integrations/records/householdMove";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { logError, logWarn } from "@/lib/log";
@@ -101,10 +102,15 @@ export async function POST(request: Request) {
   // 42703, so the value read picks an is() or an eq() instead.
   //
   // The member's relationship, not the column default, so a spouse or child
-  // joining never reads as a second primary with a primary's rights.
+  // joining never reads as a second primary with a primary's rights. A Primary
+  // listing changes nothing for someone already in the household, who may be
+  // its only Primary.
+  const alreadyIn = profile.family_id !== null;
+  const relationship =
+    alreadyIn && member.relationship === "primary" ? profile.relationship : listingRelationship(member);
   const link = service
     .from("profiles")
-    .update({ family_id: invite.family_id, relationship: member.relationship })
+    .update({ family_id: invite.family_id, relationship })
     .eq("id", user.id)
     .eq("org_id", invite.org_id);
   const { data: linked, error: linkError } = await (

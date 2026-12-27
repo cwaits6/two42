@@ -439,7 +439,14 @@ export function createDemoServingStore(
         .filter((p) => !onTeam.has(p.id) && !deleted.has(p.id))
         .map((p) => rosterPerson(p.id))
         .sort(byName);
-      return { members, candidates, hiddenCount: 0 };
+      const couples = new Map<string, number>();
+      for (const p of DEMO_PEOPLE) {
+        const { family_id, relationship } = people.household(p.id);
+        if (deleted.has(p.id) || !family_id || !["primary", "spouse"].includes(relationship)) continue;
+        couples.set(family_id, (couples.get(family_id) ?? 0) + 1);
+      }
+      const coupleHouseholds = [...couples].filter(([, count]) => count === 2).map(([familyId]) => familyId);
+      return { members, candidates, coupleHouseholds, hiddenCount: 0 };
     },
 
     async servingSetMember(person, team, member) {

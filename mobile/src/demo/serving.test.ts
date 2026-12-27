@@ -259,6 +259,14 @@ describe("running the demo church's teams", () => {
     });
   });
 
+  it("counts a household's couple whether or not they can still be added", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const { members, candidates, coupleHouseholds } = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
+    const household = (id: string) => [...members, ...candidates].find((p) => p.id === id)!.family_id;
+    expect(coupleHouseholds).toContain(household(HENRY));
+    expect(coupleHouseholds).toContain(household(GRACE));
+  });
+
   it("lists team leads first and changes who leads", async () => {
     const serving = createDemoServing(() => HENRY);
     const roster = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
