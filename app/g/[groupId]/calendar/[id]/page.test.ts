@@ -1676,3 +1676,65 @@ describe("the cover photo", () => {
     expect((elements.find((e) => e.type === PageHeader)!.props as { actions: unknown }).actions).toBeFalsy();
   });
 });
+
+describe("Make a copy", () => {
+  const flatText = (node: ReactNode): string =>
+    Array.isArray(node)
+      ? node.map(flatText).join("")
+      : typeof node === "string"
+        ? node
+        : node && typeof node === "object" && "props" in node
+          ? flatText((node as ReactElement<{ children?: ReactNode }>).props.children)
+          : "";
+  /** The buttons in the page's header, each with where it goes. */
+  const actions = (elements: ReactElement[]) => {
+    const header = elements.find((e) => e.type === PageHeader)!.props as { actions?: ReactNode };
+    return flatten(header.actions)
+      .map((e) => e as ReactElement<{ render?: ReactElement<{ href: string }>; children?: ReactNode }>)
+      .filter((e) => e.props.render)
+      .map((e) => [flatText(e.props.children), e.props.render!.props.href]);
+  };
+  const manager = () => {
+    permissions = ["calendar"];
+    access = { canManage: true, canDelete: true };
+  };
+  const COPY = ["Make a copy", "/g/g1/calendar/new?copy=e1"];
+
+  it("comes after Edit event for a person who can add events", async () => {
+    manager();
+    expect(actions(await render())).toEqual([["Edit event", "/g/g1/calendar/e1/edit"], COPY]);
+  });
+
+  it("isn't there for a co-host who can't add events, or a member", async () => {
+    access = { canManage: true, canDelete: false };
+    expect(actions(await render()).map(([name]) => name)).toEqual(["Edit event"]);
+    access = { canManage: false, canDelete: false };
+    expect(actions(await render())).toEqual([]);
+  });
+
+  it("stays on a past event, and stands alone on a cancelled one", async () => {
+    manager();
+    events.e1 = { ...EVENT, start_time: "2020-01-01T15:00:00.000Z" };
+    expect(actions(await render())).toContainEqual(COPY);
+    events.e1 = { ...EVENT, event_cancelled_at: "2026-01-01T00:00:00.000Z" };
+    expect(actions(await render())).toEqual([COPY]);
+  });
+
+  it("names the date shown of a repeating event, and a saved date's own page", async () => {
+    manager();
+    const copyOf = async (...args: Parameters<typeof render>) => actions(await render(...args)).at(-1)![1];
+    expect(await copyOf("s1", SUNDAY)).toBe(`/g/g1/calendar/new?copy=s1&occurrence=${encodeURIComponent(SUNDAY)}`);
+    expect(await copyOf("s1")).toBe(`/g/g1/calendar/new?copy=s1&occurrence=${encodeURIComponent(SERIES.start_time)}`);
+    expect(await copyOf("x1")).toBe("/g/g1/calendar/new?copy=x1");
+  });
+
+  it("isn't there when the page shows a deleted first date, and is on a later one", async () => {
+    manager();
+    edited = {
+      data: [{ ...EVENT, id: "x0", series_id: "s1", start_time: SERIES.start_time, series_occurrence_date: SERIES.start_time, is_cancelled: true }],
+      error: null,
+    };
+    expect(actions(await render("s1")).map(([name]) => name)).not.toContain("Make a copy");
+    expect(actions(await render("s1", SUNDAY)).map(([name]) => name)).toContain("Make a copy");
+  });
+});

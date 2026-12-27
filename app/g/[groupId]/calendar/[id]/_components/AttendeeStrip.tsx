@@ -19,7 +19,7 @@ import {
   type HeadCountTotals,
 } from "@/lib/events/headCounts";
 import { NO_WAITING_LIST, type WaitingList as Waiting } from "@/lib/events/spots";
-import { PersonAvatar } from "./PersonAvatar";
+import { PersonAvatar } from "@/components/events/PersonAvatar";
 import { WaitingList } from "./WaitingList";
 
 interface AttendeeStripProps {

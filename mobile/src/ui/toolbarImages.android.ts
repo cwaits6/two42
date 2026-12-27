@@ -11,6 +11,7 @@ export const TOOLBAR_IMAGES: Record<ToolbarIconName, ImageSourcePropType> = {
   add: require("../../assets/toolbar/add.xml"),
   calendarSkipped: require("../../assets/toolbar/event_busy.xml"),
   checkCircle: require("../../assets/toolbar/check_circle.xml"),
+  copy: require("../../assets/toolbar/content_copy.xml"),
   delete: require("../../assets/toolbar/delete.xml"),
   document: require("../../assets/toolbar/description.xml"),
   edit: require("../../assets/toolbar/edit.xml"),

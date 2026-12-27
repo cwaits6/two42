@@ -87,7 +87,7 @@ describe("the demo's two dinners", () => {
 
     const theirs = signUpsOf(first, named(first, "Dessert").id)[0];
     expect(await henry.backend.removeItemSignUp(theirs.id)).toEqual(FAILED);
-    expect(await henry.backend.addEventItem(id, date, { name: "Chips", needed: 1, everyDate: false })).toEqual(FAILED);
+    expect(await henry.backend.addEventItem(id, date, { name: "Chips", needed: 1, everyDate: false })).toMatchObject(FAILED);
     expect(await henry.backend.changeEventItem(dish, date, { name: "Mains", needed: 2, everyDate: false })).toEqual(FAILED);
     expect(await henry.backend.deleteEventItem(dish, date, false, 9)).toEqual(FAILED);
     expect(await henry.backend.assignItem(dish, date, henry.viewer.userId)).toEqual(FAILED);
@@ -248,7 +248,7 @@ describe("the list's rules", () => {
     expect(await items.signUpForItem("coffee", day(9), { forHousehold: true, note: "" })).toEqual(CLOSED);
     expect(await items.setItemNote("u1", "Late")).toEqual(CLOSED);
     expect(await items.removeItemSignUp("u1")).toEqual(CLOSED);
-    expect(await items.addEventItem("s1", day(9), { name: "Cake", needed: 1, everyDate: false })).toEqual(CLOSED);
+    expect(await items.addEventItem("s1", day(9), { name: "Cake", needed: 1, everyDate: false })).toMatchObject(CLOSED);
     expect(await items.changeEventItem("coffee", day(9), { name: "Tea", needed: 2, everyDate: false })).toEqual(CLOSED);
     expect(await items.deleteEventItem("coffee", day(9), false, 9)).toEqual(CLOSED);
     expect(await items.assignItem("coffee", day(9), "cat")).toEqual(CLOSED);
@@ -319,12 +319,12 @@ describe("the list's rules", () => {
   it("lets members add their own items only while the switch is on, and change them while nobody else is on them", async () => {
     const { items, as, read } = fixture({ names: true });
     const chips = { name: "Chips", needed: 1, everyDate: true, forHousehold: true, note: "Salsa too" };
-    expect(await as("bob").addEventItem("s1", day(9), chips)).toEqual(FAILED);
+    expect(await as("bob").addEventItem("s1", day(9), chips)).toMatchObject(FAILED);
     expect(await as("bob").setMembersAddItems("s1", true)).toEqual(FAILED);
     expect(await as("ann").setMembersAddItems("s1", true)).toEqual(DONE);
-    expect(await as("cat").addEventItem("s1", day(9), chips)).toEqual(FAILED);
+    expect(await as("cat").addEventItem("s1", day(9), chips)).toMatchObject(FAILED);
     expect((await read(9)).items).toEqual([]);
-    expect(await as("bob").addEventItem("s1", day(9), { ...chips, needed: 2 })).toEqual(FAILED);
+    expect(await as("bob").addEventItem("s1", day(9), { ...chips, needed: 2 })).toMatchObject(FAILED);
     expect(await as("bob").addEventItem("s1", day(9), chips)).toEqual(DONE);
 
     const list = await read(9);
@@ -365,8 +365,8 @@ describe("the list's rules", () => {
 
   it("refuses a name or a note that is not one line of 60 characters", async () => {
     const { items } = fixture({ seeded: [coffee([own("u1", 9, "ann")])] });
-    expect(await items.addEventItem("s1", day(9), { name: " ", needed: 1, everyDate: false })).toEqual(FAILED);
-    expect(await items.addEventItem("s1", day(9), { name: "Cake", needed: 100, everyDate: false })).toEqual(FAILED);
+    expect(await items.addEventItem("s1", day(9), { name: " ", needed: 1, everyDate: false })).toMatchObject(FAILED);
+    expect(await items.addEventItem("s1", day(9), { name: "Cake", needed: 100, everyDate: false })).toMatchObject(FAILED);
     expect(await items.setItemNote("u1", "x".repeat(61))).toEqual(FAILED);
     expect(await items.setItemNote("u1", "two\nlines")).toEqual(FAILED);
   });

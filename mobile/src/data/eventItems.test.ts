@@ -111,3 +111,14 @@ describe("writing", () => {
     expect(await createSupabaseEventItems(client).removeItemSignUp(SIGN_UP)).toEqual({ ok: false, message: ITEMS_COPY.saveFailed });
   });
 });
+
+describe("adding an item", () => {
+  it("tells a refusal, by its code, from an answer that never came", async () => {
+    const cake = { name: "Cake", needed: 1, everyDate: false };
+    const { items } = withRpc({ event_item_add: refused });
+    expect(await items.addEventItem(ITEM, DATE, cake)).toEqual({ ok: false, message: ITEMS_COPY.saveFailed, code: "42501" });
+    const { client } = recordingClient({});
+    (client as unknown as { rpc: unknown }).rpc = () => Promise.reject(new Error("offline"));
+    expect(await createSupabaseEventItems(client).addEventItem(ITEM, DATE, cake)).toEqual({ ok: false, message: ITEMS_COPY.saveFailed });
+  });
+});

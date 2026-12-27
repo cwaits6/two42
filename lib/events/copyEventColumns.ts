@@ -1,0 +1,68 @@
+import type { Database } from "@/lib/supabase/database.types";
+
+type EventRow = Database["public"]["Tables"]["events"]["Row"];
+
+/**
+ * What a copy does with every column of an event, so a column added later stops the typecheck until someone
+ * decides. "copied" starts from the first event; "fresh" starts as it does on any new event; "date" belongs to
+ * the first event's date; "system" is no setting of the form.
+ */
+export const COPY_COLUMNS = {
+  title: "copied",
+  description: "copied",
+  location: "copied",
+  parking: "copied",
+  entrance: "copied",
+  accessibility: "copied",
+  contact_profile_id: "copied",
+  is_rsvp_enabled: "copied",
+  show_attendee_list: "copied",
+  show_maker_as_host: "copied",
+  chat_enabled: "copied",
+  ask_head_counts: "copied",
+  allow_others: "copied",
+  others_limit: "copied",
+  ask_childcare: "copied",
+  ask_food_needs: "copied",
+  spot_limit: "copied",
+  members_add_items: "copied",
+  cover_photo_url: "copied",
+  cover_photo_shape: "copied",
+  cover_photo_description: "copied",
+  recurrence_frequency: "copied",
+  recurrence_interval: "copied",
+  recurrence_end_mode: "copied",
+  recurrence_count: "copied",
+  meeting_url: "copied",
+  meeting_id: "copied",
+  meeting_passcode: "copied",
+  meeting_show_on_dashboard: "copied",
+  meeting_lead_minutes: "copied",
+  reminder_days_before: "copied",
+  calendar_meeting_details: "copied",
+  calendar_event_notes: "copied",
+  calendar_event_location: "copied",
+  group_id: "fresh",
+  calendar_id: "fresh",
+  created_by: "fresh",
+  // The host chooses the dates, and the times of day come from the first event's.
+  start_time: "date",
+  end_time: "date",
+  reply_by: "date",
+  recurrence_until: "date",
+  id: "system",
+  org_id: "system",
+  created_at: "system",
+  series_id: "system",
+  series_occurrence_date: "system",
+  series_home_date: "system",
+  series_added_date: "system",
+  series_slot: "system",
+  series_step: "system",
+  is_cancelled: "system",
+  date_cancelled_at: "system",
+  cancel_placeholder: "system",
+  cancel_hidden: "system",
+  event_cancelled_at: "system",
+  event_cancel_shown_until: "system",
+} as const satisfies Record<keyof EventRow, "copied" | "fresh" | "date" | "system">;

@@ -2,7 +2,7 @@ import type { AttendeePerson } from "@/lib/events/attendees";
 import type { CountsRow } from "@/lib/events/headCounts";
 import { waitingHeading, type WaitingList as Waiting } from "@/lib/events/spots";
 import { displayName } from "@/lib/names";
-import { PersonAvatar } from "./PersonAvatar";
+import { PersonAvatar } from "@/components/events/PersonAvatar";
 
 /** The answers waiting for a spot, in order: one line for each, and one for each hidden person on it. */
 export function WaitingList({

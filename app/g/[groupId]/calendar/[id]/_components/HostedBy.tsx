@@ -1,6 +1,6 @@
 import { HOSTED_BY, type HostPerson } from "@/lib/events/coHosts";
 import { displayName } from "@/lib/names";
-import { PersonAvatar } from "./PersonAvatar";
+import { PersonAvatar } from "@/components/events/PersonAvatar";
 
 export function HostedBy({ hosts }: { hosts: HostPerson[] }) {
   if (hosts.length === 0) return null;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -106,6 +106,109 @@ function AddCoHost({
   );
 }
 
+/** The co-hosts and, for someone who may change them, the search that adds one. What an add or a remove does is the caller's. */
+function CoHostList({
+  viewer,
+  groupId,
+  hosts,
+  canChange,
+  busy,
+  onAdd,
+  onRemove,
+}: {
+  viewer: Viewer;
+  groupId: string;
+  hosts: EventHosts;
+  canChange: boolean;
+  busy: boolean;
+  /** Resolves false when the person wasn't added. */
+  onAdd: (person: HostPerson) => Promise<boolean>;
+  onRemove: (id: string) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      {hosts.coHosts.length > 0 ? (
+        <RowGroup>
+          {hosts.coHosts.map(({ id, person }) => (
+            <Row
+              key={id}
+              label={displayName(person)}
+              leading={<Avatar initials={initials(person)} size={40} photo={person?.avatar_url} />}
+              trailing={
+                canChange ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={removeLabel(person)}
+                    accessibilityState={{ disabled: busy }}
+                    disabled={busy}
+                    onPress={() => onRemove(id)}
+                    style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+                  >
+                    <Icon name="close" size={16} tintColor={colors.muted} />
+                  </Pressable>
+                ) : undefined
+              }
+            />
+          ))}
+        </RowGroup>
+      ) : null}
+      {canChange ? (
+        <Button
+          kind="secondary"
+          label={ADD_CO_HOST}
+          accessibilityState={{ expanded: adding }}
+          onPress={() => setAdding(!adding)}
+          testID="add-co-host"
+        />
+      ) : null}
+      {canChange && adding ? <AddCoHost viewer={viewer} groupId={groupId} hosts={hosts} busy={busy} onAdd={onAdd} /> : null}
+    </>
+  );
+}
+
+const CoHostsCard = ({ children }: { children: ReactNode }) => (
+  <Card testID="co-hosts">
+    <Text variant="heading">{CO_HOSTS_LABEL}</Text>
+    <Text variant="callout" color={colors.muted}>
+      {CO_HOSTS_HELP}
+    </Text>
+    {children}
+  </Card>
+);
+
+/** The co-hosts of an event still to be added, which save with the form. The viewer will be the one who made it. */
+export function HeldCoHosts({
+  viewer,
+  groupId,
+  coHosts,
+  onChange,
+  disabled,
+}: {
+  viewer: Viewer;
+  groupId: string;
+  coHosts: CoHost[];
+  onChange: (coHosts: CoHost[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <CoHostsCard>
+      <CoHostList
+        viewer={viewer}
+        groupId={groupId}
+        hosts={{ maker: { id: viewer.userId, person: null }, makerShown: true, coHosts }}
+        canChange
+        busy={disabled}
+        onAdd={async (person) => {
+          onChange([...coHosts.filter((h) => h.id !== person.id), { id: person.id, person }]);
+          return true;
+        }}
+        onRemove={(id) => onChange(coHosts.filter((h) => h.id !== id))}
+      />
+    </CoHostsCard>
+  );
+}
+
 /**
  * The event's co-hosts, for a one-off or a whole series. Adds and removes save at once, apart from
  * the form's Save. Without `canChange` it is a list to read.
@@ -130,7 +233,6 @@ export function CoHosts({
   onWritten?: () => Promise<void>;
 }) {
   const { state, reload, refresh, updateData } = useLoad(() => backend.eventHosts(viewer, groupId, eventId), [groupId, eventId], ROUTE);
-  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -165,11 +267,7 @@ export function CoHosts({
   }
 
   return (
-    <Card testID="co-hosts">
-      <Text variant="heading">{CO_HOSTS_LABEL}</Text>
-      <Text variant="callout" color={colors.muted}>
-        {CO_HOSTS_HELP}
-      </Text>
+    <CoHostsCard>
       {state.status === "loading" ? <Loading rows={1} label="Loading the co-hosts" /> : null}
       {state.status === "failed" ? <Failed what="the co-hosts" reference={state.reference} onRetry={reload} /> : null}
       {failure ? (
@@ -178,58 +276,22 @@ export function CoHosts({
         </Text>
       ) : null}
       {state.status === "ready" ? (
-        <>
-          {state.data.coHosts.length > 0 ? (
-            <RowGroup>
-              {state.data.coHosts.map(({ id, person }) => (
-                <Row
-                  key={id}
-                  label={displayName(person)}
-                  leading={<Avatar initials={initials(person)} size={40} photo={person?.avatar_url} />}
-                  trailing={
-                    canChange ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={removeLabel(person)}
-                        accessibilityState={{ disabled: busy || disabled }}
-                        disabled={busy || disabled}
-                        onPress={() => void remove(id)}
-                        style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
-                      >
-                        <Icon name="close" size={16} tintColor={colors.muted} />
-                      </Pressable>
-                    ) : undefined
-                  }
-                />
-              ))}
-            </RowGroup>
-          ) : null}
-          {canChange ? (
-            <Button
-              kind="secondary"
-              label={ADD_CO_HOST}
-              accessibilityState={{ expanded: adding }}
-              onPress={() => setAdding(!adding)}
-              testID="add-co-host"
-            />
-          ) : null}
-          {canChange && adding ? (
-            <AddCoHost
-              viewer={viewer}
-              groupId={groupId}
-              hosts={state.data}
-              busy={busy || disabled}
-              onAdd={(person) =>
-                write(
-                  () => backend.addCoHost(viewer, groupId, eventId, person.id),
-                  (held) => [...held.filter((h) => h.id !== person.id), { id: person.id, person }],
-                )
-              }
-            />
-          ) : null}
-        </>
+        <CoHostList
+          viewer={viewer}
+          groupId={groupId}
+          hosts={state.data}
+          canChange={canChange}
+          busy={busy || disabled}
+          onAdd={(person) =>
+            write(
+              () => backend.addCoHost(viewer, groupId, eventId, person.id),
+              (held) => [...held.filter((h) => h.id !== person.id), { id: person.id, person }],
+            )
+          }
+          onRemove={(id) => void remove(id)}
+        />
       ) : null}
-    </Card>
+    </CoHostsCard>
   );
 }
 

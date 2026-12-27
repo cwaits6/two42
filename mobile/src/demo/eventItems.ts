@@ -1,6 +1,6 @@
 import type { EventDetail, WriteResult } from "@/data/backend";
 import { ReadError } from "@/data/backend";
-import { itemDayLabel, type EventItemsBackend } from "@/data/eventItems";
+import { itemDayLabel, type EventItemsBackend, type ItemAdded } from "@/data/eventItems";
 import type { Event, FamilyMemberRelationship } from "@/data/types";
 import { dateState } from "@/shared/cancelled";
 import {
@@ -70,6 +70,7 @@ const NOT_ALLOWED = { code: "42501" };
 const BAD_INPUT = { code: "22023" };
 
 const refuse = (error: { code: string; details?: string }): WriteResult => ({ ok: false, message: itemRefusal(error, itemDayLabel) });
+const refuseAdd = (error: { code: string }): ItemAdded => ({ ok: false, message: itemRefusal(error, itemDayLabel), code: error.code });
 const DONE: WriteResult = { ok: true };
 const firstNameOf = (p: NameParts) => p.preferred_name?.trim() || p.first_name?.trim() || null;
 
@@ -319,13 +320,13 @@ export function createDemoEventItems({
 
     async addEventItem(eventId, date, { name, needed, everyDate, forHousehold = false, note = "" }) {
       const root = rootOf(eventId);
-      if (!root || !memberOf(root.group_id, me())) return refuse(NOT_ALLOWED);
+      if (!root || !memberOf(root.group_id, me())) return refuseAdd(NOT_ALLOWED);
       const at = await dateOf(root, date);
-      if (!at.isHost && !membersAdd.has(root.id)) return refuse(NOT_ALLOWED);
+      if (!at.isHost && !membersAdd.has(root.id)) return refuseAdd(NOT_ALLOWED);
       const clean = itemName(name);
       const inRange = Number.isInteger(needed) && needed >= ITEM_NEEDED_MIN && needed <= ITEM_NEEDED_MAX;
-      if (!clean || !inRange || (!at.isHost && needed !== 1)) return refuse(BAD_INPUT);
-      if (!at.open) return refuse({ code: "IT003" });
+      if (!clean || !inRange || (!at.isHost && needed !== 1)) return refuseAdd(BAD_INPUT);
+      if (!at.open) return refuseAdd({ code: "IT003" });
       const item: Item = {
         id: newId(),
         eventId: root.id,

@@ -28,6 +28,8 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
+import { takeCopyNotice } from "./calendar/copyNotice";
+import { curly } from "./calendar/curly";
 import { AnswerNotices } from "./calendar/AnswerNotices";
 import { CancelledCard } from "./calendar/CancelledCard";
 import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
@@ -176,6 +178,13 @@ function EventDate({
     };
   }, [viewer, group.groupId, read, thereOf]);
 
+  // Said here and not on the form, whose own sheet would take the alert with it as it closes.
+  const isOpen = state.status !== "loading";
+  useEffect(() => {
+    const notice = isOpen ? takeCopyNotice(eventId) : null;
+    if (notice) Alert.alert(curly(notice), undefined, [{ text: "OK" }]);
+  }, [isOpen, eventId]);
+
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
   if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
   if (!state.data) return <Empty message="This event isn’t on the calendar any more." />;
@@ -311,6 +320,7 @@ function EventDate({
       occurrence={shownDate}
       access={detail.access}
       hasDateToCome={detail.hasDateToCome}
+      isDateGone={detail.isDateGone}
       onCancel={cancelling.running ? undefined : cancelling.ask}
       placement={placement}
     />
