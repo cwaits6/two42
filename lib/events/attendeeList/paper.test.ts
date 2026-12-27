@@ -85,6 +85,74 @@ describe("paperPages", () => {
   });
 });
 
+/**
+ * The height each page's content takes, from the markup and the CSS alone, so a wrong measure in the
+ * layout shows. Text is one line, except a run of @, the widest letter: 1.015 em in Helvetica and Arial.
+ */
+function drawn(list: PaperList): { room: number; heights: number[] } {
+  const { body, css } = paperHtml(list);
+  const pt = (selector: string, property: string): number[] => {
+    const rule = css.split("\n").find((line) => line.startsWith(`${selector} {`))!;
+    const value = rule.match(new RegExp(`[{;] ${property}: ([^;]+);`))![1];
+    return [...value.matchAll(/([\d.]+)(?:pt|(?= |$))/g)].map((m) => Number(m[1]));
+  };
+  const [top, side, bottom] = pt(".al-page", "padding");
+  const [fontSize, line] = pt(".al-page", "font");
+  const width = pt(".al-page", "width")[0] - 2 * side;
+  const linesOf = (text: string, room: number, size: number) =>
+    /^@+$/.test(text) ? Math.ceil(text.length / Math.floor(room / (1.015 * size))) : 1;
+  const [entryTop, , entryBottom] = pt(".al-entry", "padding");
+  const [personTop, , personBottom, personLeft] = pt(".al-person", "padding");
+
+  const heights = body.split('<div class="al-page">').slice(1).map((page) => {
+    let height = page.includes("<header") ? pt(".al-header", "padding-bottom")[0] : 0;
+    let room = width;
+    for (const [, section, , name, inner] of page.matchAll(/<section class="([^"]+)">|<(p|h1|h2) class="([^"]+)">(.*?)<\/\2>/g)) {
+      const text = inner?.replace(/<[^>]+>/g, "");
+      if (section) {
+        room = width - (section.includes("al-numbered") ? pt(".al-numbered", "padding-left")[0] : 0);
+        height += entryTop + entryBottom + pt(".al-entry", "border-top")[0];
+      } else if (name === "al-heading") height += pt(".al-heading", "height")[0];
+      else if (name === "al-title") {
+        height += linesOf(text, pt(".al-event", "width")[0], pt(".al-title", "font-size")[0]) * pt(".al-title", "line-height")[0];
+      } else if (name === "al-when" || name === "al-group") height += linesOf(text, pt(".al-event", "width")[0], fontSize) * line;
+      else if (name === "al-person") height += personTop + personBottom + linesOf(text, room - personLeft, fontSize) * line;
+      else if (name === "al-household" || name === "al-line") height += linesOf(text, room, fontSize) * line;
+      // Beside the title, and never taller than it and the two lines under it.
+      else if (name !== "al-printed") throw new Error(`No height for ${name}`);
+    }
+    return height;
+  });
+  return { room: pt(".al-page", "height")[0] - top - bottom, heights };
+}
+
+describe("a printed page", () => {
+  const long = "@".repeat(120);
+  const many = (one: PaperEntry, n = 120) => Array.from({ length: n }, () => one);
+  const going = (entries: PaperEntry[]) => [{ heading: "Going", entries }];
+  const counts = ["Others coming: 1 adult, 2 kids", "Childcare: 1 kid"];
+
+  it.each<[string, PaperList]>([
+    ["people alone", paper(going(alone(120)))],
+    ["household names", paper(going(many(entry(["Ann"], { household: "Smith Family" }))))],
+    ["counts under a household", paper(going(many(entry(["Ann"], { household: "Smith Family", lines: counts }))))],
+    ["long names of people", paper(going(many(entry([long, "Ann"]))))],
+    ["names just too long beside the box", paper(going(many(entry(["@".repeat(42)]))))],
+    ["long names of households", paper(going(many(entry(["Ann"], { household: long }))))],
+    ["names just too long beside a number", paper([{ heading: "Waiting list", entries: many(entry(["@".repeat(40)], { number: 1 })) }])],
+    ["a long title and group name in the header", paper(going(alone(120)), { title: long, group: long })],
+    ["a heading over every person", paper(alone(120).map((one) => ({ heading: "Going", entries: [one] })))],
+    ["a household too tall for a page", paper(going([entry(["Ann"]), entry(Array.from({ length: 100 }, () => long), { household: "Smith Family", lines: counts })]))],
+  ])("cuts nobody off at the bottom with %s", (_, list) => {
+    const { room, heights } = drawn(list);
+    expect(room).toBe(712);
+    expect(heights.length).toBeGreaterThan(1);
+    expect(Math.max(...heights)).toBeLessThanOrEqual(room);
+    // At least one page is well filled, so the measure above is of something.
+    expect(Math.max(...heights)).toBeGreaterThan(room * 0.8);
+  });
+});
+
 describe("paperHtml", () => {
   it("has the header on the first page only, a box for each person, no page number, and Letter pages", () => {
     const { body, css } = paperHtml(paper([{ heading: "Going · 90", entries: alone(90) }]));

@@ -3,8 +3,8 @@ import { saidEntries } from "@/lib/events/answerDetails";
 import type { CountsRow } from "@/lib/events/headCounts";
 import type { EventQuestion } from "@/lib/events/questions";
 import { parseCsv } from "@/lib/members/csv";
-import { householdSignUp, hostRead, item, itemList, listed, ownSignUp, person } from "./fixtures";
-import { attendeeCsv, attendeeFileName, attendeeRows, type HostRead } from "./list";
+import { householdSignUp, hostRead, item, itemList, listed, ownSignUp, person, type GroupRead } from "./fixtures";
+import { attendeeCsv, attendeeFileName, attendeeRows } from "./list";
 import { paperList } from "./paper";
 
 const NO_DETAILS = { notes: [], shortAnswers: [], choices: [], foodNeeds: [], totals: [], others: [] };
@@ -18,7 +18,7 @@ const choice: EventQuestion = {
   choices: [{ id: "c1", label: "Chicken" }, { id: "c2", label: "Vegetarian" }],
 };
 
-const rowsOf = (read: HostRead, households?: Record<string, string>, relationships?: Record<string, string>) => {
+const rowsOf = (read: GroupRead, households?: Record<string, string>, relationships?: Record<string, string>) => {
   const { listing, labels } = listed(read, households, relationships);
   return attendeeRows(read, listing, labels);
 };
@@ -77,6 +77,14 @@ describe("attendeeRows", () => {
     expect(column(rows, "Other adults coming")).toEqual({ "Bo Adams": "3", "Margaret Smith": "1", "Robert Smith": "", "Zed Zimmer": "" });
     expect(column(rows, "Other kids coming")).toEqual({ "Bo Adams": "", "Margaret Smith": "2", "Robert Smith": "", "Zed Zimmer": "1" });
     expect(column(rows, "Kids needing childcare")).toMatchObject({ "Margaret Smith": "2", "Robert Smith": "" });
+  });
+
+  it("gives a Going household its Going numbers when the same household waits with others", () => {
+    const read = hostRead({
+      group: [robert, margaret], answers: { robert: "yes", margaret: 3 }, settings: ASKS_COUNTS,
+      counts: [set({ family_id: "f1", others_kids: 4, waiting_order: 3 }), set({ family_id: "f1", others_kids: 1 })],
+    });
+    expect(column(rowsOf(read, { f1: "Smith Family" }), "Other kids coming")).toEqual({ "Robert Smith": "1", "Margaret Smith": "4" });
   });
 
   it("has a column only for the counts the event asks", () => {
@@ -254,7 +262,7 @@ describe("a person who hides their details", () => {
 
 describe("two households with the same name", () => {
   const names = { f1: "Smith Family", f2: " smith family " };
-  const labelsOf = (read: HostRead, households: Record<string, string> = names, relationships = {}) => {
+  const labelsOf = (read: GroupRead, households: Record<string, string> = names, relationships = {}) => {
     const { listing, labels } = listed(read, households, relationships);
     // The paper names each household as the file does.
     const onPaper = paperList(read, listing, labels, "").lists.flatMap((l) => l.entries.flatMap((e) => e.household ?? []));
@@ -279,7 +287,9 @@ describe("two households with the same name", () => {
   });
 
   it("never add the name of someone hidden, or of someone outside the group", () => {
-    const read = hostRead({ group: [robert, { ...margaret, family_id: null }, ann], answers: everyone });
+    const left = person("left", "Lee", "Smith", "f1");
+    const read = hostRead({ group: [robert, { ...margaret, family_id: null }, ann], outside: [left], answers: { ...everyone, left: "yes" } });
+    expect(read.lists.going.people).toContainEqual(left);
     expect(labelsOf(read)).toEqual({ f1: "Smith Family (Robert)", f2: " smith family  (Ann)" });
     const { listing } = listed(read, names);
     expect(listing.households.size).toBe(2);

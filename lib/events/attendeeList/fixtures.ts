@@ -37,6 +37,9 @@ export const itemList = (items: EventItem[] = [], signups: ItemSignUp[] = []): E
 
 type Status = "yes" | "maybe" | "no";
 
+/** A host's read, with which of the people it names are the group's. */
+export type GroupRead = HostRead & { group: AttendeePerson[] };
+
 /** A host's read of `answers`: a status, or a number for a place on the waiting list. */
 export function hostRead({
   group = [],
@@ -47,7 +50,7 @@ export function hostRead({
   group?: AttendeePerson[];
   outside?: AttendeePerson[];
   answers?: Record<string, Status | number>;
-}): HostRead {
+}): GroupRead {
   const replies = new Map(
     Object.entries(answers).map(([id, a]) => [
       id,
@@ -71,12 +74,13 @@ export function hostRead({
     details: NO_HOST_DETAILS,
     items: itemList(),
     ...rest,
+    group,
   };
 }
 
 /** The listing and its household names, with every adult a primary unless said otherwise. */
-export function listed(read: HostRead, households: Record<string, string> = {}, relationships: Record<string, string> = {}) {
+export function listed(read: GroupRead, households: Record<string, string> = {}, relationships: Record<string, string> = {}) {
   const listing = listingOf(read, new Map(Object.entries(households)));
   const known = new Map(read.everyone.map((p) => [p.id, relationships[p.id] ?? "primary"]));
-  return { listing, labels: householdLabels(listing, read.everyone, known) };
+  return { listing, labels: householdLabels(listing, read.group, known) };
 }

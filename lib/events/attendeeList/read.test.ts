@@ -9,6 +9,8 @@ let functions: Record<string, unknown>;
 /** The table or function whose read fails, and after how many of its pages. */
 let fails: { step: string; columns?: string } | null;
 let reads: { table: string; columns: string; filters: Record<string, unknown>; in: number }[];
+/** What each function was asked, by its name. */
+let asked: Record<string, unknown>;
 let everyDate: unknown;
 let everyDateAsked: number;
 
@@ -55,7 +57,11 @@ vi.mock("@/lib/supabase/server", () => ({
         return query(table, tables[table] ?? [], read);
       },
     }),
-    rpc: (name: string) => (name === "event_items_list" ? Promise.resolve(fails?.step === name ? { data: null, error: { code: "1" } } : { data: functions[name], error: null }) : query(name, (functions[name] as Row[]) ?? [])),
+    rpc: (name: string, args: unknown) => {
+      asked[name] = args;
+      if (name !== "event_items_list") return query(name, (functions[name] as Row[]) ?? []);
+      return Promise.resolve(fails?.step === name ? { data: null, error: { code: "1" } } : { data: functions[name], error: null });
+    },
   }),
 }));
 vi.mock("@/lib/events/everyDateReads", () => ({
@@ -92,6 +98,7 @@ const namesOf = ({ listing }: Awaited<ReturnType<typeof made>>, list: string | n
 beforeEach(() => {
   fails = null;
   reads = [];
+  asked = {};
   everyDateAsked = 0;
   everyDate = { answers: [], counts: [], details: {} };
   tables = {
@@ -139,6 +146,18 @@ describe("readAttendeeList", () => {
     expect(Object.fromEntries(labels)).toEqual({ f1: "Smith Family (Ann)", f9: "smith family (Sue)" });
   });
 
+  it("never adds a readable adult of the household who is outside the group to its shared name", async () => {
+    tables.profiles = [
+      { ...person("lee", "Lee", "Smith", "f1"), is_unlisted: false, relationship: "spouse" },
+      { ...person("ann", "Ann", "Smith", "f1"), is_unlisted: false, relationship: "primary" },
+    ];
+    tables.rsvps = [said("ann"), said("lee")];
+    functions.event_items_list = itemList([item("i1", "Dish")], [householdSignUp("i1", { id: "f9", name: "Smith Family", signer: "Sue" })]);
+    const answer = await made();
+    expect(answer.listing.entries.find((e) => e.familyId === "f1")?.people.map((p) => p.id)).toEqual(["ann", "lee"]);
+    expect(answer.labels.get("f1")).toBe("Smith Family (Ann)");
+  });
+
   it("reads every one of 2,500 people, and names outside the group a hundred at a time", async () => {
     const many = Array.from({ length: 2500 }, (_, i) => person(`p${i}`, `P${i}`, "Many"));
     const outside = Array.from({ length: 1200 }, (_, i) => ({ ...person(`x${i}`, `X${i}`, "Out"), is_unlisted: false }));
@@ -159,6 +178,21 @@ describe("readAttendeeList", () => {
     expect(second.read.start).toBe("2026-10-11T16:00:00.000Z");
   });
 
+  it("gives each date only the notes and answers written for it", async () => {
+    const days = [DAY, "2026-10-11"];
+    const rows = (rest: (day: string) => Row) =>
+      days.map((day) => ({ event_id: "e1", org_id: "o1", occurrence_date: day, profile_id: "ann", question_id: "q1", ...rest(day) }));
+    tables.event_answer_notes = rows((day) => ({ note: `note ${day}` }));
+    tables.event_short_answers = rows((day) => ({ answer: `answer ${day}` }));
+    tables.event_choice_answers = rows((day) => ({ choice_id: `choice ${day}` }));
+    for (const day of days) {
+      const { details } = (await made(SERIES, day)).read;
+      expect(details.notes).toEqual([expect.objectContaining({ note: `note ${day}` })]);
+      expect(details.shortAnswers).toEqual([expect.objectContaining({ answer: `answer ${day}` })]);
+      expect(details.choices).toEqual([expect.objectContaining({ choice_id: `choice ${day}` })]);
+    }
+  });
+
   it("takes a date edited on its own from its own row, its answers and what it asks from the series", async () => {
     const row = { ...EVENT, id: "x1", title: "Picnic indoors", series_id: "e1", series_occurrence_date: "2026-10-11T16:00:00Z", start_time: "2026-10-12T20:00:00Z", ask_food_needs: false } as Event;
     tables.events = [SERIES as unknown as Row];
@@ -166,6 +200,14 @@ describe("readAttendeeList", () => {
     const answer = await made(row, "2026-10-11");
     expect(answer.read).toMatchObject({ title: "Picnic indoors", start: "2026-10-12T20:00:00Z", asks: { foodNeeds: true } });
     expect(namesOf(answer, "going")).toEqual(["Bob"]);
+    // Asked with the edited row's own id, these answer with nothing and no error.
+    const series = { _event_id: "e1", _occurrence_date: "2026-10-11" };
+    expect(asked).toMatchObject({
+      event_attendee_counts: series,
+      event_food_needs: series,
+      event_attendee_choices: series,
+      event_items_list: { _event_id: "e1", _date: "2026-10-11" },
+    });
   });
 
   it("counts the viewer's household by its answer for every date, only while the page does", async () => {
