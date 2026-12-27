@@ -344,6 +344,7 @@ select is(pg_temp.access('ned', 'greeters'), 'f f f f t t', 'the person who wait
 -- No team takes requests now, so only the waiting request keeps Serving in the menu.
 update public.teams set join_requests_open = false where id in (pg_temp.id('prayer'), pg_temp.id('keys'));
 select is(pg_temp.menu('ned'), '1', 'and keeps Serving in the menu');
+select is(pg_temp.menu('oli'), '0', 'and puts it in nobody else''s, such as a member on no team who has not asked');
 select is(pg_temp.cancel('ned', 'greeters'), '1', 'and can cancel');
 select is(pg_temp.access('ned', 'greeters'), 'f f f f f f',
   'with sign-ups and the setting off and no request, a member who is not on the team cannot open it');
