@@ -7,6 +7,7 @@ export const TODO_ICONS: Record<TodoRow["kind"], IconName> = {
   join: "personAdd",
   serving: "handRaised",
   announcement: "megaphone",
+  "team-request": "personAdd",
 };
 
 /**
@@ -17,7 +18,8 @@ export function toDoTarget(row: TodoRow, groupId: string): HomeOpen {
   switch (row.kind) {
     case "join":
       return { app: `/g/${groupId}/group/settings/requests`, anchored: true };
-    case "serving": {
+    case "serving":
+    case "team-request": {
       const teamId = row.href.split("/serving/")[1];
       return teamId ? { app: `/g/${groupId}/group/serving/${teamId}`, anchored: true } : { web: row.href };
     }

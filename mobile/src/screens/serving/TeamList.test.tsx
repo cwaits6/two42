@@ -96,3 +96,23 @@ describe("Show all", () => {
     expect(screen.getByTestId("serving-team-t1").props.accessibilityLabel).toBe("Welcome Team, Greets people, No one is on this team yet.");
   });
 });
+
+describe("a team card's request line", () => {
+  it("shows You can ask to join on a card that opens, and reads it with the card", async () => {
+    await show([card({ opens: true, lines: ["Greets people", "You can ask to join"], members: people(2, 1) })]);
+    expect(screen.getByText("You can ask to join")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Welcome Team, Greets people, You can ask to join, 2 people, Team lead: Person01 Sampleton"));
+    expect(onOpen).toHaveBeenCalledWith("t1");
+  });
+
+  it("shows Request sent while the request waits", async () => {
+    await show([], [card({ opens: true, lines: ["Request sent"], showEmptyRoster: false })]);
+    expect(screen.getByText("Request sent")).toBeTruthy();
+  });
+
+  it("opens nothing from a card the server says is closed to the viewer", async () => {
+    await show([card({ opens: false, members: people(2) })]);
+    await fireEvent.press(screen.getByText("Welcome Team"));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});

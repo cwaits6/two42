@@ -1784,6 +1784,7 @@ export function createDemoBackend(): Backend {
           .map((p) => emailOf(p)?.toLowerCase())
           .filter((email): email is string => !!email),
       labels,
+      teamRequests: (group) => serving.waitingRequests(group),
       join(profileId, groupId) {
         const key = `${profileId}:${groupId}`;
         left.delete(key);

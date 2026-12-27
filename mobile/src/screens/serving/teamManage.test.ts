@@ -3,7 +3,7 @@ import { pathToFileURL } from "url";
 
 import { ICON_CHOICES, iconChoice } from "./iconChoices";
 import { canDeleteTeam, hiddenLine, matchesQuery, nextTeamOrder, rosterRowActions, teamPageTools, teamsPageAccess } from "./teamManage";
-import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, teamChatChange, toggleDay, withSchedule } from "./teamSettingsDraft";
+import { dateKey, keyDate, requestsChange, settingsDraft, settingsErrors, settingsInput, teamChatChange, toggleDay, withSchedule } from "./teamSettingsDraft";
 
 const REPO = new URL("../../../../", pathToFileURL(`${__dirname}/`));
 
@@ -167,7 +167,18 @@ describe("Team settings", () => {
       sendHour: 9,
       sendHourChosen: false,
       teamChat: true,
+      requests: false,
     });
+  });
+
+  it("starts People can ask to join where the team has it, and saves it only when the switch changed", () => {
+    const saved = settingsDraft(null, true, true);
+    expect(saved.requests).toBe(true);
+    expect(requestsChange(saved, { ...saved, teamChat: false })).toBeNull();
+    const off = { ...saved, requests: false };
+    expect(JSON.stringify(off)).not.toBe(JSON.stringify(saved));
+    expect(requestsChange(saved, off)).toBe(false);
+    expect(requestsChange(off, saved)).toBe(true);
   });
 
   it("starts Team chat where the team has it", () => {

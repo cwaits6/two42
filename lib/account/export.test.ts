@@ -180,6 +180,13 @@ function setup() {
       { org_id: ORG, profile_id: "ben", type: "idea", message: "Someone elses idea", created_at: "t" },
       { org_id: OTHER_ORG, profile_id: "ada", type: "idea", message: "Far idea", created_at: "t" },
     ],
+    team_join_requests: [
+      { id: "r1", org_id: ORG, profile_id: "ada", status: "declined", created_at: "t1", answered_at: "t2", answered_by: "ben", teams: { group_id: "g-grace", name: "Set-up" } },
+      { id: "r2", org_id: ORG, profile_id: "ada", status: "pending", created_at: "t3", answered_at: null, answered_by: null, teams: { group_id: "g-grace", name: "Set-up" } },
+      { id: "r3", org_id: ORG, profile_id: "ada", status: "approved", created_at: "t4", answered_at: "t5", answered_by: "ben", teams: { group_id: "g-left", name: "Old team" } },
+      { id: "r4", org_id: ORG, profile_id: "ben", status: "pending", created_at: "t6", answered_at: null, answered_by: null, teams: { group_id: "g-grace", name: "Bens team" } },
+      { id: "r5", org_id: OTHER_ORG, profile_id: "ada", status: "pending", created_at: "t7", answered_at: null, answered_by: null, teams: { group_id: "g-far", name: "Far team" } },
+    ],
     group_requests: [
       { org_id: ORG, requested_by: "ada", name: "Young couples", description: "Her pitch", status: "pending", created_at: "t" },
       { org_id: ORG, requested_by: "ben", name: "Bens group", description: "His pitch", status: "pending", created_at: "t" },
@@ -793,6 +800,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
       "serving_signup_attendees",
       "supper_party_members",
       "supper_replies",
+      "team_join_requests",
       "team_members",
     ]);
   });
@@ -896,6 +904,18 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     ]);
   });
 
+  it("includes their own requests to join a team, with the answer and never who gave it", async () => {
+    setup();
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.team_requests).toEqual([
+      { team: "Set-up", asked_at: "t1", answer: "declined", answered_at: "t2" },
+      { team: "Set-up", asked_at: "t3", answer: null, answered_at: null },
+      // The team of a group they left is that group's, so only their own dates stay.
+      { team: null, asked_at: "t4", answer: "approved", answered_at: "t5" },
+    ]);
+    expect(JSON.stringify(data)).not.toContain("answered_by");
+  });
+
   it("includes the message on their access request, matched exactly on their address", async () => {
     setup();
     const data = await buildAccountExport(ORG, "ada");
@@ -914,7 +934,7 @@ it("includes their anonymous prayer requests, found by the hash and opened, newe
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_answer_choices", "event_removals", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
+  it.each(["group_members", "team_members", "rsvps", "event_answer_counts", "event_answer_notes", "event_short_answers", "event_choice_answers", "event_answer_food_needs", "event_answer_choices", "event_removals", "event_series_answers", "event_series_counts", "event_series_notes", "event_series_short_answers", "event_series_choice_answers", "event_series_food_needs", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "team_join_requests", "access_requests", "conversation_members", "devices"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();

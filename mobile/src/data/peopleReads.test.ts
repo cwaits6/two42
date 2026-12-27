@@ -31,9 +31,22 @@ const team = (id: string, name: string, dateTo: string | null) => ({
 });
 
 describe("readGroupToDo", () => {
+  // Requests to join two teams, oldest first as the server lists them; the teams come back in their own order.
+  const WAITING = [
+    { request_id: "r1", team_id: "t2", profile_id: "p1", asked_at: "2026-11-01T15:00:00Z" },
+    { request_id: "r2", team_id: "t1", profile_id: "p2", asked_at: "2026-11-02T15:00:00Z" },
+    { request_id: "r3", team_id: "t2", profile_id: "p3", asked_at: "2026-11-03T15:00:00Z" },
+  ];
+  const NAMES = [
+    { id: "t1", name: "Greeters" },
+    { id: "t2", name: "Ushers" },
+  ];
+
   it("lists a leader's requests, teams running out of dates and drafts, as the web does", async () => {
     const soon = daysFrom(today(), 3);
     const { client, statements } = pagingClient((s: Statement) => {
+      if (s.table === "team_join_requests_waiting") return ok(WAITING);
+      if (s.table === "teams") return ok(NAMES);
       if (s.table === "serving_team_settings") return ok([team("t1", "Greeters", soon)]);
       if (s.table === "serving_signups") return ok([]);
       if (s.table === "group_join_requests") return { data: null, error: null, count: 2 } as never;
@@ -43,11 +56,20 @@ describe("readGroupToDo", () => {
     const rows = await readGroupToDo(client, viewer, group(true));
     expect(rows.map((r) => r.title)).toEqual([
       "2 people asked to join",
+      "1 person asked to join Greeters",
+      "2 people asked to join Ushers",
       "Greeters needs more dates",
       expect.stringMatching(/^Greeters has \d+ open dates?$/),
       "1 announcement to publish",
     ]);
-    for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+    expect(rows[1]).toMatchObject({ kind: "team-request", key: "team-request-t1", detail: "Approve or decline", href: "/g/g1/serving/t1" });
+    // The function resolves the church from the caller's own profile; every table read names it.
+    for (const s of statements.filter((x) => x.op !== "rpc")) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+    expect(statements.find((s) => s.op === "rpc")).toMatchObject({ table: "team_join_requests_waiting", values: { _group_id: "g1" } });
+    const names = statements.find((s) => s.table === "teams")!;
+    expect(names.columns).toBe("id, name");
+    expect(has(names, "eq", "group_id", "g1")).toBe(true);
+    expect(has(names, "in", "id", ["t2", "t1"])).toBe(true);
     const drafts = statements.find((s) => s.table === "announcements")!;
     expect(has(drafts, "eq", "is_published", false)).toBe(true);
   });
@@ -60,6 +82,7 @@ describe("readGroupToDo", () => {
   it("gives a team lead only their set-date teams running out of dates", async () => {
     const soon = daysFrom(today(), 5);
     const { client, statements } = pagingClient((s) => {
+      if (s.op === "rpc") return ok([]);
       if (s.table === "team_members") return ok([{ team_id: "t1", is_leader: true }, { team_id: "t2", is_leader: false }]);
       return ok([team("t1", "Greeters", soon), team("t2", "Ushers", soon), team("t3", "Cooks", daysFrom(today(), 30))]);
     });
@@ -69,8 +92,39 @@ describe("readGroupToDo", () => {
   });
 
   it("gives someone who leads no team an empty list, even when the teams can't be read", async () => {
-    const { client } = pagingClient((s) => (s.table === "team_members" ? ok([]) : failed()));
+    const { client, statements } = pagingClient((s) => (s.table === "team_members" || s.op === "rpc" ? ok([]) : failed()));
     await expect(readGroupToDo(client, viewer, group(false))).resolves.toEqual([]);
+    // With nothing waiting no team's name is read.
+    expect(statements.some((s) => s.table === "teams")).toBe(false);
+  });
+
+  it("gives anyone the requests the server says they can answer, ahead of their teams running out of dates", async () => {
+    const soon = daysFrom(today(), 5);
+    const { client } = pagingClient((s) => {
+      if (s.table === "team_join_requests_waiting") return ok([WAITING[1]]);
+      if (s.table === "teams") return ok([NAMES[0]]);
+      if (s.table === "team_members") return ok([{ team_id: "t1", is_leader: true }]);
+      return ok([team("t1", "Greeters", soon)]);
+    });
+    const rows = await readGroupToDo(client, viewer, group(false));
+    expect(rows.map((r) => r.title)).toEqual(["1 person asked to join Greeters", "Greeters needs more dates"]);
+  });
+
+  it("gives someone with Manage teams who leads no team their requests", async () => {
+    const { client } = pagingClient((s) => {
+      if (s.table === "team_join_requests_waiting") return ok([WAITING[0], WAITING[2]]);
+      if (s.table === "teams") return ok([NAMES[1]]);
+      return ok([]);
+    });
+    const rows = await readGroupToDo(client, viewer, group(false));
+    expect(rows.map((r) => [r.title, r.detail])).toEqual([["2 people asked to join Ushers", "Approve or decline"]]);
+  });
+
+  it("fails the list when the requests or their teams can't be read", async () => {
+    const noRequests = pagingClient((s) => (s.op === "rpc" ? failed() : ok([])));
+    await expect(readGroupToDo(noRequests.client, viewer, group(false))).rejects.toMatchObject({ reference: "TESTREF1" });
+    const noNames = pagingClient((s) => (s.op === "rpc" ? ok(WAITING) : s.table === "teams" ? failed() : ok([])));
+    await expect(readGroupToDo(noNames.client, viewer, group(false))).rejects.toMatchObject({ reference: "TESTREF1" });
   });
 });
 

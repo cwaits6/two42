@@ -19,6 +19,7 @@ sources:
   - "lib/email/eventNotice.ts"
   - "supabase/functions/_shared/email-queue.ts"
   - "supabase/functions/_shared/event-invitations.ts"
+  - "supabase/functions/_shared/team-request-notices.ts"
 ---
 
 ## Who sends what
@@ -84,5 +85,7 @@ An invite link with **Ask before letting people in** turned on sends no email wh
 The page that sent the email says it was sent. A host's message still goes when its event is cancelled or deleted while the email waits, because it can be about that. **Ask the team** and the Supper club pages say how many people were told, by a push or by an email, and how many emails wait, for example "Sent to 80 team members. 20 more go out when the daily email limit resets." If an email can't be kept, the page says the person wasn't told, for example "3 didn't get it. Let them know the open dates." The quota never stops or delays a push.
 
 An email waits at most 35 days. One that is no use after a date waits only until then: a reminder until its event, supper or serving date, an email to a host about an answer until the date it is for ends, a message a host sent before the date until that date ends, an open-dates email until its last date, and a notice about a changed event until the date it shows starts. If that is before the reset, the notice isn't kept, and the host reads "Saved, but some people weren't told." A host's daily summary still waiting when the next one is due is taken back, and the next one covers both days, unless Resend was already asked to send it. A reminder or request to answer for a cancelled event or date does not go while it is cancelled. A message from a host still goes, because it can be about the cancel.
+
+A request to join a team sends one email only, to a person whose request was approved: its subject is **You're on** and the team's name, it says "Your request to join" the team "in" the group "was approved.", and its **Open the team** button opens the team's page. It goes only when no push reached the person and their Email switch for **Requests to join a team** is on. When the quota is reached it waits in the notice's own record, not in the queue, until the reset, and is dropped if the person is off the team by then. A new request and a declined request never send email. See [Requests to join a team](/docs/use/serving#requests-to-join-a-team).
 
 To send more in a day, raise your plan in Resend.

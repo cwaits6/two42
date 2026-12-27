@@ -2,16 +2,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { fetchAll } from "@/shared/fetchAll";
-import { personName } from "@/shared/servingDisplay";
+import { todayIn } from "@/shared/servingDates";
+import { personInitials, personName } from "@/shared/servingDisplay";
 import { teamNote, type TeamNote, type TeamNoteRow } from "@/shared/teamNote";
 
 import { ReadError } from "./backend";
-import { fetchHiddenPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
+import { fetchHiddenPeople, fillPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
 import type {
   ServingStatsRead,
   ServingTeamRow,
   ServingTeamsAdminRead,
   ServingTeamSettings,
+  TeamRequest,
   TeamRosterMember,
   TeamRosterPerson,
   TeamRosterRead,
@@ -25,7 +27,7 @@ const TEAMS_ROUTE = "/g/[groupId]/group/settings/teams";
 const ROSTER_PROFILE =
   "profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship, has_login)";
 const SETTINGS_COLUMNS = "enabled, reminder_days, schedule, window_weeks, date_from, date_to, extra_weeks, send_hour";
-const TEAM_ROW_COLUMNS = "id, name, description, color, icon, is_serving_role, display_order";
+const TEAM_ROW_COLUMNS = "id, name, description, color, icon, is_serving_role, join_requests_open, display_order";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
   throw new ReadError(logError(what, error, { route, step }));
@@ -163,6 +165,65 @@ export async function readTeamChat(client: SupabaseClient, viewer: Viewer, teamI
   const { data, error } = await client.from("teams").select("chat_enabled").eq("org_id", viewer.orgId).eq("id", teamId).maybeSingle();
   if (error || !data) fail("Team chat read failed", error ?? { code: "no_rows" }, TEAM_ROUTE, "teams");
   return (data as { chat_enabled: boolean }).chat_enabled;
+}
+
+export async function readTeamRequestsOpen(client: SupabaseClient, viewer: Viewer, teamId: string): Promise<boolean> {
+  const { data, error } = await client.from("teams").select("join_requests_open").eq("org_id", viewer.orgId).eq("id", teamId).maybeSingle();
+  if (error || !data) fail("Team requests setting read failed", error ?? { code: "no_rows" }, TEAM_ROUTE, "teams");
+  return (data as { join_requests_open: boolean }).join_requests_open;
+}
+
+type RequesterProfile = {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
+};
+
+/**
+ * The requests that wait on a team, oldest first. The server returns only the ones the viewer can
+ * answer, so everyone else gets none. Someone hidden from the directory is still named.
+ */
+export async function readTeamRequests(
+  client: SupabaseClient,
+  viewer: Viewer,
+  group: GroupMembership,
+  teamId: string,
+): Promise<TeamRequest[]> {
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .rpc("team_join_requests_waiting", { _group_id: group.groupId })
+      .eq("team_id", teamId)
+      .order("asked_at")
+      .order("request_id")
+      .range(from, to),
+  );
+  if (error) fail("Team requests read failed", error, TEAM_ROUTE, "team_join_requests_waiting");
+  const waiting = (data ?? []) as { request_id: string; profile_id: string; asked_at: string }[];
+  if (waiting.length === 0) return [];
+  const ids = waiting.map((row) => row.profile_id);
+  const [askers, hiddenPeople] = await Promise.all([
+    client.from("profiles").select("id, first_name, last_name, preferred_name, suffix, avatar_url").eq("org_id", viewer.orgId).in("id", ids),
+    fetchHiddenPeople(client),
+  ]);
+  if (askers.error) fail("Team requesters read failed", askers.error, TEAM_ROUTE, "profiles");
+  if (hiddenPeople.error) fail("Team requesters read failed", hiddenPeople.error, TEAM_ROUTE, "hidden_group_people");
+  const people = new Map(
+    fillPeople<RequesterProfile>((askers.data ?? []) as RequesterProfile[], ids, hiddenById(hiddenPeople.data)).map((p) => [p.id, p]),
+  );
+  return waiting.map((row) => {
+    const person = people.get(row.profile_id);
+    return {
+      id: row.request_id,
+      profileId: row.profile_id,
+      name: person ? personName(person) : "Someone",
+      initials: person ? personInitials(person) : "?",
+      avatar_url: person?.avatar_url ?? null,
+      askedOn: todayIn(viewer.timeZone, new Date(row.asked_at)),
+    };
+  });
 }
 
 function settingsOf(row: ServingTeamSettings): ServingTeamSettings {

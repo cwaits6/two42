@@ -71,6 +71,14 @@ export function eventItemIdempotencyKey(r: { signupId: string }): string {
   return `event-item/${r.signupId}`;
 }
 
+/**
+ * The key under which Resend deduplicates the email that a request to join a
+ * team was approved. A notice has one recipient, so its id names them too.
+ */
+export function teamRequestIdempotencyKey(r: { noticeId: string }): string {
+  return `team-request/${r.noticeId}`;
+}
+
 /** The key under which Resend deduplicates one person's reminder for one supper on one date. */
 export function supperReminderIdempotencyKey(r: { supperId: string; supperDate: string; profileId: string }): string {
   return `supper-reminder/${r.supperId}/${r.supperDate}/${r.profileId}`;

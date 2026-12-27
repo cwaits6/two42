@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { act } from "react";
 import { ActionSheetIOS, Alert } from "react-native";
 
-import type { ServingTeamRead } from "@/data/servingBackend";
+import type { ServingTeam, ServingTeamRead } from "@/data/servingBackend";
+import type { TeamAccess } from "@/shared/teamRequests";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
+import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
 
 import { sheetOutcome, sheetRequest } from "./sheet";
@@ -12,8 +14,9 @@ import { teamPageNotice } from "./teamNotices";
 import { TeamSchedule } from "./TeamSchedule";
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useFocusEffect: (effect: () => void) => jest.requireActual("react").useEffect(effect, [effect]),
 }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
@@ -32,6 +35,10 @@ jest.mock("@/services", () => ({
     servingTeamRoster: jest.fn(),
     servingSetMember: jest.fn(),
     teamChat: jest.fn(),
+    servingTeamRequests: jest.fn(),
+    servingAskToJoin: jest.fn(),
+    servingCancelRequest: jest.fn(),
+    servingAnswerRequest: jest.fn(),
   },
 }));
 
@@ -45,6 +52,10 @@ const roster = jest.mocked(backend.servingTeamRoster);
 const setMember = jest.mocked(backend.servingSetMember);
 const teamChat = jest.mocked(backend.teamChat);
 const teamNote = jest.mocked(backend.servingTeamNote);
+const requests = jest.mocked(backend.servingTeamRequests);
+const askToJoin = jest.mocked(backend.servingAskToJoin);
+const cancelRequest = jest.mocked(backend.servingCancelRequest);
+const answerRequest = jest.mocked(backend.servingAnswerRequest);
 
 const TODAY = "2026-11-04";
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -70,9 +81,33 @@ const rosterPerson = (id: string, first: string, last: string) => ({
   has_login: true,
 });
 
+// What the server says about the team; a member who is not its lead, with sign-ups on, by default.
+const access = (over: Partial<TeamAccess> = {}): TeamAccess => ({
+  team_id: "t1",
+  signups_on: true,
+  sees_dates: true,
+  can_answer: false,
+  on_team: true,
+  request_asked_at: null,
+  can_open: true,
+  ...over,
+});
+const TEAM: ServingTeam = { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true, join_requests_open: false };
+/** The team as someone who is not on it reads it: no settings row and no dates come. */
+const outside = (over: Partial<TeamAccess> = {}, team: Partial<ServingTeam> = {}): ServingTeamRead =>
+  read({
+    team: { ...TEAM, ...team },
+    access: access({ on_team: false, sees_dates: false, ...over }),
+    settings: null,
+    membership: null,
+    dates: [],
+    signups: [],
+  });
+
 const read = (over: Partial<ServingTeamRead> = {}): ServingTeamRead => ({
   today: TODAY,
-  team: { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true },
+  team: TEAM,
+  access: access(),
   settings: { enabled: true, schedule: "rolling", window_weeks: 3, date_from: null, date_to: null, extra_weeks: 0 },
   membership: { is_leader: false },
   dates: ["2026-11-08", "2026-11-15", "2026-11-22"],
@@ -102,6 +137,7 @@ beforeEach(() => {
   readTeams.mockResolvedValue({
     today: TODAY,
     teams: [],
+    access: {},
     settings: {},
     rosters: {
       t1: [
@@ -127,6 +163,10 @@ beforeEach(() => {
   setMember.mockResolvedValue({ ok: true, message: "Removed Noah Sampleton from Serving Team." });
   teamChat.mockResolvedValue(null);
   teamNote.mockResolvedValue(null);
+  requests.mockResolvedValue([]);
+  askToJoin.mockResolvedValue({ ok: true, message: "" });
+  cancelRequest.mockResolvedValue({ ok: true, message: "Request cancelled." });
+  answerRequest.mockResolvedValue({ ok: true, message: "Isaac Seedly is on the team." });
 });
 
 describe("the note to the team", () => {
@@ -178,7 +218,7 @@ describe("the note to the team", () => {
 
   it("shows no note while sign-ups are off", async () => {
     teamNote.mockResolvedValue({ heading: "Note to the team", sentOn: "2026-11-02", note: "Thanks" });
-    readTeam.mockResolvedValue(read({ settings: null, dates: [], signups: [] }));
+    readTeam.mockResolvedValue(read({ settings: null, dates: [], signups: [], access: access({ signups_on: false }) }));
     await renderTeam();
     expect(await screen.findByText("Serving Team")).toBeTruthy();
     expect(screen.queryByText("Note to the team")).toBeNull();
@@ -294,14 +334,6 @@ describe("a team's schedule", () => {
     alert.mockRestore();
   });
 
-  it("tells someone who is not on the team who can sign up, with no button", async () => {
-    readTeam.mockResolvedValue(read({ membership: null }));
-    await renderTeam();
-    expect(await screen.findByText("Only people on this team can sign up. Ask a leader or the team lead to add you.")).toBeTruthy();
-    expect(screen.queryByLabelText(/^Sign up for/)).toBeNull();
-    expect(screen.getByText("Open")).toBeTruthy();
-  });
-
   it("says so when the team is not open to the viewer", async () => {
     readTeam.mockResolvedValue(null);
     await renderTeam();
@@ -322,6 +354,224 @@ describe("a team's schedule", () => {
     await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
     expect(onRefreshing).toHaveBeenCalledWith(true);
     await waitFor(() => expect(onRefreshing).toHaveBeenLastCalledWith(false));
+  });
+});
+
+describe("a team for someone who is not on it", () => {
+  it("shows the description and the members, and no date, open-date count, past dates or line about who signs up", async () => {
+    readTeam.mockResolvedValue(outside({}, { description: "Greets people at the door" }));
+    await renderTeam();
+    expect(await screen.findByText("Greets people at the door")).toBeTruthy();
+    expect(await screen.findByLabelText("Noah Sampleton")).toBeTruthy();
+    expect(screen.queryByText(/open date/)).toBeNull();
+    expect(screen.queryByText("No dates to sign up for.")).toBeNull();
+    expect(screen.queryByText(/^Past dates/)).toBeNull();
+    expect(screen.queryByText("Open")).toBeNull();
+    expect(screen.queryByText(/Only people on this team/)).toBeNull();
+    expect(screen.queryByText("Signing up is off for this team. Turn it on in Team settings.")).toBeNull();
+    expect(screen.queryByText("Ask to join")).toBeNull();
+    expect(screen.queryByText("You can ask to join this team.")).toBeNull();
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it("shows no dates to someone the server gives none, even if rows came", async () => {
+    readTeam.mockResolvedValue({ ...read(), membership: null, access: access({ on_team: false, sees_dates: false }) });
+    await renderTeam();
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    expect(screen.queryByText("Sun, Nov 8")).toBeNull();
+    expect(screen.queryByText("NOVEMBER")).toBeNull();
+  });
+
+  it("offers Ask to join on a team that takes requests, then shows Request sent once the server has it", async () => {
+    readTeam
+      .mockResolvedValueOnce(outside({}, { join_requests_open: true }))
+      .mockResolvedValue(outside({ request_asked_at: "2026-11-04T15:00:00Z" }, { join_requests_open: true }));
+    await renderTeam();
+    expect(await screen.findByText("You can ask to join this team.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Ask to join"));
+    expect(askToJoin).toHaveBeenCalledWith("t1");
+    expect(await screen.findByText("Request sent")).toBeTruthy();
+    expect(screen.getByText("Your request is waiting for an answer.")).toBeTruthy();
+    expect(screen.getByText("Cancel request")).toBeTruthy();
+    expect(screen.queryByText("Ask to join")).toBeNull();
+    expect(screen.queryByTestId("serving-notice")).toBeNull();
+  });
+
+  it.each([
+    ["This team isn't taking requests right now."],
+    ["You're already on this team."],
+    ["Couldn't send your request. Try again."],
+  ])("says %s when the request is refused, and reads the team again", async (message) => {
+    readTeam.mockResolvedValue(outside({}, { join_requests_open: true }));
+    askToJoin.mockResolvedValue({ ok: false, message });
+    await renderTeam();
+    await fireEvent.press(await screen.findByText("Ask to join"));
+    expect(await screen.findByText(message)).toBeTruthy();
+    await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
+  });
+
+  it("says the request could not be sent when the call itself fails", async () => {
+    readTeam.mockResolvedValue(outside({}, { join_requests_open: true }));
+    askToJoin.mockRejectedValue(new Error("offline"));
+    await renderTeam();
+    await fireEvent.press(await screen.findByText("Ask to join"));
+    expect(await screen.findByText("Couldn't send your request. Try again.")).toBeTruthy();
+  });
+
+  it("cancels the request, says so, and offers Ask to join again while the team takes requests", async () => {
+    readTeam
+      .mockResolvedValueOnce(outside({ request_asked_at: "2026-11-04T15:00:00Z" }, { join_requests_open: true }))
+      .mockResolvedValue(outside({}, { join_requests_open: true }));
+    await renderTeam();
+    await fireEvent.press(await screen.findByText("Cancel request"));
+    expect(cancelRequest).toHaveBeenCalledWith("t1", "2026-11-04T15:00:00Z");
+    expect(await screen.findByText("Request cancelled.")).toBeTruthy();
+    expect(await screen.findByText("Ask to join")).toBeTruthy();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("keeps Request sent, with Cancel request, on a team that stopped taking requests", async () => {
+    readTeam.mockResolvedValue(outside({ request_asked_at: "2026-11-04T15:00:00Z" }));
+    await renderTeam();
+    expect(await screen.findByText("Request sent")).toBeTruthy();
+    expect(screen.getByText("Cancel request")).toBeTruthy();
+  });
+
+  it("says the request was already answered when the cancel is refused", async () => {
+    readTeam.mockResolvedValue(outside({ request_asked_at: "2026-11-04T15:00:00Z" }));
+    cancelRequest.mockResolvedValue({ ok: false, message: "Your request was already answered." });
+    await renderTeam();
+    await fireEvent.press(await screen.findByText("Cancel request"));
+    expect(await screen.findByText("Your request was already answered.")).toBeTruthy();
+  });
+
+  it("leaves for the Serving list when a cancel closes the page to the viewer", async () => {
+    const onClosed = jest.fn();
+    readTeam.mockResolvedValueOnce(outside({ request_asked_at: "2026-11-04T15:00:00Z" })).mockResolvedValue(null);
+    await render(
+      <GroupContext.Provider value={{ viewer, group: group() }}>
+        <TeamSchedule teamId="t1" onClosed={onClosed} />
+      </GroupContext.Provider>,
+    );
+    await fireEvent.press(await screen.findByText("Cancel request"));
+    await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    expect(onClosed).toHaveBeenCalledWith({ ok: true, message: "Request cancelled." });
+  });
+
+  it("stays, saying the team isn't open, when a page opened from the list is closed to the viewer", async () => {
+    const onClosed = jest.fn();
+    readTeam.mockResolvedValue(null);
+    await render(
+      <GroupContext.Provider value={{ viewer, group: group() }}>
+        <TeamSchedule teamId="t1" onClosed={onClosed} />
+      </GroupContext.Provider>,
+    );
+    expect(await screen.findByText("This team isn’t open to you.")).toBeTruthy();
+    expect(onClosed).not.toHaveBeenCalled();
+  });
+
+  it("leaves at once, showing nothing, when a notification opened a page that is closed to the viewer", async () => {
+    const onClosed = jest.fn();
+    readTeam.mockResolvedValue(null);
+    await render(
+      <GroupContext.Provider value={{ viewer, group: group() }}>
+        <TeamSchedule teamId="t1" closes onClosed={onClosed} />
+      </GroupContext.Provider>,
+    );
+    await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    expect(onClosed).toHaveBeenCalledWith(null);
+    expect(screen.queryByText("This team isn’t open to you.")).toBeNull();
+  });
+});
+
+describe("the requests to join a team", () => {
+  const WAITING = [
+    { id: "r1", profileId: "u5", name: "Isaac Seedly", initials: "IS", avatar_url: null, askedOn: "2026-11-02" },
+    { id: "r2", profileId: "u6", name: "Ruth Fixtureton", initials: "RF", avatar_url: null, askedOn: "2026-11-03" },
+  ];
+  const lead = () => read({ membership: { is_leader: true }, access: access({ can_answer: true }) });
+
+  beforeEach(() => {
+    readTeam.mockResolvedValue(lead());
+    requests.mockResolvedValue(WAITING);
+  });
+
+  it("lists them oldest first under Asked to join, above the dates, with when each asked", async () => {
+    await renderTeam();
+    expect(await screen.findByText("Asked to join")).toBeTruthy();
+    expect(screen.getByText("Asked Mon, Nov 2")).toBeTruthy();
+    expect(screen.getByText("Asked Tue, Nov 3")).toBeTruthy();
+    expect(screen.getAllByLabelText(/^Approve /).map((b) => b.props.accessibilityLabel)).toEqual(["Approve Isaac Seedly", "Approve Ruth Fixtureton"]);
+    expect(requests).toHaveBeenCalledWith(viewer, expect.objectContaining({ groupId: "g1" }), "t1");
+  });
+
+  it("shows no section to someone who can answer when nothing waits", async () => {
+    requests.mockResolvedValue([]);
+    await renderTeam();
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    await waitFor(() => expect(requests).toHaveBeenCalled());
+    expect(screen.queryByText("Asked to join")).toBeNull();
+  });
+
+  it("approves at once, says who is on the team, and drops the row", async () => {
+    await renderTeam();
+    await fireEvent.press(await screen.findByLabelText("Approve Isaac Seedly"));
+    expect(answerRequest).toHaveBeenCalledWith(WAITING[0], true);
+    expect(await screen.findByText("Isaac Seedly is on the team.")).toBeTruthy();
+    expect(screen.queryByLabelText("Approve Isaac Seedly")).toBeNull();
+    expect(screen.getByLabelText("Approve Ruth Fixtureton")).toBeTruthy();
+    await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
+  });
+
+  it("declines at once and says so, and the section goes with the last request", async () => {
+    requests.mockResolvedValue([WAITING[1]]);
+    answerRequest.mockResolvedValue({ ok: true, message: "Request declined." });
+    await renderTeam();
+    await fireEvent.press(await screen.findByLabelText("Decline Ruth Fixtureton"));
+    expect(answerRequest).toHaveBeenCalledWith(WAITING[1], false);
+    expect(await screen.findByText("Request declined.")).toBeTruthy();
+    expect(screen.queryByText("Asked to join")).toBeNull();
+  });
+
+  it("drops the row and says it isn't waiting anymore when someone else answered first", async () => {
+    answerRequest.mockResolvedValue({ ok: false, message: "That request isn't waiting anymore.", gone: true });
+    await renderTeam();
+    await fireEvent.press(await screen.findByLabelText("Approve Isaac Seedly"));
+    expect(await screen.findByText("That request isn't waiting anymore.")).toBeTruthy();
+    expect(screen.queryByLabelText("Approve Isaac Seedly")).toBeNull();
+  });
+
+  it("keeps the row when the answer did not go through", async () => {
+    answerRequest.mockResolvedValue({ ok: false, message: "Couldn't update the request. Try again." });
+    await renderTeam();
+    await fireEvent.press(await screen.findByLabelText("Decline Isaac Seedly"));
+    expect(await screen.findByText("Couldn't update the request. Try again.")).toBeTruthy();
+    expect(screen.getByLabelText("Decline Isaac Seedly")).toBeTruthy();
+  });
+
+  it("says the requests couldn't be loaded, keeps the dates, and reads them again on Try again", async () => {
+    requests.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(WAITING);
+    await renderTeam();
+    expect(await screen.findByText("Couldn't load the requests. Try again.")).toBeTruthy();
+    expect(screen.getByText("Sun, Nov 8")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("Asked to join")).toBeTruthy();
+  });
+
+  it("drops the request of a person added to the team another way", async () => {
+    await renderTeam();
+    expect(await screen.findByLabelText("Approve Isaac Seedly")).toBeTruthy();
+    requests.mockResolvedValue([WAITING[1]]);
+    await act(async () => publishServingChange());
+    await waitFor(() => expect(screen.queryByLabelText("Approve Isaac Seedly")).toBeNull());
+    expect(screen.getByLabelText("Approve Ruth Fixtureton")).toBeTruthy();
+  });
+
+  it("offers a team lead no Ask to join on their own team, even while it takes requests", async () => {
+    readTeam.mockResolvedValue({ ...lead(), team: { ...TEAM, join_requests_open: true } });
+    await renderTeam();
+    expect(await screen.findByText("Asked to join")).toBeTruthy();
+    expect(screen.queryByText("Ask to join")).toBeNull();
   });
 });
 
@@ -362,7 +612,7 @@ describe("a team's tools for whoever runs it", () => {
   });
 
   it("says so when a member's team has nobody the member may read", async () => {
-    readTeams.mockResolvedValue({ today: TODAY, teams: [], settings: {}, rosters: {}, memberships: {}, covered: {} });
+    readTeams.mockResolvedValue({ today: TODAY, teams: [], access: {}, settings: {}, rosters: {}, memberships: {}, covered: {} });
     await renderTeam();
     expect(await screen.findByText("No one is on this team yet.")).toBeTruthy();
   });
@@ -412,7 +662,7 @@ describe("a team's tools for whoever runs it", () => {
   });
 
   it("offers Team settings with the web's notice when signing up is off", async () => {
-    readTeam.mockResolvedValue(read({ settings: null, dates: [], signups: [] }));
+    readTeam.mockResolvedValue(read({ settings: null, dates: [], signups: [], access: access({ signups_on: false }) }));
     await renderTeam(["teams"]);
     expect(await screen.findByText("Signing up is off for this team. Turn it on in Team settings.")).toBeTruthy();
     expect(screen.getByText("Team settings")).toBeTruthy();

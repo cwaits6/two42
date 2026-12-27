@@ -12,16 +12,20 @@ import type {
   ServingTeamRead,
   ServingTeamRow,
   ServingTeamSettings,
+  TeamRequest,
   TeamRosterMember,
   TeamRosterPerson,
 } from "@/data/servingBackend";
 import { emailSentCopy } from "@/data/servingTeamWrites";
 import { managesTeams } from "@/data/servingBackend";
+import type { GroupMembership } from "@/data/types";
 import { bookingMessage, type BookedDate, type BookingOutcome } from "@/shared/bookingOutcome";
 import { failureMessage } from "@/shared/errorCopy";
 import { servingCards, teamCoverage } from "@/shared/servingCards";
 import { formatMonthDay, pastServiceDates, teamServiceDates, todayIn, upcomingServiceDates } from "@/shared/servingDates";
-import { personName, spouseFirstName } from "@/shared/servingDisplay";
+import type { TeamRequestCount } from "@/shared/servingCards";
+import { personInitials, personName, spouseFirstName } from "@/shared/servingDisplay";
+import { TEAM_REQUEST_COPY, approvedLine, type TeamAccess } from "@/shared/teamRequests";
 import { teamNote } from "@/shared/teamNote";
 
 import { servingTally } from "@/data/servingTeamReads";
@@ -34,7 +38,9 @@ const ZONE = "America/New_York";
 const GROUP_A = DEMO_GROUPS[0].id;
 
 export const DEMO_SERVING_TEAM = "b0000000-0000-0000-0000-000000000001";
-const WELCOME_TEAM = "b0000000-0000-0000-0000-000000000002";
+/** Takes requests to join, and starts with two waiting. */
+export const DEMO_WELCOME_TEAM = "b0000000-0000-0000-0000-000000000002";
+const WELCOME_TEAM = DEMO_WELCOME_TEAM;
 
 const TEAMS: (ServingTeamRow & { group_id: string })[] = [
   {
@@ -45,6 +51,7 @@ const TEAMS: (ServingTeamRow & { group_id: string })[] = [
     color: "#7C9885",
     icon: "hand-helping",
     is_serving_role: true,
+    join_requests_open: false,
     display_order: 0,
   },
   {
@@ -55,6 +62,7 @@ const TEAMS: (ServingTeamRow & { group_id: string })[] = [
     color: null,
     icon: "users",
     is_serving_role: true,
+    join_requests_open: true,
     display_order: 1,
   },
 ];
@@ -84,6 +92,8 @@ const HENRY = id("Henry", "Mockingham");
 const CHLOE = id("Chloe", "Mockingham");
 const GRACE = id("Grace", "Testwell");
 const OWEN = id("Owen", "Testwell");
+const MIA = id("Mia", "Fakeworth");
+const ETHAN = id("Ethan", "Placeholder");
 
 const ROSTERS: Record<string, { profile_id: string; is_leader: boolean }[]> = {
   [DEMO_SERVING_TEAM]: [
@@ -97,6 +107,14 @@ const ROSTERS: Record<string, { profile_id: string; is_leader: boolean }[]> = {
     { profile_id: OWEN, is_leader: false },
   ],
 };
+
+type StoredRequest = { id: string; team_id: string; profile_id: string; asked_at: string };
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Oldest first, as the server lists them. */
+const seededRequests = (): StoredRequest[] => [
+  { id: "7a000000-0000-0000-0000-000000000001", team_id: WELCOME_TEAM, profile_id: MIA, asked_at: new Date(Date.now() - 2 * DAY_MS).toISOString() },
+  { id: "7a000000-0000-0000-0000-000000000002", team_id: WELCOME_TEAM, profile_id: ETHAN, asked_at: new Date(Date.now() - DAY_MS).toISOString() },
+];
 
 /** A group's seeded teams and who is on each, for the prayer team setting. */
 export function demoGroupTeams(groupId: string): { id: string; name: string; memberIds: string[] }[] {
@@ -147,6 +165,8 @@ export type DemoServingStore = {
   onTeam: (teamId: string, profileId: string) => boolean;
   /** The group's teams as they are now, with who is on each. */
   teamsIn: (groupId: string) => { id: string; name: string; memberIds: string[]; leadIds: string[] }[];
+  /** How many requests wait on each of the group's teams for the viewer to answer, for Home's To do. */
+  waitingRequests: (group: GroupMembership) => TeamRequestCount[];
 };
 
 export function createDemoServingStore(
@@ -165,6 +185,8 @@ export function createDemoServingStore(
   );
   const linkModes: Record<string, ServingLinkMode> = {};
   const chatOff = new Set<string>();
+  let requests = seededRequests();
+  let nextRequest = requests.length;
   let nextTeam = 2;
   const rosterPerson = (profileId: string): TeamRosterPerson => ({
     ...named(profileId),
@@ -209,6 +231,7 @@ export function createDemoServingStore(
     // A note stays, without its sender's name.
     for (const sent of Object.values(notes)) if (sent.sent_by === profileId) sent.sent_by = null;
     for (const teamId of Object.keys(rosters)) rosters[teamId] = rosters[teamId].filter((r) => r.profile_id !== profileId);
+    requests = requests.filter((r) => r.profile_id !== profileId);
     signups = signups.flatMap((s) => {
       if (s.created_by !== profileId && !s.attendeeIds.includes(profileId)) return [s];
       const attendeeIds = s.attendeeIds.filter((a) => a !== profileId);
@@ -249,19 +272,46 @@ export function createDemoServingStore(
     description: team.description,
     color: team.color,
     is_serving_role: team.is_serving_role,
+    join_requests_open: team.join_requests_open,
   });
+  // As serving_team_access() decides it. The demo has no prayer team and no team that gives permissions.
+  const accessOf = (team: { id: string; join_requests_open: boolean }, group: GroupMembership): TeamAccess => {
+    const own = membership(team.id);
+    const manages = managesTeams(group);
+    const mine = requests.find((r) => r.team_id === team.id && r.profile_id === me());
+    const signups_on = settingsOf[team.id]?.enabled === true;
+    return {
+      team_id: team.id,
+      signups_on,
+      sees_dates: !!own || manages,
+      can_answer: manages || own?.is_leader === true,
+      on_team: !!own,
+      request_asked_at: mine?.asked_at ?? null,
+      can_open: signups_on || !!own || manages || team.join_requests_open || !!mine,
+    };
+  };
+  const answerable = (group: GroupMembership) =>
+    requests.filter((r) => {
+      const team = inGroup(group.groupId).find((t) => t.id === r.team_id);
+      return !!team && accessOf(team, group).can_answer;
+    });
 
   const backend: ServingBackend = {
     async servingOffered(_viewer, group) {
-      return managesTeams(group) || inGroup(group.groupId).some((t) => membership(t.id));
+      return (
+        managesTeams(group) ||
+        inGroup(group.groupId).some((t) => membership(t.id) || t.join_requests_open || accessOf(t, group).request_asked_at)
+      );
     },
 
     async servingTeams(_viewer, group): Promise<ServingIndexRead> {
       const teams = inGroup(group.groupId).map(teamOf);
-      const read: ServingIndexRead = { today: today(), teams, settings: {}, rosters: {}, memberships: {}, covered: {} };
+      const read: ServingIndexRead = { today: today(), teams, access: {}, settings: {}, rosters: {}, memberships: {}, covered: {} };
       for (const team of teams) {
+        const access = accessOf(team, group);
+        read.access[team.id] = access;
         const settings = servingSettings(team.id);
-        if (settings) read.settings[team.id] = settings;
+        if (settings && access.sees_dates) read.settings[team.id] = settings;
         read.rosters[team.id] = (rosters[team.id] ?? []).map((m) => ({
           ...named(m.profile_id),
           avatar_url: demoStoredPhoto(m.profile_id),
@@ -269,6 +319,7 @@ export function createDemoServingStore(
         }));
         const own = membership(team.id);
         if (own) read.memberships[team.id] = own.is_leader;
+        if (!access.sees_dates) continue;
         read.covered[team.id] = signups.filter((s) => s.team_id === team.id && s.service_date >= read.today).map((s) => s.service_date);
       }
       return read;
@@ -278,9 +329,10 @@ export function createDemoServingStore(
       const row = inGroup(group.groupId).find((t) => t.id === teamId);
       if (!row) return null;
       const team = teamOf(row);
-      const settings = servingSettings(teamId) ?? null;
+      const access = accessOf(row, group);
+      if (!access.can_open) return null;
+      const settings = access.sees_dates ? (servingSettings(teamId) ?? null) : null;
       const own = membership(teamId);
-      if (!settings?.enabled && !(managesTeams(group) || own?.is_leader)) return null;
       const dates = settings ? teamServiceDates(settings, today()) : [];
       const self = people.household(me());
       const couple = (relationship: string) => relationship === "primary" || relationship === "spouse";
@@ -290,10 +342,11 @@ export function createDemoServingStore(
               .map((m) => ({ id: m.profile_id, ...people.household(m.profile_id) }))
               .find((p) => p.id !== me() && p.family_id === self.family_id && couple(p.relationship))
           : undefined;
-      const mine = signups.filter((s) => s.team_id === teamId);
+      const mine = access.sees_dates ? signups.filter((s) => s.team_id === teamId) : [];
       return {
         today: today(),
         team,
+        access,
         settings,
         membership: own ? { is_leader: own.is_leader } : null,
         dates,
@@ -395,6 +448,8 @@ export function createDemoServingStore(
         if (rows.some((r) => r.profile_id === person.id)) {
           return { ok: false, message: `${person.name} is already on ${team.name}.` };
         }
+        // A seat given any way answers the person's waiting request.
+        requests = requests.filter((r) => !(r.team_id === team.id && r.profile_id === person.id));
         rosters[team.id] = [...rows, { profile_id: person.id, is_leader: false }];
         return { ok: true, message: `Added ${person.name} to ${team.name}.` };
       }
@@ -436,6 +491,64 @@ export function createDemoServingStore(
       if (on) chatOff.delete(teamId);
       else chatOff.add(teamId);
       return { ok: true, message: "" };
+    },
+
+    async servingTeamRequestsOpen(_viewer, teamId) {
+      const team = teamRows.find((t) => t.id === teamId);
+      if (!team) throw new Error("no such team");
+      return team.join_requests_open;
+    },
+
+    async servingSetTeamRequests(teamId, on) {
+      const team = teamRows.find((t) => t.id === teamId);
+      if (!team) return { ok: false, message: failureMessage(`change ${TEAM_REQUEST_COPY.setting}`) };
+      team.join_requests_open = on;
+      return { ok: true, message: "" };
+    },
+
+    async servingTeamRequests(viewer, group, teamId): Promise<TeamRequest[]> {
+      return answerable(group)
+        .filter((r) => r.team_id === teamId)
+        .map((r) => ({
+          id: r.id,
+          profileId: r.profile_id,
+          name: personName(named(r.profile_id)),
+          initials: personInitials(named(r.profile_id)),
+          avatar_url: demoStoredPhoto(r.profile_id),
+          askedOn: todayIn(viewer.timeZone, new Date(r.asked_at)),
+        }));
+    },
+
+    async servingAskToJoin(teamId) {
+      const team = teamRows.find((t) => t.id === teamId);
+      if (!team) return { ok: false, message: TEAM_REQUEST_COPY.askFailed };
+      if (membership(teamId)) return { ok: false, message: TEAM_REQUEST_COPY.alreadyOn };
+      if (!team.join_requests_open) return { ok: false, message: TEAM_REQUEST_COPY.notTaking };
+      // Asking twice leaves one request.
+      if (!requests.some((r) => r.team_id === teamId && r.profile_id === me())) {
+        requests.push({
+          id: `7a000000-0000-0000-0000-${String(++nextRequest).padStart(12, "0")}`,
+          team_id: teamId,
+          profile_id: me(),
+          asked_at: new Date().toISOString(),
+        });
+      }
+      return { ok: true, message: "" };
+    },
+
+    async servingCancelRequest(teamId, askedAt) {
+      requests = requests.filter((r) => !(r.team_id === teamId && r.profile_id === me() && r.asked_at === askedAt));
+      return { ok: true, message: TEAM_REQUEST_COPY.cancelled };
+    },
+
+    async servingAnswerRequest(request, approve) {
+      const found = requests.find((r) => r.id === request.id);
+      if (!found) return { ok: false, message: TEAM_REQUEST_COPY.notWaiting, gone: true };
+      requests = requests.filter((r) => r.id !== request.id);
+      if (!approve) return { ok: true, message: TEAM_REQUEST_COPY.declined };
+      // Approval seats a member, never a team lead.
+      rosters[found.team_id] = [...(rosters[found.team_id] ?? []), { profile_id: found.profile_id, is_leader: false }];
+      return { ok: true, message: approvedLine(request.name) };
     },
 
     async servingEmailReach(teamId) {
@@ -503,7 +616,7 @@ export function createDemoServingStore(
         return { ok: true, message: "Team updated." };
       }
       const id = `b0000000-0000-0000-0000-${String(++nextTeam).padStart(12, "0")}`;
-      teamRows = [...teamRows, { id, group_id: groupId, display_order: nextOrder, ...fields }];
+      teamRows = [...teamRows, { id, group_id: groupId, display_order: nextOrder, join_requests_open: false, ...fields }];
       return { ok: true, message: "Team added." };
     },
 
@@ -515,6 +628,7 @@ export function createDemoServingStore(
       delete rosters[teamId];
       delete settingsOf[teamId];
       chatOff.delete(teamId);
+      requests = requests.filter((r) => r.team_id !== teamId);
       signups = signups.filter((s) => s.team_id !== teamId);
       return { ok: true, message: "Team deleted." };
     },
@@ -560,6 +674,13 @@ export function createDemoServingStore(
     backend,
     teamChatOn: (teamId) => teamRows.some((t) => t.id === teamId) && !chatOff.has(teamId),
     onTeam,
+    waitingRequests: (group) => {
+      const counts = new Map<string, number>();
+      for (const r of answerable(group)) counts.set(r.team_id, (counts.get(r.team_id) ?? 0) + 1);
+      return inGroup(group.groupId)
+        .filter((t) => counts.has(t.id))
+        .map((t) => ({ team_id: t.id, name: t.name, count: counts.get(t.id) ?? 0 }));
+    },
     teamsIn: (groupId) =>
       inGroup(groupId).map((t) => ({
         id: t.id,

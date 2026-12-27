@@ -520,6 +520,19 @@ values
   (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('reply_single'), pg_temp.fx('bread'), current_date + 2, null, pg_temp.fx('family'), 'Rolls', pg_temp.fx('spouse_a')),
   (pg_temp.fx('org'), pg_temp.fx('group'), pg_temp.fx('reply_single'), pg_temp.fx('bread'), current_date + 2, null, pg_temp.fx('solo_family'), 'Buns', pg_temp.fx('solo'));
 
+-- ── Requests to join a team ─────────────────────────────────────────────────
+-- One of their own that waits, with the notice it owes, and one of their
+-- spouse's that they answered.
+insert into fx values ('ask_team', gen_random_uuid()), ('own_ask', gen_random_uuid()), ('answered_ask', gen_random_uuid());
+insert into public.teams (id, org_id, group_id, name)
+  values (pg_temp.fx('ask_team'), pg_temp.fx('org'), pg_temp.fx('group'), 'Welcome');
+insert into public.team_join_requests (id, org_id, team_id, profile_id)
+  values (pg_temp.fx('own_ask'), pg_temp.fx('org'), pg_temp.fx('ask_team'), pg_temp.fx('spouse_a'));
+insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
+  values (pg_temp.fx('org'), pg_temp.fx('own_ask'), 'asked', pg_temp.fx('leader'));
+insert into public.team_join_requests (id, org_id, team_id, profile_id, status, answered_at, answered_by)
+  values (pg_temp.fx('answered_ask'), pg_temp.fx('org'), pg_temp.fx('ask_team'), pg_temp.fx('spouse_b'), 'declined', now(), pg_temp.fx('spouse_a'));
+
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
             array[pg_temp.h(1), pg_temp.h(3), pg_temp.h(4), pg_temp.h(5), pg_temp.h(6), pg_temp.h(7)]),
@@ -584,6 +597,14 @@ select is((select array_agg(id order by id) from public.prayer_requests where id
   'a request not passed in, another church''s, and one that is by name or names its author all stay');
 select is((select count(*) from public.group_members where profile_id = pg_temp.fx('spouse_a')), 0::bigint, 'their group memberships go');
 select is((select count(*) from public.team_members where profile_id = pg_temp.fx('spouse_a')), 0::bigint, 'their team memberships go');
+select is((select count(*) from public.team_join_requests where id = pg_temp.fx('own_ask')), 0::bigint,
+  'their own request to join a team goes');
+select is((select count(*) from public.team_join_notices where request_id = pg_temp.fx('own_ask')), 0::bigint,
+  'with the notice it owed');
+select is(
+  (select status || ' ' || (answered_by is null)::text || ' ' || (answered_at is not null)::text
+    from public.team_join_requests where id = pg_temp.fx('answered_ask')),
+  'declined true true', 'a request they answered is kept, without their name');
 
 select is((select created_by from public.serving_signups where id = pg_temp.d(1)), pg_temp.fx('spouse_b'),
   'a date they booked and share moves to the other person');

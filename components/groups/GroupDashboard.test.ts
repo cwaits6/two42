@@ -306,7 +306,7 @@ describe("GroupDashboard", () => {
     expect(await hrefs()).not.toContain("/messages?group=b");
   });
 
-  it("offers the person's own team chats whose team page they can't open, and no roster", async () => {
+  it("offers the person's own chats of teams with signups off, and no roster", async () => {
     let signupsOn = false;
     reads.team_members = (filters) =>
       filters["eq:profile_id"] === "user-1" && filters["eq:is_leader"] === false

@@ -44,6 +44,11 @@ describe("the push payloads the sender writes", () => {
     expect(pushTarget(payloads.serving)).toBe(`/g/${groupId}/group/serving/${teamId}`);
   });
 
+  it("opens the team's page for the team_request example", () => {
+    const { groupId, teamId } = payloads.team_request;
+    expect(pushTarget(payloads.team_request)).toBe(`/g/${groupId}/group/serving/${teamId}?fallback=serving`);
+  });
+
   it("opens the Supper club page for the supper_club example", () => {
     expect(pushTarget(payloads.supper_club)).toBe(`/g/${payloads.supper_club.groupId}/group/supper-club`);
   });

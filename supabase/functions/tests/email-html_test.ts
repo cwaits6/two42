@@ -25,6 +25,7 @@ import {
   openDatesEmail,
   servingReminderEmail,
   spotNoticeEmail,
+  teamRequestApprovedEmail,
 } from "../_shared/email-html.ts";
 
 const BASE = { orgName: "Grace <b>Fellowship</b>", accent: "#B85C38", name: "Ava <i>S</i>" };
@@ -635,4 +636,41 @@ Deno.test("the item email escapes what people typed, and keeps line breaks out o
   assertStringIncludes(html, "Hall &lt;u&gt;B&lt;/u&gt;");
   assertStringIncludes(html, "occurrence=a&amp;x=&quot;1&quot;");
   assertEquals(subject, "You're down for Dessert <u>x2</u> Bcc: a@b.test: Fall <u>potluck</u>");
+});
+
+const TEAM_REQUEST = {
+  orgName: "Grace Fellowship",
+  accent: "#B85C38",
+  teamName: "Greeters",
+  groupName: "Young families",
+  teamUrl: "https://two42.example/g/g1/serving/t1",
+  settingsUrl: "https://two42.example/settings",
+};
+
+Deno.test("the email to a person whose request to join a team was approved names the team and the group, and opens the team", () => {
+  const { subject, html } = teamRequestApprovedEmail(TEAM_REQUEST);
+  assertEquals(subject, "You're on Greeters");
+  const text = plain(html);
+  assert(text.includes("Your request to join Greeters in Young families was approved."), text);
+  assertStringIncludes(html, `<a href="https://two42.example/g/g1/serving/t1"`);
+  assertEquals([...html.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]), ["Open the team", "Settings"]);
+});
+
+Deno.test("the approved email's small print names its row in Settings, with Settings a link", () => {
+  const { html } = teamRequestApprovedEmail(TEAM_REQUEST);
+  assert(plain(html).includes("To stop these emails, turn off Email for Requests to join a team in Settings."), html);
+  assertStringIncludes(html, `in <a href="https://two42.example/settings"`);
+});
+
+Deno.test("the approved email escapes what people typed, and keeps line breaks out of its subject", () => {
+  const { subject, html } = teamRequestApprovedEmail({
+    ...TEAM_REQUEST,
+    orgName: "Grace <b>Fellowship</b>",
+    teamName: "Greeters <u>x2</u>\r\nBcc: a@b.test",
+    groupName: "Young <i>families</i>",
+  });
+  assert(!/<(b|i|u)>/.test(html), html);
+  assertStringIncludes(html, "Greeters &lt;u&gt;x2&lt;/u&gt;");
+  assertStringIncludes(html, "in Young &lt;i&gt;families&lt;/i&gt; was approved.");
+  assertEquals(subject, "You're on Greeters <u>x2</u> Bcc: a@b.test");
 });

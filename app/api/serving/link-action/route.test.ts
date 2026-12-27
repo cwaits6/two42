@@ -309,6 +309,17 @@ describe("POST /api/serving/link-action cancel", () => {
     expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
   });
 
+  it("cancels the date of someone who has since been taken off the team", async () => {
+    const writes = cancelClient([me, spouse], "user-1", [{}], [{}], false);
+
+    const res = await followLink();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, action: "cancel" });
+    expect(writes.map((w) => [w.table, w.verb])).toEqual([["serving_signups", "delete"]]);
+    expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("names everyone left on the date, the member's spouse included", async () => {
     const other = on("sam", "Sam", null, null);
     cancelClient([me, spouse, other], "user-1");

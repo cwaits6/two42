@@ -13,6 +13,7 @@ import {
   todayIn,
   type TeamDatesSettings,
 } from "@/lib/serving/dates";
+import { TEAM_REQUEST_COPY, requestToDoTitle } from "@/lib/serving/teamRequests";
 import { lessonThumbnail } from "@/lib/lessons";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/lib/meetings";
 import { displayName } from "@/lib/names";
@@ -52,6 +53,8 @@ export type ServingSignupRow = {
   teams: { name: string };
   serving_signup_attendees: { profile_id: string }[];
 };
+/** The requests to join one team that wait on the viewer's answer. */
+export type TeamRequestCount = { team_id: string; name: string; count: number };
 export type RosterRow = { profile_id: string; joined_at: string };
 export type DraftRow = { id: string; title: string };
 export type LessonRow = {
@@ -93,6 +96,8 @@ export type GroupHomeReads = {
   myLeadTeamIds: string[] | null;
   signups: ServingSignupRow[] | null;
   pendingJoinCount: number | null;
+  /** One row for each team with requests the viewer can answer; empty for everyone else. */
+  teamRequests: TeamRequestCount[] | null;
   drafts: DraftRow[] | null;
   lessons: LessonRow[] | null;
   announcements: AnnouncementRow[] | null;
@@ -132,7 +137,7 @@ export type StartingNowEvent = {
 };
 
 export type TodoRow = {
-  kind: "join" | "serving" | "announcement";
+  kind: "join" | "team-request" | "serving" | "announcement";
   key: string;
   title: string;
   detail: string;
@@ -599,8 +604,22 @@ function moreDatesRows(teams: ServingTeamRow[], groupId: string, today: string):
   }));
 }
 
+/** One row for each team with waiting requests, for whoever can answer them. */
+export function teamRequestRows(teams: readonly TeamRequestCount[], groupId: string): TodoRow[] {
+  return teams
+    .filter((team) => team.count > 0)
+    .map((team) => ({
+      kind: "team-request",
+      key: `team-request-${team.team_id}`,
+      title: requestToDoTitle(team.count, team.name),
+      detail: TEAM_REQUEST_COPY.toDoDetail,
+      href: groupPath(groupId, `/serving/${team.team_id}`),
+    }));
+}
+
 function todoRows(
   pendingJoinCount: number,
+  teamRequests: readonly TeamRequestCount[],
   coverage: TeamCoverage[],
   servingTeams: ServingTeamRow[],
   drafts: DraftRow[],
@@ -618,6 +637,7 @@ function todoRows(
       href: groupPath(groupId, "/settings/requests"),
     });
   }
+  rows.push(...teamRequestRows(teamRequests, groupId));
   rows.push(...moreDatesRows(servingTeams, groupId, today));
   for (const team of coverage) {
     rows.push({
@@ -829,9 +849,11 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
     servingTeams && signups ? teamCoverage(servingTeams, signups, userId, today) : null;
 
   // A leader's To do covers the group; a team lead's only the set-date teams
-  // they lead that are running out of dates.
-  const todo = !isLeader
-    ? servingTeams && reads.myLeadTeamIds
+  // they lead that are running out of dates. Requests to join a team are for
+  // whoever can answer them, a leader or not.
+  const moreDates = isLeader
+    ? null
+    : servingTeams && reads.myLeadTeamIds
       ? moreDatesRows(
           servingTeams.filter((team) => reads.myLeadTeamIds!.includes(team.team_id)),
           groupId,
@@ -839,9 +861,13 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
         )
       : reads.myLeadTeamIds?.length === 0
         ? []
-        : null
-    : coverage && reads.pendingJoinCount !== null && reads.drafts
-      ? todoRows(reads.pendingJoinCount, coverage, servingTeams!, reads.drafts, groupId, today)
+        : null;
+  const todo = !isLeader
+    ? moreDates && reads.teamRequests
+      ? [...teamRequestRows(reads.teamRequests, groupId), ...moreDates]
+      : null
+    : coverage && reads.pendingJoinCount !== null && reads.teamRequests && reads.drafts
+      ? todoRows(reads.pendingJoinCount, reads.teamRequests, coverage, servingTeams!, reads.drafts, groupId, today)
       : null;
 
   const cards = isLeader

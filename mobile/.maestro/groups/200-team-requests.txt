@@ -1,0 +1,8 @@
+# Asking to join a team and cancelling, approving and declining from Home's
+# To do, the People can ask to join switch in Team settings and Edit team, and
+# the Notifications row. Only a member who is not on the team sees Ask to
+# join, and in the demo the requests wait in the group the church admin leads,
+# so those two runs are a pull request's; the leader's shows Notifications.
+pr|team-requests-member|team-requests.yaml|member
+pr|team-requests-church-admin|team-requests.yaml|admin
+full|team-requests-leader|team-requests.yaml|leader

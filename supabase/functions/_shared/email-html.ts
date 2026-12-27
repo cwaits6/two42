@@ -407,6 +407,30 @@ ${stopEmails("Items and jobs a host gives you", opts.settingsUrl)}`,
   };
 }
 
+/** To a person whose request to join a team was approved. */
+export function teamRequestApprovedEmail(opts: {
+  orgName: string;
+  accent: string;
+  teamName: string;
+  groupName: string;
+  teamUrl: string;
+  settingsUrl: string;
+}): RenderedEmail {
+  const headline = `You're on ${opts.teamName}`;
+  return {
+    // The team's name is free text, and the subject is a header.
+    // deno-lint-ignore no-control-regex
+    subject: headline.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " "),
+    html: emailLayout(
+      opts.orgName,
+      `${heading(headline)}
+${paragraph(`Your request to join ${strong(opts.teamName)} in ${escapeHtml(opts.groupName)} was approved.`)}
+${button(opts.teamUrl, "Open the team", opts.accent)}
+${stopEmails("Requests to join a team", opts.settingsUrl)}`,
+    ),
+  };
+}
+
 /** To someone who moved in from a waiting list, or to the household of someone without an account who did. */
 export function spotNoticeEmail(opts: {
   orgName: string;

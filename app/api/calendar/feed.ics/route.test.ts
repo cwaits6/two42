@@ -328,6 +328,19 @@ describe("GET /api/calendar/feed.ics — group boundary", () => {
     );
   });
 
+  it("keeps the owner's own date when they are no longer on the team", async () => {
+    const { client, predicates } = makeServiceClient({ memberships: memberOfAOnly });
+    createServiceClient.mockResolvedValue(client);
+
+    const body = await (await GET(feedRequest())).text();
+
+    // The date is found by who is on it; a read of the team's roster or its
+    // settings would drop it for someone taken off the team.
+    expect(body).toContain("SUMMARY:Group A: Serving: Greeters A");
+    expect(predicates.team_members).toBeUndefined();
+    expect(predicates.serving_team_settings).toBeUndefined();
+  });
+
   it("pins a feed to one of the owner's groups without a prefix", async () => {
     const { client } = makeServiceClient({ memberships: memberOfAOnly });
     createServiceClient.mockResolvedValue(client);

@@ -24,6 +24,7 @@ import { fetchAll } from "@/lib/supabase/fetchAll";
 import { readList } from "@/lib/supabase/readList";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { groupPageTitle } from "@/lib/pageTitle";
+import { requestCardLine, type TeamAccess } from "@/lib/serving/teamRequests";
 
 export const generateMetadata = groupPageTitle("Serving");
 
@@ -79,7 +80,10 @@ export default async function ServingPage({
   );
   const teamIds = (teams ?? []).map((t) => t.id);
 
-  const [settingsRead, rosterRead, membershipRead, signupRead, hiddenPeople] = await Promise.all([
+  const [accessRead, settingsRead, rosterRead, membershipRead, signupRead, hiddenPeople] = await Promise.all([
+    // Whether sign-ups are on, and what the viewer may open and see, for every
+    // team: the settings rows below come only for the teams whose dates they see.
+    supabase.rpc("serving_team_access", { _group_id: group.id }),
     supabase.from("serving_team_settings").select("*").in("team_id", teamIds),
     fetchAll((from, to) =>
       supabase
@@ -109,6 +113,7 @@ export default async function ServingPage({
     ),
     readHiddenPeople(),
   ]);
+  const accessRows = readList(accessRead, "serving team access") as TeamAccess[] | null;
   const settingsRows = readList(settingsRead, "serving team settings") as ServingTeamSettings[] | null;
   const rosterRows = readList(rosterRead, "team rosters") as unknown as RosterRow[] | null;
   const rosterList = rosterRows && hiddenPeople && fillProfiles(rosterRows, hiddenById(hiddenPeople));
@@ -122,7 +127,7 @@ export default async function ServingPage({
     />
   );
 
-  if (!teams || !settingsRows || !rosterList || !memberships || !signups) {
+  if (!teams || !accessRows || !settingsRows || !rosterList || !memberships || !signups) {
     return (
       <PageContainer>
         {header}
@@ -163,14 +168,21 @@ export default async function ServingPage({
     );
   }
 
-  const isEnabled = (id: string) => settingsMap.get(id)?.enabled === true;
-  // Signup teams and roster-only teams. A team lead also sees their own
-  // signups-off team: this card is their only link to its roster.
+  const accessMap = new Map(accessRows.map((a) => [a.team_id, a]));
+  const isEnabled = (id: string) => accessMap.get(id)?.signups_on === true;
+  // Signup teams and roster-only teams. With sign-ups off, a team is also
+  // listed for the people on it, the people who can edit it, everyone while it
+  // takes requests, and a person whose request waits: the card is their way to
+  // the team's page.
   const signupTeams = teams.filter((t) => isEnabled(t.id));
   const rosterTeams = teams.filter(
     (t) =>
       !isEnabled(t.id) &&
-      (t.is_serving_role || membershipMap.get(t.id) === true)
+      (t.is_serving_role ||
+        managesTeams ||
+        membershipMap.has(t.id) ||
+        t.join_requests_open ||
+        !!accessMap.get(t.id)?.request_asked_at)
   );
 
   const coveredByTeam = new Map<string, Set<string>>();
@@ -213,8 +225,10 @@ export default async function ServingPage({
           <h2 className={SECTION_HEADING}>Sign up to serve</h2>
           <ul className="space-y-4">
             {signupTeams.map((team) => {
-              const settings = settingsMap.get(team.id)!;
-              const window = teamServiceDates(settings, today);
+              const access = accessMap.get(team.id);
+              // Read only by someone who sees the team's dates.
+              const settings = access?.sees_dates ? settingsMap.get(team.id) : undefined;
+              const requestLine = requestCardLine(team.join_requests_open, access);
               const isTeamLead = membershipMap.get(team.id) === true;
               const isMember = membershipMap.has(team.id);
               const members = rosters.get(team.id) ?? [];
@@ -230,15 +244,19 @@ export default async function ServingPage({
                               {team.name}
                               {isTeamLead && <TeamLeadBadge />}
                             </p>
-                            <p className="text-base text-muted-foreground">
-                              {coverageLine(window, coveredByTeam.get(team.id) ?? new Set(), today)}
-                            </p>
+                            {settings && (
+                              <p className="text-base text-muted-foreground">
+                                {coverageLine(
+                                  teamServiceDates(settings, today),
+                                  coveredByTeam.get(team.id) ?? new Set(),
+                                  today
+                                )}
+                              </p>
+                            )}
                             {isMember && !isTeamLead && (
                               <p className="text-base text-muted-foreground">You&apos;re on this team</p>
                             )}
-                            {!isMember && !managesTeams && (
-                              <p className="text-base text-muted-foreground">Team members sign up</p>
-                            )}
+                            {requestLine && <p className="text-base text-muted-foreground">{requestLine}</p>}
                           </div>
                           <ChevronRight className="h-6 w-6 text-muted-foreground shrink-0" aria-hidden="true" />
                         </div>
@@ -264,9 +282,11 @@ export default async function ServingPage({
             {rosterTeams.map((team) => {
               const members = rosters.get(team.id) ?? [];
               const isMember = membershipMap.has(team.id);
-              const canManage = managesTeams || membershipMap.get(team.id) === true;
+              const access = accessMap.get(team.id);
+              const canOpen = access?.can_open === true;
+              const requestLine = requestCardLine(team.join_requests_open, access);
               const card = (
-                <Card className={canManage ? "hover:border-brand-primary/50 transition-colors" : undefined}>
+                <Card className={canOpen ? "hover:border-brand-primary/50 transition-colors" : undefined}>
                   <CardContent className="py-5">
                     <div className="flex items-center gap-4">
                       <TeamDot color={team.color} />
@@ -281,20 +301,21 @@ export default async function ServingPage({
                         {isMember && membershipMap.get(team.id) !== true && (
                           <p className="text-base text-muted-foreground">You&apos;re on this team</p>
                         )}
+                        {requestLine && <p className="text-base text-muted-foreground">{requestLine}</p>}
                       </div>
-                      {canManage && (
+                      {canOpen && (
                         <ChevronRight className="h-6 w-6 text-muted-foreground shrink-0" aria-hidden="true" />
                       )}
                     </div>
                     <div className="mt-4 min-w-0 pl-8">
-                      <RoleRoster members={members} showAll={canManage ? undefined : { teamName: team.name }} />
+                      <RoleRoster members={members} showAll={canOpen ? undefined : { teamName: team.name }} />
                     </div>
                   </CardContent>
                 </Card>
               );
               return (
                 <li key={team.id}>
-                  {canManage ? (
+                  {canOpen ? (
                     <Link href={groupPath(group.id, `/serving/${team.id}`)} className="block">
                       {card}
                     </Link>

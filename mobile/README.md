@@ -977,6 +977,13 @@ team's roster, sign-up settings and dates (`src/demo/serving.ts`) and a
 rotation in each group, one with its tables published and one taking sign-ups
 (`src/demo/supperClub.ts`), so the simulator flow has both to open.
 
+A team's page gives its dates only to the people on the team and the people
+who manage teams, as the server does. Asking to join, the requests that wait
+and each answer go through the database's own functions. The demo's Welcome
+Team takes requests and starts with two waiting, for the `team-requests` flow
+to ask and cancel as a member, and approve and decline as the church admin,
+who leads that group.
+
 **Move supper** uses the date picker from `@expo/ui`, a native module, so a
 development build made before it was added needs rebuilding.
 

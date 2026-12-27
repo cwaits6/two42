@@ -10,10 +10,12 @@ import { NO_PENDING_TEXT, parseJoinPolicy, pendingRequestsEmptyText } from "@/sh
 import {
   moreDatesRows,
   teamCoverage,
+  teamRequestRows,
   todoRows,
   type DraftRow,
   type ServingSignupRow,
   type ServingTeamRow,
+  type TeamRequestCount,
   type TodoRow,
 } from "@/shared/servingCards";
 import { todayIn } from "@/shared/servingDates";
@@ -39,9 +41,32 @@ function fail(what: string, error: unknown, route: string, step: string): never 
 }
 
 /**
+ * How many requests to join wait on each team of the group for the viewer to answer, in the
+ * teams' own order. The server returns only the requests they can answer, so everyone else gets none.
+ */
+async function readWaitingTeamRequests(client: SupabaseClient, viewer: Viewer, group: GroupMembership, route: string): Promise<TeamRequestCount[]> {
+  const waiting = await fetchAll(
+    (from, to) => client.rpc("team_join_requests_waiting", { _group_id: group.groupId }).order("request_id").range(from, to) as PromiseLike<Page>,
+  );
+  if (waiting.error) fail("To do team requests read failed", waiting.error, route, "team_join_requests_waiting");
+  const counts = new Map<string, number>();
+  for (const row of (waiting.data ?? []) as { team_id: string }[]) counts.set(row.team_id, (counts.get(row.team_id) ?? 0) + 1);
+  if (counts.size === 0) return [];
+  const teams = await client
+    .from("teams")
+    .select("id, name")
+    .eq("org_id", viewer.orgId)
+    .eq("group_id", group.groupId)
+    .in("id", [...counts.keys()])
+    .order("display_order");
+  if (teams.error) fail("To do team requests read failed", teams.error, route, "teams");
+  return ((teams.data ?? []) as { id: string; name: string }[]).map((team) => ({ team_id: team.id, name: team.name, count: counts.get(team.id) ?? 0 }));
+}
+
+/**
  * Home's To do as the web builds it: a leader's covers the group's requests to join, its teams'
- * open dates and dates running out, and its drafts; anyone else's only the set-date teams they
- * lead that are running out of dates.
+ * requests, open dates and dates running out, and its drafts; anyone else's the requests to join
+ * the teams they can answer for and the set-date teams they lead that are running out of dates.
  */
 export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<TodoRow[]> {
   const route = "/g/[groupId]";
@@ -54,20 +79,23 @@ export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, grou
     .eq("teams.group_id", group.groupId);
 
   if (!group.isLeader) {
-    const [teams, mine] = await Promise.all([
+    const [teamRequests, teams, mine] = await Promise.all([
+      readWaitingTeamRequests(client, viewer, group, route),
       settings,
       client.from("team_members").select("team_id, is_leader").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId),
     ]);
     if (mine.error) fail("To do teams read failed", mine.error, route, "team_members");
     const leads = ((mine.data ?? []) as { team_id: string; is_leader: boolean }[]).filter((m) => m.is_leader).map((m) => m.team_id);
-    if (leads.length === 0) return [];
+    const requestRows = teamRequestRows(teamRequests, group.groupId);
+    if (leads.length === 0) return requestRows;
     if (teams.error) fail("To do serving teams read failed", teams.error, route, "serving_team_settings");
     const led = ((teams.data ?? []) as unknown as ServingTeamRow[]).filter((team) => leads.includes(team.team_id));
-    return moreDatesRows(led, group.groupId, today);
+    return [...requestRows, ...moreDatesRows(led, group.groupId, today)];
   }
 
   // Every booking from today on: a set block can end more than a year out, and coverage counts all of its dates.
-  const [teams, signups, waiting, drafts] = await Promise.all([
+  const [teamRequests, teams, signups, waiting, drafts] = await Promise.all([
+    readWaitingTeamRequests(client, viewer, group, route),
     settings,
     fetchAll(
       (from, to) =>
@@ -100,7 +128,7 @@ export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, grou
   if (drafts.error) fail("To do drafts read failed", drafts.error, route, "announcements");
   const servingTeams = (teams.data ?? []) as unknown as ServingTeamRow[];
   const coverage = teamCoverage(servingTeams, (signups.data ?? []) as unknown as ServingSignupRow[], viewer.userId, today);
-  return todoRows(waiting.count ?? 0, coverage, servingTeams, (drafts.data ?? []) as DraftRow[], group.groupId, today);
+  return todoRows(waiting.count ?? 0, teamRequests, coverage, servingTeams, (drafts.data ?? []) as DraftRow[], group.groupId, today);
 }
 
 /** The group's waiting requests and the empty list's sentence, which the join policy words. */

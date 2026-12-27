@@ -1,0 +1,203 @@
+# Signs in to the demo build as EMAIL and walks asking to join a team. A member opens
+# Serving, opens the Welcome Team, which takes requests and shows them no dates, asks to
+# join, sees Request sent, and cancels. The church admin, who leads that group in the
+# demo, finds the team's two requests in Home's To do, approves one and declines the
+# other on the team's page, then sees the People can ask to join switch in Team settings
+# and in Edit team. The leader's own group has no team, so the leader's run shows only
+# the Requests to join a team row in Notifications, which the church admin's shows too.
+# Only someone who is not on a team and cannot answer for it can ask, so neither of them
+# is shown Ask to join. ROLE is "member", "leader" or "admin"; SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-group
+      - extendedWaitUntil:
+          visible:
+            id: "group-serving"
+          timeout: 30000
+      - tapOn:
+          id: "group-serving"
+      - extendedWaitUntil:
+          visible:
+            id: "serving-team-b0000000-0000-0000-0000-000000000002"
+          timeout: 30000
+      # A card that opens is read as one: its name, then its lines.
+      - assertVisible: "Welcome Team, .*You can ask to join.*"
+      - assertNotVisible: ".*Team members sign up.*"
+      - takeScreenshot: ${SHOT}-1-serving-list
+      - tapOn:
+          id: "serving-team-b0000000-0000-0000-0000-000000000002"
+      - extendedWaitUntil:
+          visible: "You can ask to join this team."
+          timeout: 30000
+      # Someone who is not on the team is shown its description and members, and no dates.
+      - assertVisible: "Greets people at the door"
+      - assertNotVisible: "Sign up for .*"
+      - assertNotVisible: "Past dates.*"
+      - assertNotVisible: "Asked to join"
+      - takeScreenshot: ${SHOT}-2-ask-to-join
+      - tapOn:
+          id: "team-request-ask"
+      - extendedWaitUntil:
+          visible: "Request sent"
+          timeout: 30000
+      - assertVisible: "Your request is waiting for an answer."
+      - assertNotVisible:
+          id: "team-request-ask"
+      - takeScreenshot: ${SHOT}-3-request-sent
+      - tapOn:
+          id: "team-request-cancel"
+      - extendedWaitUntil:
+          visible: "Request cancelled."
+          timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: "team-request-ask"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-request-cancelled
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - tapOn:
+          id: "profile-button"
+      - extendedWaitUntil:
+          visible: "My profile"
+          timeout: 10000
+      - tapOn: "Notifications"
+      - extendedWaitUntil:
+          visible:
+            id: "notice-push_new_events"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "notice-email_team_requests"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Requests to join a team"
+      - assertVisible:
+          id: "notice-push_team_requests"
+      - takeScreenshot: ${SHOT}-1-notifications
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "My profile"
+          timeout: 10000
+      # The profile menu is a sheet over the tab; Done returns to Home.
+      - tapOn: "Done"
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "todo-team-request-b0000000-0000-0000-0000-000000000002"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "2 people asked to join Welcome Team, Approve or decline"
+      - takeScreenshot: ${SHOT}-2-home-to-do
+      - tapOn:
+          id: "todo-team-request-b0000000-0000-0000-0000-000000000002"
+      - extendedWaitUntil:
+          visible: "Asked to join"
+          timeout: 30000
+      - assertVisible: "Mia Fakeworth"
+      - assertVisible: "Ethan Placeholder"
+      - assertNotVisible:
+          id: "team-request-ask"
+      - takeScreenshot: ${SHOT}-3-asked-to-join
+      - tapOn:
+          id: "team-request-approve-a0000000-0000-0000-0000-000000000105"
+      - extendedWaitUntil:
+          visible: "Mia Fakeworth is on the team."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-approved
+      - tapOn:
+          id: "team-request-decline-a0000000-0000-0000-0000-000000000108"
+      - extendedWaitUntil:
+          visible: "Request declined."
+          timeout: 30000
+      - assertNotVisible: "Asked to join"
+      - takeScreenshot: ${SHOT}-5-declined
+      # Signing up is off for the Welcome Team, so its page offers Team settings in the notice that says so.
+      - scrollUntilVisible:
+          element: "Team settings"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: "Team settings"
+      - extendedWaitUntil:
+          visible:
+            id: "team-settings-enabled"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "team-settings-requests"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "People can ask to join"
+      - assertVisible: "Members of the group who aren't on this team can ask to join it. Requests wait.*"
+      - takeScreenshot: ${SHOT}-6-team-settings
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible:
+            id: "team-settings-requests"
+          timeout: 30000
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-group
+      - scrollUntilVisible:
+          element:
+            id: "group-settings"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "group-settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-teams"
+          timeout: 30000
+      - tapOn:
+          id: "settings-teams"
+      - extendedWaitUntil:
+          visible:
+            id: "teams-menu-b0000000-0000-0000-0000-000000000002"
+          timeout: 30000
+      - tapOn:
+          id: "teams-menu-b0000000-0000-0000-0000-000000000002"
+      - tapOn: "Edit"
+      - extendedWaitUntil:
+          visible:
+            id: "team-name"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "team-requests-open"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "People can ask to join"
+      - takeScreenshot: ${SHOT}-7-edit-team

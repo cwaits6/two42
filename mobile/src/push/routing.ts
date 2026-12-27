@@ -12,7 +12,9 @@ export type PushPayload =
   /** The team's Serving page. */
   | { kind: "serving"; groupId: string; teamId: string }
   /** The group's Supper club page. */
-  | { kind: "supper_club"; groupId: string };
+  | { kind: "supper_club"; groupId: string }
+  /** A request to join a team: the team's page. */
+  | { kind: "team_request"; groupId: string; teamId: string };
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,6 +52,11 @@ export function pushTarget(data: unknown, activeGroupId: string | null = null): 
   if (fields.kind === "serving") {
     const teamId = id(fields.teamId);
     return teamId ? `/g/${groupId}/group/serving/${teamId}` : null;
+  }
+  if (fields.kind === "team_request") {
+    const teamId = id(fields.teamId);
+    // By the time it is tapped the request may be answered and the page closed to this person.
+    return teamId ? `/g/${groupId}/group/serving/${teamId}?fallback=serving` : null;
   }
   if (fields.kind === "supper_club") return `/g/${groupId}/group/supper-club`;
   return null;

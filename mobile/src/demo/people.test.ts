@@ -1,8 +1,11 @@
 import { createDemoBackend } from "./backend";
 import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
+import { DEMO_WELCOME_TEAM } from "./serving";
 
 const GROUP_B = DEMO_GROUPS[1].id;
 const LEADER = "zoe.dummyfield@example.test";
+const TEAM_ROW = "2 people asked to join Welcome Team";
+const GROUP_A = DEMO_GROUPS[0].id;
 
 async function signIn(email: string) {
   const backend = createDemoBackend();
@@ -25,6 +28,33 @@ describe("demo people pages", () => {
     await expect(backend.reviewNewPersonRequest(GROUP_B, newPeople[0].id, true)).resolves.toEqual({ ok: true, outcome: "signup_sent" });
     await expect(backend.reviewNewPersonRequest(GROUP_B, newPeople[0].id, true)).resolves.toMatchObject({ ok: false, gone: true });
     expect((await backend.groupToDo(viewer, group)).map((r) => r.title)).toEqual(["1 person asked to join"]);
+  });
+
+  it("gives whoever leads the group a To do for the requests to join a team, which opens the team and goes with the last answer", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "admin@local.dev", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = (await backend.memberships(viewer)).find((g) => g.groupId === GROUP_A)!;
+    const row = (await backend.groupToDo(viewer, group)).find((r) => r.kind === "team-request")!;
+    expect(row).toMatchObject({ title: TEAM_ROW, detail: "Approve or decline", href: `/g/${GROUP_A}/serving/${DEMO_WELCOME_TEAM}` });
+    const [first, second] = await backend.servingTeamRequests(viewer, group, DEMO_WELCOME_TEAM);
+    await backend.servingAnswerRequest(first, true);
+    expect((await backend.groupToDo(viewer, group)).map((r) => r.title)).toContain("1 person asked to join Welcome Team");
+    await backend.servingAnswerRequest(second, false);
+    expect((await backend.groupToDo(viewer, group)).some((r) => r.kind === "team-request")).toBe(false);
+  });
+
+  it("gives the team's lead, who does not lead the group, the same To do, and a member of the group none", async () => {
+    const lead = createDemoBackend();
+    await lead.auth.signInWithPassword({ email: "grace.testwell@example.test", password: SEED_PASSWORD });
+    const grace = (await lead.viewer())!;
+    const hers = (await lead.memberships(grace)).find((g) => g.groupId === GROUP_A)!;
+    expect((await lead.groupToDo(grace, hers)).map((r) => r.title)).toEqual([TEAM_ROW]);
+    const member = createDemoBackend();
+    await member.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const henry = (await member.viewer())!;
+    const his = (await member.memberships(henry)).find((g) => g.groupId === GROUP_A)!;
+    await expect(member.groupToDo(henry, his)).resolves.toEqual([]);
   });
 
   it("adds and revokes invite links", async () => {

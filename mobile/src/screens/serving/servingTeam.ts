@@ -1,6 +1,7 @@
 import type { ServingSignup, ServingTeamRead } from "@/data/servingBackend";
 import { formatMonth, formatServingDate, openDatesLine, pastServiceDates } from "@/shared/servingDates";
 import { ownSignupLabel, personName, signupDisplayName } from "@/shared/servingDisplay";
+import { canAsk } from "@/shared/teamRequests";
 
 import { ownDateAction, staysLine, whoStays } from "./signupChoices";
 
@@ -31,8 +32,16 @@ export type TeamPage = {
   color: string | null;
   /** The line under the name: open dates while people sign up, else the team's description. */
   subtitle: string | null;
-  /** Sign-ups are on, so the schedule is shown. */
   signUpsOn: boolean;
+  /**
+   * The viewer sees the team's dates: they are on the team or manage it, and sign-ups are on or
+   * they can turn them on. Nobody else is given a date, a count of open dates or the past dates.
+   */
+  showDates: boolean;
+  /** Ask to join, or the viewer's own request that waits; null when the page offers neither. */
+  request: "ask" | "sent" | null;
+  /** The viewer can approve or decline the team's requests. */
+  canAnswer: boolean;
   canSignUp: boolean;
   /** A team lead or anyone who manages the group's teams. */
   canManage: boolean;
@@ -42,7 +51,6 @@ export type TeamPage = {
 };
 
 export const SIGN_UPS_OFF = "Signing up is off for this team. Turn it on in Team settings.";
-export const NOT_ON_TEAM = "Only people on this team can sign up. Ask a leader or the team lead to add you.";
 
 function toEntry(signup: ServingSignup, userId: string, self: ServingTeamRead["self"]): ScheduleEntry {
   // Whoever tapped Sign up comes first in a couple's name.
@@ -72,7 +80,9 @@ export function teamPage(read: ServingTeamRead, userId: string, manages: boolean
   const { today, dates } = read;
   const isTeamLead = read.membership?.is_leader === true;
   const canManage = manages || isTeamLead;
-  const signUpsOn = read.settings?.enabled === true;
+  const signUpsOn = read.access.signups_on;
+  const showDates = read.access.sees_dates && (signUpsOn || canManage);
+  const waiting = !!read.access.request_asked_at && read.membership === null;
   const entries = new Map(read.signups.map((s) => [s.service_date, toEntry(s, userId, read.self)]));
 
   const months = new Map<string, ScheduleRow[]>();
@@ -91,8 +101,11 @@ export function teamPage(read: ServingTeamRead, userId: string, manages: boolean
   return {
     name: read.team.name,
     color: read.team.color,
-    subtitle: signUpsOn ? openDatesLine(dates, (d) => !entries.has(d), today) : read.team.description || null,
+    subtitle: signUpsOn && showDates ? openDatesLine(dates, (d) => !entries.has(d), today) : read.team.description || null,
     signUpsOn,
+    showDates,
+    request: waiting ? "sent" : canAsk(read.team.join_requests_open, read.access) ? "ask" : null,
+    canAnswer: read.access.can_answer,
     canSignUp: read.membership !== null || manages,
     canManage,
     months: [...months.values()].map((rows) => ({ title: formatMonth(rows[0].date, today), rows })),

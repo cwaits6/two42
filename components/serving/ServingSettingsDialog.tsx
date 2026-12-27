@@ -35,6 +35,7 @@ import {
   windowWeeksError,
 } from "@/lib/serving/dates";
 import { DEFAULT_SEND_HOUR, SEND_HOUR_OPTIONS } from "@/lib/serving/reminders";
+import { TEAM_REQUEST_COPY } from "@/lib/serving/teamRequests";
 
 const DAY_OPTIONS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label, dow) => ({
   value: dow,
@@ -65,9 +66,11 @@ interface ServingSettingsDialogProps {
   } | null;
   /** The team's chat switch as saved; null when the church has Messages off, and no switch is shown. */
   chatEnabled: boolean | null;
+  /** Whether people can ask to join, as saved, and the help for this team's approvers; null where the switch is shown elsewhere. */
+  requests: { open: boolean; help: string } | null;
 }
 
-export function ServingSettingsDialog({ teamId, settings, chatEnabled }: ServingSettingsDialogProps) {
+export function ServingSettingsDialog({ teamId, settings, chatEnabled, requests }: ServingSettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [enabled, setEnabled] = useState(settings?.enabled ?? false);
   const [reminderDays, setReminderDays] = useState<number[]>(settings?.reminder_days ?? [4, 5]);
@@ -92,6 +95,16 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
       setSavedChat(chatEnabled);
     }
   }
+  // Kept the same way as the chat switch: the saved value, then any edit on top of it.
+  const requestsSaved = requests?.open ?? false;
+  const [savedRequests, setSavedRequests] = useState(requestsSaved);
+  const [requestsOpen, setRequestsOpen] = useState(savedRequests);
+  const [requestsProp, setRequestsProp] = useState(requestsSaved);
+  if (requestsSaved !== requestsProp) {
+    setRequestsProp(requestsSaved);
+    if (requestsOpen === savedRequests) setRequestsOpen(requestsSaved);
+    setSavedRequests(requestsSaved);
+  }
   const [weeksError, setWeeksError] = useState<string | undefined>();
   const [datesError, setDatesError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -106,6 +119,7 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
   const toId = `${id}-to`;
   const hourId = `${id}-hour`;
   const chatId = `${id}-chat`;
+  const requestsId = `${id}-requests`;
 
   const blockCount = schedule === "set" && !blockError(dateFrom, dateTo) ? sundaysLabel(dateFrom, dateTo) : null;
 
@@ -163,6 +177,18 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
         return;
       }
       setSavedChat(chat);
+    }
+    // team_requests_set() decides who may set it: the team's lead or someone who manages teams.
+    if (requests !== null && requestsOpen !== savedRequests) {
+      const { error: requestsError } = await supabase.rpc("team_requests_set", { _team_id: teamId, _on: requestsOpen });
+      if (requestsError) {
+        setSaving(false);
+        setRequestsOpen(savedRequests);
+        toast.error(`The other settings were saved. ${failureMessage(`change ${TEAM_REQUEST_COPY.setting}`)}`);
+        router.refresh();
+        return;
+      }
+      setSavedRequests(requestsOpen);
     }
     setSaving(false);
     toast.success("Team settings saved.");
@@ -325,6 +351,26 @@ export function ServingSettingsDialog({ teamId, settings, chatEnabled }: Serving
               </div>
               <TeamChatHelp id={`${chatId}-help`} />
             </div>
+          )}
+
+          {requests !== null && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor={requestsId} className="text-base">
+                {TEAM_REQUEST_COPY.setting}
+              </Label>
+              <Switch
+                id={requestsId}
+                checked={requestsOpen}
+                disabled={saving}
+                aria-describedby={`${requestsId}-help`}
+                onCheckedChange={setRequestsOpen}
+              />
+            </div>
+            <p id={`${requestsId}-help`} className="text-base text-muted-foreground">
+              {requests.help}
+            </p>
+          </div>
           )}
 
           <Button onClick={save} disabled={saving} className="w-full">

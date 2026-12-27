@@ -56,6 +56,8 @@ The church admin and leader roles don't overlap. A church admin sees every group
 | See who set or cleared a person's **Member since**, and their **Joined two42** | Only in a group they lead | Yes, in their own group |
 | Add and revoke invite links | Only in a group they lead | Yes |
 | Add and edit teams and team leads | Only in a group they lead | Yes |
+| Approve or decline requests to join a team | Only in a group they lead | Yes, for every team in their group |
+| See a team's serving dates | Only in a group they lead, or on a team they're on | Yes, for every team in their group |
 | Read a group's events, announcements, lessons, prayer requests and funds | Only in a group they're in | Yes |
 | See every answer to an event and who hasn't replied | Only in a group they lead, or for an event they host | Yes |
 | [Download or print](/docs/administer/events#download-or-print-the-attendee-list) an event's attendee list | Only in a group they lead, or for an event they host | Yes |
@@ -107,7 +109,7 @@ A leader can also give a [team](#permissions-from-a-team) permissions, which eve
 | **Manage calendar** | Add, edit, cancel, restore and delete events, and calendars. Add, change and remove an event's [cover photo](/docs/administer/events#cover-photo). See an event's full [attendee list](/docs/administer/events#attendee-list): every answer, who hasn't replied, each household's head counts, how many kids need childcare, and the notes, food needs and answers people give the hosts. [Download or print](/docs/administer/events#download-or-print-the-attendee-list) that list. Send a message to the people of an event. Add, edit and delete the items of an event's **What's needed** list, assign someone to one and remove a sign-up. | |
 | **Manage announcements** | Write, publish and delete announcements, and delete any comment on them. | |
 | **Manage lessons** | Add, edit and delete lessons and series. | |
-| **Manage teams** | Add teams, choose team leads and manage serving. | Change who is on the prayer team, remove it, or change the serving email setting. Give a team permissions, or change who is on, or delete, a team that gives permissions. |
+| **Manage teams** | Add teams, choose team leads and manage serving. See every team's serving dates. Turn **People can ask to join** on or off, and approve or decline requests to join a team. | Approve or decline a request to join the prayer team or a team that gives permissions. Change who is on the prayer team, remove it, or change the serving email setting. Give a team permissions, or change who is on, or delete, a team that gives permissions. |
 | **Manage Supper club** | Run Supper club for the group. | Turn Supper club on or off, or change **About hosting**. |
 | **Moderate prayer** | Delete whole-group prayer requests and comments. | Edit someone else's request. Read or delete requests shared with the prayer team. |
 | **Manage giving** | Add, edit, retire and delete any of the group's giving funds and their payment methods. | Change **Members can add their own funds**, which is a church setting. |
@@ -201,6 +203,7 @@ A team lead runs one team's serving schedule. From the team's page under **Servi
 
 - Turn sign-ups on and set the team's dates and reminders, with **Team settings**.
 - Turn the team's chat on or off, with **Team chat** in **Team settings**, when the church has Messages on.
+- Turn **People can ask to join** on or off in **Team settings**, and approve or decline requests to join the team under **Asked to join**. On a team that gives permissions, only a leader approves.
 - Add members of the group to the team and remove members who aren't team leads.
 - Add and remove people on the team's dates.
 - Send the team its open dates, with **Ask the team**, and read the newest note sent with them.
@@ -208,6 +211,18 @@ A team lead runs one team's serving schedule. From the team's page under **Servi
 **Ask the team** and the team's reminders go as a push to someone with the two42 iPhone app, and by email to someone no push reached. Each skips a channel the person turned off for **Serving reminders and open dates** in their own Settings; nobody else can read or change those choices. See [Serving notices](/docs/use/serving#serving-notices).
 
 A note sent with **Ask the team** shows on the team's page to the team's members, its lead, the group's leaders and members with **Manage teams**. A member of the group who isn't on the team doesn't see it, and neither does a church admin with none of those roles.
+
+### Requests to join a team
+
+| Team | Who can approve and decline |
+|---|---|
+| A team that gives permissions, also when it is the prayer team | Leaders only |
+| The prayer team | Leaders and the team's leads |
+| Any other team | Leaders, the team's leads, and members with **Manage teams** |
+
+The rule is checked when the person answers, so a change to the team applies to requests already waiting. A lead of another team can't approve, and a church admin can't because of that role. A church admin can still add people to a team that isn't the prayer team and gives no permissions, and adding someone who asked approves their request. See [Let people ask to join a team](/docs/administer/teams#let-people-ask-to-join-a-team).
+
+A team's serving dates show to the people on the team, the group's leaders and members with **Manage teams**. A member of the group who isn't on the team doesn't see them, and neither does a church admin with none of those roles. See [Who sees a team's serving dates](/docs/use/serving#who-sees-a-teams-serving-dates).
 
 A team lead can't make anyone a team lead or remove a team lead. A leader, or a member with **Manage teams**, does that in **Group settings**. They have every team lead's rights on every team in the group, except on the prayer team, whose roster only a leader or its own team lead changes, and on a team that gives permissions, whose roster only a leader changes. The prayer team's lead can also delete any comment on a request shared with it. See [Teams](/docs/administer/teams).
 
@@ -231,6 +246,7 @@ A pending person sees only their own profile and their own requests, and gets no
 | **Private group** | Group settings, Privacy and joining | Leader | Hides the group from Find a group and the Directory |
 | **How people join** | Group settings, Privacy and joining | Leader | Whether a member who finds the group joins at once or asks |
 | **People can sign up** | Team settings | Leader, member with **Manage teams**, or team lead | Whether members of a team can take dates |
+| **People can ask to join** | Team settings, or Edit team in Group settings, on the web and in the iPhone app | Leader, member with **Manage teams**, or team lead | Whether members of the group who aren't on a team can ask to join it. It starts off |
 | **Prayer team** | Group settings, Details | Leader | Whether members can share a request with only the prayer team, and which team that is |
 | **Supper club** | Group settings, Details | Leader | Whether the group has a Supper club page and sends Supper club notices |
 | **About hosting** | Group settings, Details | Leader | What members read about hosting a supper, on the Supper club page and above **I can host** in the sign-up form |

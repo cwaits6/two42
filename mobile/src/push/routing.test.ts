@@ -46,6 +46,12 @@ describe("pushTarget", () => {
     expect(pushTarget({ kind: "serving", groupId: GROUP, teamId: TEAM })).toBe(`/g/${GROUP}/group/serving/${TEAM}`);
   });
 
+  it("opens the team's page for a request to join it, set to leave for the Serving list when the page is closed to the person", () => {
+    const target = `/g/${GROUP}/group/serving/${TEAM}?fallback=serving`;
+    expect(pushTarget({ kind: "team_request", groupId: GROUP, teamId: TEAM })).toBe(target);
+    expect(pushTarget({ kind: "team_request", groupId: GROUP, teamId: TEAM }, OTHER_GROUP)).toBe(target);
+  });
+
   it("opens the group's Supper club page for a Supper club notice", () => {
     expect(pushTarget({ kind: "supper_club", groupId: GROUP })).toBe(`/g/${GROUP}/group/supper-club`);
   });
@@ -73,6 +79,9 @@ describe("pushTarget", () => {
     ["no team", { kind: "serving", groupId: GROUP }],
     ["a team id that is a path", { kind: "serving", groupId: GROUP, teamId: "../../more" }],
     ["no group on a Supper club notice", { kind: "supper_club" }],
+    ["no team on a request to join", { kind: "team_request", groupId: GROUP }],
+    ["no group on a request to join", { kind: "team_request", teamId: TEAM }],
+    ["a team id that is a path on a request to join", { kind: "team_request", groupId: GROUP, teamId: "../../more" }],
   ])("opens nothing with %s", (_, data) => {
     expect(pushTarget(data)).toBeNull();
   });
@@ -112,6 +121,17 @@ describe("openTap", () => {
       (target) => calls.push(target),
     );
     expect(calls).toEqual(["clear", `/g/${GROUP}/announcements/${ANNOUNCEMENT}`]);
+  });
+
+  it("opens the team's page for a request to join that launched the app, under whichever group was open", () => {
+    const calls: string[] = [];
+    openTap(
+      tap({ kind: "team_request", groupId: GROUP, teamId: TEAM }),
+      () => calls.push("clear"),
+      (target) => calls.push(target),
+      OTHER_GROUP,
+    );
+    expect(calls).toEqual(["clear", `/g/${GROUP}/group/serving/${TEAM}?fallback=serving`]);
   });
 
   it("clears a tap it can't open, so it isn't tried again", () => {

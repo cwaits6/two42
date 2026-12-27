@@ -1515,7 +1515,8 @@ from resolving another tenant's row. EXECUTE: revoked from `public` and
 `is_serving_signup_attendee(_signup_id)` (`20261110000000_serving_signup_attendee_cancel.sql`)
 has the same shape and grants: a `serving_signup_attendees` row for
 `auth.uid()` on the given signup, with the same org predicate and non-pending
-check. It is read-only and only the `serving_signups` delete policy calls it. It
+check. It is read-only; the `serving_signups` delete policy calls it, and so does
+that table's select policy, for a date the caller is on themselves. It
 exists because that policy cannot read the attendee table directly: the attendee
 select policy reads `serving_signups`, and Postgres raises 42P17 when policy
 expansion revisits a relation, whichever command the second policy is for.
@@ -2578,6 +2579,98 @@ of it is pinned by `supabase/tests/supper_club_suite.sql`, with a second
 church, a member of another group, an unseated member of the same group and a
 church admin in the fixture.
 
+## Requests to join a team — definer-function bypass surfaces
+
+`supabase/migrations/20270101140000_team_join_requests.sql`. A member asks to
+join a team, and the people who can add to that team answer. No client role
+writes `team_join_requests` or reads `team_join_notices`, so every write goes
+through a function below. All are `set search_path = ''` and schema-qualified,
+and no parameter names an org.
+
+**`team_join_request_ask(_team_id)`**, **`team_join_request_cancel(_team_id, _asked_at)`**
+and **`team_join_request_answer(_request_id, _approve)`** — EXECUTE:
+`authenticated`. `SECURITY DEFINER`.
+
+- **Org anchor:** `auth.uid()`'s own `profiles` row. The team, or the request,
+  is read by id and that `org_id`, and every row written carries it.
+- **Ask:** the caller is not pending and is a member of the team's group
+  (`TJ001`, the same answer for a team of another church), is not on the team
+  (`TJ003`), and the team takes requests (`TJ002`). A second ask leaves the
+  first row and owes nothing more. It owes an `asked` notice to each of
+  `team_request_approvers()` except the caller.
+- **Cancel:** deletes only the caller's own pending row for the team; `TJ005`
+  when none waits and the one made at `_asked_at` was answered. `_asked_at` only
+  picks the answer the caller is given, never what is deleted.
+- **Answer:** the caller is one of `team_request_approvers()` when they answer,
+  so a change to the team applies to a request that already waits. A request
+  that is gone, answered, another church's, not theirs to answer, or whose asker
+  is pending is `TJ004`, one answer for all of them. Approving inserts the
+  `team_members` row with `is_leader = false`; declining owes the asker a
+  `declined` notice unless they declined it themselves.
+- **Locks:** each takes the `teams` row, then the asker's `group_members` row,
+  then the request, the order `team_member_requires_group_membership()` takes
+  for a seat, so two answers leave one result and an ask cannot cross a seat
+  being given.
+
+**`team_requests_set(_team_id, _on)`** — EXECUTE: `authenticated`.
+`SECURITY DEFINER`. Turns `teams.join_requests_open` on or off for a lead of the
+team or a holder of the group's `teams` permission (`42501`). Org anchor: the
+caller's own profile; the team is read by id and that `org_id`. It exists
+because the update policy on `teams` admits no team lead.
+
+**`teams_guard_join_requests()`** — trigger function, before insert or update of
+`join_requests_open` on `teams`. `SECURITY DEFINER`. Refuses a signed-in caller
+who is neither a lead of the team nor a holder of `teams` in its group, and a
+row outside the caller's own org (`42501`): the table's update policy also
+admits a church admin, who gets nothing here from that role. A caller with no
+`auth.uid()` passes.
+
+**`team_request_approvers(_team_id)`** — EXECUTE: `service_role` only.
+`SECURITY DEFINER`, `STABLE`. The people who can answer for a team, none
+pending. Org anchor: the `teams` row, with every joined row matched on its
+`org_id`, so the send job can ask it with no caller.
+**`can_answer_team_requests(_team_id)`** and
+**`team_requests_readable(_team_id, _profile_id)`** — EXECUTE: `authenticated`.
+`SECURITY DEFINER`, `STABLE`, read-only: whether `auth.uid()` is in that set for
+a team of their own org, and for the read policy also that the asker is in the
+caller's org and not pending.
+
+**`sees_team_dates(_team_id)`** — EXECUTE: `authenticated`. `SECURITY DEFINER`,
+`STABLE`, read-only. Called by the select policies on `serving_team_settings`
+and `serving_signups`: the team is in the caller's org and the caller is on it
+and not pending, or holds `teams` in its group.
+
+**`serving_team_access(_group_id)`**, **`serving_menu_groups()`** and
+**`team_join_requests_waiting(_group_id)`** — EXECUTE: `authenticated`.
+`SECURITY DEFINER`, `STABLE`, read-only. Org anchor: `app_current_org_id()`,
+matched on every row. The first gives a non-pending member of the group one row
+for each of its teams: whether sign-ups are on, and whether the caller sees its
+dates, can answer its requests, is on it, has a request that waits and can open
+its page. It is how a client learns that sign-ups are on now that the settings
+row is hidden from most of the group; it gives nothing else of that row. The
+second gives the caller's groups whose menu shows Serving. The third gives the
+waiting requests the caller can answer in a group, as ids and the date asked.
+
+**`team_join_requests_on_seat()`** (after insert on `team_members`),
+**`team_join_requests_left_group()`** (after a `group_members` row goes) and
+**`team_join_requests_team_moved()`** (after `teams.group_id` changes) —
+trigger functions, `SECURITY DEFINER` because no client writes
+`team_join_requests`. Each matches every row on the changed row's own `org_id`.
+The first approves the waiting request of the person seated and owes the
+`approved` notice unless they seated themselves.
+
+**`team_join_notices_claim(_org_id, _limit, _skip)`**,
+**`team_join_notices_mark(_org_id, _ids, _state, _email_after)`** and
+**`team_join_notices_prune(_org_id)`** — EXECUTE: `service_role` only,
+`SECURITY INVOKER`. Org anchor: `_org_id`, matched on every row read and
+written. The claim first deletes what should no longer go, by the same
+approver rule, then hands over the team, its group, the asker's name and the
+recipient's address and two choices.
+
+Pinned by `supabase/tests/team_join_requests_suite.sql` and
+`supabase/tests/serving_dates_visibility_suite.sql`, with a second church in
+each fixture; the rendered consequence by `e2e/team-join-requests.spec.ts`.
+
 ## Team note — a definer-function bypass surface
 
 `serving_team_note(_team_id)` (`20270101070000_serving_supper_pushes.sql`) is
@@ -3540,6 +3633,12 @@ carrying that church's `_org_id` and nothing read off a request. It makes no
 `.from()` chain of its own. `tests/event-item-notices_test.ts` asserts the org
 on every call. The nightly cleanup calls `event_item_notices_prune()` the same
 way.
+
+In the same firing, per church again, `_shared/team-request-notices.ts` calls
+`team_join_notices_claim()` and `team_join_notices_mark()`, every call carrying
+that church's `_org_id` and nothing read off a request. It makes no `.from()`
+chain of its own. `tests/team-request-notices_test.ts` asserts the org on every
+call. The nightly cleanup calls `team_join_notices_prune()` the same way.
 
 All seven check their own caller first, because each acts unattended: the
 reminder and push jobs send email and pushes that cannot be recalled, the cleanup job deletes
