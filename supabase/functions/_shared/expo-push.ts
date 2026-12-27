@@ -39,7 +39,9 @@ export type PushData =
   /** The team's Serving page. */
   | { kind: "serving"; groupId: string; teamId: string }
   /** The group's Supper club page. */
-  | { kind: "supper_club"; groupId: string };
+  | { kind: "supper_club"; groupId: string }
+  /** A request to join a team: the team's page. */
+  | { kind: "team_request"; groupId: string; teamId: string };
 
 /** The phone switch a kind of notification honours. The two event and announcement ones mirror the person's own choices. */
 export type PushSwitch = "event_reminders" | "announcements" | "messages";

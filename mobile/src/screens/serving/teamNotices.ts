@@ -20,5 +20,7 @@ function handoff() {
 
 /** Left for a team's own page by Team settings, Email the team and Add person. */
 export const teamPageNotice = handoff();
+/** Left for the Serving list by a team's own page that closed with a cancelled request. */
+export const servingListNotice = handoff();
 /** Left for the Teams page by Add team, Edit team and Team settings. */
 export const teamsPageNotice = handoff();

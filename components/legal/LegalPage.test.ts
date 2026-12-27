@@ -85,6 +85,14 @@ describe("the privacy policy", () => {
     expect(privacyText).toContain(sentence);
   });
 
+  it.each([
+    "Requests to join the church, a group or a team, invitations, and feedback you send.",
+    "A request to join a team is seen by you and the people who can approve it: the group's leaders and, depending on the team, its leads and members they let manage teams.",
+    "a team's name with the name of someone who asked to join it, or the answer to your request",
+  ])("covers requests to join a team: %s", (sentence) => {
+    expect(privacyText).toContain(sentence);
+  });
+
   it("no longer says the Supper club switch is for emails alone", () => {
     expect(privacyText).not.toContain("You can turn off Supper club emails in Settings.");
   });

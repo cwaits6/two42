@@ -1,5 +1,7 @@
 import type { ServingSettingsInput, ServingTeamSettings } from "@/data/servingBackend";
+import { failureMessage } from "@/shared/errorCopy";
 import { DEFAULT_SEND_HOUR } from "@/shared/servingReminders";
+import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
 import { blockError, DEFAULT_TEAM_DATES, windowWeeksError } from "@/shared/servingDates";
 
 /** Team settings as the form holds them; the weeks stay text until saved. */
@@ -16,14 +18,20 @@ export type SettingsDraft = {
   sendHourChosen: boolean;
   /** The Team chat switch, which is saved apart from the row the rest make. */
   teamChat: boolean;
+  /** The "People can ask to join" switch, saved apart too. */
+  requests: boolean;
 };
 
 export const TEAM_CHAT_HELP =
   "Gives everyone on the team one chat in the two42 app. Turning it off hides the chat and stops new messages; the messages already sent are kept and show again when you turn it back on. New members see messages from when they joined.";
 export const TEAM_CHAT_NOT_CHANGED = "The other settings were saved. Couldn’t change Team chat. Try again.";
+export const TEAM_REQUESTS_NOT_CHANGED = `The other settings were saved. ${failureMessage(`change ${TEAM_REQUEST_COPY.setting}`)}`;
 
-/** The form's starting values, the web dialog's defaults for a team never saved. `teamChat`: whether the team's chat is on. */
-export function settingsDraft(settings: ServingTeamSettings | null, teamChat = true): SettingsDraft {
+/**
+ * The form's starting values, the web dialog's defaults for a team never saved. `teamChat`: whether
+ * the team's chat is on; `requests`: whether people can ask to join.
+ */
+export function settingsDraft(settings: ServingTeamSettings | null, teamChat = true, requests = false): SettingsDraft {
   return {
     enabled: settings?.enabled ?? false,
     reminderDays: settings?.reminder_days ?? [4, 5],
@@ -35,7 +43,13 @@ export function settingsDraft(settings: ServingTeamSettings | null, teamChat = t
     sendHour: settings?.send_hour ?? DEFAULT_SEND_HOUR,
     sendHourChosen: false,
     teamChat,
+    requests,
   };
+}
+
+/** What "People can ask to join" is to be set to, or null when the switch is where it was. */
+export function requestsChange(saved: SettingsDraft, draft: SettingsDraft): boolean | null {
+  return draft.requests === saved.requests ? null : draft.requests;
 }
 
 /** What Team chat is to be set to, or null when the switch is where it was. */

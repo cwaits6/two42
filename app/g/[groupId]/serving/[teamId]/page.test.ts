@@ -26,6 +26,8 @@ vi.mock("@/components/serving/ServingHistory", () => ({ ServingHistory: () => nu
 vi.mock("@/components/serving/TeamRoster", () => ({ TeamRoster: () => null }));
 vi.mock("@/components/serving/EmailTeamButton", () => ({ EmailTeamButton: () => null }));
 vi.mock("@/components/serving/ServingSettingsDialog", () => ({ ServingSettingsDialog: () => null }));
+vi.mock("@/components/serving/AskToJoin", () => ({ AskToJoin: () => null }));
+vi.mock("@/components/serving/TeamJoinRequests", () => ({ TeamJoinRequests: () => null }));
 
 const { default: ServingSchedulePage } = await import("./page");
 const { ServingSchedule } = await import("@/components/serving/ServingSchedule");
@@ -34,6 +36,11 @@ const { TeamRoster } = await import("@/components/serving/TeamRoster");
 const { TeamMemberList } = await import("@/components/serving/TeamMemberList");
 const { TeamNote } = await import("@/components/serving/TeamNote");
 const { EmailTeamButton } = await import("@/components/serving/EmailTeamButton");
+const { ServingSettingsDialog } = await import("@/components/serving/ServingSettingsDialog");
+const { AskToJoin } = await import("@/components/serving/AskToJoin");
+const { TeamJoinRequests } = await import("@/components/serving/TeamJoinRequests");
+const { ErrorState } = await import("@/components/states/ErrorState");
+const { redirect } = await import("next/navigation");
 const { logError } = await import("@/lib/log");
 
 type Element = { type?: unknown; props?: Record<string, unknown> };
@@ -59,10 +66,22 @@ const signup = (id: string, service_date: string) => ({
 
 const SINGLES = {
   profiles: { id: "me", org_id: "org", role: "member", family_id: null, relationship: null },
-  teams: { id: "team", name: "Greeters", description: null, color: null },
+  teams: { id: "team", name: "Greeters", description: null, color: null, join_requests_open: false },
   serving_team_settings: { team_id: "team", enabled: true, schedule: "rolling", window_weeks: 8 },
   team_members: { is_leader: false },
 };
+/** What serving_team_access() says of the team: on it, with sign-ups on, unless a test says otherwise. */
+const ACCESS = {
+  team_id: "team",
+  signups_on: true,
+  sees_dates: true,
+  can_answer: false,
+  on_team: true,
+  request_asked_at: null as string | null,
+  can_open: true,
+};
+/** A group member who is not on the team, holds nothing and has not asked. */
+const OUTSIDER = { ...ACCESS, sees_dates: false, on_team: false };
 const named = (id: string, first_name: string, over: Record<string, unknown> = {}) => ({
   ...person(id),
   first_name,
@@ -77,8 +96,16 @@ const ROSTER = [
   { is_leader: false, profiles: null },
 ];
 
-async function render(tables: Record<string, PagedTable>, singles: Record<string, unknown> = SINGLES) {
-  const fake = pagedTestClient({ singles, rpcs: { serving_team_email_count: 3 }, tables });
+async function render(
+  tables: Record<string, PagedTable>,
+  singles: Record<string, unknown> = SINGLES,
+  access: Partial<typeof ACCESS> = {},
+) {
+  const fake = pagedTestClient({
+    singles,
+    rpcs: { serving_team_email_count: 3 },
+    tables: { serving_team_access: [{ ...ACCESS, ...access }], ...tables },
+  });
   supabase.current = fake.client;
   const elements = elementsIn(await ServingSchedulePage({ params: Promise.resolve({ groupId: "group", teamId: "team" }) }));
   return {
@@ -157,12 +184,13 @@ describe("ServingSchedulePage", () => {
     const fake = pagedTestClient({
       singles: {
         profiles: { id: "me", org_id: "org", role: "member", family_id: null, relationship: null },
-        teams: { id: "team", name: "Greeters", description: null, color: null },
+        teams: { id: "team", name: "Greeters", description: null, color: null, join_requests_open: false },
         serving_team_settings: { team_id: "team", enabled: true, schedule: "rolling", window_weeks: 8 },
         team_members: { is_leader: false },
       },
       rpcs: { serving_team_email_count: 3 },
       tables: {
+        serving_team_access: [ACCESS],
         team_members: rowsOf(1001, (i) => ({ is_leader: false, profiles: person(`member-${i}`) })),
         group_members: rowsOf(1001, (i) => ({ profiles: person(`other-${i}`) })),
         serving_signups: (calls) =>
@@ -240,18 +268,198 @@ describe("ServingSchedulePage and the note sent with the open dates", () => {
 
   it("never asks for the note for a group member who is not on the team", async () => {
     Object.assign(viewer, { role: "member", permissions: [] });
-    const { fake, propsOf } = await render(tables([NOTE_ROW]), { ...SINGLES, team_members: null });
+    const { fake, propsOf } = await render(tables([NOTE_ROW]), { ...SINGLES, team_members: null }, OUTSIDER);
     expect(fake.readsOf("serving_team_note")).toHaveLength(0);
     expect(propsOf(TeamNote)).toBeUndefined();
-    expect((propsOf(ServingSchedule) as { canSignUp: boolean }).canSignUp).toBe(false);
   });
 
   it("never asks for the note while signing up is off for the team", async () => {
-    const { fake, propsOf } = await render(tables([NOTE_ROW]), {
-      ...SINGLES,
-      serving_team_settings: { ...SINGLES.serving_team_settings, enabled: false },
-    });
+    const { fake, propsOf } = await render(
+      tables([NOTE_ROW]),
+      { ...SINGLES, serving_team_settings: { ...SINGLES.serving_team_settings, enabled: false } },
+      { signups_on: false },
+    );
     expect(fake.readsOf("serving_team_note")).toHaveLength(0);
     expect(propsOf(TeamNote)).toBeUndefined();
+  });
+});
+
+describe("ServingSchedulePage and who sees the team's dates", () => {
+  afterEach(() => {
+    Object.assign(viewer, { role: "leader", permissions: ["teams"] });
+    vi.mocked(redirect).mockClear();
+    vi.mocked(logError).mockClear();
+  });
+  const member = () => Object.assign(viewer, { role: "member", permissions: [] });
+  const offTeam = { ...SINGLES, team_members: null };
+  const signupsOff = { ...SINGLES, serving_team_settings: null };
+  const DESCRIBED = { ...SINGLES.teams, description: "Greets at the door." };
+
+  it("shows a member who is not on the team the description and the members, and asks for no dates", async () => {
+    member();
+    const { fake, elements, propsOf } = await render(
+      { team_members: ROSTER, serving_signups: [signup("s", "2999-01-03")] },
+      { ...offTeam, teams: DESCRIBED, serving_team_settings: null },
+      OUTSIDER,
+    );
+    expect(redirect).not.toHaveBeenCalled();
+    expect(fake.readsOf("serving_signups")).toHaveLength(0);
+    expect(propsOf(ServingSchedule)).toBeUndefined();
+    expect(propsOf(ServingHistory)).toBeUndefined();
+    expect(propsOf(TeamMemberList)).toBeDefined();
+    // The description takes the place of the line that counts the open dates.
+    expect(elements.some((element) => element.props?.subtitle === "Greets at the door.")).toBe(true);
+    // Nothing says a person can ask while the team takes no requests, or that dates are hidden.
+    expect(propsOf(AskToJoin)).toBeUndefined();
+    expect(JSON.stringify(elements.map((element) => element.props?.children).filter((c) => typeof c === "string"))).not.toMatch(
+      /sign up|hidden/i,
+    );
+  });
+
+  it("offers Ask to join on a team that takes requests, with sign-ups on or off", async () => {
+    member();
+    const asking = { ...offTeam, teams: { ...SINGLES.teams, join_requests_open: true } };
+    expect((await render({ team_members: ROSTER }, asking, OUTSIDER)).propsOf(AskToJoin)).toEqual({
+      teamId: "team",
+      request: { askedAt: null },
+    });
+    const off = await render({ team_members: ROSTER }, { ...asking, serving_team_settings: null }, { ...OUTSIDER, signups_on: false });
+    expect(off.propsOf(AskToJoin)).toEqual({ teamId: "team", request: { askedAt: null } });
+    expect(off.propsOf(ServingSchedule)).toBeUndefined();
+  });
+
+  it("shows Request sent while the person's request waits, also once the team stopped taking requests", async () => {
+    member();
+    const { propsOf, fake } = await render({ team_members: ROSTER }, offTeam, {
+      ...OUTSIDER,
+      signups_on: false,
+      request_asked_at: "2026-11-01T12:00:00Z",
+    });
+    expect(propsOf(AskToJoin)).toEqual({ teamId: "team", request: { askedAt: "2026-11-01T12:00:00Z" } });
+    expect(fake.readsOf("serving_signups")).toHaveLength(0);
+  });
+
+  it("offers nothing to ask to someone on the team, or who can answer for it", async () => {
+    member();
+    const asking = { ...SINGLES, teams: { ...SINGLES.teams, join_requests_open: true } };
+    expect((await render({ team_members: ROSTER }, asking)).propsOf(AskToJoin)).toBeUndefined();
+    Object.assign(viewer, { role: "member", permissions: ["teams"] });
+    const manager = await render({ team_members: ROSTER }, { ...asking, team_members: null }, { ...ACCESS, on_team: false, can_answer: true });
+    expect(manager.propsOf(AskToJoin)).toBeUndefined();
+  });
+
+  it("sends a person who can't open the team's page back to Serving", async () => {
+    member();
+    await render({ team_members: ROSTER }, { ...offTeam, serving_team_settings: null }, { ...OUTSIDER, signups_on: false, can_open: false });
+    expect(redirect).toHaveBeenCalledWith("/g/group/serving");
+  });
+
+  it("opens for a person on the team with sign-ups and requests both off, with no dates", async () => {
+    member();
+    const { fake, propsOf } = await render({ team_members: ROSTER }, signupsOff, { signups_on: false });
+    expect(redirect).not.toHaveBeenCalled();
+    expect(propsOf(TeamMemberList)).toBeDefined();
+    expect(propsOf(ServingSchedule)).toBeUndefined();
+    expect(fake.readsOf("serving_signups")).toHaveLength(0);
+  });
+
+  it("keeps the dates for someone who manages the team while sign-ups are off, as before", async () => {
+    const { propsOf } = await render({ team_members: ROSTER, serving_signups: [] }, signupsOff, {
+      signups_on: false,
+      on_team: false,
+    });
+    expect(propsOf(ServingSchedule)).toBeDefined();
+  });
+
+  it("says the team couldn't be loaded when what the person may open can't be read", async () => {
+    member();
+    const { propsOf, fake } = await render({
+      team_members: ROSTER,
+      serving_team_access: { error: { code: "57014", message: "timeout" } },
+    });
+    expect(propsOf(ErrorState)).toEqual({ thing: "the team" });
+    expect(propsOf(TeamMemberList)).toBeUndefined();
+    expect(fake.readsOf("serving_signups")).toHaveLength(0);
+    expect(logError).toHaveBeenCalledWith("team access read failed", expect.anything(), {
+      route: "/g/[groupId]/serving/[teamId]",
+    });
+  });
+});
+
+describe("ServingSchedulePage and the requests to join the team", () => {
+  afterEach(() => {
+    Object.assign(viewer, { role: "leader", permissions: ["teams"] });
+    vi.mocked(logError).mockClear();
+  });
+  const WAITING = [
+    { request_id: "r1", team_id: "team", profile_id: "isaac", asked_at: "2026-11-02T03:30:00Z" },
+    { request_id: "r9", team_id: "other-team", profile_id: "henry", asked_at: "2026-11-03T15:00:00Z" },
+    { request_id: "r2", team_id: "team", profile_id: "hana", asked_at: "2026-11-04T15:00:00Z" },
+  ];
+  const answering = { can_answer: true };
+  const tables = (waiting: PagedTable, note: PagedTable = []) => ({
+    team_members: ROSTER,
+    serving_signups: [],
+    serving_team_note: note,
+    // The page asks the function for one team's rows.
+    team_join_requests_waiting: Array.isArray(waiting)
+      ? (calls: [string, ...unknown[]][]) =>
+          (waiting as typeof WAITING).filter((row) =>
+            calls.every(([method, column, value]) => method !== "eq" || column !== "team_id" || row.team_id === value),
+          )
+      : waiting,
+    profiles: [{ id: "isaac", first_name: "Isaac", last_name: "Seedly", preferred_name: null, suffix: null, avatar_url: "isaac.jpg" }],
+    hidden_group_people: [hiddenPerson("hana")],
+  });
+
+  it("lists this team's waiting requests oldest first, above the note and the dates, with no address or phone", async () => {
+    const note = { note: "Bring a coat.", sent_at: "2026-11-02T03:30:00Z", sender_first_name: "Ava", sender_last_name: "Sampleton", sender_preferred_name: null, sender_suffix: null };
+    const { elements, propsOf, fake } = await render(tables(WAITING, [note]), SINGLES, answering);
+    const { requests } = propsOf(TeamJoinRequests) as { requests: Record<string, unknown>[] };
+    expect(requests.map((r) => [r.id, r.name, r.avatarUrl])).toEqual([
+      ["r1", "Isaac Seedly", "isaac.jpg"],
+      // Hidden from the directory: their name and photo are all the page is told.
+      ["r2", "Hana Hidden", null],
+    ]);
+    // Late on the 1st in the church's zone, already the 2nd in UTC.
+    expect(requests[0].asked).toMatch(/^Asked Sun, Nov 1/);
+    expect(Object.keys(requests[0]).sort()).toEqual(["asked", "avatarUrl", "id", "initials", "name"]);
+    const asked = fake.readsOf("profiles").find((read) => read.calls.some(([method]) => method === "in"))!;
+    expect(asked.calls.find(([method]) => method === "select")?.[1]).toBe(
+      "id, first_name, last_name, preferred_name, suffix, avatar_url",
+    );
+    const order = elements
+      .map((element) => element.type)
+      .filter((type) => [TeamJoinRequests, TeamNote, ServingSchedule].includes(type as never));
+    expect(order).toEqual([TeamJoinRequests, TeamNote, ServingSchedule]);
+  });
+
+  it("shows no section while no request waits on this team", async () => {
+    const { propsOf } = await render(tables([WAITING[1]]), SINGLES, answering);
+    expect(propsOf(TeamJoinRequests)).toBeUndefined();
+  });
+
+  it("never asks for the requests for someone who can't answer them", async () => {
+    Object.assign(viewer, { role: "member", permissions: [] });
+    const { fake, propsOf } = await render(tables(WAITING));
+    expect(fake.readsOf("team_join_requests_waiting")).toHaveLength(0);
+    expect(propsOf(TeamJoinRequests)).toBeUndefined();
+  });
+
+  it("says the requests couldn't be loaded when the read fails, and keeps the dates", async () => {
+    const { propsOf } = await render(tables({ error: { code: "57014", message: "timeout" } }), SINGLES, answering);
+    expect(propsOf(TeamJoinRequests)).toEqual({ requests: null });
+    expect(propsOf(ServingSchedule)).toBeDefined();
+    expect(logError).toHaveBeenCalledWith("team join requests read failed", expect.anything(), {
+      route: "/g/[groupId]/serving/[teamId]",
+    });
+  });
+
+  it("gives Team settings the switch as saved and the help for who approves", async () => {
+    const { propsOf } = await render(tables([]), { ...SINGLES, teams: { ...SINGLES.teams, join_requests_open: true } });
+    expect((propsOf(ServingSettingsDialog) as { requests: unknown }).requests).toEqual({
+      open: true,
+      help: "Members of the group who aren't on this team can ask to join it. Requests wait on the team's page until someone approves or declines them.",
+    });
   });
 });

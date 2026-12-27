@@ -64,6 +64,10 @@ jest.mock("@/services", () => ({
     servingSaveSettings: jest.fn(),
     servingTeamChat: jest.fn(),
     servingSetTeamChat: jest.fn(),
+    servingTeamRequestsOpen: jest.fn(),
+    servingSetTeamRequests: jest.fn(),
+    servingPrayerTeam: jest.fn(),
+    servingPermissionTeams: jest.fn(),
     messagesEnabled: jest.fn(),
     servingTeam: jest.fn(),
     servingEmailReach: jest.fn(),
@@ -88,6 +92,7 @@ const team = (id: string, name: string, order: number, over: Partial<ServingTeam
   color: null,
   icon: "users",
   is_serving_role: true,
+  join_requests_open: false,
   display_order: order,
   ...over,
 });
@@ -117,7 +122,16 @@ beforeEach(() => {
   teamPageNotice.take();
   teamsPageNotice.take();
   b.messagesEnabled.mockResolvedValue(false);
+  b.servingTeamRequestsOpen.mockResolvedValue(false);
+  b.servingSetTeamRequests.mockResolvedValue({ ok: true, message: "" });
+  b.servingPrayerTeam.mockResolvedValue(null);
+  b.servingPermissionTeams.mockResolvedValue([]);
 });
+
+const HELP = "Members of the group who aren't on this team can ask to join it.";
+const PLAIN_HELP = `${HELP} Requests wait on the team's page until someone approves or declines them.`;
+const PRAYER_HELP = `${HELP} Only a leader or the team's lead can approve.`;
+const PERMISSION_HELP = `${HELP} Only a leader can approve.`;
 
 describe("Teams", () => {
   it("lists each team with its badges and members, in the web's words", async () => {
@@ -230,6 +244,59 @@ describe("Add team and Edit team", () => {
     expect(b.servingDeleteTeam).toHaveBeenCalledWith("g1", "t1");
   });
 
+  it("offers no People can ask to join switch on a team not added yet", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamForm />);
+    expect(await screen.findByTestId("team-name")).toBeTruthy();
+    expect(screen.queryByLabelText("People can ask to join")).toBeNull();
+  });
+
+  it.each([
+    ["an ordinary team", "t1", {}, PLAIN_HELP],
+    ["the prayer team", "t2", {}, PRAYER_HELP],
+    ["a team that gives permissions", "t1", { permissionTeamIds: ["t1"] }, PERMISSION_HELP],
+    ["a team whose prayer setting couldn't be read", "t1", { prayerTeamId: undefined }, PRAYER_HELP],
+    ["a team whose permissions couldn't be read", "t1", { permissionTeamIds: undefined }, PERMISSION_HELP],
+  ])("shows People can ask to join in Edit team, off, with the help for %s", async (_name, teamId, over, help) => {
+    mockParams = { teamId };
+    b.servingTeamsAdmin.mockResolvedValue(admin(over));
+    await withGroup(<TeamForm />);
+    expect((await screen.findByLabelText("People can ask to join")).props.value).toBe(false);
+    expect(screen.getByText(help)).toBeTruthy();
+  });
+
+  it("saves People can ask to join through its own write after the team saves, and only when it changed", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamsAdmin.mockResolvedValue(admin({ teams: [team("t1", "Serving Team", 0, { join_requests_open: true })] }));
+    b.servingSaveTeam.mockResolvedValue({ ok: true, message: "Team updated." });
+    await withGroup(<TeamForm />);
+    const requests = await screen.findByLabelText("People can ask to join");
+    expect(requests.props.value).toBe(true);
+    await fireEvent.changeText(screen.getByTestId("team-name"), "Greeters");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(b.servingSetTeamRequests).not.toHaveBeenCalled();
+    expect(b.servingSaveTeam.mock.calls[0][2]).not.toHaveProperty("join_requests_open");
+
+    await fireEvent(screen.getByLabelText("People can ask to join"), "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(b.servingSetTeamRequests).toHaveBeenCalledWith("t1", false));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(2));
+  });
+
+  it("says People can ask to join couldn't be changed, and stays, when that write is refused", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingSaveTeam.mockResolvedValue({ ok: true, message: "Team updated." });
+    b.servingSetTeamRequests.mockResolvedValue({ ok: false, message: "Couldn't change People can ask to join. Try again." });
+    await withGroup(<TeamForm />);
+    await fireEvent(await screen.findByLabelText("People can ask to join"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(await screen.findByText("The other settings were saved. Couldn't change People can ask to join. Try again.")).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("People can ask to join").props.value).toBe(true);
+  });
+
   it("gives Manage teams no Delete team on the prayer team", async () => {
     mockParams = { teamId: "t2" };
     b.servingTeamsAdmin.mockResolvedValue(admin());
@@ -308,6 +375,89 @@ describe("Team settings", () => {
     await withGroup(<TeamSettingsForm />);
     await screen.findByLabelText("People can sign up");
     expect(screen.queryByLabelText("Team chat")).toBeNull();
+  });
+
+  it.each([
+    ["an ordinary team", null, [] as string[] | Error, PLAIN_HELP],
+    ["the prayer team", "t1", [], PRAYER_HELP],
+    ["a team that gives permissions", null, ["t1"], PERMISSION_HELP],
+    ["a team whose permissions couldn't be read", null, new Error("offline"), PERMISSION_HELP],
+  ])("shows People can ask to join as the team has it, with the help for %s", async (_name, prayerTeamId, permissionTeamIds, help) => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingTeamRequestsOpen.mockResolvedValue(true);
+    b.servingPrayerTeam.mockResolvedValue(prayerTeamId);
+    if (permissionTeamIds instanceof Error) b.servingPermissionTeams.mockRejectedValue(permissionTeamIds);
+    else b.servingPermissionTeams.mockResolvedValue(permissionTeamIds);
+    await withGroup(<TeamSettingsForm />);
+    expect((await screen.findByLabelText("People can ask to join")).props.value).toBe(true);
+    expect(screen.getByText(help)).toBeTruthy();
+  });
+
+  it("keeps the rest of Team settings, without the switch, when People can ask to join couldn't be read", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingTeamRequestsOpen.mockRejectedValue(new Error("offline"));
+    await withGroup(<TeamSettingsForm />);
+    await screen.findByLabelText("People can sign up");
+    expect(screen.queryByLabelText("People can ask to join")).toBeNull();
+  });
+
+  it("changes People can ask to join after the other settings save, and leaves it alone when it wasn't changed", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+    await withGroup(<TeamSettingsForm />);
+    await fireEvent(await screen.findByLabelText("People can sign up"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(b.servingSetTeamRequests).not.toHaveBeenCalled();
+
+    await fireEvent(screen.getByLabelText("People can ask to join"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(b.servingSetTeamRequests).toHaveBeenCalledWith("t1", true));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(2));
+  });
+
+  it("leaves People can ask to join alone when the other settings didn't save", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: false, message: "Couldn't save the team settings. Try again." });
+    await withGroup(<TeamSettingsForm />);
+    await fireEvent(await screen.findByLabelText("People can ask to join"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(await screen.findByText("Couldn't save the team settings. Try again.")).toBeTruthy();
+    expect(b.servingSetTeamRequests).not.toHaveBeenCalled();
+  });
+
+  it("keeps the switch on when the server stored it and only the answer was lost", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+    b.servingSetTeamRequests.mockRejectedValue(new Error("offline"));
+    await withGroup(<TeamSettingsForm />);
+    const requests = await screen.findByLabelText("People can ask to join");
+    b.servingTeamRequestsOpen.mockResolvedValue(true);
+    await fireEvent(requests, "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("People can ask to join").props.value).toBe(true);
+  });
+
+  it.each([
+    ["refused", () => b.servingSetTeamRequests.mockResolvedValue({ ok: false, message: "Couldn't change People can ask to join. Try again." })],
+    ["unanswered", () => b.servingSetTeamRequests.mockRejectedValue(new Error("offline"))],
+  ])("says the other settings were saved and puts the switch back when the People can ask to join change is %s", async (_, fail) => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+    fail();
+    await withGroup(<TeamSettingsForm />);
+    await fireEvent(await screen.findByLabelText("People can ask to join"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(await screen.findByText("The other settings were saved. Couldn't change People can ask to join. Try again.")).toBeTruthy();
+    expect(screen.getByLabelText("People can ask to join").props.value).toBe(false);
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   describe("with Messages on", () => {
@@ -409,7 +559,8 @@ describe("Team settings", () => {
 describe("Ask the team", () => {
   const read = (signups: ServingTeamRead["signups"] = []): ServingTeamRead => ({
     today: "2026-11-04",
-    team: { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true },
+    team: { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true, join_requests_open: false },
+    access: { team_id: "t1", signups_on: true, sees_dates: true, can_answer: true, on_team: true, request_asked_at: null, can_open: true },
     settings: { enabled: true, schedule: "rolling", window_weeks: 2, date_from: null, date_to: null, extra_weeks: 0 },
     membership: { is_leader: true },
     dates: ["2026-11-08", "2026-11-15"],

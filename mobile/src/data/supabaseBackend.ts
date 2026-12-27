@@ -87,8 +87,8 @@ import {
 } from "./profileRecords";
 import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
 import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
-import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
-import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
+import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRequests, readTeamRequestsOpen, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
+import { answerRequest, askToJoin, cancelRequest, setTeamRequests, deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
 import { createSupabaseAnswerNotices } from "./answerNotices";
@@ -1051,6 +1051,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingSaveSettings: (viewer, teamId, input) => saveTeamSettings(client, viewer, teamId, input),
     servingTeamChat: (viewer, teamId) => readTeamChat(client, viewer, teamId),
     servingSetTeamChat: (teamId, on) => setTeamChat(client, teamId, on),
+    servingTeamRequestsOpen: (viewer, teamId) => readTeamRequestsOpen(client, viewer, teamId),
+    servingSetTeamRequests: (teamId, on) => setTeamRequests(client, teamId, on),
+    servingTeamRequests: (viewer, group, teamId) => readTeamRequests(client, viewer, group, teamId),
+    servingAskToJoin: (teamId) => askToJoin(client, teamId),
+    servingCancelRequest: (teamId, askedAt) => cancelRequest(client, teamId, askedAt),
+    servingAnswerRequest: (request, approve) => answerRequest(client, request, approve),
     servingEmailReach: (teamId) => readEmailReach(client, teamId),
     servingTeamNote: (viewer, _group, teamId) => readTeamNote(client, viewer, teamId),
     servingEmailTeam: (teamId, message) => emailTeam(client, teamId, message),

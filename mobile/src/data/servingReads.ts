@@ -5,11 +5,11 @@ import { fetchAll } from "@/shared/fetchAll";
 import { servingCards, teamCoverage, type ServingCard, type ServingSignupRow, type ServingTeamRow } from "@/shared/servingCards";
 import { DEFAULT_TEAM_DATES, SIGNUP_SETTINGS_SELECT, teamServiceDates, todayIn } from "@/shared/servingDates";
 import { spouseFirstName } from "@/shared/servingDisplay";
+import type { TeamAccess } from "@/shared/teamRequests";
 
 import { ReadError } from "./backend";
 import { fetchHiddenPeople, fillPerson, hiddenById, type HiddenById } from "./hiddenPeople";
 import {
-  managesTeams,
   type ServingIndexRead,
   type ServingAttendee,
   type ServingPerson,
@@ -26,7 +26,7 @@ const TEAM_ROUTE = "/g/[groupId]/group/serving/[teamId]";
 const HOME_ROUTE = "/g/[groupId]";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const TEAM_COLUMNS = "id, name, description, color, is_serving_role";
+const TEAM_COLUMNS = "id, name, description, color, is_serving_role, join_requests_open";
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, suffix";
 const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profile_id, profiles(${PERSON_COLUMNS}, family_id, relationship))`;
 
@@ -77,23 +77,16 @@ function signup(row: SignupRow, hidden: HiddenById): ServingSignup {
 }
 
 /**
- * Whether the viewer is on a team in the group. A failed read answers no:
- * the row is an entry point, never a reason to fail the Group tab.
+ * Whether the group's menu shows Serving, which the server decides. A failed
+ * read answers no: the row is an entry point, never a reason to fail the Group tab.
  */
-export async function servingOffered(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<boolean> {
-  if (managesTeams(group)) return true;
-  const { data, error } = await client
-    .from("team_members")
-    .select("team_id, teams!inner(group_id)")
-    .eq("org_id", viewer.orgId)
-    .eq("profile_id", viewer.userId)
-    .eq("teams.group_id", group.groupId)
-    .limit(1);
+export async function servingOffered(client: SupabaseClient, _viewer: Viewer, group: GroupMembership): Promise<boolean> {
+  const { data, error } = await client.rpc("serving_menu_groups");
   if (error) {
-    logWarn("Serving row read failed", error, { route: "/g/[groupId]/group", step: "team_members" });
+    logWarn("Serving row read failed", error, { route: "/g/[groupId]/group", step: "serving_menu_groups" });
     return false;
   }
-  return (data ?? []).length > 0;
+  return ((data ?? []) as string[]).includes(group.groupId);
 }
 
 export async function readServingTeams(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ServingIndexRead> {
@@ -106,11 +99,13 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
     .order("display_order");
   if (teamRead.error) fail("Serving teams read failed", teamRead.error, LIST_ROUTE, "teams");
   const teams = (teamRead.data ?? []) as ServingTeam[];
-  const empty: ServingIndexRead = { today, teams, settings: {}, rosters: {}, memberships: {}, covered: {} };
+  const empty: ServingIndexRead = { today, teams, access: {}, settings: {}, rosters: {}, memberships: {}, covered: {} };
   if (teams.length === 0) return empty;
   const teamIds = teams.map((t) => t.id);
 
-  const [settings, roster, memberships, signups, hiddenPeople] = await Promise.all([
+  const [access, settings, roster, memberships, signups, hiddenPeople] = await Promise.all([
+    // Whether sign-ups are on comes from here: the settings rows come only for the teams whose dates the viewer sees.
+    client.rpc("serving_team_access", { _group_id: group.groupId }),
     client.from("serving_team_settings").select(`team_id, ${SIGNUP_SETTINGS_SELECT}`).eq("org_id", viewer.orgId).in("team_id", teamIds),
     fetchAll((from, to) =>
       client
@@ -141,6 +136,7 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
     ),
     fetchHiddenPeople(client),
   ]);
+  if (access.error) fail("Team access read failed", access.error, LIST_ROUTE, "serving_team_access");
   if (settings.error) fail("Serving settings read failed", settings.error, LIST_ROUTE, "serving_team_settings");
   if (roster.error) fail("Team rosters read failed", roster.error, LIST_ROUTE, "team_members");
   if (memberships.error) fail("Own teams read failed", memberships.error, LIST_ROUTE, "own_team_members");
@@ -149,6 +145,7 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
   const hidden = hiddenById(hiddenPeople.data);
 
   const read = { ...empty };
+  for (const row of (access.data ?? []) as TeamAccess[]) read.access[row.team_id] = row;
   for (const row of (settings.data ?? []) as unknown as (ServingSettings & { team_id: string })[]) {
     read.settings[row.team_id] = row;
   }
@@ -207,7 +204,7 @@ export async function readServingTeam(
   group: GroupMembership,
   teamId: string,
 ): Promise<ServingTeamRead | null> {
-  const [self, team, settings, membership] = await Promise.all([
+  const [self, team, settings, membership, accessRead] = await Promise.all([
     client.from("profiles").select("id, family_id, relationship").eq("id", viewer.userId).maybeSingle(),
     client
       .from("teams")
@@ -229,17 +226,19 @@ export async function readServingTeam(
       .eq("profile_id", viewer.userId)
       .eq("team_id", teamId)
       .maybeSingle(),
+    client.rpc("serving_team_access", { _group_id: group.groupId }),
   ]);
   if (self.error) fail("Own profile read failed", self.error, TEAM_ROUTE, "profiles");
   if (team.error) fail("Serving team read failed", team.error, TEAM_ROUTE, "teams");
   if (settings.error) fail("Serving settings read failed", settings.error, TEAM_ROUTE, "serving_team_settings");
   if (membership.error) fail("Own team read failed", membership.error, TEAM_ROUTE, "team_members");
+  if (accessRead.error) fail("Team access read failed", accessRead.error, TEAM_ROUTE, "serving_team_access");
   if (!team.data) return null;
+  const access = ((accessRead.data ?? []) as TeamAccess[]).find((row) => row.team_id === teamId);
+  if (!access?.can_open) return null;
 
   const teamSettings = settings.data as unknown as ServingSettings | null;
   const own = membership.data ? { is_leader: membership.data.is_leader === true } : null;
-  // A team with sign-ups off is a roster only, open to whoever can turn them on.
-  if (!teamSettings?.enabled && !(managesTeams(group) || own?.is_leader)) return null;
 
   const today = todayIn(viewer.timeZone);
   const dates = teamServiceDates(teamSettings ?? DEFAULT_TEAM_DATES, today);
@@ -247,8 +246,11 @@ export async function readServingTeam(
     family_id: self.data?.family_id ?? null,
     relationship: self.data?.relationship ?? null,
   };
+  // The server gives a team's dates only to the people who see them, so nobody else asks.
+  const seesDates = access.sees_dates;
+  const noRows = Promise.resolve({ data: [], error: null });
   const [signups, past, spouse, hiddenPeople] = await Promise.all([
-    dates.length > 0
+    seesDates && dates.length > 0
       ? fetchAll((from, to) =>
           client
             .from("serving_signups")
@@ -260,19 +262,21 @@ export async function readServingTeam(
             .order("service_date")
             .range(from, to),
         )
-      : Promise.resolve({ data: [], error: null }),
+      : noRows,
     // A team has one signup per date, so the date alone is a unique order.
-    fetchAll((from, to) =>
-      client
-        .from("serving_signups")
-        .select(SIGNUP_SELECT)
-        .eq("org_id", viewer.orgId)
-        .eq("team_id", teamId)
-        .lt("service_date", dates[0] ?? today)
-        .order("service_date", { ascending: false })
-        .range(from, to),
-    ),
-    findSpouse(client, viewer, ownHousehold, teamId),
+    seesDates
+      ? fetchAll((from, to) =>
+          client
+            .from("serving_signups")
+            .select(SIGNUP_SELECT)
+            .eq("org_id", viewer.orgId)
+            .eq("team_id", teamId)
+            .lt("service_date", dates[0] ?? today)
+            .order("service_date", { ascending: false })
+            .range(from, to),
+        )
+      : noRows,
+    seesDates ? findSpouse(client, viewer, ownHousehold, teamId) : Promise.resolve(null),
     fetchHiddenPeople(client),
   ]);
   if (signups.error) fail("Serving schedule read failed", signups.error, TEAM_ROUTE, "serving_signups");
@@ -283,9 +287,10 @@ export async function readServingTeam(
   return {
     today,
     team: team.data as ServingTeam,
+    access,
     settings: teamSettings,
     membership: own,
-    dates,
+    dates: seesDates ? dates : [],
     signups: ((signups.data ?? []) as unknown as SignupRow[]).map((row) => signup(row, hidden)),
     past: ((past.data ?? []) as unknown as SignupRow[]).map((row) => signup(row, hidden)),
     self: ownHousehold,

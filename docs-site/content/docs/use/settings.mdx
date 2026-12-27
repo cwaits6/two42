@@ -9,6 +9,7 @@ sources:
   - "app/api/feedback/**"
   - "lib/supperClub/notify.ts"
   - "lib/notifications/pushFirst.ts"
+  - "lib/notifications/choices.ts"
   - "app/api/serving/unsubscribe/**"
   - "app/serving/go/unsubscribe.tsx"
   - "mobile/src/app/(member)/profile/settings.tsx"
@@ -104,9 +105,10 @@ If you had turned off **Email me event reminders** before these switches came, t
 
 ### Serving and Supper club
 
-Both rows have a **Push** and an **Email** switch. Push starts on for everyone, also for a member who gets an account later. Email keeps the choice you had saved.
+Each row has a **Push** and an **Email** switch. Push starts on for everyone, also for a member who gets an account later. Email for **Serving reminders and open dates** and **Supper club** keeps the choice you had saved; both switches of **Requests to join a team** start on.
 
 - **Serving reminders and open dates**: the reminder before a date you're serving on, and the open dates your serving teams still need someone for, both the ones a team lead or leader sends with **Ask the team** and the monthly ones. Turning a switch off stops them for every team. Under the row the page says "\"You're serving\" goes only by email, with a calendar file." That email, for a date someone else put you on, follows the **Email** switch. You still get the email confirming a date you sign up for, and a team lead still gets the email that a date is open again. See [Serving notices](/docs/use/serving#serving-notices).
+- **Requests to join a team**: a push when someone asks to join a team you can approve for, when your own request is approved, and when it is declined. Under the row the page says "When someone asks to join a team you can approve for, and when your own request is answered. The only email is the one that says you're approved." **Push** covers all three. **Email** covers only the approved email, which goes when no push reached you. A new request and a declined request never send email. A screen reader names the switches "Requests to join a team, Push" and "Requests to join a team, Email". Requests waiting for you show under **To do** on Home whatever these switches say. See [Requests to join a team](/docs/use/serving#requests-to-join-a-team).
 - **Supper club**: your table once the tables are published, a supper's new date when it moves, word that your supper is off when a leader deletes its date, and the reminder the day before each supper. Turning a switch off stops all four on that channel. See [Supper club notices](/docs/use/supper-club#supper-club-notices).
 
 These go by push first, the same as an event notice: a push that reaches one of your phones means no email, and you get the email when no push reaches you and **Email** is on.
@@ -135,7 +137,7 @@ Your feedback goes to your church's church admins, with your name on it. You can
 
 Under **Your data**, select **Download my data**. Your browser saves a file named `my-two42-data.json`.
 
-The file holds your profile, your notification choices, your household and anyone listed in it without their own account, your groups with your **Member since** in each, RSVPs and whether each is on a waiting list, the notes, food needs and answers you gave with them, how many others and kids needing childcare your household gave for each event and what those others chose, the same for the events you answered for every date, what you chose under **Tell me about answers** for events in the groups you're in, the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now, your sign-ups on events' **What's needed** lists, your household's sign-ups there that you can change, each marked as the household's, and the items you added, each with the item's name, the note, the event's title and the date, the cancelled events you removed from your calendar, the notes you sent when you changed, cancelled or restored an event of a group you're in now, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.
+The file holds your profile, your notification choices, your household and anyone listed in it without their own account, your groups with your **Member since** in each, RSVPs and whether each is on a waiting list, the notes, food needs and answers you gave with them, how many others and kids needing childcare your household gave for each event and what those others chose, the same for the events you answered for every date, what you chose under **Tell me about answers** for events in the groups you're in, the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now, your sign-ups on events' **What's needed** lists, your household's sign-ups there that you can change, each marked as the household's, and the items you added, each with the item's name, the note, the event's title and the date, the cancelled events you removed from your calendar, the notes you sent when you changed, cancelled or restored an event of a group you're in now, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, your requests to join a team, each with the team, the dates and the answer, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.
 
 Messages are encrypted on the phones in each conversation, and two42 can't read them, so the file lists your conversations but not what was said, and says why. For a group's or team's chat it names the group or team only while you're still in the group, and for an event's chat the event, in the same way. To keep what was said, use **Export my messages** in the iPhone app; see [Export your messages](/docs/use/messages#export-your-messages).
 
@@ -143,7 +145,7 @@ For a group you've left, the file keeps what you wrote and answered, with its da
 
 Your profile in the file includes your title, suffix and gender, and your work email, website, social profiles and how to say your name. A child's grade is saved there as the year they finish 12th grade, which is how two42 works out the grade each year.
 
-Your notification choices include the Push choices for serving and Supper club. The file doesn't include the notes you sent with a team's open dates.
+Your notification choices include the Push choices for serving and Supper club, and both switches of **Requests to join a team**. A request to join a team never names who answered it. The file doesn't include the notes you sent with a team's open dates.
 
 It doesn't include your photo, prayers you responded to, funds you're second on, events you co-host, requests to join a group, your teacher listing, your calendar links, anything you added for a group, such as events with their cover photos and announcements, or what was said in Messages.
 
@@ -159,7 +161,7 @@ The links at the bottom of Settings open **Help**, which starts an email to the 
 
 The two42 iPhone app is in testing with a closed group through TestFlight. **Settings** and **Notifications** are in its profile menu.
 
-- **Notifications** has the same rows and switches as [here](#choose-your-notifications), with **Serving and Supper club** under its own heading, and changing one in the app changes it on the web too. An app version from before the serving and Supper club pushes shows only **Email** on those two rows; update the app, or change **Push** on the web. You can change them while this phone's notifications are off. Once they're on, there is also a **Messages** switch, for each new message sent to you on this phone only.
+- **Notifications** has the same rows and switches as [here](#choose-your-notifications), **Requests to join a team** included, with **Serving and Supper club** under its own heading, and changing one in the app changes it on the web too. An app version from before the serving and Supper club pushes shows only **Email** on those two rows; update the app, or change **Push** on the web. You can change them while this phone's notifications are off. Once they're on, there is also a **Messages** switch, for each new message sent to you on this phone only.
 - **Settings** has **Change password** and **Change email**, with the same steps.
 - **Blocked people** lists the people you've blocked, each with **Unblock**, the same as on the web.
 - **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.

@@ -1,4 +1,5 @@
 import type { TeamNote } from "@/shared/teamNote";
+import type { TeamAccess } from "@/shared/teamRequests";
 import type { ServingCard } from "@/shared/servingCards";
 import type { TeamDatesSettings } from "@/shared/servingDates";
 
@@ -20,7 +21,23 @@ export type ServingTeam = {
   description: string | null;
   color: string | null;
   is_serving_role: boolean;
+  /** People in the group who are not on the team can ask to join it. */
+  join_requests_open: boolean;
 };
+
+/** Someone whose request to join a team waits for an answer. */
+export type TeamRequest = {
+  id: string;
+  profileId: string;
+  name: string;
+  initials: string;
+  avatar_url: string | null;
+  /** The day they asked, in the church's time zone, "YYYY-MM-DD". */
+  askedOn: string;
+};
+
+/** An answer to a request; `gone` when it no longer waits, so its row can go. */
+export type TeamRequestAnswer = ServingWriteResult & { gone?: boolean };
 
 /** A team's serving_team_settings row, as far as signing up reads it. */
 export type ServingSettings = TeamDatesSettings & { enabled: boolean; extra_weeks: number };
@@ -30,6 +47,9 @@ export type ServingIndexRead = {
   /** Today in the church's time zone, "YYYY-MM-DD". */
   today: string;
   teams: ServingTeam[];
+  /** What the server says the viewer may open, see and answer on each team. */
+  access: Record<string, TeamAccess>;
+  /** Only the teams whose dates the viewer sees: nobody else reads a team's settings. */
   settings: Record<string, ServingSettings>;
   /** Everyone on each team the viewer may read, people who never signed in left out. */
   rosters: Record<string, ServingRosterMember[]>;
@@ -54,7 +74,8 @@ export type ServingSignup = {
 export type ServingTeamRead = {
   today: string;
   team: ServingTeam;
-  /** Null for a team that has never had its sign-up settings saved. */
+  access: TeamAccess;
+  /** Null for a team that has never had its sign-up settings saved, and for a viewer who sees no dates. */
   settings: ServingSettings | null;
   /** The viewer's own row on the team; null when they are not on it. */
   membership: { is_leader: boolean } | null;
@@ -146,10 +167,10 @@ export type ServingStatsRead = {
 };
 
 export type ServingBackend = {
-  /** Whether the Group tab lists Serving: the viewer is on a team in the group, or manages its teams. */
+  /** Whether the Group tab lists Serving, as the server decides it for this group. */
   servingOffered(viewer: Viewer, group: GroupMembership): Promise<boolean>;
   servingTeams(viewer: Viewer, group: GroupMembership): Promise<ServingIndexRead>;
-  /** Null when the group has no such team, or it is a roster the viewer cannot open. */
+  /** Null when the group has no such team, or the server says its page is not open to the viewer. */
   servingTeam(viewer: Viewer, group: GroupMembership, teamId: string): Promise<ServingTeamRead | null>;
   servingSignUp(input: ServingSignUpInput): Promise<ServingWriteResult>;
   servingChange(signupId: string, attendeeIds: string[]): Promise<ServingWriteResult>;
@@ -170,6 +191,16 @@ export type ServingBackend = {
   servingTeamChat(viewer: Viewer, teamId: string): Promise<boolean>;
   /** Turns the team's chat on or off: for its team lead, anyone who manages the group's teams, or a church admin. */
   servingSetTeamChat(teamId: string, on: boolean): Promise<ServingWriteResult>;
+  /** Whether people can ask to join the team; throws when it can't be read. */
+  servingTeamRequestsOpen(viewer: Viewer, teamId: string): Promise<boolean>;
+  /** Turns "People can ask to join" on or off: for the team's lead or anyone who manages the group's teams. */
+  servingSetTeamRequests(teamId: string, on: boolean): Promise<ServingWriteResult>;
+  /** The requests to join the team that the viewer can answer, oldest first; throws when they can't be read. */
+  servingTeamRequests(viewer: Viewer, group: GroupMembership, teamId: string): Promise<TeamRequest[]>;
+  servingAskToJoin(teamId: string): Promise<ServingWriteResult>;
+  /** Cancels the viewer's own waiting request. `askedAt` is the one on screen, so cancelling it twice is no error. */
+  servingCancelRequest(teamId: string, askedAt: string): Promise<ServingWriteResult>;
+  servingAnswerRequest(request: { id: string; name: string }, approve: boolean): Promise<TeamRequestAnswer>;
   /** How many people the open dates reach, by push or email; null when that couldn't be read. */
   servingEmailReach(teamId: string): Promise<number | null>;
   /**

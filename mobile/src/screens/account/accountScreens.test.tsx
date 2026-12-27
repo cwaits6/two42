@@ -402,6 +402,8 @@ describe("Notifications", () => {
     email_item_assignments: false,
     push_announcements: true,
     push_serving: true,
+    push_team_requests: true,
+    email_team_requests: true,
     push_supper_club: false,
     email_group_announcements: true,
     email_announcements: true,
@@ -445,7 +447,27 @@ describe("Notifications", () => {
     expect(value("Serving reminders and open dates, Push")).toBe(true);
     expect(value("Supper club, Push")).toBe(false);
     const shown = screen.getAllByTestId(/^notice-push_/).map((node) => node.props.testID as string);
-    expect(shown.slice(-4)).toEqual(["notice-push_item_assignments", "notice-push_serving", "notice-push_supper_club", "notice-push_announcements"]);
+    expect(shown.slice(-5)).toEqual([
+      "notice-push_item_assignments",
+      "notice-push_serving",
+      "notice-push_team_requests",
+      "notice-push_supper_club",
+      "notice-push_announcements",
+    ]);
+  });
+
+  it("shows Requests to join a team with Push and Email, both on, between serving and Supper club, and saves each", async () => {
+    await render(<Notifications />);
+    expect(await screen.findByText("Requests to join a team")).toBeTruthy();
+    const row = SERVING_NOTICES.find((r) => r.label === "Requests to join a team")!;
+    expect(SERVING_NOTICES.map((r) => r.label).indexOf(row.label)).toBe(1);
+    expect(screen.getByText((row.help ?? "").replace(/'/g, "’"))).toBeTruthy();
+    expect(value("Requests to join a team, Push")).toBe(true);
+    expect(value("Requests to join a team, Email")).toBe(true);
+    await fireEvent(screen.getByLabelText("Requests to join a team, Email"), "valueChange", false);
+    expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.anything(), "email_team_requests", false);
+    await fireEvent(screen.getByLabelText("Requests to join a team, Push"), "valueChange", false);
+    expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.anything(), "push_team_requests", false);
   });
 
   it("saves the serving Push choice with the person's other choices", async () => {

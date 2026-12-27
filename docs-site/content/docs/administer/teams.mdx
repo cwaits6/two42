@@ -5,6 +5,9 @@ sources:
   - "app/g/[groupId]/settings/teams/**"
   - "app/g/[groupId]/settings/serving/**"
   - "components/serving/ServingSettingsDialog.tsx"
+  - "components/serving/TeamJoinRequests.tsx"
+  - "lib/serving/teamRequests.ts"
+  - "supabase/migrations/20270101140000_team_join_requests.sql"
   - "lib/serving/dates.ts"
   - "lib/serving/config.ts"
   - "app/g/[groupId]/serving/[teamId]/**"
@@ -32,7 +35,7 @@ sources:
 
 A team is a set of members within a group who take turns serving. Teams belong to one group, and everyone on a team must be in that group. Leaders, and members a leader gives **Manage teams**, manage them in **Group settings** → **Teams**. See [Permissions](/docs/administer/roles#permissions).
 
-A team that is a **Serving role** is listed on the group's **Serving** page with a roster everyone in the group can see. Once a leader, a member with **Manage teams** or its team lead turns on **People can sign up**, its members take dates there. The **Serving** link shows in the sidebar only for people on a team that has sign-ups turned on. See [Serving](/docs/use/serving).
+A team that is a **Serving role** is listed on the group's **Serving** page with a roster everyone in the group can see. Once a leader, a member with **Manage teams** or its team lead turns on **People can sign up**, its members take dates there. Its serving dates show to the people on the team, the group's leaders and members with **Manage teams**, and to nobody else. **Serving** shows in the menu for people on a team in the group, its leaders and members with **Manage teams**, and for everyone in the group while a team has **People can ask to join** on. See [Serving](/docs/use/serving).
 
 ## Add a team
 
@@ -55,6 +58,31 @@ Turning it off hides the chat in the app and stops new messages. The messages al
 Adding someone to the team adds them to its chat, and removing them takes them out. New members see messages from when they joined: earlier messages were never encrypted for their phone. See [Messages](/docs/use/messages#group-chats-and-team-chats).
 
 When a team gives **Manage calendar**, everyone on it hosts the group's events, so they are also in the chat of each event that has one. Adding or removing someone changes those chats too. See [Event chats](/docs/use/messages#event-chats).
+
+## Let people ask to join a team
+
+Each team has a setting, **People can ask to join**. It is off until someone turns it on, and it works for every team, also one that isn't a **Serving role** or has sign-ups off.
+
+- In **Group settings**, open **Teams**, choose **Edit** on the team, set **People can ask to join** and choose **Save changes**. This is for leaders and members with **Manage teams**.
+- On a team's page under **Serving**, open **Team settings**, set **People can ask to join** and choose **Save settings**. This is for the team's leads too.
+
+Nobody else can change it. A church admin gets no right to from that role.
+
+The setting says what it does: "Members of the group who aren't on this team can ask to join it. Requests wait on the team's page until someone approves or declines them." On the prayer team it says "Members of the group who aren't on this team can ask to join it. Only a leader or the team's lead can approve." On a team that gives permissions, also when it is the prayer team, it says "Members of the group who aren't on this team can ask to join it. Only a leader can approve."
+
+While it is on:
+
+- Everyone in the group finds the team on **Serving**, can open its page and sees who is on it, also when **People can sign up** is off. They don't see its serving dates.
+- Everyone in the group has **Serving** in the menu.
+- A member who isn't on the team has **Ask to join** on its page. See [Ask to join a team](/docs/use/serving#ask-to-join-a-team).
+
+Requests wait under **Asked to join** on the team's page, for the people who can approve them. See [Answer requests to join](/docs/use/serving#answer-requests-to-join).
+
+Turning it off stops new requests. The requests already waiting stay until someone answers them or the person cancels, and that person can still open the team's page until then.
+
+Adding a person who asked to the team another way, as under [Choose who is on a team](#choose-who-is-on-a-team), approves their request and sends them the approved notice. A church admin can't approve a request because of that role, but can still add people to a team that isn't the prayer team and gives no permissions, and that approves the request too.
+
+An answered request is kept until the team, its group or the person's account is deleted. No page shows it.
 
 ## Delete a team
 
@@ -104,6 +132,7 @@ The team's card, and its page under **Serving**, then list what its members get,
 - **Ask for more weeks?**: how many following weeks a sign-up offers in one go: **No**, or **1 more** to **3 more**.
 - **Reminder days**: the days of the week the team's reminders go out.
 - **Reminder time**: the hour they go out, from **6:00 AM** to **9:00 PM** in the church's time zone. It starts at **9:00 AM**.
+- **People can ask to join**: on the team's page under **Serving**. See [Let people ask to join a team](#let-people-ask-to-join-a-team).
 - **Team chat**: on the team's page under **Serving**, when the church has Messages on. See [Turn a team's chat on or off](#turn-a-teams-chat-on-or-off).
 
 Choose **Save settings**. If the **Team chat** change can't be saved, the other settings still are: the message says so, and **Team chat** shows as it was.
@@ -228,8 +257,9 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Every
 - **Group settings** › **Teams** lists the group's teams with their badges and member counts. **+** opens **Add team**: a **Team name**, which is required, a **Description**, a **Color**, an **Icon** and **Serving role**, then **Add**. The app offers the web's suggested icons; a team whose icon was found by searching on the web keeps it, and searching every icon is on the web only.
 - Tap a team to open its members. **…** on a team has **Members**, **Team settings** for a serving role, **Edit**, **Move up** and **Move down**. **Delete team** is at the end of **Edit team**, and asks first with the same words as on the web.
 - On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included: on a team that gives permissions, only a leader sees **Add person** and **…** beside a name. Giving a team permissions is on the web only. Coming back to a team or to **Teams** shows any change made since you left it.
+- **Edit team** and **Team settings** have **People can ask to join**, with the same help text as on the web.
 - **Serving emails** and **Who has served** are under the teams. **Who has served** lists each member with their total and their turns on each team.
 - **Team settings** has a **Team chat** switch, as on the web, while the church has Messages on. It gives everyone on the team one chat in the app; turning it off hides the chat and stops new messages, and keeps the messages already sent for when it is back on. A team lead, a leader, a member with **Manage teams** or a church admin can change it. See [Group chats and team chats](/docs/use/messages#group-chats-and-team-chats).
-- On a team's page under **Serving**, team leads, leaders and members with **Manage teams** have **Ask the team**, **Team settings** and **Team members**, and can remove anyone from a date. A member who cancels on a date that someone who isn't their spouse is on too comes off it alone, as on the web.
+- On a team's page under **Serving**, team leads, leaders and members with **Manage teams** have **Ask the team**, **Team settings** and **Team members**, and can remove anyone from a date. The people who can approve have **Asked to join** there, with **Approve** and **Decline**. A member who cancels on a date that someone who isn't their spouse is on too comes off it alone, as on the web.
 
 See [iPhone app](/docs/run/iphone-app#serving).

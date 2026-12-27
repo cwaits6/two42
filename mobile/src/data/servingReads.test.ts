@@ -6,7 +6,7 @@ import { ReadError } from "./backend";
 import type { HiddenPerson } from "./hiddenPeople";
 import { has, ok as rows, pagingClient, type Statement } from "./recordingClient";
 import { findSpouse, isCoupleMember, readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
-import { hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
+import { HIDDEN_RPC, hiddenPerson, hiddenRpc } from "./testing/hiddenPeopleRpc";
 import type { GroupMembership, Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
@@ -41,7 +41,13 @@ function stubClient(results: Record<string, Result[]>, hidden?: HiddenPerson[] |
       calls.push(call);
       return query(call);
     },
-    rpc: () => hiddenRpc(hidden),
+    // A function's answers are keyed by its name, as a table's are.
+    rpc: (name: string, args?: unknown) => {
+      if (name === HIDDEN_RPC) return hiddenRpc(hidden);
+      const call: Call = { table: name, select: "", filters: [["args", args]] };
+      calls.push(call);
+      return query(call);
+    },
   } as unknown as SupabaseClient;
   return { client, calls };
 }
@@ -66,11 +72,24 @@ const group = (isLeader = false, permissions: string[] = []): GroupMembership =>
   color: "#B85C38",
 });
 
+// A function resolves the church from the caller's own profile, so it takes no org_id.
+const FUNCTIONS = ["serving_team_access", "serving_menu_groups"];
 const scopedToOrg = (calls: Call[]) =>
-  calls.filter((c) => c.table !== "profiles").every((c) => c.filters.some(([m, col, v]) => m === "eq" && col === "org_id" && v === "o1"));
+  calls.filter((c) => c.table !== "profiles" && !FUNCTIONS.includes(c.table)).every((c) => c.filters.some(([m, col, v]) => m === "eq" && col === "org_id" && v === "o1"));
 
 const SETTINGS = { enabled: true, schedule: "rolling", window_weeks: 4, date_from: null, date_to: null, extra_weeks: 1 };
-const TEAM = { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true };
+const TEAM = { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true, join_requests_open: false };
+// What serving_team_access() says of the team; someone on it, with sign-ups on, by default.
+const access = (over: Record<string, unknown> = {}) => ({
+  team_id: "t1",
+  signups_on: true,
+  sees_dates: true,
+  can_answer: false,
+  on_team: true,
+  request_asked_at: null,
+  can_open: true,
+  ...over,
+});
 const person = (id: string, first: string) => ({ id, first_name: first, last_name: "Mockingham", preferred_name: null, suffix: null });
 
 describe("isCoupleMember", () => {
@@ -89,28 +108,18 @@ describe("isCoupleMember", () => {
 });
 
 describe("servingOffered", () => {
-  it("is yes for whoever manages the group's teams, without a read", async () => {
-    const { client, calls } = stubClient({});
-    await expect(servingOffered(client, viewer, group(true))).resolves.toBe(true);
-    await expect(servingOffered(client, viewer, group(false, ["teams"]))).resolves.toBe(true);
-    expect(calls).toEqual([]);
-  });
-
-  it("is yes for a member on one of the group's teams", async () => {
-    const { client, calls } = stubClient({ team_members: [ok([{ team_id: "t1" }])] });
+  it("asks the server which of the viewer's groups show Serving, for a leader too", async () => {
+    const { client, calls } = stubClient({ serving_menu_groups: [ok(["g0", "g1"]), ok(["g0"]), ok(["g1"])] });
     await expect(servingOffered(client, viewer, group())).resolves.toBe(true);
-    expect(calls[0].filters).toEqual(
-      expect.arrayContaining([
-        ["eq", "org_id", "o1"],
-        ["eq", "profile_id", "u1"],
-        ["eq", "teams.group_id", "g1"],
-      ]),
-    );
+    await expect(servingOffered(client, viewer, group(true))).resolves.toBe(false);
+    await expect(servingOffered(client, viewer, group(true))).resolves.toBe(true);
+    expect(calls.map((c) => c.table)).toEqual(["serving_menu_groups", "serving_menu_groups", "serving_menu_groups"]);
   });
 
-  it("is no for a member on no team, and when the read fails", async () => {
-    await expect(servingOffered(stubClient({ team_members: [ok([])] }).client, viewer, group())).resolves.toBe(false);
-    await expect(servingOffered(stubClient({ team_members: [failed] }).client, viewer, group())).resolves.toBe(false);
+  it("is no when the server names no group, and when the read fails", async () => {
+    await expect(servingOffered(stubClient({ serving_menu_groups: [ok([])] }).client, viewer, group())).resolves.toBe(false);
+    await expect(servingOffered(stubClient({ serving_menu_groups: [ok(null)] }).client, viewer, group())).resolves.toBe(false);
+    await expect(servingOffered(stubClient({ serving_menu_groups: [failed] }).client, viewer, group(true))).resolves.toBe(false);
   });
 });
 
@@ -151,6 +160,7 @@ describe("readServingTeams", () => {
   it("reads the group's teams, each query inside the viewer's church", async () => {
     const { client, calls } = stubClient({
       teams: [ok([TEAM])],
+      serving_team_access: [ok([access()])],
       serving_team_settings: [ok([{ team_id: "t1", ...SETTINGS }])],
       team_members: [
         ok([
@@ -164,6 +174,9 @@ describe("readServingTeams", () => {
     });
     const read = await readServingTeams(client, viewer, group());
     expect(read.teams).toEqual([TEAM]);
+    expect(read.access).toEqual({ t1: access() });
+    expect(calls.find((c) => c.table === "serving_team_access")!.filters).toEqual([["args", { _group_id: "g1" }]]);
+    expect(calls.find((c) => c.table === "teams")!.select).toContain("join_requests_open");
     expect(read.settings.t1.enabled).toBe(true);
     expect(read.rosters.t1).toEqual([{ ...person("u2", "Chloe"), avatar_url: null, is_leader: true }]);
     expect(read.memberships).toEqual({ t1: false });
@@ -192,6 +205,33 @@ describe("readServingTeams", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("reads the list for someone who sees no team's dates: no settings row and no date comes, and that is no error", async () => {
+    const off = access({ on_team: false, sees_dates: false });
+    const { client } = stubClient({
+      teams: [ok([{ ...TEAM, join_requests_open: true }])],
+      serving_team_access: [ok([off])],
+      serving_team_settings: [ok([])],
+      team_members: [ok([{ team_id: "t1", is_leader: true, profiles: { ...person("u2", "Chloe"), role: "member", avatar_url: null } }]), ok([])],
+      serving_signups: [ok([])],
+    });
+    const read = await readServingTeams(client, viewer, group());
+    expect(read.access.t1).toEqual(off);
+    expect(read.settings).toEqual({});
+    expect(read.covered).toEqual({});
+    expect(read.rosters.t1).toHaveLength(1);
+  });
+
+  it("fails when what the viewer may open can't be read", async () => {
+    const { client } = stubClient({
+      teams: [ok([TEAM])],
+      serving_team_access: [failed],
+      serving_team_settings: [ok([])],
+      team_members: [ok([]), ok([])],
+      serving_signups: [ok([])],
+    });
+    await expect(readServingTeams(client, viewer, group())).rejects.toBeInstanceOf(ReadError);
+  });
+
   it("fails when a read fails", async () => {
     await expect(readServingTeams(stubClient({ teams: [failed] }).client, viewer, group())).rejects.toBeInstanceOf(ReadError);
     const { client } = stubClient({ teams: [ok([TEAM])], serving_team_settings: [failed], team_members: [ok([]), ok([])], serving_signups: [ok([])] });
@@ -206,9 +246,10 @@ describe("readServingTeam", () => {
     created_by: "u1",
     serving_signup_attendees: [{ profiles: { ...person("u1", "Henry"), family_id: "f1", relationship: "primary" } }, { profiles: null }],
   };
-  const answers = (settings: unknown, membership: unknown, team: unknown = TEAM) => ({
+  const answers = (settings: unknown, membership: unknown, team: unknown = TEAM, row: unknown = access()) => ({
     profiles: [ok({ id: "u1", family_id: "f1", relationship: "primary" })],
     teams: [ok(team)],
+    serving_team_access: [ok([access({ team_id: "t0", can_open: false }), row])],
     serving_team_settings: [ok(settings)],
     team_members: [ok(membership), ok({ profiles: person("u2", "Chloe") })],
     serving_signups: [ok([signupRow]), ok([])],
@@ -260,12 +301,30 @@ describe("readServingTeam", () => {
     await expect(readServingTeam(client, viewer, group(), "t1")).resolves.toBeNull();
   });
 
-  it("keeps a roster-only team closed to a member, and open to its lead and to whoever manages teams", async () => {
-    const off = { ...SETTINGS, enabled: false };
-    await expect(readServingTeam(stubClient(answers(off, { is_leader: false })).client, viewer, group(), "t1")).resolves.toBeNull();
-    await expect(readServingTeam(stubClient(answers(null, null)).client, viewer, group(), "t1")).resolves.toBeNull();
-    expect(await readServingTeam(stubClient(answers(off, { is_leader: true })).client, viewer, group(), "t1")).not.toBeNull();
-    expect(await readServingTeam(stubClient(answers(null, null)).client, viewer, group(false, ["teams"]), "t1")).not.toBeNull();
+  it("opens the page exactly when the server says it is open, whatever the settings row and the viewer's role say", async () => {
+    const shut = access({ can_open: false });
+    await expect(readServingTeam(stubClient(answers(SETTINGS, { is_leader: true }, TEAM, shut)).client, viewer, group(true), "t1")).resolves.toBeNull();
+    // No row for the team: the viewer is not in its group, or it is another church's.
+    const none = { ...answers(SETTINGS, null), serving_team_access: [ok([])] };
+    await expect(readServingTeam(stubClient(none).client, viewer, group(), "t1")).resolves.toBeNull();
+    const open = access({ signups_on: false, on_team: false, sees_dates: false });
+    expect(await readServingTeam(stubClient(answers(null, null, TEAM, open)).client, viewer, group(), "t1")).not.toBeNull();
+  });
+
+  it("asks for no date, past date or spouse for someone who sees none, and gives the page without them", async () => {
+    const waiting = access({ on_team: false, sees_dates: false, request_asked_at: "2026-11-03T15:00:00Z" });
+    const { client, calls } = stubClient(answers(null, null, { ...TEAM, join_requests_open: true }, waiting));
+    const read = await readServingTeam(client, viewer, group(), "t1");
+    expect(read).toMatchObject({ access: waiting, settings: null, membership: null, dates: [], signups: [], past: [], spouse: null });
+    expect(read?.team.join_requests_open).toBe(true);
+    expect(calls.some((c) => c.table === "serving_signups")).toBe(false);
+    // Only the viewer's own row on the team was asked for, never a spouse's.
+    expect(calls.filter((c) => c.table === "team_members")).toHaveLength(1);
+  });
+
+  it("fails when what the viewer may open can't be read", async () => {
+    const { client } = stubClient({ ...answers(SETTINGS, { is_leader: false }), serving_team_access: [failed] });
+    await expect(readServingTeam(client, viewer, group(), "t1")).rejects.toBeInstanceOf(ReadError);
   });
 
   it("fails when the schedule cannot be read", async () => {
@@ -304,11 +363,12 @@ describe("long lists", () => {
   const many = <T,>(make: (i: number) => T) => Array.from({ length: 1001 }, (_, i) => make(i));
   const orderOf = (statement: Statement) => statement.filters.filter(([method]) => method === "order").map(([, column]) => column);
   const inOrg = (statements: Statement[]) =>
-    statements.filter((s) => s.table !== "profiles").every((s) => has(s, "eq", "org_id", "o1"));
+    statements.filter((s) => s.table !== "profiles" && s.op !== "rpc").every((s) => has(s, "eq", "org_id", "o1"));
 
   it("reads every team member and covered date of the group's teams past one page", async () => {
     const { client, statements } = pagingClient((s) => {
       if (s.table === "teams") return rows([TEAM]);
+      if (s.table === "serving_team_access") return rows([access()]);
       if (s.table === "serving_team_settings") return rows([{ team_id: "t1", ...SETTINGS }]);
       if (s.table === "team_members") {
         return rows(
@@ -333,6 +393,7 @@ describe("long lists", () => {
     const { client, statements } = pagingClient((s) => {
       if (s.table === "profiles") return rows({ id: "u1", family_id: null, relationship: null });
       if (s.table === "teams") return rows(TEAM);
+      if (s.table === "serving_team_access") return rows([access()]);
       if (s.table === "serving_team_settings") return rows(SETTINGS);
       if (s.table === "team_members") return rows({ is_leader: false });
       return rows(many((i) => signup(`${s.filters.some(([method]) => method === "lt") ? "past" : "next"}-${i}`)));

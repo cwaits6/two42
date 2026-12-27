@@ -74,7 +74,8 @@ export type SidebarInput = {
   opensSettings: boolean;
   /** Requests to join waiting on the active group, for whoever answers them; null at zero or when not counted. */
   waitingRequests?: number | null;
-  hasServingAccess: boolean;
+  /** The viewer's groups whose menu shows Serving. */
+  servingGroupIds?: readonly string[];
   /** The viewer's groups whose leader turned the Supper club on. */
   supperClubGroupIds?: readonly string[];
   orgName: string;
@@ -129,7 +130,7 @@ function groupPages(group: ActiveGroup, churchBase: string, input: SidebarInput)
     link(groupBase, "/prayer", "Prayer", "prayer"),
     link(groupBase, "/lectures", "Lessons", "lectures"),
   ];
-  if (input.hasServingAccess) items.push(link(groupBase, "/serving", "Serving", "serving"));
+  if (input.servingGroupIds?.includes(group.id)) items.push(link(groupBase, "/serving", "Serving", "serving"));
   if (input.supperClubGroupIds?.includes(group.id)) {
     items.push(link(groupBase, "/supper-club", "Supper club", "supper-club"));
   }

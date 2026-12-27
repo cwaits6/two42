@@ -406,11 +406,26 @@ the header, and the isolation floor and the group rule still decide who reads an
 event. Nothing may rely on it to hide a cancelled event from a person.
 
 The rest go through a parent too:
-`serving_signups`,
-`serving_signup_attendees`, `serving_broadcasts` and
-`serving_team_settings` through `exists (select 1 from teams t where t.id
+`serving_broadcasts` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`
-— one FK hop, the shape `team_members` writes already used. The team-lead
+— one FK hop, the shape `team_members` writes already used.
+
+A team's serving dates are not the whole group's to read
+(`20270101140000_team_join_requests.sql`). `serving_team_settings` and
+`serving_signups` are read through `sees_team_dates(team_id)`: the caller is on
+the team and not pending, or holds the group's `teams` permission (its leaders
+always). There is no church admin arm, and nothing depends on whether sign-ups
+are on. `serving_signups` has one more arm, a date the caller is listed on
+(`is_serving_signup_attendee(id)`) while they are a member of the team's group,
+so a person taken off a team still finds their own date on Home and in their
+calendar. `serving_signup_attendees` follows the sign-up it belongs to. The
+settings row is hidden with the dates because an installed app builds its list
+of dates from that row. A client that needs to know whether sign-ups are on asks
+`serving_team_access(_group_id)`. `serving_dates_visibility_suite.sql` pins who
+is given what, with the reads an installed app makes; `e2e/team-join-requests.spec.ts`
+asserts the rendered consequence.
+
+The team-lead
 arms (`is_team_lead(team_id)`) stay beside the arms for holders of the
 group's `teams` permission (its leaders always), and `serving_signup_create()`
 re-checks the same three arms before delegating.
@@ -856,6 +871,45 @@ for answers. Only the service key reads and settles the notices, through the
 `notification_choices` gains `push_item_assignments` and
 `email_item_assignments` under that table's own policies and column grant.
 `event_items_suite.sql` pins all of it, with a second church in the fixture.
+
+### Requests to join a team
+
+`20270101140000_team_join_requests.sql` adds two tables, each with `org_id` and
+its fail-closed default, the restrictive isolation floor and composite foreign
+keys that cascade from `teams` and `profiles`.
+
+- `team_join_requests` is one person's request to join one team: `pending`
+  until it is answered, with at most one pending row for a person and a team
+  (a partial unique index). A cancelled request is deleted; an answered one is
+  kept until the team, its group or the person is deleted. `answered_by` is
+  `on delete set null (answered_by)`, so an answer outlives the account of the
+  person who gave it.
+- `team_join_notices` is one push, or for an approval one push or email, owed
+  about a request. It goes with the request.
+
+`team_join_requests` has one permissive policy, composed as `ORG AND (arms)`: a
+person reads their own rows, and the people who can answer read the waiting
+rows of their team (`team_requests_readable()`), never those of a pending
+person. The column grant leaves out `answered_by`, so no client role reads who
+answered, and a read of every column is refused. **No client role writes
+either table**: `team_join_request_ask()`, `team_join_request_cancel()` and
+`team_join_request_answer()` are the writers, with three triggers: a seat given
+on `team_members` by any path approves the request that waits, and leaving the
+group or the team moving to another group deletes the waiting request.
+
+Who can answer is one function, `team_request_approvers(_team_id)`, which reads
+the church from the `teams` row: the group's leaders; the team's leads unless
+the team gives permissions; holders of the `teams` permission unless the team
+gives permissions or is the prayer team. A church admin is not in it. The
+policy, the answer function and the send job all ask it, the last with no
+caller. `teams` gains `join_requests_open`, written through
+`team_requests_set()`; the `teams_guard_join_requests` trigger refuses anyone
+else, because the table's update policy also admits a church admin.
+`notification_choices` gains `push_team_requests` and `email_team_requests`
+under that table's own policies and column grant. Only the service key reads
+and settles the notices, through the `team_join_notices_*` functions, each on
+`_org_id`. `team_join_requests_suite.sql` pins all of it, with a second church
+in the fixture.
 
 ### Messages from hosts
 

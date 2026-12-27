@@ -4,15 +4,16 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
-import { fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
+import { fillPeople, fillProfiles, hiddenById } from "@/lib/people/hiddenPeople";
 import { readHiddenPeople } from "@/lib/people/readHiddenPeople";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can, isGroupLeader, PERMISSION_COPY, teamRosterAccess } from "@/lib/groups/permissions";
 import { teamGivenPermissions } from "@/lib/groups/permissionSources";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
-import { ownSignupLabel, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
+import { ownSignupLabel, personInitials, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
 import {
   DEFAULT_TEAM_DATES,
+  formatServingDate,
   openDatesLine,
   pastServiceDates,
   teamServiceDates,
@@ -29,6 +30,9 @@ import {
 import { ServingHistory, type HistoryEntry } from "@/components/serving/ServingHistory";
 import { EmailTeamButton } from "@/components/serving/EmailTeamButton";
 import { TeamNote } from "@/components/serving/TeamNote";
+import { AskToJoin } from "@/components/serving/AskToJoin";
+import { TeamJoinRequests, type TeamJoinRequestRow } from "@/components/serving/TeamJoinRequests";
+import { canAsk, requestSettingHelp, type TeamAccess } from "@/lib/serving/teamRequests";
 import { teamNote, type TeamNote as TeamNoteView, type TeamNoteRow } from "@/lib/serving/teamNote";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { getMessagesOn } from "@/lib/messages/web";
@@ -68,6 +72,17 @@ const byName = (a: TeamRosterPerson, b: TeamRosterPerson) =>
 const SIGNUP_SELECT =
   "id, service_date, created_by, assigned_by, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix, family_id, relationship))";
 
+const REQUESTER_PROFILE = "id, first_name, last_name, preferred_name, suffix, avatar_url";
+
+interface RequesterProfile {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
+}
+
 const ROSTER_PROFILE =
   "profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship, has_login)";
 
@@ -84,7 +99,7 @@ export default async function ServingSchedulePage({
 
   if (!user) redirect("/login");
 
-  const [{ data: profile }, { data: team }, { data: settings }, messagesOn] =
+  const [{ data: profile }, { data: team }, { data: settings, error: settingsError }, messagesOn, accessRead] =
     await Promise.all([
       supabase
         .from("profiles")
@@ -93,7 +108,7 @@ export default async function ServingSchedulePage({
         .single(),
       supabase
         .from("teams")
-        .select("id, name, description, color, chat_enabled")
+        .select("id, name, description, color, chat_enabled, join_requests_open")
         .eq("id", teamId)
         .eq("group_id", group.id)
         .maybeSingle(),
@@ -103,10 +118,28 @@ export default async function ServingSchedulePage({
         .eq("team_id", teamId)
         .maybeSingle(),
       getMessagesOn(),
+      // The settings row above is read only by the people who see the team's
+      // dates, so whether sign-ups are on and who may open the page come from here.
+      supabase.rpc("serving_team_access", { _group_id: group.id }),
     ]);
 
   if (!profile || profile.role === "pending") redirect("/dashboard");
   if (!team) notFound();
+
+  if (accessRead.error) {
+    logError("team access read failed", accessRead.error, { route: "/g/[groupId]/serving/[teamId]" });
+    return (
+      <PageContainer size="wide">
+        <PageHeader backHref={servingHref} backLabel="Back to Serving" title={team.name} />
+        <ErrorState thing="the team" />
+      </PageContainer>
+    );
+  }
+  const access = ((accessRead.data ?? []) as TeamAccess[]).find((row) => row.team_id === teamId);
+  if (!access?.can_open) redirect(servingHref);
+  const signupsOn = access.signups_on;
+  // Unread settings would show the default dates in place of the team's own.
+  if (settingsError) logError("team serving settings read failed", settingsError, { route: "/g/[groupId]/serving/[teamId]" });
 
   const managesTeams = can(group, "teams");
 
@@ -139,13 +172,35 @@ export default async function ServingSchedulePage({
       isPrayerTeam: prayerTeam === undefined ? undefined : prayerTeam?.id === teamId,
       carriesPermissions: givesPermissions,
     }) !== null;
-  // A team with signups off is a roster only, so it is reachable only by the
-  // people who can change that roster or turn signups on.
-  if (!settings?.enabled && !canManageServing) redirect(servingHref);
-
-  // Everyone can view the schedule/roster read-only; only team members,
-  // team leads, and people who manage teams can actually claim a date.
+  // The people on the team and the people who manage it see its dates, and the
+  // database gives them to nobody else. With sign-ups off there are none to
+  // show except to someone who can turn them on.
+  const showDates = access.sees_dates && (signupsOn || canManageServing);
   const canSignUp = isMember || isTeamLead || managesTeams;
+  const askedAt = isMember ? null : access.request_asked_at;
+  const offersAsk = !!askedAt || canAsk(team.join_requests_open, access);
+
+  // The requests that wait, oldest first, for the people who can answer them.
+  // Null when they could not be read.
+  let joinRequests: TeamJoinRequestRow[] | null = [];
+  let askers: { id: string; profile_id: string; asked_at: string }[] = [];
+  if (access.can_answer) {
+    const { data: waitingRows, error: waitingError } = await fetchAll((from, to) =>
+      supabase
+        .rpc("team_join_requests_waiting", { _group_id: group.id })
+        .eq("team_id", teamId)
+        .order("asked_at")
+        .order("request_id")
+        .range(from, to)
+    );
+    if (waitingError) {
+      logError("team join requests read failed", waitingError, { route: "/g/[groupId]/serving/[teamId]" });
+      joinRequests = null;
+    } else {
+      askers = ((waitingRows ?? []) as { request_id: string; profile_id: string; asked_at: string }[])
+        .map((row) => ({ id: row.request_id, profile_id: row.profile_id, asked_at: row.asked_at }));
+    }
+  }
 
   const [{ data: memberRead, error: memberError }, { data: groupRead, error: groupError }, hiddenPeople] =
     await Promise.all([
@@ -273,7 +328,7 @@ export default async function ServingSchedulePage({
   // Whoever may change the roster may fill the team's dates from it: the same
   // rule serving_signup_assign() holds. Without the roster there is nobody
   // to offer, so the control is not shown.
-  const canAssign = canManageRoster && !rosterUnavailable && !!settings?.enabled;
+  const canAssign = canManageRoster && !rosterUnavailable && signupsOn;
 
   // A couple is offered together only when both are on the team, the rule findSpouse() holds.
   const spouseOf = spousesOnTeam(rosterMembers);
@@ -284,10 +339,36 @@ export default async function ServingSchedulePage({
   const zone = await getOrgTimeZone();
   const today = todayIn(zone);
 
+  if (joinRequests && askers.length > 0) {
+    const { data: askerRead, error: askerError } = await supabase
+      .from("profiles")
+      .select(REQUESTER_PROFILE)
+      .in("id", askers.map((a) => a.profile_id));
+    if (askerError || !hiddenPeople) {
+      if (askerError) logError("team join requesters read failed", askerError, { route: "/g/[groupId]/serving/[teamId]" });
+      joinRequests = null;
+    } else {
+      const people = new Map(
+        fillPeople<RequesterProfile>(askerRead ?? [], askers.map((a) => a.profile_id), hidden).map((p) => [p.id, p]),
+      );
+      const signed = await mintSignedUrls(askers.map((a) => people.get(a.profile_id)?.avatar_url));
+      joinRequests = askers.map((a, i) => {
+        const person = people.get(a.profile_id);
+        return {
+          id: a.id,
+          name: person ? personName(person) : "Someone",
+          initials: person ? personInitials(person) : "?",
+          avatarUrl: signed[i] ?? null,
+          asked: `Asked ${formatServingDate(todayIn(zone, new Date(a.asked_at)), today)}`,
+        };
+      });
+    }
+  }
+
   // The newest note sent with the open dates. The function gives it only to the
   // team's members and the people who can send one, while its dates last.
   let note: TeamNoteView | null | undefined;
-  if (settings?.enabled && canSignUp) {
+  if (signupsOn && showDates && canSignUp) {
     const { data: noteRows, error: noteError } = await supabase.rpc("serving_team_note", { _team_id: teamId });
     if (noteError) logError("team note read failed", noteError, { route: "/g/[groupId]/serving/[teamId]" });
     const row = (noteRows as TeamNoteRow[] | null)?.[0];
@@ -304,9 +385,10 @@ export default async function ServingSchedulePage({
   const dates = teamServiceDates(teamDates, today);
 
   // One bounded read for the dates shown, however long the block, and one
-  // for everything before it.
+  // for everything before it. Neither is made for someone who sees no dates.
+  const noRows = Promise.resolve({ data: [], error: null });
   const [signupRead, pastSignupRead] = await Promise.all([
-    dates.length > 0
+    showDates && dates.length > 0
       ? fetchAll((from, to) =>
           supabase
             .from("serving_signups")
@@ -317,21 +399,23 @@ export default async function ServingSchedulePage({
             .order("service_date")
             .range(from, to)
         )
-      : Promise.resolve({ data: [], error: null }),
+      : noRows,
     // A team has one signup per date, so the date alone is a unique order.
-    fetchAll((from, to) =>
-      supabase
-        .from("serving_signups")
-        .select(SIGNUP_SELECT)
-        .eq("team_id", teamId)
-        .lt("service_date", dates[0] ?? today)
-        .order("service_date", { ascending: false })
-        .range(from, to)
-    ),
+    showDates
+      ? fetchAll((from, to) =>
+          supabase
+            .from("serving_signups")
+            .select(SIGNUP_SELECT)
+            .eq("team_id", teamId)
+            .lt("service_date", dates[0] ?? today)
+            .order("service_date", { ascending: false })
+            .range(from, to)
+        )
+      : noRows,
   ]);
   const signups = readList(signupRead, "upcoming serving signups");
   const pastSignupRows = readList(pastSignupRead, "past serving signups");
-  const scheduleUnavailable = !signups || !pastSignupRows || !hiddenPeople;
+  const scheduleUnavailable = !!settingsError || !signups || !pastSignupRows || !hiddenPeople;
 
   const toEntry = (s: NonNullable<typeof signups>[number]): ScheduleEntry => {
     const rows = fillProfiles(
@@ -372,7 +456,9 @@ export default async function ServingSchedulePage({
   // The spouse option for "Me & Ben", on the service client so a spouse who
   // never signed in (a pending profile) is still found. org_id comes from
   // the caller's own RLS-scoped profile read above.
-  const spouseRow = await findSpouse(await createServiceClient(), profile, profile.org_id, teamId);
+  const spouseRow = showDates
+    ? await findSpouse(await createServiceClient(), profile, profile.org_id, teamId)
+    : null;
   const spouse = spouseRow ? { id: spouseRow.id, name: spouseFirstName(spouseRow) } : null;
 
   const teamSettings = canManageServing && (
@@ -391,12 +477,21 @@ export default async function ServingSchedulePage({
       }
       // With Messages off for the church the team's switch has nothing to control.
       chatEnabled={messagesOn ? team.chat_enabled : null}
+      requests={{
+        open: team.join_requests_open,
+        // Unread, the team is described by the stricter rule, as its roster is.
+        help: requestSettingHelp({
+          isPrayerTeam: prayerTeam === undefined || prayerTeam?.id === teamId,
+          givesPermissions: givesPermissions !== false,
+        }),
+      }}
     />
   );
 
   const chat = messagesOn && team.chat_enabled && isMember;
-  const signingUpOff = !settings?.enabled && canManageServing;
-  const hasNotice = signingUpOff || !canSignUp;
+  const signingUpOff = !signupsOn && canManageServing;
+  const showsRequests = joinRequests === null || joinRequests.length > 0;
+  const hasNotice = signingUpOff || offersAsk || showsRequests;
 
   return (
     <PageContainer size="wide" className="@container">
@@ -410,7 +505,7 @@ export default async function ServingSchedulePage({
           </span>
         }
         subtitle={
-          settings?.enabled && !scheduleUnavailable
+          signupsOn && showDates && !scheduleUnavailable
             ? openDatesLine(dates, (d) => !entries[d], today)
             : team.description || undefined
         }
@@ -420,6 +515,8 @@ export default async function ServingSchedulePage({
           the dates are on the left and the chat, the team's people and its past dates on the right. */}
       <div className="max-w-2xl @4xl:grid @4xl:max-w-none @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl:grid-rows-[auto_1fr] @4xl:items-start @4xl:gap-x-10">
         <div className="@4xl:col-start-1 @4xl:row-start-1">
+          {showsRequests && <TeamJoinRequests requests={joinRequests} />}
+
           {signingUpOff && (
             <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-base text-foreground">
@@ -429,11 +526,7 @@ export default async function ServingSchedulePage({
             </div>
           )}
 
-          {!canSignUp && (
-            <p className="text-base text-muted-foreground mb-6">
-              Only people on this team can sign up. Ask a leader or the team lead to add you.
-            </p>
-          )}
+          {offersAsk && <AskToJoin teamId={teamId} request={{ askedAt }} />}
         </div>
 
         {/* The team's chat is its members' only, the same people the server delivers it to. */}
@@ -446,11 +539,11 @@ export default async function ServingSchedulePage({
         {/* With nothing above it the dates start level with the chat, not below it. The second row
             takes the height they add, so the team's people stay at the top of their column. */}
         <div className={hasNotice ? "@4xl:col-start-1 @4xl:row-start-2" : "@4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1"}>
-          {scheduleUnavailable ? (
+          {!showDates ? null : scheduleUnavailable ? (
             <ErrorState thing="the schedule" />
           ) : (
             <>
-              {settings?.enabled && canManageServing && (
+              {signupsOn && canManageServing && (
                 <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
                   <EmailTeamButton
                     teamId={teamId}
@@ -490,7 +583,7 @@ export default async function ServingSchedulePage({
         </div>
 
         <div className="mt-10 @4xl:col-start-2 @4xl:row-start-2 @4xl:mt-0">
-          {given !== undefined && given.length > 0 && (
+          {showDates && given !== undefined && given.length > 0 && (
             <p className="text-base text-muted-foreground">
               Members get: {given.map((permission) => PERMISSION_COPY[permission].name).join(", ")}
             </p>
@@ -540,7 +633,7 @@ export default async function ServingSchedulePage({
             </section>
           )}
 
-          {historyEntries.length > 0 && (
+          {showDates && historyEntries.length > 0 && (
             <ServingHistory entries={historyEntries} today={today} />
           )}
         </div>

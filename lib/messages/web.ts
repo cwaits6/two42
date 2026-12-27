@@ -88,10 +88,9 @@ export async function getEventChatOpen(supabase: SupabaseClient, orgId: string, 
 export type TeamChat = { id: string; name: string };
 
 /**
- * The person's own team chats in a group whose team page they can't open: a
- * team with signups off is a roster only, open to its lead and to people who
- * manage teams. Group Home links these instead, and shows no roster. A failed
- * read offers none. `orgId` must be the caller's already-validated org.
+ * The person's own team chats in a group for the teams with signups off, which
+ * Group Home links as well as the team's own page, and shows no roster. A
+ * failed read offers none. `orgId` must be the caller's already-validated org.
  */
 export async function getTeamChatsWithoutPage(
   supabase: SupabaseClient,

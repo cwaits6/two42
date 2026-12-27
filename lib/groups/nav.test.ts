@@ -15,7 +15,6 @@ const base: SidebarInput = {
   activeGroup: null,
   discoveryOn: false,
   opensSettings: false,
-  hasServingAccess: false,
   orgName: "Grace Church",
 };
 
@@ -89,7 +88,7 @@ describe("buildSidebar: one group", () => {
         memberships: [A],
         activeGroup: A,
         opensSettings: leader,
-        hasServingAccess: serving,
+        servingGroupIds: serving ? [A_ID, B_ID] : [],
         discoveryOn: finding,
       })
     );
@@ -118,7 +117,7 @@ describe("buildSidebar: two or more groups, church level", () => {
   const two = { memberships: [A, B], activeGroup: null };
 
   it.each([false, true])("lists the church's pages under an All groups switcher, finding groups %s", (finding) => {
-    const items = buildSidebar(input({ ...two, discoveryOn: finding, opensSettings: true, hasServingAccess: true }));
+    const items = buildSidebar(input({ ...two, discoveryOn: finding, opensSettings: true, servingGroupIds: [A_ID, B_ID] }));
     expect(outline(items)).toEqual([
       "[groupBlock:switcher]",
       "Home /dashboard",
@@ -142,7 +141,7 @@ describe("buildSidebar: two or more groups, inside a group", () => {
         memberships: [A, B],
         activeGroup: B,
         opensSettings: leader,
-        hasServingAccess: serving,
+        servingGroupIds: serving ? [A_ID, B_ID] : [],
         discoveryOn: finding,
       })
     );
@@ -175,7 +174,7 @@ describe("buildSidebar: every state", () => {
   ];
   const states = memberStates.flatMap((state) =>
     FLAGS.map(({ leader, serving, finding }) =>
-      input({ ...state, opensSettings: leader, hasServingAccess: serving, discoveryOn: finding })
+      input({ ...state, opensSettings: leader, servingGroupIds: serving ? [A_ID, B_ID] : [], discoveryOn: finding })
     )
   );
 
@@ -231,14 +230,21 @@ describe("buildSidebar: the Group settings count", () => {
 describe("buildSidebar: the Supper club", () => {
   const labels = (items: SidebarItem[]) => outline(items);
 
+  it("shows Serving only in the groups that offer it", () => {
+    const inA = buildSidebar(input({ memberships: [A, B], activeGroup: A, servingGroupIds: [A_ID] }));
+    const inB = buildSidebar(input({ memberships: [A, B], activeGroup: B, servingGroupIds: [A_ID] }));
+    expect(labels(inA)).toContain(`Serving /g/${A_ID}/serving`);
+    expect(labels(inB).some((line) => line.startsWith("Serving"))).toBe(false);
+  });
+
   it("shows no Supper club page until the group turns it on", () => {
-    const items = buildSidebar(input({ memberships: [A], activeGroup: A, hasServingAccess: true }));
+    const items = buildSidebar(input({ memberships: [A], activeGroup: A, servingGroupIds: [A_ID, B_ID] }));
     expect(labels(items).some((line) => line.startsWith("Supper club"))).toBe(false);
   });
 
   it("lists it after Serving in a group that turned it on", () => {
     const items = labels(
-      buildSidebar(input({ memberships: [A], activeGroup: A, hasServingAccess: true, supperClubGroupIds: [A_ID] }))
+      buildSidebar(input({ memberships: [A], activeGroup: A, servingGroupIds: [A_ID, B_ID], supperClubGroupIds: [A_ID] }))
     );
     expect(items[items.indexOf(`Serving /g/${A_ID}/serving`) + 1]).toBe(`Supper club /g/${A_ID}/supper-club`);
   });

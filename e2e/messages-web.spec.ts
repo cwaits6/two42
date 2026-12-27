@@ -241,13 +241,14 @@ test.describe("a member of the team who is not its lead", () => {
     await expect(page.getByRole("switch", { name: "Team chat" })).toHaveCount(0);
   });
 
-  test("with signups off, can't open the team's page and finds its chat on the group's Home", async ({ page }) => {
+  test("with signups off, still opens the team's page and finds its chat there and on the group's Home", async ({ page }) => {
     const signups = (on: boolean) =>
       psql(`update public.serving_team_settings set enabled = ${on} where team_id = '${TEAM_ID}';`);
     signups(false);
     try {
       await page.goto(TEAM_PATH);
-      await expect(page).toHaveURL(new RegExp(`/g/${GROUP_B}/serving$`));
+      await expect(page.getByRole("heading", { name: TEAM_NAME })).toBeVisible();
+      await expect(teamChat(page)).toBeVisible();
 
       await page.goto(HOME_B);
       const entry = page.getByRole("region", { name: `Team chat: ${TEAM_NAME}` });

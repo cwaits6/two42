@@ -113,6 +113,7 @@ function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
     myLeadTeamIds: [],
     signups: [],
     pendingJoinCount: 0,
+    teamRequests: [],
     drafts: [],
     lessons: [],
     announcements: [],
@@ -846,8 +847,34 @@ describe("To do", () => {
     expect(buildGroupHome(reads({ servingTeams: teams, myLeadTeamIds: null }), ctx()).todo).toBeNull();
   });
 
+  it("gives whoever can answer one row for each team with waiting requests, a leader or not", () => {
+    const teamRequests = [
+      { team_id: "Greeters", name: "Greeters", count: 1 },
+      { team_id: "Ushers", name: "Ushers", count: 3 },
+      { team_id: "Quiet", name: "Quiet", count: 0 },
+    ];
+    const rows = [
+      ["1 person asked to join Greeters", "Approve or decline", `/g/${GROUP}/serving/Greeters`],
+      ["3 people asked to join Ushers", "Approve or decline", `/g/${GROUP}/serving/Ushers`],
+    ];
+    const member = buildGroupHome(reads({ teamRequests, myLeadTeamIds: [] }), ctx());
+    expect(member.todo?.map((r) => [r.title, r.detail, r.href])).toEqual(rows);
+    expect(member.todo?.every((r) => r.kind === "team-request")).toBe(true);
+    const leader = buildGroupHome(reads({ teamRequests, pendingJoinCount: 2 }), ctx({ isLeader: true }));
+    expect(leader.todo?.map((r) => [r.title, r.detail, r.href])).toEqual([
+      ["2 people asked to join", "Approve or decline", `/g/${GROUP}/settings/requests`],
+      ...rows,
+    ]);
+  });
+
+  it("drops a team's row once none of its requests waits", () => {
+    expect(buildGroupHome(reads({ teamRequests: [] }), ctx()).todo).toEqual([]);
+  });
+
   it("reports a failed read instead of an empty list", () => {
     const leader = ctx({ isLeader: true });
+    expect(buildGroupHome(reads({ teamRequests: null }), leader).todo).toBeNull();
+    expect(buildGroupHome(reads({ teamRequests: null }), ctx()).todo).toBeNull();
     expect(buildGroupHome(reads({ pendingJoinCount: null }), leader).todo).toBeNull();
     expect(buildGroupHome(reads({ drafts: null }), leader).todo).toBeNull();
     expect(buildGroupHome(reads({ servingTeams: null }), leader).todo).toBeNull();

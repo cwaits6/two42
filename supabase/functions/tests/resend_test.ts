@@ -7,6 +7,7 @@ import {
   resendOutcome,
   sendThroughResend,
   servingReminderIdempotencyKey,
+  teamRequestIdempotencyKey,
 } from "../_shared/resend.ts";
 import { MAX_SEND_ATTEMPTS } from "../_shared/rate-limit.ts";
 
@@ -129,6 +130,13 @@ Deno.test("an event reminder's key names the event, the date and the person", ()
   assertEquals(eventNoticeIdempotencyKey("household", key), "event-household/e1/2026-11-05/ann");
   // The next date of the same series is a different reminder.
   assertEquals(eventNoticeIdempotencyKey("reminder", { ...key, occurrenceDate: "2026-11-12" }) === eventNoticeIdempotencyKey("reminder", key), false);
+});
+
+Deno.test("an approved request's key names its notice, the same on every attempt", () => {
+  assertEquals(teamRequestIdempotencyKey({ noticeId: "n1" }), "team-request/n1");
+  assertEquals(teamRequestIdempotencyKey({ noticeId: "n1" }), teamRequestIdempotencyKey({ noticeId: "n1" }));
+  // A request made again after a decline is a new notice, with its own email.
+  assertEquals(teamRequestIdempotencyKey({ noticeId: "n2" }) === teamRequestIdempotencyKey({ noticeId: "n1" }), false);
 });
 
 Deno.test("an email to an address that takes no mail is answered as sent, without asking Resend", async () => {

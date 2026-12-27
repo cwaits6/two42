@@ -1,4 +1,5 @@
 import type { ServingIndexRead, ServingSignup, ServingTeamRead } from "@/data/servingBackend";
+import type { TeamAccess } from "@/shared/teamRequests";
 
 import { coverageLine, leadLine, peopleCount, rosterSummary, servingList, sortRoster } from "./servingList";
 import { cancelPrompt, teamPage } from "./servingTeam";
@@ -22,6 +23,18 @@ const team = (id: string, name: string, is_serving_role = true, description: str
   description,
   color: null,
   is_serving_role,
+  join_requests_open: false,
+});
+// What the server says about a team; a member of the team who is not its lead, with sign-ups on, by default.
+const access = (team_id: string, over: Partial<TeamAccess> = {}): TeamAccess => ({
+  team_id,
+  signups_on: true,
+  sees_dates: true,
+  can_answer: false,
+  on_team: true,
+  request_asked_at: null,
+  can_open: true,
+  ...over,
 });
 
 describe("coverageLine", () => {
@@ -70,13 +83,29 @@ describe("a card's roster in words", () => {
 });
 
 describe("servingList", () => {
-  const read = (memberships: Record<string, boolean>): ServingIndexRead => ({
-    today: TODAY,
-    teams: [team("s", "Serving Team"), team("w", "Welcome Team", true, "Greets people"), team("k", "Kitchen", false)],
-    settings: { s: ROLLING, k: { ...ROLLING, enabled: false } },
-    rosters: { s: [member("u1", "Henry")] },
-    memberships,
-    covered: { s: ["2026-11-08"] },
+  // The server's answers for the viewer: on the teams in `memberships`, managing every team or none.
+  const read = (memberships: Record<string, boolean>, manages = false, over: Record<string, Partial<TeamAccess>> = {}): ServingIndexRead => {
+    const rowFor = (id: string, signups_on: boolean) => {
+      const on_team = id in memberships;
+      const sees_dates = on_team || manages;
+      return access(id, { signups_on, on_team, sees_dates, can_answer: manages || memberships[id] === true, can_open: signups_on || sees_dates, ...over[id] });
+    };
+    const rows = { s: rowFor("s", true), w: rowFor("w", false), k: rowFor("k", false) };
+    return {
+      today: TODAY,
+      teams: [team("s", "Serving Team"), team("w", "Welcome Team", true, "Greets people"), team("k", "Kitchen", false)],
+      access: rows,
+      // The settings rows come only for the teams whose dates the viewer sees.
+      settings: rows.s.sees_dates ? { s: ROLLING } : {},
+      rosters: { s: [member("u1", "Henry")] },
+      memberships,
+      covered: rows.s.sees_dates ? { s: ["2026-11-08"] } : {},
+    };
+  };
+  const taking = (data: ServingIndexRead, id: string): ServingIndexRead => ({
+    ...data,
+    teams: data.teams.map((t) => (t.id === id ? { ...t, join_requests_open: true } : t)),
+    access: { ...data.access, [id]: { ...data.access[id], can_open: true } },
   });
 
   it("splits teams people sign up for from rosters, and leaves out a plain team", () => {
@@ -85,10 +114,17 @@ describe("servingList", () => {
     expect(list.roster.map((t) => t.name)).toEqual(["Welcome Team"]);
   });
 
-  it("tells someone who is not on a sign-up team that team members sign up", () => {
+  it("gives someone who is not on a sign-up team no coverage line and no line about who signs up", () => {
     const [card] = servingList(read({}), false).signUp;
-    expect(card.lines).toEqual(["1 of 4 dates covered · next open Sun, Nov 15", "Team members sign up"]);
+    expect(card.lines).toEqual([]);
     expect(card.opens).toBe(true);
+  });
+
+  it("gives the coverage line only to someone who sees the team's dates", () => {
+    expect(servingList(read({ s: false }), false).signUp[0].lines[0]).toBe("1 of 4 dates covered · next open Sun, Nov 15");
+    // A settings row that came anyway is not read for someone the server says sees no dates.
+    const stray = { ...read({}), settings: { s: ROLLING } };
+    expect(servingList(stray, false).signUp[0].lines).toEqual([]);
   });
 
   it("tells a member they are on the team", () => {
@@ -102,21 +138,43 @@ describe("servingList", () => {
   });
 
   it("says nothing more to someone who manages teams", () => {
-    expect(servingList(read({}), true).signUp[0].lines).toHaveLength(1);
+    expect(servingList(read({}, true), true).signUp[0].lines).toHaveLength(1);
   });
 
-  it("opens a roster for whoever manages teams or leads it, and for nobody else", () => {
-    expect(servingList(read({ w: false }), false).roster[0]).toMatchObject({
-      opens: false,
-      lines: ["Greets people", "You're on this team"],
-      showEmptyRoster: true,
-    });
-    expect(servingList(read({}), true).roster[0].opens).toBe(true);
+  it("opens a card exactly when the server says the page is open", () => {
+    expect(servingList(read({}), false).roster[0]).toMatchObject({ opens: false, lines: ["Greets people"], showEmptyRoster: true });
+    expect(servingList(read({ w: false }), false).roster[0]).toMatchObject({ opens: true, lines: ["Greets people", "You're on this team"] });
+    expect(servingList(read({}, true), true).roster[0].opens).toBe(true);
     expect(servingList(read({ w: true }), false).roster[0].opens).toBe(true);
+    expect(servingList(read({}, false, { s: { can_open: false } }), false).signUp[0].opens).toBe(false);
   });
 
-  it("shows a team lead their own plain team with sign-ups off", () => {
+  it("lists a team with sign-ups off for the people on it and for whoever manages teams", () => {
     expect(servingList(read({ k: true }), false).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+    expect(servingList(read({ k: false }), false).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+    expect(servingList(read({}, true), true).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+  });
+
+  it("says You can ask to join on a team that takes requests, on either list, and lists a plain team that does", () => {
+    const list = servingList(taking(taking(read({}), "s"), "k"), false);
+    expect(list.signUp[0].lines).toEqual(["You can ask to join"]);
+    expect(list.roster.map((t) => [t.name, t.lines, t.opens])).toEqual([
+      ["Welcome Team", ["Greets people"], false],
+      ["Kitchen", ["You can ask to join"], true],
+    ]);
+  });
+
+  it("offers nothing to ask to someone on the team or someone who can answer for it", () => {
+    expect(servingList(taking(read({ s: false }), "s"), false).signUp[0].lines).not.toContain("You can ask to join");
+    expect(servingList(taking(read({}, true), "s"), true).signUp[0].lines).not.toContain("You can ask to join");
+  });
+
+  it("says Request sent while the viewer's request waits, and keeps the team listed after it stops taking requests", () => {
+    const waiting = read({}, false, { k: { request_asked_at: "2026-11-03T15:00:00Z", can_open: true } });
+    expect(servingList(waiting, false).roster.map((t) => [t.name, t.lines, t.opens])).toEqual([
+      ["Welcome Team", ["Greets people"], false],
+      ["Kitchen", ["Request sent"], true],
+    ]);
   });
 });
 
@@ -133,6 +191,7 @@ describe("teamPage", () => {
   const read = (over: Partial<ServingTeamRead> = {}): ServingTeamRead => ({
     today: TODAY,
     team: team("s", "Serving Team", true, "Sundays"),
+    access: access("s"),
     settings: ROLLING,
     membership: { is_leader: false },
     dates: ["2026-11-08", "2026-11-15", "2026-11-22", "2026-12-06"],
@@ -212,8 +271,38 @@ describe("teamPage", () => {
   });
 
   it("shows the description, not open dates, while sign-ups are off", () => {
-    const page = teamPage(read({ settings: null }), "u1", true);
-    expect(page).toMatchObject({ signUpsOn: false, subtitle: "Sundays" });
+    const page = teamPage(read({ settings: null, access: access("s", { signups_on: false }) }), "u1", true);
+    expect(page).toMatchObject({ signUpsOn: false, subtitle: "Sundays", showDates: true });
+  });
+
+  it("takes whether sign-ups are on from the server, not from a settings row the viewer may not read", () => {
+    const page = teamPage(read({ settings: null, membership: null, access: access("s", { on_team: false, sees_dates: false }) }), "u1", false);
+    expect(page).toMatchObject({ signUpsOn: true, showDates: false, subtitle: "Sundays" });
+  });
+
+  it("shows no dates to a member with sign-ups off, and to nobody the server gives none", () => {
+    expect(teamPage(read({ access: access("s", { signups_on: false }) }), "u1", false).showDates).toBe(false);
+    expect(teamPage(read({ membership: { is_leader: true }, access: access("s", { signups_on: false }) }), "u1", false).showDates).toBe(true);
+    expect(teamPage(read({ access: access("s", { sees_dates: false }) }), "u1", true).showDates).toBe(false);
+  });
+
+  it("offers Ask to join only on a team that takes requests, to someone who is not on it and cannot answer for it", () => {
+    const open = { ...team("s", "Serving Team"), join_requests_open: true };
+    const off = access("s", { on_team: false, sees_dates: false });
+    expect(teamPage(read({ membership: null, access: off }), "u1", false).request).toBeNull();
+    expect(teamPage(read({ team: open, membership: null, access: off }), "u1", false).request).toBe("ask");
+    expect(teamPage(read({ team: open }), "u1", false).request).toBeNull();
+    expect(teamPage(read({ team: open, membership: null, access: { ...off, can_answer: true } }), "u1", true).request).toBeNull();
+  });
+
+  it("shows Request sent while the viewer's request waits, also once the team stops taking requests", () => {
+    const waiting = access("s", { on_team: false, sees_dates: false, request_asked_at: "2026-11-03T15:00:00Z" });
+    expect(teamPage(read({ membership: null, access: waiting }), "u1", false).request).toBe("sent");
+  });
+
+  it("lets whoever the server says can answer see the requests", () => {
+    expect(teamPage(read(), "u1", false).canAnswer).toBe(false);
+    expect(teamPage(read({ access: access("s", { can_answer: true }) }), "u1", false).canAnswer).toBe(true);
   });
 
   it("lists every past date since the earliest sign-up, newest first, open ones included", () => {

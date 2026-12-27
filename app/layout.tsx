@@ -85,7 +85,7 @@ export default async function RootLayout({
   const user = await getOptionalUser();
 
   let profile = null;
-  let hasServingAccess = false;
+  let servingGroupIds: string[] = [];
   let isPlatformAdmin = false;
   let memberships: ActiveGroup[] = [];
   let discoveryOn = false;
@@ -98,30 +98,24 @@ export default async function RootLayout({
   let unreadMessages: number | null = null;
   if (user) {
     const supabase = await createClient();
-    const [{ data, error }, { data: groupData, error: groupError }, { data: platformAdmin }] = await Promise.all([
+    const [{ data, error }, { data: platformAdmin }] = await Promise.all([
       supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", user.id).maybeSingle<ProfileColumns>(),
-      supabase.from("team_members").select("team_id").eq("profile_id", user.id),
       // Nav affordance only — every /platform surface re-checks
       // server-side; an RPC error just hides the link (fail closed).
       supabase.rpc("is_platform_admin"),
     ]);
     isPlatformAdmin = platformAdmin === true;
-    // Neither failure can render an error page — the layout wraps every
-    // route — but both degrade silently otherwise: a failed profile read
-    // hides a member's nav, and a null groupData silently denies serving
-    // access. No row is not an error: a platform admin has no profile.
+    // A failed profile read cannot render an error page — the layout wraps
+    // every route — but it hides a member's nav. No row is not an error: a
+    // platform admin has no profile.
     if (error) logError("Layout: failed to load profile", error);
-    if (groupError) logError("Layout: failed to load team memberships", groupError);
     profile = data;
 
-    const loadServingAccess = async () => {
-      if (!groupData?.length) return false;
-      const { count } = await supabase
-        .from("serving_team_settings")
-        .select("team_id", { count: "exact", head: true })
-        .eq("enabled", true)
-        .in("team_id", groupData.map((g) => g.team_id as string));
-      return (count ?? 0) > 0;
+    // A failed read hides the Serving item; the page itself still opens.
+    const loadServingGroupIds = async () => {
+      const { data: groupIds, error: servingError } = await supabase.rpc("serving_menu_groups");
+      if (servingError) logError("Layout: failed to load Serving groups", servingError);
+      return (groupIds ?? []) as string[];
     };
     // The layout has no error boundary of its own, so a failed membership
     // read hides the group nav and lets the page surface the error.
@@ -163,7 +157,7 @@ export default async function RootLayout({
     };
     let messages: { on: boolean; unread: number | null };
     [
-      hasServingAccess,
+      servingGroupIds,
       memberships,
       discoveryOn,
       creationPolicy,
@@ -173,7 +167,7 @@ export default async function RootLayout({
       supperClubGroupIds,
       messages,
     ] = await Promise.all([
-      loadServingAccess(),
+      loadServingGroupIds(),
       membershipsLoad,
       getDiscoveryOn(),
       getGroupCreationPolicy(),
@@ -251,7 +245,7 @@ export default async function RootLayout({
         >
           <SidebarProvider
             account={account}
-            hasServingAccess={hasServingAccess}
+            servingGroupIds={servingGroupIds}
             orgName={b.display_name}
             waitingRequests={waitingRequests}
             groupWaitingRequests={groupWaitingRequests}

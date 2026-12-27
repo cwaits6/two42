@@ -50,6 +50,8 @@ const STARTING: NoticeChoices = {
   email_item_assignments: true,
   push_announcements: true,
   push_serving: true,
+  push_team_requests: true,
+  email_team_requests: true,
   push_supper_club: true,
   email_group_announcements: true,
   email_announcements: true,

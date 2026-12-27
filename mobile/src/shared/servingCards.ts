@@ -1,5 +1,6 @@
 // Copied from lib/groups/groupHome.ts in the web app; keep the two in step.
 import { groupPath } from "./groupPath";
+import { TEAM_REQUEST_COPY, requestToDoTitle } from "./teamRequests";
 import { daysUntil, formatMonthDay, formatServingDate, teamServiceDates, type TeamDatesSettings } from "./servingDates";
 
 export const MAX_SERVING_CARDS = 2;
@@ -12,6 +13,9 @@ export type ServingSignupRow = {
   teams: { name: string };
   serving_signup_attendees: { profile_id: string }[];
 };
+
+/** The requests to join one team that wait on the viewer's answer. */
+export type TeamRequestCount = { team_id: string; name: string; count: number };
 
 export type ServingCard = {
   teamId: string;
@@ -89,7 +93,7 @@ export const MORE_DATES_NOTICE_DAYS = 14;
 export type DraftRow = { id: string; title: string };
 
 export type TodoRow = {
-  kind: "join" | "serving" | "announcement";
+  kind: "join" | "team-request" | "serving" | "announcement";
   key: string;
   title: string;
   detail: string;
@@ -117,8 +121,22 @@ export function moreDatesRows(teams: ServingTeamRow[], groupId: string, today: s
   }));
 }
 
+/** One row for each team with waiting requests, for whoever can answer them. */
+export function teamRequestRows(teams: readonly TeamRequestCount[], groupId: string): TodoRow[] {
+  return teams
+    .filter((team) => team.count > 0)
+    .map((team) => ({
+      kind: "team-request",
+      key: `team-request-${team.team_id}`,
+      title: requestToDoTitle(team.count, team.name),
+      detail: TEAM_REQUEST_COPY.toDoDetail,
+      href: groupPath(groupId, `/serving/${team.team_id}`),
+    }));
+}
+
 export function todoRows(
   pendingJoinCount: number,
+  teamRequests: readonly TeamRequestCount[],
   coverage: TeamCoverage[],
   servingTeams: ServingTeamRow[],
   drafts: DraftRow[],
@@ -136,6 +154,7 @@ export function todoRows(
       href: groupPath(groupId, "/settings/requests"),
     });
   }
+  rows.push(...teamRequestRows(teamRequests, groupId));
   rows.push(...moreDatesRows(servingTeams, groupId, today));
   for (const team of coverage) {
     rows.push({

@@ -305,6 +305,8 @@ export interface MemberGroup {
   is_serving_role: boolean;
   /** The team's chat in the phone app; set only through team_chat_set(). */
   chat_enabled: boolean;
+  /** Whether people can ask to join; set only through team_requests_set(). */
+  join_requests_open: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;

@@ -3,9 +3,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logError } from "@/log";
 import { emailSentCopy } from "@/shared/emailTeam";
 import { failureMessage } from "@/shared/errorCopy";
+import { TEAM_REQUEST_COPY, answerFailure, approvedLine, askFailure, cancelFailure, isNotWaiting } from "@/shared/teamRequests";
 
 import { callWeb, type WebAnswer } from "./householdWrites";
-import type { ServingLinkMode, ServingSettingsInput, ServingTeamRow, ServingWriteResult, TeamFormInput } from "./servingBackend";
+import type {
+  ServingLinkMode,
+  ServingSettingsInput,
+  ServingTeamRow,
+  ServingWriteResult,
+  TeamFormInput,
+  TeamRequestAnswer,
+} from "./servingBackend";
 import type { Viewer } from "./types";
 
 const TEAM_ROUTE = "/g/[groupId]/group/serving/[teamId]";
@@ -99,6 +107,48 @@ export async function setTeamChat(client: SupabaseClient, teamId: string, on: bo
     return refused("Couldn’t change Team chat. Try again.");
   }
   return done("");
+}
+
+/** Through the server's function: the column takes no direct write from a team lead. */
+export async function setTeamRequests(client: SupabaseClient, teamId: string, on: boolean): Promise<ServingWriteResult> {
+  const { error } = await client.rpc("team_requests_set", { _team_id: teamId, _on: on });
+  if (error) {
+    logError("Team requests setting save failed", error, { route: TEAM_ROUTE, step: "team_requests_set" });
+    return refused(failureMessage(`change ${TEAM_REQUEST_COPY.setting}`));
+  }
+  return done("");
+}
+
+export async function askToJoin(client: SupabaseClient, teamId: string): Promise<ServingWriteResult> {
+  const { error } = await client.rpc("team_join_request_ask", { _team_id: teamId });
+  if (error) {
+    logError("Ask to join failed", error, { route: TEAM_ROUTE, step: "team_join_request_ask" });
+    return refused(askFailure(error));
+  }
+  // The page shows Request sent in place of the button, which is the confirmation.
+  return done("");
+}
+
+export async function cancelRequest(client: SupabaseClient, teamId: string, askedAt: string): Promise<ServingWriteResult> {
+  const { error } = await client.rpc("team_join_request_cancel", { _team_id: teamId, _asked_at: askedAt });
+  if (error) {
+    logError("Cancel request failed", error, { route: TEAM_ROUTE, step: "team_join_request_cancel" });
+    return refused(cancelFailure(error));
+  }
+  return done(TEAM_REQUEST_COPY.cancelled);
+}
+
+export async function answerRequest(
+  client: SupabaseClient,
+  request: { id: string; name: string },
+  approve: boolean,
+): Promise<TeamRequestAnswer> {
+  const { error } = await client.rpc("team_join_request_answer", { _request_id: request.id, _approve: approve });
+  if (error) {
+    logError("Team request answer failed", error, { route: TEAM_ROUTE, step: "team_join_request_answer" });
+    return { ...refused(answerFailure(error)), gone: isNotWaiting(error) };
+  }
+  return done(approve ? approvedLine(request.name) : TEAM_REQUEST_COPY.declined);
 }
 
 /**

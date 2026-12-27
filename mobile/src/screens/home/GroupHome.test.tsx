@@ -425,6 +425,16 @@ describe("Home's To do", () => {
     await waitFor(() => expect(groupToDo.mock.calls.length).toBeGreaterThan(before));
   });
 
+  it("gives a member who can answer a team's requests a row that opens the team's page", async () => {
+    groupToDo.mockResolvedValue([
+      { kind: "team-request", key: "team-request-t1", title: "1 person asked to join Greeters", detail: "Approve or decline", href: "/g/g1/serving/t1" },
+    ]);
+    await show(reads({ events: [potluck] }));
+    await fireEvent.press(await screen.findByLabelText("1 person asked to join Greeters, Approve or decline"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/t1", { withAnchor: true });
+    expect(screen.getByTestId("todo-team-request-t1")).toBeTruthy();
+  });
+
   it("shows nothing with nothing waiting", async () => {
     await show(reads({ events: [potluck] }));
     await waitFor(() => expect(groupToDo).toHaveBeenCalled());
