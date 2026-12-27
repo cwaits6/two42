@@ -93,7 +93,8 @@ function drawn(list: PaperList): { room: number; heights: number[] } {
   const { body, css } = paperHtml(list);
   const pt = (selector: string, property: string): number[] => {
     const rule = css.split("\n").find((line) => line.startsWith(`${selector} {`))!;
-    const value = rule.match(new RegExp(`[{;] ${property}: ([^;]+);`))![1];
+    const declarations = rule.slice(rule.indexOf("{") + 1).split(";").map((one) => one.trim());
+    const value = declarations.find((one) => one.startsWith(`${property}: `))!.slice(property.length + 2);
     return [...value.matchAll(/([\d.]+)(?:pt|(?= |$))/g)].map((m) => Number(m[1]));
   };
   const [top, side, bottom] = pt(".al-page", "padding");
