@@ -21,10 +21,13 @@ create function pg_temp.id(_name text) returns uuid language sql stable as $$ se
 -- mgr holds Manage teams. adm is a church admin in the group with no other
 -- role. mem, ned, oli, quin, ruth and tia are members on no team. pen is pending.
 -- hal is in the church, in another group. far is in org B.
+-- Four people in G must not count as able to answer: cal holds only the
+-- calendar permission, hma holds Manage teams in Group H alone, htm is on a
+-- team of Group H that gives it, and pld is a leader of G who is pending.
 do $$
 declare
   org_a uuid; org_b uuid; who text; _id uuid; grp uuid; grp_h uuid; grp_b uuid; _org uuid; _grp uuid;
-  greeters uuid; prayer uuid; keys uuid; ushers uuid; team_b uuid;
+  greeters uuid; prayer uuid; keys uuid; ushers uuid; team_b uuid; office_h uuid;
 begin
   org_a := public.provision_organization('Ask Org A', 'owner-a@ask.example.test');
   org_b := public.provision_organization('Ask Org B', 'owner-b@ask.example.test');
@@ -33,7 +36,7 @@ begin
   insert into public.groups (org_id, name) values (org_a, 'Group H') returning id into grp_h;
   insert into public.groups (org_id, name) values (org_b, 'Group B') returning id into grp_b;
   insert into ids values ('grp', grp), ('grp_h', grp_h), ('grp_b', grp_b);
-  foreach who in array array['lea', 'ava', 'pia', 'kit', 'uma', 'mgr', 'adm', 'mem', 'ned', 'oli', 'quin', 'ruth', 'tia', 'pen', 'hal', 'far'] loop
+  foreach who in array array['lea', 'ava', 'pia', 'kit', 'uma', 'mgr', 'adm', 'mem', 'ned', 'oli', 'quin', 'ruth', 'tia', 'pen', 'hal', 'far', 'cal', 'hma', 'htm', 'pld'] loop
     _id := gen_random_uuid();
     _org := case who when 'far' then org_b else org_a end;
     _grp := case who when 'far' then grp_b when 'hal' then grp_h else grp end;
@@ -41,13 +44,13 @@ begin
       values (_org, who, who || '@ask.example.test', 'approved');
     insert into auth.users (id, email) values (_id, who || '@ask.example.test');
     insert into public.group_members (org_id, group_id, profile_id, role)
-      values (_org, _grp, _id, case when who in ('lea', 'hal', 'far') then 'leader' else 'member' end)
+      values (_org, _grp, _id, case when who in ('lea', 'hal', 'far', 'pld') then 'leader' else 'member' end)
       on conflict do nothing;
     insert into ids values (who, _id);
   end loop;
   update public.profiles set first_name = 'Mem', last_name = 'Sample', preferred_name = 'Memmy' where id = pg_temp.id('mem');
   update public.profiles set role = 'admin' where id = pg_temp.id('adm');
-  update public.profiles set role = 'pending' where id = pg_temp.id('pen');
+  update public.profiles set role = 'pending' where id in (pg_temp.id('pen'), pg_temp.id('pld'));
 
   insert into public.teams (org_id, group_id, name) values (org_a, grp, 'Greeters') returning id into greeters;
   insert into public.teams (org_id, group_id, name) values (org_a, grp, 'Prayer') returning id into prayer;
@@ -64,7 +67,15 @@ begin
     on conflict (group_id) do update set prayer_team_id = excluded.prayer_team_id;
   insert into public.team_permissions (org_id, team_id, group_id, permission) values (org_a, keys, grp, 'calendar');
   insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
-    values (org_a, grp, pg_temp.id('mgr'), 'teams');
+    values (org_a, grp, pg_temp.id('mgr'), 'teams'), (org_a, grp, pg_temp.id('cal'), 'calendar');
+
+  insert into public.group_members (org_id, group_id, profile_id, role) values
+    (org_a, grp_h, pg_temp.id('hma'), 'member'), (org_a, grp_h, pg_temp.id('htm'), 'member');
+  insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
+    values (org_a, grp_h, pg_temp.id('hma'), 'teams');
+  insert into public.teams (org_id, group_id, name) values (org_a, grp_h, 'Group H office') returning id into office_h;
+  insert into public.team_permissions (org_id, team_id, group_id, permission) values (org_a, office_h, grp_h, 'teams');
+  insert into public.team_members (org_id, team_id, profile_id) values (org_a, office_h, pg_temp.id('htm'));
 end $$;
 
 -- Runs one statement as a person: the rows it touched, or the SQLSTATE.
@@ -210,7 +221,7 @@ $$;
 select is(pg_temp.sees(who, 'greeters'), '1', who || ' sees the request for Greeters')
 from unnest(array['mem', 'lea', 'ava', 'mgr']) who;
 select is(pg_temp.sees(who, 'greeters'), '0', who || ' sees no request for Greeters')
-from unnest(array['ned', 'adm', 'uma', 'pia', 'kit', 'pen', 'hal', 'far']) who;
+from unnest(array['ned', 'adm', 'uma', 'pia', 'kit', 'pen', 'hal', 'far', 'cal', 'hma', 'htm', 'pld']) who;
 select is(pg_temp.sees(who, 'prayer'), '1', who || ' sees the request for the prayer team')
 from unnest(array['mem', 'lea', 'pia']) who;
 select is(pg_temp.sees(who, 'prayer'), '0', who || ' sees no request for the prayer team')
@@ -233,7 +244,7 @@ from unnest(array['mem', 'adm', 'uma', 'far']) who;
 
 -- ── Who can answer ──────────────────────────────────────────────────────────
 select is(pg_temp.answer(who, pg_temp.waiting('mem', 'greeters'), true), 'TJ004', who || ' cannot answer for Greeters')
-from unnest(array['adm', 'uma', 'ned', 'mem', 'pia', 'pen', 'hal', 'far']) who;
+from unnest(array['adm', 'uma', 'ned', 'mem', 'pia', 'pen', 'hal', 'far', 'cal', 'hma', 'htm', 'pld']) who;
 select is(pg_temp.answer('mgr', pg_temp.waiting('mem', 'prayer'), true), 'TJ004',
   'someone with Manage teams cannot answer for the prayer team');
 select is(pg_temp.answer(who, pg_temp.waiting('mem', 'keys'), true), 'TJ004',
@@ -269,7 +280,12 @@ select is((select status from public.team_join_requests where id = pg_temp.id('r
 select is(pg_temp.ask('mem', 'greeters'), 'TJ003', 'an approved person cannot ask again');
 select is(pg_temp.read_as('mem', format('select count(*) from public.team_join_requests where id = %L', pg_temp.id('req_mem'))), '1',
   'the person reads their answered request');
-select is(pg_temp.sees('ava', 'greeters'), '0', 'and the people who answer no longer see it');
+-- By id and with no status filter, so only the read policy can hide it.
+create function pg_temp.reads(_who text, _request text) returns text language sql as $$
+  select pg_temp.read_as(_who, format('select count(*) from public.team_join_requests where id = %L', pg_temp.id(_request)));
+$$;
+select is(pg_temp.reads(who, 'req_mem'), '0', who || ', who could answer it, does not read the approved request')
+from unnest(array['ava', 'lea', 'mgr']) who;
 select is(pg_temp.answer('pia', pg_temp.waiting('mem', 'prayer'), true), 'approved', 'the prayer team''s lead approves for the prayer team');
 select is(pg_temp.answer('lea', pg_temp.waiting('mem', 'keys'), true), 'approved', 'a leader approves for a team that gives permissions');
 
@@ -280,6 +296,9 @@ select is(pg_temp.answer('mgr', pg_temp.id('req_ned'), false), 'declined', 'some
 select is((select count(*) from public.team_members where team_id = pg_temp.id('greeters') and profile_id = pg_temp.id('ned')),
   0::bigint, 'a declined person is not on the team');
 select is(pg_temp.owed(pg_temp.id('req_ned'), 'declined'), 'ned', 'and is owed the declined notice');
+select is(pg_temp.reads('ned', 'req_ned'), '1', 'the person reads their declined request');
+select is(pg_temp.reads(who, 'req_ned'), '0', who || ', who could answer it, does not read the declined request')
+from unnest(array['ava', 'lea', 'mgr']) who;
 update public.team_join_requests set created_at = now() - interval '1 day', answered_at = now() - interval '1 hour'
   where id = pg_temp.id('req_ned');
 select is(pg_temp.read_as('ned', format('select public.team_join_request_ask(%L) = now()', pg_temp.id('greeters'))), 'true',
@@ -427,6 +446,11 @@ select is(pg_temp.sees('tia', 'greeters'), '0', 'and see none once their team no
 
 -- ── What ends a request without an answer ───────────────────────────────────
 -- ruth's request waits; ned holds a declined one.
+insert into public.group_members (org_id, group_id, profile_id, role)
+  values (pg_temp.id('org_a'), pg_temp.id('grp_h'), pg_temp.id('ruth'), 'member');
+delete from public.group_members where group_id = pg_temp.id('grp_h') and profile_id = pg_temp.id('ruth');
+select is((select status from public.team_join_requests where id = pg_temp.id('req_ruth3')), 'pending',
+  'leaving another group leaves the request waiting');
 delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('ruth');
 select is((select count(*) from public.team_join_requests where id = pg_temp.id('req_ruth3')), 0::bigint,
   'a waiting request is deleted when the person leaves the group');

@@ -473,10 +473,10 @@ describe("requests to join a team", () => {
     const { client } = stubClient({}, ok("approved"));
     expect(await answerRequest(client, { id: "r1", name: "Isaac Seedly" }, true)).toEqual({ ok: true, message: "Isaac Seedly is on the team." });
     expect(client.rpc).toHaveBeenCalledWith("team_join_request_answer", { _request_id: "r1", _approve: true });
-    expect(await answerRequest(stubClient({}, ok("declined")).client, { id: "r1", name: "Isaac Seedly" }, false)).toEqual({
-      ok: true,
-      message: "Request declined.",
-    });
+    const { client: declining } = stubClient({}, ok("declined"));
+    expect(await answerRequest(declining, { id: "r1", name: "Isaac Seedly" }, false)).toEqual({ ok: true, message: "Request declined." });
+    expect(declining.rpc).toHaveBeenCalledTimes(1);
+    expect(declining.rpc).toHaveBeenCalledWith("team_join_request_answer", { _request_id: "r1", _approve: false });
   });
 
   it("marks a request someone else answered first as gone, and any other failure as still there", async () => {
