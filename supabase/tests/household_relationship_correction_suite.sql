@@ -7,6 +7,10 @@
 -- couples on a serving date, the household anniversary, household rights, head
 -- counts, and the teams and serving dates they keep.
 --
+-- The correction is replayed from the statement the Supabase CLI recorded in
+-- supabase_migrations.schema_migrations, so what runs here is the migration's
+-- own call: the suite fails if the migration stops making it.
+--
 -- House is Henry, his spouse Chloe and their grown son Eli, stored as Primary
 -- and listed by hand as Child. Mixed holds one person for each kind that is
 -- left alone or corrected. In Every, each Primary has a listing that says
@@ -19,7 +23,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(47);
+select plan(48);
 
 -- Whatever the seed holds is corrected first, so the counts below are the fixtures' own.
 select lives_ok($$ select public.correct_household_primaries() $$, 'the correction runs on the database as it is');
@@ -93,6 +97,26 @@ create function pg_temp.heads(_event text, _date date) returns text language sql
   select pg_temp.read_as('henry', format('select adults || ''/'' || kids from public.event_head_count_totals(%L, %L)',
     pg_temp.fx(_event), _date));
 $$;
+-- Runs the migration's own do block and returns how many there were, so an
+-- absent one fails instead of passing.
+create function pg_temp.replay_correction() returns integer language plpgsql as $$
+declare
+  _stmt text;
+  _n integer := 0;
+begin
+  for _stmt in
+    select s
+      from supabase_migrations.schema_migrations m,
+           unnest(m.statements) with ordinality as u(s, i)
+     where m.version = '20270101140000'
+       and s ~* '^\s*do\s'
+     order by i
+  loop
+    execute _stmt;
+    _n := _n + 1;
+  end loop;
+  return _n;
+end $$;
 create function pg_temp.households_with_primary() returns bigint language sql stable as $$
   select count(distinct family_id) from public.profiles where relationship = 'primary' and family_id is not null;
 $$;
@@ -188,7 +212,10 @@ create temp table before on commit drop as select id, relationship from public.p
 select set_config('correction.with_primary', pg_temp.households_with_primary()::text, true);
 
 -- ── The correction ──────────────────────────────────────────────────────────
-select is(public.correct_household_primaries(), 5, 'the correction changes exactly five people');
+select is(pg_temp.replay_correction(), 1, 'the migration runs the correction itself');
+select is(
+  (select count(*) from public.profiles p join before b on b.id = p.id where p.relationship is distinct from b.relationship),
+  5::bigint, 'which changes exactly five people');
 select is(
   (select string_agg(x.key || ' ' || p.relationship, ', ' order by x.key)
      from public.profiles p join before b on b.id = p.id left join fx x on x.id = p.id

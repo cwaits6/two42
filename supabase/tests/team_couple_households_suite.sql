@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(23);
+select plan(27);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated;
@@ -187,6 +187,19 @@ select is(pg_temp.told('p_c'), '', 'nor a pending person');
 select is(pg_temp.told('team_lead', 'permission_team'), '', 'nor the lead of a team that gives permissions');
 select is(pg_temp.told('b_admin'), '', 'nor another church''s admin');
 select is(pg_temp.told('admin', 'b_team'), '', 'and no one asks about another church''s team');
+
+-- A hidden couple are readable to the people they live with, whoever leads the team.
+insert into public.team_members (org_id, team_id, profile_id, is_leader)
+  values (pg_temp.fx('org'), pg_temp.fx('team'), pg_temp.fx('other_lead'), true);
+update public.profiles set family_id = pg_temp.fx('h_both_hidden'), relationship = 'child' where id = pg_temp.fx('team_lead');
+select is(pg_temp.told('team_lead'), 'h_both_hidden,h_two', 'a team lead who lives with a hidden couple is told of them');
+select is(pg_temp.told('other_lead'), 'h_two', 'and the team''s other lead is not');
+
+-- Moved back to pending, a couple keep their places in the group but can't be read.
+update public.profiles set role = 'pending' where id in (pg_temp.fx('two_a'), pg_temp.fx('two_b'));
+select is((select count(*) from public.group_members where group_id = pg_temp.fx('group')
+    and profile_id in (pg_temp.fx('two_a'), pg_temp.fx('two_b'))), 2::bigint, 'a couple who are both pending are still in the group');
+select is(pg_temp.told('leader'), '', 'and a leader is told nothing of their household');
 
 select set_config('request.jwt.claims', '', true);
 set local role anon;

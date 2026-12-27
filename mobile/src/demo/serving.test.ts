@@ -8,6 +8,7 @@ const id = (first: string, last: string) => DEMO_PEOPLE.find((p) => p.first_name
 const HENRY = id("Henry", "Mockingham");
 const CHLOE = id("Chloe", "Mockingham");
 const GRACE = id("Grace", "Testwell");
+const RUTH = id("Ruth", "Fixtureton");
 // Ava leads the serving team; Noah is on it.
 const AVA = id("Ava", "Sampleton");
 const NOAH = id("Noah", "Sampleton");
@@ -265,6 +266,10 @@ describe("running the demo church's teams", () => {
     const household = (id: string) => [...members, ...candidates].find((p) => p.id === id)!.family_id;
     expect(coupleHouseholds).toContain(household(HENRY));
     expect(coupleHouseholds).toContain(household(GRACE));
+    // Ruth is her household's Primary and it has no Spouse.
+    const ruths = DEMO_PEOPLE.find((p) => p.id === RUTH)!.family_id;
+    expect(ruths).toBeTruthy();
+    expect(coupleHouseholds).not.toContain(ruths);
   });
 
   it("lists team leads first and changes who leads", async () => {
