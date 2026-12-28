@@ -1,5 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react-native";
 import * as Linking from "expo-linking";
+import { StyleSheet } from "react-native";
 
 import MemberLayout from "@/app/(member)/_layout";
 import NoGroup from "@/app/(member)/no-group";
@@ -35,11 +36,20 @@ import { addSpouse, drawn, drawnNow, inSetup, LIVE_GROUP, LIVE_HOUSEHOLD, PROFIL
 
 let mockParams: Record<string, string> = {};
 let mockMember: object | null = null;
+let mockFontScale = 1;
+let mockOptions: object | undefined;
 jest.mock("expo-router", () => {
   const nothing = () => null;
   const Toolbar = Object.assign(() => null, { Button: nothing });
   return {
-    Stack: Object.assign(() => null, { Screen: nothing, Protected: nothing, Toolbar }),
+    Stack: Object.assign(() => null, {
+      Screen: ({ options }: { options?: object }) => {
+        mockOptions = options;
+        return null;
+      },
+      Protected: nothing,
+      Toolbar,
+    }),
     Redirect: nothing,
     Link: ({ children, ...props }: { children: unknown }) =>
       jest.requireActual("react").createElement(jest.requireActual("react-native").Text, props, children),
@@ -50,7 +60,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
-  default: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: mockFontScale }),
 }));
 jest.mock("expo-image", () => {
   const { createElement } = jest.requireActual("react");
@@ -110,6 +120,8 @@ const member = (role = VIEWER.role) => ({
 beforeEach(() => {
   mockParams = {};
   mockMember = member();
+  mockFontScale = 1;
+  mockOptions = undefined;
   session.set({ status: "signedOut" });
 });
 
@@ -218,5 +230,36 @@ describe("the iPhone's signed-out and first-run pages", () => {
       </Screen>
     );
     expect(await drawn(page)).toMatchSnapshot();
+  });
+});
+
+// Android lays these out another way for large text. The snapshots are at the default size, so they would not show it.
+describe("the iPhone's first-run pages with large text", () => {
+  beforeEach(() => {
+    mockFontScale = 2;
+  });
+
+  it("keep the password rule in its box", async () => {
+    mockParams = { token: "t" };
+    mocked.verifySetupLink.mockResolvedValueOnce({ kind: "live", email: "riley@example.test", shareWith: null } as never);
+    await drawn(<SetupAccountScreen />);
+    expect(screen.getByTestId("setup-password").props.placeholder).toBe("At least 8 characters");
+    expect(screen.queryByText("At least 8 characters")).toBeNull();
+  });
+
+  it("keep the month, day and year boxes at their own width", async () => {
+    await drawn(inSetup(<AboutYou />));
+    const widths = ["Month", "Day", "Year"].map((label) => {
+      let view = screen.getByLabelText(label).parent;
+      while (view && StyleSheet.flatten(view.props.style)?.flexBasis === undefined) view = view.parent;
+      return StyleSheet.flatten(view?.props.style)?.flexBasis;
+    });
+    expect(widths).toEqual([90, 90, 90]);
+  });
+
+  it("leave the add person title to the native bar", async () => {
+    mockParams = { relationship: "other" };
+    await drawn(inSetup(<AddPerson />));
+    expect(mockOptions).toEqual({ title: "Add someone else" });
   });
 });
