@@ -4,3 +4,6 @@ directory|mobile/src/data/contactList*
 directory|mobile/src/shared/contactList*
 directory|mobile/src/shared/printFlow*
 directory|mobile/src/ui/shareTempFile*
+directory|mobile/src/data/nameCards*
+directory|mobile/src/data/printRead*
+directory|mobile/src/shared/nameCard*

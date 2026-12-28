@@ -1091,7 +1091,7 @@ swift scripts/app-images.swift
 Choosing a profile photo uses `expo-image-picker` and `expo-image-manipulator`,
 which are native modules: rebuild the development build after pulling them.
 
-Printing a contact list makes its PDF with `expo-print`, also a native module:
+Printing a contact list or name cards makes a PDF with `expo-print`, also a native module:
 rebuild the development build after pulling it. An app built without it has no
 **Print** item.
 

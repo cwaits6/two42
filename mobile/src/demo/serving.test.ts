@@ -8,6 +8,7 @@ const id = (first: string, last: string) => DEMO_PEOPLE.find((p) => p.first_name
 const HENRY = id("Henry", "Mockingham");
 const CHLOE = id("Chloe", "Mockingham");
 const GRACE = id("Grace", "Testwell");
+const RUTH = id("Ruth", "Fixtureton");
 // Ava leads the serving team; Noah is on it.
 const AVA = id("Ava", "Sampleton");
 const NOAH = id("Noah", "Sampleton");
@@ -257,6 +258,22 @@ describe("running the demo church's teams", () => {
       ok: true,
       message: "Removed Grace Testwell from Serving Team.",
     });
+  });
+
+  it("counts a household's couple whether or not they can still be added", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const { members, candidates, coupleHouseholds } = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
+    const household = (id: string) => [...members, ...candidates].find((p) => p.id === id)!.family_id;
+    expect(coupleHouseholds).toContain(household(HENRY));
+    expect(coupleHouseholds).toContain(household(GRACE));
+    // Ruth is her household's Primary and it has no Spouse.
+    const ruths = DEMO_PEOPLE.find((p) => p.id === RUTH)!.family_id;
+    expect(ruths).toBeTruthy();
+    expect(coupleHouseholds).not.toContain(ruths);
+    // Zoe and Caleb are a couple, but neither is in the team's group.
+    const zoes = DEMO_PEOPLE.find((p) => p.first_name === "Zoe" && p.last_name === "Dummyfield")!.family_id;
+    expect(zoes).toBeTruthy();
+    expect(coupleHouseholds).not.toContain(zoes);
   });
 
   it("lists team leads first and changes who leads", async () => {

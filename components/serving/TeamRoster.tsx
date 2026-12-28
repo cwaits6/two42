@@ -34,9 +34,18 @@ export interface TeamRosterPerson {
 
 const COUPLE = ["primary", "spouse"];
 
-/** The candidate's spouse among the people who could be added, if any. */
-export function spouseAmong(person: TeamRosterPerson, candidates: TeamRosterPerson[]): TeamRosterPerson | null {
+/**
+ * The candidate's spouse among the people who could be added, if any. `coupleHouseholds` are the
+ * households with exactly two people stored as Primary or Spouse, counting those the viewer can't
+ * see; in any other, which of them is the spouse isn't known.
+ */
+export function spouseAmong(
+  person: TeamRosterPerson,
+  candidates: TeamRosterPerson[],
+  coupleHouseholds: readonly string[],
+): TeamRosterPerson | null {
   if (!person.family_id || !COUPLE.includes(person.relationship ?? "")) return null;
+  if (!coupleHouseholds.includes(person.family_id)) return null;
   return (
     candidates.find(
       (c) => c.id !== person.id && c.family_id === person.family_id && COUPLE.includes(c.relationship ?? ""),
@@ -55,6 +64,8 @@ interface TeamRosterProps {
   members: TeamRosterMember[];
   /** Members of the team's group who are not on the team. */
   candidates: TeamRosterPerson[];
+  /** Households with exactly two people stored as Primary or Spouse. */
+  coupleHouseholds: string[];
   isPrayerTeam?: boolean;
   /** The team gives its members permissions. */
   givesPermissions?: boolean;
@@ -74,6 +85,7 @@ export function TeamRoster({
   groupName,
   members,
   candidates,
+  coupleHouseholds,
   isPrayerTeam = false,
   givesPermissions = false,
   hiddenCount = 0,
@@ -117,9 +129,9 @@ export function TeamRoster({
     startRefresh(() => router.refresh());
   }
 
-  /** Someone whose spouse is in the group and not on the team is asked about both. */
+  /** Asks about both when the person's spouse is known, in the group and not on the team. */
   function offer(person: TeamRosterPerson) {
-    const spouse = spouseAmong(person, candidates);
+    const spouse = spouseAmong(person, candidates, coupleHouseholds);
     if (spouse) setAsking({ person, spouse });
     else void add(person);
   }

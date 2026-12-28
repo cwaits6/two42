@@ -73,9 +73,9 @@ export function RosterAdd() {
     }
   }
 
-  /** Someone whose spouse is in the group and not on the team is asked about both, as the team page does. */
-  function offer(person: TeamRosterPerson, candidates: TeamRosterPerson[]) {
-    const spouse = ask === "1" ? spouseAmong(person, candidates) : null;
+  /** Asks about both when the person's spouse is known, in the group and not on the team, as the team page does. */
+  function offer(person: TeamRosterPerson, candidates: TeamRosterPerson[], coupleHouseholds: string[]) {
+    const spouse = ask === "1" ? spouseAmong(person, candidates, coupleHouseholds) : null;
     if (!spouse) {
       void add(person);
       return;
@@ -137,7 +137,7 @@ export function RosterAdd() {
                       accessibilityLabel={`Add ${name} to ${teamName}`}
                       busy={busy === person.id}
                       disabled={busy !== null}
-                      onPress={() => offer(person, candidates)}
+                      onPress={() => offer(person, candidates, read.coupleHouseholds)}
                       testID={`roster-add-${person.id}`}
                     />
                   }

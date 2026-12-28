@@ -41,6 +41,8 @@ function stubClient(results: Record<string, Result[]>, rpc?: Result, hidden?: Hi
     },
     rpc: jest.fn((name: string) => {
       if (name === HIDDEN_RPC) return hiddenRpc(hidden);
+      // A list read, ordered and paged like a table's.
+      if (name === "team_couple_households") return query({ table: name, select: "", filters: [] });
       if (name !== "team_join_requests_waiting") return Promise.resolve(rpc ?? ok(null));
       // Filtered and paged as the API would.
       let rows = ((rpc ?? ok([])).data ?? []) as { team_id: string }[];
@@ -150,6 +152,27 @@ describe("readTeamRoster", () => {
         has_login: false,
       },
     ]);
+  });
+
+  it("reads the households with a couple for the team", async () => {
+    const { client } = stubClient({
+      team_members: [ok([])],
+      group_members: [ok([])],
+      team_couple_households: [ok([{ family_id: "f1" }, { family_id: "f2" }])],
+    });
+    expect((await readTeamRoster(client, viewer, group, "t1")).coupleHouseholds).toEqual(["f1", "f2"]);
+    expect(client.rpc).toHaveBeenCalledWith("team_couple_households", { _team_id: "t1" });
+  });
+
+  it("keeps the roster and names no household when the server can't say, as one without the function can't", async () => {
+    const { client } = stubClient({
+      team_members: [ok([{ is_leader: true, profiles: profile("p1", "Ava") }])],
+      group_members: [ok([])],
+      team_couple_households: [failed],
+    });
+    const read = await readTeamRoster(client, viewer, group, "t1");
+    expect(read.coupleHouseholds).toEqual([]);
+    expect(read.members.map((m) => m.id)).toEqual(["p1"]);
   });
 
   it("fails the read rather than showing an empty roster", async () => {

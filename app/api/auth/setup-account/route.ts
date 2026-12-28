@@ -22,6 +22,7 @@ import {
 import { findMemberInvite, setUpInvitedMember } from "../member-invite";
 import type { SetupAccountResponse } from "../setup-response";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";
+import { listingRelationship } from "@/lib/households/listingRelationship";
 import { recordConsent } from "@/lib/integrations/records/intake";
 
 // A member invite's setup holds the invite for five minutes at most
@@ -160,10 +161,11 @@ export async function POST(request: Request) {
     // The invite names a household and a member. A member moved to another
     // household since the invite was written makes it stale: linking would
     // put the profile in one household and claim a member of another.
+    let listing: { relationship: string } | null = null;
     if (invite.family_member_id) {
       const { data: member, error: memberLookupError } = await service
         .from("family_members")
-        .select("id, family_id")
+        .select("id, family_id, relationship, claimed_profile_id")
         .eq("id", invite.family_member_id)
         .eq("org_id", orgId)
         .maybeSingle();
@@ -181,11 +183,16 @@ export async function POST(request: Request) {
         });
         return true;
       }
+      // A listing another account claimed is not this person's.
+      if (member && (!member.claimed_profile_id || member.claimed_profile_id === userId)) listing = member;
     }
 
+    // Written with the household: a new account starts as Primary, which would
+    // give the person a Primary's rights in it.
+    const relationship = listingRelationship(listing);
     const { data: linked, error: profileError } = await service
       .from("profiles")
-      .update({ family_id: invite.family_id })
+      .update({ family_id: invite.family_id, relationship })
       .eq("id", userId)
       .eq("org_id", orgId)
       .select("id");
@@ -218,6 +225,22 @@ export async function POST(request: Request) {
         route: "/api/auth/setup-account",
         ids: { ...ids, invite: invite.id },
       });
+      // Without the listing, its relationship is not this person's to keep.
+      if (relationship !== "other") {
+        const { data: reset, error: resetError } = await service
+          .from("profiles")
+          .update({ relationship: "other" })
+          .eq("id", userId)
+          .eq("org_id", orgId)
+          .select("id");
+        if (resetError || !reset || reset.length === 0) {
+          logError("Setup account: resetting the household relationship failed", resetError, {
+            route: "/api/auth/setup-account",
+            ids: { ...ids, invite: invite.id },
+          });
+          return false;
+        }
+      }
     }
 
     const { data: accepted, error: acceptError } = await service

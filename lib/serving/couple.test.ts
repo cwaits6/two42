@@ -32,6 +32,15 @@ describe("spousesOnTeam", () => {
     expect(spouses.size).toBe(0);
   });
 
+  it("pairs the couple beside a grown child, once the child is stored as Child", () => {
+    const household = (kid: string) => [p("henry", "f1", "primary"), p("chloe", "f1", "spouse"), p("kid", "f1", kid)];
+    expect(spousesOnTeam(household("primary")).size).toBe(0);
+    expect([...spousesOnTeam(household("child"))]).toEqual([
+      ["henry", "chloe"],
+      ["chloe", "henry"],
+    ]);
+  });
+
   it("names no pair in a household with more than two of them on the team", () => {
     expect(spousesOnTeam([p("a", "f1", "primary"), p("b", "f1", "spouse"), p("c", "f1", "spouse")]).size).toBe(0);
   });

@@ -119,6 +119,8 @@ export type TeamRosterRead = {
   members: TeamRosterMember[];
   /** The group's members who are not on the team, by name. */
   candidates: TeamRosterPerson[];
+  /** Households with exactly two people stored as Primary or Spouse; empty when that couldn't be read. */
+  coupleHouseholds: string[];
   /** People on the team whose profiles the viewer can't read. */
   hiddenCount: number;
 };

@@ -45,6 +45,7 @@ import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "
 import type { GroupRoster } from "./directoryReads";
 import type { AttendeeListBackend } from "./attendeeList";
 import type { ContactListRead } from "./contactList";
+import type { NameCardsRead } from "./nameCards";
 import type { GroupContactsFile } from "./groupContacts";
 import type { LinkBackend } from "./links";
 import type { MessagesBackend } from "./messages/types";
@@ -204,6 +205,8 @@ export type Backend = {
   groupContactsFile(groupId: string): Promise<GroupContactsFile>;
   /** The printed contact list of the checked groups, made once from the directory as it is now. */
   contactList(viewer: Viewer, groupId: string, groupIds: string[], withPhotos: boolean): Promise<ContactListRead>;
+  /** The name cards of everyone in the checked groups, people who hide their details included, by name and photo only. */
+  nameCards(viewer: Viewer, groupId: string, groupIds: string[]): Promise<NameCardsRead>;
   /** Signed links for stored photo values; a value that can't be signed is left out. */
   photoLinks(stored: string[]): Promise<Map<string, string>>;
   uploadOwnPhoto(viewer: Viewer, jpeg: ArrayBuffer): Promise<WriteResult>;

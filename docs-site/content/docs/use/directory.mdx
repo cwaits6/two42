@@ -24,6 +24,7 @@ sources:
   - "mobile/src/data/groupContacts.ts"
   - "mobile/src/screens/print/**"
   - "mobile/src/data/contactList.ts"
+  - "mobile/src/data/nameCards.ts"
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
   - "mobile/src/screens/groupSettings/memberActions.ts"
   - "lib/messages/links.ts"
@@ -152,7 +153,7 @@ Name cards help you learn the names and faces in a group. Each card has a person
 - **Fold in half**, chosen to start with: the photo is on the left half and the name on the right. "Cut along the long dashed lines, then fold each card in half." The short dashed line down the middle of a card is the fold.
 - **Print on both sides**: a page of photos, then a page of their names, placed so that each name is behind its face. "Set your printer to print on both sides, flipping on the long edge." The cut lines are on the page of photos.
 
-Select **Print**. Your browser's print dialog opens once every photo is ready, and you can print the cards or save them as a PDF. Each sheet holds 8 cards, on Letter or A4 paper, and reads in black and white.
+Select **Print**. Your browser's print dialog opens once every photo is ready, and you can print the cards or save them as a PDF. Each sheet holds 8 cards, on Letter or A4 paper, and reads in black and white. In the iPhone app, the share sheet opens instead: see [In the iPhone app](#in-the-iphone-app).
 
 - There's a card for everyone in the groups you checked, you included, except people waiting for approval. The cards are in order by last name, then by the first name the directory shows.
 - The print screen reads "Includes people who hide their details from the directory, with only their name and photo." Nothing else from their profile is on the card. The contact list leaves them out.
@@ -245,7 +246,8 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Dir
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
 - **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts.
 - The **…** (More) button at the top of **Directory** has **Save everyone to my contacts**. After the same notice as on the web, **Save contacts** opens the share sheet with the group's contact file; choose **Contacts** there to add them all. It's the same file as on the web (see [Save everyone in a group](#save-everyone-in-a-group)), and it doesn't need access to your contacts either.
-- The same **…** (More) button has **Print**, which prints a contact list as on the web (see [Print a contact list](#print-a-contact-list)). [Name cards](#print-name-cards) are on the web only. **Print** there makes the list as a PDF named "Contact list.pdf" and opens the share sheet, where you can print it, AirDrop it or save it. The app removes the PDF from the phone when the share sheet closes. If the PDF can't be made, the screen reads "Couldn't make the contact list. Try again." and no share sheet opens. **Print** needs a version of the app that has it; an older version has no **Print** item and works as before. The Android app has no **Print** item.
+- The same **…** (More) button has **Print**, which prints a contact list as on the web (see [Print a contact list](#print-a-contact-list)). **Print** there makes the list as a PDF named "Contact list.pdf" and opens the share sheet, where you can print it, AirDrop it or save it. The app removes the PDF from the phone when the share sheet closes. If the PDF can't be made, the screen reads "Couldn't make the contact list. Try again." and no share sheet opens. **Print** needs a version of the app that has it; an older version has no **Print** item and works as before. The Android app has no **Print** item.
+- **Print** also makes [name cards](#print-name-cards), with the same people, order and two styles as on the web. Choose **Name cards** under **What to print**, then **Fold in half** or **Print on both sides**, and check the groups you want. The screen reads "Includes people who hide their details from the directory, with only their name and photo.", and there is no choice of photos, because the cards always have them. **Print** makes a PDF named "Name cards.pdf" and opens the share sheet, as for the contact list. Its pages are Letter size and also fit A4. For **Print on both sides**, set the printer to print on both sides, flipping on the long edge. Name cards need a version of the app that has them; an older version offers **Contact list** only.
 - **Don't show** and **Show again** work the same as on the web.
 - **Member since** and, for the group's leaders, **Joined two42** show on a person's entry while one group is chosen under **Show people from**, the same as on the web. A person opened from **Groups** shows neither.
 - On **Groups**, selecting a group marked **Join** or **Request to join** does the same as that button.

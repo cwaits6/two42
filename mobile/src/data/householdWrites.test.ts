@@ -82,6 +82,12 @@ describe("addMemberToHousehold", () => {
     await expect(add()).resolves.toMatchObject({ ok: false });
   });
 
+  it.each(["spouse", "primary", "child", "parent", "sibling", "other"] as const)("sends %s with the person", async (relationship) => {
+    const fetchMock = respond(200, JSON.stringify({ data: { profile_id: PERSON, family_id: "f1", relationship } }));
+    await expect(addMemberToHousehold(clientWith("token"), PERSON, relationship)).resolves.toEqual({ ok: true });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ profile_id: PERSON, relationship });
+  });
+
   it("fails on the sign-in page a refused request is redirected to", async () => {
     respond(200, SIGN_IN_PAGE, "text/html");
     await expect(add()).resolves.toEqual({ ok: false, message: "Couldn't add them to your household. Try again." });

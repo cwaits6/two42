@@ -9,7 +9,7 @@ import { PASSWORD, PERSONAS } from "./fixtures/personas";
 // beforeAll and afterAll; the Seedly household and Isaac come from the seed.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const OTHER_ORG = "0e2e0000-0000-4000-8000-000000000310";
 
 const JOINER = {

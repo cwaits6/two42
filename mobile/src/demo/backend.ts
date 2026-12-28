@@ -79,6 +79,7 @@ import { createDemoLessons } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { churchDay } from "@/shared/contactDetails";
 import { buildContactList, printedDate } from "@/shared/contactList";
+import { buildNameCards } from "@/shared/nameCards";
 import { createDemoAccount, demoDeletionSummary, type DemoWorld } from "./account";
 import { createDemoDeletions } from "./deletion";
 import { createDemoPeople, demoGroupLabels } from "./people";
@@ -2577,6 +2578,22 @@ export function createDemoBackend(): Backend {
         for (const person of entry.people) person.photo = (person.photo && links.get(person.photo)) || null;
       }
       return { ok: true, list };
+    },
+
+    // Hidden people included, as the web route includes them.
+    async nameCards(viewer, groupId, groupIds) {
+      const mine = new Set(groupsOf(me()).map((g) => g.id));
+      if (!mine.has(groupId) || groupIds.length === 0 || groupIds.some((id) => !mine.has(id))) return { ok: false, failure: "failed" };
+      const { people } = await this.directory(viewer, groupIds);
+      const cards = buildNameCards({
+        groups: allGroups()
+          .filter((g) => groupIds.includes(g.id))
+          .map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? g.name })),
+        rosters: new Map(groupIds.map((id) => [id, inGroup(id).map((p) => p.id)])),
+        people,
+      });
+      const links = demoPhotoLinks(cards.flatMap((card) => (card.photo ? [card.photo] : [])));
+      return { ok: true, cards: cards.map((card) => ({ ...card, photo: (card.photo && links.get(card.photo)) || null })) };
     },
 
     addMemberToHousehold: async () => ({ ok: false, message: "Couldn't add them to your household. Try again." }),

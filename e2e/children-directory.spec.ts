@@ -5,7 +5,7 @@ import { expect, openAs, test } from "./fixtures/auth";
 // Sophie and Ben with no accounts, sharing Group B with the viewer, Isaac.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const HOUSEHOLD = "f0000000-0000-0000-0000-000000000005";
 const HOUSEHOLD_CARD = `/directory/families?family=${HOUSEHOLD}`;
 const ADDED_CHILD = "Nameonly";
