@@ -4,8 +4,9 @@
 # with the debug key, so Android never verifies them; this turns them on as a
 # person would in the app's settings, and off again when it ends. Fails unless
 # Android gives the app each link it has a screen for and no other two42 link,
-# and an invite and an event link open their screens with no app named. The
-# flow leaves somebody signed in, with the event's answer saved.
+# an invite and an event link open their screens with no app named, and the
+# app reopened later does not follow its old link again. The flow leaves
+# somebody signed in, with the event's answer saved.
 # Usage: links.sh SERIAL SINCE
 # SINCE, when the flow started, is not used.
 set -euo pipefail
@@ -46,28 +47,95 @@ for path in / /join "/g/$group/calendar" "/g/$group/calendar/new" "/g/$group/cal
   case "$found" in "$package"/*) fail "$path opens the app, which has no screen for it" ;; esac
 done
 
-# Opens PATH as an email would and waits for WANTED, a pattern, on the screen.
+# Waits for WANTED, a pattern, on the app's screen. With "down", scrolls down
+# between looks.
 screen=/sdcard/two42-links-check.xml
-arrives() {
-  local path=$1 wanted=$2 shown=
-  device am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "'https://$host$path'"
+shows() {
+  local wanted=$1 scroll=${2:-} shown=
   for _ in $(seq 1 20); do
     # A dump fails while the screen is still moving.
     shown=$(device "rm -f $screen; uiautomator dump $screen >/dev/null 2>&1; cat $screen 2>/dev/null" || true)
-    if grep -qF "package=\"$package\"" <<<"$shown" && grep -qE "$wanted" <<<"$shown"; then
-      echo "links check: $path arrived"
-      return
-    fi
+    if grep -qF "package=\"$package\"" <<<"$shown" && grep -qE "$wanted" <<<"$shown"; then return 0; fi
+    [ "$scroll" != down ] || device input swipe 540 1600 540 900 400
     sleep 1
   done
-  fail "$path did not open its screen in the app"
+  return 1
 }
+# Opens PATH as an email would and waits for WANTED.
+arrives() {
+  device am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "'https://$host$1'"
+  if shows "$2" "${3:-}"; then
+    echo "links check: $1 arrived"
+  else
+    fail "$1 did not open its screen in the app"
+  fi
+}
+in_front() {
+  local resumed
+  resumed=$(device dumpsys activity activities | grep ResumedActivity || true)
+  grep -qF "$package/" <<<"$resumed"
+}
+# Waits up to 15 seconds for a command to succeed.
+until_ok() {
+  for _ in $(seq 1 15); do
+    if "$@"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+away() { ! in_front; }
+# Ends the app's process as Android does to free memory; it only takes one in the background.
+ended() {
+  device am kill "$package"
+  [ -z "$(device pidof "$package" || true)" ]
+}
+# The app's card is in the middle of Recents, as the last app used.
+from_recents() {
+  device input keyevent KEYCODE_APP_SWITCH
+  sleep 3
+  device input tap 540 1100
+  sleep 2
+  in_front
+}
+
 # Maestro's driver can outlive its flow, and only one reader of the screen may run.
 device am force-stop dev.mobile.maestro.test
 device am force-stop dev.mobile.maestro
 # The invite first: the flow ends on the event, which would pass for a link that did nothing.
-arrives "/join/$invite" "text=\"(Join Group C|You[^\"]*re already in Group C)\""
-# The event's page may still be scrolled down to the answer, past its name.
-arrives "/g/$group/calendar/$event" "text=\"Harvest Picnic\"|resource-id=\"([^\"]*/)?answer-folded\""
+joining="text=\"(Join Group C|You[^\"]*re already in Group C)\""
+arrives "/join/$invite" "$joining"
+# These are on the event's own page only; a list shows the event's name too.
+arrives "/g/$group/calendar/$event" "resource-id=\"([^\"]*/)?(answer-folded|event-change-answer|event-subscribe)\"" down
+
+# A link opens once: reopened without it, the app shows its first screen,
+# sign-in once the demo app has forgotten who was signed in, or Home. The
+# invite opens for anyone, so it would show if the old link were followed.
+first_screen="resource-id=\"([^\"]*/)?(sign-in-email|menu-button)\""
+device am force-stop "$package"
+arrives "/join/$invite" "$joining"
+device input keyevent KEYCODE_HOME
+if until_ok away && until_ok ended; then
+  device am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$package/.MainActivity"
+  shows "$first_screen" || fail "the app ended in the background followed its old link when reopened"
+else
+  fail "the app did not end in the background"
+fi
+
+device am force-stop "$package"
+arrives "/join/$invite" "$joining"
+# Back closes an app that a link opened, and leaves its card in Recents.
+back_out() {
+  device input keyevent KEYCODE_BACK
+  sleep 1
+  away
+}
+if until_ok back_out && until_ok from_recents; then
+  shows "$first_screen" || fail "the app reopened from Recents followed its old link"
+else
+  fail "the app did not close with Back and reopen from Recents"
+fi
+# The same link tapped again on purpose still opens.
+arrives "/join/$invite" "$joining"
+
 device rm -f "$screen"
 exit "$failed"

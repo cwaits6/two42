@@ -230,6 +230,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         remindersPermission: false,
       },
     ],
+    "./plugins/withLinksOpenedOnce",
     ...(MESSAGE_EXTENSION ? ["./plugins/withMessageNotifications"] : []),
     ["expo-contacts", { contactsPermission: CONTACTS_PERMISSION }],
     [

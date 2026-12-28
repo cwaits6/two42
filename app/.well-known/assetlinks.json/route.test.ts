@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GET } from "./route";
+import { dynamic, GET } from "./route";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -27,12 +27,17 @@ describe("GET /.well-known/assetlinks.json", () => {
     expect(GET().status).toBe(404);
   });
 
+  it("reads the variable per request, not when the site is built", () => {
+    expect(dynamic).toBe("force-dynamic");
+  });
+
   it("answers JSON, without a redirect, naming the store build and both keys", async () => {
     vi.stubEnv("ANDROID_CERT_FINGERPRINTS", `${PLAY},${UPLOAD}`);
     const response = GET();
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("content-type")).toBe("application/json");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(await response.json()).toEqual([
       {
         relation: ["delegate_permission/common.handle_all_urls"],

@@ -467,7 +467,8 @@ app, with the same demo data and no database, and takes no macOS runner.
   `.maestro/checks/android/<flow>.sh`, run with the emulator's serial and the
   time the flow started, as `.maestro/checks/<flow>.sh` is on the iPhone.
   `contact-form.sh` reads the saved contacts from the emulator's own contacts,
-  and `links.sh` checks which `https` links open the app and opens two of them.
+  and `links.sh` checks which `https` links open the app, opens two of them,
+  and checks that the app reopened later does not follow its old link again.
   A new one needs its row in `.maestro/paths/android.txt`.
 - **Which build.** The job saves the APK by the Android native fingerprint,
   as the simulator job saves the `.app`. When one is saved, it replaces only
@@ -882,6 +883,10 @@ adb="$ANDROID_HOME/platform-tools/adb"
 
 Name the host of the build's own `EXPO_PUBLIC_API_URL`. A build that talks to
 a plain `http` address, such as a local server, claims no links.
+
+Android gives an app reopened from Recents, or after its process was ended,
+the link that first opened it. `plugins/withLinksOpenedOnce.js` makes
+`MainActivity` drop it, so an emailed answer is never saved over a newer one.
 
 ### The Android frame
 
