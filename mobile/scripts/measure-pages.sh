@@ -41,7 +41,7 @@ die() {
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 export JAVA_HOME="${JAVA_HOME:-$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home}"
-export MAESTRO_CLI_NO_ANALYTICS=1
+export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DISABLE_UPDATE_CHECK=true
 export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-120000}"
 maestro=$(find "${XDG_CACHE_HOME:-$HOME/.cache}/two42-maestro" -path '*/maestro/bin/maestro' 2>/dev/null | sort | tail -1 || true)
 [ -n "$maestro" ] || die "Maestro is missing; npm run ios:check downloads it."
@@ -156,17 +156,18 @@ done
 curl -fs -o /dev/null "$web_url/login" || die "The web app did not answer; see $out/$label-web.log"
 
 say "Building the app"
-export EXPO_PUBLIC_MEASURE=1 EXPO_PUBLIC_NO_KEYCHAIN=1
+export EXPO_PUBLIC_MEASURE=1
 export EXPO_PUBLIC_MEASURE_DELAY_MS="${EXPO_PUBLIC_MEASURE_DELAY_MS:-60}"
 export EXPO_PUBLIC_SUPABASE_URL="$api_url" EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$publishable"
 export EXPO_PUBLIC_API_URL="$web_url"
-unset EXPO_PUBLIC_DEMO_MODE
+unset EXPO_PUBLIC_DEMO_MODE EXPO_PUBLIC_NO_KEYCHAIN
+# Signed to run on this Mac: an unsigned app has no Keychain, and a real sign-in is kept there.
 build_app() {
   npx expo prebuild --platform ios --clean &&
     node scripts/check-native-patches.js &&
     xcodebuild -workspace ios/two42.xcworkspace -scheme two42 -configuration Release \
       -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-      -derivedDataPath build/ios-derived CODE_SIGNING_ALLOWED=NO build
+      -derivedDataPath build/ios-derived CODE_SIGN_IDENTITY=- build
 }
 build_app >"$out/$label-app-build.log" 2>&1 || die "The app build failed; see $out/$label-app-build.log"
 
