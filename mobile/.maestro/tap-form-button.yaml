@@ -1,0 +1,19 @@
+# Taps the top bar button BUTTON on a form whose title has the same words. Matches
+# are counted from the top: the button is the higher of the two on the iPhone,
+# and the title is on Android.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: ${BUTTON}
+          index: 0
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: ${BUTTON}
+          index: 1

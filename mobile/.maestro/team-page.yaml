@@ -67,7 +67,9 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-edit-about
       # The form opens with the cursor at the end; a tap would move it into the text.
-      - eraseText: 300
+      # Each character takes Android's emulator up to half a second, so erase little
+      # more than the demo's About holds.
+      - eraseText: 160
       - inputText: "We open the doors at nine."
       - tapOn: "Save"
       - extendedWaitUntil:
@@ -94,10 +96,10 @@ appId: app.two42.mobile
       - tapOn:
           id: "team-item-link"
       - inputText: "http://a.test"
-      # The form's title has the same words; its button is the higher of the two.
-      - tapOn:
-          text: "Add link"
-          index: 0
+      - runFlow:
+          file: tap-form-button.yaml
+          env:
+            BUTTON: "Add link"
       - extendedWaitUntil:
           visible: "Enter a link that starts with https://."
           timeout: 10000
@@ -106,9 +108,10 @@ appId: app.two42.mobile
           id: "team-item-link"
       - eraseText: 40
       - inputText: "https://plan.example.test"
-      - tapOn:
-          text: "Add link"
-          index: 0
+      - runFlow:
+          file: tap-form-button.yaml
+          env:
+            BUTTON: "Add link"
       - scrollUntilVisible:
           element:
             id: "team-item-more-3"
@@ -150,6 +153,7 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-5-moved
       - tapOn:
           id: "team-item-more-2"
+      - runFlow: steps/more-choices.yaml
       - tapOn: "Delete"
       - extendedWaitUntil:
           visible: "Delete Door rota?"
@@ -166,9 +170,10 @@ appId: app.two42.mobile
           visible:
             id: "team-item-choose-pdf"
           timeout: 30000
-      - tapOn:
-          text: "Add PDF"
-          index: 0
+      - runFlow:
+          file: tap-form-button.yaml
+          env:
+            BUTTON: "Add PDF"
       - extendedWaitUntil:
           visible: "Title is required."
           timeout: 10000
