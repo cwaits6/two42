@@ -50,7 +50,9 @@ describe("telling people in the demo", () => {
     const { backend, as } = await demo();
     const zoe = await as(ZOE);
     const group = (await backend.memberships(zoe)).find((g) => g.isLeader)!;
-    const dates = () => backend.upcomingEvents(zoe, group.groupId).then((all) => all.filter((e) => e.title === "Sunday Class"));
+    // While the class meets, its date is still upcoming but nobody is told about it.
+    const dates = () =>
+      backend.upcomingEvents(zoe, group.groupId).then((all) => all.filter((e) => e.title === "Sunday Class" && Date.parse(e.start_time) > Date.now()));
     const [first, second, third] = await dates();
     const of = (event: Event) => ({ eventId: first.id, date: replyKey(event, zoe.timeZone).date });
     await backend.setReply(zoe, first, "yes");
