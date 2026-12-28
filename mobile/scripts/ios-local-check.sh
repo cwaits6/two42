@@ -6,7 +6,8 @@
 # standard iPhone simulator, runs the tab flow and the named flow groups once,
 # as a leader, at the default text size in light mode, and deletes it. With
 # no group named, the paths this branch changes against origin/main, committed
-# or not, choose them, by the same table as a pull request.
+# or not, choose them, by the same table as a pull request, except that a
+# shared file under src/ does not add every group (run-devices.sh --touched).
 # One check runs at a time on a Mac: IOS_CHECK_WAIT is how many seconds to wait
 # in line for another to finish, 0 when unset.
 # Needs Xcode, jq, and openjdk@21 from Homebrew. Screenshots land in
@@ -149,6 +150,7 @@ else
   echo "changed paths against origin/main:"
   sed 's/^/  /' "$out/changed-paths"
   selection=(--changed "$out/changed-paths" --added "$out/added-paths")
+  selection+=(--touched)
 fi
 
 failed=0
