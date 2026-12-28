@@ -140,6 +140,22 @@ describe("Supper club Tables, where each change stores every table", () => {
     expect(waiting()).toHaveLength(seats);
   });
 
+  it("keeps the controls off when a return's read fails, until another one lands", async () => {
+    await show(Tables);
+    await settle();
+    expect(disabled("tables-shuffle")).toBe(false);
+    const held = holdRead("supperTables");
+    await comeBack();
+    await held.fail();
+    expect(screen.getByText("Couldn’t load the tables.")).toBeTruthy();
+    expect(disabled("tables-shuffle")).toBe(true);
+    expect(waiting().every((seat) => seat.props.accessibilityState?.disabled)).toBe(true);
+    await fireEvent.press(screen.getByText("Try again"));
+    await held.land(read);
+    expect(screen.queryByText("Couldn’t load the tables.")).toBeNull();
+    expect(disabled("tables-shuffle")).toBe(false);
+  });
+
   it("never takes up a read that began before the last change was saved", async () => {
     await show(Tables);
     await settle();
