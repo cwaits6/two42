@@ -178,8 +178,19 @@ type=$(xcrun simctl list runtimes -j | jq -r --arg rt "$runtime" \
 udid=$(xcrun simctl create "measure-pages" "$type" "$runtime")
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b >/dev/null
+# iOS 27.2's background task service locks up as this simulator starts, and every app that then
+# asks about notifications waits forever, this one before its first page. Without the service nothing
+# waits. Drop this once a newer simulator shows the app's Home after a sign-in on its own.
+xcrun simctl spawn "$udid" launchctl disable user/foreground/com.apple.dasd
+xcrun simctl spawn "$udid" launchctl bootout user/foreground/com.apple.dasd || true
 xcrun simctl install "$udid" build/ios-derived/Build/Products/Release-iphonesimulator/two42.app
 maestro --device "$udid" test -e EMAIL=admin@local.dev .maestro/sign-in.yaml
+# iOS offers to save the password, over the app and holding its timers. Closing the app takes the
+# offer away, and the sign-in is kept.
+sleep 15
+xcrun simctl terminate "$udid" app.two42.mobile
+xcrun simctl launch "$udid" app.two42.mobile >/dev/null
+sleep 5
 maestro --device "$udid" test -e LINK=two42://measure -e "ARRIVED=Measuring pages" .maestro/open-first-link.yaml
 
 # Other work on this Mac slows every page, so the table says how busy it was.
@@ -195,7 +206,8 @@ held() {
 }
 
 memory_start='' memory_pages='' memory_many=''
-deadline=$(($(date +%s) + 5400))
+started=$(date +%s)
+deadline=$((started + 5400))
 while :; do
   stage=$(jq -r .stage "$result" 2>/dev/null || true)
   case "$stage" in
@@ -208,6 +220,10 @@ while :; do
       die "The app stopped measuring; see $out/$label-app.log"
       ;;
   esac
+  if [ -z "$stage" ] && [ "$(date +%s)" -gt $((started + 180)) ]; then
+    xcrun simctl io "$udid" screenshot "$out/$label-stuck.png" >/dev/null 2>&1 || true
+    die "The app did not start measuring within 3 minutes; see $out/$label-stuck.png"
+  fi
   [ "$(date +%s)" -lt "$deadline" ] || die "The app did not finish within 90 minutes."
   sleep 2
 done
